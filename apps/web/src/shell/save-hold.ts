@@ -11,7 +11,7 @@
 // (`pastDeadline`, fail-closed): short of a reorg it can't land then, and a late landing would
 // only make the new save be refused as changed. That release is never "proven not saved".
 
-import type { SequenceProgress } from '@efs/sdk/actions';
+import type { SequenceEffect, SequenceProgress } from '@efs/sdk/actions';
 import type { MessageId } from '../ui/i18n.ts';
 import { unsettled } from './saves-state.ts';
 
@@ -78,8 +78,11 @@ function keysOf(pairs: readonly (readonly [unknown, unknown])[]): Touches {
 
 /** What an unsettled save touches, from its effect; anything unrecognized is 'unknown'. */
 export function touchesOf(effect: SequenceProgress['effect']): Touches {
-  const e = effect as Record<string, unknown> | undefined;
-  switch (e?.kind) {
+  const e = (effect ?? {}) as Record<string, unknown>;
+  // Every kind the SDK names is placed (a kind it adds fails to compile until it is); a kind from
+  // a newer journal than this client knows is unknown at run time, so it never seems disjoint.
+  const kind = effect?.kind as SequenceEffect['kind'] | undefined;
+  switch (kind) {
     case 'files.edit':
       return typeof e.file === 'string'
         ? { kind: 'file', file: e.file.toLowerCase() }
@@ -123,8 +126,19 @@ export function touchesOf(effect: SequenceProgress['effect']): Touches {
       return typeof e.other === 'string'
         ? statementsOf(e.subject, [`${e.kind}:${e.other}`])
         : { kind: 'unknown' };
-    default:
+    // Another location for some bytes (planAddLocation): one files-external/1 record. It places
+    // no name and moves no HEAD, so it holds only a save publishing that same record.
+    case 'files.addLocation':
+      return typeof e.descriptor === 'string'
+        ? { kind: 'statements', keys: new Set([`location:${e.descriptor.toLowerCase()}`]) }
+        : { kind: 'unknown' };
+    case undefined:
       return { kind: 'unknown' };
+    default: {
+      const unplaced: never = kind;
+      void unplaced;
+      return { kind: 'unknown' };
+    }
   }
 }
 

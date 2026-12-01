@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  batchOf,
   checkEndpoint,
   DEFAULT_SETTINGS,
   devAccountsOf,
@@ -11,6 +12,7 @@ import {
   onLocalChain,
   readConfig,
   readSettings,
+  swarmNodeOf,
   versionsPageOf,
 } from './model.ts';
 
@@ -271,6 +273,51 @@ describe('effectiveNetwork', () => {
     });
     expect(mine?.swarmGateways.map((e) => e.url)).toEqual(['http://127.0.0.1:1633/']);
     expect(mine?.customized.gateways).toBe(true);
+  });
+
+  it('Swarm uploads: none by default; a saved Bee node (and batch) is in effect, an invalid one dropped with an issue', () => {
+    expect(effectiveNetwork(config, DEFAULT_SETTINGS)?.swarmUpload).toBeUndefined();
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      revision: 1,
+      network: {
+        overrides: {
+          local: {
+            swarmUpload: { endpoint: 'http://127.0.0.1:1633', batch: `0x${'AB'.repeat(32)}` },
+          },
+          other: { swarmUpload: { endpoint: 'http://bee.example:1633' } },
+          third: { swarmUpload: { endpoint: 'https://bee.example/', batch: 'nope' } },
+        },
+      },
+    });
+    expect(read.status).toBe('OK');
+    if (read.status !== 'OK') return;
+    expect(read.settings.network.overrides.local?.swarmUpload).toEqual({
+      endpoint: 'http://127.0.0.1:1633/',
+      batch: 'ab'.repeat(32),
+    });
+    // Plain http off this computer is refused, as for any gateway.
+    expect(read.settings.network.overrides.other?.swarmUpload).toBeUndefined();
+    // A bad batch is dropped, the node kept.
+    expect(read.settings.network.overrides.third?.swarmUpload).toEqual({
+      endpoint: 'https://bee.example/',
+    });
+    expect(read.issues).toHaveLength(2);
+    expect(effectiveNetwork(config, read.settings)?.swarmUpload).toEqual({
+      endpoint: 'http://127.0.0.1:1633/',
+      batch: 'ab'.repeat(32),
+    });
+  });
+
+  it('a Bee node URL: a gateway endpoint with no query or #part; a batch is 64 hex, stored lowercase', () => {
+    expect(swarmNodeOf('http://localhost:1633')).toBe('http://localhost:1633/');
+    expect(swarmNodeOf('https://bee.example/upload')).toBe('https://bee.example/upload');
+    expect(swarmNodeOf('https://bee.example/?token=1')).toBeUndefined();
+    expect(swarmNodeOf('https://bee.example/#x')).toBeUndefined();
+    expect(swarmNodeOf('http://192.168.1.5:1633')).toBeUndefined();
+    expect(swarmNodeOf('')).toBeUndefined();
+    expect(batchOf(` 0x${'C'.repeat(64)} `)).toBe('c'.repeat(64));
+    expect(batchOf('c'.repeat(63))).toBeUndefined();
   });
 
   it('reports no network when the operator configured none', () => {

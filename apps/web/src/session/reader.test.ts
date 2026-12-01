@@ -88,6 +88,26 @@ describe('openReader', () => {
     expect(off.efs.gateways.ipfs).toEqual([]);
   });
 
+  it("hands the SDK each carrier's gateways, Swarm's included, and bzz:// as a readable scheme", async () => {
+    const deployment = readFileSync(
+      `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/deployment.json`,
+      'utf8',
+    );
+    const net = network();
+    const withBee = {
+      ...net,
+      // A local Bee: plain http on loopback is the person's own trusted config, no flag needed.
+      swarmGateways: [{ url: 'http://127.0.0.1:1633/', enabled: true }],
+    };
+    const open = await openReader(withBee, BASE, new AbortController().signal, respond(deployment));
+    if (open.status !== 'READY') throw new Error('expected READY');
+    expect(open.efs.gateways.swarm).toEqual(['http://127.0.0.1:1633']);
+    expect(open.efs.gateways.allowSchemes).toContain('bzz');
+    // A gateway the person names never widens what a record's own locations may name.
+    expect(open.efs.gateways.allowPrivateHosts ?? false).toBe(false);
+    expect(open.efs.gateways.allowInsecureHttp ?? false).toBe(false);
+  });
+
   it('reports a document the SDK rejects as invalid', async () => {
     const result = await openReader(
       network(),

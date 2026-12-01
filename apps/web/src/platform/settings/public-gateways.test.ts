@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { NetworkDefinition, UserSettings } from './model.ts';
-import { hasGateway, publicGatewayHosts, withPublicGateways } from './public-gateways.ts';
+import {
+  hasGateway,
+  publicGatewayHosts,
+  withGateway,
+  withPublicGateways,
+} from './public-gateways.ts';
 
 const network = { id: 'testnet' } as NetworkDefinition;
 const settings = {
@@ -30,6 +35,23 @@ describe("public gateways: offered, then saved into the network's own list", () 
       { url: 'https://api.gateway.ethswarm.org/', enabled: true },
     ]);
     expect(publicGatewayHosts('swarm')).toEqual(['bzz.limo', 'api.gateway.ethswarm.org']);
+  });
+
+  it('adds one gateway the person chose, by its origin, on; one already there is turned on', () => {
+    const added = withGateway(settings, network, [], 'swarm', 'http://127.0.0.1:1633/bzz');
+    expect(added.network.overrides.testnet?.swarmGateways).toEqual([
+      { url: 'http://127.0.0.1:1633/', enabled: true },
+    ]);
+    const again = withGateway(
+      settings,
+      network,
+      [{ url: 'http://127.0.0.1:1633/', label: 'my Bee', enabled: false }],
+      'swarm',
+      'http://127.0.0.1:1633',
+    );
+    expect(again.network.overrides.testnet?.swarmGateways).toEqual([
+      { url: 'http://127.0.0.1:1633/', label: 'my Bee', enabled: true },
+    ]);
   });
 
   it('one already listed is turned on, not added twice', () => {

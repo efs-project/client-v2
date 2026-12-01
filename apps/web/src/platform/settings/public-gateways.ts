@@ -56,5 +56,48 @@ export function withPublicGateways(
   };
 }
 
+/**
+ * `settings` with one gateway the person chose (`url`) added to `network`'s list of `kind`, after
+ * the ones it has, and on (one already there by origin is turned on, not added again): for
+ * "Add {host} to your Swarm gateways" after an upload, pressed, never by itself. Kept at the
+ * granularity the reader uses (session/reader.ts hands the SDK origins), so a path is never stored
+ * that no read is built from, and an origin the person turned off is never added again beside it.
+ */
+export function withGateway(
+  settings: UserSettings,
+  network: NetworkDefinition,
+  current: readonly Endpoint[],
+  kind: GatewayKind,
+  url: string,
+): UserSettings {
+  const origin = new URL(url).origin;
+  const has = current.some((e) => new URL(e.url).origin === origin);
+  const list = has
+    ? current.map((e) => (new URL(e.url).origin === origin ? { ...e, enabled: true } : e))
+    : [...current, { url: `${origin}/`, enabled: true }];
+  const overrides = settings.network.overrides[network.id] ?? {};
+  return {
+    ...settings,
+    network: {
+      ...settings.network,
+      overrides: {
+        ...settings.network.overrides,
+        [network.id]: { ...overrides, [GATEWAY_LIST[kind]]: list },
+      },
+    },
+  };
+}
+
+/** `network`'s list of `kind` as stored: the person's own, else the site's (each kept, on or off). */
+export function storedGateways(
+  settings: UserSettings,
+  network: NetworkDefinition,
+  kind: GatewayKind,
+): readonly Endpoint[] {
+  return (
+    settings.network.overrides[network.id]?.[GATEWAY_LIST[kind]] ?? network[GATEWAY_LIST[kind]]
+  );
+}
+
 /** Whether `list` has a gateway that is on. */
 export const hasGateway = (list: readonly Endpoint[]): boolean => list.some((e) => e.enabled);

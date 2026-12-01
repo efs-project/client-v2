@@ -165,6 +165,22 @@ describe('saveHold for folder operations: per (folder, name), fail-closed', () =
     expect(hold([partial(create(DIR, 'a.txt'))])).toEqual({ lapsed: false });
   });
 
+  it("another location for some bytes (files.addLocation) holds no folder save, only the same record's", () => {
+    const D = `0x${'de'.repeat(32)}`;
+    const addLocation = (descriptor: string) => ({
+      kind: 'files.addLocation',
+      descriptor,
+      locator: `bzz://${'b0'.repeat(32)}/`,
+      sha256: `0x${'5a'.repeat(32)}`,
+      size: '73',
+    });
+    expect(at(DIR, 'a.txt')([partial(addLocation(D))])).toEqual({ lapsed: false });
+    const same = touchesOf(addLocation(D.toUpperCase().replace('0X', '0x')) as never);
+    expect(same).toEqual({ kind: 'statements', keys: new Set([`location:${D}`]) });
+    // A malformed one (no record named) holds everything, as any unknown effect does.
+    expect(touchesOf({ kind: 'files.addLocation' } as never)).toEqual({ kind: 'unknown' });
+  });
+
   it('an unknown or missing effect holds every save of the account', () => {
     const unknown = partial({ kind: 'files.somethingNew', folder: DIR, name: 'a.txt' });
     expect(at(DIR2, 'zzz')([unknown]).hold).toEqual({ kind: 'unsettled' });

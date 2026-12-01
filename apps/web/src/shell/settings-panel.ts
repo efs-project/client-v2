@@ -13,6 +13,7 @@ import {
   type NetworkDefinition,
   type NetworkOverrides,
   readSettings,
+  type SwarmUploadSetting,
   THEMES,
   type ThemeId,
   type UserSettings,
@@ -77,7 +78,7 @@ const SAVE_MESSAGE: Readonly<Record<Exclude<SaveResult['status'], 'SAVED'>, Mess
   FAILED: 'settings.save.failed',
 };
 
-type ListKey = keyof NetworkOverrides;
+type ListKey = Exclude<keyof NetworkOverrides, 'swarmUpload'>;
 
 export class EfsSettingsPanel extends EfsElement {
   static override properties = {
@@ -146,6 +147,18 @@ export class EfsSettingsPanel extends EfsElement {
       const current: NetworkOverrides = s.network.overrides[definition.id] ?? {};
       const { [key]: _removed, ...others } = current;
       const updated: NetworkOverrides = next === undefined ? others : { ...others, [key]: next };
+      return {
+        ...s,
+        network: { ...s.network, overrides: { ...s.network.overrides, [definition.id]: updated } },
+      };
+    });
+  }
+
+  /** Settings → Swarm uploads: the person's upload node for this network, or none. */
+  #editSwarmUpload(definition: NetworkDefinition, next: SwarmUploadSetting | undefined) {
+    void this.#save((s) => {
+      const { swarmUpload: _removed, ...others } = s.network.overrides[definition.id] ?? {};
+      const updated: NetworkOverrides = next ? { ...others, swarmUpload: next } : others;
       return {
         ...s,
         network: { ...s.network, overrides: { ...s.network.overrides, [definition.id]: updated } },
@@ -304,6 +317,17 @@ export class EfsSettingsPanel extends EfsElement {
       </div>
       ${list('rpcs', 'settings.network.rpcs', 'rpc')}
       ${CARRIERS.map((c) => list(GATEWAY_LIST[c], GATEWAYS_HEADING[c], 'gateway'))}
+      ${
+        definition
+          ? html`<efs-swarm-upload-setting
+              .value=${overrides.swarmUpload}
+              .disabled=${readOnly}
+              .translator=${this.translator}
+              @efs-swarm-upload-change=${(event: CustomEvent<{ value?: SwarmUploadSetting }>) =>
+                this.#editSwarmUpload(definition, event.detail.value)}
+            ></efs-swarm-upload-setting>`
+          : nothing
+      }
     </section>`;
   }
 

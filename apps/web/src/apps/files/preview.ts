@@ -2,7 +2,7 @@
 // preview-model.ts; this element only renders its states and the reader session's.
 
 import type { Efs, Lens, WordDetail } from '@efs/sdk';
-import type { OpenedFile } from '@efs/sdk/files';
+import type { Location, OpenedFile } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
@@ -681,10 +681,49 @@ export class EfsFilesPreview extends EfsElement {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-  #facts(open: Extract<PreviewState, { open: unknown }>['open'], t: Translator['t']) {
+  /**
+   * The file's facts. A file stored elsewhere lists where (each location the record names, in
+   * order: every carrier's address and web address, never inline data); `served` is where the
+   * verified bytes came from, said when that was another copy of the same bytes (the digest list),
+   * with who published it.
+   */
+  #facts(
+    open: Extract<PreviewState, { open: unknown }>['open'],
+    t: Translator['t'],
+    served?: Location,
+  ) {
     if (open.status !== 'PRESENT') return nothing;
     const { file, basis } = open;
+    const stored = file.locations.filter((l) => l.uri && l.scheme !== 'data');
+    const other = served?.other;
     return html`<dl class="efs-facts efs-preview-facts">
+      ${
+        stored.length > 0
+          ? html`<dt>${t('files.preview.meta.storedAt')}</dt>
+              <dd>
+                <ul class="efs-preview-locations" role="list">
+                  ${stored.map(
+                    (l) =>
+                      html`<li><code translate="no" dir="ltr" class="efs-hash">${l.uri}</code></li>`,
+                  )}
+                </ul>
+                ${
+                  other
+                    ? html`<p class="efs-quiet efs-preview-other-copy">
+                        ${t('files.preview.otherCopy', {
+                          author: authorLabel(
+                            verifiedEfs(this.host.reader.get()),
+                            other.publisher,
+                            undefined,
+                            this.host.names.get(),
+                          ),
+                        })}
+                      </p>`
+                    : nothing
+                }
+              </dd>`
+          : nothing
+      }
       <dt>${t('files.preview.meta.size')}</dt>
       <dd>${t('files.preview.sizeValue', { size: Number(file.size) })}</dd>
       <dt>${t('files.preview.meta.sha256')}</dt>
@@ -980,7 +1019,7 @@ export class EfsFilesPreview extends EfsElement {
             retryable
             @efs-retry=${retry}
           ></efs-outcome>
-          ${narrow ? nothing : this.#facts(open, t)}
+          ${narrow ? nothing : this.#facts(open, t, bytes.location)}
           ${this.#viewNotices(t)}
           ${verified ? nothing : this.#gatewayOffer(open.file, t)}
           ${
@@ -1101,7 +1140,7 @@ export class EfsFilesPreview extends EfsElement {
             narrow
               ? html`<details class="efs-preview-details">
                   <summary>${t('files.preview.details')}</summary>
-                  ${this.#facts(open, t)}
+                  ${this.#facts(open, t, bytes.location)}
                 </details>`
               : nothing
           }`;
@@ -1119,7 +1158,10 @@ export class EfsFilesPreview extends EfsElement {
     const now = this.host.network.get();
     if (!('network' in now)) return nothing;
     const network = now.network;
+    // Only a location the SDK would read (it has a uri): an encrypted Swarm reference has none,
+    // and a gateway for it would read nothing.
     const kind: GatewayKind | undefined = file.locations
+      .filter((l) => l.uri)
       .map((l) => carrierOf(l.scheme))
       .find((c): c is GatewayKind => c !== undefined && !hasGateway(gatewaysOf(network, c)));
     if (!kind) return nothing;

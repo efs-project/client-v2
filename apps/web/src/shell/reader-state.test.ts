@@ -61,7 +61,7 @@ function setup(open: (network: EffectiveNetwork) => Promise<ReaderOpen>) {
   const session = createReaderSession(network, 'https://site.example/', scope, {
     load: async () => ({
       openReader,
-      ALLOWED_LOCATION_SCHEMES: ['ipfs', 'ar', 'data', 'web3'] as const,
+      ALLOWED_LOCATION_SCHEMES: ['ipfs', 'ar', 'bzz', 'data', 'web3'],
     }),
     publisherLocations,
   });

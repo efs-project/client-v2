@@ -1,27 +1,56 @@
-// "Store it elsewhere and link it": a file whose bytes live where the person put them (IPFS,
-// Arweave, or a web address), saved on the chain as its fingerprint and that address alone
-// (planCreateFile's external content). Pure, so each rule is tested.
+// "Store it elsewhere and link it": a file whose bytes live where the person put them (a carrier:
+// IPFS, Arweave or Swarm, carriers.ts; or a web address), saved on the chain as its fingerprint
+// and that address alone (planCreateFile's external content). Pure, so each rule is tested.
 //
-// - The fingerprint (SHA-256) and length are made on this device from the file picked: nothing is
-//   uploaded or fetched by the app. Readers check the stored copy against the fingerprint.
-// - The address is checked as typed: this feature's schemes (ipfs, ar, https) and plain characters
-//   here, then the SDK's checkLocator for whether it could ever be read (a well-formed id, no path
-//   escape, no credentials). The planner refuses an unreadable one again (MISUSE) before signing.
+// - The fingerprint (SHA-256) and length are made on this device from the file picked. The review
+//   then reads the address once, through the person's gateways, to check it serves those bytes
+//   (the SDK's verify step, PM D1); readers check the stored copy against the fingerprint too.
+// - The address is checked as typed: this feature's schemes (each carrier's, and https) and plain
+//   characters here, then the SDK's checkLocator for whether it could ever be read and published
+//   (a well-formed id, no path escape, no credentials, no encrypted Swarm reference, no name that
+//   can be repointed). The planner refuses such a one again (MISUSE) before signing.
+
+import type { LocatorRule } from '@efs/sdk';
+import { CARRIER_SCHEME, CARRIERS } from '../../platform/settings/carriers.ts';
 
 /** The largest file fingerprinted here: it is read whole into memory to hash. */
 export const LINK_MAX_BYTES = 1024 * 1024 * 1024;
 
 /** Where a linked file may say its bytes are: read through readers' gateways, or a web address. */
-const SCHEMES = ['ipfs://', 'ar://', 'https://'] as const;
+const SCHEMES: readonly string[] = [...CARRIERS.map((c) => `${CARRIER_SCHEME[c]}://`), 'https://'];
 
 /**
  * What's wrong with an address as typed, if anything (`empty` before anything is typed; `pending`
- * while the SDK's check is still loading).
+ * while the SDK's check is still loading). From the SDK's own rules: `encrypted`, an encrypted
+ * Swarm reference (it carries its decryption key: never in a public, permanent record); `mutable`,
+ * a name that can be pointed at other content (ENS, IPNS); `unpublishable`, a fragment, a web3://
+ * with no chain id, or too long; `shape`, anything else malformed.
  */
-export type LocatorCheck = 'ok' | 'empty' | 'pending' | 'scheme' | 'chars' | 'shape';
+export type LocatorCheck =
+  | 'ok'
+  | 'empty'
+  | 'pending'
+  | 'scheme'
+  | 'chars'
+  | 'shape'
+  | 'encrypted'
+  | 'mutable'
+  | 'unpublishable';
 
-/** The SDK's checkLocator verdict, as far as the dialog needs it. */
-export type SdkLocatorCheck = (locator: string) => { readonly ok: boolean };
+/** The SDK's checkLocator verdict, as far as the dialog needs it (its rule, for the words). */
+export type SdkLocatorCheck = (locator: string) => {
+  readonly ok: boolean;
+  readonly rule?: LocatorRule;
+};
+
+/** The SDK's rule as this dialog words it: a rule the SDK adds fails to compile until worded. */
+const SDK_RULE: Readonly<Record<LocatorRule, LocatorCheck>> = {
+  'encrypted-reference': 'encrypted',
+  'mutable-name': 'mutable',
+  'not-publishable': 'unpublishable',
+  'bad-id': 'shape',
+  'bad-path': 'shape',
+};
 
 export function checkLocator(text: string, sdk: SdkLocatorCheck | undefined): LocatorCheck {
   if (text === '') return 'empty';
@@ -32,7 +61,9 @@ export function checkLocator(text: string, sdk: SdkLocatorCheck | undefined): Lo
   if (!scheme || text.length === scheme.length) return 'scheme';
   // Whether it could ever be read is the SDK's to say (protocol semantics stay there).
   if (!sdk) return 'pending';
-  return sdk(text).ok ? 'ok' : 'shape';
+  const check = sdk(text);
+  if (check.ok) return 'ok';
+  return check.rule ? SDK_RULE[check.rule] : 'shape';
 }
 
 /** A web address: readers fetch it only once they allow that site (not by default). */

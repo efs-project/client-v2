@@ -28,6 +28,14 @@ export type GatewayLists = {
   readonly [C in Carrier as (typeof GATEWAY_LIST)[C]]: readonly Endpoint[];
 };
 
+/**
+ * The Swarm Foundation's free upload service: named in Settings → Swarm uploads and offered by
+ * name in the upload dialog, used only when chosen there (a trial: it decides how long to keep a
+ * file), never saved as the person's upload node (PM, 2026-12-01).
+ */
+export const FOUNDATION_UPLOAD = 'https://api.gateway.ethswarm.org';
+export const FOUNDATION_UPLOAD_HOST = 'api.gateway.ethswarm.org';
+
 /** The carrier a location's scheme names, if it's one of them. */
 export const carrierOf = (scheme: string): Carrier | undefined =>
   CARRIERS.find((c) => CARRIER_SCHEME[c] === scheme);
