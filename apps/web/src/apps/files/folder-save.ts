@@ -10,11 +10,20 @@
 
 import type { Efs, Lens, NameCheck } from '@efs/sdk';
 import type { EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
-import type { CreateFileReview, EntryRef, FolderRef, ParentRef } from '@efs/sdk/files';
+import type {
+  CreateFileReview,
+  EntryRef,
+  FolderRef,
+  ParentRef,
+  RetrievalCheck,
+} from '@efs/sdk/files';
 import type { TagPlace, TagReview, TagTarget } from '@efs/sdk/tags';
 import { markEach } from '../../platform/marks.ts';
-import { onLocalChain } from '../../platform/settings/model.ts';
+import { type Carrier, carrierOf, gatewaysOf } from '../../platform/settings/carriers.ts';
+import { type EffectiveNetwork, onLocalChain, swarmNodeOf } from '../../platform/settings/model.ts';
+import { hasGateway, publicGatewayHosts } from '../../platform/settings/public-gateways.ts';
 import type { AppHost } from '../../shell/apps.ts';
+import { openSettings } from '../../shell/network-indicator.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import {
   heldMessage,
@@ -44,6 +53,7 @@ import { tRich } from '../../ui/rich.ts';
 import { labelParts, type VisibleParts } from '../../ui/visible-text.ts';
 import { approvalsLine } from './approvals.ts';
 import { attachNotice } from './attach-notice.ts';
+import { placeLens } from './folder-model.ts';
 import type { PickerSelection } from './folder-picker.ts';
 import {
   type AnyFolderPlan,
@@ -69,6 +79,18 @@ import {
   type SdkLocatorCheck,
 } from './link-model.ts';
 import type { NavStep } from './navigation.ts';
+import { readerOf } from './object-kind.ts';
+import {
+  batchId,
+  checkBatch,
+  FOUNDATION_UPLOAD,
+  isLocalEndpoint,
+  originOf,
+  type Retention,
+  retentionOf,
+  sameServer,
+  verifiedVia,
+} from './swarm-upload-model.ts';
 import type { TagPick } from './tag-picker.ts';
 import { pathParts } from './topic-model.ts';
 import { authorLabel } from './who.ts';
@@ -102,7 +124,79 @@ const LOCATOR_RULE: Record<Exclude<LocatorCheck, 'ok' | 'empty' | 'pending'>, Me
   scheme: 'files.link.schemeRule',
   chars: 'files.link.charsRule',
   shape: 'files.link.shapeRule',
+  encrypted: 'files.link.encryptedRule',
+  mutable: 'files.link.mutableRule',
+  unpublishable: 'files.link.unpublishableRule',
 };
+
+/** "You have no … gateway, so this can't be read back to check it", per carrier (carriers.ts). */
+const NO_GATEWAY_TO_CHECK = {
+  ipfs: 'files.verify.noGatewayIpfs',
+  arweave: 'files.verify.noGatewayArweave',
+  swarm: 'files.verify.noGatewaySwarm',
+} as const satisfies Record<Carrier, MessageId>;
+
+/** The address step, before any check: no gateway for this carrier, and what the review offers. */
+const NO_GATEWAY_AHEAD = {
+  ipfs: 'files.link.noGatewayIpfs',
+  arweave: 'files.link.noGatewayArweave',
+  swarm: 'files.link.noGatewaySwarm',
+} as const satisfies Record<Carrier, MessageId>;
+
+/** What a read-back that didn't verify says (the SDK's RetrievalCheck status). */
+const UNVERIFIED = {
+  MISMATCH: 'files.verify.mismatch',
+  UNAVAILABLE: 'files.verify.unavailable',
+  POLICY_BLOCKED: 'files.verify.blocked',
+  UNSUPPORTED_LOCATOR: 'files.verify.unsupported',
+  MUTABLE: 'files.verify.mutable',
+} as const satisfies Record<Exclude<RetrievalCheck['status'], 'VERIFIED'>, MessageId>;
+
+/** The carrier of a locator's scheme, if it's one (ipfs://, ar://, bzz://). */
+const carrierOfLocator = (locator: string): Carrier | undefined =>
+  carrierOf(locator.slice(0, Math.max(0, locator.indexOf('://'))).toLowerCase());
+
+/**
+ * "Upload to Swarm" (docs/design/swarm.md): where it goes, then each step's outcome.
+ * - `target`: the person's own Bee node (Settings → Swarm uploads, saved there before the first
+ *   request) or the Swarm Foundation's trial service (chosen here each time, never with a batch).
+ * - `editing` until Upload; `uploading`; `checking` reads it back through their Swarm gateways;
+ *   `verified` only when that read matched the fingerprint made here; `unverified` otherwise.
+ */
+type SwarmTarget = 'own' | 'trial';
+interface SwarmState {
+  readonly target: SwarmTarget;
+  /** The person's own node, as typed (prefilled from Settings → Swarm uploads). */
+  readonly endpoint: string;
+  readonly batch: string;
+  /** The person left a field or pressed Upload: its rule shows from then on. */
+  readonly touched?: boolean;
+  readonly step: 'editing' | 'uploading' | 'checking' | 'unverified' | 'verified';
+  /** How long it's kept: the person's own local Bee's estimate, asked when they press for it. */
+  readonly retention?: Retention | 'asking';
+  /** What the upload answered: the address to publish (the SDK's spelling), and the claim. */
+  readonly uploaded?: {
+    readonly locator: string;
+    readonly length: bigint;
+    readonly sha256: `0x${string}`;
+    /** The origin it went to (the read-back's "same server"). */
+    readonly endpoint: string;
+  };
+  /** The last read-back, and whether there was no Swarm gateway then (kept as it was). */
+  readonly check?: RetrievalCheck;
+  readonly noGateway?: boolean;
+  /** The Swarm gateway origins that read went through (its offers are about these). */
+  readonly readers?: readonly string[];
+  /** The origin the verified bytes came from. */
+  readonly via?: string;
+  /** Re-reading after the person added a gateway (or pressed Check again): its button loads. */
+  readonly rechecking?: boolean;
+  readonly problem?:
+    | { readonly kind: 'refused'; readonly httpStatus: number }
+    | { readonly kind: 'unavailable' | 'bad-answer' | 'client-error' | 'gateway-failed' };
+  /** Said once, under the step: saved to Settings, or a gateway not ready yet. */
+  readonly note?: MessageId;
+}
 
 /** checkText (the chain's text grammar, for a tag's name), loaded when a name is first typed. */
 type CheckText = (text: string) => { ok: true } | { ok: false; code: number; rule: string };
@@ -247,8 +341,16 @@ type NotSent = {
 type Phase =
   | { readonly phase: 'closed' }
   | { readonly phase: 'naming'; readonly value: string }
-  /** An upload stored elsewhere and linked: its name, and the address typed so far. */
-  | { readonly phase: 'linking'; readonly name: string; readonly locator: string }
+  /**
+   * An upload stored elsewhere and linked: its name, and the address typed so far. `reached`: a
+   * Swarm upload stopped mid-way may already have reached that host (said, never assumed away).
+   */
+  | {
+      readonly phase: 'linking';
+      readonly name: string;
+      readonly locator: string;
+      readonly reached?: string;
+    }
   | { readonly phase: 'picking' }
   | { readonly phase: 'planning'; readonly request: FolderRequest }
   | {
@@ -278,7 +380,19 @@ type Phase =
       /** Why the last Send stopped before sending (the journal couldn't be read). */
       readonly note?: MessageId;
     }
-  | { readonly phase: 'unconfirmed' };
+  | { readonly phase: 'unconfirmed' }
+  /**
+   * A linked file's address didn't read back as its bytes (LOCATION_UNVERIFIED, PM D1): Check
+   * again; for an address the person pasted, also "Link it without checking". Never for one just
+   * uploaded to Swarm here, where a failed read-back means something's wrong (PM, 2026-12-01).
+   */
+  | {
+      readonly phase: 'unverified';
+      readonly request: Extract<FolderRequest, { kind: 'createFile' }>;
+      readonly check: RetrievalCheck;
+      readonly uploaded: boolean;
+    }
+  | { readonly phase: 'swarm'; readonly name: string; readonly swarm: SwarmState };
 
 /** An upload's bytes; a file too large to read here has none, and is only ever linked. */
 function uploadBytes(ask: Extract<FolderAsk, { kind: 'upload' }>): Uint8Array {
@@ -337,6 +451,16 @@ export class EfsFolderSave extends EfsElement {
   /** The SDK's checkName, once loaded: until then a name can't be reviewed. */
   #checkName = state<CheckName | undefined>(undefined);
   #checkText = state<CheckText | undefined>(undefined);
+  /** A Swarm upload's or read-back's own abort, under the opening's (Back, Close). */
+  #swarmRun: AbortController | undefined;
+  /** Each Swarm run (start, upload, Back): a result from an earlier one is dropped. */
+  #swarmGen = 0;
+  /** A pasted address's check is running again (after public gateways were added). */
+  #rechecking = state(false);
+  /** The dialog's own live region: each step's words, said once (#announce). */
+  #said = state('');
+  /** The current linked-file plan came from an upload here, verified through `via` (review). */
+  #swarmVerified: { readonly via: string | undefined; readonly endpoint: string } | undefined;
   /** The SDK's checkLocator, loaded when an address is first asked for. */
   #checkLocator = state<SdkLocatorCheck | undefined>(undefined);
   /** The fingerprint of the upload being linked (one ask at a time). */
@@ -388,6 +512,11 @@ export class EfsFolderSave extends EfsElement {
   open(ask: FolderAsk): void {
     this.#controller?.abort();
     this.#controller = new AbortController();
+    this.#swarmGen++;
+    this.#swarmRun?.abort();
+    this.#swarmVerified = undefined;
+    this.#rechecking.set(false);
+    this.#said.set('');
     this.#plans = 0;
     this.dataset.plans = '0';
     this.#personInput = false;
@@ -497,8 +626,11 @@ export class EfsFolderSave extends EfsElement {
 
   #close(): void {
     this.#controller?.abort();
+    this.#swarmGen++;
+    this.#swarmRun?.abort();
     const s = this.#phase.get();
     if (s.phase === 'sending') return;
+    this.#swarmVerified = undefined;
     // A RESPLIT ask closed is "Not now": nothing is cancelled, the save stays (sdk-v2 a03ba84).
     const progress = s.phase === 'review' ? s.sent?.progress : undefined;
     if (s.phase === 'review' && s.sent?.outcome.kind === 'resplit' && progress) {
@@ -508,6 +640,14 @@ export class EfsFolderSave extends EfsElement {
     }
     if (s.phase === 'review' && s.sent?.sequenceId) void this.#drop(s.writer, s.sent.sequenceId);
     this.#phase.set({ phase: 'closed' });
+  }
+
+  /**
+   * The realm changed under an open dialog (another network or deployment): what it planned
+   * belongs to the old one, so it closes. A save already sending keeps going (the banner has it).
+   */
+  dismiss(): void {
+    if (this.#phase.get().phase !== 'closed') this.#close();
   }
 
   #request(ask: FolderAsk, name: string): FolderRequest {
@@ -550,7 +690,13 @@ export class EfsFolderSave extends EfsElement {
 
   async #plan(request: FolderRequest): Promise<void> {
     const efs = this.efs;
-    const lens = this.lens;
+    // A request into a folder is planned through that folder's own Lens, made for this SDK
+    // instance: the listing's may be for another folder or a reader session being rebuilt (a
+    // gateway added from inside the dialog), and a save must never land where it wasn't asked.
+    const lens =
+      efs && (request.kind === 'createFile' || request.kind === 'createFolder')
+        ? placeLens(efs, request.folder, readerOf(this.host))
+        : this.lens;
     const signal = this.#controller?.signal;
     if (!efs || !lens || !signal) return;
     // How many plans this opening made, on the element (data-plans): a second plan racing the
@@ -569,6 +715,17 @@ export class EfsFolderSave extends EfsElement {
       const plan = await planRequest(await loadPlanners(), efs, writer, request, lens, signal);
       if (signal.aborted) return;
       if (plan.status === 'PLANNED') this.#phase.set({ phase: 'review', request, plan, writer });
+      else if (plan.status === 'LOCATION_UNVERIFIED' && request.kind === 'createFile') {
+        this.#phase.set({
+          phase: 'unverified',
+          request,
+          check: plan.check,
+          uploaded: this.#swarmVerified !== undefined,
+        });
+        // The reason takes focus (and is read out), whatever had it in the step before.
+        void this.#focusSoon('.efs-link-unverified-message');
+      } else if (plan.status === 'LOCATION_UNVERIFIED')
+        this.#phase.set({ phase: 'plan-failed', request, code: 'CLIENT_ERROR' });
       else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
         // A tag's name: one statement, refused as a whole (its own codes, named apart).
         this.#phase.set({
@@ -613,11 +770,26 @@ export class EfsFolderSave extends EfsElement {
       // words. Any other MISUSE is a client bug (names are checked before Review): reported as one.
       const code = (error as { details?: { code?: unknown } }).details?.code;
       // A linked file the SDK refuses (its address, as the chain would store it): said as that.
+      // A web address on a private or local network is refused before anything is fetched (the
+      // SDK's allowOrigins rule): such an address can't be checked, nor read by anyone else.
       const linked = request.kind === 'createFile' && !(request.content instanceof Uint8Array);
+      const privateHost =
+        linked &&
+        !(request.content instanceof Uint8Array) &&
+        request.content.verify !== false &&
+        isHttps(request.content.locator) &&
+        (error as { code?: unknown }).code === 'MISUSE';
       this.#phase.set({
         phase: 'plan-failed',
         request,
-        code: code === 'INTO_ITSELF' ? 'INTO_ITSELF' : linked ? 'BAD_LOCATOR' : 'CLIENT_ERROR',
+        code:
+          code === 'INTO_ITSELF'
+            ? 'INTO_ITSELF'
+            : privateHost
+              ? 'PRIVATE_HOST'
+              : linked
+                ? 'BAD_LOCATOR'
+                : 'CLIENT_ERROR',
       });
     }
   }
@@ -1084,10 +1256,11 @@ export class EfsFolderSave extends EfsElement {
    * "Store it elsewhere and link it": to the address step, fingerprinting the picked file on this
    * device meanwhile (once per ask). Nothing is uploaded or fetched.
    */
-  #startLinking(name: string, locator = ''): void {
+  #startLinking(name: string, locator = '', reached?: string): void {
     const ask = this.#ask.get();
     if (ask?.kind !== 'upload') return;
-    this.#phase.set({ phase: 'linking', name, locator });
+    this.#swarmVerified = undefined;
+    this.#phase.set({ phase: 'linking', name, locator, ...(reached ? { reached } : {}) });
     if (!this.#checkLocator.get()) {
       import('@efs/sdk')
         .then(({ checkLocator: sdk }) => this.#checkLocator.set(sdk))
@@ -1115,7 +1288,12 @@ export class EfsFolderSave extends EfsElement {
   }
 
   /** The address step: the fingerprint made here, and where the person stored the file. */
-  #linking(ask: Extract<FolderAsk, { kind: 'upload' }>, name: string, locator: string) {
+  #linking(
+    ask: Extract<FolderAsk, { kind: 'upload' }>,
+    name: string,
+    locator: string,
+    reached?: string,
+  ) {
     const t = this.host.translator.t.bind(this.host.translator);
     const fp = this.#fingerprint.get();
     const print = fp?.of === ask ? fp.value : { status: 'reading' as const };
@@ -1124,6 +1302,7 @@ export class EfsFolderSave extends EfsElement {
     const can = ready && print.status === 'done' && check === 'ok';
     const review = () => {
       if (!can || print.status !== 'done') return;
+      this.#swarmVerified = undefined;
       void this.#plan({
         kind: 'createFile',
         folder: ask.folder,
@@ -1132,8 +1311,25 @@ export class EfsFolderSave extends EfsElement {
         mediaType: ask.mediaType,
       });
     };
+    // Where the review reads it once to check it: the carrier's gateways (named), or for a web
+    // address, that site itself (PM D1: reading it tells that server which address is checked).
+    const carrier = check === 'ok' ? carrierOfLocator(locator) : undefined;
+    const network = this.#network();
+    const readers =
+      carrier && network
+        ? gatewaysOf(network, carrier).map((e) => new URL(e.url).host)
+        : check === 'ok' && isHttps(locator)
+          ? [new URL(locator).host]
+          : [];
     return html`<div class="wa-stack wa-gap-s efs-link">
         <p>${t('files.link.intro', { name })}</p>
+        ${
+          reached
+            ? html`<p class="efs-quiet efs-swarm-reached">
+                ${t('files.swarm.stoppedMayHave', { host: reached })}
+              </p>`
+            : nothing
+        }
         ${
           print.status === 'reading'
             ? html`<p class="wa-cluster wa-gap-xs efs-quiet" role="status">
@@ -1167,6 +1363,7 @@ export class EfsFolderSave extends EfsElement {
               phase: 'linking',
               name,
               locator: (event.target as HTMLInputElement).value.trim(),
+              ...(reached ? { reached } : {}),
             })}
           @keydown=${(event: KeyboardEvent) => {
             if (event.key === 'Enter') review();
@@ -1184,6 +1381,37 @@ export class EfsFolderSave extends EfsElement {
             ? html`<p class="efs-quiet efs-link-https">${t('files.link.httpsNote')}</p>`
             : nothing
         }
+        ${
+          check !== 'ok'
+            ? nothing
+            : readers.length > 0
+              ? html`<p class="efs-quiet efs-link-readers">
+                  ${t('files.link.readOnce', { hosts: readers.join(', ') })}
+                </p>`
+              : carrier
+                ? html`<p class="efs-quiet efs-link-readers">${t(NO_GATEWAY_AHEAD[carrier])}</p>`
+                : nothing
+        }
+        <div class="wa-stack wa-gap-2xs efs-swarm-offer">
+          <p class="efs-quiet">${t('files.swarm.offerHint')}</p>
+          <div>
+            <wa-button
+              size="s"
+              appearance="outlined"
+              class="efs-swarm-start"
+              ?disabled=${print.status !== 'done' || this.#swarmTooBig(ask)}
+              @click=${() => this.#startSwarm(name)}
+              >${t('files.swarm.offer')}</wa-button
+            >
+          </div>
+          ${
+            this.#swarmTooBig(ask)
+              ? html`<p class="efs-quiet">
+                  ${t('files.swarm.tooBig', { limit: Number(this.#swarmLimit() / 1024n / 1024n) })}
+                </p>`
+              : nothing
+          }
+        </div>
         ${
           ready
             ? nothing
@@ -1212,6 +1440,913 @@ export class EfsFolderSave extends EfsElement {
               class="efs-folder-connect"
               @click=${() => this.host.saving.requestWallet()}
               >${t('files.save.connectButton')}</wa-button
+            >`
+      }`;
+  }
+
+  /** The network in effect (its gateway lists), when there is one. */
+  #network(): EffectiveNetwork | undefined {
+    const now = this.host.network.get();
+    return 'network' in now ? now.network : undefined;
+  }
+
+  /** The most this app reads back to check (the SDK's gateway cap): the most it uploads. */
+  #swarmLimit(): bigint {
+    return this.efs?.gateways.maxBytes ?? 50n * 1024n * 1024n;
+  }
+
+  #swarmTooBig(ask: Extract<FolderAsk, { kind: 'upload' }>): boolean {
+    return BigInt(ask.file.size) > this.#swarmLimit();
+  }
+
+  /** The endpoint an upload goes to: the person's own node as typed, or the trial service. */
+  #swarmEndpoint(swarm: SwarmState): string {
+    return swarm.target === 'trial' ? FOUNDATION_UPLOAD : swarm.endpoint;
+  }
+
+  /** A host as said in the copy. */
+  #hostOf(url: string): string {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }
+
+  /**
+   * Says `words` once through the dialog's own live region (it stays mounted while the step's
+   * views change, so a new view's words are never lost), and moves focus to `focus` once shown.
+   */
+  #announce(words: string, focus?: string): void {
+    this.#said.set('');
+    queueMicrotask(() => this.#said.set(words));
+    if (focus) void this.#focusSoon(focus);
+  }
+
+  /** Focus `selector` once it's rendered (a fresh wa-button needs its own first update too). */
+  async #focusSoon(selector: string): Promise<void> {
+    await this.updateComplete;
+    const target = this.querySelector<HTMLElement & { updateComplete?: Promise<unknown> }>(
+      selector,
+    );
+    await target?.updateComplete;
+    target?.focus();
+  }
+
+  /** Sets the Swarm step's state, when the dialog is still on it and on this run. */
+  #swarmSet(gen: number, patch: Partial<SwarmState>): boolean {
+    const now = this.#phase.get();
+    if (gen !== this.#swarmGen || now.phase !== 'swarm') return false;
+    this.#phase.set({ ...now, swarm: { ...now.swarm, ...patch } });
+    return true;
+  }
+
+  /** "Upload it to Swarm instead": the person's own node from Settings, or none (never the trial). */
+  #startSwarm(name: string): void {
+    this.#swarmGen++;
+    this.#swarmRun?.abort();
+    const saved = this.#network()?.swarmUpload;
+    this.#phase.set({
+      phase: 'swarm',
+      name,
+      swarm: {
+        target: 'own',
+        endpoint: saved?.endpoint ?? '',
+        batch: saved?.batch ?? '',
+        step: 'editing',
+      },
+    });
+    this.#announce(this.host.translator.t('files.swarm.heading'), '.efs-swarm-heading');
+  }
+
+  /** A field or the target changed: back to editing, nothing asked of any server. */
+  #swarmEdit(patch: Partial<Pick<SwarmState, 'target' | 'endpoint' | 'batch' | 'touched'>>): void {
+    const s = this.#phase.get();
+    if (s.phase !== 'swarm' || s.swarm.step !== 'editing') return;
+    const { target, endpoint, batch, touched } = { ...s.swarm, ...patch };
+    // The last answer about the batch stands while the node, batch and target are unchanged.
+    const same =
+      target === s.swarm.target && endpoint === s.swarm.endpoint && batch === s.swarm.batch;
+    const retention = same ? s.swarm.retention : undefined;
+    this.#phase.set({
+      ...s,
+      swarm: {
+        target,
+        endpoint,
+        batch,
+        ...(touched ? { touched } : {}),
+        ...(retention && retention !== 'asking' ? { retention } : {}),
+        ...(same && s.swarm.problem ? { problem: s.swarm.problem } : {}),
+        ...(s.swarm.note ? { note: s.swarm.note } : {}),
+        step: 'editing',
+      },
+    });
+  }
+
+  /** What's wrong with the own-node fields, if anything (shown once touched). */
+  #swarmFieldError(swarm: SwarmState): { endpoint?: MessageId; batch?: MessageId } {
+    if (swarm.target === 'trial') return {};
+    const endpoint =
+      swarm.endpoint === ''
+        ? 'files.swarm.endpointNeeded'
+        : swarmNodeOf(swarm.endpoint)
+          ? undefined
+          : 'files.swarm.endpointRule';
+    const batch = checkBatch(swarm.batch) === 'bad' ? 'files.swarm.batchRule' : undefined;
+    return { ...(endpoint ? { endpoint } : {}), ...(batch ? { batch } : {}) };
+  }
+
+  /**
+   * "Check how long it's kept": asked of the person's own Bee node on this computer only, with
+   * their batch (swarmStamp), and only when they press it. Any other server could claim any
+   * lifetime, so its retention stays unknown.
+   */
+  async #askStamp(): Promise<void> {
+    const s = this.#phase.get();
+    if (s.phase !== 'swarm' || s.swarm.step !== 'editing' || s.swarm.target !== 'own') return;
+    const { endpoint, batch } = s.swarm;
+    if (!isLocalEndpoint(endpoint) || checkBatch(batch) !== 'ok') return;
+    const gen = this.#swarmGen;
+    const signal = this.#controller?.signal;
+    this.#phase.set({ ...s, swarm: { ...s.swarm, retention: 'asking' } });
+    let retention: Retention = { kind: 'unknown' };
+    try {
+      const { swarmStamp } = await import('@efs/sdk/swarm');
+      retention = retentionOf(
+        await swarmStamp({ endpoint, batchId: batchId(batch), ...(signal ? { signal } : {}) }),
+      );
+    } catch (error) {
+      console.error(error);
+    }
+    const now = this.#phase.get();
+    if (gen !== this.#swarmGen || now.phase !== 'swarm') return;
+    if (now.swarm.endpoint !== endpoint || now.swarm.batch !== batch) return;
+    this.#phase.set({ ...now, swarm: { ...now.swarm, retention } });
+    this.#announce(this.#keptWords(now.swarm, retention));
+  }
+
+  /** How long it's kept, in words. */
+  #keptWords(swarm: SwarmState, retention = swarm.retention): string {
+    const t = this.host.translator.t.bind(this.host.translator);
+    if (swarm.target === 'trial') return t('files.swarm.keptTrial');
+    if (retention === 'asking') return t('files.swarm.keptAsking');
+    if (retention?.kind === 'estimate')
+      return retention.days < 1
+        ? t('files.swarm.keptUnderDay')
+        : t('files.swarm.keptEstimate', { days: retention.days });
+    if (retention?.kind === 'unusable') return t('files.swarm.keptUnusable');
+    return t(isLocalEndpoint(swarm.endpoint) ? 'files.swarm.keptAsk' : 'files.swarm.keptUnknown');
+  }
+
+  /**
+   * Upload: the person's own node is saved to Settings → Swarm uploads first (every request goes
+   * to an endpoint Settings shows), then the bytes go, then they're read back. Never "stored"
+   * before that read; never with a batch to the trial service.
+   */
+  async #swarmUpload(ask: Extract<FolderAsk, { kind: 'upload' }>): Promise<void> {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const s = this.#phase.get();
+    const fp = this.#fingerprint.get();
+    const print = fp?.of === ask ? fp.value : undefined;
+    if (s.phase !== 'swarm' || s.swarm.step !== 'editing' || print?.status !== 'done') return;
+    const errors = this.#swarmFieldError(s.swarm);
+    if (errors.endpoint || errors.batch) {
+      this.#phase.set({ ...s, swarm: { ...s.swarm, touched: true } });
+      this.#announce(
+        t(errors.endpoint ?? errors.batch ?? 'files.swarm.endpointRule'),
+        errors.endpoint ? 'wa-input.efs-swarm-endpoint' : 'wa-input.efs-swarm-batch',
+      );
+      return;
+    }
+    // The person's own Bee said this batch can't stamp now: said again, and nothing goes out.
+    if (typeof s.swarm.retention === 'object' && s.swarm.retention.kind === 'unusable') {
+      this.#announce(t('files.swarm.keptUnusable'), '.efs-swarm-kept');
+      return;
+    }
+    const gen = ++this.#swarmGen;
+    this.#swarmRun?.abort();
+    const run = new AbortController();
+    this.#swarmRun = run;
+    this.#controller?.signal.addEventListener('abort', () => run.abort(), { once: true });
+    const own = s.swarm.target === 'own';
+    const endpoint = own ? swarmNodeOf(s.swarm.endpoint) : FOUNDATION_UPLOAD;
+    if (!endpoint) return;
+    const batch = own && checkBatch(s.swarm.batch) === 'ok' ? batchId(s.swarm.batch) : undefined;
+    const host = this.#hostOf(endpoint);
+    // A new try says only its own outcome: the last one's problem and note go.
+    const { problem: _problem, note: _note, ...fields } = s.swarm;
+    this.#phase.set({ ...s, swarm: { ...fields, step: 'uploading', touched: true } });
+    // Saved to Settings before the first request to it (PM, 2026-12-01).
+    let note: MessageId | undefined;
+    if (own) {
+      const saved = this.#network()?.swarmUpload;
+      if (saved?.endpoint !== endpoint || (saved.batch ?? undefined) !== batch) {
+        const result = await this.host.saveSwarmUpload({ endpoint, ...(batch ? { batch } : {}) });
+        if (result !== 'SAVED') {
+          this.#swarmSet(gen, { step: 'editing', problem: { kind: 'client-error' } });
+          this.#announce(t('files.swarm.failed'), '.efs-swarm-problem');
+          return;
+        }
+        note = 'files.swarm.savedToSettings';
+      }
+    }
+    if (!this.#swarmSet(gen, note ? { note } : {})) return;
+    this.#announce(t('files.swarm.uploading', { host }));
+    try {
+      const { uploadToSwarm } = await import('@efs/sdk/swarm');
+      const bytes = ask.bytes ?? new Uint8Array(await ask.file.arrayBuffer());
+      if (run.signal.aborted) return;
+      const result = await uploadToSwarm({
+        endpoint,
+        bytes,
+        name: s.name,
+        ...(ask.mediaType ? { contentType: ask.mediaType } : {}),
+        ...(batch ? { postageBatchId: batch } : {}),
+        signal: run.signal,
+      });
+      if (run.signal.aborted || gen !== this.#swarmGen) return;
+      switch (result.status) {
+        case 'UPLOADED':
+          // The SDK hashed the bytes it sent; they're the ones fingerprinted here, or it's a bug.
+          if (result.sha256 !== print.sha256 || result.length !== print.length) {
+            this.#swarmSet(gen, { step: 'editing', problem: { kind: 'client-error' } });
+            this.#announce(t('files.swarm.failed'), '.efs-swarm-problem');
+            return;
+          }
+          this.#swarmSet(gen, {
+            uploaded: {
+              locator: result.locator,
+              length: result.length,
+              sha256: result.sha256,
+              endpoint,
+            },
+          });
+          await this.#swarmCheck(gen);
+          return;
+        case 'REFUSED':
+          this.#swarmSet(gen, {
+            step: 'editing',
+            problem: { kind: 'refused', httpStatus: result.httpStatus },
+          });
+          break;
+        case 'UNAVAILABLE':
+          this.#swarmSet(gen, { step: 'editing', problem: { kind: 'unavailable' } });
+          break;
+        case 'BAD_ANSWER':
+          this.#swarmSet(gen, { step: 'editing', problem: { kind: 'bad-answer' } });
+          break;
+        default: {
+          const unknown: never = result;
+          void unknown;
+          this.#swarmSet(gen, { step: 'editing', problem: { kind: 'client-error' } });
+        }
+      }
+      const now = this.#phase.get();
+      if (now.phase === 'swarm')
+        this.#announce(this.#problemWords(now.swarm), '.efs-swarm-problem');
+    } catch (error) {
+      if (run.signal.aborted || gen !== this.#swarmGen) return;
+      console.error(error);
+      this.#swarmSet(gen, { step: 'editing', problem: { kind: 'client-error' } });
+      this.#announce(t('files.swarm.failed'), '.efs-swarm-problem');
+    }
+  }
+
+  /** A failed upload's words (the step's problem). */
+  #problemWords(swarm: SwarmState): string {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const host = this.#hostOf(this.#swarmEndpoint(swarm));
+    const problem = swarm.problem;
+    if (!problem) return '';
+    switch (problem.kind) {
+      case 'refused':
+        return problem.httpStatus === 401 || problem.httpStatus === 403
+          ? t('files.swarm.refusedNotAllowed', { host, status: problem.httpStatus })
+          : problem.httpStatus === 413
+            ? t('files.swarm.refusedTooBig', { host, status: problem.httpStatus })
+            : t('files.swarm.refused', { host, status: problem.httpStatus });
+      case 'unavailable':
+        return t(
+          isLocalEndpoint(this.#swarmEndpoint(swarm))
+            ? 'files.swarm.unavailableLocal'
+            : 'files.swarm.unavailable',
+          { host },
+        );
+      case 'bad-answer':
+        return t('files.swarm.badAnswer', { host });
+      case 'gateway-failed':
+        return t('files.gateway.failed');
+      case 'client-error':
+        return t('files.swarm.failed');
+    }
+  }
+
+  /** Read it back through the person's Swarm gateways; verified only when it matches. */
+  async #swarmCheck(gen: number): Promise<void> {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const s = this.#phase.get();
+    if (gen !== this.#swarmGen || s.phase !== 'swarm' || !s.swarm.uploaded) return;
+    const run = this.#swarmRun ?? new AbortController();
+    this.#swarmRun = run;
+    this.#swarmSet(gen, { step: 'checking' });
+    // The reader session may be opening again (a gateway just added): wait for it, never return
+    // with the step stuck on "checking".
+    const efs = this.efs ?? ((await this.#newReader(gen, run.signal)) ? this.efs : undefined);
+    if (run.signal.aborted || gen !== this.#swarmGen) return;
+    const { locator, length, sha256 } = s.swarm.uploaded;
+    const network = this.#network();
+    const listed = network ? gatewaysOf(network, 'swarm').filter((e) => e.enabled) : [];
+    // The gateways at the time of this read: what the result's offers are about (kept with it,
+    // so a gateway added meanwhile never swaps the words or the buttons under the person).
+    const readers = listed.flatMap((e) => originOf(e.url) ?? []);
+    const noGateway = readers.length === 0;
+    const hosts = listed.map((e) => this.#hostOf(e.url));
+    if (hosts.length > 0) this.#announce(t('files.swarm.checking', { hosts: hosts.join(', ') }));
+    let check: RetrievalCheck | undefined;
+    try {
+      if (efs) {
+        const { checkRetrieval } = await import('@efs/sdk/files');
+        check = await checkRetrieval(efs, { locator, length, sha256 }, { signal: run.signal });
+      }
+    } catch (error) {
+      if (run.signal.aborted || gen !== this.#swarmGen) return;
+      console.error(error);
+    }
+    if (run.signal.aborted || gen !== this.#swarmGen) return;
+    if (check?.status === 'VERIFIED') {
+      const via = verifiedVia(check);
+      const set: Partial<SwarmState> = {
+        step: 'verified',
+        check,
+        noGateway,
+        readers,
+        rechecking: false,
+      };
+      if (!this.#swarmSet(gen, via ? { ...set, via } : set)) return;
+      this.#announce(t('files.swarm.verified'), '.efs-swarm-message');
+      return;
+    }
+    const now = this.#phase.get();
+    if (now.phase !== 'swarm' || gen !== this.#swarmGen) return;
+    // A failed read drops any earlier result's server and problem: only this one is said.
+    const { via: _via, problem: _problem, check: _check, ...rest } = now.swarm;
+    this.#phase.set({
+      ...now,
+      swarm: {
+        ...rest,
+        step: 'unverified',
+        noGateway,
+        readers,
+        rechecking: false,
+        ...(check ? { check } : { problem: { kind: 'client-error' } }),
+      },
+    });
+    const after = this.#phase.get();
+    if (after.phase === 'swarm')
+      this.#announce(this.#unverifiedWords(after.swarm), '.efs-swarm-message');
+  }
+
+  /** Why the read-back after an upload didn't verify, in words. */
+  #unverifiedWords(swarm: SwarmState): string {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const host = this.#hostOf(swarm.uploaded?.endpoint ?? this.#swarmEndpoint(swarm));
+    const check = swarm.check;
+    if (swarm.noGateway) return t('files.swarm.noGateway', { host });
+    if (!check || check.status === 'VERIFIED') return t('files.swarm.failed');
+    if (check.status === 'MISMATCH') return t('files.swarm.mismatch', { host });
+    if (check.status === 'UNAVAILABLE') return t('files.swarm.notYetRead');
+    return t(UNVERIFIED[check.status]);
+  }
+
+  /** Back to the Swarm step's fields from a result (the same file, upload again or elsewhere). */
+  #swarmBack(): void {
+    const s = this.#phase.get();
+    if (s.phase !== 'swarm') return;
+    this.#swarmGen++;
+    this.#swarmRun?.abort();
+    const { target, endpoint, batch } = s.swarm;
+    this.#phase.set({ ...s, swarm: { target, endpoint, batch, step: 'editing' } });
+    void this.#focusSoon('.efs-swarm-heading');
+  }
+
+  /** Back to the address step; an upload stopped mid-way may already have reached its host. */
+  #swarmToLinking(): void {
+    const s = this.#phase.get();
+    if (s.phase !== 'swarm') return;
+    const reached =
+      s.swarm.step === 'uploading' ? this.#hostOf(this.#swarmEndpoint(s.swarm)) : undefined;
+    this.#swarmGen++;
+    this.#swarmRun?.abort();
+    this.#startLinking(s.name, '', reached);
+    void this.#focusSoon('wa-button.efs-swarm-start');
+  }
+
+  /** Verified: the EFS record is planned with the SDK's address, read back once more (D1). */
+  #swarmReview(ask: Extract<FolderAsk, { kind: 'upload' }>): void {
+    const s = this.#phase.get();
+    if (s.phase !== 'swarm' || s.swarm.step !== 'verified' || !s.swarm.uploaded) return;
+    const { locator, length, sha256, endpoint } = s.swarm.uploaded;
+    this.#swarmVerified = { via: s.swarm.via, endpoint };
+    void this.#plan({
+      kind: 'createFile',
+      folder: ask.folder,
+      name: s.name,
+      content: { kind: 'external', length, sha256, locator, verify: true },
+      mediaType: ask.mediaType,
+    });
+  }
+
+  /**
+   * Waits for the reader session to have the person's new gateway list (a new SDK instance),
+   * for this opening only. False when it didn't come in time or the dialog moved on.
+   */
+  async #newReader(gen: number, signal: AbortSignal | undefined): Promise<boolean> {
+    const before = this.efs;
+    for (let i = 0; i < 100; i++) {
+      if (signal?.aborted || gen !== this.#swarmGen) return false;
+      if (this.efs && this.efs !== before) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  }
+
+  /**
+   * "Add {host} to your Swarm gateways" (said: it will see the person's IP and which Swarm files
+   * they read), or public gateways for Swarm: saved to Settings, then read back again.
+   */
+  async #swarmAddGateway(kind: 'endpoint' | 'public'): Promise<void> {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const s = this.#phase.get();
+    if (s.phase !== 'swarm' || !s.swarm.uploaded) return;
+    const gen = this.#swarmGen;
+    const signal = this.#controller?.signal;
+    const endpoint = s.swarm.uploaded.endpoint;
+    this.#swarmSet(gen, { rechecking: true });
+    this.#announce(t('files.swarm.adding'));
+    const result =
+      kind === 'endpoint'
+        ? await this.host.addGateway('swarm', originOf(endpoint) ?? endpoint)
+        : await this.host.usePublicGateways('swarm');
+    if (result !== 'SAVED') {
+      this.#swarmSet(gen, { rechecking: false, problem: { kind: 'gateway-failed' } });
+      this.#announce(t('files.gateway.failed'));
+      return;
+    }
+    if (!(await this.#newReader(gen, signal))) {
+      this.#swarmSet(gen, { rechecking: false, note: 'files.swarm.notReadyYet' });
+      this.#announce(t('files.swarm.notReadyYet'));
+      return;
+    }
+    await this.#swarmCheck(gen);
+  }
+
+  /** Check again after an upload: the same read, the result said where focus already is. */
+  async #swarmCheckAgain(): Promise<void> {
+    const s = this.#phase.get();
+    if (s.phase !== 'swarm' || !s.swarm.uploaded) return;
+    this.#swarmSet(this.#swarmGen, { rechecking: true });
+    await this.#swarmCheck(this.#swarmGen);
+  }
+
+  /** A pasted address's check, again, after the person set a gateway (public, or their own). */
+  async #unverifiedUsePublic(carrier: Carrier): Promise<void> {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const s = this.#phase.get();
+    if (s.phase !== 'unverified') return;
+    const gen = this.#swarmGen;
+    const signal = this.#controller?.signal;
+    this.#rechecking.set(true);
+    this.#announce(t('files.swarm.adding'));
+    if ((await this.host.usePublicGateways(carrier)) !== 'SAVED') {
+      this.#rechecking.set(false);
+      this.#announce(t('files.gateway.failed'));
+      return;
+    }
+    const ready = await this.#newReader(gen, signal);
+    this.#rechecking.set(false);
+    const now = this.#phase.get();
+    if (!ready || now.phase !== 'unverified') {
+      if (!ready) this.#announce(t('files.swarm.notReadyYet'));
+      return;
+    }
+    void this.#plan(now.request);
+  }
+
+  /** The Swarm step: where it goes and what it means; then the upload and its read-back. */
+  #swarmStep(ask: Extract<FolderAsk, { kind: 'upload' }>, name: string, swarm: SwarmState) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const fp = this.#fingerprint.get();
+    const print = fp?.of === ask ? fp.value : undefined;
+    const { step } = swarm;
+    const ready = this.host.saving.availability.get().status === 'READY';
+    const endpoint = this.#swarmEndpoint(swarm);
+    const host = this.#hostOf(swarm.uploaded?.endpoint ?? endpoint);
+    const network = this.#network();
+    const hosts = network ? gatewaysOf(network, 'swarm').map((e) => this.#hostOf(e.url)) : [];
+    const closeUnlinked = html`<wa-button
+      slot="footer"
+      appearance="outlined"
+      class="efs-swarm-close"
+      @click=${() => this.#close()}
+      >${t('files.swarm.closeUnlinked')}</wa-button
+    >`;
+    const region = (content: unknown, cls: string) =>
+      html`<div
+        class="wa-stack wa-gap-s efs-swarm efs-review-body ${cls}"
+        role="region"
+        aria-label=${t('files.swarm.heading')}
+        tabindex="0"
+      >
+        ${content}
+      </div>`;
+    if (step === 'verified' && swarm.uploaded) {
+      const same = sameServer(swarm.via, swarm.uploaded.endpoint);
+      return html`${region(
+        html`<h3 class="efs-swarm-heading" tabindex="-1">${t('files.swarm.heading')}</h3>
+          <wa-callout variant="success" size="small">
+            <span slot="icon">${appIcon('circle-check')}</span>
+            <p class="efs-swarm-message" tabindex="-1">${t('files.swarm.verified')}</p>
+          </wa-callout>
+          <p class="efs-quiet">
+            ${
+              same
+                ? t('files.swarm.sameServer')
+                : swarm.via
+                  ? t('files.swarm.readBackVia', { host: this.#hostOf(swarm.via) })
+                  : t('files.swarm.readBack')
+            }
+          </p>
+          <p>${t('files.swarm.keepBoth')}</p>
+          <div class="wa-stack wa-gap-2xs efs-swarm-keep">
+            <label class="efs-copy">
+              <span>${t('files.swarm.address')}</span>
+              <textarea readonly rows="2" class="efs-copy-value" translate="no" dir="ltr" spellcheck="false">${swarm.uploaded.locator}</textarea>
+            </label>
+            <label class="efs-copy">
+              <span>${t('files.link.fingerprint')}</span>
+              <textarea readonly rows="2" class="efs-copy-value" translate="no" dir="ltr" spellcheck="false">${swarm.uploaded.sha256}</textarea>
+            </label>
+          </div>
+          <p class="efs-quiet">${t('files.swarm.staysUp', { host })}</p>`,
+        'efs-swarm-verified',
+      )}
+        ${closeUnlinked}
+        ${
+          ready
+            ? html`<wa-button
+                slot="footer"
+                variant="brand"
+                class="efs-swarm-review"
+                @click=${() => this.#swarmReview(ask)}
+                >${t('files.save.review')}</wa-button
+              >`
+            : html`<wa-button
+                slot="footer"
+                variant="brand"
+                class="efs-folder-connect"
+                @click=${() => this.host.saving.requestWallet()}
+                >${t('files.save.connectButton')}</wa-button
+              >`
+        }`;
+    }
+    if (step === 'unverified' || (step === 'checking' && swarm.rechecking)) {
+      const check = swarm.check;
+      const mismatch = check?.status === 'MISMATCH';
+      const busy = step === 'checking' || swarm.rechecking === true;
+      // Offered from the gateways this read went through (kept with it), never the live list: a
+      // gateway added meanwhile doesn't make the focused button vanish before the read is back.
+      const endpointOrigin = swarm.uploaded ? originOf(swarm.uploaded.endpoint) : undefined;
+      const isGateway =
+        endpointOrigin !== undefined && (swarm.readers ?? []).includes(endpointOrigin);
+      const offerEndpoint =
+        endpointOrigin !== undefined &&
+        !mismatch &&
+        !isGateway &&
+        (swarm.noGateway === true || check?.status === 'UNAVAILABLE');
+      return html`${region(
+        html`<h3 class="efs-swarm-heading" tabindex="-1">${t('files.swarm.heading')}</h3>
+          <wa-callout variant="warning" size="small">
+            <span slot="icon">${appIcon('triangle-exclamation')}</span>
+            <p class="efs-swarm-message" tabindex="-1">${this.#unverifiedWords(swarm)}</p>
+          </wa-callout>
+          ${
+            offerEndpoint
+              ? html`<div class="wa-stack wa-gap-2xs">
+                  <div>
+                    <wa-button
+                      size="s"
+                      class="efs-swarm-read-endpoint"
+                      ?loading=${busy}
+                      @click=${() => void this.#swarmAddGateway('endpoint')}
+                      >${t('files.swarm.addEndpoint', { host })}</wa-button
+                    >
+                  </div>
+                  <p class="efs-quiet">${t('files.swarm.addEndpointNote', { host })}</p>
+                </div>`
+              : nothing
+          }
+          ${
+            swarm.noGateway && !mismatch
+              ? html`<div class="wa-stack wa-gap-2xs">
+                  <div>
+                    <wa-button
+                      size="s"
+                      appearance="outlined"
+                      class="efs-gateway-public"
+                      ?loading=${busy}
+                      @click=${() => void this.#swarmAddGateway('public')}
+                      >${t('files.gateway.usePublic')}</wa-button
+                    >
+                  </div>
+                  <p class="efs-quiet">
+                    ${t('files.gateway.publicNote', { hosts: publicGatewayHosts('swarm').join(', ') })}
+                  </p>
+                </div>`
+              : nothing
+          }
+          ${swarm.note ? html`<p class="efs-quiet">${t(swarm.note)}</p>` : nothing}
+          ${
+            swarm.problem
+              ? html`<p class="efs-field-error efs-swarm-problem" tabindex="-1">
+                  ${this.#problemWords(swarm)}
+                </p>`
+              : nothing
+          }
+          <p class="efs-quiet">${t('files.swarm.staysUp', { host })}</p>`,
+        'efs-swarm-unverified',
+      )}
+        ${closeUnlinked}
+        <wa-button
+          slot="footer"
+          variant=${mismatch ? 'brand' : 'neutral'}
+          appearance=${mismatch ? 'accent' : 'outlined'}
+          class="efs-swarm-back"
+          @click=${() => this.#swarmBack()}
+          >${t('files.swarm.uploadAgain')}</wa-button
+        >
+        ${
+          mismatch
+            ? nothing
+            : html`<wa-button
+                slot="footer"
+                variant="brand"
+                class="efs-swarm-check-again"
+                ?loading=${busy}
+                @click=${() => void this.#swarmCheckAgain()}
+                >${t('files.verify.checkAgain')}</wa-button
+              >`
+        }`;
+    }
+    // Editing (and uploading, and the first read-back): where it goes, and what it means.
+    const busy = step === 'uploading' || step === 'checking';
+    const trial = swarm.target === 'trial';
+    const errors = swarm.touched ? this.#swarmFieldError(swarm) : {};
+    const local = !trial && isLocalEndpoint(swarm.endpoint);
+    const canAskStamp = local && checkBatch(swarm.batch) === 'ok' && !busy;
+    return html`${region(
+      html`<h3 class="efs-swarm-heading" tabindex="-1">${t('files.swarm.heading')}</h3>
+        <p>${t('files.swarm.intro', { name })}</p>
+        <wa-callout variant="warning" size="small" class="efs-swarm-public">
+          <span slot="icon">${appIcon('triangle-exclamation')}</span>
+          <p>${t('files.swarm.public')}</p>
+        </wa-callout>
+        <wa-radio-group
+          class="efs-swarm-target"
+          label=${t('files.swarm.where')}
+          .value=${live(swarm.target)}
+          ?disabled=${busy}
+          @change=${(event: Event) =>
+            this.#swarmEdit({
+              target: (event.target as HTMLInputElement).value === 'trial' ? 'trial' : 'own',
+            })}
+        >
+          <wa-radio value="own" class="efs-swarm-own">${t('files.swarm.targetOwn')}</wa-radio>
+          <wa-radio value="trial" class="efs-swarm-trial">${t('files.swarm.targetTrial')}</wa-radio>
+        </wa-radio-group>
+        ${
+          trial
+            ? html`<p class="efs-quiet efs-swarm-trial-note">
+                ${t('files.swarm.trialNote', { host: this.#hostOf(FOUNDATION_UPLOAD) })}
+              </p>`
+            : html`<wa-input
+                class="efs-swarm-endpoint"
+                label=${t('files.swarm.endpoint')}
+                hint=${errors.endpoint ? t(errors.endpoint) : t('files.swarm.endpointHint')}
+                autocomplete="off"
+                spellcheck="false"
+                inputmode="url"
+                required
+                ?disabled=${busy}
+                .value=${live(swarm.endpoint)}
+                @input=${(event: Event) =>
+                  this.#swarmEdit({ endpoint: (event.target as HTMLInputElement).value.trim() })}
+                @change=${() => this.#swarmEdit({ touched: true })}
+              ></wa-input>
+              <wa-input
+                class="efs-swarm-batch"
+                label=${t('files.swarm.batch')}
+                hint=${errors.batch ? t(errors.batch) : t('files.swarm.batchHint')}
+                autocomplete="off"
+                spellcheck="false"
+                ?disabled=${busy}
+                .value=${live(swarm.batch)}
+                @input=${(event: Event) =>
+                  this.#swarmEdit({ batch: (event.target as HTMLInputElement).value.trim() })}
+                @change=${() => this.#swarmEdit({ touched: true })}
+              ></wa-input>`
+        }
+        <dl class="efs-facts">
+          <dt>${t('files.link.fingerprint')}</dt>
+          <dd>
+            ${
+              print?.status === 'done'
+                ? html`<code translate="no" dir="ltr" class="efs-hash">${print.sha256}</code>`
+                : t('files.link.fingerprinting')
+            }
+          </dd>
+          <dt>${t('files.swarm.kept')}</dt>
+          <dd class="efs-swarm-kept">${this.#keptWords(swarm)}</dd>
+        </dl>
+        ${
+          canAskStamp
+            ? html`<div>
+                <wa-button
+                  size="s"
+                  appearance="outlined"
+                  class="efs-swarm-ask-kept"
+                  ?loading=${swarm.retention === 'asking'}
+                  @click=${() => void this.#askStamp()}
+                  >${t('files.swarm.askKept')}</wa-button
+                >
+              </div>`
+            : nothing
+        }
+        <p class="efs-quiet efs-swarm-readers">
+          ${
+            hosts.length > 0
+              ? t('files.swarm.readOnce', { hosts: hosts.join(', ') })
+              : t('files.swarm.readOnceNone')
+          }
+        </p>
+        ${
+          busy
+            ? html`<p class="wa-cluster wa-gap-xs">
+                <wa-spinner aria-hidden="true"></wa-spinner>${
+                  step === 'uploading'
+                    ? t('files.swarm.uploading', { host })
+                    : t('files.swarm.checking', { hosts: hosts.join(', ') || host })
+                }
+              </p>`
+            : nothing
+        }
+        ${swarm.note ? html`<p class="efs-quiet efs-swarm-note">${t(swarm.note)}</p>` : nothing}
+        ${
+          swarm.problem
+            ? html`<p class="efs-field-error efs-swarm-problem" tabindex="-1">
+                ${this.#problemWords(swarm)}
+              </p>`
+            : nothing
+        }
+        ${
+          ready
+            ? nothing
+            : html`<wa-callout variant="neutral" size="small">
+                <span slot="icon">${appIcon('wallet')}</span>
+                <p>${t('files.swarm.connectFirst')}</p>
+              </wa-callout>`
+        }`,
+      'efs-swarm-editing',
+    )}
+      <wa-button
+        slot="footer"
+        appearance="outlined"
+        class="efs-swarm-to-link"
+        @click=${() => this.#swarmToLinking()}
+        >${t('files.swarm.back')}</wa-button
+      >
+      ${
+        ready
+          ? html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-swarm-upload"
+              ?disabled=${print?.status !== 'done'}
+              ?loading=${busy}
+              @click=${() => void this.#swarmUpload(ask)}
+              >${t('files.swarm.upload')}</wa-button
+            >`
+          : html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-folder-connect"
+              @click=${() => this.host.saving.requestWallet()}
+              >${t('files.save.connectButton')}</wa-button
+            >`
+      }`;
+  }
+
+  /** A pasted address didn't read back as its bytes: why, then what can be done. */
+  #unverified(s: Extract<Phase, { phase: 'unverified' }>) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const { check, request, uploaded } = s;
+    const locator = request.content instanceof Uint8Array ? '' : request.content.locator;
+    const carrier = carrierOfLocator(locator);
+    const network = this.#network();
+    const noGateway =
+      check.status === 'POLICY_BLOCKED' &&
+      carrier !== undefined &&
+      network !== undefined &&
+      !hasGateway(gatewaysOf(network, carrier));
+    // Past the check only where it couldn't run (no gateway) or nothing answered yet; never past
+    // one that proved something wrong, nor for a file just uploaded here (PM, 2026-12-01).
+    const bypass = !uploaded && (noGateway || check.status === 'UNAVAILABLE');
+    const mismatch = check.status === 'MISMATCH';
+    const busy = this.#rechecking.get();
+    const unchecked = () => {
+      if (request.content instanceof Uint8Array) return;
+      this.#swarmVerified = undefined;
+      void this.#plan({ ...request, content: { ...request.content, verify: false } });
+    };
+    const words =
+      noGateway && carrier
+        ? t(NO_GATEWAY_TO_CHECK[carrier])
+        : check.status === 'VERIFIED'
+          ? t('files.swarm.failed')
+          : t(UNVERIFIED[check.status]);
+    return html`<div
+        class="wa-stack wa-gap-s efs-link-unverified efs-review-body"
+        role="region"
+        aria-label=${t('files.verify.heading')}
+        tabindex="0"
+      >
+        <wa-callout variant="warning" size="small">
+          <span slot="icon">${appIcon('triangle-exclamation')}</span>
+          <p class="efs-link-unverified-message" tabindex="-1">${words}</p>
+        </wa-callout>
+        <p><code translate="no" dir="ltr" class="efs-hash">${check.locator}</code></p>
+        ${
+          noGateway && carrier
+            ? html`<div class="wa-cluster wa-gap-xs">
+                <wa-button
+                  size="s"
+                  class="efs-gateway-public"
+                  ?loading=${busy}
+                  @click=${() => void this.#unverifiedUsePublic(carrier)}
+                  >${t('files.gateway.usePublic')}</wa-button
+                >
+                <wa-button
+                  size="s"
+                  appearance="outlined"
+                  class="efs-gateway-own"
+                  @click=${() => openSettings(this, 'network')}
+                  ><span slot="start">${appIcon('gear')}</span>${t('files.gateway.addOwn')}</wa-button
+                >
+              </div>
+              <p class="efs-quiet">
+                ${t('files.gateway.publicNote', { hosts: publicGatewayHosts(carrier).join(', ') })}
+              </p>`
+            : nothing
+        }
+        ${
+          bypass
+            ? html`<p class="efs-quiet">${t('files.verify.bypassHint')}</p>
+                <div>
+                  <wa-button
+                    size="s"
+                    appearance="plain"
+                    class="efs-link-unchecked"
+                    @click=${unchecked}
+                    >${t('files.verify.linkUnchecked')}</wa-button
+                  >
+                </div>`
+            : nothing
+        }
+      </div>
+      <wa-button
+        slot="footer"
+        variant=${mismatch ? 'brand' : 'neutral'}
+        appearance=${mismatch ? 'accent' : 'outlined'}
+        class="efs-link-change"
+        @click=${() => {
+          if (uploaded || request.content instanceof Uint8Array) {
+            this.#close();
+            return;
+          }
+          this.#startLinking(request.name, request.content.locator);
+        }}
+        >${t(uploaded ? 'files.swarm.closeUnlinked' : 'files.link.fix')}</wa-button
+      >
+      ${
+        // Other bytes at that address: checking again can't make them this file.
+        mismatch
+          ? nothing
+          : html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-link-check-again"
+              ?loading=${busy}
+              @click=${() => void this.#plan(request)}
+              >${t('files.verify.checkAgain')}</wa-button
             >`
       }`;
   }
@@ -1427,14 +2562,33 @@ export class EfsFolderSave extends EfsElement {
   }
 
   /** A linked file's review: where its bytes are, and what the chain keeps (only their fingerprint). */
+  /** Where a linked address was read back from to check it: that site, or the carrier's gateways. */
+  #readBackLine(locator: string): string {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const carrier = carrierOfLocator(locator);
+    const network = this.#network();
+    const hosts = isHttps(locator)
+      ? [this.#hostOf(locator)]
+      : carrier && network
+        ? gatewaysOf(network, carrier).map((e) => this.#hostOf(e.url))
+        : [];
+    return hosts.length > 0
+      ? t('files.verify.readBack', { hosts: hosts.join(', ') })
+      : t('files.verify.readBackAny');
+  }
+
   #linkReview(r: CreateFileReview, ask: FolderAsk) {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = this.#phase.get();
     const request = s.phase === 'review' || s.phase === 'sending' ? s.request : undefined;
-    const locator =
+    const content =
       request?.kind === 'createFile' && !(request.content instanceof Uint8Array)
-        ? request.content.locator
-        : '';
+        ? request.content
+        : undefined;
+    // As it will be published (the SDK's spelling), else as typed.
+    const locator = r.locator ?? content?.locator ?? '';
+    const checked = content?.verify !== false;
+    const swarm = this.#swarmVerified;
     return html`<p class="efs-link-says">
         ${t('files.link.review', {
           name: r.name,
@@ -1442,6 +2596,16 @@ export class EfsFolderSave extends EfsElement {
         })}
       </p>
       <p><code translate="no" dir="ltr" class="efs-hash efs-link-where">${locator}</code></p>
+      ${
+        !checked
+          ? html`<wa-callout variant="warning" size="small" class="efs-link-unchecked-note">
+              <span slot="icon">${appIcon('triangle-exclamation')}</span>
+              <p>${t('files.verify.notReadBack')}</p>
+            </wa-callout>`
+          : swarm && sameServer(swarm.via, swarm.endpoint)
+            ? html`<p class="efs-quiet efs-link-checked">${t('files.swarm.sameServer')}</p>`
+            : html`<p class="efs-quiet efs-link-checked">${this.#readBackLine(locator)}</p>`
+      }
       <wa-callout variant="neutral" size="small" class="efs-link-promise">
         <span slot="icon">${appIcon('circle-info')}</span>
         <p>${t('files.link.promise')}</p>
@@ -1744,7 +2908,13 @@ export class EfsFolderSave extends EfsElement {
           body = this.#naming(ask, s.value);
           break;
         case 'linking':
-          if (ask.kind === 'upload') body = this.#linking(ask, s.name, s.locator);
+          if (ask.kind === 'upload') body = this.#linking(ask, s.name, s.locator, s.reached);
+          break;
+        case 'swarm':
+          if (ask.kind === 'upload') body = this.#swarmStep(ask, s.name, s.swarm);
+          break;
+        case 'unverified':
+          body = this.#unverified(s);
           break;
         case 'picking':
           if (ask.kind === 'move') body = this.#picking(ask);
@@ -1809,18 +2979,21 @@ export class EfsFolderSave extends EfsElement {
           const noWallet = s.code === 'NO_WALLET';
           const intoItself = s.code === 'INTO_ITSELF';
           const tooLarge = s.code === 'TOO_LARGE';
-          const badLocator = s.code === 'BAD_LOCATOR';
+          const privateHost = s.code === 'PRIVATE_HOST';
+          const badLocator = s.code === 'BAD_LOCATOR' || privateHost;
           const message = noWallet
             ? t('files.save.connect')
             : intoItself
               ? t('files.move.intoSelf')
               : tooLarge
                 ? t('files.upload.tooLarge')
-                : badLocator
-                  ? t('files.link.invalid')
-                  : s.feeSchedule
-                    ? t(feeScheduleCopy(s.feeSchedule).id, feeScheduleCopy(s.feeSchedule).values)
-                    : t('files.save.planFailed', { code: s.code });
+                : privateHost
+                  ? t('files.link.privateHost')
+                  : badLocator
+                    ? t('files.link.invalid')
+                    : s.feeSchedule
+                      ? t(feeScheduleCopy(s.feeSchedule).id, feeScheduleCopy(s.feeSchedule).values)
+                      : t('files.save.planFailed', { code: s.code });
           // Too large for the chain, or an address the SDK refused: link it instead, or fix it.
           const relink =
             ask.kind === 'upload' && s.request.kind === 'createFile' && (tooLarge || badLocator)
@@ -2110,6 +3283,7 @@ export class EfsFolderSave extends EfsElement {
         );
       }}
     >
+      <p class="wa-visually-hidden efs-folder-said" role="status">${this.#said.get()}</p>
       ${body}
     </wa-dialog>`;
   }

@@ -11,8 +11,17 @@ import {
 } from '../boot/route.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
-import { defaultNetwork, devAccountsOf, EMPTY_CONFIG } from '../platform/settings/model.ts';
-import { withPublicGateways } from '../platform/settings/public-gateways.ts';
+import {
+  checkEndpoint,
+  defaultNetwork,
+  devAccountsOf,
+  EMPTY_CONFIG,
+} from '../platform/settings/model.ts';
+import {
+  storedGateways,
+  withGateway,
+  withPublicGateways,
+} from '../platform/settings/public-gateways.ts';
 import { effect } from '../state/effect.ts';
 import { computed, state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
@@ -263,14 +272,41 @@ export class EfsShell extends EfsElement {
       },
       saving: this.#saving(),
       names: this.#names,
+      // Both start from the list as stored (the person's switched-off gateways and labels kept),
+      // never from the list in effect, which has only the ones that are on.
       usePublicGateways: async (kind) => {
         const now = this.os.network.get();
         if (!('network' in now)) return 'FAILED';
-        const { definition, ipfsGateways, arweaveGateways } = now.network;
-        const current = kind === 'ipfs' ? ipfsGateways : arweaveGateways;
+        const { definition } = now.network;
         const result = await this.os.updateSettings((s) =>
-          withPublicGateways(s, definition, current, kind),
+          withPublicGateways(s, definition, storedGateways(s, definition, kind), kind),
         );
+        return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
+      },
+      addGateway: async (kind, url) => {
+        const now = this.os.network.get();
+        if (!('network' in now)) return 'FAILED';
+        if (checkEndpoint(url, 'gateway').status !== 'VALID') return 'FAILED';
+        const { definition } = now.network;
+        const result = await this.os.updateSettings((s) =>
+          withGateway(s, definition, storedGateways(s, definition, kind), kind, url),
+        );
+        return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
+      },
+      saveSwarmUpload: async (value) => {
+        const now = this.os.network.get();
+        if (!('network' in now)) return 'FAILED';
+        const id = now.network.definition.id;
+        const result = await this.os.updateSettings((s) => {
+          const { swarmUpload: _was, ...others } = s.network.overrides[id] ?? {};
+          return {
+            ...s,
+            network: {
+              ...s.network,
+              overrides: { ...s.network.overrides, [id]: { ...others, swarmUpload: value } },
+            },
+          };
+        });
         return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
       },
     };

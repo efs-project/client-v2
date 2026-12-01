@@ -42,6 +42,7 @@ const CONFIG: ConfigRead = {
         rpcs: [{ url: 'https://rpc.example.net/', enabled: true }],
         ipfsGateways: [],
         arweaveGateways: [],
+        swarmGateways: [],
       },
     ],
   },

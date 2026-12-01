@@ -8,6 +8,7 @@
 
 import type { Efs, PinResult } from '@efs/sdk';
 import type { OwnerScope } from '../platform/scope.ts';
+import { CARRIERS, gatewaysOf } from '../platform/settings/carriers.ts';
 import type { EffectiveNetwork } from '../platform/settings/model.ts';
 import type { ReaderOpen } from '../session/reader.ts';
 import { effect } from '../state/effect.ts';
@@ -48,7 +49,7 @@ export interface ReaderSessionOptions {
 
 /** Everything the SDK is configured from, so an unrelated settings change doesn't rebuild it. */
 function configKey(network: EffectiveNetwork): string {
-  const { definition, rpcs, ipfsGateways, arweaveGateways } = network;
+  const { definition, rpcs } = network;
   const urls = (list: readonly { url: string; label?: string }[]) =>
     list.map((e) => [e.url, e.label ?? '']);
   return JSON.stringify([
@@ -56,8 +57,7 @@ function configKey(network: EffectiveNetwork): string {
     definition.chainId,
     definition.deployment,
     urls(rpcs),
-    urls(ipfsGateways),
-    urls(arweaveGateways),
+    ...CARRIERS.map((c) => urls(gatewaysOf(network, c))),
   ]);
 }
 

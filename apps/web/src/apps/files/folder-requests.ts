@@ -184,6 +184,8 @@ export function placesOf(
 export type AnyFolderPlan =
   | TagPlanResult
   | TopicStatementPlanResult
+  /** A linked file's plan may be LOCATION_UNVERIFIED: its address didn't read back (PM D1). */
+  | import('@efs/sdk/files').CreateFilePlanResult
   | FolderPlanResult<
       | import('@efs/sdk/files').CreateFileReview
       | import('@efs/sdk/files').CreateFolderReview
@@ -193,6 +195,22 @@ export type AnyFolderPlan =
       | import('@efs/sdk/files').UnhideReview
       | import('@efs/sdk/files').HideReview
     >;
+
+/**
+ * A linked web address is read back from its own site before the record (PM D1), which the
+ * person's reading policy blocks unless they allowed publishers' sites: so the planner may read
+ * that one origin, for this check only. The link step names it first ("reads it once through
+ * …"). A private or local host is refused by the SDK (MISUSE), and never reaches a record.
+ */
+function linkedOrigin(content: Uint8Array | ExternalContent): { allowOrigins?: readonly string[] } {
+  if (content instanceof Uint8Array || content.verify === false) return {};
+  if (!content.locator.toLowerCase().startsWith('https://')) return {};
+  try {
+    return { allowOrigins: [new URL(content.locator).origin] };
+  } catch {
+    return {};
+  }
+}
 
 /** Plans `r` through the SDK, in the Lens the person sees the folder through. */
 export function planRequest(
@@ -212,7 +230,7 @@ export function planRequest(
         efs,
         writer,
         { folder: r.folder, name: r.name, content: r.content, mediaType: r.mediaType, lens },
-        o,
+        { ...o, ...linkedOrigin(r.content) },
       );
     case 'rename':
       return planners.planMoveEntries(

@@ -46,6 +46,8 @@ export interface NetworkDefinition {
   readonly rpcs: readonly Endpoint[];
   readonly ipfsGateways: readonly Endpoint[];
   readonly arweaveGateways: readonly Endpoint[];
+  /** Swarm (Bee) gateways for `bzz://` files: none by default (D14), like IPFS and Arweave. */
+  readonly swarmGateways: readonly Endpoint[];
   /**
    * The local dev chain's accounts (the generated config of `pnpm dev` / `pnpm demo`). Kept only
    * for a network whose RPCs are all on this computer (devAccountsOf), so a hosted config can
@@ -62,11 +64,54 @@ export interface NetworkDefinition {
   readonly devVersionsPage?: number;
 }
 
+/**
+ * The Bee node files are uploaded to when the person chooses "Upload to Swarm" (Settings → Swarm
+ * uploads): its URL (as a gateway entry is checked) and, for their own node, the postage batch to
+ * stamp with (64 hex; public, on-chain: never a secret). None by default, and never the
+ * Foundation's free trial service, which is chosen in the upload dialog each time.
+ */
+export interface SwarmUploadSetting {
+  readonly endpoint: string;
+  readonly batch?: string;
+}
+
 /** The user's replacements for one network's endpoint lists. Absent list = use the defaults. */
 export interface NetworkOverrides {
   readonly rpcs?: readonly Endpoint[];
   readonly ipfsGateways?: readonly Endpoint[];
   readonly arweaveGateways?: readonly Endpoint[];
+  readonly swarmGateways?: readonly Endpoint[];
+  readonly swarmUpload?: SwarmUploadSetting;
+}
+
+/** A postage batch id: 64 hex (an optional 0x), stored lowercase without it. */
+export function batchOf(text: string): string | undefined {
+  const t = text.trim();
+  return /^(0x)?[0-9a-fA-F]{64}$/.test(t) ? t.replace(/^0x/i, '').toLowerCase() : undefined;
+}
+
+/**
+ * A Bee node's URL for uploads, as saved: a gateway endpoint (https, or http on this computer) with
+ * no query or #part (the SDK joins its paths onto it). Undefined when it isn't one.
+ */
+export function swarmNodeOf(text: string): string | undefined {
+  const check = checkEndpoint(text, 'gateway');
+  if (check.status !== 'VALID') return undefined;
+  const url = new URL(check.url);
+  return url.search === '' && url.hash === '' ? check.url : undefined;
+}
+
+function readSwarmUpload(value: unknown, issues: string[], where: string) {
+  if (!isRecord(value) || typeof value.endpoint !== 'string') return undefined;
+  const endpoint = swarmNodeOf(value.endpoint);
+  if (!endpoint) {
+    issues.push(`${where}: the Swarm upload node was invalid and was dropped`);
+    return undefined;
+  }
+  const batch = typeof value.batch === 'string' ? batchOf(value.batch) : undefined;
+  if (typeof value.batch === 'string' && !batch)
+    issues.push(`${where}: the postage batch was invalid and was dropped`);
+  return { endpoint, ...(batch ? { batch } : {}) };
 }
 
 export interface UserSettings {
@@ -337,6 +382,11 @@ function readOverrides(value: unknown, issues: string[]): Record<string, Network
     if (Array.isArray(raw.arweaveGateways)) {
       entry.arweaveGateways = readEndpoints(raw.arweaveGateways, 'gateway', issues, `${id}.ar`);
     }
+    if (Array.isArray(raw.swarmGateways)) {
+      entry.swarmGateways = readEndpoints(raw.swarmGateways, 'gateway', issues, `${id}.bzz`);
+    }
+    const upload = readSwarmUpload(raw.swarmUpload, issues, `${id}.swarmUpload`);
+    if (upload) entry.swarmUpload = upload;
     out[id] = entry;
   }
   return out;
@@ -427,6 +477,7 @@ export function readConfig(raw: unknown): ConfigRead {
       rpcs: readEndpoints(item.rpcs, 'rpc', issues, `${item.id}.rpcs`),
       ipfsGateways: readEndpoints(item.ipfsGateways, 'gateway', issues, `${item.id}.ipfs`),
       arweaveGateways: readEndpoints(item.arweaveGateways, 'gateway', issues, `${item.id}.ar`),
+      swarmGateways: readEndpoints(item.swarmGateways, 'gateway', issues, `${item.id}.bzz`),
     });
     const rpcs = networks.at(-1)?.rpcs ?? [];
     const dev = readDevAccounts(item.devAccounts, rpcs, issues, item.id);
@@ -464,6 +515,9 @@ export interface EffectiveNetwork {
   readonly rpcs: readonly Endpoint[];
   readonly ipfsGateways: readonly Endpoint[];
   readonly arweaveGateways: readonly Endpoint[];
+  readonly swarmGateways: readonly Endpoint[];
+  /** The person's Swarm upload node, when they set one (Settings → Swarm uploads). */
+  readonly swarmUpload?: SwarmUploadSetting;
   /** Which lists the user replaced, so the UI can offer "reset to defaults". */
   readonly customized: { readonly rpcs: boolean; readonly gateways: boolean };
 }
@@ -507,9 +561,14 @@ export function effectiveNetwork(
     rpcs: enabled(overrides.rpcs ?? definition.rpcs),
     ipfsGateways: enabled(overrides.ipfsGateways ?? definition.ipfsGateways),
     arweaveGateways: enabled(overrides.arweaveGateways ?? definition.arweaveGateways),
+    swarmGateways: enabled(overrides.swarmGateways ?? definition.swarmGateways),
+    ...(overrides.swarmUpload ? { swarmUpload: overrides.swarmUpload } : {}),
     customized: {
       rpcs: overrides.rpcs !== undefined,
-      gateways: overrides.ipfsGateways !== undefined || overrides.arweaveGateways !== undefined,
+      gateways:
+        overrides.ipfsGateways !== undefined ||
+        overrides.arweaveGateways !== undefined ||
+        overrides.swarmGateways !== undefined,
     },
   };
 }

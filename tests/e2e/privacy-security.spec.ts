@@ -176,6 +176,7 @@ test('only the expected custom elements are registered', async ({ page }) => {
     'efs-saves-banner',
     'efs-settings-panel',
     'efs-shell',
+    'efs-swarm-upload-setting',
     'efs-wallet',
   ]);
   // Web Awesome elements come only from src/ui/wa/define.ts; nothing else defines elements.

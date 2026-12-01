@@ -2,6 +2,7 @@
 // shell (conserved System Chrome), not of any app. Every change goes through OsState's
 // compare-and-set save; the result is announced politely, never by a native dialog.
 
+import { CARRIERS, type Carrier, GATEWAY_LIST } from '../platform/settings/carriers.ts';
 import {
   COLOR_MODES,
   type ColorMode,
@@ -12,6 +13,7 @@ import {
   type NetworkDefinition,
   type NetworkOverrides,
   readSettings,
+  type SwarmUploadSetting,
   THEMES,
   type ThemeId,
   type UserSettings,
@@ -24,6 +26,13 @@ import { appIcon } from '../ui/icons.ts';
 import type { OsState } from './os-state.ts';
 import { readFloorReset } from './read-floor.ts';
 import type { ReaderSession } from './reader-state.ts';
+
+/** Each carrier's gateway list heading in Settings (carriers.ts). */
+const GATEWAYS_HEADING = {
+  ipfs: 'settings.network.ipfs',
+  arweave: 'settings.network.arweave',
+  swarm: 'settings.network.swarm',
+} as const satisfies Record<Carrier, MessageId>;
 
 type Section = 'appearance' | 'network' | 'data' | 'about';
 
@@ -69,7 +78,7 @@ const SAVE_MESSAGE: Readonly<Record<Exclude<SaveResult['status'], 'SAVED'>, Mess
   FAILED: 'settings.save.failed',
 };
 
-type ListKey = keyof NetworkOverrides;
+type ListKey = Exclude<keyof NetworkOverrides, 'swarmUpload'>;
 
 export class EfsSettingsPanel extends EfsElement {
   static override properties = {
@@ -138,6 +147,18 @@ export class EfsSettingsPanel extends EfsElement {
       const current: NetworkOverrides = s.network.overrides[definition.id] ?? {};
       const { [key]: _removed, ...others } = current;
       const updated: NetworkOverrides = next === undefined ? others : { ...others, [key]: next };
+      return {
+        ...s,
+        network: { ...s.network, overrides: { ...s.network.overrides, [definition.id]: updated } },
+      };
+    });
+  }
+
+  /** Settings → Swarm uploads: the person's upload node for this network, or none. */
+  #editSwarmUpload(definition: NetworkDefinition, next: SwarmUploadSetting | undefined) {
+    void this.#save((s) => {
+      const { swarmUpload: _removed, ...others } = s.network.overrides[definition.id] ?? {};
+      const updated: NetworkOverrides = next ? { ...others, swarmUpload: next } : others;
       return {
         ...s,
         network: { ...s.network, overrides: { ...s.network.overrides, [definition.id]: updated } },
@@ -295,8 +316,18 @@ export class EfsSettingsPanel extends EfsElement {
         <p class="efs-quiet">${t('settings.content.publisherLocationsHint')}</p>
       </div>
       ${list('rpcs', 'settings.network.rpcs', 'rpc')}
-      ${list('ipfsGateways', 'settings.network.ipfs', 'gateway')}
-      ${list('arweaveGateways', 'settings.network.arweave', 'gateway')}
+      ${CARRIERS.map((c) => list(GATEWAY_LIST[c], GATEWAYS_HEADING[c], 'gateway'))}
+      ${
+        definition
+          ? html`<efs-swarm-upload-setting
+              .value=${overrides.swarmUpload}
+              .disabled=${readOnly}
+              .translator=${this.translator}
+              @efs-swarm-upload-change=${(event: CustomEvent<{ value?: SwarmUploadSetting }>) =>
+                this.#editSwarmUpload(definition, event.detail.value)}
+            ></efs-swarm-upload-setting>`
+          : nothing
+      }
     </section>`;
   }
 

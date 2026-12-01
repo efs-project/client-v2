@@ -140,6 +140,7 @@ export const TEST_CONFIG = {
       rpcs: [{ url: 'https://rpc.example.net/', label: 'Example RPC' }],
       ipfsGateways: [{ url: 'https://ipfs.example.net/' }],
       arweaveGateways: [],
+      swarmGateways: [],
     },
   ],
 };

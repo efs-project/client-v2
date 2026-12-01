@@ -19,6 +19,7 @@ const DEFINITION: NetworkDefinition = {
   rpcs: [],
   ipfsGateways: [],
   arweaveGateways: [],
+  swarmGateways: [],
 };
 
 function configured(rpcUrl = 'https://rpc.example.net/'): NetworkState {
@@ -27,6 +28,7 @@ function configured(rpcUrl = 'https://rpc.example.net/'): NetworkState {
     rpcs: [{ url: rpcUrl, enabled: true }],
     ipfsGateways: [],
     arweaveGateways: [],
+    swarmGateways: [],
     customized: { rpcs: false, gateways: false },
   };
   return { status: 'CONFIGURED', network, endpointLabel: new URL(rpcUrl).origin };
@@ -59,7 +61,7 @@ function setup(open: (network: EffectiveNetwork) => Promise<ReaderOpen>) {
   const session = createReaderSession(network, 'https://site.example/', scope, {
     load: async () => ({
       openReader,
-      ALLOWED_LOCATION_SCHEMES: ['ipfs', 'ar', 'data', 'web3'] as const,
+      ALLOWED_LOCATION_SCHEMES: ['ipfs', 'ar', 'bzz', 'data', 'web3'],
     }),
     publisherLocations,
   });

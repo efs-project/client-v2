@@ -139,6 +139,8 @@ export class EfsFilesListing extends EfsElement {
   /** The route's link the trail last followed (see nav.arrive). */
   #arrived: string | undefined;
   #efs: Efs | undefined;
+  /** The realm the listing is in (network, chain, deployment): a change starts at its root. */
+  #realm: string | undefined;
   /** How far each save touching the folder on screen has been listed again for. */
   #synced = new Map<string, 'committed' | 'final'>();
   /** A removal sent from here, until its save is complete (or fails). */
@@ -175,10 +177,25 @@ export class EfsFilesListing extends EfsElement {
     effect(scope, () => {
       if (this.suspended?.get()) return;
       const efs = verifiedEfs(this.host.reader.get());
-      // A different session (network, deployment): back to that realm's root.
-      if (efs !== this.#efs) {
-        this.#efs = efs;
-        queueMicrotask(() => this.nav.back(0));
+      this.#efs = efs;
+      // A different realm (network, chain, deployment): back to its root, and an open save dialog
+      // closes (what it planned was for the old one). The same realm's reader session opening
+      // again (a gateway added from Settings or the dialog) keeps the folder and the dialog.
+      const network = this.host.network.get();
+      const realm =
+        'network' in network
+          ? JSON.stringify([
+              network.network.definition.id,
+              network.network.definition.chainId,
+              network.network.definition.deployment,
+            ])
+          : undefined;
+      if (realm !== this.#realm) {
+        this.#realm = realm;
+        queueMicrotask(() => {
+          this.nav.back(0);
+          this.querySelector<EfsFolderSave>('efs-files-folder-save')?.dismiss();
+        });
       }
       // Lists only while the person browses: at the realm's root, at a folder's link, or once they
       // have done either in this tab. A file link opened fresh reads nothing here.
@@ -746,7 +763,7 @@ export class EfsFilesListing extends EfsElement {
     </wa-select>`;
   }
 
-  override render() {
+  #content() {
     const t = this.host.translator.t.bind(this.host.translator);
     const notice = readerNotice(this, this.host, t);
     if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
@@ -971,13 +988,7 @@ export class EfsFilesListing extends EfsElement {
       class="wa-stack wa-gap-s efs-listing"
       tabindex="-1"
       aria-label=${t('files.entries.title')}
-      @efs-folder-focus-lost=${(event: Event) => {
-        event.stopPropagation();
-        (event.currentTarget as HTMLElement).focus();
-      }}
-      @efs-folder-saved=${this.#onSaved}
       @efs-restore-removed=${this.#onRestoreRemoved}
-      @efs-compose=${this.#onCompose}
       @dragover=${(event: DragEvent) => {
         // A file dragged over a folder that can take writes: allow the drop.
         if (folder && ready && event.dataTransfer?.types.includes('Files')) event.preventDefault();
@@ -1001,14 +1012,42 @@ export class EfsFilesListing extends EfsElement {
             ></efs-files-removed>`
           : nothing
       }
-      <efs-files-folder-save
+    </div>`;
+  }
+
+  /**
+   * The listing, and its save dialog beside it in a part of its own: the dialog stays mounted
+   * while the reader session rebuilds (a gateway added from inside it, which changes the SDK
+   * instance), so an open review is never closed or moved by a settings change (shell.md: never
+   * move an open wa-dialog). Its events are heard on it, wherever the listing's own parts are.
+   */
+  override render() {
+    // Read from the reader session here (a signal), so the dialog has the new SDK instance as soon
+    // as the session opens again (a gateway added from inside it), never the old one.
+    const efs = verifiedEfs(this.host.reader.get());
+    const s = this.#state.get();
+    const place = s?.phase === 'page' ? s.folder : undefined;
+    return html`${this.#content()}<efs-files-folder-save
+        @efs-folder-saved=${this.#onSaved}
+        @efs-compose=${this.#onCompose}
+        @efs-folder-focus-lost=${this.#onFocusLost}
         .host=${this.host}
         .efs=${efs}
         .lens=${efs && place ? this.#lens(efs, place) : undefined}
         .keyOf=${this.#keyOf}
-      ></efs-files-folder-save>
-    </div>`;
+      ></efs-files-folder-save>`;
   }
+
+  /** The folder dialog closed and its trigger is gone: the Entries pane takes focus. */
+  #onFocusLost = (event: Event): void => {
+    event.stopPropagation();
+    // The Entries pane, or while it's being rebuilt (no listing yet), the app's main region.
+    const target =
+      this.querySelector<HTMLElement>('.efs-listing') ??
+      this.closest<HTMLElement>('[tabindex], main') ??
+      undefined;
+    target?.focus();
+  };
 
   /**
    * Upload, from the picker or a drop: one file, read here, its media type found from its bytes

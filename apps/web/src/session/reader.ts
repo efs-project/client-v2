@@ -6,19 +6,24 @@
 // (pinning, reads, verification) is the SDK's.
 
 import { createEfs, type Efs, EfsFault } from '@efs/sdk';
+import { CARRIER_SCHEME, CARRIERS, gatewaysOf } from '../platform/settings/carriers.ts';
 import type { EffectiveNetwork, Endpoint } from '../platform/settings/model.ts';
 
 /** Deployment documents are small JSON; anything larger is refused unread. */
 const MAX_DEPLOYMENT_BYTES = 512 * 1024;
 
 /**
- * Byte locations the SDK may fetch: through the user's own gateways (ipfs, ar), through the
- * user's own RPC endpoints (web3: contract storage read over the same RPCs as every other read,
- * so no new party sees the reader), and inline data. A publisher-chosen https:// location would
- * reveal the reader's IP to that host, so it is fetched only after the person allows it (once,
- * per origin, or always in Settings).
+ * Byte locations the SDK may fetch: through the user's own gateways (each carrier's: ipfs, ar,
+ * bzz; carriers.ts), through the user's own RPC endpoints (web3: contract storage read over the
+ * same RPCs as every other read, so no new party sees the reader), and inline data. A
+ * publisher-chosen https:// location would reveal the reader's IP to that host, so it is fetched
+ * only after the person allows it (once, per origin, or always in Settings).
  */
-export const ALLOWED_LOCATION_SCHEMES = ['ipfs', 'ar', 'data', 'web3'] as const;
+export const ALLOWED_LOCATION_SCHEMES: readonly string[] = [
+  ...CARRIERS.map((c) => CARRIER_SCHEME[c]),
+  'data',
+  'web3',
+];
 
 export type ReaderOpen =
   | { readonly status: 'READY'; readonly efs: Efs }
@@ -87,8 +92,12 @@ export async function openReader(
       rpcs: network.rpcs.map((e) => (e.label ? { url: e.url, label: e.label } : { url: e.url })),
       deployment,
       gateways: {
-        ipfs: origins(network.ipfsGateways),
-        arweave: origins(network.arweaveGateways),
+        // Each carrier's list, under the SDK's own key for it (the same names: carriers.ts). A
+        // gateway the person names is trusted app config: the SDK never widens what a record's
+        // own locations may name because of it (no private hosts, no plain http).
+        ipfs: origins(gatewaysOf(network, 'ipfs')),
+        arweave: origins(gatewaysOf(network, 'arweave')),
+        swarm: origins(gatewaysOf(network, 'swarm')),
         allowSchemes: publisherLocations
           ? [...ALLOWED_LOCATION_SCHEMES, 'https']
           : [...ALLOWED_LOCATION_SCHEMES],

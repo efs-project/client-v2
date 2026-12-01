@@ -2,10 +2,11 @@
 // preview-model.ts; this element only renders its states and the reader session's.
 
 import type { Efs, Lens, WordDetail } from '@efs/sdk';
-import type { OpenedFile } from '@efs/sdk/files';
+import type { Location, OpenedFile } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
+import { type Carrier, carrierOf, gatewaysOf } from '../../platform/settings/carriers.ts';
 import {
   type GatewayKind,
   hasGateway,
@@ -21,7 +22,7 @@ import { sharedGatewayNotice } from '../../shell/shared-gateway.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, keyed, nothing } from '../../ui/element.ts';
-import type { Translator } from '../../ui/i18n.ts';
+import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { visible, wordParts } from '../../ui/visible-text.ts';
@@ -38,6 +39,13 @@ import { type Content, type PreviewReads, type PreviewState, runPreview } from '
 import type { LinkState } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { authorLabel, shortId } from './who.ts';
+
+/** "This file is stored on …, and you have no gateway for it", per carrier (carriers.ts). */
+const STORED_ON = {
+  ipfs: 'files.gateway.onIpfs',
+  arweave: 'files.gateway.onArweave',
+  swarm: 'files.gateway.onSwarm',
+} as const satisfies Record<Carrier, MessageId>;
 
 /**
  * The SDK's byte reads load only when there is a verified session to read through, so opening
@@ -673,10 +681,49 @@ export class EfsFilesPreview extends EfsElement {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-  #facts(open: Extract<PreviewState, { open: unknown }>['open'], t: Translator['t']) {
+  /**
+   * The file's facts. A file stored elsewhere lists where (each location the record names, in
+   * order: every carrier's address and web address, never inline data); `served` is where the
+   * verified bytes came from, said when that was another copy of the same bytes (the digest list),
+   * with who published it.
+   */
+  #facts(
+    open: Extract<PreviewState, { open: unknown }>['open'],
+    t: Translator['t'],
+    served?: Location,
+  ) {
     if (open.status !== 'PRESENT') return nothing;
     const { file, basis } = open;
+    const stored = file.locations.filter((l) => l.uri && l.scheme !== 'data');
+    const other = served?.other;
     return html`<dl class="efs-facts efs-preview-facts">
+      ${
+        stored.length > 0
+          ? html`<dt>${t('files.preview.meta.storedAt')}</dt>
+              <dd>
+                <ul class="efs-preview-locations" role="list">
+                  ${stored.map(
+                    (l) =>
+                      html`<li><code translate="no" dir="ltr" class="efs-hash">${l.uri}</code></li>`,
+                  )}
+                </ul>
+                ${
+                  other
+                    ? html`<p class="efs-quiet efs-preview-other-copy">
+                        ${t('files.preview.otherCopy', {
+                          author: authorLabel(
+                            verifiedEfs(this.host.reader.get()),
+                            other.publisher,
+                            undefined,
+                            this.host.names.get(),
+                          ),
+                        })}
+                      </p>`
+                    : nothing
+                }
+              </dd>`
+          : nothing
+      }
       <dt>${t('files.preview.meta.size')}</dt>
       <dd>${t('files.preview.sizeValue', { size: Number(file.size) })}</dd>
       <dt>${t('files.preview.meta.sha256')}</dt>
@@ -972,7 +1019,7 @@ export class EfsFilesPreview extends EfsElement {
             retryable
             @efs-retry=${retry}
           ></efs-outcome>
-          ${narrow ? nothing : this.#facts(open, t)}
+          ${narrow ? nothing : this.#facts(open, t, bytes.location)}
           ${this.#viewNotices(t)}
           ${verified ? nothing : this.#gatewayOffer(open.file, t)}
           ${
@@ -1093,7 +1140,7 @@ export class EfsFilesPreview extends EfsElement {
             narrow
               ? html`<details class="efs-preview-details">
                   <summary>${t('files.preview.details')}</summary>
-                  ${this.#facts(open, t)}
+                  ${this.#facts(open, t, bytes.location)}
                 </details>`
               : nothing
           }`;
@@ -1102,23 +1149,25 @@ export class EfsFilesPreview extends EfsElement {
   }
 
   /**
-   * A file stored on IPFS or Arweave that can't be read because no gateway of that kind is set up
-   * (the client ships none, D14): what it is, "Use public gateways" (named, with what they see),
-   * and "Add my own gateway". Nothing is turned on without the person's click.
+   * A file on a carrier (IPFS, Arweave, Swarm: carriers.ts) that can't be read because no gateway
+   * for it is set up (the client ships none, D14): what it is, "Use public gateways" (named, with
+   * what they see), and "Add my own gateway". Nothing is turned on without the person's click.
+   * The first of the file's locations, in order, whose carrier has no gateway in effect.
    */
   #gatewayOffer(file: OpenedFile, t: Translator['t']) {
-    const kind: GatewayKind | undefined = file.locations.some((l) => l.scheme === 'ipfs')
-      ? 'ipfs'
-      : file.locations.some((l) => l.scheme === 'ar')
-        ? 'arweave'
-        : undefined;
     const now = this.host.network.get();
-    if (!kind || !('network' in now)) return nothing;
-    const list = kind === 'ipfs' ? now.network.ipfsGateways : now.network.arweaveGateways;
-    if (hasGateway(list)) return nothing;
+    if (!('network' in now)) return nothing;
+    const network = now.network;
+    // Only a location the SDK would read (it has a uri): an encrypted Swarm reference has none,
+    // and a gateway for it would read nothing.
+    const kind: GatewayKind | undefined = file.locations
+      .filter((l) => l.uri)
+      .map((l) => carrierOf(l.scheme))
+      .find((c): c is GatewayKind => c !== undefined && !hasGateway(gatewaysOf(network, c)));
+    if (!kind) return nothing;
     const state = this.#gatewayChoice.get();
     return html`<div class="wa-stack wa-gap-xs efs-gateway-offer" data-kind=${kind}>
-      <p>${t(kind === 'ipfs' ? 'files.gateway.onIpfs' : 'files.gateway.onArweave')}</p>
+      <p>${t(STORED_ON[kind])}</p>
       <div class="wa-cluster wa-gap-xs">
         <wa-button
           size="s"

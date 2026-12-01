@@ -23,6 +23,18 @@ describe('a linked file: its address as typed, and its fingerprint made here', (
     expect(checkLocator('ipfs://bad-cid', sdk)).toBe('shape');
   });
 
+  it("a Swarm address is one of this feature's; the SDK's own rules are worded by the real check", async () => {
+    const { checkLocator: real } = await import('@efs/sdk');
+    const root = 'b09360f92e680471745d7e399f514c590b07609d741203f78ac021f03b4cdc9a';
+    expect(checkLocator(`bzz://${root}/`, real)).toBe('ok');
+    // An encrypted reference (address, then its key): never into a public, permanent record.
+    expect(checkLocator(`bzz://${root}${root}/`, real)).toBe('encrypted');
+    // A name can be pointed at other content later.
+    expect(checkLocator('bzz://efs.eth/', real)).toBe('mutable');
+    expect(checkLocator('bzz://abc/', real)).toBe('shape');
+    expect(checkLocator('https://files.example.org/a#part', real)).toBe('unpublishable');
+  });
+
   it('is pending (no Review) until the SDK check has loaded', () => {
     expect(
       checkLocator('ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi', undefined),

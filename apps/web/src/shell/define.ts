@@ -6,6 +6,7 @@ import { EfsPaneHost } from './pane-host.ts';
 import { EfsSavesBanner } from './saves-banner.ts';
 import { EfsSettingsPanel } from './settings-panel.ts';
 import { EfsShell } from './shell.ts';
+import { EfsSwarmUploadSetting } from './swarm-upload-setting.ts';
 import { EfsWallet } from './wallet-ui.ts';
 
 export function registerShellElements(): void {
@@ -14,6 +15,7 @@ export function registerShellElements(): void {
   customElements.define('efs-network-indicator', EfsNetworkIndicator);
   customElements.define('efs-settings-panel', EfsSettingsPanel);
   customElements.define('efs-endpoint-list', EfsEndpointList);
+  customElements.define('efs-swarm-upload-setting', EfsSwarmUploadSetting);
   customElements.define('efs-outcome', EfsOutcome);
   customElements.define('efs-wallet', EfsWallet);
   customElements.define('efs-saves-banner', EfsSavesBanner);

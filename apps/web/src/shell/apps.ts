@@ -7,6 +7,7 @@ import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import type { RealmRef } from '../boot/route.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import type { OwnerScope } from '../platform/scope.ts';
+import type { SwarmUploadSetting } from '../platform/settings/model.ts';
 import type { GatewayKind } from '../platform/settings/public-gateways.ts';
 import type { ReadonlySignal } from '../state/signals.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
@@ -109,6 +110,16 @@ export interface AppHost {
    * person's setting (shown and changeable in Settings). Only ever from the person's own click.
    */
   usePublicGateways(kind: GatewayKind): Promise<'SAVED' | 'FAILED'>;
+  /**
+   * Adds one gateway the person chose (an http(s) URL Settings would accept) to the network's
+   * list of `kind`, on: visible and reversible in Settings like the rest.
+   */
+  addGateway(kind: GatewayKind, url: string): Promise<'SAVED' | 'FAILED'>;
+  /**
+   * Saves the person's Swarm upload node for this network (Settings → Swarm uploads) before the
+   * upload dialog sends anything to it, so every request goes to an endpoint Settings shows.
+   */
+  saveSwarmUpload(value: SwarmUploadSetting): Promise<'SAVED' | 'FAILED'>;
 }
 
 export interface AppMount {

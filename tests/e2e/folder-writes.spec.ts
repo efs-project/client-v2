@@ -1833,7 +1833,7 @@ async function gateway(page: Page, hosts: RegExp, body: string): Promise<string[
   return asked;
 }
 
-test('Store it elsewhere and link it: fingerprinted here, the address checked, one send; the Preview offers public gateways, then verifies (or rejects wrong bytes)', async ({
+test('Store it elsewhere and link it: fingerprinted here, read back before the record (or linked without checking, said), one send; the Preview offers public gateways; wrong bytes are never linked', async ({
   page,
 }) => {
   const chain = await testChain(
@@ -1879,7 +1879,7 @@ test('Store it elsewhere and link it: fingerprinted here, the address checked, o
     const where = link.locator('wa-input.efs-link-locator input');
     await where.fill('ftp://example.org/talk.txt');
     await expect(link.locator('.efs-link-rule')).toContainText(
-      'Use an ipfs://, ar:// or https:// address.',
+      'Use an ipfs://, ar://, bzz:// or https:// address.',
     );
     await expect(link.locator('wa-button.efs-link-review')).toHaveAttribute('disabled', '');
     await where.fill('ar://too-short');
@@ -1888,8 +1888,22 @@ test('Store it elsewhere and link it: fingerprinted here, the address checked, o
     );
     await where.fill(`ar://${AR_ID}`);
     await expect(link.locator('.efs-link-rule')).toHaveCount(0);
+    // No Arweave gateway (the client ships none): it can't be read back to check, and says so.
+    await expect(link.locator('.efs-link-readers')).toContainText('You have no Arweave gateway');
     await press(link.locator('wa-button.efs-link-review'));
+    // The review reads it first (PM D1): with no gateway it can't, said as that, never "missing".
+    const unverified = link.locator('.efs-link-unverified');
+    await expect(unverified).toContainText(
+      "You have no Arweave gateway, so this app can't read it back",
+    );
+    await expect(unverified.locator('wa-button.efs-gateway-public')).toBeVisible();
+    expect(arweave).toEqual([]);
+    // A pasted address may be linked without the check: the less prominent way, said plainly.
+    await press(unverified.locator('wa-button.efs-link-unchecked'));
     await expect(link.locator('.efs-link-says')).toContainText(/Links\W+talk\.txt\W+in/);
+    await expect(link.locator('.efs-link-unchecked-note')).toContainText(
+      "Not read back: this address wasn't checked.",
+    );
     await expect(link.locator('.efs-link-where')).toHaveText(`ar://${AR_ID}`);
     await expect(link.locator('.efs-link-promise')).toContainText(
       'The bytes stay where you put them. The chain keeps only their fingerprint.',
@@ -1897,7 +1911,7 @@ test('Store it elsewhere and link it: fingerprinted here, the address checked, o
     await expect(link.locator('.efs-link-promise')).toContainText('never as different bytes');
     await expect(link).toContainText('One approval in your wallet.');
     chain.step(
-      'Link talk.txt at ar://…: fingerprinted here, the address checked, the review says what is kept',
+      'Link talk.txt at ar://… with no Arweave gateway: not read back, linked without checking, said',
     );
 
     await press(send(page));
@@ -1932,18 +1946,28 @@ test('Store it elsewhere and link it: fingerprinted here, the address checked, o
       .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes\n') });
     await press(dialog(page).locator('wa-button.efs-link-offer'));
     await dialog(page).locator('wa-input.efs-link-locator input').fill(`ipfs://${CID}`);
+    await expect(dialog(page).locator('.efs-link-readers')).toContainText(/ipfs\.example\.net/);
     await press(dialog(page).locator('wa-button.efs-link-review'));
-    await press(send(page));
-    await expect(dialog(page)).not.toHaveAttribute('open');
-    await press(row(page, 'notes.txt').locator('a.efs-entry-open'));
-    await expect(preview(page).locator('efs-outcome')).toContainText(
-      "don't match the published fingerprint",
-      { timeout: 20_000 },
+    // Read back through the IPFS gateway, which answers other bytes: refused before any record,
+    // with no way past it (it isn't this file), and nothing sent.
+    const wrong = dialog(page).locator('.efs-link-unverified');
+    await expect(wrong).toContainText('That address serves different bytes from this file', {
+      timeout: 20_000,
+    });
+    await expect(wrong.locator('wa-button.efs-link-unchecked')).toHaveCount(0);
+    // Checking again can't make other bytes this file: only another address, or closing.
+    await expect(dialog(page).locator('wa-button.efs-link-check-again')).toHaveCount(0);
+    await expect(dialog(page).locator('wa-button.efs-link-change')).toHaveText(
+      'Change the address',
     );
-    await expect(preview(page).locator('.efs-preview-text')).toHaveCount(0);
-    expect(sendRequests(chain)).toHaveLength(2);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'notes.txt')).toHaveCount(0);
+    expect(sendRequests(chain)).toHaveLength(1);
     await chain.idle(500);
-    chain.step('notes.txt at ipfs://…, whose host answers other bytes: rejected, never shown');
+    chain.step(
+      'notes.txt at ipfs://…, whose gateway answers other bytes: never linked, nothing sent',
+    );
   } finally {
     await chain.finish();
   }

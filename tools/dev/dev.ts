@@ -147,6 +147,7 @@ function devConfig(
           rpcs: [{ url: rpcUrl, label: 'This worktree’s anvil' }],
           ipfsGateways: [],
           arweaveGateways: [],
+          swarmGateways: [],
           // "EFS dev accounts" in the wallet picker: names and addresses; the chain signs.
           devAccounts,
         },

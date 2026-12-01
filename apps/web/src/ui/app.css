@@ -195,7 +195,8 @@ efs-pane-host {
   color: var(--wa-color-text-quiet);
 }
 
-.efs-field-error {
+.efs-field-error,
+.efs-folder-name-error {
   color: var(--wa-color-danger-on-quiet);
   margin: 0;
 }
@@ -523,4 +524,50 @@ wa-breadcrumb-item.efs-crumb-text::part(label) {
 .efs-review-body:focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: var(--wa-focus-ring-offset);
+}
+
+/* A value to copy for one's own records (a Swarm address and its fingerprint, after an upload is
+   read back): a labelled read-only field, so a keyboard can reach it and select it. No clipboard
+   API: selecting is enough to copy. */
+.efs-copy {
+  display: grid;
+  gap: var(--wa-space-3xs);
+}
+.efs-copy-value {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: var(--wa-space-2xs) var(--wa-space-xs);
+  border: var(--wa-form-control-border-width) var(--wa-form-control-border-style)
+    var(--wa-color-text-quiet);
+  border-radius: var(--wa-form-control-border-radius);
+  background: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-s);
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.efs-copy-value:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+/* The folder dialog's buttons wrap their words rather than overflow at 320 px (a gateway's host
+   can be long, and translations longer still): WCAG 1.4.10. */
+wa-dialog.efs-folder-save wa-button {
+  max-inline-size: 100%;
+}
+wa-dialog.efs-folder-save wa-button::part(base) {
+  white-space: normal;
+  block-size: auto;
+  min-block-size: var(--wa-form-control-height);
+  padding-block: var(--wa-space-3xs);
+  text-align: center;
+}
+
+/* A file's locations in its facts: one per line, no bullets. */
+.efs-preview-locations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
