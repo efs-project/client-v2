@@ -23,6 +23,15 @@ describe("public gateways: offered, then saved into the network's own list", () 
     expect(next.network.overrides.other).toEqual({ rpcs: [] });
   });
 
+  it("Swarm's public read gateways are offered the same way, into the network's Swarm list", () => {
+    const next = withPublicGateways(settings, network, [], 'swarm');
+    expect(next.network.overrides.testnet?.swarmGateways).toEqual([
+      { url: 'https://bzz.limo/', enabled: true },
+      { url: 'https://api.gateway.ethswarm.org/', enabled: true },
+    ]);
+    expect(publicGatewayHosts('swarm')).toEqual(['bzz.limo', 'api.gateway.ethswarm.org']);
+  });
+
   it('one already listed is turned on, not added twice', () => {
     const next = withPublicGateways(
       settings,

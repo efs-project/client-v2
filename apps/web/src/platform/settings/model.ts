@@ -46,6 +46,8 @@ export interface NetworkDefinition {
   readonly rpcs: readonly Endpoint[];
   readonly ipfsGateways: readonly Endpoint[];
   readonly arweaveGateways: readonly Endpoint[];
+  /** Swarm (Bee) gateways for `bzz://` files: none by default (D14), like IPFS and Arweave. */
+  readonly swarmGateways: readonly Endpoint[];
   /**
    * The local dev chain's accounts (the generated config of `pnpm dev` / `pnpm demo`). Kept only
    * for a network whose RPCs are all on this computer (devAccountsOf), so a hosted config can
@@ -67,6 +69,7 @@ export interface NetworkOverrides {
   readonly rpcs?: readonly Endpoint[];
   readonly ipfsGateways?: readonly Endpoint[];
   readonly arweaveGateways?: readonly Endpoint[];
+  readonly swarmGateways?: readonly Endpoint[];
 }
 
 export interface UserSettings {
@@ -337,6 +340,9 @@ function readOverrides(value: unknown, issues: string[]): Record<string, Network
     if (Array.isArray(raw.arweaveGateways)) {
       entry.arweaveGateways = readEndpoints(raw.arweaveGateways, 'gateway', issues, `${id}.ar`);
     }
+    if (Array.isArray(raw.swarmGateways)) {
+      entry.swarmGateways = readEndpoints(raw.swarmGateways, 'gateway', issues, `${id}.bzz`);
+    }
     out[id] = entry;
   }
   return out;
@@ -427,6 +433,7 @@ export function readConfig(raw: unknown): ConfigRead {
       rpcs: readEndpoints(item.rpcs, 'rpc', issues, `${item.id}.rpcs`),
       ipfsGateways: readEndpoints(item.ipfsGateways, 'gateway', issues, `${item.id}.ipfs`),
       arweaveGateways: readEndpoints(item.arweaveGateways, 'gateway', issues, `${item.id}.ar`),
+      swarmGateways: readEndpoints(item.swarmGateways, 'gateway', issues, `${item.id}.bzz`),
     });
     const rpcs = networks.at(-1)?.rpcs ?? [];
     const dev = readDevAccounts(item.devAccounts, rpcs, issues, item.id);
@@ -464,6 +471,7 @@ export interface EffectiveNetwork {
   readonly rpcs: readonly Endpoint[];
   readonly ipfsGateways: readonly Endpoint[];
   readonly arweaveGateways: readonly Endpoint[];
+  readonly swarmGateways: readonly Endpoint[];
   /** Which lists the user replaced, so the UI can offer "reset to defaults". */
   readonly customized: { readonly rpcs: boolean; readonly gateways: boolean };
 }
@@ -507,9 +515,13 @@ export function effectiveNetwork(
     rpcs: enabled(overrides.rpcs ?? definition.rpcs),
     ipfsGateways: enabled(overrides.ipfsGateways ?? definition.ipfsGateways),
     arweaveGateways: enabled(overrides.arweaveGateways ?? definition.arweaveGateways),
+    swarmGateways: enabled(overrides.swarmGateways ?? definition.swarmGateways),
     customized: {
       rpcs: overrides.rpcs !== undefined,
-      gateways: overrides.ipfsGateways !== undefined || overrides.arweaveGateways !== undefined,
+      gateways:
+        overrides.ipfsGateways !== undefined ||
+        overrides.arweaveGateways !== undefined ||
+        overrides.swarmGateways !== undefined,
     },
   };
 }

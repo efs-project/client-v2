@@ -15,6 +15,7 @@ const DEFINITION: NetworkDefinition = {
   rpcs: [],
   ipfsGateways: [],
   arweaveGateways: [],
+  swarmGateways: [],
 };
 
 function configured(...rpcs: { url: string; enabled: boolean }[]): NetworkState {
@@ -23,6 +24,7 @@ function configured(...rpcs: { url: string; enabled: boolean }[]): NetworkState 
     rpcs,
     ipfsGateways: [],
     arweaveGateways: [],
+    swarmGateways: [],
     customized: { rpcs: false, gateways: false },
   };
   return { status: 'CONFIGURED', network, endpointLabel: 'rpc' };

@@ -28,6 +28,7 @@ const config: OperatorConfig = {
       rpcs: [{ url: 'http://127.0.0.1:8545/', enabled: true }],
       ipfsGateways: [],
       arweaveGateways: [],
+      swarmGateways: [],
     },
     {
       id: 'other',
@@ -39,6 +40,7 @@ const config: OperatorConfig = {
       rpcs: [{ url: 'https://rpc.example/', enabled: true }],
       ipfsGateways: [],
       arweaveGateways: [],
+      swarmGateways: [],
     },
   ],
 };
@@ -243,6 +245,34 @@ describe('effectiveNetwork', () => {
     expect(chosen?.customized).toEqual({ rpcs: true, gateways: false });
   });
 
+  it('Swarm (Bee) gateways: none by default; the operator may list some, and the user may replace them', () => {
+    expect(effectiveNetwork(config, DEFAULT_SETTINGS)?.swarmGateways).toEqual([]);
+    const read = readConfig({
+      schema: 'efs-config/1',
+      networks: [
+        {
+          ...config.networks[0],
+          swarmGateways: [{ url: 'https://bee.example/', enabled: true }, { url: 'ftp://no' }],
+        },
+      ],
+    });
+    expect(read.status).toBe('OK');
+    if (read.status !== 'OK') return;
+    expect(read.config.networks[0]?.swarmGateways.map((e) => e.url)).toEqual([
+      'https://bee.example/',
+    ]);
+    const mine = effectiveNetwork(read.config, {
+      ...DEFAULT_SETTINGS,
+      network: {
+        overrides: {
+          local: { swarmGateways: [{ url: 'http://127.0.0.1:1633/', enabled: true }] },
+        },
+      },
+    });
+    expect(mine?.swarmGateways.map((e) => e.url)).toEqual(['http://127.0.0.1:1633/']);
+    expect(mine?.customized.gateways).toBe(true);
+  });
+
   it('reports no network when the operator configured none', () => {
     expect(
       effectiveNetwork({ schema: 'efs-config/1', networks: [] }, DEFAULT_SETTINGS),
@@ -306,6 +336,7 @@ describe('dev accounts: a local test chain only', () => {
       definition,
       ipfsGateways: [],
       arweaveGateways: [],
+      swarmGateways: [],
       customized: { rpcs: false, gateways: false },
     };
     expect(
@@ -336,6 +367,7 @@ describe('dev accounts: a local test chain only', () => {
       definition: read.config.networks[0] as NetworkDefinition,
       ipfsGateways: [],
       arweaveGateways: [],
+      swarmGateways: [],
       customized: { rpcs: false, gateways: false },
     };
     const local = { url: 'http://127.0.0.1:8588/', enabled: true };
@@ -363,6 +395,7 @@ describe('devVersionsPage: a test-only Versions page size, on a local test chain
     rpcs: rpcs.map((url) => ({ url, enabled: true })) as never,
     ipfsGateways: [],
     arweaveGateways: [],
+    swarmGateways: [],
     customized: { rpcs: false, gateways: false },
   });
 

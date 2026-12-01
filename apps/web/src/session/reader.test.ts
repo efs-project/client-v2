@@ -19,10 +19,12 @@ function network(deployment = 'deployments/testnet.json'): EffectiveNetwork {
       rpcs: [],
       ipfsGateways: [],
       arweaveGateways: [],
+      swarmGateways: [],
     },
     rpcs: [{ url: 'https://rpc.example.net/', enabled: true }],
     ipfsGateways: [],
     arweaveGateways: [],
+    swarmGateways: [],
     customized: { rpcs: false, gateways: false },
   };
 }

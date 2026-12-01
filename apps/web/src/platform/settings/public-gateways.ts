@@ -1,21 +1,25 @@
-// Public gateways, offered (never turned on silently) when a file stored on IPFS or Arweave is
-// opened and the person has no gateway for it: the client ships no default list (PM working
+// Public gateways, offered (never turned on silently) when a file stored on IPFS, Arweave or
+// Swarm is opened and the person has no gateway for it: the client ships no default list (PM working
 // default D14). Choosing them saves them into the selected network's own list, the same setting
 // Settings shows and edits, so it is visible and reversible there.
 //
 // They are third parties: each sees the reader's IP address and which file is read. The offer
 // names them and says so.
 
+import { type Carrier, GATEWAY_LIST } from './carriers.ts';
 import type { Endpoint, NetworkDefinition, UserSettings } from './model.ts';
 
-export type GatewayKind = 'ipfs' | 'arweave';
+/** A carrier whose public gateways can be offered (all of them: carriers.ts). */
+export type GatewayKind = Carrier;
 
 export const PUBLIC_GATEWAYS: Readonly<Record<GatewayKind, readonly string[]>> = {
   ipfs: ['https://ipfs.io/', 'https://dweb.link/', 'https://trustless-gateway.link/'],
   arweave: ['https://arweave.net/', 'https://ar-io.net/'],
+  // Swarm's public read gateways: an independent one, then the Swarm Foundation's (both served
+  // the same verified bytes in planning's 2026-12-01 trial). Reads only: uploading is never
+  // offered silently (docs/design/swarm.md).
+  swarm: ['https://bzz.limo/', 'https://api.gateway.ethswarm.org/'],
 };
-
-const LIST_KEY = { ipfs: 'ipfsGateways', arweave: 'arweaveGateways' } as const;
 
 /** The public gateways' hosts, for the offer's words ("ipfs.io, dweb.link and …"). */
 export const publicGatewayHosts = (kind: GatewayKind): readonly string[] =>
@@ -46,7 +50,7 @@ export function withPublicGateways(
       ...settings.network,
       overrides: {
         ...settings.network.overrides,
-        [network.id]: { ...overrides, [LIST_KEY[kind]]: [...kept, ...added] },
+        [network.id]: { ...overrides, [GATEWAY_LIST[kind]]: [...kept, ...added] },
       },
     },
   };

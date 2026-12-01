@@ -11,6 +11,7 @@ import {
 } from '../boot/route.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
+import { gatewaysOf } from '../platform/settings/carriers.ts';
 import { defaultNetwork, devAccountsOf, EMPTY_CONFIG } from '../platform/settings/model.ts';
 import { withPublicGateways } from '../platform/settings/public-gateways.ts';
 import { effect } from '../state/effect.ts';
@@ -266,8 +267,8 @@ export class EfsShell extends EfsElement {
       usePublicGateways: async (kind) => {
         const now = this.os.network.get();
         if (!('network' in now)) return 'FAILED';
-        const { definition, ipfsGateways, arweaveGateways } = now.network;
-        const current = kind === 'ipfs' ? ipfsGateways : arweaveGateways;
+        const { definition } = now.network;
+        const current = gatewaysOf(now.network, kind);
         const result = await this.os.updateSettings((s) =>
           withPublicGateways(s, definition, current, kind),
         );

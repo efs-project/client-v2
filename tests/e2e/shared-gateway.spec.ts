@@ -1,12 +1,14 @@
-// A shared IPFS path gateway (`gateway/ipfs/<cid>/…`) serves every site it hosts from one origin,
-// so there the app runs read-only (docs/design/offline-brief.md §2): settings last for the tab,
-// nothing is stored, no wallet is touched, and saving points to an isolated copy. The prefix
-// server in playwright.config.ts is exactly that shape (`/ipfs/<cid>/deep/path/`, on an IP host).
+// A shared path gateway serves every site it hosts from one origin, so there the app runs
+// read-only (docs/design/offline-brief.md §2): settings last for the tab, nothing is stored, no
+// wallet is touched, and saving points to an isolated copy. The prefix servers in
+// playwright.config.ts are exactly those shapes, on an IP host: an IPFS path gateway
+// (`/ipfs/<cid>/deep/path/`) and a Swarm (Bee) one serving the app as a collection
+// (`/bzz/<ref>/`, docs/design/hosting-swarm.md).
 // Also: the install manifest is linked only on the operator's stable origin (§7).
 
 import { link } from '@efs/sdk';
 import { expect, type Page, test } from '@playwright/test';
-import { PREFIX } from '../../playwright.config.ts';
+import { PREFIX, SWARM_PREFIX } from '../../playwright.config.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -21,6 +23,12 @@ import {
 } from './support.ts';
 
 const AT = `http://127.0.0.1:${process.env.EFS_E2E_PREFIX_PORT ?? 41731}${PREFIX}`;
+const SWARM_AT = `http://127.0.0.1:${process.env.EFS_E2E_SWARM_PORT ?? 41732}${SWARM_PREFIX}`;
+/** Both shared gateway shapes: what holds on one holds on the other. */
+const GATEWAYS = [
+  ['IPFS', AT],
+  ['Swarm', SWARM_AT],
+] as const;
 const html = (page: Page) => page.locator('html');
 
 const stored = (page: Page) =>
@@ -29,37 +37,41 @@ const stored = (page: Page) =>
     localStorage: localStorage.length,
   }));
 
-test('settings last for the tab on a shared gateway, and nothing is stored', async ({ page }) => {
-  await page.goto(`${AT}#/files`);
-  await booted(page);
-  await openSettings(page);
-  await expect(page.locator('[data-section="data"]')).toContainText(
-    'served from a shared IPFS gateway',
-  );
-  await press(page.locator('wa-select[label="Theme"]'));
-  await press(page.locator('wa-option[value="paper"]'));
-  await expect(html(page)).toHaveClass(/\befs-theme-paper\b/);
-  // Applied for this tab, written nowhere: no settings database, no appearance mirror.
-  expect(await stored(page)).toEqual({ databases: [], localStorage: 0 });
-  await page.reload();
-  await booted(page);
-  await expect(html(page)).toHaveClass(/\befs-theme-cypher\b/);
-});
+for (const [kind, at] of GATEWAYS) {
+  test(`settings last for the tab on a shared ${kind} gateway, and nothing is stored`, async ({
+    page,
+  }) => {
+    await page.goto(`${at}#/files`);
+    await booted(page);
+    await openSettings(page);
+    await expect(page.locator('[data-section="data"]')).toContainText(
+      'served from a shared gateway (IPFS or Swarm)',
+    );
+    await press(page.locator('wa-select[label="Theme"]'));
+    await press(page.locator('wa-option[value="paper"]'));
+    await expect(html(page)).toHaveClass(/\befs-theme-paper\b/);
+    // Applied for this tab, written nowhere: no settings database, no appearance mirror.
+    expect(await stored(page)).toEqual({ databases: [], localStorage: 0 });
+    await page.reload();
+    await booted(page);
+    await expect(html(page)).toHaveClass(/\befs-theme-cypher\b/);
+  });
 
-test('Connect on a shared gateway explains why saving is off and touches no wallet', async ({
-  page,
-}) => {
-  await trapWallet(page);
-  await page.goto(`${AT}#/files`);
-  await booted(page);
-  await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
-  const dialog = page.locator('wa-dialog.efs-wallet-dialog');
-  await expect(dialog).toContainText("Saving is off on this copy: it's served from a shared");
-  // An IP-address host can't carry a subdomain copy, and no copy is configured: no link.
-  await expect(dialog.locator('a.efs-shared-isolated')).toHaveCount(0);
-  await expect(dialog).toContainText('open this app from its own address');
-  expect(await walletTouches(page)).toEqual([]);
-});
+  test(`Connect on a shared ${kind} gateway explains why saving is off and touches no wallet`, async ({
+    page,
+  }) => {
+    await trapWallet(page);
+    await page.goto(`${at}#/files`);
+    await booted(page);
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    const dialog = page.locator('wa-dialog.efs-wallet-dialog');
+    await expect(dialog).toContainText("Saving is off on this copy: it's served from a shared");
+    // An IP-address host can't carry a subdomain copy, and no copy is configured: no link.
+    await expect(dialog.locator('a.efs-shared-isolated')).toHaveCount(0);
+    await expect(dialog).toContainText('open this app from its own address');
+    expect(await walletTouches(page)).toEqual([]);
+  });
+}
 
 test("a shared gateway's Preview reads, offers the configured isolated copy instead of Edit, and opens no journal", async ({
   page,
