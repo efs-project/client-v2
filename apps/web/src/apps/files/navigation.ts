@@ -92,6 +92,13 @@ export interface FolderNav {
    */
   endEditAsk(ask: EditAsk): void;
   /**
+   * Counts the times the Preview asked to come to the front again on the same link: the shell
+   * keys its fronting on this (AppMount.frontAgain), so "Edit README" on a file the Preview
+   * already shows still brings the editor to the front on a phone.
+   */
+  readonly fronts: ReadonlySignal<number>;
+  frontAgain(): void;
+  /**
    * The media gate: `subject` was opened from a tag's public tier (nobody the person trusts
    * vouched for it), so the Preview shows its Type, size and author before any content.
    */
@@ -132,6 +139,7 @@ export function createFolderNav(): FolderNav {
   const lenses = new Map<string, Lens>();
   const names = state<ReadonlyMap<string, string>>(new Map());
   const editAsked = state<EditAsk | undefined>(undefined);
+  const fronts = state(0);
   const gated = state<ReadonlySet<string>>(new Set());
   return {
     gated,
@@ -183,6 +191,10 @@ export function createFolderNav(): FolderNav {
     },
     endEditAsk(ask) {
       if (editAsked.get() === ask) editAsked.set(undefined);
+    },
+    fronts,
+    frontAgain() {
+      fronts.set(fronts.get() + 1);
     },
     path,
     base,

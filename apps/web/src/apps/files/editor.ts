@@ -293,8 +293,29 @@ export class EfsFileEditor extends EfsElement {
     this.#controller.abort();
   }
 
+  /**
+   * The text takes focus as the editor opens. On a phone the editor can open in a pane tab that
+   * is still being brought to the front (Edit README from the Overview); a hidden textarea can't
+   * take focus, so it does once it is shown, unless the person has put focus somewhere since.
+   */
   override firstUpdated(): void {
-    this.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+    const text = this.querySelector<HTMLTextAreaElement>('textarea');
+    if (!text) return;
+    // Rendered at all: a pane tab not in front is display: none, so it has no boxes.
+    const shown = (el: Element) => el.getClientRects().length > 0;
+    if (shown(text)) {
+      text.focus();
+      return;
+    }
+    const signal = this.#controller.signal;
+    const observer = new ResizeObserver(() => {
+      if (!shown(text)) return;
+      observer.disconnect();
+      const at = document.activeElement;
+      if (!at || at === document.body || !shown(at)) text.focus();
+    });
+    observer.observe(text);
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
 
   /**
@@ -1133,7 +1154,11 @@ export class EfsFileEditor extends EfsElement {
     if (this.#parsed?.text !== text) this.#parsed = { text, blocks: parseMarkdown(text) };
     return html`<section class="wa-stack wa-gap-2xs" aria-label=${t('files.edit.formattedLabel')}>
       <div class="efs-readme-body efs-preview-markdown efs-edit-preview" translate="no" dir="auto">
-        ${renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
+        ${renderMarkdown(this.#parsed.blocks, (href) => {
+          // Only links that open apart (https:): an EFS link here would leave the editor.
+          const to = resolveMarkdownLink(this.host, href);
+          return to?.kind === 'external' ? to : undefined;
+        })}
       </div>
     </section>`;
   }
@@ -1159,6 +1184,19 @@ export class EfsFileEditor extends EfsElement {
       }
       ${this.create ? this.#nameField(this.create, name, busy, t) : nothing}
       ${
+        markdown
+          ? html`<div class="wa-cluster wa-gap-xs">
+              <wa-button
+                size="s"
+                appearance="plain"
+                class="efs-edit-formatted"
+                @click=${() => this.#formatted.set(!formatted)}
+                >${t(formatted ? 'files.edit.backToEditing' : 'files.preview.showFormatted')}</wa-button
+              >
+            </div>`
+          : nothing
+      }
+      ${
         formatted
           ? this.#formattedView(t)
           : html`<label class="wa-stack wa-gap-2xs">
@@ -1176,19 +1214,6 @@ export class EfsFileEditor extends EfsElement {
                 }}
               ></textarea>
             </label>`
-      }
-      ${
-        markdown
-          ? html`<div class="wa-cluster wa-gap-xs">
-              <wa-button
-                size="s"
-                appearance="plain"
-                class="efs-edit-formatted"
-                @click=${() => this.#formatted.set(!formatted)}
-                >${t(formatted ? 'files.edit.backToEditing' : 'files.preview.showFormatted')}</wa-button
-              >
-            </div>`
-          : nothing
       }
       ${this.#walletNotice(t)}
       ${
@@ -1252,7 +1277,10 @@ export class EfsFileEditor extends EfsElement {
         .value=${value}
         ?readonly=${busy}
         @input=${(event: Event) => {
-          this.#name.set((event.target as HTMLInputElement).value);
+          const typed = (event.target as HTMLInputElement).value;
+          this.#name.set(typed);
+          // Not markdown any more: the text box comes back, and stays (no formatted view to return to).
+          if (!isMarkdown('', typed)) this.#formatted.set(false);
           if (this.#phase.get().phase === 'refused') this.#phase.set({ phase: 'editing' });
           this.#keep();
         }}

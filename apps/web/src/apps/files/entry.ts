@@ -292,6 +292,7 @@ export const entry: AppEntry = {
         if (kind === 'folder') return 'entries';
         return kind === 'pending' ? undefined : 'preview';
       }),
+      frontAgain: nav.fronts,
     };
   },
 };

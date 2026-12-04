@@ -81,7 +81,8 @@ export function renderMarkdown(
       case 'h':
         return heading(b.level + headingBase - 1, inline(b.c, resolve));
       case 'code':
-        return html`<pre class="efs-md-code"><code>${b.v}</code></pre>`;
+        // A tab stop: a long line scrolls the block by itself, and a keyboard must reach it.
+        return html`<pre class="efs-md-code" tabindex="0"><code>${b.v}</code></pre>`;
       case 'quote':
         return html`<blockquote>${renderMarkdown(b.c, resolve, headingBase)}</blockquote>`;
       case 'ul':

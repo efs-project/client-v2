@@ -389,12 +389,13 @@ export class EfsShell extends EfsElement {
     const link = route.kind === 'realm' && route.link !== '' ? route.link : undefined;
     const linkView = slot.mount.linkView;
     const view = typeof linkView === 'string' || !linkView ? linkView : linkView.get();
+    const again = slot.mount.frontAgain?.get() ?? 0;
     return html`<efs-pane-host
       .panes=${resolveLayout(slot.mount.defaultLayout, slot.mount.views)}
       .views=${slot.mount.views}
       .translator=${this.translator}
       .frontView=${view}
-      .frontKey=${link === undefined ? undefined : `${link}|${view ?? ''}`}
+      .frontKey=${link === undefined ? undefined : `${link}|${view ?? ''}|${again}`}
     ></efs-pane-host>`;
   }
 

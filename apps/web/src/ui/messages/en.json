@@ -538,6 +538,7 @@
   "files.preview.save": "Save a copy",
   "files.preview.showSource": "Show source",
   "files.preview.showFormatted": "Show formatted",
+  "files.preview.formattedLabel": "File contents, formatted",
   "files.preview.truncated": "Only the beginning is shown. Save a copy to get all of it.",
   "files.preview.attempts": "Sources tried",
   "files.preview.sizeValue": "{$size :number} bytes",

@@ -162,6 +162,20 @@ efs-pane-host {
   padding-inline: 0;
 }
 
+/* On a phone the tabs are how a person moves between panes, so they stay in reach: the strip sticks
+   under the page's sticky header and location bar (offsets measured by <wa-page>) instead of
+   scrolling up beneath them, where they were half-hidden and too small to press. */
+.efs-pane-tabs::part(nav) {
+  position: sticky;
+  inset-block-start: calc(
+    var(--banner-top, 0px) +
+    var(--header-top, 0px) +
+    var(--subheader-top, 0px)
+  );
+  z-index: 4;
+  background: var(--wa-color-surface-default);
+}
+
 .efs-split,
 .efs-split-slot {
   block-size: 100%;
@@ -353,6 +367,10 @@ audio.efs-preview-media {
   background: var(--wa-color-surface-lowered);
   border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
   border-radius: var(--wa-border-radius-s);
+}
+
+.efs-readme-body {
+  overflow-wrap: anywhere;
 }
 
 .efs-attempts {

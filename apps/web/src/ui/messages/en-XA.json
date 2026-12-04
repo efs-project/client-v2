@@ -538,6 +538,7 @@
   "files.preview.save": "⟦Šáṽé á çóþý····⟧",
   "files.preview.showSource": "⟦Šĥóŵ šóúŕçé····⟧",
   "files.preview.showFormatted": "⟦Šĥóŵ ƒóŕɱáţţéð·····⟧",
+  "files.preview.formattedLabel": "⟦Ƒíļé çóñţéñţš, ƒóŕɱáţţéð········⟧",
   "files.preview.truncated": "⟦Óñļý ţĥé ƀéĝíññíñĝ íš šĥóŵñ. Šáṽé á çóþý ţó ĝéţ áļļ óƒ íţ.··················⟧",
   "files.preview.attempts": "⟦Šóúŕçéš ţŕíéð····⟧",
   "files.preview.sizeValue": "{$size :number}⟦ ƀýţéš··⟧",

@@ -280,6 +280,9 @@ export class EfsFilesPreview extends EfsElement {
       queueMicrotask(() => {
         nav.endEditAsk(ask);
         if (step !== 'edit') return;
+        // On a phone the Overview may be in front (the file was already shown): bring the
+        // editor to the front with it.
+        nav.frontAgain();
         this.#notInView.set(undefined);
         this.#resumed = false;
         this.#editing.set(true);
@@ -776,9 +779,11 @@ export class EfsFilesPreview extends EfsElement {
       ${
         source
           ? plain
-          : html`<div class="efs-readme-body efs-preview-markdown" translate="no" dir="auto">
-              ${renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
-            </div>`
+          : html`<section aria-label=${t('files.preview.formattedLabel')}>
+              <div class="efs-readme-body efs-preview-markdown" translate="no" dir="auto">
+                ${renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
+              </div>
+            </section>`
       }`;
   }
 

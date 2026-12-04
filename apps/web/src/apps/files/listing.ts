@@ -32,7 +32,7 @@ import { unsettled } from '../../shell/saves-state.ts';
 import { shortAccount } from '../../shell/wallet-state.ts';
 import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
-import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { type Composer, newFileKey } from './compose.ts';
@@ -909,7 +909,11 @@ export class EfsFilesListing extends EfsElement {
         ${
           s.rows.length > 0 || creating.length > 0 || unsaved.length > 0
             ? html`<ul class="efs-entries" aria-label=${t('files.entries.title')}>
-              ${sortRows(s.rows, this.#sort.get(), nameCollator(this.host.translator.locale)).map(
+              ${repeat(
+                sortRows(s.rows, this.#sort.get(), nameCollator(this.host.translator.locale)),
+                // Keyed by entry: a re-read that reorders the rows (a sort, a save's refresh)
+                // keeps each row's elements, and focus, with its own entry.
+                (row) => `${row.name}\u0000${row.admission}`,
                 (row) => this.#row(row, folder, pending, placeLens),
               )}
               ${unsaved}

@@ -6,7 +6,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
-import { expect, preview, sendRequests } from './edit-support.ts';
+import { editor, expect, preview, sendRequests } from './edit-support.ts';
 import {
   dialog,
   entries,
@@ -342,7 +342,7 @@ test('A selection by keyboard: Space selects rows, the bar is reachable, its Rem
  * A phone's width: 320 px wide, the panes as tabs. `tab` is fronted by keyboard, as a person there
  * would reach it before opening a dialog from it.
  */
-async function narrow(page: Page, tab: 'Entries' | 'Preview'): Promise<void> {
+async function narrow(page: Page, tab: 'Overview' | 'Entries' | 'Preview'): Promise<void> {
   await page.setViewportSize({ width: 320, height: 568 });
   const it = page.getByRole('tab', { name: tab });
   await activate(page, it);
@@ -452,6 +452,45 @@ test('a long tag review at 320 px scrolls by keyboard: its words are a named reg
     await chain.idle(500);
     chain.step(
       'Tag with four long words; at 320 px the review scrolls by keyboard; Escape sends nothing',
+    );
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('Edit README at 320 px brings the Preview to the front with its text focused, also when the README is already open there; axe clean', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-a11y-readme-phone',
+    'README.md by anvil #6 at the root, edited from the Overview at a phone width.',
+  );
+  const text = editor(page).locator('textarea.efs-edit-text');
+  const tab = (name: string) => page.getByRole('tab', { name });
+  const edit = page.locator('efs-files-overview wa-button.efs-readme-edit');
+  try {
+    await fileAtRoot(chain, 6, 'README.md', '# Hello\n\nAt the root.\n');
+    await start(page, chain);
+    await narrow(page, 'Overview');
+    // From the folder: the README opens by its link, in front, in its editor, the text focused.
+    await activate(page, edit);
+    await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
+    await expect(text).toHaveValue('# Hello\n\nAt the root.\n');
+    await expect(text).toBeFocused();
+    expect(await axe(page), 'editor at 320 px').toEqual([]);
+    chain.step('320 px, Overview in front: Edit README fronts the Preview, the text focused');
+    // The README already open in the Preview, the Overview in front: the same.
+    await activate(page, editor(page).locator('wa-button.efs-edit-cancel'));
+    await expect(text).toHaveCount(0);
+    await activate(page, tab('Overview'));
+    await expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+    await activate(page, edit);
+    await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
+    await expect(text).toBeFocused();
+    expect(sendRequests(chain)).toHaveLength(0);
+    await chain.idle(500);
+    chain.step(
+      'README open, Overview in front: Edit README fronts the Preview again; nothing sent',
     );
   } finally {
     await chain.finish();

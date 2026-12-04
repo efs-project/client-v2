@@ -136,6 +136,12 @@ export interface AppMount {
    */
   readonly linkView?: string | ReadonlySignal<string | undefined>;
   /**
+   * Bumped when something the person did on the same link should bring `linkView` to the front
+   * again (the File Browser's "Edit README" on a file its Preview already shows). Without it the
+   * shell fronts `linkView` only when the link or the view changes.
+   */
+  readonly frontAgain?: ReadonlySignal<number>;
+  /**
    * What the app shows now, by the name it gives it on screen (a folder's, a file's, a tag's):
    * the shell titles the tab "<name> · EFS". Undefined: just "EFS". Plain text the app has already
    * made safe to show (ui/visible-text.ts).
