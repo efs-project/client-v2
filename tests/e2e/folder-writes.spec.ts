@@ -9,6 +9,7 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import {
   DOUBLE_PRESSES,
   expect,
+  fileLink,
   objectLink,
   pauseClock,
   preview,
@@ -851,16 +852,18 @@ test('Upload a new version, linked, where this view shows another version first:
 }) => {
   const chain = await testChain(
     'client-new-version-linked-hidden',
-    "The seeded readme.txt (#0's, first in the default Lens), opened by its link as anvil #6; a new version linked at an ar:// address without the check.",
+    "The seeded readme.txt, opened as anvil #6 by a link carrying the sharer's Lens (the default one: #0's version first); a new version linked at an ar:// address without the check.",
   );
   const d = previewDialog(page);
   try {
     await openRoot(page, chain);
+    // Connected, a plain link puts #6's own version first ("You first", D10); a link carrying the
+    // sharer's Lens shows #0's first, so #6's new version is saved but not shown first here.
     await page.evaluate(
       (hash) => {
         location.hash = hash;
       },
-      `#/r/testnet/${objectLink(chain.ids.file as string)}`,
+      `#/r/testnet/${fileLink(chain, true)}`,
     );
     await expect(preview(page).locator('.efs-preview-text')).toBeVisible();
     await preview(page)
