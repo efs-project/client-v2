@@ -952,6 +952,93 @@ test('Upload: a file over the limit says how large a file can be saved here, wit
 /** 150 KiB of text: an upload plans it as two parts, its content first, then the name. */
 const TWO_PARTS = Buffer.from(`${'y'.repeat(150 * 1024 - 1)}\n`);
 
+test('a part declined mid-upload, scrolled down: the row says "Partially saved (1 of 2)" with Show, the page says it at once, and Show takes focus to the save in the banner', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-row-needs-person',
+    'The realm root, in a short window; upload big.txt (150 KiB: a content part, then the name) as anvil #6. The wallet approves part 1 and declines part 2: the save is PARTIAL (1 of 2), handed to the banner as the dialog closes. Scrolled down, the banner is out of view: the row says Partially saved (1 of 2) with Show, and the assertive region says it. Show focuses the save in the banner, scrolled into view.',
+  );
+  try {
+    // Short enough that scrolling down takes the banner (which no longer sticks) out of view.
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await openRoot(page, chain);
+    await entries(page)
+      .locator('input.efs-upload-input')
+      .setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: TWO_PARTS });
+    await press(dialog(page).locator('wa-button.efs-folder-review'));
+    await expect(dialog(page)).toContainText(/2\W+approvals in your wallet/);
+    // Whether a modal <dialog> showed each time the alert changed: one that does leaves the page
+    // outside it inert, so a change there goes unheard.
+    await page.evaluate(() => {
+      const said: boolean[] = [];
+      (globalThis as unknown as { saidWhileModal: boolean[] }).saidWhileModal = said;
+      const region = document.querySelector('.efs-announcer-urgent');
+      if (!region) throw new Error('no assertive region');
+      new MutationObserver(() =>
+        said.push(
+          [...document.querySelectorAll('wa-dialog')].some(
+            (d) => d.shadowRoot?.querySelector('dialog')?.open === true,
+          ),
+        ),
+      ).observe(region, { childList: true, characterData: true, subtree: true });
+    });
+    chain.refuseSend(2);
+    await press(send(page));
+    chain.step('Send: part 1 approved and sent; part 2 declined (4001)');
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    expect(sendRequests(chain)).toHaveLength(2);
+    if (CHAIN_MODE !== 'replay') expect(chain.broadcasts, 'part 1 only').toHaveLength(1);
+
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const banner = save(page, 'declined');
+    await expect(banner).toContainText(/You declined part \W*2\W* in your wallet/);
+    await expect(banner).not.toBeInViewport();
+    const big = row(page, 'big.txt');
+    await expect(big).toBeInViewport();
+    await expect(big.locator('.efs-entry-saving')).toHaveText(
+      /^\W*Partially saved \(\W*1\W* of \W*2\W*\)\W*$/,
+    );
+    // Said assertively (role="alert"), in the banner's words; never only "Saving".
+    const urgent = page.locator('.efs-announcer-urgent');
+    await expect(urgent).toHaveAttribute('role', 'alert');
+    await expect(urgent).toHaveText(
+      /Partially saved \(\W*1\W* of \W*2\W*\)\. You declined part \W*2\W* in your wallet\./,
+    );
+    // Said once the review dialog had closed, not into the inert page behind it.
+    const said = await page.evaluate(
+      () => (globalThis as unknown as { saidWhileModal: boolean[] }).saidWhileModal,
+    );
+    expect(said.length, 'the alert changed').toBeGreaterThan(0);
+    expect(said, 'never while a modal dialog showed').not.toContain(true);
+    const axe = await new AxeBuilder({ page })
+      .include('efs-files-listing')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    chain.step('Scrolled down: the row says it, with Show; the alert says it; the banner is above');
+
+    // One whole message, the visible word first (WCAG 2.5.3); wa-button drops aria-label, so
+    // the name is hidden text and the visible word is hidden from it.
+    const show = big.getByRole('button', {
+      name: 'Show this save at the top of the page',
+      exact: true,
+    });
+    await press(show);
+    await expect(banner).toBeFocused();
+    await expect(banner).toBeInViewport();
+    // Read as a group named by its message; focusable only until focus leaves it.
+    await expect(
+      page.getByRole('group', { name: /^\W*Partially saved \(\W*1\W* of \W*2\W*\)/ }),
+    ).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(banner).not.toHaveAttribute('tabindex');
+    chain.step('Show: focus on the save in the banner, scrolled into view');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('the same big file into two folders: the second waits until the first is final, then sends', async ({
   page,
 }) => {

@@ -39,7 +39,8 @@ import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
 import type { ReaderSession } from './reader-state.ts';
 import { shownOutcome } from './save-outcome.ts';
-import { describeSave } from './saves-banner.ts';
+import { SHOW_SAVE_EVENT, sayUrgently } from './save-row-state.ts';
+import { describeSave, type EfsSavesBanner } from './saves-banner.ts';
 import type { SavesSession } from './saves-state.ts';
 import type { EfsSettingsPanel } from './settings-panel.ts';
 import { followStickyInset } from './sticky-inset.ts';
@@ -91,6 +92,19 @@ export class EfsShell extends EfsElement {
    * not reliably read out. Polite: it never interrupts what the person is doing.
    */
   #announcement = state('');
+  /**
+   * The same, assertive, for a save that needs the person or may not have gone out: the banner
+   * scrolls away with the page, so this is how they hear it wherever they are.
+   */
+  #alert = state('');
+  /**
+   * What waits for a modal dialog to close, by save (a save's later news replaces its earlier):
+   * the page outside it is inert while it shows (a save handed to the banner as its review closes
+   * is), so a region there would change unheard.
+   */
+  #held = new Map<string, News>();
+  /** Looks again for a modal dialog while something waits (one removed while open says nothing). */
+  #recheck: ReturnType<typeof setTimeout> | undefined;
   /** Each save's outcome when last announced, so only changes are spoken. */
   #announced = new Map<string, string>();
   /**
@@ -115,6 +129,29 @@ export class EfsShell extends EfsElement {
       );
     this.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
     this.#shellScope.defer(() => this.removeEventListener(OPEN_SETTINGS_EVENT, onOpen));
+    // Show, on a listing's row: to that save's row in the banner.
+    const onShow = (event: Event) =>
+      this.querySelector<EfsSavesBanner>('efs-saves-banner')?.focusSave(
+        (event as CustomEvent<string>).detail,
+      );
+    this.addEventListener(SHOW_SAVE_EVENT, onShow);
+    this.#shellScope.defer(() => this.removeEventListener(SHOW_SAVE_EVENT, onShow));
+    // A dialog closed (WA's wa-after-hide comes after its <dialog> closes): say what waited, once
+    // focus has settled. Web Awesome gives focus back to the trigger, and the Files app moves it to
+    // the Entries pane when the trigger is gone, each on a timer queued before this one: a focus
+    // move after an alert cuts it off. Focus arriving also says what waited, in case a dialog went
+    // without wa-after-hide (removed while open).
+    const settled = () => {
+      if (this.#held.size > 0) setTimeout(() => this.#say());
+    };
+    this.addEventListener('wa-after-hide', settled);
+    this.addEventListener('focusin', settled);
+    this.#shellScope.defer(() => {
+      this.removeEventListener('wa-after-hide', settled);
+      this.removeEventListener('focusin', settled);
+      clearTimeout(this.#recheck);
+      this.#recheck = undefined;
+    });
     // Reconnected, <wa-page> is already here and no render may follow; else updated() starts it.
     const page = this.querySelector('wa-page');
     if (page) this.#stickyInset = followStickyInset(page, this.#shellScope);
@@ -138,21 +175,19 @@ export class EfsShell extends EfsElement {
       const network = this.os.network.get();
       const t = this.translator.t.bind(this.translator);
       const next = new Map<string, string>();
-      let spoken: string | undefined;
+      const news: News[] = [];
       for (const p of saves) {
         const later = this.saves.later.get();
         const outcome = shownOutcome(p, later);
         const kind = outcome.kind === 'resplit' && outcome.later ? 'resplit-later' : outcome.kind;
         next.set(p.sequenceId, kind);
         if (this.#announced.get(p.sequenceId) !== kind) {
-          spoken = describeSave(p, network, t, later);
+          const words = describeSave(p, network, t, later);
+          news.push({ sequenceId: p.sequenceId, words, urgent: sayUrgently(outcome) });
         }
       }
       this.#announced = next;
-      if (spoken !== undefined) {
-        const text = spoken;
-        queueMicrotask(() => this.#announcement.set(text));
-      }
+      if (news.length > 0) queueMicrotask(() => this.#say(news));
     });
     // The tab's title follows what the app shows: "<name> · EFS", else "EFS".
     effect(this.#shellScope, () => {
@@ -427,6 +462,34 @@ export class EfsShell extends EfsElement {
     this.querySelector<HTMLElement>('#efs-main')?.focus();
   };
 
+  /**
+   * Says `news` (with anything that waited), or keeps it until no modal dialog shows. Progress:
+   * the latest is enough (polite). Each save that needs the person, or may not have gone out, is
+   * said (assertive). A save's latest news replaces its earlier, so a warning that has since
+   * settled ("Your wallet lost its connection…", then "Saved · confirming") isn't said late.
+   * Both regions are always in the document: one inserted with its text is not reliably read out.
+   */
+  #say(news: readonly News[] = []): void {
+    for (const item of news) {
+      this.#held.delete(item.sequenceId);
+      this.#held.set(item.sequenceId, item);
+    }
+    clearTimeout(this.#recheck);
+    this.#recheck = undefined;
+    if (this.#held.size === 0) return;
+    if (modalShowing()) {
+      // wa-after-hide and focus arriving say it sooner; a dialog removed while open fires neither.
+      this.#recheck = setTimeout(() => this.#say(), RECHECK_MS);
+      return;
+    }
+    const due = [...this.#held.values()];
+    this.#held.clear();
+    const polite = due.filter((item) => !item.urgent).at(-1);
+    const urgent = due.filter((item) => item.urgent).map((item) => item.words);
+    if (polite) speak(this.#announcement, polite.words);
+    if (urgent.length > 0) speak(this.#alert, urgent.join(' '));
+  }
+
   override render() {
     this.#syncApp();
     const t = this.translator.t.bind(this.translator);
@@ -505,10 +568,53 @@ export class EfsShell extends EfsElement {
       <p class="wa-visually-hidden efs-announcer" role="status" aria-live="polite">
         ${this.#announcement.get()}
       </p>
+      <p class="wa-visually-hidden efs-announcer-urgent" role="alert">${this.#alert.get()}</p>
       <efs-settings-panel
         .os=${this.os}
         .reader=${this.reader}
         .translator=${this.translator}
       ></efs-settings-panel>`;
   }
+}
+
+/** A save's news for the live regions: its words, said assertively or politely. */
+interface News {
+  readonly sequenceId: string;
+  readonly words: string;
+  readonly urgent: boolean;
+}
+
+/** How often a held announcement looks again for a modal dialog. */
+const RECHECK_MS = 500;
+
+/**
+ * Puts `text` in a live region. The same words again (a second save declined the same way) would
+ * leave the region unchanged, and an unchanged region says nothing: it is emptied first, and
+ * given the words a moment later.
+ */
+function speak(region: { get(): string; set(text: string): void }, text: string): void {
+  if (region.get() !== text) {
+    region.set(text);
+    return;
+  }
+  region.set('');
+  setTimeout(() => {
+    if (region.get() === '') region.set(text);
+  }, 100);
+}
+
+/**
+ * Whether a modal dialog or drawer shows (the page outside it is inert). Views render in light
+ * DOM, so their dialogs are the document's; <wa-page>'s navigation drawer is in its shadow root.
+ * Web Awesome opens both with showModal(), and closes the <dialog> after the hide animation.
+ */
+function modalShowing(): boolean {
+  const roots: ParentNode[] = [document];
+  const page = document.querySelector('wa-page')?.shadowRoot;
+  if (page) roots.push(page);
+  return roots.some((root) =>
+    [...root.querySelectorAll('wa-dialog, wa-drawer')].some(
+      (el) => el.shadowRoot?.querySelector('dialog')?.open === true,
+    ),
+  );
 }

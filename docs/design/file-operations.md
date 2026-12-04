@@ -42,6 +42,7 @@ Draft flows and copy for the integration owner's (PM's) review. Revised for the 
    - Hiding another author's entry waits on contracts.
 4. **Pending isn't done.**
    - Until the banner says "Saved", the listing shows the change with a "Saving" badge (A1's optimistic UI over the journal).
+   - A save that stops for the person says so on the row in the banner's words ("Not saved", "Partially saved (1 of 2)", or "Checking" while the network decides), with Show, which focuses the save in the banner. Several saves at one place show the worst state, not the newest (`shell/save-row-state.ts`; `shell.md`).
    - **Which rows are pending comes from the save's effect,** not from the client's guess. Each folder effect names the places it touches as (folder, name) pairs, and those rows carry the badge. A second operation on a held place waits, as a second edit of the same file does.
      - `files.create` and `files.createFolder`: `{ folder, name, … }`;
      - `files.remove` (with `hide`) and `files.restore`: `entries[]` of `{ folder, name, target }`;

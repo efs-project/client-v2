@@ -28,6 +28,7 @@ import { draftKey } from '../../shell/drafts.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { placeKey, touchesOf } from '../../shell/save-hold.ts';
 import { saveOutcome } from '../../shell/save-outcome.ts';
+import { type RowSave, rowSave, SHOW_SAVE_EVENT } from '../../shell/save-row-state.ts';
 import { unsettled } from '../../shell/saves-state.ts';
 import { shortAccount } from '../../shell/wallet-state.ts';
 import { effect } from '../../state/effect.ts';
@@ -104,6 +105,9 @@ const KIND_LABEL: Readonly<Record<EntryKind, MessageId>> = {
 };
 
 type PaneState = ListingState | { readonly phase: 'load-failed' };
+
+/** The places unsettled saves touch (`placeKey`), each with those saves, newest first. */
+type Pending = ReadonlyMap<string, readonly SequenceProgress[]>;
 
 /** One of the person's own rows, selected: what it is, and the folder it is when it's one. */
 interface SelectedItem extends SelectedEntry {
@@ -351,7 +355,7 @@ export class EfsFilesListing extends EfsElement {
   }
 
   /** Why a removed row's Restore (or Unblock) can't be taken now, if it can't. */
-  #unrestorable(folder: ParentRef, row: RemovedRow, pending: ReadonlySet<string>) {
+  #unrestorable(folder: ParentRef, row: RemovedRow, pending: Pending) {
     const key = placeKey(this.#keyOf(folder), row.name);
     if (pending.has(key ?? '')) return 'files.pending' as const;
     if (row.last !== 'KNOWN') return undefined;
@@ -395,15 +399,55 @@ export class EfsFilesListing extends EfsElement {
     );
   }
 
-  /** The (folder, name) places an unsettled save of this tab's journal touches. */
-  #pending(): ReadonlySet<string> {
-    const keys = new Set<string>();
+  /** The (folder, name) places the unsettled saves of this tab's journal touch, with those saves. */
+  #pending(): Pending {
+    const places = new Map<string, SequenceProgress[]>();
     for (const p of this.host.saving.saves.get()) {
       if (!unsettled(p)) continue;
       const touches = touchesOf(p.effect);
-      if (touches.kind === 'places') for (const key of touches.keys) keys.add(key);
+      if (touches.kind !== 'places') continue;
+      for (const key of touches.keys) {
+        const at = places.get(key);
+        if (at) at.push(p);
+        else places.set(key, [p]);
+      }
     }
-    return keys;
+    return places;
+  }
+
+  /**
+   * What a row says about the saves at its place: the worst state among them, in the banner's
+   * words. One that isn't just "Saving" offers Show, which takes the person to its row in the
+   * banner: the banner scrolls away with the page, so a save that needs them says so here too.
+   * Show's name is one whole message that begins with its visible word (WCAG 2.5.3), so a
+   * translation can put the verb where its language does; wa-button drops aria-label.
+   */
+  #saveState(saves: readonly SequenceProgress[] | undefined) {
+    const row: RowSave | undefined = saves && rowSave(saves, this.host.saving.saves.get());
+    if (!row) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    // No live role: the shell says each change once, in the banner's words (shell.md).
+    return html`<span class="efs-entry-saving" data-level=${row.level}
+        >${row.level === 'saving' ? nothing : appIcon('triangle-exclamation')}${t(row.id, row.values)}</span
+      >${
+        row.level === 'saving'
+          ? nothing
+          : html`<wa-button
+              size="s"
+              appearance="plain"
+              class="efs-entry-show-save"
+              @click=${() =>
+                this.dispatchEvent(
+                  new CustomEvent(SHOW_SAVE_EVENT, {
+                    detail: row.sequenceId,
+                    bubbles: true,
+                    composed: true,
+                  }),
+                )}
+              ><span aria-hidden="true">${t('files.pending.show')}</span
+              ><span class="wa-visually-hidden">${t('files.pending.showName')}</span></wa-button
+            >`
+      }`;
   }
 
   /** The place listed: the last folder opened, else the trail's start (an address, or the root). */
@@ -557,9 +601,10 @@ export class EfsFilesListing extends EfsElement {
     >`;
   }
 
-  #row(row: FolderRow, folder: ParentRef, pending: ReadonlySet<string>, lens: Lens | undefined) {
+  #row(row: FolderRow, folder: ParentRef, pending: Pending, lens: Lens | undefined) {
     const t = this.host.translator.t.bind(this.host.translator);
-    const saving = pending.has(placeKey(this.#keyOf(folder), row.name) ?? '');
+    const saves = pending.get(placeKey(this.#keyOf(folder), row.name) ?? '');
+    const saving = saves !== undefined;
     // Writes need the place's chain key: an address's is read lazily (its entries are read-only
     // here until it is).
     const writable = this.#keyOf(folder) !== undefined;
@@ -576,7 +621,7 @@ export class EfsFilesListing extends EfsElement {
           ? html`<span class="efs-entry-unsaved-note efs-entry-draft">${t('files.list.unsavedEdit')}</span>`
           : nothing
       }
-      ${saving ? html`<span class="efs-entry-saving" role="status">${t('files.pending')}</span>` : nothing}
+      ${this.#saveState(saves)}
     </span>`;
     // Rename and Remove only on the person's own entries (another author's is theirs to change).
     // Tag on anyone's file or folder: a tag is the tagger's own statement about it.
@@ -932,7 +977,7 @@ export class EfsFilesListing extends EfsElement {
                   >
                   <span class="efs-entry-meta efs-quiet">
                     <span>${t(KIND_LABEL[c.kind])}</span>
-                    <span class="efs-entry-saving" role="status">${t('files.pending')}</span>
+                    ${this.#saveState(pending.get(placeKey(key, c.name) ?? ''))}
                   </span>
                 </li>`,
               )}

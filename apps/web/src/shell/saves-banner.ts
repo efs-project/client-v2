@@ -11,7 +11,7 @@ import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { markEach } from '../platform/marks.ts';
 import { onLocalChain } from '../platform/settings/model.ts';
 import { state } from '../state/signals.ts';
-import { EfsElement, html, live, nothing } from '../ui/element.ts';
+import { EfsElement, html, live, nothing, repeat } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { pressedOnce } from '../ui/press-once.ts';
@@ -103,6 +103,24 @@ export class EfsSavesBanner extends EfsElement {
 
   protected override createRenderRoot() {
     return this;
+  }
+
+  /**
+   * Takes the person to a save's row (Show, on a listing's row): focus moves there, which scrolls
+   * it into view, and a screen reader reads it as a group named by its message, then Tab reaches
+   * its buttons. The row is focusable only until focus leaves it, so a click on its text doesn't
+   * take focus. False if it isn't listed.
+   */
+  focusSave(sequenceId: string): boolean {
+    const id = sequenceId.toLowerCase();
+    const row = [...this.querySelectorAll<HTMLElement>('.efs-save')].find(
+      (r) => r.dataset.sequence?.toLowerCase() === id,
+    );
+    if (!row) return false;
+    row.tabIndex = -1;
+    row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
+    row.focus();
+    return true;
   }
 
   #notice(id: string, notice: RowNotice | undefined): void {
@@ -307,12 +325,14 @@ export class EfsSavesBanner extends EfsElement {
       class="efs-save"
       data-outcome=${outcome.kind}
       data-sequence=${p.sequenceId}
+      role="group"
+      aria-labelledby=${`efs-save-${p.sequenceId}`}
     >
       <span slot="icon"
         >${appIcon(variant === 'success' ? 'circle-check' : 'triangle-exclamation')}</span
       >
       <div class="wa-split wa-gap-s efs-save-row">
-        <p class="efs-save-message">${message}</p>
+        <p class="efs-save-message" id=${`efs-save-${p.sequenceId}`}>${message}</p>
         <div class="wa-cluster wa-gap-xs">
           ${this.#primary(p, action, t, asking)}
           ${
@@ -437,7 +457,12 @@ export class EfsSavesBanner extends EfsElement {
     }
     if (s.status !== 'READY') return nothing;
     return html`<section class="wa-stack wa-gap-2xs efs-saves" aria-label=${t('saves.label')}>
-      ${s.saves.map((p) => this.#row(p, t))}
+      ${repeat(
+        s.saves,
+        // Keyed: a row keeps its element (and focus, from Show) when saves are added or reordered.
+        (p) => p.sequenceId,
+        (p) => this.#row(p, t),
+      )}
     </section>`;
   }
 }
