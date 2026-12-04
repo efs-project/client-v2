@@ -323,6 +323,53 @@ test('an object link to nothing reads as not found yet, never as gone for good (
   }
 });
 
+test('a folder link opened before its folder exists: Try again finds it, and the trail and listing follow it there', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-object-absent-then-folder',
+    'later/ (with hello.txt) created by anvil #0 after its link was opened.',
+  );
+  try {
+    // Planned first, so its link is known; sent only once the page has read it as not there.
+    let planned: { readonly status: string; readonly parts?: unknown } | undefined;
+    await chain.actAs?.(0, async ({ files, root, lens, writer, efs }) => {
+      const plan = await files.planCreateFolder(efs, writer, { folder: root, name: 'later', lens });
+      if (plan.status !== 'PLANNED') throw new Error(`planCreateFolder: ${plan.status}`);
+      planned = plan;
+      return { later: plan.review.created.directory as string };
+    });
+    await open(page, chain, `./#/r/testnet/${objectLink(chain.ids.later as string)}`);
+    const outcome = preview(page).locator('efs-outcome');
+    await expect(outcome).toContainText('Not found here yet.');
+    await expect(entries(page).locator('.efs-entry')).toHaveCount(0);
+    chain.step('A folder link opened before its folder exists: not found here yet');
+
+    await chain.actAs?.(0, async ({ files, lens, writer, efs, save }) => {
+      const made = (await save(planned as NonNullable<typeof planned>)) as {
+        created: import('@efs/sdk/files').FolderRef;
+      };
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: made.created,
+          name: 'hello.txt',
+          content: new TextEncoder().encode('hi\n'),
+          lens,
+        }),
+      );
+    });
+    await press(outcome.getByRole('button', { name: 'Try again' }));
+    await expect(preview(page)).toContainText('This link is a folder');
+    // The trail follows the link's new answer: later/ listed, Root > later.
+    await expect(row(page, 'hello.txt')).toBeVisible();
+    await expect(crumbs(page)).toHaveCount(2);
+    await expect(crumbs(page).last()).toContainText('later');
+    chain.step('Created elsewhere; Try again: a folder, listed, its trail Root > later');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('a path link opens what its names lead to by its own link; a path leading nowhere says which name, and why', async ({
   page,
 }) => {

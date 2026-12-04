@@ -149,6 +149,7 @@ export class EfsFilesListing extends EfsElement {
   #run: OwnerScope | undefined;
   #loaded: string | undefined;
   /** The route's link the trail last followed (see nav.arrive). */
+  /** The route link and its answer the trail last followed (see the arrival step). */
   #arrived: string | undefined;
   #efs: Efs | undefined;
   /** The realm the listing is in (network, chain, deployment): a change starts at its root. */
@@ -230,9 +231,15 @@ export class EfsFilesListing extends EfsElement {
       // breadcrumb), once its link's kind is known: back along the trail to the folder it names,
       // a trail of its own for a folder off it, none at the root. Only then: a click changes the
       // trail and the URL one after the other, and the URL left behind is never acted on again.
+      // Keyed on the link's answer too: a link that read as not found yet (or unknown) may answer
+      // a folder after Try again, and the trail goes there then.
       const routeLink = location.kind === 'realm' ? location.link : undefined;
-      if (efs && routeLink !== this.#arrived && named.status !== 'pending') {
-        this.#arrived = routeLink;
+      const arrival =
+        routeLink === undefined
+          ? undefined
+          : `${routeLink}|${named.status === 'folder' ? named.folder.directory.toLowerCase() : named.status}`;
+      if (efs && arrival !== this.#arrived && named.status !== 'pending') {
+        this.#arrived = arrival;
         const arrivedAt = named.status === 'folder' ? named.folder : undefined;
         // An address: its entries are listed, and the trail starts there.
         if (named.status === 'home') queueMicrotask(() => this.nav.arriveHome(named.home));
