@@ -102,3 +102,13 @@ describe('base: a trail that starts at an address', () => {
     expect(parentKey(folder('A'))).toBe(`0x${'a'.repeat(64)}`);
   });
 });
+
+describe("editOnOpen: the Overview's Edit README, until the Preview shows the file", () => {
+  it('asks by the lowercase id, and ends', () => {
+    const nav = createFolderNav();
+    nav.editOnOpen(`0x${'AB'.repeat(32)}`);
+    expect(nav.editAsked.get()).toBe(`0x${'ab'.repeat(32)}`);
+    nav.endEditAsk();
+    expect(nav.editAsked.get()).toBeUndefined();
+  });
+});

@@ -73,6 +73,17 @@ export interface FolderNav {
   /** The name `subject` was last listed under, in this tab. */
   nameFor(subject: string): string | undefined;
   /**
+   * The Overview's "Edit README": the Preview opens its editor on this file (its subject,
+   * lowercase) once it shows it as verified text it can edit. One at a time, this tab.
+   */
+  readonly editAsked: ReadonlySignal<string | undefined>;
+  editOnOpen(subject: string): void;
+  /**
+   * The Preview showed the link's own file: the ask ends, edited or not, so one for a file that
+   * never opened can't open an editor later.
+   */
+  endEditAsk(): void;
+  /**
    * The media gate: `subject` was opened from a tag's public tier (nobody the person trusts
    * vouched for it), so the Preview shows its Type, size and author before any content.
    */
@@ -112,6 +123,7 @@ export function createFolderNav(): FolderNav {
   const browsing = state(false);
   const lenses = new Map<string, Lens>();
   const names = new Map<string, string>();
+  const editAsked = state<string | undefined>(undefined);
   const gated = state<ReadonlySet<string>>(new Set());
   return {
     gated,
@@ -138,6 +150,13 @@ export function createFolderNav(): FolderNav {
     },
     nameFor(subject) {
       return names.get(subject.toLowerCase());
+    },
+    editAsked,
+    editOnOpen(subject) {
+      editAsked.set(subject.toLowerCase());
+    },
+    endEditAsk() {
+      if (editAsked.get() !== undefined) editAsked.set(undefined);
     },
     path,
     base,

@@ -59,6 +59,8 @@
   "files.overview.readmeTooLarge": "Its README is too large to show here; open it to read it.",
   "files.overview.readmeNotText": "Its README isn't text, so it isn't shown here.",
   "files.overview.readmeUnavailable": "Its README can't be read right now.",
+  "files.overview.readmeWrite": "Write a README",
+  "files.overview.readmeEdit": "Edit README",
   "files.overview.root": "The realm's shared folder.",
   "files.overview.byYou": "Made by you.",
   "files.overview.by": "Made by {$author}.",

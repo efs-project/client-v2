@@ -66,6 +66,7 @@ function overview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement
   element.shown = shared.shown;
   element.place = shared.place;
   element.trail = shared.trail;
+  element.composer = shared.composer;
   element.start(scope);
   return element;
 }

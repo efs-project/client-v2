@@ -245,6 +245,34 @@ export class EfsFilesPreview extends EfsElement {
     scope.signal.addEventListener('abort', () => this.#catchUp.reset());
     // Focus can be handed to the pane itself (after a new file is sent, before it opens).
     if (!this.hasAttribute('tabindex')) this.tabIndex = -1;
+    // The Overview's "Edit README": the editor opens once the link's own file is shown as verified
+    // text this view can edit (FolderNav.editOnOpen); a file that never gets there ends the ask.
+    effect(scope, () => {
+      const nav = this.nav;
+      const asked = nav?.editAsked.get();
+      if (!nav || !asked) return;
+      const s = this.#state.get();
+      const link = this.target.get();
+      if (!s || !('open' in s) || s.open.status !== 'PRESENT') return;
+      if (link.status !== 'target' || link.target.kind !== 'file') return;
+      // Still the last file's view: wait for the link's own.
+      const subject = s.open.file.file.toLowerCase();
+      if (subject !== link.target.subject.toLowerCase()) return;
+      const edit =
+        asked === subject &&
+        s.phase === 'read' &&
+        s.bytes.grade === 'VERIFIED' &&
+        s.bytes.bytes !== undefined &&
+        this.#editable(s.content) &&
+        !this.host.saving.hosting.shared;
+      queueMicrotask(() => {
+        nav.endEditAsk();
+        if (!edit) return;
+        this.#notInView.set(undefined);
+        this.#resumed = false;
+        this.#editing.set(true);
+      });
+    });
     effect(scope, () => {
       const efs = verifiedEfs(this.host.reader.get());
       const link = this.target.get();

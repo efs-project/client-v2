@@ -59,6 +59,8 @@
   "files.overview.readmeTooLarge": "⟦Íţš ŔÉÁÐṀÉ íš ţóó ļáŕĝé ţó šĥóŵ ĥéŕé; óþéñ íţ ţó ŕéáð íţ.··················⟧",
   "files.overview.readmeNotText": "⟦Íţš ŔÉÁÐṀÉ íšñ'ţ ţéẋţ, šó íţ íšñ'ţ šĥóŵñ ĥéŕé.··············⟧",
   "files.overview.readmeUnavailable": "⟦Íţš ŔÉÁÐṀÉ çáñ'ţ ƀé ŕéáð ŕíĝĥţ ñóŵ.···········⟧",
+  "files.overview.readmeWrite": "⟦Ŵŕíţé á ŔÉÁÐṀÉ·····⟧",
+  "files.overview.readmeEdit": "⟦Éðíţ ŔÉÁÐṀÉ····⟧",
   "files.overview.root": "⟦Ţĥé ŕéáļɱ'š šĥáŕéð ƒóļðéŕ.········⟧",
   "files.overview.byYou": "⟦Ṁáðé ƀý ýóú.····⟧",
   "files.overview.by": "⟦Ṁáðé ƀý ···⟧{$author}⟦.·⟧",

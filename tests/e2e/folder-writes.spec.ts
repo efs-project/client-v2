@@ -490,6 +490,56 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
   }
 });
 
+test('README from the Overview: Write a README where there is none, saved, shown; then Edit README opens it in the editor', async ({
+  page,
+}) => {
+  const chain = await testChain('client-readme-actions', 'notes/ by anvil #6 at the root.');
+  try {
+    await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
+      await done(await files.planCreateFolder(efs, writer, { folder: root, name: 'notes', lens }));
+    });
+    chain.step('anvil #6 (the test wallet) creates notes/ at the root');
+    await openRoot(page, chain);
+    await press(row(page, 'notes').locator('button.efs-entry-open'));
+    const overview = page.locator('efs-files-overview');
+    await expect(overview.locator('wa-button.efs-readme-edit')).toHaveCount(0);
+
+    // Write: README.md, named already, in the Preview's editor (no dialog).
+    await press(overview.locator('wa-button.efs-readme-write'));
+    await expect(editorFor(page)).toContainText('A new text file in');
+    await expect(editorFor(page).locator('wa-input.efs-new-name')).toHaveJSProperty(
+      'value',
+      'README.md',
+    );
+    await editorFor(page).locator('textarea.efs-edit-text').fill('# Notes\n\nWhat this is for.\n');
+    chain.step('Write a README: README.md in the editor');
+    await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
+    const review = page.locator('wa-dialog.efs-edit-review');
+    await expect(review).toContainText(/Creates\W+README\.md\W+in/);
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
+    // Saved: it opens by its own link, formatted, and the Overview shows it with Edit README.
+    await expect(
+      preview(page).locator('.efs-preview-markdown').getByRole('heading', { name: 'Notes' }),
+    ).toBeVisible();
+    await expect(overview.locator('.efs-readme-body')).toContainText('What this is for.');
+    await expect(overview.locator('wa-button.efs-readme-write')).toHaveCount(0);
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step('Review and send: README.md opens by its link; the Overview shows it');
+
+    // Edit: the README already open in the Preview opens in its editor, with its text.
+    await press(overview.locator('wa-button.efs-readme-edit'));
+    await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
+      '# Notes\n\nWhat this is for.\n',
+    );
+    expect(sendRequests(chain)).toHaveLength(1);
+    await chain.idle(500);
+    chain.step('Edit README: the editor opens on it; nothing more is sent');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('New text file with a name you already use here: refused in its own words, fixed in place, nothing sent', async ({
   page,
 }) => {

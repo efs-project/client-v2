@@ -20,6 +20,8 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { appIcon } from '../../ui/icons.ts';
+import type { Composer } from './compose.ts';
 import { shortId } from './editor.ts';
 import { type ListingState, placeLens, rootFolder } from './folder-model.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
@@ -61,8 +63,11 @@ export class EfsFilesOverview extends EfsElement {
     shown: { attribute: false },
     place: { attribute: false },
     trail: { attribute: false },
+    composer: { attribute: false },
   };
   declare host: AppHost;
+  /** "New text file"'s composer: "Write a README" starts README.md with it, here. */
+  declare composer: Composer | undefined;
   declare nav: FolderNav;
   /** The path above a folder opened by its link (folder-trail-state.ts): its name, for the title. */
   declare trail: TrailState | undefined;
@@ -231,6 +236,33 @@ export class EfsFilesOverview extends EfsElement {
     </div>`;
   }
 
+  /** "Write a README": README.md, written in the Preview's editor, as "New text file" names it. */
+  #writeReadme(s: Extract<ListingState, { phase: 'page' }>, route: string): void {
+    if (s.folder.kind !== 'folder') return;
+    this.composer?.start({
+      folder: s.folder,
+      key: s.folder.directory.toLowerCase(),
+      folderName: this.#folderName(s),
+      name: 'README.md',
+      route,
+    });
+  }
+
+  /** "Edit README": opens it as its row would, and asks the Preview to open its editor on it. */
+  #editReadme(
+    s: Extract<ListingState, { phase: 'page' }>,
+    row: FolderRow,
+    readmeLink: string,
+  ): void {
+    if (row.target?.kind !== 'file') return;
+    const efs = verifiedEfs(this.host.reader.get());
+    if (efs)
+      this.nav.rememberLens(row.target.subject, placeLens(efs, s.folder, readerOf(this.host)));
+    this.nav.rememberName(row.target.subject, row.name);
+    this.nav.editOnOpen(row.target.subject);
+    this.host.openLink(readmeLink);
+  }
+
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const notice = readerNotice(this, this.host, t);
@@ -280,15 +312,46 @@ export class EfsFilesOverview extends EfsElement {
           }
         </p>`
       : nothing;
+    // README actions (docs/v1-parity.md, F5), where this person can write: a folder (an
+    // address's README is its owner's business), never on a shared gateway.
+    const writable =
+      s.folder.kind === 'folder' &&
+      location.kind === 'realm' &&
+      this.composer !== undefined &&
+      !this.host.saving.hosting.shared;
+    // Edit: the README shown (verified text) opens in the Preview's editor.
+    const edit =
+      writable && readme.phase === 'shown' && row?.target?.kind === 'file' && readmeLink
+        ? html`<div class="wa-cluster wa-gap-xs">
+            <wa-button
+              size="s"
+              class="efs-readme-edit"
+              @click=${() => this.#editReadme(s, row, readmeLink)}
+              ><span slot="start">${appIcon('pen-to-square')}</span>${t('files.overview.readmeEdit')}</wa-button
+            >
+          </div>`
+        : nothing;
+    // Write: none on any page of the folder (all read: one on a later page isn't missed).
+    const write =
+      writable && !row && s.next === undefined && location.kind === 'realm'
+        ? html`<div class="wa-cluster wa-gap-xs">
+            <wa-button
+              size="s"
+              class="efs-readme-write"
+              @click=${() => this.#writeReadme(s, location.link)}
+              ><span slot="start">${appIcon('file')}</span>${t('files.overview.readmeWrite')}</wa-button
+            >
+          </div>`
+        : nothing;
     if (readme.phase === 'shown') {
       return html`<section class="wa-stack wa-gap-s efs-readme" aria-label=${t('files.overview.readme')}>
-        ${caption}
+        ${caption} ${edit}
         <div class="efs-readme-body" translate="no" dir="auto">${renderMarkdown(readme.blocks, this.#resolve)}</div>
         ${readme.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
       </section>`;
     }
     return html`<div class="wa-stack wa-gap-m">
-      ${this.#summary(s)}
+      ${this.#summary(s)} ${write}
       ${
         readme.phase === 'reading'
           ? html`<p class="efs-quiet" role="status"><wa-spinner></wa-spinner> ${t('files.overview.readmeReading')}</p>`

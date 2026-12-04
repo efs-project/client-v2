@@ -59,6 +59,8 @@
   "files.overview.readmeTooLarge": "\u202EIts README is too large to show here; open it to read it.\u202C",
   "files.overview.readmeNotText": "\u202EIts README isn't text, so it isn't shown here.\u202C",
   "files.overview.readmeUnavailable": "\u202EIts README can't be read right now.\u202C",
+  "files.overview.readmeWrite": "\u202EWrite a README\u202C",
+  "files.overview.readmeEdit": "\u202EEdit README\u202C",
   "files.overview.root": "\u202EThe realm's shared folder.\u202C",
   "files.overview.byYou": "\u202EMade by you.\u202C",
   "files.overview.by": "\u202EMade by \u202C{$author}\u202E.\u202C",
