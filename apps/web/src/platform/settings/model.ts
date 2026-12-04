@@ -3,6 +3,8 @@
 // index.html) → the user's own settings (IndexedDB). Unknown fields are preserved so a newer
 // client's data survives a round trip through an older one; a newer schema is read-only here.
 
+import { FOUNDATION_UPLOAD_HOST } from './carriers.ts';
+
 export const SETTINGS_SCHEMA = 'efs-settings/1';
 export const CONFIG_SCHEMA = 'efs-config/1';
 
@@ -101,11 +103,30 @@ export function swarmNodeOf(text: string): string | undefined {
   return url.search === '' && url.hash === '' ? check.url : undefined;
 }
 
+/**
+ * Whether a URL is the Swarm Foundation's trial upload service (carriers.ts): chosen in the upload
+ * dialog each time, never saved as the upload node, so Settings, the dialog and an import all
+ * refuse it there.
+ */
+export function isTrialUpload(url: string): boolean {
+  try {
+    return new URL(url).hostname.replace(/\.$/, '') === FOUNDATION_UPLOAD_HOST;
+  } catch {
+    return false;
+  }
+}
+
 function readSwarmUpload(value: unknown, issues: string[], where: string) {
   if (!isRecord(value) || typeof value.endpoint !== 'string') return undefined;
   const endpoint = swarmNodeOf(value.endpoint);
   if (!endpoint) {
     issues.push(`${where}: the Swarm upload node was invalid and was dropped`);
+    return undefined;
+  }
+  if (isTrialUpload(endpoint)) {
+    issues.push(
+      `${where}: the Swarm Foundation's trial upload service is never saved as the upload node, and was dropped`,
+    );
     return undefined;
   }
   const batch = typeof value.batch === 'string' ? batchOf(value.batch) : undefined;

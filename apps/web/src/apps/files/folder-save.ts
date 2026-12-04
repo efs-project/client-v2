@@ -20,7 +20,12 @@ import type {
 import type { TagPlace, TagReview, TagTarget } from '@efs/sdk/tags';
 import { markEach } from '../../platform/marks.ts';
 import { type Carrier, carrierOf, gatewaysOf } from '../../platform/settings/carriers.ts';
-import { type EffectiveNetwork, onLocalChain, swarmNodeOf } from '../../platform/settings/model.ts';
+import {
+  type EffectiveNetwork,
+  isTrialUpload,
+  onLocalChain,
+  swarmNodeOf,
+} from '../../platform/settings/model.ts';
 import { hasGateway, publicGatewayHosts } from '../../platform/settings/public-gateways.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { openSettings } from '../../shell/network-indicator.ts';
@@ -76,7 +81,7 @@ import {
   isHttps,
   LINK_MAX_BYTES,
   type LocatorCheck,
-  type SdkLocatorCheck,
+  type SdkLocatorRules,
 } from './link-model.ts';
 import type { NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
@@ -127,6 +132,7 @@ const LOCATOR_RULE: Record<Exclude<LocatorCheck, 'ok' | 'empty' | 'pending'>, Me
   encrypted: 'files.link.encryptedRule',
   mutable: 'files.link.mutableRule',
   unpublishable: 'files.link.unpublishableRule',
+  private: 'files.link.privateHost',
 };
 
 /** "You have no … gateway, so this can't be read back to check it", per carrier (carriers.ts). */
@@ -461,8 +467,8 @@ export class EfsFolderSave extends EfsElement {
   #said = state('');
   /** The current linked-file plan came from an upload here, verified through `via` (review). */
   #swarmVerified: { readonly via: string | undefined; readonly endpoint: string } | undefined;
-  /** The SDK's checkLocator, loaded when an address is first asked for. */
-  #checkLocator = state<SdkLocatorCheck | undefined>(undefined);
+  /** The SDK's address rules, loaded when an address is first asked for. */
+  #locatorRules = state<SdkLocatorRules | undefined>(undefined);
   /** The fingerprint of the upload being linked (one ask at a time). */
   #fingerprint = state<{ readonly of: FolderAsk; readonly value: Fingerprint } | undefined>(
     undefined,
@@ -770,8 +776,8 @@ export class EfsFolderSave extends EfsElement {
       // words. Any other MISUSE is a client bug (names are checked before Review): reported as one.
       const code = (error as { details?: { code?: unknown } }).details?.code;
       // A linked file the SDK refuses (its address, as the chain would store it): said as that.
-      // A web address on a private or local network is refused before anything is fetched (the
-      // SDK's allowOrigins rule): such an address can't be checked, nor read by anyone else.
+      // A web address on a private or local network is refused at the address step (isPrivateHost);
+      // should the planner's allowOrigins rule still refuse one, it is said the same way.
       const linked = request.kind === 'createFile' && !(request.content instanceof Uint8Array);
       const privateHost =
         linked &&
@@ -1261,9 +1267,14 @@ export class EfsFolderSave extends EfsElement {
     if (ask?.kind !== 'upload') return;
     this.#swarmVerified = undefined;
     this.#phase.set({ phase: 'linking', name, locator, ...(reached ? { reached } : {}) });
-    if (!this.#checkLocator.get()) {
+    if (!this.#locatorRules.get()) {
       import('@efs/sdk')
-        .then(({ checkLocator: sdk }) => this.#checkLocator.set(sdk))
+        .then((sdk) =>
+          this.#locatorRules.set({
+            checkLocator: sdk.checkLocator,
+            isPrivateHost: sdk.isPrivateHost,
+          }),
+        )
         .catch((error: unknown) => console.error(error));
     }
     if (this.#fingerprint.get()?.of === ask) return;
@@ -1297,7 +1308,7 @@ export class EfsFolderSave extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const fp = this.#fingerprint.get();
     const print = fp?.of === ask ? fp.value : { status: 'reading' as const };
-    const check = checkLocator(locator, this.#checkLocator.get());
+    const check = checkLocator(locator, this.#locatorRules.get());
     const ready = this.host.saving.availability.get().status === 'READY';
     const can = ready && print.status === 'done' && check === 'ok';
     const review = () => {
@@ -1549,9 +1560,11 @@ export class EfsFolderSave extends EfsElement {
     const endpoint =
       swarm.endpoint === ''
         ? 'files.swarm.endpointNeeded'
-        : swarmNodeOf(swarm.endpoint)
-          ? undefined
-          : 'files.swarm.endpointRule';
+        : !swarmNodeOf(swarm.endpoint)
+          ? 'files.swarm.endpointRule'
+          : isTrialUpload(swarm.endpoint)
+            ? 'files.swarm.endpointTrial'
+            : undefined;
     const batch = checkBatch(swarm.batch) === 'bad' ? 'files.swarm.batchRule' : undefined;
     return { ...(endpoint ? { endpoint } : {}), ...(batch ? { batch } : {}) };
   }

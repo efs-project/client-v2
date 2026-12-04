@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { checkLocator, fingerprint, hex, isHttps } from './link-model.ts';
 
 describe('a linked file: its address as typed, and its fingerprint made here', () => {
-  // The SDK's verdict, injected: here a stand-in that refuses whatever contains "bad".
-  const sdk = (locator: string) => ({ ok: !locator.includes('bad') });
+  // The SDK's rules, injected: here a stand-in that refuses whatever contains "bad", and calls a
+  // host private when it starts "10.".
+  const sdk = {
+    checkLocator: (locator: string) => ({ ok: !locator.includes('bad') }),
+    isPrivateHost: (hostname: string) => hostname.startsWith('10.'),
+  };
 
   it("accepts this feature's schemes once the SDK says the address could be read", () => {
     expect(
@@ -24,7 +28,7 @@ describe('a linked file: its address as typed, and its fingerprint made here', (
   });
 
   it("a Swarm address is one of this feature's; the SDK's own rules are worded by the real check", async () => {
-    const { checkLocator: real } = await import('@efs/sdk');
+    const real = await import('@efs/sdk');
     const root = 'b09360f92e680471745d7e399f514c590b07609d741203f78ac021f03b4cdc9a';
     expect(checkLocator(`bzz://${root}/`, real)).toBe('ok');
     // An encrypted reference (address, then its key): never into a public, permanent record.
@@ -33,6 +37,30 @@ describe('a linked file: its address as typed, and its fingerprint made here', (
     expect(checkLocator('bzz://efs.eth/', real)).toBe('mutable');
     expect(checkLocator('bzz://abc/', real)).toBe('shape');
     expect(checkLocator('https://files.example.org/a#part', real)).toBe('unpublishable');
+    // An IPNS key in CID form, like ipns://, is a pointer its owner moves (the locators.json rules).
+    expect(
+      checkLocator('ipfs://k51qzi5uqu5dg6lcd99r9gmb963kgugjinxxggwy7o93oagk3f2eg3qcjh7127', real),
+    ).toBe('mutable');
+  });
+
+  it('refuses a web address on a private or local network before Review, as fetch would parse it', async () => {
+    const real = await import('@efs/sdk');
+    expect(checkLocator('https://10.0.0.7/file.bin', real)).toBe('private');
+    expect(checkLocator('https://localhost:8443/a', real)).toBe('private');
+    expect(checkLocator('https://printer.local/a', real)).toBe('private');
+    // Loopback only once parsed: the check reads the host as fetch would.
+    expect(checkLocator('https://127.1/a', real)).toBe('private');
+    expect(checkLocator('https://0x7f.0.0.1/a', real)).toBe('private');
+    expect(checkLocator('https://[::ffff:7f00:1]/a', real)).toBe('private');
+    expect(checkLocator('https://192.168.1.20/a', real)).toBe('private');
+    expect(checkLocator('https://files.example.org/a', real)).toBe('ok');
+    // Only a web address names a host: carriers are read through the reader's own gateways.
+    expect(
+      checkLocator('ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi', real),
+    ).toBe('ok');
+    // The SDK's own refusal comes first (a credential is malformed, wherever it points).
+    expect(checkLocator('https://10.0.0.7/bad', sdk)).toBe('shape');
+    expect(checkLocator('https://10.0.0.7/a', sdk)).toBe('private');
   });
 
   it('is pending (no Review) until the SDK check has loaded', () => {

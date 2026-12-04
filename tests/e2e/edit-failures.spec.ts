@@ -47,6 +47,8 @@ test('a lost wallet answer in the same tab is settled from the ledger: one send'
     chain.step('Send: broadcast, answer lost (AMBIGUOUS); the SDK checks the ledger: committed');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');
     expect(sendRequests(chain)).toHaveLength(1);
+    // Wait for the page's reads after the save to settle, so the recording holds them all.
+    await chain.idle(500);
   } finally {
     await chain.finish();
   }
@@ -76,6 +78,8 @@ test('storage lost right after a send: "couldn\'t confirm", saving paused, never
     chain.step('Storage back: the banner settles the save from the ledger');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming', { timeout: 20_000 });
     expect(sendRequests(chain), 'sent exactly once').toHaveLength(1);
+    // Wait for the page's reads after the save to settle, so the recording holds them all.
+    await chain.idle(500);
   } finally {
     await chain.finish();
   }
@@ -107,6 +111,8 @@ test('my own version changed before Send (E_READSET_STALE: the read-set guard, b
     chain.step('Save my edit over the new version, Send');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');
     expect(sendRequests(chain)).toHaveLength(1);
+    // Wait for the page's reads after the save to settle, so the recording holds them all.
+    await chain.idle(500);
   } finally {
     await chain.finish();
   }
@@ -134,6 +140,8 @@ test("my own version changed before Send, in a sharer's Lens: told first, then s
     chain.step('Review and save anyway, Send');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');
     expect(sendRequests(chain)).toHaveLength(1);
+    // Wait for the page's reads after the save to settle, so the recording holds them all.
+    await chain.idle(500);
   } finally {
     await chain.finish();
   }
@@ -161,6 +169,8 @@ test('a part declined mid-save: "You declined part 2", Continue finishes it, eac
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');
     expect(sendRequests(chain)).toHaveLength(3);
     if (CHAIN_MODE !== 'replay') expect(chain.broadcasts, 'each part once').toHaveLength(2);
+    // Wait for the page's reads after the save to settle, so the recording holds them all.
+    await chain.idle(500);
   } finally {
     await chain.finish();
   }
@@ -335,6 +345,8 @@ test('the wallet switched networks before Send: "switch back", then Send again, 
     chain.step('The wallet is back; Send again (resume)');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');
     if (CHAIN_MODE !== 'replay') expect(chain.broadcasts, 'broadcast once').toHaveLength(1);
+    // Wait for the page's reads after the save to settle, so the recording holds them all.
+    await chain.idle(500);
   } finally {
     await chain.finish();
   }

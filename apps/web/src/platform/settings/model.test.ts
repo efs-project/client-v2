@@ -7,6 +7,7 @@ import {
   effectiveNetwork,
   endpointLabel,
   findNetwork,
+  isTrialUpload,
   type NetworkDefinition,
   type OperatorConfig,
   onLocalChain,
@@ -307,6 +308,38 @@ describe('effectiveNetwork', () => {
       endpoint: 'http://127.0.0.1:1633/',
       batch: 'ab'.repeat(32),
     });
+  });
+
+  it("the Swarm Foundation's trial service is never read back as the upload node (Settings, an import)", () => {
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      revision: 1,
+      network: {
+        overrides: {
+          local: { swarmUpload: { endpoint: 'https://api.gateway.ethswarm.org' } },
+          other: {
+            swarmUpload: {
+              endpoint: 'https://API.Gateway.ethswarm.org./bzz',
+              batch: 'ab'.repeat(32),
+            },
+          },
+          third: { swarmUpload: { endpoint: 'https://gateway.ethswarm.org' } },
+        },
+      },
+    });
+    expect(read.status).toBe('OK');
+    if (read.status !== 'OK') return;
+    expect(read.settings.network.overrides.local?.swarmUpload).toBeUndefined();
+    expect(read.settings.network.overrides.other?.swarmUpload).toBeUndefined();
+    // Another host of the Foundation's is not the trial upload service: kept like any node.
+    expect(read.settings.network.overrides.third?.swarmUpload).toEqual({
+      endpoint: 'https://gateway.ethswarm.org/',
+    });
+    expect(read.issues).toHaveLength(2);
+    expect(read.issues.every((issue) => issue.includes('trial upload service'))).toBe(true);
+    expect(isTrialUpload('https://api.gateway.ethswarm.org/')).toBe(true);
+    expect(isTrialUpload('https://api.gateway.ethswarm.org.evil.example/')).toBe(false);
+    expect(isTrialUpload('not a url')).toBe(false);
   });
 
   it('a Bee node URL: a gateway endpoint with no query or #part; a batch is 64 hex, stored lowercase', () => {

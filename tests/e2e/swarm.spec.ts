@@ -23,6 +23,8 @@ test.skip(
 const BEE = 'http://127.0.0.1:1633';
 const BATCH = 'b4'.repeat(32);
 const TALK = 'A paper kite crosses a blue sky.\n';
+/** The Swarm Foundation's trial upload service, as a person might paste it. */
+const TRIAL = 'https://api.gateway.ethswarm.org';
 
 /**
  * The SDK's mock Bee behind every Swarm host the page could reach: the person's Bee and, so that
@@ -45,7 +47,11 @@ async function routeBee(page: Page) {
     });
     await route.fulfill({ status: res.status, headers: res.headers, body: Buffer.from(res.body) });
   });
-  await page.route(/^https:\/\/api\.gateway\.ethswarm\.org\//, (route) => route.abort());
+  await page.route(/^https:\/\/api\.gateway\.ethswarm\.org\//, (route) => {
+    // Counted like any other request, so "nothing is asked" covers the trial service too.
+    asked.push(`${route.request().method()} ${new URL(route.request().url()).host}`);
+    return route.abort();
+  });
   return { bee, asked };
 }
 
@@ -212,6 +218,11 @@ test("Upload to Swarm, when it goes wrong (at 320 px): your Bee from Settings; t
     await setting.locator('wa-input.efs-swarm-node-url input').fill(`${BEE}/?token=1`);
     await press(setting.locator('wa-button.efs-swarm-node-save'));
     await expect(setting.locator('.efs-field-error')).toContainText('with nothing after a ? or #');
+    // The trial service is never saved as your node: it's chosen in the dialog each time.
+    await setting.locator('wa-input.efs-swarm-node-url input').fill(TRIAL);
+    await press(setting.locator('wa-button.efs-swarm-node-save'));
+    await expect(setting.locator('.efs-field-error')).toContainText("It isn't saved here");
+    await expect(setting).toContainText('None set.');
     await setting.locator('wa-input.efs-swarm-node-url input').fill(BEE);
     await press(setting.locator('wa-button.efs-swarm-node-save'));
     await expect(setting).toContainText(/Uploads go to\W+http:\/\/127\.0\.0\.1:1633/);
@@ -243,6 +254,13 @@ test("Upload to Swarm, when it goes wrong (at 320 px): your Bee from Settings; t
     expect(await overflow(page), 'the trial choice at 320 px').toEqual([]);
     await press(swarm.locator('wa-radio.efs-swarm-own'));
     await expect(swarm.locator('wa-input.efs-swarm-endpoint input')).toHaveValue(`${BEE}/`);
+    // Typed as your own node, the trial's address is refused at the field; nothing is asked.
+    const endpoint = swarm.locator('wa-input.efs-swarm-endpoint');
+    await endpoint.locator('input').fill(TRIAL);
+    await press(dialog(page).locator('wa-button.efs-swarm-upload'));
+    await expect(endpoint).toHaveAttribute('hint', /free trial service: choose it above instead/);
+    await expect(endpoint).toBeFocused();
+    await endpoint.locator('input').fill(`${BEE}/`);
     expect(asked).toEqual([]);
 
     bee.mode = 'refuse-upload';
@@ -282,6 +300,56 @@ test("Upload to Swarm, when it goes wrong (at 320 px): your Bee from Settings; t
     expect(asked.filter((a) => a.includes('ethswarm'))).toEqual([]);
     await chain.idle(500);
     chain.step('Other bytes read back: never linked, no way past it, nothing sent');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('Upload to Swarm into a subfolder: linked in that folder, not the one above; read back through the Bee added as a gateway on the way', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-swarm-subfolder',
+    'anvil #6 opens docs/, uploads sky.txt to its own (mock) Bee, adds that Bee as a Swarm gateway to read it back, and links it in docs/.',
+  );
+  try {
+    const { bee } = await routeBee(page);
+    await openRoot(page, chain);
+    await press(row(page, 'docs').locator('button.efs-entry-open'));
+    await expect(row(page, 'readme.txt')).toBeVisible();
+    await linkStep(page, 'sky.txt', TALK);
+    await press(dialog(page).locator('wa-button.efs-swarm-start'));
+    const swarm = dialog(page).locator('.efs-swarm');
+    await swarm.locator('wa-input.efs-swarm-endpoint input').fill(BEE);
+    await press(dialog(page).locator('wa-button.efs-swarm-upload'));
+    const unverified = dialog(page).locator('.efs-swarm-unverified');
+    await expect(unverified).toContainText('Saved to Settings → Swarm uploads.');
+    await press(unverified.locator('wa-button.efs-swarm-read-endpoint'));
+    await expect(dialog(page).locator('.efs-swarm-verified')).toContainText(
+      'Uploaded and read back: it matches this file.',
+      { timeout: 20_000 },
+    );
+    chain.step('docs/: sky.txt uploaded to your Bee, read back through it as a gateway');
+
+    await press(dialog(page).locator('wa-button.efs-swarm-review'));
+    await expect(dialog(page).locator('.efs-link-where')).toHaveText(
+      `bzz://${bee.uploads[0]?.reference}/`,
+    );
+    await press(send(page));
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'sky.txt')).toBeVisible();
+    await expect(row(page, 'readme.txt')).toBeVisible();
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step('Review: links sky.txt in docs/ at bzz://…; one send');
+
+    await press(page.locator('efs-files-view wa-breadcrumb-item').first());
+    await expect(row(page, 'docs')).toBeVisible();
+    await expect(row(page, 'sky.txt')).toHaveCount(0);
+    await press(row(page, 'docs').locator('button.efs-entry-open'));
+    await press(row(page, 'sky.txt').locator('a.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(TALK, { timeout: 20_000 });
+    await chain.idle(500);
+    chain.step('The root has no sky.txt; docs/sky.txt opens verified from Swarm');
   } finally {
     await chain.finish();
   }
@@ -418,7 +486,7 @@ test("a pasted address is read back before it's linked: a web address from that 
 }) => {
   const chain = await testChain(
     'client-swarm-paste',
-    'anvil #6 links web.txt at an https:// address (read back from that site); paste.txt at a private https:// address is refused before any fetch, then linked at a bzz:// address its (mock) Bee serves, after adding public Swarm gateways.',
+    'anvil #6 links web.txt at an https:// address (read back from that site); paste.txt at a private https:// address is refused at the address step, then linked at a bzz:// address its (mock) Bee serves, after adding public Swarm gateways.',
   );
   try {
     const { bee, asked } = await routeBee(page);
@@ -454,14 +522,25 @@ test("a pasted address is read back before it's linked: a web address from that 
     await expect(row(page, 'web.txt')).toBeVisible();
     chain.step('web.txt at https://files.example.org/…: read from that site, matches; one send');
 
-    // A private web address: refused before anything is fetched, with what to do instead.
+    // A private web address: refused at the address step (the SDK's isPrivateHost, on the host
+    // as fetch parses it), so there's no Review and nothing is fetched.
     await linkStep(page, 'paste.txt', TALK);
+    const rule = dialog(page).locator('.efs-link-rule');
+    const review = dialog(page).locator('wa-button.efs-link-review');
     await locator.fill('https://192.168.1.5/lan.txt');
-    await press(dialog(page).locator('wa-button.efs-link-review'));
-    await expect(dialog(page)).toContainText('on a private or local network');
-    await expect(dialog(page).locator('wa-button.efs-link-offer')).toHaveText('Change the address');
+    await expect(rule).toContainText('on a private or local network');
+    await expect(review).toHaveAttribute('disabled');
+    await locator.fill('https://127.1/lan.txt');
+    await expect(rule).toContainText('on a private or local network');
+    await expect(review).toHaveAttribute('disabled');
+    await locator.press('Enter');
+    await expect(dialog(page).locator('.efs-link-fingerprint')).toBeVisible();
+    // No plan was made (the dialog's own count for this opening), so nothing reached the planner.
+    await expect(page.locator('efs-files-folder-save')).toHaveAttribute('data-plans', '0');
     expect(lan).toEqual([]);
-    chain.step('paste.txt at https://192.168.1.5/…: refused before any fetch');
+    chain.step(
+      'paste.txt at https://192.168.1.5/… and https://127.1/…: refused at the address step',
+    );
 
     // A bzz:// address with no Swarm gateway: nothing read yet; the review offers public
     // gateways (named) or linking it without the check.
@@ -472,12 +551,11 @@ test("a pasted address is read back before it's linked: a web address from that 
       body: new TextEncoder().encode(TALK),
     });
     const { reference } = JSON.parse(new TextDecoder().decode(up.body)) as { reference: string };
-    await press(dialog(page).locator('wa-button.efs-link-offer'));
     await locator.fill(`bzz://${reference}/`);
     await expect(dialog(page).locator('.efs-link-readers')).toContainText(
       'The next step offers public gateways',
     );
-    await press(dialog(page).locator('wa-button.efs-link-review'));
+    await press(review);
     const check = dialog(page).locator('.efs-link-unverified');
     await expect(check).toContainText("You have no Swarm gateway, so this app can't read it back");
     await expect(check.locator('wa-button.efs-link-unchecked')).toBeVisible();

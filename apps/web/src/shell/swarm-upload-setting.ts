@@ -8,6 +8,7 @@ import { FOUNDATION_UPLOAD_HOST } from '../platform/settings/carriers.ts';
 import {
   batchOf,
   endpointLabel,
+  isTrialUpload,
   type SwarmUploadSetting,
   swarmNodeOf,
 } from '../platform/settings/model.ts';
@@ -44,6 +45,10 @@ export class EfsSwarmUploadSetting extends EfsElement {
     const node = swarmNodeOf(endpoint);
     if (!node) {
       this.#error.set('settings.swarmUpload.errorUrl');
+      return;
+    }
+    if (isTrialUpload(node)) {
+      this.#error.set('settings.swarmUpload.errorTrial');
       return;
     }
     const batch = batchText === '' ? undefined : batchOf(batchText);

@@ -24,7 +24,9 @@ const SCHEMES: readonly string[] = [...CARRIERS.map((c) => `${CARRIER_SCHEME[c]}
  * while the SDK's check is still loading). From the SDK's own rules: `encrypted`, an encrypted
  * Swarm reference (it carries its decryption key: never in a public, permanent record); `mutable`,
  * a name that can be pointed at other content (ENS, IPNS); `unpublishable`, a fragment, a web3://
- * with no chain id, or too long; `shape`, anything else malformed.
+ * with no chain id, or too long; `shape`, anything else malformed; `private`, a web address on a
+ * private or local network (the SDK's isPrivateHost), which nothing would read: refused here, before
+ * Review, rather than by the planner.
  */
 export type LocatorCheck =
   | 'ok'
@@ -35,13 +37,19 @@ export type LocatorCheck =
   | 'shape'
   | 'encrypted'
   | 'mutable'
-  | 'unpublishable';
+  | 'unpublishable'
+  | 'private';
 
-/** The SDK's checkLocator verdict, as far as the dialog needs it (its rule, for the words). */
-export type SdkLocatorCheck = (locator: string) => {
-  readonly ok: boolean;
-  readonly rule?: LocatorRule;
-};
+/** The SDK's address rules, as far as the dialog needs them (loaded with the SDK). */
+export interface SdkLocatorRules {
+  /** checkLocator's verdict (its rule, for the words). */
+  readonly checkLocator: (locator: string) => {
+    readonly ok: boolean;
+    readonly rule?: LocatorRule;
+  };
+  /** Whether a hostname, as `new URL(x).hostname` gives it, is private or local. */
+  readonly isPrivateHost: (hostname: string) => boolean;
+}
 
 /** The SDK's rule as this dialog words it: a rule the SDK adds fails to compile until worded. */
 const SDK_RULE: Readonly<Record<LocatorRule, LocatorCheck>> = {
@@ -52,7 +60,7 @@ const SDK_RULE: Readonly<Record<LocatorRule, LocatorCheck>> = {
   'bad-path': 'shape',
 };
 
-export function checkLocator(text: string, sdk: SdkLocatorCheck | undefined): LocatorCheck {
+export function checkLocator(text: string, sdk: SdkLocatorRules | undefined): LocatorCheck {
   if (text === '') return 'empty';
   // Printable ASCII, no spaces: what a files-external/1 locator holds.
   if (!/^[\x21-\x7e]+$/.test(text)) return 'chars';
@@ -61,9 +69,11 @@ export function checkLocator(text: string, sdk: SdkLocatorCheck | undefined): Lo
   if (!scheme || text.length === scheme.length) return 'scheme';
   // Whether it could ever be read is the SDK's to say (protocol semantics stay there).
   if (!sdk) return 'pending';
-  const check = sdk(text);
-  if (check.ok) return 'ok';
-  return check.rule ? SDK_RULE[check.rule] : 'shape';
+  const check = sdk.checkLocator(text);
+  if (!check.ok) return check.rule ? SDK_RULE[check.rule] : 'shape';
+  // The host as fetch would use it (the parser's canonical form: `127.1` is loopback only once parsed).
+  if (scheme === 'https://' && sdk.isPrivateHost(new URL(text).hostname)) return 'private';
+  return 'ok';
 }
 
 /** A web address: readers fetch it only once they allow that site (not by default). */
