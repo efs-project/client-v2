@@ -80,6 +80,21 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(row(page, 'notes').locator('.efs-entry-whose')).toHaveCount(0);
     chain.step('Connect as #6: the place Lens is #6, then the root owner, then the default');
 
+    // Sort (T1): the rows already read, in another order; nothing is read for it.
+    const order = async () =>
+      (await entries(page).locator('.efs-entry-name').allTextContents())
+        .map((n) => n.trim())
+        .filter((n) => ['docs', 'notes', 'mine'].includes(n));
+    await press(entries(page).locator('wa-select.efs-entries-sort'));
+    await press(page.locator('wa-option[value="nameDesc"]'));
+    await expect.poll(order).toEqual(['notes', 'mine', 'docs']);
+    await press(entries(page).locator('wa-select.efs-entries-sort'));
+    await press(page.locator('wa-option[value="name"]'));
+    await expect.poll(order).toEqual(['docs', 'mine', 'notes']);
+    await expect(entries(page).locator('.efs-entries-sort-partial')).toHaveCount(0);
+    await press(entries(page).locator('wa-select.efs-entries-sort'));
+    await press(page.locator('wa-option[value="listed"]'));
+
     // Into the folder: the URL is the folder's own object link (routed through openObject).
     await press(row(page, 'notes').locator('button.efs-entry-open'));
     await expect(row(page, 'todo.txt')).toContainText('File');

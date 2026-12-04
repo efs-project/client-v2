@@ -53,6 +53,7 @@ import type {
   SelectedEntry,
 } from './folder-save.ts';
 import { pendingCreates, showsEffect, touchesFolder } from './listing-sync.ts';
+import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, uploadMediaType } from './upload-model.ts';
 import { authorLabel } from './who.ts';
 
@@ -86,6 +87,14 @@ const FILTER_LABEL: Readonly<Record<KindFilter, MessageId>> = {
   folder: 'files.filter.folders',
   file: 'files.filter.files',
   other: 'files.filter.other',
+};
+const SORT_LABEL: Readonly<Record<SortOrder, MessageId>> = {
+  listed: 'files.sort.listed',
+  name: 'files.sort.name',
+  nameDesc: 'files.sort.nameDesc',
+  recent: 'files.sort.recent',
+  kind: 'files.sort.kind',
+  size: 'files.sort.size',
 };
 const KIND_LABEL: Readonly<Record<EntryKind, MessageId>> = {
   folder: 'files.kind.folder',
@@ -133,6 +142,8 @@ export class EfsFilesListing extends EfsElement {
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
+  /** The order rows are shown in (sort.ts): only the rows read so far; nothing is read for it. */
+  #sort = state<SortOrder>('listed');
   #scope: OwnerScope | undefined;
   #run: OwnerScope | undefined;
   #loaded: string | undefined;
@@ -764,6 +775,22 @@ export class EfsFilesListing extends EfsElement {
     </wa-select>`;
   }
 
+  #sorter() {
+    const t = this.host.translator.t.bind(this.host.translator);
+    return html`<wa-select
+      class="efs-entries-sort"
+      size="s"
+      label=${t('files.sort.label')}
+      .value=${this.#sort.get()}
+      @change=${(event: Event) => {
+        const value = (event.target as HTMLSelectElement).value as SortOrder;
+        if (SORT_ORDERS.includes(value)) this.#sort.set(value);
+      }}
+    >
+      ${SORT_ORDERS.map((o) => html`<wa-option value=${o}>${t(SORT_LABEL[o])}</wa-option>`)}
+    </wa-select>`;
+  }
+
   #content() {
     const t = this.host.translator.t.bind(this.host.translator);
     const notice = readerNotice(this, this.host, t);
@@ -862,9 +889,17 @@ export class EfsFilesListing extends EfsElement {
       }
         ${this.#selectionBar()}
         ${
+          // Sorted among the rows read so far: said, when there may be more (never a whole order).
+          this.#sort.get() !== 'listed' && s.next !== undefined && s.rows.length > 0
+            ? html`<p class="efs-quiet efs-entries-sort-partial">${t('files.sort.partial')}</p>`
+            : nothing
+        }
+        ${
           s.rows.length > 0 || creating.length > 0 || unsaved.length > 0
             ? html`<ul class="efs-entries" aria-label=${t('files.entries.title')}>
-              ${s.rows.map((row) => this.#row(row, folder, pending, placeLens))}
+              ${sortRows(s.rows, this.#sort.get(), nameCollator(this.host.translator.locale)).map(
+                (row) => this.#row(row, folder, pending, placeLens),
+              )}
               ${unsaved}
               ${creating.map(
                 (c) => html`<li class="efs-entry efs-entry-creating" data-kind=${c.kind}>
@@ -930,7 +965,7 @@ export class EfsFilesListing extends EfsElement {
     const showRemoved = this.#showRemoved.get() && folder !== undefined && author !== undefined;
     const pending = this.#pending();
     const toolbar = html`<div class="wa-cluster wa-gap-s efs-listing-toolbar">
-      ${this.#filter()}
+      ${this.#filter()} ${this.#sorter()}
       ${
         folder && ready
           ? html`<wa-button
