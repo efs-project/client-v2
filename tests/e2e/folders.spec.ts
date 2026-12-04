@@ -133,7 +133,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
   }
 });
 
-test('a markdown file opened from its row shows formatted, its source one press away; raw HTML stays text', async ({
+test('a markdown file opened from its row shows formatted, its source one press away; raw HTML and script, data or http links stay text', async ({
   page,
 }) => {
   const chain = await testChain('client-folders-markdown', 'notes/guide.md under the realm root.');
@@ -147,7 +147,7 @@ test('a markdown file opened from its row shows formatted, its source one press 
           folder: made.created,
           name: 'guide.md',
           content: new TextEncoder().encode(
-            '# Guide\n\nSome *emphasis* and a [site](https://example.org/).\n\n- one\n- two\n\n<script>window.pwned = 1</script>\n',
+            '# Guide\n\nSome *emphasis* and a [site](https://example.org/).\n\n- one\n- two\n\n<script>window.pwned = 1</script>\n\n[run me](javascript:window.pwned=2) and [as data](data:text/html,hi) and [plain web](http://example.org/)\n',
           ),
           lens,
         }),
@@ -173,7 +173,17 @@ test('a markdown file opened from its row shows formatted, its source one press 
     await expect(md).toContainText('<script>window.pwned = 1</script>');
     await expect(md.locator('script')).toHaveCount(0);
     expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
-    chain.step('guide.md shows formatted; its raw HTML stays text');
+    // A javascript:, data: or plain http: link is never a link: its words stay, as text.
+    for (const name of ['run me', 'as data', 'plain web']) {
+      await expect(md).toContainText(name);
+      await expect(md.getByRole('link', { name })).toHaveCount(0);
+    }
+    await expect(md.locator('a')).toHaveCount(1);
+    await press(md.getByText('run me'));
+    expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
+    chain.step(
+      'guide.md shows formatted; its raw HTML stays text; script and data links stay text',
+    );
 
     // Its source, one press away and back; the button keeps focus as its label changes.
     const toggle = preview(page).locator('wa-button.efs-preview-source');

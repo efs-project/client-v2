@@ -185,6 +185,18 @@ export class EfsFilesListing extends EfsElement {
       const s = this.#state.get();
       queueMicrotask(() => this.shown?.set(s?.phase === 'load-failed' ? undefined : s));
     });
+    // A file renamed since it was opened: the Preview, its "Save a copy" and the tab title follow
+    // the name this listing shows now (FolderNav.relist).
+    effect(scope, () => {
+      const s = this.#state.get();
+      if (s?.phase !== 'page') return;
+      const rows = s.rows.flatMap((row) =>
+        row.kind === 'file' && row.target?.kind === 'file'
+          ? [{ subject: row.target.subject, name: row.name }]
+          : [],
+      );
+      queueMicrotask(() => this.nav.relist(rows));
+    });
     effect(scope, () => {
       if (this.suspended?.get()) return;
       const efs = verifiedEfs(this.host.reader.get());

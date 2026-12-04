@@ -27,6 +27,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
+import { editAskStep } from './edit-ask.ts';
 import type { EditDoneDetail } from './editor.ts';
 import type { VersionShowDetail } from './file-versions.ts';
 import { placeLens } from './folder-model.ts';
@@ -160,6 +161,8 @@ export class EfsFilesPreview extends EfsElement {
   declare target: ReadonlySignal<LinkState>;
 
   #state = state<PaneState | undefined>(undefined);
+  /** The link `#state` belongs to (its canonical form): the last link's view lingers until then. */
+  #stateFor: string | undefined;
   /** The tag just saved from this file's Tag dialog: "Tagged /my_notes", with where to go. */
   #tagged = state<
     { readonly link: string; readonly words: readonly string[]; readonly deny: boolean } | undefined
@@ -245,29 +248,38 @@ export class EfsFilesPreview extends EfsElement {
     scope.signal.addEventListener('abort', () => this.#catchUp.reset());
     // Focus can be handed to the pane itself (after a new file is sent, before it opens).
     if (!this.hasAttribute('tabindex')) this.tabIndex = -1;
-    // The Overview's "Edit README": the editor opens once the link's own file is shown as verified
-    // text this view can edit (FolderNav.editOnOpen); a file that never gets there ends the ask.
+    // The Overview's "Edit README" (FolderNav.editOnOpen): the editor opens once the link's own
+    // file has settled as verified text this view can edit; the ask ends on any other settled
+    // state, or as soon as the person goes elsewhere (edit-ask.ts).
     effect(scope, () => {
       const nav = this.nav;
-      const asked = nav?.editAsked.get();
-      if (!nav || !asked) return;
-      const s = this.#state.get();
+      const ask = nav?.editAsked.get();
+      if (!nav || !ask) return;
+      const here = this.host.location.get();
       const link = this.target.get();
-      if (!s || !('open' in s) || s.open.status !== 'PRESENT') return;
-      if (link.status !== 'target' || link.target.kind !== 'file') return;
-      // Still the last file's view: wait for the link's own.
-      const subject = s.open.file.file.toLowerCase();
-      if (subject !== link.target.subject.toLowerCase()) return;
-      const edit =
-        asked === subject &&
-        s.phase === 'read' &&
-        s.bytes.grade === 'VERIFIED' &&
-        s.bytes.bytes !== undefined &&
-        this.#editable(s.content) &&
-        !this.host.saving.hosting.shared;
+      const s = this.#state.get();
+      const own = link.status === 'target' && this.#stateFor === link.canonical ? s : undefined;
+      const read = own?.phase === 'read' ? own : undefined;
+      const step = editAskStep({
+        ask,
+        route: here.kind === 'realm' ? here.link : undefined,
+        file:
+          link.status === 'target' && link.target.kind === 'file'
+            ? link.target.subject.toLowerCase()
+            : undefined,
+        phase: own?.phase,
+        editable:
+          read !== undefined &&
+          read.open.file.file.toLowerCase() === ask.subject &&
+          read.bytes.grade === 'VERIFIED' &&
+          read.bytes.bytes !== undefined &&
+          this.#editable(read.content) &&
+          !this.host.saving.hosting.shared,
+      });
+      if (step === 'wait') return;
       queueMicrotask(() => {
-        nav.endEditAsk();
-        if (!edit) return;
+        nav.endEditAsk(ask);
+        if (step !== 'edit') return;
         this.#notInView.set(undefined);
         this.#resumed = false;
         this.#editing.set(true);
@@ -367,6 +379,7 @@ export class EfsFilesPreview extends EfsElement {
     // Any new read replaces a wait for a catch-up. Only this pane's own re-read counts as the one
     // it may make by itself; anything else (Try again, a save's refresh, Show my version) starts over.
     this.#catchUp.reading();
+    this.#stateFor = link.status === 'target' ? link.canonical : undefined;
     if (!efs || link.status !== 'target' || !this.#scope || this.#scope.signal.aborted) {
       this.#state.set(undefined);
       return;

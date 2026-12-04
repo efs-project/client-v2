@@ -490,7 +490,7 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
   }
 });
 
-test('README from the Overview: Write a README where there is none, saved, shown; then Edit README opens it in the editor', async ({
+test('README from the Overview: Write a README where there is none, saved, shown; then Edit README opens it in the editor, also from a cold Preview', async ({
   page,
 }) => {
   const chain = await testChain('client-readme-actions', 'notes/ by anvil #6 at the root.');
@@ -533,8 +533,22 @@ test('README from the Overview: Write a README where there is none, saved, shown
       '# Notes\n\nWhat this is for.\n',
     );
     expect(sendRequests(chain)).toHaveLength(1);
-    await chain.idle(500);
     chain.step('Edit README: the editor opens on it; nothing more is sent');
+
+    // From a cold Preview: closed, up to the root and back into notes/ (the Preview shows no
+    // file), then Edit README: it waits for the README to open and read, then opens the editor.
+    await press(preview(page).locator('wa-button.efs-edit-cancel'));
+    await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveCount(0);
+    await press(page.locator('efs-files-view wa-breadcrumb-item').first());
+    await press(row(page, 'notes').locator('button.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-markdown')).toHaveCount(0);
+    await press(overview.locator('wa-button.efs-readme-edit'));
+    await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
+      '# Notes\n\nWhat this is for.\n',
+    );
+    expect(sendRequests(chain)).toHaveLength(1);
+    await chain.idle(500);
+    chain.step('Edit README from a cold Preview: the editor opens once the README is read');
   } finally {
     await chain.finish();
   }

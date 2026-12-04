@@ -259,7 +259,8 @@ export class EfsFilesOverview extends EfsElement {
     if (efs)
       this.nav.rememberLens(row.target.subject, placeLens(efs, s.folder, readerOf(this.host)));
     this.nav.rememberName(row.target.subject, row.name);
-    this.nav.editOnOpen(row.target.subject);
+    const here = this.host.location.get();
+    this.nav.editOnOpen(row.target.subject, here.kind === 'realm' ? here.link : undefined);
     this.host.openLink(readmeLink);
   }
 

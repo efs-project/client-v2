@@ -12,6 +12,7 @@
 import type { Lens } from '@efs/sdk';
 import type { FolderRef, HomeRef, ParentRef } from '@efs/sdk/files';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
+import type { EditAsk } from './edit-ask.ts';
 import type { ViewPath } from './folder-requests.ts';
 import type { TrailName } from './folder-trail.ts';
 
@@ -70,19 +71,26 @@ export interface FolderNav {
    * name belongs to the folder entry it was opened from, never to its link.
    */
   rememberName(subject: string, name: string): void;
-  /** The name `subject` was last listed under, in this tab. */
+  /** The name `subject` was last listed under, in this tab (a signal read: views follow it). */
   nameFor(subject: string): string | undefined;
   /**
-   * The Overview's "Edit README": the Preview opens its editor on this file (its subject,
-   * lowercase) once it shows it as verified text it can edit. One at a time, this tab.
+   * A listing page arrived: a remembered file listed there once, under another name (renamed since
+   * it was opened), is remembered under the name shown now. Files not already remembered aren't
+   * added, and one listed twice in the page is left as it was opened.
    */
-  readonly editAsked: ReadonlySignal<string | undefined>;
-  editOnOpen(subject: string): void;
+  relist(rows: readonly { readonly subject: string; readonly name: string }[]): void;
   /**
-   * The Preview showed the link's own file: the ask ends, edited or not, so one for a file that
-   * never opened can't open an editor later.
+   * The Overview's "Edit README": the Preview opens its editor on this file (its subject,
+   * lowercase) once it shows it as verified text it can edit (edit-ask.ts). `from` is the route's
+   * link the ask was made at. One at a time, this tab.
    */
-  endEditAsk(): void;
+  readonly editAsked: ReadonlySignal<EditAsk | undefined>;
+  editOnOpen(subject: string, from: string | undefined): void;
+  /**
+   * The ask ends, edited or not: the file settled, or the person went elsewhere. Only `ask`
+   * itself: a newer one stays.
+   */
+  endEditAsk(ask: EditAsk): void;
   /**
    * The media gate: `subject` was opened from a tag's public tier (nobody the person trusts
    * vouched for it), so the Preview shows its Type, size and author before any content.
@@ -122,8 +130,8 @@ export function createFolderNav(): FolderNav {
   const base = state<HomeRef | undefined>(undefined);
   const browsing = state(false);
   const lenses = new Map<string, Lens>();
-  const names = new Map<string, string>();
-  const editAsked = state<string | undefined>(undefined);
+  const names = state<ReadonlyMap<string, string>>(new Map());
+  const editAsked = state<EditAsk | undefined>(undefined);
   const gated = state<ReadonlySet<string>>(new Set());
   return {
     gated,
@@ -146,17 +154,35 @@ export function createFolderNav(): FolderNav {
       return lenses.get(subject.toLowerCase());
     },
     rememberName(subject, name) {
-      names.set(subject.toLowerCase(), name);
+      const id = subject.toLowerCase();
+      if (names.get().get(id) === name) return;
+      names.set(new Map(names.get()).set(id, name));
     },
     nameFor(subject) {
-      return names.get(subject.toLowerCase());
+      return names.get().get(subject.toLowerCase());
+    },
+    relist(rows) {
+      const now = names.get();
+      const seen = new Map<string, string | null>();
+      for (const { subject, name } of rows) {
+        const id = subject.toLowerCase();
+        if (!now.has(id)) continue;
+        seen.set(id, seen.has(id) ? null : name);
+      }
+      let next: Map<string, string> | undefined;
+      for (const [id, name] of seen) {
+        if (name === null || now.get(id) === name) continue;
+        next ??= new Map(now);
+        next.set(id, name);
+      }
+      if (next) names.set(next);
     },
     editAsked,
-    editOnOpen(subject) {
-      editAsked.set(subject.toLowerCase());
+    editOnOpen(subject, from) {
+      editAsked.set({ subject: subject.toLowerCase(), from });
     },
-    endEditAsk() {
-      if (editAsked.get() !== undefined) editAsked.set(undefined);
+    endEditAsk(ask) {
+      if (editAsked.get() === ask) editAsked.set(undefined);
     },
     path,
     base,

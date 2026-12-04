@@ -104,11 +104,47 @@ describe('base: a trail that starts at an address', () => {
 });
 
 describe("editOnOpen: the Overview's Edit README, until the Preview shows the file", () => {
-  it('asks by the lowercase id, and ends', () => {
+  it('asks by the lowercase id, with the link it was made at, and ends', () => {
     const nav = createFolderNav();
-    nav.editOnOpen(`0x${'AB'.repeat(32)}`);
-    expect(nav.editAsked.get()).toBe(`0x${'ab'.repeat(32)}`);
-    nav.endEditAsk();
+    nav.editOnOpen(`0x${'AB'.repeat(32)}`, '~efs/o/folder');
+    const ask = nav.editAsked.get();
+    expect(ask).toEqual({ subject: `0x${'ab'.repeat(32)}`, from: '~efs/o/folder' });
+    if (!ask) throw new Error('no ask');
+    nav.endEditAsk(ask);
     expect(nav.editAsked.get()).toBeUndefined();
+  });
+
+  it('ending an earlier ask leaves a newer one', () => {
+    const nav = createFolderNav();
+    nav.editOnOpen(`0x${'ab'.repeat(32)}`, '~efs/o/a');
+    const first = nav.editAsked.get();
+    nav.editOnOpen(`0x${'cd'.repeat(32)}`, '~efs/o/b');
+    if (!first) throw new Error('no ask');
+    nav.endEditAsk(first);
+    expect(nav.editAsked.get()?.subject).toBe(`0x${'cd'.repeat(32)}`);
+  });
+});
+
+describe('rememberName and relist: the name a file was listed under, kept current', () => {
+  const A = `0x${'aa'.repeat(32)}`;
+  const B = `0x${'bb'.repeat(32)}`;
+  it('remembers by lowercase id; a listing that shows it renamed updates it', () => {
+    const nav = createFolderNav();
+    nav.rememberName(A.toUpperCase().replace('0X', '0x'), 'a.txt');
+    expect(nav.nameFor(A)).toBe('a.txt');
+    nav.relist([{ subject: A, name: 'b.txt' }]);
+    expect(nav.nameFor(A)).toBe('b.txt');
+  });
+
+  it('adds nothing new, and leaves a file listed twice in the page as it was opened', () => {
+    const nav = createFolderNav();
+    nav.rememberName(A, 'a.txt');
+    nav.relist([
+      { subject: B, name: 'b.txt' },
+      { subject: A, name: 'one.txt' },
+      { subject: A, name: 'two.txt' },
+    ]);
+    expect(nav.nameFor(B)).toBeUndefined();
+    expect(nav.nameFor(A)).toBe('a.txt');
   });
 });
