@@ -110,6 +110,8 @@ export const FOLDER_SAVED_EVENT = 'efs-folder-saved';
 export const FOCUS_LOST_EVENT = 'efs-folder-focus-lost';
 /** "New text file", named: the editor takes it from here (the listing starts the composer). */
 export const COMPOSE_EVENT = 'efs-compose';
+/** A new version was planned over an older one than the file's current version (BASE_CHANGED). */
+export const BASE_CHANGED_EVENT = 'efs-folder-base-changed';
 export interface ComposeDetail {
   readonly folder: ParentRef;
   /** The place's chain key, lowercase, as save holds name it (a folder's record, an address's word). */
@@ -786,9 +788,12 @@ export class EfsFolderSave extends EfsElement {
         this.#phase.set({ phase: 'plan-failed', request, code: 'CLIENT_ERROR' });
       // A new version: the file has a newer version than the one on screen (someone saved after
       // it was opened). Nothing is planned; the person looks at it as it is now first.
-      else if (plan.status === 'BASE_CHANGED')
+      else if (plan.status === 'BASE_CHANGED') {
         this.#phase.set({ phase: 'plan-failed', request, code: 'BASE_CHANGED' });
-      else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
+        // Its host shows the file as it is now (the Preview reloads behind the dialog), so the
+        // words "look at the file as it is now, then upload yours again" hold.
+        this.dispatchEvent(new CustomEvent(BASE_CHANGED_EVENT, { bubbles: true }));
+      } else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
         // A tag's name: one statement, refused as a whole (its own codes, named apart).
         this.#phase.set({
           phase: 'refused',
@@ -2801,20 +2806,20 @@ export class EfsFolderSave extends EfsElement {
         }
       </p>`;
     switch (r.kind) {
-      case 'efs.editReview':
-        // A new version (F1): what it replaces in this view, and the picked file's facts.
-        if (r.layout === 'external') return this.#linkReview(r, ask);
+      case 'efs.editReview': {
+        // A new version (F1): what it replaces in this view, and the picked file's facts. Saved
+        // where this view shows another version first, it says so, linked or on chain alike.
+        const notVisible = r.visibleInLens
+          ? nothing
+          : html`<wa-callout variant="warning" size="small" class="efs-review-not-visible">
+              <span slot="icon">${appIcon('triangle-exclamation')}</span>
+              <p>${t('files.version.notVisible')}</p>
+            </wa-callout>`;
+        if (r.layout === 'external') return html`${this.#linkReview(r, ask)}${notVisible}`;
         return html`<p class="efs-version-review">
             ${t('files.version.review', { name: ask.kind === 'version' ? ask.listed : '' })}
           </p>
-          ${
-            r.visibleInLens
-              ? nothing
-              : html`<wa-callout variant="warning" size="small" class="efs-review-not-visible">
-                  <span slot="icon">${appIcon('triangle-exclamation')}</span>
-                  <p>${t('files.version.notVisible')}</p>
-                </wa-callout>`
-          }
+          ${notVisible}
           <p class="efs-upload-type">
             ${
               r.mediaType
@@ -2828,6 +2833,7 @@ export class EfsFolderSave extends EfsElement {
             }
           </p>
           <p>${t('files.upload.size', { size: Number(r.size) })}</p>`;
+      }
       case 'efs.createFileReview':
         if (r.layout === 'external') return this.#linkReview(r, ask);
         return html`<p>

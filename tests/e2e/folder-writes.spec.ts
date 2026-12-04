@@ -821,8 +821,70 @@ test('Upload a new version over a newer one than shown: the review says to look 
     );
     await expect(d.locator('wa-button.efs-folder-send')).toHaveCount(0);
     await expect(d.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    // Behind the dialog the Preview already shows the file as it is now, as the words say.
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('changed elsewhere\n');
     expect(sendRequests(chain)).toHaveLength(0);
-    chain.step('Review: BASE_CHANGED; told to look again; nothing to send');
+    chain.step('Review: BASE_CHANGED; told to look again; the Preview shows it as it is now');
+
+    // Closed and picked again: planned over the version now shown, and saved.
+    await page.keyboard.press('Escape');
+    await expect(d).not.toHaveAttribute('open');
+    await preview(page)
+      .locator('input.efs-version-input')
+      .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });
+    await press(d.locator('wa-button.efs-folder-review'));
+    await expect(d.locator('.efs-version-review')).toContainText(
+      /Saves a new version of\W+note\.txt/,
+    );
+    await press(d.locator('wa-button.efs-folder-send'));
+    await expect(d).not.toHaveAttribute('open');
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('mine\n');
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step('Picked again: a new version over the one now shown; one send');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('Upload a new version, linked, where this view shows another version first: the review says so', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-new-version-linked-hidden',
+    "The seeded readme.txt (#0's, first in the default Lens), opened by its link as anvil #6; a new version linked at an ar:// address without the check.",
+  );
+  const d = previewDialog(page);
+  try {
+    await openRoot(page, chain);
+    await page.evaluate(
+      (hash) => {
+        location.hash = hash;
+      },
+      `#/r/testnet/${objectLink(chain.ids.file as string)}`,
+    );
+    await expect(preview(page).locator('.efs-preview-text')).toBeVisible();
+    await preview(page)
+      .locator('input.efs-version-input')
+      .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });
+    await press(d.locator('wa-button.efs-link-offer'));
+    await expect(d.locator('.efs-link-fingerprint')).toContainText(/0x[0-9a-f]{64}/);
+    await d
+      .locator('wa-input.efs-link-locator input')
+      .fill('ar://bNbA3TEQVL60xlgCcqdz4ZPHFZ711cZ3hmkpGttDt_U');
+    await press(d.locator('wa-button.efs-link-review'));
+    await press(d.locator('.efs-link-unverified wa-button.efs-link-unchecked'));
+    await expect(d.locator('.efs-link-says')).toContainText(/Links a new version of/);
+    // Saved by #6 where #0's version is shown first: said, linked as on chain.
+    await expect(d.locator('.efs-review-not-visible')).toContainText(
+      'Your new version will be saved, but this view shows another version of this file first.',
+    );
+    await page.keyboard.press('Escape');
+    await expect(d).not.toHaveAttribute('open');
+    expect(sendRequests(chain)).toHaveLength(0);
+    await chain.idle(500);
+    chain.step(
+      'Linked new version, reviewed: not shown first in this view, said; Escape sends nothing',
+    );
   } finally {
     await chain.finish();
   }

@@ -712,8 +712,18 @@ export class EfsFilesPreview extends EfsElement {
   async #newVersion(files: FileList | null, opened: OpenedFile): Promise<void> {
     const picked = files?.[0];
     if (!picked) return;
-    const lens = this.#currentLens();
     const { normalizeMediaType } = await import('@efs/sdk/files');
+    // The file shown may have changed while the picked file was read: drop the pick then.
+    const still = () => {
+      const link = this.target.get();
+      return (
+        link.status === 'target' &&
+        link.target.kind === 'file' &&
+        link.target.subject.toLowerCase() === opened.file.toLowerCase()
+      );
+    };
+    if (!still()) return;
+    const lens = this.#currentLens();
     const dialog = this.querySelector<EfsFolderSave>(
       'efs-files-folder-save.efs-preview-tag-dialog',
     );
@@ -734,6 +744,7 @@ export class EfsFilesPreview extends EfsElement {
       return;
     }
     const bytes = new Uint8Array(await picked.arrayBuffer());
+    if (!still()) return;
     const type = uploadMediaType(bytes, picked.type, normalizeMediaType);
     dialog.open({ ...base, bytes, mediaType: type.mediaType, typeFrom: type.from });
   }
@@ -1460,6 +1471,7 @@ export class EfsFilesPreview extends EfsElement {
         .efs=${efs}
         .lens=${efs?.lens.default}
         @efs-folder-saved=${(event: Event) => this.#onTagged(event, link.canonical)}
+        @efs-folder-base-changed=${() => this.#reload()}
       ></efs-files-folder-save>
       ${this.#taggedNotice(link.canonical, t)}
       ${
