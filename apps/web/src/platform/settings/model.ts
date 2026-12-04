@@ -116,22 +116,25 @@ export function isTrialUpload(url: string): boolean {
   }
 }
 
-function readSwarmUpload(value: unknown, issues: string[], where: string) {
-  if (!isRecord(value) || typeof value.endpoint !== 'string') return undefined;
-  const endpoint = swarmNodeOf(value.endpoint);
-  if (!endpoint) {
-    issues.push(`${where}: the Swarm upload node was invalid and was dropped`);
+function readSwarmUpload(value: unknown, issues: SettingsIssue[], at: SettingsPath) {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || typeof value.endpoint !== 'string') {
+    issues.push({ at, kind: 'malformed' });
     return undefined;
   }
+  const endpoint = swarmNodeOf(value.endpoint);
+  if (!endpoint) {
+    issues.push({ at: [...at, 'endpoint'], kind: 'invalidValue' });
+    return undefined;
+  }
+  // The Swarm Foundation's trial upload service is never saved as the upload node.
   if (isTrialUpload(endpoint)) {
-    issues.push(
-      `${where}: the Swarm Foundation's trial upload service is never saved as the upload node, and was dropped`,
-    );
+    issues.push({ at: [...at, 'endpoint'], kind: 'trial' });
     return undefined;
   }
   const batch = typeof value.batch === 'string' ? batchOf(value.batch) : undefined;
-  if (typeof value.batch === 'string' && !batch)
-    issues.push(`${where}: the postage batch was invalid and was dropped`);
+  if (value.batch !== undefined && !batch)
+    issues.push({ at: [...at, 'batch'], kind: 'invalidValue' });
   return { endpoint, ...(batch ? { batch } : {}) };
 }
 
@@ -187,10 +190,10 @@ function webUrl(value: unknown): URL | undefined {
   }
 }
 
-function readDelivery(raw: unknown, issues: string[]): DeliveryConfig | undefined {
+function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | undefined {
   if (raw === undefined) return undefined;
   if (!isRecord(raw)) {
-    issues.push('delivery was malformed and ignored');
+    issues.push({ at: ['delivery'], kind: 'malformed' });
     return undefined;
   }
   const delivery: { stableOrigin?: string; isolatedCopy?: string } = {};
@@ -198,12 +201,12 @@ function readDelivery(raw: unknown, issues: string[]): DeliveryConfig | undefine
     const url = webUrl(raw.stableOrigin);
     // An origin exactly: no path, query or fragment.
     if (url && url.origin === raw.stableOrigin) delivery.stableOrigin = url.origin;
-    else issues.push('delivery.stableOrigin must be an origin (https://host) and was ignored');
+    else issues.push({ at: ['delivery', 'stableOrigin'], kind: 'invalidValue' });
   }
   if (raw.isolatedCopy !== undefined) {
     const url = webUrl(raw.isolatedCopy);
     if (url) delivery.isolatedCopy = url.href;
-    else issues.push('delivery.isolatedCopy must be an https URL and was ignored');
+    else issues.push({ at: ['delivery', 'isolatedCopy'], kind: 'invalidValue' });
   }
   return Object.keys(delivery).length > 0 ? delivery : undefined;
 }
@@ -270,25 +273,55 @@ export function endpointLabel(endpoint: Endpoint): string {
   return check.status === 'VALID' ? check.origin : 'endpoint';
 }
 
+/** Where a value sits in a settings file or the operator's config: its keys and list indexes. */
+export type SettingsPath = readonly (string | number)[];
+
+/**
+ * A part of a settings file (or the operator's config) that wasn't kept, and why: `at` is its
+ * literal path in the file; the kind says why, in the person's language (settings-panel.ts words
+ * both). Nothing is dropped without one.
+ */
+export type SettingsIssue =
+  | {
+      readonly at: SettingsPath;
+      /** Not in a form this client reads; a value it doesn't accept; only for a local test chain. */
+      readonly kind: 'malformed' | 'invalidValue' | 'localOnly' | 'trial' | 'unreadable';
+    }
+  /** An endpoint the URL rules refuse (checkEndpoint's rule). */
+  | { readonly at: SettingsPath; readonly kind: 'refused'; readonly rule: string }
+  /** A list past its limit: the rest left out. */
+  | { readonly at: SettingsPath; readonly kind: 'tooMany'; readonly limit: number };
+
+/** A path as text, for logs and tests: network.overrides.testnet.rpcs[0]. */
+export function pathText(at: SettingsPath): string {
+  return at
+    .map((key, i) => (typeof key === 'number' ? `[${key}]` : i === 0 ? key : `.${key}`))
+    .join('');
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function readEndpoints(
   value: unknown,
   kind: EndpointKind,
-  issues: string[],
-  where: string,
+  issues: SettingsIssue[],
+  at: SettingsPath,
 ): Endpoint[] {
-  if (!Array.isArray(value)) return [];
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    issues.push({ at, kind: 'malformed' });
+    return [];
+  }
   const out: Endpoint[] = [];
-  for (const item of value.slice(0, MAX_ENDPOINTS)) {
+  for (const [index, item] of value.slice(0, MAX_ENDPOINTS).entries()) {
     if (!isRecord(item) || typeof item.url !== 'string') {
-      issues.push(`${where}: malformed endpoint dropped`);
+      issues.push({ at: [...at, index], kind: 'malformed' });
       continue;
     }
     const check = checkEndpoint(item.url, kind);
     if (check.status !== 'VALID') {
-      issues.push(`${where}: endpoint refused (${check.rule})`);
+      issues.push({ at: [...at, index], kind: 'refused', rule: check.rule });
       continue;
     }
     const label =
@@ -299,7 +332,7 @@ function readEndpoints(
       ...(label ? { label } : {}),
     });
   }
-  if (value.length > MAX_ENDPOINTS) issues.push(`${where}: more than ${MAX_ENDPOINTS} endpoints`);
+  if (value.length > MAX_ENDPOINTS) issues.push({ at, kind: 'tooMany', limit: MAX_ENDPOINTS });
   return out;
 }
 
@@ -316,16 +349,23 @@ const allLocal = (list: readonly Endpoint[]): boolean =>
 function readDevAccounts(
   value: unknown,
   rpcs: readonly Endpoint[],
-  issues: string[],
-  where: string,
+  issues: SettingsIssue[],
+  network: SettingsPath,
 ): DevAccount[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || !allLocal(rpcs)) {
-    issues.push(`${where}.devAccounts: ignored (only for a local test chain)`);
+  const at = [...network, 'devAccounts'];
+  if (!allLocal(rpcs)) {
+    issues.push({ at, kind: 'localOnly' });
     return undefined;
   }
+  if (!Array.isArray(value)) {
+    issues.push({ at, kind: 'malformed' });
+    return undefined;
+  }
+  if (value.length > MAX_DEV_ACCOUNTS)
+    issues.push({ at, kind: 'tooMany', limit: MAX_DEV_ACCOUNTS });
   const out: DevAccount[] = [];
-  for (const item of value.slice(0, MAX_DEV_ACCOUNTS)) {
+  for (const [index, item] of value.slice(0, MAX_DEV_ACCOUNTS).entries()) {
     if (
       !isRecord(item) ||
       typeof item.name !== 'string' ||
@@ -333,7 +373,7 @@ function readDevAccounts(
       typeof item.address !== 'string' ||
       !/^0x[0-9a-fA-F]{40}$/.test(item.address)
     ) {
-      issues.push(`${where}.devAccounts: a malformed account was dropped`);
+      issues.push({ at: [...at, index], kind: 'malformed' });
       continue;
     }
     out.push({
@@ -348,16 +388,17 @@ function readDevAccounts(
 function readDevVersionsPage(
   value: unknown,
   rpcs: readonly Endpoint[],
-  issues: string[],
-  where: string,
+  issues: SettingsIssue[],
+  network: SettingsPath,
 ): number | undefined {
   if (value === undefined) return undefined;
+  const at = [...network, 'devVersionsPage'];
   if (!allLocal(rpcs)) {
-    issues.push(`${where}.devVersionsPage: ignored (only for a local test chain)`);
+    issues.push({ at, kind: 'localOnly' });
     return undefined;
   }
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    issues.push(`${where}.devVersionsPage: ignored (a whole number, 1 or more)`);
+    issues.push({ at, kind: 'invalidValue' });
     return undefined;
   }
   return value;
@@ -390,23 +431,43 @@ export function devAccountsOf(
   return { accounts, rpcUrl: first.url };
 }
 
-function readOverrides(value: unknown, issues: string[]): Record<string, NetworkOverrides> {
-  if (!isRecord(value)) return {};
+function readOverrides(value: unknown, issues: SettingsIssue[]): Record<string, NetworkOverrides> {
+  if (value === undefined) return {};
+  if (!isRecord(value)) {
+    issues.push({ at: ['network', 'overrides'], kind: 'malformed' });
+    return {};
+  }
   const out: Record<string, NetworkOverrides> = {};
   for (const [id, raw] of Object.entries(value)) {
-    if (!isRecord(raw)) continue;
+    if (!isRecord(raw)) {
+      issues.push({ at: ['network', 'overrides', id], kind: 'malformed' });
+      continue;
+    }
     const entry: { -readonly [K in keyof NetworkOverrides]: NetworkOverrides[K] } = {};
-    if (Array.isArray(raw.rpcs)) entry.rpcs = readEndpoints(raw.rpcs, 'rpc', issues, `${id}.rpcs`);
-    if (Array.isArray(raw.ipfsGateways)) {
-      entry.ipfsGateways = readEndpoints(raw.ipfsGateways, 'gateway', issues, `${id}.ipfs`);
-    }
-    if (Array.isArray(raw.arweaveGateways)) {
-      entry.arweaveGateways = readEndpoints(raw.arweaveGateways, 'gateway', issues, `${id}.ar`);
-    }
-    if (Array.isArray(raw.swarmGateways)) {
-      entry.swarmGateways = readEndpoints(raw.swarmGateways, 'gateway', issues, `${id}.bzz`);
-    }
-    const upload = readSwarmUpload(raw.swarmUpload, issues, `${id}.swarmUpload`);
+    // A list is an override only when it's a list: anything else is said and left out, so the
+    // operator's list still applies (an empty override would mean "none").
+    const here = ['network', 'overrides', id];
+    const list = (
+      key: 'rpcs' | 'ipfsGateways' | 'arweaveGateways' | 'swarmGateways',
+      kind: EndpointKind,
+    ): Endpoint[] | undefined => {
+      const value = raw[key];
+      if (value === undefined) return undefined;
+      if (!Array.isArray(value)) {
+        issues.push({ at: [...here, key], kind: 'malformed' });
+        return undefined;
+      }
+      return readEndpoints(value, kind, issues, [...here, key]);
+    };
+    const rpcs = list('rpcs', 'rpc');
+    if (rpcs) entry.rpcs = rpcs;
+    const ipfs = list('ipfsGateways', 'gateway');
+    if (ipfs) entry.ipfsGateways = ipfs;
+    const ar = list('arweaveGateways', 'gateway');
+    if (ar) entry.arweaveGateways = ar;
+    const bzz = list('swarmGateways', 'gateway');
+    if (bzz) entry.swarmGateways = bzz;
+    const upload = readSwarmUpload(raw.swarmUpload, issues, [...here, 'swarmUpload']);
     if (upload) entry.swarmUpload = upload;
     out[id] = entry;
   }
@@ -414,21 +475,53 @@ function readOverrides(value: unknown, issues: string[]): Record<string, Network
 }
 
 export type SettingsRead =
-  | { readonly status: 'OK'; readonly settings: UserSettings; readonly issues: readonly string[] }
+  | {
+      readonly status: 'OK';
+      readonly settings: UserSettings;
+      readonly issues: readonly SettingsIssue[];
+    }
   /** Written by a newer client: shown, never overwritten by this one. */
   | { readonly status: 'NEWER'; readonly settings: UserSettings; readonly schema: string }
-  | { readonly status: 'INVALID'; readonly issues: readonly string[] };
+  | { readonly status: 'INVALID'; readonly issues: readonly SettingsIssue[] };
 
 /** Validate stored settings. Unknown top-level fields are carried through untouched. */
 export function readSettings(raw: unknown): SettingsRead {
   if (raw === undefined) return { status: 'OK', settings: DEFAULT_SETTINGS, issues: [] };
-  if (!isRecord(raw)) return { status: 'INVALID', issues: ['not an object'] };
-  const issues: string[] = [];
-  const appearance = isRecord(raw.appearance) ? raw.appearance : {};
-  const network = isRecord(raw.network) ? raw.network : {};
-  const content = isRecord(raw.content) ? raw.content : {};
-  const mode = COLOR_MODES.find((m) => m === appearance.mode) ?? DEFAULT_SETTINGS.appearance.mode;
-  const theme = THEMES.find((t) => t === appearance.theme) ?? DEFAULT_SETTINGS.appearance.theme;
+  if (!isRecord(raw)) return { status: 'INVALID', issues: [{ at: [], kind: 'malformed' }] };
+  const issues: SettingsIssue[] = [];
+  const section = (key: 'appearance' | 'network' | 'content'): Record<string, unknown> => {
+    const value = raw[key];
+    if (isRecord(value)) return value;
+    if (value !== undefined) issues.push({ at: [key], kind: 'malformed' });
+    return {};
+  };
+  const appearance = section('appearance');
+  const network = section('network');
+  const content = section('content');
+  // A value this client doesn't know is replaced by its default, and said.
+  const known = <T>(at: SettingsPath, value: unknown, values: readonly T[], fallback: T): T => {
+    const found = values.find((v) => v === value);
+    if (found === undefined && value !== undefined) issues.push({ at, kind: 'invalidValue' });
+    return found ?? fallback;
+  };
+  const mode = known(
+    ['appearance', 'mode'],
+    appearance.mode,
+    COLOR_MODES,
+    DEFAULT_SETTINGS.appearance.mode,
+  );
+  const theme = known(
+    ['appearance', 'theme'],
+    appearance.theme,
+    THEMES,
+    DEFAULT_SETTINGS.appearance.theme,
+  );
+  if (network.selected !== undefined && typeof network.selected !== 'string') {
+    issues.push({ at: ['network', 'selected'], kind: 'invalidValue' });
+  }
+  if (content.publisherLocations !== undefined && typeof content.publisherLocations !== 'boolean') {
+    issues.push({ at: ['content', 'publisherLocations'], kind: 'invalidValue' });
+  }
   const settings: UserSettings = {
     ...raw,
     schema: SETTINGS_SCHEMA,
@@ -449,27 +542,31 @@ export function readSettings(raw: unknown): SettingsRead {
     if (typeof raw.schema === 'string' && raw.schema.startsWith('efs-settings/')) {
       return { status: 'NEWER', settings, schema: raw.schema };
     }
-    return { status: 'INVALID', issues: ['unknown schema'] };
+    return { status: 'INVALID', issues: [{ at: ['schema'], kind: 'malformed' }] };
   }
   return { status: 'OK', settings, issues };
 }
 
 export type ConfigRead =
-  | { readonly status: 'OK'; readonly config: OperatorConfig; readonly issues: readonly string[] }
+  | {
+      readonly status: 'OK';
+      readonly config: OperatorConfig;
+      readonly issues: readonly SettingsIssue[];
+    }
   | { readonly status: 'ABSENT' }
-  | { readonly status: 'INVALID'; readonly issues: readonly string[] };
+  | { readonly status: 'INVALID'; readonly issues: readonly SettingsIssue[] };
 
 const NETWORK_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /** Validate the operator's public efs.config.json. */
 export function readConfig(raw: unknown): ConfigRead {
   if (!isRecord(raw) || raw.schema !== CONFIG_SCHEMA || !Array.isArray(raw.networks)) {
-    return { status: 'INVALID', issues: ['not an efs-config/1 document'] };
+    return { status: 'INVALID', issues: [{ at: [], kind: 'malformed' }] };
   }
-  const issues: string[] = [];
+  const issues: SettingsIssue[] = [];
   const networks: NetworkDefinition[] = [];
   const seen = new Set<string>();
-  for (const item of raw.networks) {
+  for (const [index, item] of raw.networks.entries()) {
     if (
       !isRecord(item) ||
       typeof item.id !== 'string' ||
@@ -484,7 +581,7 @@ export function readConfig(raw: unknown): ConfigRead {
       typeof item.deployment !== 'string' ||
       typeof item.release !== 'string'
     ) {
-      issues.push('a network definition was malformed and skipped');
+      issues.push({ at: ['networks', index], kind: 'malformed' });
       continue;
     }
     seen.add(item.id);
@@ -495,19 +592,31 @@ export function readConfig(raw: unknown): ConfigRead {
       core: item.core.toLowerCase(),
       deployment: item.deployment,
       release: item.release,
-      rpcs: readEndpoints(item.rpcs, 'rpc', issues, `${item.id}.rpcs`),
-      ipfsGateways: readEndpoints(item.ipfsGateways, 'gateway', issues, `${item.id}.ipfs`),
-      arweaveGateways: readEndpoints(item.arweaveGateways, 'gateway', issues, `${item.id}.ar`),
-      swarmGateways: readEndpoints(item.swarmGateways, 'gateway', issues, `${item.id}.bzz`),
+      rpcs: readEndpoints(item.rpcs, 'rpc', issues, ['networks', index, 'rpcs']),
+      ipfsGateways: readEndpoints(item.ipfsGateways, 'gateway', issues, [
+        'networks',
+        index,
+        'ipfsGateways',
+      ]),
+      arweaveGateways: readEndpoints(item.arweaveGateways, 'gateway', issues, [
+        'networks',
+        index,
+        'arweaveGateways',
+      ]),
+      swarmGateways: readEndpoints(item.swarmGateways, 'gateway', issues, [
+        'networks',
+        index,
+        'swarmGateways',
+      ]),
     });
     const rpcs = networks.at(-1)?.rpcs ?? [];
-    const dev = readDevAccounts(item.devAccounts, rpcs, issues, item.id);
+    const dev = readDevAccounts(item.devAccounts, rpcs, issues, ['networks', index]);
     if (dev)
       networks[networks.length - 1] = {
         ...(networks.at(-1) as NetworkDefinition),
         devAccounts: dev,
       };
-    const page = readDevVersionsPage(item.devVersionsPage, rpcs, issues, item.id);
+    const page = readDevVersionsPage(item.devVersionsPage, rpcs, issues, ['networks', index]);
     if (page !== undefined)
       networks[networks.length - 1] = {
         ...(networks.at(-1) as NetworkDefinition),

@@ -11,6 +11,7 @@ import {
   effectiveNetwork,
   endpointLabel,
   findNetwork,
+  type SettingsIssue,
   type UserSettings,
 } from '../platform/settings/model.ts';
 
@@ -18,7 +19,7 @@ export type NetworkState =
   /** The host shipped no efs.config.json and the user has added no network. */
   | { readonly status: 'NONE' }
   /** The host's efs.config.json exists but is unusable; shown, never silently ignored. */
-  | { readonly status: 'CONFIG_INVALID'; readonly issues: readonly string[] }
+  | { readonly status: 'CONFIG_INVALID'; readonly issues: readonly SettingsIssue[] }
   /** A link names a realm this site doesn't set up. Never silently swapped for another. */
   | { readonly status: 'UNKNOWN_REALM'; readonly realm: RealmRef }
   /** A network is selected but every endpoint is disabled or removed. */

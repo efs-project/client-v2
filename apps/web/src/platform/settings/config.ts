@@ -22,17 +22,16 @@ export async function loadOperatorConfig(
     });
   } catch (error) {
     if (signal.aborted) throw error;
-    return { status: 'INVALID', issues: ['efs.config.json could not be fetched'] };
+    return { status: 'INVALID', issues: [{ at: [], kind: 'unreadable' }] };
   }
   if (response.status === 404) return { status: 'ABSENT' };
-  if (!response.ok)
-    return { status: 'INVALID', issues: [`efs.config.json: HTTP ${response.status}`] };
+  if (!response.ok) return { status: 'INVALID', issues: [{ at: [], kind: 'unreadable' }] };
   const text = await response.text();
   if (text.length > MAX_CONFIG_BYTES)
-    return { status: 'INVALID', issues: ['efs.config.json too large'] };
+    return { status: 'INVALID', issues: [{ at: [], kind: 'unreadable' }] };
   try {
     return readConfig(JSON.parse(text));
   } catch {
-    return { status: 'INVALID', issues: ['efs.config.json is not valid JSON'] };
+    return { status: 'INVALID', issues: [{ at: [], kind: 'unreadable' }] };
   }
 }

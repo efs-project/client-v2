@@ -12,7 +12,9 @@ import {
   type Endpoint,
   type NetworkDefinition,
   type NetworkOverrides,
+  pathText,
   readSettings,
+  type SettingsIssue,
   type SwarmUploadSetting,
   THEMES,
   type ThemeId,
@@ -23,9 +25,13 @@ import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { tRich } from '../ui/rich.ts';
+import { labelParts } from '../ui/visible-text.ts';
+import { RULE_MESSAGES } from './endpoint-list.ts';
 import type { OsState } from './os-state.ts';
 import { readFloorReset } from './read-floor.ts';
 import type { ReaderSession } from './reader-state.ts';
+import { issuePlace } from './settings-issues.ts';
 
 /** Each carrier's gateway list heading in Settings (carriers.ts). */
 const GATEWAYS_HEADING = {
@@ -61,7 +67,29 @@ async function readRelease(signal: AbortSignal): Promise<ReleaseState> {
       : '';
   return { kind: 'ready', digest, commit };
 }
-type Pending = { kind: 'import'; settings: UserSettings } | { kind: 'reset' };
+type Pending =
+  | { kind: 'import'; settings: UserSettings; issues: readonly SettingsIssue[] }
+  | { kind: 'reset' };
+
+/** Why part of an imported file isn't kept, in the person's language (SettingsIssue). */
+function issueMessage(issue: SettingsIssue): { id: MessageId; values?: Record<string, number> } {
+  switch (issue.kind) {
+    case 'refused':
+      return { id: RULE_MESSAGES[issue.rule] ?? 'settings.endpoint.error.url' };
+    case 'tooMany':
+      return { id: 'settings.issue.tooMany', values: { limit: issue.limit } };
+    case 'malformed':
+      return { id: 'settings.issue.malformed' };
+    case 'invalidValue':
+      return { id: 'settings.issue.invalidValue' };
+    case 'localOnly':
+      return { id: 'settings.issue.localOnly' };
+    case 'trial':
+      return { id: 'settings.issue.trial' };
+    case 'unreadable':
+      return { id: 'settings.issue.unreadable' };
+  }
+}
 
 const MODE_LABEL: Readonly<Record<ColorMode, MessageId>> = {
   system: 'settings.appearance.mode.system',
@@ -188,7 +216,25 @@ export class EfsSettingsPanel extends EfsElement {
     }
     const read = readSettings(raw);
     if (read.status !== 'OK') return this.#notice.set('settings.data.import.invalid');
-    this.#pending.set({ kind: 'import', settings: read.settings });
+    this.#pending.set({ kind: 'import', settings: read.settings, issues: read.issues });
+  }
+
+  /** Where an import issue is, in Settings' own names; a path it has no name for, as written. */
+  #issuePlace(issue: SettingsIssue, t: Translator['t']) {
+    const place = issuePlace(issue.at);
+    if (!place.part) return html`<code translate="no" dir="ltr">${pathText(issue.at)}</code>`;
+    const part =
+      place.entry === undefined
+        ? t(place.part)
+        : t('settings.issue.place.entry', { part: t(place.part), n: place.entry });
+    if (place.network === undefined) return part;
+    const network = place.network;
+    const config = this.os.config.get();
+    const label =
+      (config.status === 'OK'
+        ? config.config.networks.find((n) => n.id === network)?.label
+        : undefined) ?? network;
+    return tRich(t, 'settings.issue.place.network', { network: labelParts(label), part });
   }
 
   #confirm(): void {
@@ -475,6 +521,19 @@ export class EfsSettingsPanel extends EfsElement {
               <span slot="icon">${appIcon('triangle-exclamation')}</span>
               <div class="wa-stack wa-gap-s">
                 <p>${t(pending.kind === 'import' ? 'settings.data.import.confirm' : 'settings.data.reset.confirm')}</p>
+                ${
+                  // Nothing in the file is dropped silently: every part not kept, where and why.
+                  pending.kind === 'import' && pending.issues.length > 0
+                    ? html`<p>${t('settings.data.import.notKept')}</p>
+                        <dl class="efs-facts efs-import-issues">
+                          ${pending.issues.map((issue) => {
+                            const m = issueMessage(issue);
+                            return html`<dt>${this.#issuePlace(issue, t)}</dt>
+                              <dd>${t(m.id, m.values)}</dd>`;
+                          })}
+                        </dl>`
+                    : nothing
+                }
                 <div class="wa-cluster wa-gap-xs">
                   <wa-button size="s" variant="danger" @click=${() => this.#confirm()}
                     >${t(pending.kind === 'import' ? 'settings.data.import.replace' : 'settings.data.reset.confirmButton')}</wa-button

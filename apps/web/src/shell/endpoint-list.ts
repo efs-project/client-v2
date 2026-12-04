@@ -14,7 +14,8 @@ import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 
-const RULE_MESSAGES: Readonly<Record<string, MessageId>> = {
+/** An endpoint the URL rules refuse, said by its rule (also the settings import's list). */
+export const RULE_MESSAGES: Readonly<Record<string, MessageId>> = {
   url: 'settings.endpoint.error.url',
   scheme: 'settings.endpoint.error.scheme',
   'insecure-remote': 'settings.endpoint.error.insecureRemote',

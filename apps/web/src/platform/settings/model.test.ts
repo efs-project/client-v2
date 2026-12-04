@@ -8,9 +8,11 @@ import {
   endpointLabel,
   findNetwork,
   isTrialUpload,
+  MAX_ENDPOINTS,
   type NetworkDefinition,
   type OperatorConfig,
   onLocalChain,
+  pathText,
   readConfig,
   readSettings,
   swarmNodeOf,
@@ -336,7 +338,7 @@ describe('effectiveNetwork', () => {
       endpoint: 'https://gateway.ethswarm.org/',
     });
     expect(read.issues).toHaveLength(2);
-    expect(read.issues.every((issue) => issue.includes('trial upload service'))).toBe(true);
+    expect(read.issues.map((i) => i.kind)).toEqual(['trial', 'trial']);
     expect(isTrialUpload('https://api.gateway.ethswarm.org/')).toBe(true);
     expect(isTrialUpload('https://api.gateway.ethswarm.org.evil.example/')).toBe(false);
     expect(isTrialUpload('not a url')).toBe(false);
@@ -392,7 +394,10 @@ describe('dev accounts: a local test chain only', () => {
       networks: [net(['http://127.0.0.1:8588/', 'https://rpc.example.net/'], [SATOSHI])],
     });
     expect(read.status === 'OK' && read.config.networks[0]?.devAccounts).toBeUndefined();
-    expect(read.status === 'OK' && read.issues.some((i) => i.includes('devAccounts'))).toBe(true);
+    expect(read.status === 'OK' && read.issues).toContainEqual({
+      at: ['networks', 0, 'devAccounts'],
+      kind: 'localOnly',
+    });
   });
 
   it('drops malformed accounts and keeps the rest', () => {
@@ -503,9 +508,102 @@ describe('devVersionsPage: a test-only Versions page size, on a local test chain
     ] as const) {
       const read = readConfig({ schema: 'efs-config/1', networks: [net([...rpcs], value)] });
       expect(read.status === 'OK' && read.config.networks[0]?.devVersionsPage).toBeUndefined();
-      expect(read.status === 'OK' && read.issues.some((i) => i.includes('devVersionsPage'))).toBe(
-        true,
-      );
+      expect(
+        read.status === 'OK' && read.issues.some((i) => i.at.at(-1) === 'devVersionsPage'),
+      ).toBe(true);
     }
+  });
+});
+
+describe('readSettings: nothing in an imported file is dropped without saying where and why', () => {
+  it('names each part not kept, by its path in the file', () => {
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      appearance: { mode: 'sepia' },
+      network: {
+        selected: 7,
+        overrides: {
+          testnet: {
+            rpcs: [{ url: 'http://rpc.example.net/' }, { nope: 1 }, { url: 'https://ok.example/' }],
+            ipfsGateways: 'https://ipfs.example/',
+            swarmUpload: { endpoint: 'https://api.gateway.ethswarm.org/', batch: 'xyz' },
+          },
+          broken: 'yes',
+        },
+      },
+      content: { publisherLocations: 'please' },
+    });
+    expect(read.status).toBe('OK');
+    if (read.status !== 'OK') return;
+    const testnet = ['network', 'overrides', 'testnet'];
+    expect(read.issues).toEqual([
+      { at: ['appearance', 'mode'], kind: 'invalidValue' },
+      { at: ['network', 'selected'], kind: 'invalidValue' },
+      { at: ['content', 'publisherLocations'], kind: 'invalidValue' },
+      { at: [...testnet, 'rpcs', 0], kind: 'refused', rule: 'insecure-remote' },
+      { at: [...testnet, 'rpcs', 1], kind: 'malformed' },
+      { at: [...testnet, 'ipfsGateways'], kind: 'malformed' },
+      { at: [...testnet, 'swarmUpload', 'endpoint'], kind: 'trial' },
+      { at: ['network', 'overrides', 'broken'], kind: 'malformed' },
+    ]);
+    expect(read.issues.map((i) => pathText(i.at))).toContain('network.overrides.testnet.rpcs[0]');
+    // A malformed list is left out, never kept as an empty one: the operator's list still applies.
+    expect(read.settings.network.overrides.testnet?.ipfsGateways).toBeUndefined();
+    expect(read.settings.network.overrides.testnet?.rpcs?.map((e) => e.url)).toEqual([
+      'https://ok.example/',
+    ]);
+  });
+
+  it('a list past its limit says how many are kept', () => {
+    const rpcs = Array.from({ length: MAX_ENDPOINTS + 2 }, (_, i) => ({
+      url: `https://rpc${i}.example/`,
+    }));
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      network: { overrides: { testnet: { rpcs } } },
+    });
+    expect(read.status === 'OK' && read.issues).toEqual([
+      { at: ['network', 'overrides', 'testnet', 'rpcs'], kind: 'tooMany', limit: MAX_ENDPOINTS },
+    ]);
+  });
+
+  it('a clean file has none', () => {
+    const read = readSettings({ schema: 'efs-settings/1', appearance: { mode: 'dark' } });
+    expect(read.status === 'OK' && read.issues).toEqual([]);
+  });
+});
+
+describe('readConfig: dev accounts past the limit, or not a list, are said', () => {
+  const local = (devAccounts: unknown) =>
+    readConfig({
+      schema: 'efs-config/1',
+      networks: [
+        {
+          id: 'dev',
+          label: 'Dev',
+          chainId: 31337,
+          core: `0x${'1'.repeat(40)}`,
+          deployment: 'd',
+          release: 'r',
+          rpcs: [{ url: 'http://127.0.0.1:8545/' }],
+          devAccounts,
+        },
+      ],
+    });
+  it('not a list: malformed, not "local only" (it is on a local chain)', () => {
+    const read = local('alice');
+    expect(read.status === 'OK' && read.issues).toEqual([
+      { at: ['networks', 0, 'devAccounts'], kind: 'malformed' },
+    ]);
+  });
+  it('past the limit: the rest are left out, and said', () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      name: `a${i}`,
+      address: `0x${i.toString(16).padStart(40, '0')}`,
+    }));
+    const read = local(many);
+    expect(read.status === 'OK' && read.issues).toEqual([
+      { at: ['networks', 0, 'devAccounts'], kind: 'tooMany', limit: 32 },
+    ]);
   });
 });

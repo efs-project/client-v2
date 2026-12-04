@@ -4,7 +4,7 @@
 import type { OsRoute } from '../boot/route.ts';
 import { type Appearance, applyAppearance, mirrorAppearance } from '../platform/appearance.ts';
 import type { OwnerScope } from '../platform/scope.ts';
-import type { ConfigRead, UserSettings } from '../platform/settings/model.ts';
+import type { ConfigRead, SettingsIssue, UserSettings } from '../platform/settings/model.ts';
 import type { SaveResult, SettingsStore } from '../platform/settings/store.ts';
 import { effect } from '../state/effect.ts';
 import { computed, type Signal, state } from '../state/signals.ts';
@@ -17,7 +17,7 @@ export interface SettingsInfo {
   readonly readOnly: boolean;
   /** True on a shared IPFS path gateway: other sites share this origin, so nothing is stored. */
   readonly sharedGateway?: boolean;
-  readonly issues: readonly string[];
+  readonly issues: readonly SettingsIssue[];
 }
 
 export interface OsState {

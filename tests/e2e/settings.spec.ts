@@ -194,3 +194,45 @@ test('settings export, reset and import round-trip', async ({ page }) => {
   await expect(rpcList(page).locator('li')).toHaveCount(2);
   await expect(rpcList(page)).toContainText('Socket');
 });
+
+test("an imported file says every part it won't keep, where and why, before anything is replaced", async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await page.goto('./');
+  await booted(page);
+  await openSettings(page);
+  await page.locator('efs-settings-panel input[type="file"]').setInputFiles({
+    name: 'efs-settings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        schema: 'efs-settings/1',
+        appearance: { mode: 'sepia' },
+        network: {
+          overrides: {
+            testnet: {
+              rpcs: [
+                { url: 'http://rpc.example.org/', label: 'Plain' },
+                { url: 'wss://node.example.org/ws', label: 'Socket' },
+              ],
+            },
+          },
+        },
+      }),
+    ),
+  });
+  // Each part not kept, in Settings' own words (the network by its label), with why.
+  const places = page.locator('efs-settings-panel .efs-import-issues dt');
+  const why = page.locator('efs-settings-panel .efs-import-issues dd');
+  await expect(places).toHaveCount(2);
+  await expect(places.nth(0)).toHaveText('Color mode');
+  await expect(why.nth(0)).toHaveText('Not a value this client accepts.');
+  await expect(places.nth(1)).toHaveText(/^\W*Testnet\W*:\W*RPC endpoints\W*, entry\W*1\W*$/);
+  await expect(why.nth(1)).toContainText(
+    'Plain http:// is only allowed for a node on this computer',
+  );
+  await press(page.getByRole('button', { name: 'Replace settings' }));
+  await expect(rpcList(page)).toContainText('Socket');
+  await expect(rpcList(page)).not.toContainText('Plain');
+});
