@@ -278,13 +278,15 @@ export class EfsFilesTree extends EfsElement {
         tail = html`<wa-tree-item disabled class="efs-tree-note">${t('files.tree.partial')}</wa-tree-item>`;
         break;
       case 'failed':
+        // A folder nothing had at the block read (ABSENT_PROVEN) may be new on an endpoint that
+        // hasn't caught up: retried as UNKNOWN is, never said as gone or as failed (PM, 2026-12-04).
         tail =
-          view.tail.code === 'UNKNOWN'
+          view.tail.code === 'UNKNOWN' || view.tail.code === 'ABSENT_PROVEN'
             ? html`<wa-tree-item data-key=${key} data-action="retry" class="efs-tree-retry"
-                >${t('files.tree.failed')}</wa-tree-item
+                >${t(view.tail.code === 'ABSENT_PROVEN' ? 'files.tree.notYet' : 'files.tree.failed')}</wa-tree-item
               >`
             : html`<wa-tree-item disabled class="efs-tree-note"
-                >${t(view.tail.code === 'ABSENT_PROVEN' ? 'files.tree.absent' : 'files.tree.invalid')}</wa-tree-item
+                >${t('files.tree.invalid')}</wa-tree-item
               >`;
         break;
       case 'none':

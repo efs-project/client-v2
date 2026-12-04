@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import en from './messages/en.json' with { type: 'json' };
-import { describeOutcome, outcomeActions, outcomeMessageIds, shownMessage } from './outcome.ts';
+import {
+  describeOutcome,
+  NO_RECORD,
+  outcomeActions,
+  outcomeMessageIds,
+  shownMessage,
+} from './outcome.ts';
 
 describe('describeOutcome', () => {
   it('maps known statuses', () => {
@@ -78,5 +84,49 @@ describe("shownMessage (a surface's own words for a plain UNKNOWN)", () => {
     expect(shownMessage(describeOutcome('read', 'UNKNOWN', 'BEHIND'), own)).toBe('outcome.behind');
     expect(shownMessage(describeOutcome('read', 'INVALID'), own)).toBe('outcome.read.invalid');
     expect(shownMessage(describeOutcome('read', 'UNKNOWN'))).toBe('outcome.read.unknown');
+  });
+});
+
+describe('NO_RECORD (nothing had this id at the block read)', () => {
+  it('reads as not found yet, never as gone for good, and is retried as transient', () => {
+    // The client's reason on ABSENT_PROVEN (openObject, openPath's start, listFolder).
+    expect(describeOutcome('read', 'ABSENT_PROVEN', NO_RECORD)).toEqual({
+      tone: 'warning',
+      message: 'outcome.notFoundYet',
+      retry: 'transient',
+      reasonOnly: true,
+      code: 'ABSENT_PROVEN',
+      reason: NO_RECORD,
+    });
+    // The SDK's reason on INVALID (lookupEntry, resolvePath's `from`: sdk-v2 5046ab4 folders.ts).
+    expect(describeOutcome('read', 'INVALID', NO_RECORD)).toEqual({
+      tone: 'warning',
+      message: 'outcome.notFoundYet',
+      retry: 'transient',
+      reasonOnly: true,
+      code: 'INVALID',
+      reason: NO_RECORD,
+    });
+    expect(
+      outcomeActions(describeOutcome('read', 'ABSENT_PROVEN', NO_RECORD), {
+        retryable: true,
+        canReset: false,
+      }),
+    ).toEqual(['retry']);
+  });
+
+  it('only with that reason: a plain ABSENT_PROVEN keeps its own copy, with no retry', () => {
+    expect(describeOutcome('read', 'ABSENT_PROVEN')).toMatchObject({
+      message: 'outcome.read.absentProven',
+    });
+    expect(describeOutcome('read', 'ABSENT_PROVEN')).not.toHaveProperty('retry');
+    expect(describeOutcome('read', 'UNKNOWN', NO_RECORD).message).toBe('outcome.read.unknown');
+    expect(describeOutcome('read', 'INVALID').message).toBe('outcome.read.invalid');
+    // Never a status of its own: the SDK sends it only as a reason.
+    expect(describeOutcome('read', NO_RECORD).message).toBe('outcome.unrecognized');
+  });
+
+  it('its message is in the catalog check', () => {
+    expect(outcomeMessageIds()).toContain('outcome.notFoundYet');
   });
 });

@@ -295,7 +295,7 @@ test('a file link opened fresh lists nothing until asked; a folder link survives
   }
 });
 
-test('an object link to nothing is proven absent (openFile, then openObject): no retry, never a folder', async ({
+test('an object link to nothing reads as not found yet, never as gone for good (openFile, then openObject): Try again reads it again; never a folder', async ({
   page,
 }) => {
   const chain = await testChain('client-object-absent', 'An object link whose id nothing has.');
@@ -303,11 +303,21 @@ test('an object link to nothing is proven absent (openFile, then openObject): no
     const nothingHere = `0x${'5e'.repeat(32)}`;
     await open(page, chain, `./#/r/testnet/${objectLink(nothingHere)}`);
     const outcome = preview(page).locator('efs-outcome');
-    await expect(outcome).toContainText('Confirmed not present.');
-    await expect(outcome).toContainText('ABSENT_PROVEN');
-    await expect(outcome.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    // A statement about one block: a new id on an endpoint behind reads the same (PM, 2026-12-04).
+    await expect(outcome).toContainText(
+      'Not found here yet. It may be new, or this network may not have caught up.',
+    );
+    await expect(outcome).not.toContainText('Confirmed not present');
+    // One chip, the reason: "ABSENT_PROVEN" under "may be new" would contradict it (PM).
+    await expect(outcome.locator('.efs-outcome-reason')).toHaveText('NO_RECORD');
+    await expect(outcome.locator('.efs-outcome-code')).toHaveCount(0);
+    await expect(outcome).not.toContainText('ABSENT_PROVEN');
     await expect(entries(page).locator('.efs-entry')).toHaveCount(0);
     chain.step('openFile: no HEAD; openObject: no folder record, no subject');
+    await press(outcome.getByRole('button', { name: 'Try again' }));
+    await expect(outcome).toContainText('Not found here yet.');
+    await chain.idle(500);
+    chain.step('Try again: openObject again; still no record at this block');
   } finally {
     await chain.finish();
   }

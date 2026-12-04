@@ -15,6 +15,8 @@ export interface OutcomeView {
   readonly reason?: string;
   /** Whether a retry button makes sense, and of which kind. */
   readonly retry?: 'transient' | 'after-reconcile' | 'after-replan';
+  /** Shows the reason alone, without the status: the status would contradict the copy. */
+  readonly reasonOnly?: true;
 }
 
 type Table = Readonly<Record<string, Omit<OutcomeView, 'code'>>>;
@@ -99,6 +101,23 @@ const LENS_TOO_WIDE_VIEW: Omit<OutcomeView, 'code'> = {
   message: 'outcome.lensTooWide',
 };
 
+/**
+ * NO_RECORD: nothing had this id at the block read (PM, 2026-12-04). The SDK's reason on INVALID
+ * from lookupEntry and resolvePath's `from` (sdk-v2 5046ab4, not yet pinned; folders.ts noRecord);
+ * the client's own reason on ABSENT_PROVEN, which the SDK never sends with it, for an object link
+ * (openObject), a path link's start folder (openPath's "efs.object" answer) and a folder listing
+ * (listFolder) whose id nothing has. It is a statement about one block: a new folder or file on
+ * an endpoint that hasn't caught up reads the same, so it is never said as gone for good.
+ */
+export const NO_RECORD = 'NO_RECORD';
+const NOT_FOUND_YET: Omit<OutcomeView, 'code'> = {
+  tone: 'warning',
+  message: 'outcome.notFoundYet',
+  retry: 'transient',
+  // "ABSENT_PROVEN" (or "INVALID") under "It may be new" reads as a contradiction (PM, 2026-12-04).
+  reasonOnly: true,
+};
+
 export function describeOutcome(kind: OutcomeKind, code: string, reason?: string): OutcomeView {
   const known = Object.hasOwn(TABLES[kind], code) ? TABLES[kind][code] : undefined;
   const view =
@@ -106,7 +125,11 @@ export function describeOutcome(kind: OutcomeKind, code: string, reason?: string
       ? BEHIND
       : code === 'INVALID' && reason === LENS_TOO_WIDE
         ? LENS_TOO_WIDE_VIEW
-        : (known ?? UNRECOGNIZED);
+        : kind === 'read' &&
+            (code === 'INVALID' || code === 'ABSENT_PROVEN') &&
+            reason === NO_RECORD
+          ? NOT_FOUND_YET
+          : (known ?? UNRECOGNIZED);
   return { ...view, code, ...(reason ? { reason } : {}) };
 }
 
@@ -146,6 +169,7 @@ export function outcomeMessageIds(): MessageId[] {
     UNRECOGNIZED.message,
     BEHIND.message,
     LENS_TOO_WIDE_VIEW.message,
+    NOT_FOUND_YET.message,
   ]);
   for (const table of Object.values(TABLES))
     for (const view of Object.values(table)) ids.add(view.message);

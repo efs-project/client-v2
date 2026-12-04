@@ -12,6 +12,7 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { NO_RECORD } from '../../ui/outcome.ts';
 import {
   continueListing,
   type FolderReads,
@@ -244,7 +245,7 @@ export class EfsFolderPicker extends EfsElement {
         compact
         .kind=${'read'}
         .code=${code}
-        .reason=${'reason' in s ? s.reason?.code : undefined}
+        .reason=${s.phase === 'absent' ? NO_RECORD : s.reason?.code}
         .reset=${this.reset}
         .translator=${this.translator}
         retryable

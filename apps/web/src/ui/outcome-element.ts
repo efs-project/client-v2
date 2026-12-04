@@ -1,7 +1,8 @@
 // <efs-outcome>: one qualified result (a read, bytes, write or pin status) as a person sees it.
 // The tone, message and retry hint come from ui/outcome.ts; an unrecognized status renders as a
 // warning, never as success, empty or absent. The raw status code (and the reason code, when the
-// result has one) is shown untranslated, so a report or an Inspector can name it exactly.
+// result has one) is shown untranslated, so a report or an Inspector can name it exactly; only the
+// reason where the status would contradict the copy (NO_RECORD: "Not found here yet").
 // UNKNOWN BEHIND (the SDK's read floor) has its own copy, and on a local test chain a "Start over"
 // that forgets the floor (`reset`, given by the host only there) and reads again.
 
@@ -85,7 +86,11 @@ export class EfsOutcome extends EfsElement {
     );
     const retry = buttons.length > 0 ? buttons : nothing;
     const body = html`<span class="efs-outcome-message">${t(shownMessage(view, this.unknownMessage))}</span>
-      <code class="efs-outcome-code" translate="no" dir="ltr">${view.code}</code>${
+      ${
+        view.reasonOnly && view.reason
+          ? nothing
+          : html`<code class="efs-outcome-code" translate="no" dir="ltr">${view.code}</code>`
+      }${
         view.reason
           ? html` <code class="efs-outcome-reason" translate="no" dir="ltr">${view.reason}</code>`
           : nothing

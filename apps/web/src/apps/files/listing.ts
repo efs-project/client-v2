@@ -35,6 +35,7 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { NO_RECORD } from '../../ui/outcome.ts';
 import { type Composer, newFileKey } from './compose.ts';
 import {
   continueListing,
@@ -836,7 +837,7 @@ export class EfsFilesListing extends EfsElement {
       body = html`<efs-outcome
         .kind=${'read'}
         .code=${code}
-        .reason=${'reason' in s ? s.reason?.code : undefined}
+        .reason=${s.phase === 'absent' ? NO_RECORD : s.reason?.code}
         .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
         .translator=${this.host.translator}
         retryable

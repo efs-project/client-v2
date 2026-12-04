@@ -24,6 +24,7 @@ import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, keyed, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { NO_RECORD } from '../../ui/outcome.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
@@ -1041,7 +1042,7 @@ export class EfsFilesPreview extends EfsElement {
         return html`<efs-outcome
           .kind=${'read'}
           .code=${named.status === 'absent' ? 'ABSENT_PROVEN' : named.status === 'invalid' ? 'INVALID' : 'UNKNOWN'}
-          .reason=${'reason' in named ? named.reason?.code : undefined}
+          .reason=${named.status === 'absent' ? NO_RECORD : named.reason?.code}
           .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
           .translator=${this.host.translator}
           retryable
