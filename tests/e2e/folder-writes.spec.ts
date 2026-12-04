@@ -732,6 +732,102 @@ test('Upload: a PNG named pic.txt is stored as image/png from its bytes, one sen
   }
 });
 
+/** The Preview's save dialog (Tag, and Upload a new version). */
+const previewDialog = (page: Page) =>
+  page.locator('efs-files-folder-save.efs-preview-tag-dialog wa-dialog');
+
+test('Upload a new version (v1 parity F1): from the Preview, the picked file becomes the new content under the same name and place; one send; the Preview shows it', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-new-version',
+    'note.txt by anvil #6 at the root; a new version (note-v2.txt) uploaded from its Preview.',
+  );
+  const d = previewDialog(page);
+  try {
+    await fileAtRoot(chain, 6, 'note.txt', 'first\n');
+    await openRoot(page, chain);
+    await press(row(page, 'note.txt').locator('a.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('first\n');
+    await preview(page)
+      .locator('input.efs-version-input')
+      .setInputFiles({
+        name: 'note-v2.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('second\n'),
+      });
+    await expect(d).toHaveAttribute('open', '');
+    await expect(d).toContainText('Upload a new version');
+    await expect(d.locator('.efs-version-intro')).toContainText(
+      /note-v2\.txt\W+becomes the new version of\W+note\.txt/,
+    );
+    chain.step('Upload a new version: note-v2.txt picked; what becomes what');
+
+    await press(d.locator('wa-button.efs-folder-review'));
+    await expect(d.locator('.efs-version-review')).toContainText(
+      /Saves a new version of\W+note\.txt/,
+    );
+    await expect(d.locator('.efs-review-not-visible')).toHaveCount(0);
+    await expect(d.locator('.efs-upload-type')).toContainText('text/plain');
+    expect(sendRequests(chain)).toHaveLength(0);
+    chain.step('Review: a new version of note.txt, shown first in this view; text/plain');
+
+    await press(d.locator('wa-button.efs-folder-send'));
+    await expect(d).not.toHaveAttribute('open');
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('second\n');
+    expect(sendRequests(chain)).toHaveLength(1);
+    // The same file, by its name and place: no new entry.
+    await expect(row(page, 'note.txt')).toBeVisible();
+    await expect(row(page, 'note-v2.txt')).toHaveCount(0);
+    chain.step('Send: one transaction; the Preview shows the new version; still note.txt');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('Upload a new version over a newer one than shown: the review says to look again, with no way to send', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-new-version-base-changed',
+    'note.txt by anvil #6 at the root, open in the Preview; meanwhile #6 saves another version from elsewhere; then a new version is uploaded over the one shown.',
+  );
+  const d = previewDialog(page);
+  try {
+    await fileAtRoot(chain, 6, 'note.txt', 'first\n');
+    await openRoot(page, chain);
+    await press(row(page, 'note.txt').locator('a.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('first\n');
+    await chain.actAs?.(6, async ({ files, lens, writer, efs, save: done }) => {
+      const file = { kind: 'file', subject: chain.ids['note.txt@6'] } as never;
+      const opened = await files.openFile(efs, file, { lens });
+      if (opened.status !== 'PRESENT') throw new Error(`openFile: ${opened.status}`);
+      await done(
+        await files.planEditFile(efs, writer, {
+          file,
+          base: { kind: 'revision', recordId: opened.file.revision },
+          content: new TextEncoder().encode('changed elsewhere\n'),
+          lens,
+        }),
+      );
+    });
+    chain.step('Elsewhere: anvil #6 saves another version of note.txt');
+    await preview(page)
+      .locator('input.efs-version-input')
+      .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });
+    await press(d.locator('wa-button.efs-folder-review'));
+    await expect(d).toContainText(
+      'This file has a newer version than the one on screen. Close this, look at the file as it is now, then upload yours again.',
+    );
+    await expect(d.locator('wa-button.efs-folder-send')).toHaveCount(0);
+    await expect(d.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    expect(sendRequests(chain)).toHaveLength(0);
+    chain.step('Review: BASE_CHANGED; told to look again; nothing to send');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('Upload: several files at once are refused with a note, and nothing is read or planned', async ({
   page,
 }) => {

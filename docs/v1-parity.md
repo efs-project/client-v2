@@ -30,7 +30,7 @@ Sizes: **S** under a day, client only. **M** a few days, or needs an SDK additio
 
 | # | Gap | v2 today | Size | Needs |
 |---|---|---|---|---|
-| F1 | New version of any file by re-upload | text files only, via the editor; an upload to a taken name is refused | S | client (planEditFile takes bytes) |
+| F1 | New version of any file by re-upload | text files only, via the editor; an upload to a taken name is refused | S | client (planEditFile takes bytes). Built (S): "Upload a new version" in the Preview of a file opened by its object link. The picked file is reviewed in the upload dialog (on chain, linked, or Swarm), held per file while unconfirmed; the review warns when this view shows another version first; a newer version than the one on screen (BASE_CHANGED) is told, with nothing to send |
 | F2 | Add a mirror/location to an existing file, and a read-only list of its locations | missing; planAddLocation exported and unused; hold wired; no view of a file's locations | S (upper) | client |
 | F3 | File name, type and a named download in the Preview | no name; download is efs-<sha> | S | client. Built: the name is the one the file was listed under in this tab ("Listed as"; a file's name is its folder entry's, never its link's), kept current when a listing shows it renamed |
 | F4 | Markdown rendered in the Preview | plain text | S | client. Built: by name (.md, .markdown) or a declared text/markdown; the README's subset and link rules (only https: and EFS object or revision links are links) |
