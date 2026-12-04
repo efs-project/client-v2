@@ -12,10 +12,14 @@ import type { Efs, Lens, NameCheck } from '@efs/sdk';
 import type { EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
 import type {
   CreateFileReview,
+  EditReview,
   EntryRef,
+  ExternalContent,
+  FileRef,
   FolderRef,
   ParentRef,
   RetrievalCheck,
+  RevisionRef,
 } from '@efs/sdk/files';
 import type { TagPlace, TagReview, TagTarget } from '@efs/sdk/tags';
 import { markEach } from '../../platform/marks.ts';
@@ -64,6 +68,7 @@ import {
   type AnyFolderPlan,
   type FolderPlanners,
   type FolderRequest,
+  fileOf,
   folderHold,
   folderKey,
   nameRuleMessage,
@@ -219,6 +224,7 @@ const loadPlanners = async (): Promise<FolderPlanners> => {
     planBroader: tags.planBroader,
     planCreateFile: files.planCreateFile,
     planCreateFolder: files.planCreateFolder,
+    planEditFile: files.planEditFile,
     planMoveEntries: files.planMoveEntries,
     planRemoveEntries: files.planRemoveEntries,
     planRestoreEntries: files.planRestoreEntries,
@@ -244,6 +250,26 @@ export type FolderAsk =
       /** Its bytes; absent for a file too large to read here, which can only be linked. */
       readonly bytes?: Uint8Array;
       /** From the bytes (upload-model.ts), or as the device reports it (`browser`); "" unknown. */
+      readonly mediaType: string;
+      readonly typeFrom: 'signature' | 'text' | 'unknown' | 'browser';
+    }
+  /**
+   * A new version of the file on screen (v1 parity F1): a picked file's bytes (or, too large to
+   * read here, a link to them), after the revision on screen. An upload without naming: the file
+   * keeps its place and its name; only what it holds changes.
+   */
+  | {
+      readonly kind: 'version';
+      /** The file, the revision on screen (the new one's parent), and the Lens it was read in. */
+      readonly target: FileRef;
+      readonly base: RevisionRef;
+      readonly lens?: Lens;
+      /** The file as it was listed (else its short id): for words only. */
+      readonly listed: string;
+      /** The picked file's own name. */
+      readonly name: string;
+      readonly file: Blob;
+      readonly bytes?: Uint8Array;
       readonly mediaType: string;
       readonly typeFrom: 'signature' | 'text' | 'unknown' | 'browser';
     }
@@ -394,16 +420,43 @@ type Phase =
    */
   | {
       readonly phase: 'unverified';
-      readonly request: Extract<FolderRequest, { kind: 'createFile' }>;
+      readonly request: Extract<FolderRequest, { kind: 'createFile' | 'newVersion' }>;
       readonly check: RetrievalCheck;
       readonly uploaded: boolean;
     }
   | { readonly phase: 'swarm'; readonly name: string; readonly swarm: SwarmState };
 
+/** A picked file to store: an upload into a folder, or a new version of the file on screen. */
+type UploadAsk = Extract<FolderAsk, { kind: 'upload' | 'version' }>;
+const isUpload = (ask: FolderAsk | undefined): ask is UploadAsk =>
+  ask?.kind === 'upload' || ask?.kind === 'version';
+
 /** An upload's bytes; a file too large to read here has none, and is only ever linked. */
-function uploadBytes(ask: Extract<FolderAsk, { kind: 'upload' }>): Uint8Array {
+function uploadBytes(ask: UploadAsk): Uint8Array {
   if (!ask.bytes) throw new Error('a file too large to read here can only be linked');
   return ask.bytes;
+}
+
+/**
+ * The save a picked file makes, with its bytes or where they're stored: a new file named `name` in
+ * the folder (upload), or a new version of the file on screen (version; `name` unused).
+ */
+function uploadRequest(
+  ask: UploadAsk,
+  name: string,
+  content: Uint8Array | ExternalContent,
+): Extract<FolderRequest, { kind: 'createFile' | 'newVersion' }> {
+  return ask.kind === 'upload'
+    ? { kind: 'createFile', folder: ask.folder, name, content, mediaType: ask.mediaType }
+    : {
+        kind: 'newVersion',
+        file: ask.target,
+        base: ask.base,
+        name: ask.listed,
+        content,
+        mediaType: ask.mediaType,
+        ...(ask.lens ? { lens: ask.lens } : {}),
+      };
 }
 
 /** A linked file's fingerprint, made on this device. */
@@ -540,6 +593,7 @@ export class EfsFolderSave extends EfsElement {
     if (ask.kind === 'createFolder' || ask.kind === 'createFile') {
       this.#phase.set({ phase: 'naming', value: '' });
     } else if (ask.kind === 'upload') this.#phase.set({ phase: 'naming', value: ask.name });
+    else if (ask.kind === 'version') this.#phase.set({ phase: 'naming', value: '' });
     else if (ask.kind === 'rename') this.#phase.set({ phase: 'naming', value: ask.from.name });
     else if (ask.kind === 'label') {
       if (!this.#checkText.get()) {
@@ -663,13 +717,8 @@ export class EfsFolderSave extends EfsElement {
       case 'createFile':
         throw new Error('a new file is planned in the editor');
       case 'upload':
-        return {
-          kind: 'createFile',
-          folder: ask.folder,
-          name,
-          content: uploadBytes(ask),
-          mediaType: ask.mediaType,
-        };
+      case 'version':
+        return uploadRequest(ask, name, uploadBytes(ask));
       case 'rename':
         return { kind: 'rename', from: ask.from, to: name };
       case 'move':
@@ -721,7 +770,10 @@ export class EfsFolderSave extends EfsElement {
       const plan = await planRequest(await loadPlanners(), efs, writer, request, lens, signal);
       if (signal.aborted) return;
       if (plan.status === 'PLANNED') this.#phase.set({ phase: 'review', request, plan, writer });
-      else if (plan.status === 'LOCATION_UNVERIFIED' && request.kind === 'createFile') {
+      else if (
+        plan.status === 'LOCATION_UNVERIFIED' &&
+        (request.kind === 'createFile' || request.kind === 'newVersion')
+      ) {
         this.#phase.set({
           phase: 'unverified',
           request,
@@ -732,6 +784,10 @@ export class EfsFolderSave extends EfsElement {
         void this.#focusSoon('.efs-link-unverified-message');
       } else if (plan.status === 'LOCATION_UNVERIFIED')
         this.#phase.set({ phase: 'plan-failed', request, code: 'CLIENT_ERROR' });
+      // A new version: the file has a newer version than the one on screen (someone saved after
+      // it was opened). Nothing is planned; the person looks at it as it is now first.
+      else if (plan.status === 'BASE_CHANGED')
+        this.#phase.set({ phase: 'plan-failed', request, code: 'BASE_CHANGED' });
       else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
         // A tag's name: one statement, refused as a whole (its own codes, named apart).
         this.#phase.set({
@@ -778,9 +834,12 @@ export class EfsFolderSave extends EfsElement {
       // A linked file the SDK refuses (its address, as the chain would store it): said as that.
       // A web address on a private or local network is refused at the address step (isPrivateHost);
       // should the planner's allowOrigins rule still refuse one, it is said the same way.
-      const linked = request.kind === 'createFile' && !(request.content instanceof Uint8Array);
+      const linked =
+        (request.kind === 'createFile' || request.kind === 'newVersion') &&
+        !(request.content instanceof Uint8Array);
       const privateHost =
         linked &&
+        (request.kind === 'createFile' || request.kind === 'newVersion') &&
         !(request.content instanceof Uint8Array) &&
         request.content.verify !== false &&
         isHttps(request.content.locator) &&
@@ -821,8 +880,10 @@ export class EfsFolderSave extends EfsElement {
   #twinStanding(request: FolderRequest, plan: Planned, twin: Twin | undefined): TwinStanding {
     const statements = this.#statementsOf(plan);
     const places = placesOf(request, this.keyOf);
+    const file = fileOf(request);
     const mine = touchesOfInput({
       account: '',
+      ...(file !== undefined ? { file } : {}),
       ...(statements ? { statements } : places ? { places } : {}),
     });
     const standing = twinStanding(twin, this.host.saving.saves.get(), mine);
@@ -861,6 +922,7 @@ export class EfsFolderSave extends EfsElement {
 
   #hold(request: FolderRequest, writer: EfsWriter, plan: Planned, except?: string) {
     const statements = this.#statementsOf(plan);
+    const file = fileOf(request);
     return folderHold(
       {
         availability: this.host.saving.availability.get(),
@@ -869,6 +931,7 @@ export class EfsFolderSave extends EfsElement {
         saves: this.host.saving.saves.get(),
         places: placesOf(request, this.keyOf),
         ...(statements ? { statements } : {}),
+        ...(file !== undefined ? { file } : {}),
         except,
       },
       saveHold,
@@ -942,8 +1005,9 @@ export class EfsFolderSave extends EfsElement {
       }
       // It may have been sent: these places pause until a check finds the save.
       // Places that can't be keyed (undefined) pause everything: an unconfirmed naming none.
+      const file = fileOf(request);
       this.host.saving.markUnconfirmed({
-        ...(places ? { places } : {}),
+        ...(file !== undefined ? { file } : places ? { places } : {}),
         ...(thrown.sequenceId ? { sequenceId: thrown.sequenceId } : {}),
       });
       void this.host.saving.refresh();
@@ -1264,7 +1328,7 @@ export class EfsFolderSave extends EfsElement {
    */
   #startLinking(name: string, locator = '', reached?: string): void {
     const ask = this.#ask.get();
-    if (ask?.kind !== 'upload') return;
+    if (!isUpload(ask)) return;
     this.#swarmVerified = undefined;
     this.#phase.set({ phase: 'linking', name, locator, ...(reached ? { reached } : {}) });
     if (!this.#locatorRules.get()) {
@@ -1299,12 +1363,7 @@ export class EfsFolderSave extends EfsElement {
   }
 
   /** The address step: the fingerprint made here, and where the person stored the file. */
-  #linking(
-    ask: Extract<FolderAsk, { kind: 'upload' }>,
-    name: string,
-    locator: string,
-    reached?: string,
-  ) {
+  #linking(ask: UploadAsk, name: string, locator: string, reached?: string) {
     const t = this.host.translator.t.bind(this.host.translator);
     const fp = this.#fingerprint.get();
     const print = fp?.of === ask ? fp.value : { status: 'reading' as const };
@@ -1314,13 +1373,14 @@ export class EfsFolderSave extends EfsElement {
     const review = () => {
       if (!can || print.status !== 'done') return;
       this.#swarmVerified = undefined;
-      void this.#plan({
-        kind: 'createFile',
-        folder: ask.folder,
-        name,
-        content: { kind: 'external', length: print.length, sha256: print.sha256, locator },
-        mediaType: ask.mediaType,
-      });
+      void this.#plan(
+        uploadRequest(ask, name, {
+          kind: 'external',
+          length: print.length,
+          sha256: print.sha256,
+          locator,
+        }),
+      );
     };
     // Where the review reads it once to check it: the carrier's gateways (named), or for a web
     // address, that site itself (PM D1: reading it tells that server which address is checked).
@@ -1466,7 +1526,7 @@ export class EfsFolderSave extends EfsElement {
     return this.efs?.gateways.maxBytes ?? 50n * 1024n * 1024n;
   }
 
-  #swarmTooBig(ask: Extract<FolderAsk, { kind: 'upload' }>): boolean {
+  #swarmTooBig(ask: UploadAsk): boolean {
     return BigInt(ask.file.size) > this.#swarmLimit();
   }
 
@@ -1616,7 +1676,7 @@ export class EfsFolderSave extends EfsElement {
    * to an endpoint Settings shows), then the bytes go, then they're read back. Never "stored"
    * before that read; never with a batch to the trial service.
    */
-  async #swarmUpload(ask: Extract<FolderAsk, { kind: 'upload' }>): Promise<void> {
+  async #swarmUpload(ask: UploadAsk): Promise<void> {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = this.#phase.get();
     const fp = this.#fingerprint.get();
@@ -1855,18 +1915,14 @@ export class EfsFolderSave extends EfsElement {
   }
 
   /** Verified: the EFS record is planned with the SDK's address, read back once more (D1). */
-  #swarmReview(ask: Extract<FolderAsk, { kind: 'upload' }>): void {
+  #swarmReview(ask: UploadAsk): void {
     const s = this.#phase.get();
     if (s.phase !== 'swarm' || s.swarm.step !== 'verified' || !s.swarm.uploaded) return;
     const { locator, length, sha256, endpoint } = s.swarm.uploaded;
     this.#swarmVerified = { via: s.swarm.via, endpoint };
-    void this.#plan({
-      kind: 'createFile',
-      folder: ask.folder,
-      name: s.name,
-      content: { kind: 'external', length, sha256, locator, verify: true },
-      mediaType: ask.mediaType,
-    });
+    void this.#plan(
+      uploadRequest(ask, s.name, { kind: 'external', length, sha256, locator, verify: true }),
+    );
   }
 
   /**
@@ -1946,7 +2002,7 @@ export class EfsFolderSave extends EfsElement {
   }
 
   /** The Swarm step: where it goes and what it means; then the upload and its read-back. */
-  #swarmStep(ask: Extract<FolderAsk, { kind: 'upload' }>, name: string, swarm: SwarmState) {
+  #swarmStep(ask: UploadAsk, name: string, swarm: SwarmState) {
     const t = this.host.translator.t.bind(this.host.translator);
     const fp = this.#fingerprint.get();
     const print = fp?.of === ask ? fp.value : undefined;
@@ -2370,8 +2426,78 @@ export class EfsFolderSave extends EfsElement {
     return s.phase === 'naming' ? s.value : fallback;
   }
 
+  /**
+   * A new version's first step (F1): what becomes what, then on chain (Review) or stored elsewhere
+   * and linked, as an upload's naming step, without a name to type.
+   */
+  #versionStart(ask: Extract<FolderAsk, { kind: 'version' }>) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const ready = this.host.saving.availability.get().status === 'READY';
+    const linkOnly = !ask.bytes;
+    const review = () => {
+      if (this.host.saving.availability.get().status !== 'READY') return;
+      void this.#plan(this.#request(ask, ask.listed));
+    };
+    return html`<div class="wa-stack wa-gap-s">
+        <p class="efs-version-intro">
+          ${tRich(t, 'files.version.intro', {
+            picked: labelParts(ask.name),
+            name: labelParts(ask.listed),
+          })}
+        </p>
+        ${
+          linkOnly
+            ? html`<wa-callout variant="neutral" size="small" class="efs-link-only">
+                <span slot="icon">${appIcon('circle-info')}</span>
+                <p>${t('files.link.tooBigHere')}</p>
+              </wa-callout>`
+            : nothing
+        }
+        ${
+          ready
+            ? nothing
+            : html`<wa-callout variant="neutral" size="small">
+                <span slot="icon">${appIcon('wallet')}</span>
+                <p>${t('files.save.connect')}</p>
+              </wa-callout>`
+        }
+      </div>
+      <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}
+        >${t('review.cancel')}</wa-button
+      >
+      <wa-button
+        slot="footer"
+        appearance=${linkOnly ? 'accent' : 'outlined'}
+        variant=${linkOnly ? 'brand' : 'neutral'}
+        class="efs-link-offer"
+        @click=${() => this.#startLinking(ask.name)}
+        >${t('files.link.offer')}</wa-button
+      >
+      ${
+        linkOnly
+          ? nothing
+          : ready
+            ? html`<wa-button
+                slot="footer"
+                variant="brand"
+                class="efs-folder-review"
+                autofocus
+                @click=${review}
+                >${t('files.save.review')}</wa-button
+              >`
+            : html`<wa-button
+                slot="footer"
+                variant="brand"
+                class="efs-folder-connect"
+                @click=${() => this.host.saving.requestWallet()}
+                >${t('files.save.connectButton')}</wa-button
+              >`
+      }`;
+  }
+
   #naming(ask: FolderAsk, value: string) {
     if (ask.kind === 'label') return this.#labelling(ask, value);
+    if (ask.kind === 'version') return this.#versionStart(ask);
     const t = this.host.translator.t.bind(this.host.translator);
     const checkName = this.#checkName.get();
     const check: NameCheck | undefined = checkName ? checkName(value) : undefined;
@@ -2590,12 +2716,13 @@ export class EfsFolderSave extends EfsElement {
       : t('files.verify.readBackAny');
   }
 
-  #linkReview(r: CreateFileReview, ask: FolderAsk) {
+  #linkReview(r: CreateFileReview | EditReview, ask: FolderAsk) {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = this.#phase.get();
     const request = s.phase === 'review' || s.phase === 'sending' ? s.request : undefined;
     const content =
-      request?.kind === 'createFile' && !(request.content instanceof Uint8Array)
+      (request?.kind === 'createFile' || request?.kind === 'newVersion') &&
+      !(request.content instanceof Uint8Array)
         ? request.content
         : undefined;
     // As it will be published (the SDK's spelling), else as typed.
@@ -2603,10 +2730,14 @@ export class EfsFolderSave extends EfsElement {
     const checked = content?.verify !== false;
     const swarm = this.#swarmVerified;
     return html`<p class="efs-link-says">
-        ${t('files.link.review', {
-          name: r.name,
-          folder: ask.kind === 'upload' ? ask.folderName : '',
-        })}
+        ${
+          r.kind === 'efs.editReview'
+            ? t('files.version.linkReview', { name: ask.kind === 'version' ? ask.listed : '' })
+            : t('files.link.review', {
+                name: r.name,
+                folder: ask.kind === 'upload' ? ask.folderName : '',
+              })
+        }
       </p>
       <p><code translate="no" dir="ltr" class="efs-hash efs-link-where">${locator}</code></p>
       ${
@@ -2634,9 +2765,9 @@ export class EfsFolderSave extends EfsElement {
         ${
           r.mediaType
             ? t(
-                ask.kind === 'upload' && ask.typeFrom === 'signature'
+                isUpload(ask) && ask.typeFrom === 'signature'
                   ? 'files.upload.typeSignature'
-                  : ask.kind === 'upload' && ask.typeFrom === 'browser'
+                  : isUpload(ask) && ask.typeFrom === 'browser'
                     ? 'files.upload.typeBrowser'
                     : 'files.upload.typeText',
                 { type: r.mediaType },
@@ -2670,6 +2801,33 @@ export class EfsFolderSave extends EfsElement {
         }
       </p>`;
     switch (r.kind) {
+      case 'efs.editReview':
+        // A new version (F1): what it replaces in this view, and the picked file's facts.
+        if (r.layout === 'external') return this.#linkReview(r, ask);
+        return html`<p class="efs-version-review">
+            ${t('files.version.review', { name: ask.kind === 'version' ? ask.listed : '' })}
+          </p>
+          ${
+            r.visibleInLens
+              ? nothing
+              : html`<wa-callout variant="warning" size="small" class="efs-review-not-visible">
+                  <span slot="icon">${appIcon('triangle-exclamation')}</span>
+                  <p>${t('files.version.notVisible')}</p>
+                </wa-callout>`
+          }
+          <p class="efs-upload-type">
+            ${
+              r.mediaType
+                ? t(
+                    isUpload(ask) && ask.typeFrom === 'signature'
+                      ? 'files.upload.typeSignature'
+                      : 'files.upload.typeText',
+                    { type: r.mediaType },
+                  )
+                : t('files.upload.typeUnknown')
+            }
+          </p>
+          <p>${t('files.upload.size', { size: Number(r.size) })}</p>`;
       case 'efs.createFileReview':
         if (r.layout === 'external') return this.#linkReview(r, ask);
         return html`<p>
@@ -2874,25 +3032,27 @@ export class EfsFolderSave extends EfsElement {
           ? 'files.new.textFile'
           : ask?.kind === 'upload'
             ? 'files.upload.title'
-            : ask?.kind === 'rename'
-              ? 'files.rename.title'
-              : ask?.kind === 'move'
-                ? 'files.move.title'
-                : ask?.kind === 'restore'
-                  ? 'files.restore'
-                  : ask?.kind === 'unhide'
-                    ? 'files.unhide.title'
-                    : ask?.kind === 'hide'
-                      ? 'files.hide.title'
-                      : ask?.kind === 'tag'
-                        ? 'files.tag.title'
-                        : ask?.kind === 'label'
-                          ? 'files.label.title'
-                          : ask?.kind === 'join'
-                            ? ask.how === 'same'
-                              ? 'files.join.sameTitle'
-                              : 'files.join.underTitle'
-                            : 'files.remove.title';
+            : ask?.kind === 'version'
+              ? 'files.version.title'
+              : ask?.kind === 'rename'
+                ? 'files.rename.title'
+                : ask?.kind === 'move'
+                  ? 'files.move.title'
+                  : ask?.kind === 'restore'
+                    ? 'files.restore'
+                    : ask?.kind === 'unhide'
+                      ? 'files.unhide.title'
+                      : ask?.kind === 'hide'
+                        ? 'files.hide.title'
+                        : ask?.kind === 'tag'
+                          ? 'files.tag.title'
+                          : ask?.kind === 'label'
+                            ? 'files.label.title'
+                            : ask?.kind === 'join'
+                              ? ask.how === 'same'
+                                ? 'files.join.sameTitle'
+                                : 'files.join.underTitle'
+                              : 'files.remove.title';
     const many = (ask?.kind === 'remove' || ask?.kind === 'move') && ask.entries.length > 1;
     const first =
       ask?.kind === 'remove' || ask?.kind === 'move' ? ask.entries[0]?.entry : undefined;
@@ -2921,10 +3081,10 @@ export class EfsFolderSave extends EfsElement {
           body = this.#naming(ask, s.value);
           break;
         case 'linking':
-          if (ask.kind === 'upload') body = this.#linking(ask, s.name, s.locator, s.reached);
+          if (isUpload(ask)) body = this.#linking(ask, s.name, s.locator, s.reached);
           break;
         case 'swarm':
-          if (ask.kind === 'upload') body = this.#swarmStep(ask, s.name, s.swarm);
+          if (isUpload(ask)) body = this.#swarmStep(ask, s.name, s.swarm);
           break;
         case 'unverified':
           body = this.#unverified(s);
@@ -2992,24 +3152,32 @@ export class EfsFolderSave extends EfsElement {
           const noWallet = s.code === 'NO_WALLET';
           const intoItself = s.code === 'INTO_ITSELF';
           const tooLarge = s.code === 'TOO_LARGE';
+          const baseChanged = s.code === 'BASE_CHANGED';
           const privateHost = s.code === 'PRIVATE_HOST';
           const badLocator = s.code === 'BAD_LOCATOR' || privateHost;
           const message = noWallet
             ? t('files.save.connect')
             : intoItself
               ? t('files.move.intoSelf')
-              : tooLarge
-                ? t('files.upload.tooLarge')
-                : privateHost
-                  ? t('files.link.privateHost')
-                  : badLocator
-                    ? t('files.link.invalid')
-                    : s.feeSchedule
-                      ? t(feeScheduleCopy(s.feeSchedule).id, feeScheduleCopy(s.feeSchedule).values)
-                      : t('files.save.planFailed', { code: s.code });
+              : baseChanged
+                ? t('files.version.baseChanged')
+                : tooLarge
+                  ? t('files.upload.tooLarge')
+                  : privateHost
+                    ? t('files.link.privateHost')
+                    : badLocator
+                      ? t('files.link.invalid')
+                      : s.feeSchedule
+                        ? t(
+                            feeScheduleCopy(s.feeSchedule).id,
+                            feeScheduleCopy(s.feeSchedule).values,
+                          )
+                        : t('files.save.planFailed', { code: s.code });
           // Too large for the chain, or an address the SDK refused: link it instead, or fix it.
           const relink =
-            ask.kind === 'upload' && s.request.kind === 'createFile' && (tooLarge || badLocator)
+            isUpload(ask) &&
+            (s.request.kind === 'createFile' || s.request.kind === 'newVersion') &&
+            (tooLarge || badLocator)
               ? {
                   name: s.request.name,
                   locator: s.request.content instanceof Uint8Array ? '' : s.request.content.locator,
@@ -3038,7 +3206,7 @@ export class EfsFolderSave extends EfsElement {
                       @click=${() => this.#startLinking(relink.name, relink.locator)}
                       >${t(badLocator ? 'files.link.fix' : 'files.link.offer')}</wa-button
                     >`
-                  : intoItself || tooLarge
+                  : intoItself || tooLarge || baseChanged
                     ? nothing
                     : html`<wa-button
                       slot="footer"

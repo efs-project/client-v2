@@ -6,9 +6,11 @@ import type { EfsWriter } from '@efs/sdk/actions';
 import type {
   EntryRef,
   ExternalContent,
+  FileRef,
   FolderPlanResult,
   FolderRef,
   ParentRef,
+  RevisionRef,
 } from '@efs/sdk/files';
 import type { TagPlace, TagPlanResult, TagTarget, TopicStatementPlanResult } from '@efs/sdk/tags';
 import type { Place } from '../../shell/save-hold.ts';
@@ -19,6 +21,7 @@ export type FolderPlanners = Pick<
   typeof import('@efs/sdk/files'),
   | 'planCreateFile'
   | 'planCreateFolder'
+  | 'planEditFile'
   | 'planMoveEntries'
   | 'planRemoveEntries'
   | 'planRestoreEntries'
@@ -40,6 +43,20 @@ export type FolderRequest =
       /** The bytes, or (a linked file) where they're stored, with their length and SHA-256. */
       readonly content: Uint8Array | ExternalContent;
       readonly mediaType: string;
+    }
+  /**
+   * A new version of a file (v1 parity F1): its bytes, or where they're stored, after `base` (the
+   * revision on screen), read in the Lens it was opened in. `name`: as it was listed (for words
+   * only; a file's name is its folder entry's). Held by the file, as an edit is.
+   */
+  | {
+      readonly kind: 'newVersion';
+      readonly file: FileRef;
+      readonly base: RevisionRef;
+      readonly name: string;
+      readonly content: Uint8Array | ExternalContent;
+      readonly mediaType: string;
+      readonly lens?: Lens;
     }
   | { readonly kind: 'rename'; readonly from: EntryRef; readonly to: string }
   /**
@@ -178,7 +195,15 @@ export function placesOf(
       // A tag (or a tag's name, or a link between tags) is a statement about a tag or an address, never a folder entry:
       // it holds no name.
       return [];
+    case 'newVersion':
+      // A new version names no folder entry: it is held by its file (fileOf).
+      return [];
   }
+}
+
+/** The file a request saves a version of (held by the file, as an edit is); else undefined. */
+export function fileOf(r: FolderRequest): string | undefined {
+  return r.kind === 'newVersion' ? r.file.subject.toLowerCase() : undefined;
 }
 
 export type AnyFolderPlan =
@@ -186,6 +211,8 @@ export type AnyFolderPlan =
   | TopicStatementPlanResult
   /** A linked file's plan may be LOCATION_UNVERIFIED: its address didn't read back (PM D1). */
   | import('@efs/sdk/files').CreateFilePlanResult
+  /** A new version: also BASE_CHANGED (the file moved on since it was opened). */
+  | import('@efs/sdk/files').EditPlanResult
   | FolderPlanResult<
       | import('@efs/sdk/files').CreateFileReview
       | import('@efs/sdk/files').CreateFolderReview
@@ -230,6 +257,19 @@ export function planRequest(
         efs,
         writer,
         { folder: r.folder, name: r.name, content: r.content, mediaType: r.mediaType, lens },
+        { ...o, ...linkedOrigin(r.content) },
+      );
+    case 'newVersion':
+      return planners.planEditFile(
+        efs,
+        writer,
+        {
+          file: r.file,
+          base: r.base,
+          content: r.content,
+          mediaType: r.mediaType,
+          lens: r.lens ?? lens,
+        },
         { ...o, ...linkedOrigin(r.content) },
       );
     case 'rename':
@@ -405,6 +445,8 @@ export interface FolderHoldInput {
   readonly places: readonly Place[] | undefined;
   /** A tag save: its statements (topic and thing, from its review), held by statement. */
   readonly statements?: readonly string[];
+  /** A new version: its file (lowercase), held by the file, as an edit is. */
+  readonly file?: string;
   /** The save this review continues: it never holds itself. */
   readonly except?: string | undefined;
 }
@@ -425,7 +467,7 @@ export function folderHold(
       ? true
       : u.places
         ? u.places.some((p) => keys.has(`${p.folder.toLowerCase()}\u0000${p.name}`))
-        : u.file === undefined,
+        : u.file === undefined || (input.file !== undefined && u.file.toLowerCase() === input.file),
   );
   if (paused) return { hold: { kind: 'paused' }, lapsed: false };
   const a = input.availability;
@@ -438,11 +480,13 @@ export function folderHold(
   }
   const { hold, lapsed } = saveHold(input.saves, {
     account: input.signer,
-    ...(input.statements
-      ? { statements: input.statements }
-      : input.places
-        ? { places: input.places }
-        : {}),
+    ...(input.file !== undefined
+      ? { file: input.file }
+      : input.statements
+        ? { statements: input.statements }
+        : input.places
+          ? { places: input.places }
+          : {}),
     except: input.except,
   });
   return hold ? { hold: { kind: 'held' }, lapsed } : { lapsed };

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { saveHold } from '../../shell/save-hold.ts';
 import {
   type FolderPlanners,
+  fileOf,
   folderHold,
   nameRuleMessage,
   placesOf,
@@ -103,6 +104,7 @@ describe('planRequest', () => {
   const planners = () => ({
     planCreateFile: vi.fn(async () => ({ status: 'PLANNED' })),
     planCreateFolder: vi.fn(async () => ({ status: 'PLANNED' })),
+    planEditFile: vi.fn(async () => ({ status: 'PLANNED' })),
     planMoveEntries: vi.fn(async () => ({ status: 'PLANNED' })),
     planRemoveEntries: vi.fn(async () => ({ status: 'PLANNED' })),
     planRestoreEntries: vi.fn(async () => ({ status: 'PLANNED' })),
@@ -312,6 +314,52 @@ describe('planRequest', () => {
       { folder, name: 'x.bin', content, mediaType: '', lens },
       { signal },
     );
+  });
+
+  it('a new version (F1) plans an edit of the file from the revision on screen, in the Lens it was read in', async () => {
+    const p = planners();
+    const content = new Uint8Array([4, 5]);
+    const file = { kind: 'file', subject: `0x${'F1'.repeat(32)}` } as const;
+    const base = { kind: 'revision', recordId: `0x${'B0'.repeat(32)}` } as const;
+    const readIn = { principals: ['x'] } as unknown as Lens;
+    const request = {
+      kind: 'newVersion',
+      file,
+      base,
+      name: 'notes.pdf',
+      content,
+      mediaType: 'application/pdf',
+      lens: readIn,
+    } as const;
+    await planRequest(p as unknown as FolderPlanners, efs, writer, request, lens, signal);
+    expect(p.planEditFile).toHaveBeenCalledWith(
+      efs,
+      writer,
+      { file, base, content, mediaType: 'application/pdf', lens: readIn },
+      { signal },
+    );
+    // Without its own Lens: the dialog's. Linked: the https origin may be read for the check.
+    const { lens: _drop, ...plain } = request;
+    const linked = {
+      ...plain,
+      content: {
+        kind: 'external',
+        length: 2n,
+        sha256: `0x${'00'.repeat(32)}`,
+        locator: 'https://example.org/v2.pdf',
+      },
+    } as const;
+    await planRequest(p as unknown as FolderPlanners, efs, writer, linked, lens, signal);
+    expect(p.planEditFile).toHaveBeenLastCalledWith(
+      efs,
+      writer,
+      { file, base, content: linked.content, mediaType: 'application/pdf', lens },
+      { signal, allowOrigins: ['https://example.org'] },
+    );
+    // It names no folder entry; it is held by its file.
+    expect(placesOf(request)).toEqual([]);
+    expect(fileOf(request)).toBe(`0x${'f1'.repeat(32)}`);
+    expect(fileOf({ kind: 'createFolder', folder, name: 'a' })).toBeUndefined();
   });
 
   it('a move is one plan for the whole selection; via goes with the folders only', async () => {
@@ -533,6 +581,38 @@ describe('folderHold: the send rule', () => {
     expect(folderHold({ ...base, availability: { status: 'NO_WALLET' } }, saveHold).hold).toEqual({
       kind: 'wallet',
     });
+  });
+
+  it('a new version is held by its file: an unconfirmed or unsettled save of that file, not another', () => {
+    const F = `0x${'f1'.repeat(32)}`;
+    const version = { ...base, places: [], file: F };
+    const editOf = (account: string, file: string) =>
+      ({
+        sequenceId: `0x${'02'.repeat(32)}`,
+        account,
+        state: 'PARTIAL',
+        total: 2,
+        committed: 1,
+        effect: { kind: 'files.edit', file, base: '0x', revision: '0x' },
+      }) as never;
+    expect(folderHold(version, saveHold).hold).toBeUndefined();
+    expect(
+      folderHold(
+        { ...version, unconfirmed: [{ file: F.toUpperCase().replace('0X', '0x') }] },
+        saveHold,
+      ).hold,
+    ).toEqual({ kind: 'paused' });
+    expect(
+      folderHold({ ...version, unconfirmed: [{ file: '0x01' }] }, saveHold).hold,
+    ).toBeUndefined();
+    expect(folderHold({ ...version, unconfirmed: [{}] }, saveHold).hold).toEqual({
+      kind: 'paused',
+    });
+    expect(folderHold({ ...version, saves: [editOf(A, F)] }, saveHold).hold).toEqual({
+      kind: 'held',
+    });
+    expect(folderHold({ ...version, saves: [editOf(A, '0x01')] }, saveHold).hold).toBeUndefined();
+    expect(folderHold({ ...version, saves: [unsettledAt(A, 'x')] }, saveHold).hold).toBeUndefined();
   });
 
   it("holds per (folder, name) on the signer's saves only", () => {

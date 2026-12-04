@@ -55,14 +55,13 @@ import type {
 } from './folder-save.ts';
 import { pendingCreates, showsEffect, touchesFolder } from './listing-sync.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
-import { declaredMediaType, uploadMediaType } from './upload-model.ts';
+import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel } from './who.ts';
 
 /**
  * The largest file read for an upload: past this it isn't read into memory at all (the SDK's own
  * limits, far lower today, refuse what it can't save, in the review).
  */
-const UPLOAD_MAX_MB = 50;
 
 import { markOnce } from '../../platform/marks.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';

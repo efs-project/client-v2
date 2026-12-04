@@ -13,6 +13,9 @@
 import type { MediaTypeCheck } from '@efs/sdk/files';
 import { classifyContent } from './preview-model.ts';
 
+/** A file larger than this is never read here (it can only be linked): read only under 50 MB. */
+export const UPLOAD_MAX_MB = 50;
+
 export interface UploadType {
   /** The exact string to store ("" when unknown). */
   readonly mediaType: string;

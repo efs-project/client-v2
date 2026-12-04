@@ -49,6 +49,7 @@ import {
 } from './preview-model.ts';
 import type { LinkState } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
+import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel, shortId } from './who.ts';
 
 /** "This file is stored on …, and you have no gateway for it", per carrier (carriers.ts). */
@@ -681,12 +682,73 @@ export class EfsFilesPreview extends EfsElement {
     if (p?.state === 'COMPLETE' || detail.showLatest) this.#reload();
   };
 
+  /**
+   * "Upload a new version" (v1 parity F1): for a file opened by its object link (a revision link
+   * names one revision, not the file), never on a shared gateway. The picked file is read here, its
+   * type found from its bytes as an upload's is, then reviewed in the save dialog.
+   */
+  #versionButton(file: OpenedFile, t: Translator['t']) {
+    const link = this.target.get();
+    if (this.host.saving.hosting.shared) return nothing;
+    if (link.status !== 'target' || link.target.kind !== 'file') return nothing;
+    return html`<wa-button
+        size="s"
+        class="efs-version-upload"
+        @click=${() => this.querySelector<HTMLInputElement>('input.efs-version-input')?.click()}
+        ><span slot="start">${appIcon('upload')}</span>${t('files.version.upload')}</wa-button
+      >
+      <input
+        type="file"
+        class="efs-version-input"
+        hidden
+        @change=${(event: Event) => {
+          const input = event.target as HTMLInputElement;
+          void this.#newVersion(input.files, file);
+          input.value = '';
+        }}
+      />`;
+  }
+
+  async #newVersion(files: FileList | null, opened: OpenedFile): Promise<void> {
+    const picked = files?.[0];
+    if (!picked) return;
+    const lens = this.#currentLens();
+    const { normalizeMediaType } = await import('@efs/sdk/files');
+    const dialog = this.querySelector<EfsFolderSave>(
+      'efs-files-folder-save.efs-preview-tag-dialog',
+    );
+    if (!dialog) return;
+    const base = {
+      kind: 'version',
+      target: { kind: 'file', subject: opened.file },
+      base: { kind: 'revision', recordId: opened.revision },
+      ...(lens ? { lens } : {}),
+      listed: this.nav?.nameFor(opened.file) ?? shortId(opened.file),
+      name: picked.name,
+      file: picked,
+    } as const;
+    // Too large to read here: it can only be linked (its type as the device reports it).
+    if (picked.size > UPLOAD_MAX_MB * 1024 * 1024) {
+      const declared = declaredMediaType(picked.type, normalizeMediaType);
+      dialog.open({ ...base, mediaType: declared, typeFrom: declared ? 'browser' : 'unknown' });
+      return;
+    }
+    const bytes = new Uint8Array(await picked.arrayBuffer());
+    const type = uploadMediaType(bytes, picked.type, normalizeMediaType);
+    dialog.open({ ...base, bytes, mediaType: type.mediaType, typeFrom: type.from });
+  }
+
   /** The account of the last save from this pane (for "Show my version"). */
   #lastAccount: string | undefined;
 
   /** A tag saved from this file's Tag dialog: say so, with the tag's page and its word page. */
   #onTagged(event: Event, at: string): void {
-    const request = (event as CustomEvent<FolderSavedDetail>).detail.request;
+    const { request, sequenceId } = (event as CustomEvent<FolderSavedDetail>).detail;
+    // A new version (F1) handed to the banner: shown here once it reaches the ledger.
+    if (request.kind === 'newVersion') {
+      this.#handedOff.add(sequenceId);
+      return;
+    }
     if (request.kind !== 'tag' || request.stance === 'untag' || !Array.isArray(request.place)) {
       return;
     }
@@ -1201,6 +1263,7 @@ export class EfsFilesPreview extends EfsElement {
                           >`
                         : nothing
                     }
+                    ${this.#versionButton(open.file, t)}
                     <wa-button
                       size="s"
                       @click=${() => this.#save(verified, open.file, content)}
