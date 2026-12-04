@@ -283,6 +283,8 @@ export class EfsFilesOverview extends EfsElement {
                         placeLens(efs, s.folder, readerOf(this.host)),
                       );
                     }
+                    if (row.target?.kind === 'file')
+                      this.nav.rememberName(row.target.subject, row.name);
                     this.host.openLink(readmeLink);
                   }}
                   >${row.name}</a

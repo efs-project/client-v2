@@ -148,6 +148,14 @@ export class EfsShell extends EfsElement {
         queueMicrotask(() => this.#announcement.set(text));
       }
     });
+    // The tab's title follows what the app shows: "<name> · EFS", else "EFS".
+    effect(this.#shellScope, () => {
+      const slot = this.#slot.get();
+      const name = slot?.status === 'ready' ? slot.mount.title?.get() : undefined;
+      const t = this.translator.t.bind(this.translator);
+      const text = name ? t('shell.title.place', { name }) : t('shell.title.bare');
+      if (document.title !== text) document.title = text;
+    });
     // Realm links are kept in canonical form (lowercase ledger, trailing slash), in place.
     effect(this.#shellScope, () => {
       const route = this.os.route.get();

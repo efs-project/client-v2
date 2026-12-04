@@ -661,6 +661,7 @@ export class EfsFilesListing extends EfsElement {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
           event.preventDefault();
           if (lens) this.nav.rememberLens(target.subject, lens);
+          this.nav.rememberName(target.subject, row.name);
           this.host.openLink(objectLink);
         }}
         >${appIcon('file')} ${name}</a

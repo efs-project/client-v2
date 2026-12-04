@@ -65,6 +65,14 @@ export interface FolderNav {
   /** The Lens `subject` was last listed in, in this tab. */
   lensFor(subject: string): Lens | undefined;
   /**
+   * Remembers the name a file row was shown under, before the file opens: the Preview's heading,
+   * its "Save a copy" name and the tab title read it. Tab memory only, like the Lens: a file's
+   * name belongs to the folder entry it was opened from, never to its link.
+   */
+  rememberName(subject: string, name: string): void;
+  /** The name `subject` was last listed under, in this tab. */
+  nameFor(subject: string): string | undefined;
+  /**
    * The media gate: `subject` was opened from a tag's public tier (nobody the person trusts
    * vouched for it), so the Preview shows its Type, size and author before any content.
    */
@@ -103,6 +111,7 @@ export function createFolderNav(): FolderNav {
   const base = state<HomeRef | undefined>(undefined);
   const browsing = state(false);
   const lenses = new Map<string, Lens>();
+  const names = new Map<string, string>();
   const gated = state<ReadonlySet<string>>(new Set());
   return {
     gated,
@@ -123,6 +132,12 @@ export function createFolderNav(): FolderNav {
     },
     lensFor(subject) {
       return lenses.get(subject.toLowerCase());
+    },
+    rememberName(subject, name) {
+      names.set(subject.toLowerCase(), name);
+    },
+    nameFor(subject) {
+      return names.get(subject.toLowerCase());
     },
     path,
     base,

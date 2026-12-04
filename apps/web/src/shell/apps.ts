@@ -135,6 +135,12 @@ export interface AppMount {
    * the front, once: a signal lets the app say which view only after it knows (undefined: not yet).
    */
   readonly linkView?: string | ReadonlySignal<string | undefined>;
+  /**
+   * What the app shows now, by the name it gives it on screen (a folder's, a file's, a tag's):
+   * the shell titles the tab "<name> · EFS". Undefined: just "EFS". Plain text the app has already
+   * made safe to show (ui/visible-text.ts).
+   */
+  readonly title?: ReadonlySignal<string | undefined>;
 }
 
 export interface AppEntry {

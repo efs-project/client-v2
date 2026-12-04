@@ -25,7 +25,7 @@ import { EfsElement, html, keyed, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
-import { visible, wordParts } from '../../ui/visible-text.ts';
+import { labelParts, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
 import type { EditDoneDetail } from './editor.ts';
 import type { VersionShowDetail } from './file-versions.ts';
@@ -209,7 +209,12 @@ export class EfsFilesPreview extends EfsElement {
   /** New files handed to the banner from here: opened by their link once Saved, if still here. */
   #created = new Map<
     string,
-    { readonly subject: string; readonly route: string; readonly lens: Lens | undefined }
+    {
+      readonly subject: string;
+      readonly route: string;
+      readonly lens: Lens | undefined;
+      readonly name: string;
+    }
   >();
 
   protected override createRenderRoot() {
@@ -274,6 +279,7 @@ export class EfsFilesPreview extends EfsElement {
             // Read in the folder's place Lens, as a row click does: under the default Lens the
             // person's own new file may have no HEAD yet ("not present").
             if (made.lens) this.nav?.rememberLens(made.subject, made.lens);
+            this.nav?.rememberName(made.subject, made.name);
             this.host.openLink(link({ kind: 'object', subject: made.subject as never }));
           });
         }
@@ -532,6 +538,7 @@ export class EfsFilesPreview extends EfsElement {
         subject: detail.created,
         route: c.route,
         lens: efs ? placeLens(efs, c.folder, p.account) : undefined,
+        name: c.name,
       });
     }
     this.composer?.end();
@@ -671,8 +678,19 @@ export class EfsFilesPreview extends EfsElement {
     this.#load(verifiedEfs(this.host.reader.get()), this.target.get(), force, allowOrigins);
   }
 
-  #save(bytes: Uint8Array, sha256: string, content: Content | undefined): void {
-    const name = `efs-${sha256.slice(2, 14)}.${extensionOf(content)}`;
+  /**
+   * "Save a copy": named as the row it was opened from (hidden code points in their bracket form,
+   * so a saved name can't hide its real extension), else by its fingerprint.
+   */
+  #save(
+    bytes: Uint8Array,
+    file: { readonly file: string; readonly sha256: string },
+    content: Content | undefined,
+  ): void {
+    const listed = this.nav?.nameFor(file.file);
+    const name = listed
+      ? plainVisible(labelParts(listed))
+      : `efs-${file.sha256.slice(2, 14)}.${extensionOf(content)}`;
     const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
     const link = document.createElement('a');
     link.href = url;
@@ -696,7 +714,26 @@ export class EfsFilesPreview extends EfsElement {
     const { file, basis } = open;
     const stored = file.locations.filter((l) => l.uri && l.scheme !== 'data');
     const other = served?.other;
+    // The name it was listed under in this tab (a file's name is its folder entry's, never its
+    // link's), and the media type its revision declares (a hint, never proof of the bytes).
+    const name = this.nav?.nameFor(file.file);
     return html`<dl class="efs-facts efs-preview-facts">
+      ${
+        name
+          ? html`<dt>${t('files.preview.meta.name')}</dt>
+              <dd class="efs-preview-name" translate="no" dir="auto">
+                ${visible(labelParts(name), t)}
+              </dd>`
+          : nothing
+      }
+      ${
+        file.mediaType
+          ? html`<dt>${t('files.preview.meta.type')}</dt>
+              <dd class="efs-preview-type">
+                <code translate="no" dir="ltr" class="efs-hash">${visible(labelParts(file.mediaType), t)}</code>
+              </dd>`
+          : nothing
+      }
       ${
         stored.length > 0
           ? html`<dt>${t('files.preview.meta.storedAt')}</dt>
@@ -1076,7 +1113,7 @@ export class EfsFilesPreview extends EfsElement {
                     }
                     <wa-button
                       size="s"
-                      @click=${() => this.#save(verified, open.file.sha256, content)}
+                      @click=${() => this.#save(verified, open.file, content)}
                       ><span slot="start">${appIcon('download')}</span>${t('files.preview.save')}</wa-button
                     >
                     ${

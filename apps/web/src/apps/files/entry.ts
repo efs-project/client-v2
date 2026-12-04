@@ -10,7 +10,7 @@ import { computed, type ReadonlySignal, type Signal, state } from '../../state/s
 import { type Composer, createComposer } from './compose.ts';
 import { registerFilesElements } from './define.ts';
 import type { ListingState } from './folder-model.ts';
-import { type TrailState, trailState } from './folder-trail-state.ts';
+import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav } from './navigation.ts';
 import { type ObjectKindState, objectKindState } from './object-kind.ts';
@@ -18,6 +18,7 @@ import type { EfsFilesOverview } from './overview.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import { watchTagSaves } from './tag-edits.ts';
 import { type LinkState, linkState } from './target.ts';
+import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
 import type { EfsFilesTree } from './tree.ts';
 import type { EfsFilesView, FilesViewKind } from './views.ts';
@@ -269,6 +270,15 @@ export const entry: AppEntry = {
     return {
       views,
       defaultLayout: DEFAULT_LAYOUT,
+      title: computed(() =>
+        filesTitle({
+          link: link.get(),
+          kind: shared.object.kind.get(),
+          path: nav.path.get(),
+          walkedName: walkFor(nav, trail)?.folders.at(-1)?.name?.text,
+          nameFor: (subject) => nav.nameFor(subject),
+        }),
+      ),
       location: view(host, 'location', nav, place, trail),
       navigation: tree(host, nav, trail, scope),
       // A link opens on what it names, also on a phone: a folder on its Entries, a file on its
