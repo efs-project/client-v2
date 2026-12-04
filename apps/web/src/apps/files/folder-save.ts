@@ -84,6 +84,7 @@ import {
   checkLocator,
   fingerprint,
   isHttps,
+  isWeb3,
   LINK_MAX_BYTES,
   type LocatorCheck,
   type SdkLocatorRules,
@@ -164,6 +165,16 @@ const UNVERIFIED = {
   UNSUPPORTED_LOCATOR: 'files.verify.unsupported',
   MUTABLE: 'files.verify.mutable',
 } as const satisfies Record<Exclude<RetrievalCheck['status'], 'VERIFIED'>, MessageId>;
+
+/**
+ * A web3:// address read back through this network's RPC endpoints, not gateways (PM D13). The
+ * SDK reads only this network's chain: another is UNSUPPORTED_LOCATOR, refused with no way past
+ * it. Nothing answering is UNAVAILABLE.
+ */
+const UNVERIFIED_WEB3 = {
+  UNSUPPORTED_LOCATOR: 'files.verify.web3OtherNetwork',
+  UNAVAILABLE: 'files.verify.web3Unavailable',
+} as const satisfies Partial<Record<RetrievalCheck['status'], MessageId>>;
 
 /** The carrier of a locator's scheme, if it's one (ipfs://, ar://, bzz://). */
 const carrierOfLocator = (locator: string): Carrier | undefined =>
@@ -1455,7 +1466,9 @@ export class EfsFolderSave extends EfsElement {
         ${
           check === 'ok' && isHttps(locator)
             ? html`<p class="efs-quiet efs-link-https">${t('files.link.httpsNote')}</p>`
-            : nothing
+            : check === 'ok' && isWeb3(locator)
+              ? html`<p class="efs-quiet efs-link-web3">${t('files.link.web3Note')}</p>`
+              : nothing
         }
         ${
           check !== 'ok'
@@ -2331,10 +2344,17 @@ export class EfsFolderSave extends EfsElement {
       carrier !== undefined &&
       network !== undefined &&
       !hasGateway(gatewaysOf(network, carrier));
-    // Past the check only where it couldn't run (no gateway) or nothing answered yet; never past
-    // one that proved something wrong, nor for a file just uploaded here (PM, 2026-12-01).
-    const bypass = !uploaded && (noGateway || check.status === 'UNAVAILABLE');
-    const mismatch = check.status === 'MISMATCH';
+    // Past the check only where it couldn't run (no gateway) or a gateway didn't answer yet; never
+    // past one that proved something wrong, nor for a file just uploaded here (PM, 2026-12-01).
+    // Never for web3://: everyone reads it from the same contract on this chain, so what this app
+    // can't read, readers can't either (PM, 2026-12-04).
+    const bypass = !uploaded && (noGateway || (check.status === 'UNAVAILABLE' && !isWeb3(locator)));
+    // Checking again can't change these: other bytes, an address this app can't read (another
+    // network's web3://, PM D13), or one that can be repointed. Only another address helps.
+    const final =
+      check.status === 'MISMATCH' ||
+      check.status === 'UNSUPPORTED_LOCATOR' ||
+      check.status === 'MUTABLE';
     const busy = this.#rechecking.get();
     const unchecked = () => {
       if (request.content instanceof Uint8Array) return;
@@ -2346,7 +2366,10 @@ export class EfsFolderSave extends EfsElement {
         ? t(NO_GATEWAY_TO_CHECK[carrier])
         : check.status === 'VERIFIED'
           ? t('files.swarm.failed')
-          : t(UNVERIFIED[check.status]);
+          : isWeb3(locator) &&
+              (check.status === 'UNSUPPORTED_LOCATOR' || check.status === 'UNAVAILABLE')
+            ? t(UNVERIFIED_WEB3[check.status])
+            : t(UNVERIFIED[check.status]);
     return html`<div
         class="wa-stack wa-gap-s efs-link-unverified efs-review-body"
         role="region"
@@ -2398,8 +2421,8 @@ export class EfsFolderSave extends EfsElement {
       </div>
       <wa-button
         slot="footer"
-        variant=${mismatch ? 'brand' : 'neutral'}
-        appearance=${mismatch ? 'accent' : 'outlined'}
+        variant=${final ? 'brand' : 'neutral'}
+        appearance=${final ? 'accent' : 'outlined'}
         class="efs-link-change"
         @click=${() => {
           if (uploaded || request.content instanceof Uint8Array) {
@@ -2411,8 +2434,7 @@ export class EfsFolderSave extends EfsElement {
         >${t(uploaded ? 'files.swarm.closeUnlinked' : 'files.link.fix')}</wa-button
       >
       ${
-        // Other bytes at that address: checking again can't make them this file.
-        mismatch
+        final
           ? nothing
           : html`<wa-button
               slot="footer"

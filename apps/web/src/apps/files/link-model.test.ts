@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLocator, fingerprint, hex, isHttps } from './link-model.ts';
+import { checkLocator, fingerprint, hex, isHttps, isWeb3 } from './link-model.ts';
 
 describe('a linked file: its address as typed, and its fingerprint made here', () => {
   // The SDK's rules, injected: here a stand-in that refuses whatever contains "bad", and calls a
@@ -15,6 +15,9 @@ describe('a linked file: its address as typed, and its fingerprint made here', (
     ).toBe('ok');
     expect(checkLocator('ar://bNbA3TEQVL60xlgCcqdz4ZPHFZ711cZ3hmkpGttDt_U', sdk)).toBe('ok');
     expect(checkLocator('HTTPS://files.example.org/talk.mp4', sdk)).toBe('ok');
+    expect(checkLocator('web3://0x012d9f8301561D51fD513077A1B8b8ab7F62181E:31337/a', sdk)).toBe(
+      'ok',
+    );
   });
 
   it('says what is wrong, in order: nothing yet, characters, another scheme, then the SDK', () => {
@@ -22,7 +25,7 @@ describe('a linked file: its address as typed, and its fingerprint made here', (
     expect(checkLocator('https://example.org/my file.mp4', sdk)).toBe('chars');
     expect(checkLocator('https://exämple.org/a', sdk)).toBe('chars');
     expect(checkLocator('http://files.example.org/a', sdk)).toBe('scheme');
-    expect(checkLocator('web3://0xabc', sdk)).toBe('scheme');
+    expect(checkLocator('ftp://files.example.org/a', sdk)).toBe('scheme');
     expect(checkLocator('ipfs://', sdk)).toBe('scheme');
     expect(checkLocator('ipfs://bad-cid', sdk)).toBe('shape');
   });
@@ -41,6 +44,19 @@ describe('a linked file: its address as typed, and its fingerprint made here', (
     expect(
       checkLocator('ipfs://k51qzi5uqu5dg6lcd99r9gmb963kgugjinxxggwy7o93oagk3f2eg3qcjh7127', real),
     ).toBe('mutable');
+  });
+
+  it("a web3:// address is one of this feature's (PM D13); the SDK says which it could publish", async () => {
+    const real = await import('@efs/sdk');
+    const gateway = '0x012d9f8301561D51fD513077A1B8b8ab7F62181E';
+    const revision = `~efs/r/0x${'ab'.repeat(32)}`;
+    expect(checkLocator(`web3://${gateway}:31337/${revision}`, real)).toBe('ok');
+    // Another chain is still an address: the read-back refuses it, with the SDK's reason.
+    expect(checkLocator(`web3://${gateway}:1/${revision}`, real)).toBe('ok');
+    // No chain id: which chain it means depends on the reader, so it can't be published.
+    expect(checkLocator(`web3://${gateway}/${revision}`, real)).toBe('unpublishable');
+    // A name can be pointed at another contract later.
+    expect(checkLocator(`web3://efs.eth:1/${revision}`, real)).toBe('mutable');
   });
 
   it('refuses a web address on a private or local network before Review, as fetch would parse it', async () => {
@@ -73,6 +89,8 @@ describe('a linked file: its address as typed, and its fingerprint made here', (
   it('names web addresses (fetched only where readers allow the site)', () => {
     expect(isHttps('https://example.org/a')).toBe(true);
     expect(isHttps('ipfs://bafy')).toBe(false);
+    expect(isWeb3('WEB3://0xabc:1/a')).toBe(true);
+    expect(isWeb3('https://example.org/a')).toBe(false);
   });
 
   it('fingerprints with SHA-256 as 0x-prefixed lowercase hex, with the exact length', async () => {

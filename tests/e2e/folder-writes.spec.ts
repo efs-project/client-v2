@@ -4,6 +4,7 @@
 // and record mode; the replay carries the result.
 
 import { AxeBuilder } from '@axe-core/playwright';
+import { link } from '@efs/sdk';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import {
@@ -13,6 +14,7 @@ import {
   objectLink,
   pauseClock,
   preview,
+  SEEDED,
   save,
   sendRequests,
   sendsStarted,
@@ -2075,6 +2077,108 @@ async function gateway(page: Page, hosts: RegExp, body: string): Promise<string[
   return asked;
 }
 
+test("Store it elsewhere and link it at a web3:// address (F9): read back from this network's chain, one send, and it opens; another network's, or one with nothing there, is never linked", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-link-web3',
+    "The realm root; anvil #6 links copy.txt at the fixture's web3 gateway address for readme.txt's revision, then tries the same address on chain 1, then a revision nobody has on this chain.",
+  );
+  // The fixture's own web3 gateway serves EFS objects by link: readme.txt's head revision there
+  // is these bytes, so a file with them reads back as itself.
+  const deployment = JSON.parse(chain.deployment) as {
+    readers: { web3Gateway: { urlBase: string } };
+    seed: { files: { name: string; headRecordId: string }[] };
+  };
+  const readme = deployment.seed.files.find((f) => f.name === 'readme.txt');
+  if (!readme) throw new Error('the fixture seed has no readme.txt');
+  const base = deployment.readers.web3Gateway.urlBase;
+  const here = `${base}${link({ kind: 'revision', recordId: readme.headRecordId as never })}`;
+  const elsewhere = here.replace(':31337/', ':1/');
+  const nowhere = `${base}${link({ kind: 'revision', recordId: `0x${'5e'.repeat(32)}` as never })}`;
+  expect(elsewhere).not.toBe(here);
+  try {
+    await openRoot(page, chain);
+    await entries(page)
+      .locator('input.efs-upload-input')
+      .setInputFiles({ name: 'copy.txt', mimeType: 'text/plain', buffer: Buffer.from(SEEDED) });
+    await press(dialog(page).locator('wa-button.efs-link-offer'));
+    const d = dialog(page);
+    await expect(d.locator('.efs-link-fingerprint')).toContainText(/0x[0-9a-f]{64}/);
+    await d.locator('wa-input.efs-link-locator input').fill(here);
+    await expect(d.locator('.efs-link-rule')).toHaveCount(0);
+    await expect(d.locator('.efs-link-web3')).toContainText(
+      "A web3:// address is read from this network's chain through your RPC endpoints",
+    );
+    await press(d.locator('wa-button.efs-link-review'));
+    await expect(d.locator('.efs-link-says')).toContainText(/Links\W+copy\.txt\W+in/, {
+      timeout: 20_000,
+    });
+    await expect(d.locator('.efs-link-checked')).toContainText('it matches this file');
+    // As it will be published: the SDK's spelling (it lowercases the contract address).
+    expect((await d.locator('.efs-link-where').textContent())?.toLowerCase()).toBe(
+      here.toLowerCase(),
+    );
+    await expect(d.locator('.efs-link-unchecked-note')).toHaveCount(0);
+    chain.step("Link copy.txt at web3://…:31337 (readme.txt's revision): read back, it matches");
+
+    await press(send(page));
+    await expect(d).not.toHaveAttribute('open');
+    await expect(row(page, 'copy.txt')).toBeVisible();
+    expect(sendRequests(chain)).toHaveLength(1);
+    await press(row(page, 'copy.txt').locator('a.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED, {
+      timeout: 20_000,
+    });
+    chain.step('Send: one approval; copy.txt is listed, and opens: read from its web3:// address');
+
+    await press(page.locator('efs-files-view wa-breadcrumb-item').first());
+    await entries(page)
+      .locator('input.efs-upload-input')
+      .setInputFiles({ name: 'far.txt', mimeType: 'text/plain', buffer: Buffer.from(SEEDED) });
+    await press(dialog(page).locator('wa-button.efs-link-offer'));
+    await dialog(page).locator('wa-input.efs-link-locator input').fill(elsewhere);
+    await expect(dialog(page).locator('.efs-link-rule')).toHaveCount(0);
+    await press(dialog(page).locator('wa-button.efs-link-review'));
+    const refused = dialog(page).locator('.efs-link-unverified');
+    await expect(refused).toContainText('That web3:// address is on another network.', {
+      timeout: 20_000,
+    });
+    // Never linked unchecked: readers here couldn't read it either (PM D13). Checking again can't
+    // change the network: only another address, or closing.
+    await expect(refused.locator('wa-button.efs-link-unchecked')).toHaveCount(0);
+    await expect(dialog(page).locator('wa-button.efs-link-check-again')).toHaveCount(0);
+    await expect(dialog(page).locator('wa-button.efs-link-change')).toHaveText(
+      'Change the address',
+    );
+    await chain.idle(500);
+    chain.step('far.txt at web3://…:1: another network, refused with no way past it');
+
+    // This network, but nothing there (a revision nobody has): not read, and never linked without
+    // checking: everyone reads web3:// from the same contract, so readers couldn't either (PM).
+    await press(dialog(page).locator('wa-button.efs-link-change'));
+    await dialog(page).locator('wa-input.efs-link-locator input').fill(nowhere);
+    await press(dialog(page).locator('wa-button.efs-link-review'));
+    const unread = dialog(page).locator('.efs-link-unverified');
+    await expect(unread).toContainText(
+      "Couldn't read it at that address on this network yet. If it was just written, check again in a moment.",
+      { timeout: 20_000 },
+    );
+    await expect(unread.locator('wa-button.efs-link-unchecked')).toHaveCount(0);
+    await expect(dialog(page).locator('wa-button.efs-link-check-again')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'far.txt')).toHaveCount(0);
+    expect(sendRequests(chain)).toHaveLength(1);
+    await chain.idle(500);
+    chain.step(
+      'Change the address to one on this network with nothing there: not read, no way past it; nothing sent',
+    );
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('Store it elsewhere and link it: fingerprinted here, read back before the record (or linked without checking, said), one send; the Preview offers public gateways; wrong bytes are never linked', async ({
   page,
 }) => {
@@ -2121,7 +2225,7 @@ test('Store it elsewhere and link it: fingerprinted here, read back before the r
     const where = link.locator('wa-input.efs-link-locator input');
     await where.fill('ftp://example.org/talk.txt');
     await expect(link.locator('.efs-link-rule')).toContainText(
-      'Use an ipfs://, ar://, bzz:// or https:// address.',
+      'Use an ipfs://, ar://, bzz://, web3:// or https:// address.',
     );
     await expect(link.locator('wa-button.efs-link-review')).toHaveAttribute('disabled', '');
     await where.fill('ar://too-short');

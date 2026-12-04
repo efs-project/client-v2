@@ -1,11 +1,12 @@
 // "Store it elsewhere and link it": a file whose bytes live where the person put them (a carrier:
-// IPFS, Arweave or Swarm, carriers.ts; or a web address), saved on the chain as its fingerprint
-// and that address alone (planCreateFile's external content). Pure, so each rule is tested.
+// IPFS, Arweave or Swarm, carriers.ts; a web3:// address on this network's chain; or a web
+// address), saved on the chain as its fingerprint and that address alone (planCreateFile's
+// external content). Pure, so each rule is tested.
 //
 // - The fingerprint (SHA-256) and length are made on this device from the file picked. The review
 //   then reads the address once, through the person's gateways, to check it serves those bytes
 //   (the SDK's verify step, PM D1); readers check the stored copy against the fingerprint too.
-// - The address is checked as typed: this feature's schemes (each carrier's, and https) and plain
+// - The address is checked as typed: this feature's schemes (each carrier's, web3 and https) and plain
 //   characters here, then the SDK's checkLocator for whether it could ever be read and published
 //   (a well-formed id, no path escape, no credentials, no encrypted Swarm reference, no name that
 //   can be repointed). The planner refuses such a one again (MISUSE) before signing.
@@ -16,8 +17,16 @@ import { CARRIER_SCHEME, CARRIERS } from '../../platform/settings/carriers.ts';
 /** The largest file fingerprinted here: it is read whole into memory to hash. */
 export const LINK_MAX_BYTES = 1024 * 1024 * 1024;
 
-/** Where a linked file may say its bytes are: read through readers' gateways, or a web address. */
-const SCHEMES: readonly string[] = [...CARRIERS.map((c) => `${CARRIER_SCHEME[c]}://`), 'https://'];
+/**
+ * Where a linked file may say its bytes are: read through readers' gateways (a carrier's), read
+ * from the chain through their RPC endpoints (web3://, PM D13: this network's chain only; another
+ * is refused at the read-back, with the SDK's reason), or a web address.
+ */
+const SCHEMES: readonly string[] = [
+  ...CARRIERS.map((c) => `${CARRIER_SCHEME[c]}://`),
+  'web3://',
+  'https://',
+];
 
 /**
  * What's wrong with an address as typed, if anything (`empty` before anything is typed; `pending`
@@ -78,6 +87,9 @@ export function checkLocator(text: string, sdk: SdkLocatorRules | undefined): Lo
 
 /** A web address: readers fetch it only once they allow that site (not by default). */
 export const isHttps = (locator: string): boolean => locator.toLowerCase().startsWith('https://');
+
+/** A web3:// address: read from the chain through the reader's own RPC endpoints, like any read. */
+export const isWeb3 = (locator: string): boolean => locator.toLowerCase().startsWith('web3://');
 
 /** 0x-prefixed lowercase hex of `bytes`. */
 export function hex(bytes: Uint8Array): `0x${string}` {

@@ -38,7 +38,7 @@ Sizes: **S** under a day, client only. **M** a few days, or needs an SDK additio
 | F6 | Previous/next file and fullscreen | missing | S | client + feature-policy row |
 | F7 | Change a file's MIME type later | can't | S | client (planEditFile mediaType) |
 | F8 | "Go to" field / paste a link in the address bar | breadcrumbs only | S (paste a link); M (ENS) | client; SDK for ENS |
-| F9 | web3:// in the link step | reads web3://, can't link one | S | PM widened D13 (2026-12-04): current network's chain only (web3ChainId; another chain refused with the SDK's reason), fingerprint still required, no default RPC |
+| F9 | web3:// in the link step | reads web3://, can't link one | S | PM widened D13 (2026-12-04): current network's chain only (web3ChainId; another chain refused with the SDK's reason), fingerprint still required, no default RPC. Built (S): web3:// is one of the link step's schemes, said to be read through the person's RPC endpoints; the read-back checks it on this network's chain; another network's (the SDK's UNSUPPORTED_LOCATOR) is refused in words of its own, with no "Link it without checking" and no "Check again"; one this network doesn't serve (UNAVAILABLE) offers "Check again" but never "Link it without checking" (PM: everyone reads it from the same contract); no chain id or an ENS host is refused as typed (the SDK's checkLocator) |
 | F10 | Add an on-chain copy to an existing file | missing | M | SDK |
 | F11 | List every mirror (all publishers) | own record's locations only | M | SDK export (digestSiblings) |
 | F12 | Find a moved or removed entry by its permanent link | partial | M | SDK files.placements |
