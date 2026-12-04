@@ -29,6 +29,7 @@ export function filesTitle(input: TitleInput): string | undefined {
   const { link, kind } = input;
   switch (link.status) {
     case 'topic':
+      // Already plain: wordText is plainVisible(wordParts(word)), the word form of plain() above.
       return link.segments.map(wordText).join('/');
     case 'home':
       return shortId(link.address);

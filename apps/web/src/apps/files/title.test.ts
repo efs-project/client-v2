@@ -71,6 +71,12 @@ describe('the tab title: what the Files app shows, by the name it gives it', () 
         nameFor: () => 'invoice\u202Etxt.exe',
       }),
     ).toBe('invoice[U+202E]txt.exe');
+    expect(
+      filesTitle({
+        ...base,
+        link: { status: 'topic', segments: ['cars', 'gpj\u202Eexe'], canonical: '/cars/x' },
+      }),
+    ).toBe('cars/gpj[U+202E]exe');
   });
 
   it('a tag: its words; an address: its short form', () => {
