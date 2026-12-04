@@ -9,7 +9,7 @@
 import { link } from '@efs/sdk';
 import { expect, type Page, test } from '@playwright/test';
 import { PREFIX, SWARM_PREFIX } from '../../playwright.config.ts';
-import { press } from './press.ts';
+import { choose, press } from './press.ts';
 import {
   booted,
   openSettings,
@@ -47,8 +47,10 @@ for (const [kind, at] of GATEWAYS) {
     await expect(page.locator('[data-section="data"]')).toContainText(
       'served from a shared gateway (IPFS or Swarm)',
     );
-    await press(page.locator('wa-select[label="Theme"]'));
-    await press(page.locator('wa-option[value="paper"]'));
+    await choose(
+      page.locator('wa-select[label="Theme"]'),
+      page.locator('wa-option[value="paper"]'),
+    );
     await expect(html(page)).toHaveClass(/\befs-theme-paper\b/);
     // Applied for this tab, written nowhere: no settings database, no appearance mirror.
     expect(await stored(page)).toEqual({ databases: [], localStorage: 0 });

@@ -114,8 +114,10 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
 
     // The kind filter inside notes/: folders only. The file is counted, never silently dropped,
     // and a page with everything filtered out is never "empty".
-    await press(entries(page).locator('wa-select.efs-entries-filter'));
-    await press(page.locator('wa-option[value="folder"]'));
+    await choose(
+      entries(page).locator('wa-select.efs-entries-filter'),
+      page.locator('wa-option[value="folder"]'),
+    );
     await expect(row(page, 'todo.txt')).toHaveCount(0);
     await expect(entries(page)).toContainText(/1\W+other entries hidden by the filter/);
     await expect(entries(page)).toContainText('Nothing to show here.');

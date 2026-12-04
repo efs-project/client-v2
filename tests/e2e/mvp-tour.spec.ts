@@ -7,7 +7,7 @@ import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, save } from './edit-support.ts';
 import { dialog, entries, row, seededRandom, send } from './folder-support.ts';
-import { press } from './press.ts';
+import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
 
@@ -203,8 +203,10 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await go('#/r/testnet/');
     await press(row(page, 'Notes').locator('button.efs-entry-open'));
     await expect(row(page, 'drafts')).toBeVisible();
-    await press(entries(page).locator('wa-select.efs-entries-filter'));
-    await press(entries(page).locator('wa-option[value="folder"]'));
+    await choose(
+      entries(page).locator('wa-select.efs-entries-filter'),
+      entries(page).locator('wa-option[value="folder"]'),
+    );
     await expect(row(page, 'drafts')).toBeVisible();
     await expect(row(page, 'todo.txt')).toHaveCount(0);
     await expect(entries(page)).toContainText(/\d+\W+other entries hidden by the filter/);
@@ -213,8 +215,10 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await go(`#/r/testnet/${ids['demo.tag']}`);
     await expect(topic.locator('.efs-topic-row').first()).toBeVisible();
     await settled();
-    await press(topic.locator('wa-select.efs-topic-kind'));
-    await press(topic.locator('wa-option[value="folder"]'));
+    await choose(
+      topic.locator('wa-select.efs-topic-kind'),
+      topic.locator('wa-option[value="folder"]'),
+    );
     await expect(topic.locator('.efs-topic-row')).toHaveCount(0);
     await expect(topic.locator('.efs-topic-filtered')).toContainText(
       /\d+\W+other entries hidden by the filter/,
@@ -224,8 +228,10 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
 
     // 5. Whose curation applies: Satoshi's names, for Satoshi and for Hal.
     await settled();
-    await press(topic.locator('wa-select.efs-topic-kind'));
-    await press(topic.locator('wa-option[value="all"]'));
+    await choose(
+      topic.locator('wa-select.efs-topic-kind'),
+      topic.locator('wa-option[value="all"]'),
+    );
     const curators = topic.locator('.efs-lens-curators');
     await expect(curators).toHaveText(/from:\s+you\s*$/);
     await expect(topic.locator('.efs-topic-title')).toContainText('Sunset photos');

@@ -8,7 +8,7 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview, SEEDED, save } from './edit-support.ts';
 import { fileAtRoot, openRoot, row } from './folder-support.ts';
-import { press } from './press.ts';
+import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment } from './support.ts';
 import { fillTagPath, tagPathField } from './tag-path.ts';
 
@@ -943,8 +943,7 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
     await settled(page);
     chain.step('/cars/models: a file, a folder and an address, all shown');
 
-    await press(topic(page).locator('wa-select.efs-topic-kind'));
-    await press(kind('file'));
+    await choose(topic(page).locator('wa-select.efs-topic-kind'), kind('file'));
     await expect(topic(page).locator('.efs-topic-row')).toHaveCount(1);
     await expect(topic(page).locator('.efs-topic-filtered')).toContainText(
       /2\W+other entries hidden by the filter/,
@@ -952,15 +951,13 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
     await settled(page);
     chain.step('Files: only the file; the other two are said as hidden by the filter');
 
-    await press(topic(page).locator('wa-select.efs-topic-kind'));
-    await press(kind('address'));
+    await choose(topic(page).locator('wa-select.efs-topic-kind'), kind('address'));
     await expect(topic(page).locator('.efs-topic-row')).toHaveCount(1);
     expect(await names()).toEqual([expect.stringMatching(/^0x/)]);
     await settled(page);
     chain.step('Addresses: only the address, its own choice');
 
-    await press(topic(page).locator('wa-select.efs-topic-kind'));
-    await press(kind('other'));
+    await choose(topic(page).locator('wa-select.efs-topic-kind'), kind('other'));
     await expect(topic(page).locator('.efs-topic-filtered')).toContainText(
       /3\W+other entries hidden by the filter/,
     );
@@ -975,8 +972,7 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
     const group = page.locator('efs-files-word .efs-word-group', { hasText: '/cars/models' });
     await expect(group.locator('.efs-entry')).toHaveCount(3);
     await settled(page);
-    await press(page.locator('efs-files-word wa-select.efs-topic-kind'));
-    await press(kind('folder'));
+    await choose(page.locator('efs-files-word wa-select.efs-topic-kind'), kind('folder'));
     await expect(group.locator('.efs-entry')).toHaveCount(1);
     await expect(group.locator('.efs-entry')).toContainText('pics');
     await settled(page);

@@ -13,7 +13,7 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
 import { row } from './folder-support.ts';
-import { press } from './press.ts';
+import { choose, press } from './press.ts';
 import { booted, openSettings, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 test.skip(
@@ -46,8 +46,10 @@ const SIZES = [
 /** Settings → Theme, as a person picks it (kept in the settings record for the next loads). */
 async function pickTheme(page: Page, theme: (typeof THEMES)[number]): Promise<void> {
   await openSettings(page);
-  await press(page.locator('wa-select[label="Theme"]'));
-  await press(page.locator(`wa-option[value="${theme}"]`));
+  await choose(
+    page.locator('wa-select[label="Theme"]'),
+    page.locator(`wa-option[value="${theme}"]`),
+  );
   await expect(page.locator('html')).toHaveClass(new RegExp(`\\befs-theme-${theme}\\b`));
   await page.keyboard.press('Escape');
   await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');

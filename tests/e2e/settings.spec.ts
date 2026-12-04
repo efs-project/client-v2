@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
-import { press } from './press.ts';
+import { choose, press } from './press.ts';
 import { booted, openSettings, rpcDown, serveConfig, serveDeployment } from './support.ts';
 
 const indicator = (page: Page) => page.locator('efs-network-indicator');
@@ -27,8 +27,7 @@ test('appearance is saved, applied before first paint on reload, and follows the
   await openSettings(page);
   await press(page.getByRole('radio', { name: 'Light' }));
   await expect(page.locator('html')).toHaveClass(/\bwa-light\b/);
-  await press(page.locator('wa-select[label="Theme"]'));
-  await press(page.locator('wa-option[value="paper"]'));
+  await choose(page.locator('wa-select[label="Theme"]'), page.locator('wa-option[value="paper"]'));
   await expect(page.locator('html')).toHaveClass(/\befs-theme-paper\b/);
   await expect(page.locator('html')).toHaveClass(/\bwa-brand-indigo\b/);
 
