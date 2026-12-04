@@ -1,5 +1,6 @@
 import { link } from '@efs/sdk';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { testChain } from './chain.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -206,4 +207,55 @@ test('styles use dynamic viewport units and safe-area insets', () => {
   const css = distText(distText('index.html').match(/assets\/[^"]+\.css/)?.[0] ?? '');
   expect(css).toMatch(/100dvh/);
   expect(css).toMatch(/safe-area-inset/);
+});
+
+/**
+ * Where the focused control sits against what stays stuck at the top: the deepest focused
+ * element's top edge, and the bottom of the pane tab strip (the stack's last part at phone width).
+ */
+async function focusAgainstStack(page: Page) {
+  return page.evaluate(() => {
+    let focused = document.activeElement;
+    const host = focused?.localName === 'wa-select' ? [...focused.classList].join(' ') : '';
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    const strip = document
+      .querySelector('efs-pane-host wa-tab-group.efs-pane-tabs')
+      ?.shadowRoot?.querySelector('[part~="nav"]');
+    return {
+      host,
+      top: Math.round(focused?.getBoundingClientRect().top ?? -1),
+      stack: Math.round(strip?.getBoundingClientRect().bottom ?? Number.NaN),
+    };
+  });
+}
+
+test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sticky header, location bar and tab strip (WCAG 2.4.11)', async ({
+  page,
+}) => {
+  // The realm root's listing (replayed) scrolls at 320 × 568, and the stack covers its top
+  // 214 px. Sort and Kind took focus just under the stack's edge, where every engine counted them
+  // as in view and left them hidden.
+  const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await chain.attach(page);
+  await serveConfig(page);
+  await serveDeployment(page, chain.deployment);
+  await page.goto('./');
+  await booted(page);
+  await press(page.locator('efs-pane-host wa-tab', { hasText: 'Entries' }));
+  const listing = page.locator('efs-files-listing');
+  await expect(listing.locator('.efs-entry').first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(150);
+  await listing.locator('wa-button.efs-new-folder button').focus();
+  for (const select of ['efs-entries-sort', 'efs-entries-filter']) {
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(async () => (await focusAgainstStack(page)).host).toContain(select);
+    await expect
+      .poll(async () => {
+        const { top, stack } = await focusAgainstStack(page);
+        return top >= stack;
+      }, `${select} clear of the sticky stack`)
+      .toBe(true);
+  }
 });

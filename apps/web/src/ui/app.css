@@ -176,6 +176,15 @@ efs-pane-host {
   background: var(--wa-color-surface-default);
 }
 
+/* What stays stuck at the top (banner, header, location bar and, at phone width, the tab strip
+   above) covers over a third of a 320px screen, and a control taking focus just under its edge
+   counts as in view, so it stayed hidden there (WCAG 2.4.11). The shell measures the stack
+   (shell/sticky-inset.ts); as the page's scroll-padding, it makes the browser scroll a focused
+   control clear of it. */
+html {
+  scroll-padding-block-start: calc(var(--efs-sticky-inset, 0px) + var(--wa-space-xs));
+}
+
 .efs-split,
 .efs-split-slot {
   block-size: 100%;

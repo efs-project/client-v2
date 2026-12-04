@@ -42,6 +42,7 @@ import { shownOutcome } from './save-outcome.ts';
 import { describeSave } from './saves-banner.ts';
 import type { SavesSession } from './saves-state.ts';
 import type { EfsSettingsPanel } from './settings-panel.ts';
+import { followStickyInset } from './sticky-inset.ts';
 import type { WalletSession } from './wallet-state.ts';
 import type { EfsWallet } from './wallet-ui.ts';
 import type { WriterSession } from './writer-state.ts';
@@ -98,6 +99,8 @@ export class EfsShell extends EfsElement {
    * the right view from the window; from then on its own measurement decides.
    */
   #initialView = innerWidth < MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
+  /** Keeps the page's scroll-padding clear of its sticky stack (WCAG 2.4.11; sticky-inset.ts). */
+  #stickyInset: { remeasure(): void } | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -112,6 +115,9 @@ export class EfsShell extends EfsElement {
       );
     this.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
     this.#shellScope.defer(() => this.removeEventListener(OPEN_SETTINGS_EVENT, onOpen));
+    // Reconnected, <wa-page> is already here and no render may follow; else updated() starts it.
+    const page = this.querySelector('wa-page');
+    if (page) this.#stickyInset = followStickyInset(page, this.#shellScope);
     // Unsaved edits live only in this tab: ask before a reload or closing the tab loses them.
     // Listening only while one exists keeps the page eligible for the back/forward cache
     // otherwise. (iOS Safari has no beforeunload: there, nothing asks.)
@@ -180,6 +186,15 @@ export class EfsShell extends EfsElement {
     super.disconnectedCallback();
     this.#appScope?.dispose();
     this.#shellScope?.dispose();
+    this.#stickyInset = undefined;
+  }
+
+  override updated(): void {
+    // <wa-page> exists from the first render on; any render may have added or removed the banner.
+    const page = this.querySelector('wa-page');
+    if (this.#stickyInset) this.#stickyInset.remeasure();
+    else if (page && this.#shellScope)
+      this.#stickyInset = followStickyInset(page, this.#shellScope);
   }
 
   /** Navigates to a fragment; `replace` keeps history meaningful for automatic redirects. */
