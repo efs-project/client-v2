@@ -31,11 +31,20 @@ import type { EditDoneDetail } from './editor.ts';
 import type { VersionShowDetail } from './file-versions.ts';
 import { placeLens } from './folder-model.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
+import { type Block, parseMarkdown } from './markdown.ts';
+import { resolveMarkdownLink } from './markdown-links.ts';
+import { renderMarkdown } from './markdown-view.ts';
 import { dataUrl, MEDIA_MAX_BYTES, SVG_MAX_BYTES, SVG_MIME } from './media.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { type ObjectKind, type ObjectKindState, readerOf, readLens } from './object-kind.ts';
-import { type Content, type PreviewReads, type PreviewState, runPreview } from './preview-model.ts';
+import {
+  type Content,
+  isMarkdown,
+  type PreviewReads,
+  type PreviewState,
+  runPreview,
+} from './preview-model.ts';
 import type { LinkState } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { authorLabel, shortId } from './who.ts';
@@ -174,6 +183,10 @@ export class EfsFilesPreview extends EfsElement {
   #fileSaves = state(0);
   /** After a save this view won't show: whose version it shows instead. */
   #notInView = state<string | undefined>(undefined);
+  /** The markdown file shown as its source rather than formatted (its subject), if any. */
+  #source = state<string | undefined>(undefined);
+  /** The last markdown parsed, so a re-render doesn't parse the same text again. */
+  #parsed: { readonly text: string; readonly blocks: readonly Block[] } | undefined;
   /** The person's own text, brought back by the banner's "Review changes". */
   /** "Use public gateways" in flight, or failed (cleared when it saves). */
   #gatewayChoice = state<'saving' | 'failed' | undefined>(undefined);
@@ -700,6 +713,35 @@ export class EfsFilesPreview extends EfsElement {
   }
 
   /**
+   * Verified text: as written, or, for a markdown file (isMarkdown), formatted as the EFS Markdown
+   * subset with its source one press away. Links follow the README's rules (markdown-links.ts).
+   */
+  #textView(file: OpenedFile, content: Extract<Content, { kind: 'text' }>, t: Translator['t']) {
+    const plain = html`<pre class="efs-preview-text" translate="no">${content.text}</pre>`;
+    if (!isMarkdown(file.mediaType, this.nav?.nameFor(file.file))) return plain;
+    const source = this.#source.get() === file.file;
+    if (this.#parsed?.text !== content.text) {
+      this.#parsed = { text: content.text, blocks: parseMarkdown(content.text) };
+    }
+    return html`<div class="wa-cluster wa-gap-xs">
+        <wa-button
+          size="s"
+          appearance="plain"
+          class="efs-preview-source"
+          @click=${() => this.#source.set(source ? undefined : file.file)}
+          >${t(source ? 'files.preview.showFormatted' : 'files.preview.showSource')}</wa-button
+        >
+      </div>
+      ${
+        source
+          ? plain
+          : html`<div class="efs-readme-body efs-preview-markdown" translate="no" dir="auto">
+              ${renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
+            </div>`
+      }`;
+  }
+
+  /**
    * The file's facts. A file stored elsewhere lists where (each location the record names, in
    * order: every carrier's address and web address, never inline data); `served` is where the
    * verified bytes came from, said when that was another copy of the same bytes (the digest list),
@@ -1085,7 +1127,7 @@ export class EfsFilesPreview extends EfsElement {
                   ></efs-file-editor>`
                 : html`${
                     content?.kind === 'text'
-                      ? html`<pre class="efs-preview-text" translate="no">${content.text}</pre>
+                      ? html`${this.#textView(open.file, content, t)}
                           ${content.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}`
                       : content?.kind === 'media'
                         ? this.#mediaView(content, verified.length, t)

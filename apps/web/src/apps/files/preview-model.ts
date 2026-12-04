@@ -57,6 +57,17 @@ export type PreviewState =
       readonly content?: Content;
     };
 
+/**
+ * Whether verified text is shown formatted as the EFS Markdown subset (markdown.ts): its declared
+ * media type says markdown, or the name it was listed under ends in .md or .markdown. Either is a
+ * hint, and a safe one: the formatted view escapes every value and the source is one press away.
+ */
+export function isMarkdown(declared: string | undefined, name: string | undefined): boolean {
+  const type = declared?.split(';')[0]?.trim().toLowerCase();
+  if (type === 'text/markdown' || type === 'text/x-markdown') return true;
+  return name !== undefined && /\.(md|markdown)$/i.test(name);
+}
+
 /** The two SDK functions the pane needs, injected so tests can replay recorded results. */
 export interface PreviewReads {
   openFile(efs: Efs, target: PreviewTarget, o?: ReadOpts): Promise<OpenResult>;

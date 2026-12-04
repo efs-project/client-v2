@@ -62,6 +62,8 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await withNotes(chain);
     await open(page, chain, './');
     await expect.poll(() => new URL(page.url()).hash).toBe('#/r/testnet/');
+    // The tab's title follows what's shown (docs/v1-parity.md, A1): just the product at the root.
+    await expect(page).toHaveTitle('EFS');
     chain.step('The bare root becomes the realm root, which lists its shared folder');
 
     // The root's own folders carry no label. A guest's Lens doesn't include #6, so mine/ isn't
@@ -86,11 +88,15 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect
       .poll(() => new URL(page.url()).hash)
       .toBe(`#/r/testnet/${objectLink(chain.ids.notes as string)}`);
+    await expect(page).toHaveTitle(/^\W*notes\W*· EFS$/);
 
-    // A file opens by its permanent link, in the Preview; the listing stays where it was.
+    // A file opens by its permanent link, in the Preview; the listing stays where it was. The
+    // Preview and the tab name it by the row it was opened from (F3, A1).
     await press(row(page, 'todo.txt').getByRole('link'));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
+    await expect(preview(page).locator('.efs-preview-name')).toHaveText('todo.txt');
+    await expect(page).toHaveTitle(/^\W*todo\.txt\W*· EFS$/);
     await expect(row(page, 'todo.txt')).toBeVisible();
 
     // The kind filter inside notes/: folders only. The file is counted, never silently dropped,
@@ -102,10 +108,69 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(entries(page)).toContainText('Nothing to show here.');
     await expect(entries(page)).not.toContainText('This folder is empty');
 
-    // The breadcrumb goes back to the root.
+    // The breadcrumb goes back to the root, and the title with it.
     await press(crumbs(page).first());
     await expect(row(page, 'notes')).toBeVisible();
     await expect(crumbs(page)).toHaveCount(1);
+    await expect(page).toHaveTitle('EFS');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a markdown file opened from its row shows formatted, its source one press away; raw HTML stays text', async ({
+  page,
+}) => {
+  const chain = await testChain('client-folders-markdown', 'notes/guide.md under the realm root.');
+  try {
+    await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save }) => {
+      const made = (await save(
+        await files.planCreateFolder(efs, writer, { folder: root, name: 'notes', lens }),
+      )) as { created: import('@efs/sdk/files').FolderRef };
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: made.created,
+          name: 'guide.md',
+          content: new TextEncoder().encode(
+            '# Guide\n\nSome *emphasis* and a [site](https://example.org/).\n\n- one\n- two\n\n<script>window.pwned = 1</script>\n',
+          ),
+          lens,
+        }),
+      );
+      return { notes: made.created.directory as string };
+    });
+    chain.step('anvil #0 creates notes/ and notes/guide.md under the realm root');
+    await open(page, chain, './');
+    await press(row(page, 'notes').locator('button.efs-entry-open'));
+    await press(row(page, 'guide.md').getByRole('link'));
+    await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
+
+    // Formatted by its name (an inline file declares no media type): the EFS Markdown subset,
+    // every value escaped, an https: link opened apart.
+    const md = preview(page).locator('.efs-preview-markdown');
+    await expect(md.getByRole('heading', { name: 'Guide' })).toBeVisible();
+    await expect(md.locator('em')).toHaveText('emphasis');
+    await expect(md.getByRole('link', { name: 'site' })).toHaveAttribute(
+      'rel',
+      'noopener noreferrer',
+    );
+    await expect(md.locator('li')).toHaveCount(2);
+    await expect(md).toContainText('<script>window.pwned = 1</script>');
+    await expect(md.locator('script')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
+    chain.step('guide.md shows formatted; its raw HTML stays text');
+
+    // Its source, one press away and back; the button keeps focus as its label changes.
+    const toggle = preview(page).locator('wa-button.efs-preview-source');
+    await expect(toggle).toHaveText('Show source');
+    await press(toggle);
+    await expect(preview(page).locator('.efs-preview-text')).toContainText('# Guide');
+    await expect(md).toHaveCount(0);
+    await expect(toggle).toHaveText('Show formatted');
+    await expect(toggle).toBeFocused();
+    await press(toggle);
+    await expect(md.getByRole('heading', { name: 'Guide' })).toBeVisible();
+    await expect(preview(page).locator('.efs-preview-text')).toHaveCount(0);
   } finally {
     await chain.finish();
   }

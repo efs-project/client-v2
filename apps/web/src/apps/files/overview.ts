@@ -12,7 +12,7 @@
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FolderRow } from '@efs/sdk/files';
-import { link, parseLink } from '@efs/sdk/links';
+import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -24,6 +24,7 @@ import { shortId } from './editor.ts';
 import { type ListingState, placeLens, rootFolder } from './folder-model.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
+import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
 import { type FolderNav, parentKey, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
@@ -164,22 +165,8 @@ export class EfsFilesOverview extends EfsElement {
       });
   }
 
-  /** https: opens apart; an EFS link the SDK parses opens in the app; anything else is text. */
-  #resolve: LinkResolver = (href) => {
-    if (/^https:\/\//i.test(href)) return { kind: 'external', href };
-    const location = this.host.location.get();
-    if (location.kind !== 'realm') return undefined;
-    // Only explicit object and revision links: other forms the grammar accepts (topic and home
-    // paths, which plain words can be) stay text here.
-    const parsed = parseLink(href);
-    if (parsed.status !== 'OK') return undefined;
-    if (parsed.target.kind !== 'object' && parsed.target.kind !== 'revision') return undefined;
-    return {
-      kind: 'efs',
-      href: formatRealmRoute(location.realm, parsed.canonical),
-      open: () => this.host.openLink(parsed.canonical),
-    };
-  };
+  /** Which of the README's links may be links (markdown-links.ts). */
+  #resolve: LinkResolver = (href) => resolveMarkdownLink(this.host, href);
 
   /**
    * The folder's name as shown: its row's, the root's; opened by its link, the name the walk up

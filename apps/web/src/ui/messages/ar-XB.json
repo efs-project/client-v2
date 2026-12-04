@@ -526,6 +526,8 @@
   "files.preview.binary": "\u202EThis version can't preview this kind of file. Save a copy to open it.\u202C",
   "files.preview.mismatch": "\u202EThis file says it's \u202C{$declared}\u202E, but its contents are a different kind of file, so it isn't shown. Save a copy to open it.\u202C",
   "files.preview.save": "\u202ESave a copy\u202C",
+  "files.preview.showSource": "\u202EShow source\u202C",
+  "files.preview.showFormatted": "\u202EShow formatted\u202C",
   "files.preview.truncated": "\u202EOnly the beginning is shown. Save a copy to get all of it.\u202C",
   "files.preview.attempts": "\u202ESources tried\u202C",
   "files.preview.sizeValue": "{$size :number}\u202E bytes\u202C",

@@ -6,6 +6,7 @@ import type { ByteRangeResult, OpenResult } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
 import {
   classifyContent,
+  isMarkdown,
   PREVIEW_MAX_BYTES,
   PREVIEW_MAX_CHARS,
   type PreviewReads,
@@ -227,5 +228,24 @@ describe('classifyContent', () => {
     const content = classifyContent(utf8('a'.repeat(PREVIEW_MAX_CHARS + 5)));
     expect(content).toMatchObject({ kind: 'text', truncated: true });
     expect(content.kind === 'text' && content.text.length).toBe(PREVIEW_MAX_CHARS);
+  });
+});
+
+describe('isMarkdown', () => {
+  it('by its declared type, parameters and case aside', () => {
+    expect(isMarkdown('text/markdown', undefined)).toBe(true);
+    expect(isMarkdown('Text/Markdown; charset=utf-8', undefined)).toBe(true);
+    expect(isMarkdown('text/x-markdown', 'notes')).toBe(true);
+  });
+
+  it('by the name it was listed under', () => {
+    expect(isMarkdown(undefined, 'README.md')).toBe(true);
+    expect(isMarkdown('text/plain', 'guide.MARKDOWN')).toBe(true);
+  });
+
+  it('otherwise plain text: a name that only contains .md, or no name and no type', () => {
+    expect(isMarkdown(undefined, undefined)).toBe(false);
+    expect(isMarkdown('text/plain', 'notes.md.txt')).toBe(false);
+    expect(isMarkdown(undefined, 'md')).toBe(false);
   });
 });
