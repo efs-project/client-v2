@@ -91,3 +91,7 @@ Next, in order:
 5. T4.
 6. A2: offered only when the operator configured an RPC. The person's own RPC URL is never passed to the wallet.
 7. Then F6, F7, F8, A5 and A6.
+
+## Follow-ups found on the way (not v1 parity)
+
+- **Fold finished saves (S, client).** The saves banner lists every save of this tab's journal, so it reached 508 px at 1280 × 720 after the MVP tour's saves. Since 2026-12-04 it scrolls away with the page instead of sticking (PM ruling A, with WCAG 2.4.11's scroll-padding fix), but a block that tall at the top of the page is still a lot. Fold saves that are Saved and final into one "N saved" line, keeping every save that needs the person or is still going shown in full (PM, 2026-12-04: C, a follow-up).

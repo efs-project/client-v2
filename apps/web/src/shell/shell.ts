@@ -434,9 +434,12 @@ export class EfsShell extends EfsElement {
     const mount = slot?.status === 'ready' ? slot.mount : undefined;
     const title: MessageId | undefined = slot && 'app' in slot ? slot.app.title : undefined;
     const saves = this.saves.state.get();
+    // The saves banner scrolls away with the page (PM, 2026-12-04): sticky, it grew to 508 of a
+    // 720 px screen after a few saves. A save that needs the person says so on its row too.
     return html`<wa-page
         mobile-breakpoint=${MOBILE_BREAKPOINT_PX}
         view=${this.#initialView}
+        disable-sticky="banner"
         class="efs-page"
         @click=${this.#onPageClick}
       >
