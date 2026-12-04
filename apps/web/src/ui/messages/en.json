@@ -759,6 +759,8 @@
   "saves.otherAccount": "This save was started by {$account}. Switch your wallet to that account to continue.",
   "files.edit.start": "Edit",
   "files.edit.label": "Contents of this file",
+  "files.edit.backToEditing": "Back to editing",
+  "files.edit.formattedLabel": "Your text, formatted",
   "files.edit.review": "Review and save",
   "files.edit.cancel": "Cancel",
   "files.edit.unchanged": "Make a change to save it.",

@@ -512,7 +512,24 @@ test('README from the Overview: Write a README where there is none, saved, shown
       'README.md',
     );
     await editorFor(page).locator('textarea.efs-edit-text').fill('# Notes\n\nWhat this is for.\n');
-    chain.step('Write a README: README.md in the editor');
+    // Markdown by its name: the text as it will read, one press away, and back to the same text.
+    const formatted = editorFor(page).locator('wa-button.efs-edit-formatted');
+    await expect(formatted).toHaveText('Show formatted');
+    await press(formatted);
+    await expect(
+      editorFor(page)
+        .getByRole('region', { name: 'Your text, formatted' })
+        .getByRole('heading', { name: 'Notes' }),
+    ).toBeVisible();
+    await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveCount(0);
+    await expect(formatted).toHaveText('Back to editing');
+    await expect(formatted).toBeFocused();
+    await press(formatted);
+    await expect(formatted).toHaveText('Show formatted');
+    await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
+      '# Notes\n\nWhat this is for.\n',
+    );
+    chain.step('Write a README: README.md in the editor; Show formatted and back');
     await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
     const review = page.locator('wa-dialog.efs-edit-review');
     await expect(review).toContainText(/Creates\W+README\.md\W+in/);

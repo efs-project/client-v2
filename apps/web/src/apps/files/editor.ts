@@ -63,6 +63,10 @@ import { attachNotice } from './attach-notice.ts';
 import { newFileKey } from './compose.ts';
 import { nameRuleMessage, refusalMessage } from './folder-requests.ts';
 import { checkTwin, settleTwin } from './held.ts';
+import { type Block, parseMarkdown } from './markdown.ts';
+import { resolveMarkdownLink } from './markdown-links.ts';
+import { renderMarkdown } from './markdown-view.ts';
+import { isMarkdown } from './preview-model.ts';
 import { authorLabel } from './who.ts';
 
 type EditPlanned = Extract<EditPlanResult, { status: 'PLANNED' }>;
@@ -189,6 +193,7 @@ export class EfsFileEditor extends EfsElement {
     realm: { attribute: false },
     route: { attribute: false },
     since: { attribute: false },
+    markdown: { attribute: false },
   };
   declare host: AppHost;
   declare efs: Efs;
@@ -216,8 +221,16 @@ export class EfsFileEditor extends EfsElement {
   declare resumed: boolean;
   /** The view's Lens; undefined is the SDK's default. */
   declare lens: Lens | undefined;
+  /**
+   * An edit of a file the Preview formats as markdown (isMarkdown): "Show formatted" shows the
+   * text as it will read. A new file decides by the name typed.
+   */
+  declare markdown: boolean | undefined;
 
   #text = state('');
+  /** Showing the text formatted (markdown only) instead of the text box. */
+  #formatted = state(false);
+  #parsed: { readonly text: string; readonly blocks: readonly Block[] } | undefined;
   #phase = state<Phase>({ phase: 'editing' });
   /** A held save's twin the saves don't list, as its attempt last read (#checkTwin). */
   #twinChecked = state<
@@ -1111,6 +1124,20 @@ export class EfsFileEditor extends EfsElement {
     }
   }
 
+  /**
+   * The text as it will read, formatted as the EFS Markdown subset (as the Preview shows it), in
+   * place of the text box; the text itself is unchanged.
+   */
+  #formattedView(t: Translator['t']) {
+    const text = this.#text.get();
+    if (this.#parsed?.text !== text) this.#parsed = { text, blocks: parseMarkdown(text) };
+    return html`<section class="wa-stack wa-gap-2xs" aria-label=${t('files.edit.formattedLabel')}>
+      <div class="efs-readme-body efs-preview-markdown efs-edit-preview" translate="no" dir="auto">
+        ${renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
+      </div>
+    </section>`;
+  }
+
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = this.#phase.get();
@@ -1122,6 +1149,8 @@ export class EfsFileEditor extends EfsElement {
     const busy = s.phase === 'planning' || s.phase === 'sending';
     const name = this.create ? this.#nameCheck() : undefined;
     const nameOk = !this.create || name?.status === 'VALID';
+    const markdown = this.create ? isMarkdown('', this.#name.get()) : this.markdown === true;
+    const formatted = markdown && this.#formatted.get();
     return html`<div class="wa-stack wa-gap-s efs-editor">
       ${
         this.draft !== undefined
@@ -1129,21 +1158,38 @@ export class EfsFileEditor extends EfsElement {
           : this.#keptNotice(t)
       }
       ${this.create ? this.#nameField(this.create, name, busy, t) : nothing}
-      <label class="wa-stack wa-gap-2xs">
-        <span>${t(this.create ? 'files.new.label' : 'files.edit.label')}</span>
-        <textarea
-          class="efs-edit-text"
-          translate="no"
-          spellcheck="false"
-          rows="12"
-          .value=${this.#text.get()}
-          ?readonly=${busy}
-          @input=${(event: Event) => {
-            this.#text.set((event.target as HTMLTextAreaElement).value);
-            this.#keep();
-          }}
-        ></textarea>
-      </label>
+      ${
+        formatted
+          ? this.#formattedView(t)
+          : html`<label class="wa-stack wa-gap-2xs">
+              <span>${t(this.create ? 'files.new.label' : 'files.edit.label')}</span>
+              <textarea
+                class="efs-edit-text"
+                translate="no"
+                spellcheck="false"
+                rows="12"
+                .value=${this.#text.get()}
+                ?readonly=${busy}
+                @input=${(event: Event) => {
+                  this.#text.set((event.target as HTMLTextAreaElement).value);
+                  this.#keep();
+                }}
+              ></textarea>
+            </label>`
+      }
+      ${
+        markdown
+          ? html`<div class="wa-cluster wa-gap-xs">
+              <wa-button
+                size="s"
+                appearance="plain"
+                class="efs-edit-formatted"
+                @click=${() => this.#formatted.set(!formatted)}
+                >${t(formatted ? 'files.edit.backToEditing' : 'files.preview.showFormatted')}</wa-button
+              >
+            </div>`
+          : nothing
+      }
       ${this.#walletNotice(t)}
       ${
         hold

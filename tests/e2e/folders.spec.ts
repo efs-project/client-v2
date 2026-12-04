@@ -220,6 +220,9 @@ test('a file with an unsaved edit says "Unsaved changes" in its folder, from the
     await press(row(page, 'todo.txt').getByRole('link'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
     await press(preview(page).locator('wa-button.efs-edit-start'));
+    // Not markdown: no formatted view in the editor.
+    await expect(preview(page).locator('textarea.efs-edit-text')).toBeVisible();
+    await expect(preview(page).locator('wa-button.efs-edit-formatted')).toHaveCount(0);
     await page.locator('textarea.efs-edit-text').fill('buy oat milk\n');
     // Kept as it is typed (the editor's draft store): the row beside it says so, in words, which
     // are its accessible name too (never only an icon).

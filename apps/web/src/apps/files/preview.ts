@@ -1164,6 +1164,7 @@ export class EfsFilesPreview extends EfsElement {
                     .draftKey=${this.#draftKey() ?? ''}
                     .resumed=${this.#resumed}
                     .lens=${this.#currentLens()}
+                    .markdown=${isMarkdown(open.file.mediaType, this.nav?.nameFor(open.file.file))}
                     @efs-edit-done=${this.#onEditDone}
                   ></efs-file-editor>`
                 : html`${
