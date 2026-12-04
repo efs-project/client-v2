@@ -8,7 +8,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
-import { press } from './press.ts';
+import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment } from './support.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -85,15 +85,13 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
       (await entries(page).locator('.efs-entry-name').allTextContents())
         .map((n) => n.trim())
         .filter((n) => ['docs', 'notes', 'mine'].includes(n));
-    await press(entries(page).locator('wa-select.efs-entries-sort'));
-    await press(page.locator('wa-option[value="nameDesc"]'));
+    const sort = entries(page).locator('wa-select.efs-entries-sort');
+    await choose(sort, page.locator('wa-option[value="nameDesc"]'));
     await expect.poll(order).toEqual(['notes', 'mine', 'docs']);
-    await press(entries(page).locator('wa-select.efs-entries-sort'));
-    await press(page.locator('wa-option[value="name"]'));
+    await choose(sort, page.locator('wa-option[value="name"]'));
     await expect.poll(order).toEqual(['docs', 'mine', 'notes']);
     await expect(entries(page).locator('.efs-entries-sort-partial')).toHaveCount(0);
-    await press(entries(page).locator('wa-select.efs-entries-sort'));
-    await press(page.locator('wa-option[value="listed"]'));
+    await choose(sort, page.locator('wa-option[value="listed"]'));
 
     // Into the folder: the URL is the folder's own object link (routed through openObject).
     await press(row(page, 'notes').locator('button.efs-entry-open'));

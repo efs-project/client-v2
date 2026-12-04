@@ -70,3 +70,15 @@ export async function press(target: Locator, options?: ClickOptions): Promise<vo
   }
   await target.click(options);
 }
+
+/**
+ * Picks `option` from the wa-select `select`, then waits until its list has closed for good. A
+ * press on a wa-select still running its hide animation leaves it open with no list shown, so a
+ * second choose() straight after the first could wait for an option that never appears
+ * (WebKit, about 1 run in 12, 2026-12-04 trace: reopened 43 ms after the pick).
+ */
+export async function choose(select: Locator, option: Locator): Promise<void> {
+  await press(select);
+  await press(option);
+  await expect(option).toBeHidden();
+}
