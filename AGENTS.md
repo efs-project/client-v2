@@ -24,6 +24,7 @@ The EFS SDK has no public release yet, so `vendor/` holds its packed tarballs (`
 | `pnpm test:e2e:live` | The write tests against a fresh `@efs/fixture` chain (needs `anvil` 1.8.3 on PATH, or `ANVIL_PATH`) |
 | `pnpm transcripts:record` | Re-records the write tests' transcripts from a live chain (never edit them by hand; see `docs/design/writes.md`) |
 | `pnpm preview:static` | Serves `apps/web/dist` as plain files (`--prefix /x/y/` to test path hosting) |
+| `pnpm serve:sepolia --deployment <file>` | Serves `apps/web/dist` for Sepolia with that deployment document (`serve:network` for another chain; `docs/design/shell.md`, Network configuration) |
 | `pnpm messages` | Regenerates the pseudo-locale catalogs after editing `en.json` |
 | `pnpm icons` | Regenerates the icon sprite and its typed ids after editing `APP_ICONS` in `tools/build/icons.ts` |
 
