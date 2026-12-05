@@ -20,6 +20,7 @@ import type { NetworkState } from './network-state.ts';
 import { heldMessage, touchesOf, twinStanding } from './save-hold.ts';
 import {
   answerCopy,
+  finalityWait,
   isFault,
   type SaveAction,
   saveAction,
@@ -50,6 +51,11 @@ export function describeSave(
   later?: ReadonlySet<string>,
 ): string {
   const outcome = shownOutcome(p, later);
+  const wait = finalityWait(
+    outcome,
+    'network' in network ? network.network.definition.finalityMinutes : undefined,
+  );
+  if (wait) return t(wait.id, wait.values);
   return t(
     saveMessage(outcome),
     saveValues(outcome, shortAccount, (id) => chainName(network, id, t)),

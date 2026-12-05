@@ -5,6 +5,7 @@ import en from '../ui/messages/en.json' with { type: 'json' };
 import {
   answerCopy,
   feeScheduleCopy,
+  finalityWait,
   GENERIC_STOP_CODES,
   isFault,
   OWN_STOP_CODES,
@@ -144,6 +145,19 @@ describe('saveOutcome', () => {
     for (const state of ['NOT_STARTED', 'IN_FLIGHT', 'PARTIAL', 'ABANDONED'] as const) {
       expect(saveOutcome(p({ state, final: true })).kind).not.toMatch(/^(saved|confirming)$/);
     }
+  });
+
+  it('a confirming save says how long finality takes, where the operator says so', () => {
+    expect(finalityWait({ kind: 'confirming' }, 15)).toEqual({
+      id: 'save.confirmingFor',
+      values: { minutes: '15' },
+    });
+    expect(en['save.confirmingFor']).toMatch(/\{\$minutes\}/);
+    // No estimate configured: the table's "Saved · confirming" stands.
+    expect(finalityWait({ kind: 'confirming' }, undefined)).toBeUndefined();
+    // Never for a save that is already final, or one that isn't through.
+    expect(finalityWait({ kind: 'saved' }, 15)).toBeUndefined();
+    expect(finalityWait({ kind: 'checking' }, 15)).toBeUndefined();
   });
 
   it("a reorg is the network's doing: state first, then the code", () => {

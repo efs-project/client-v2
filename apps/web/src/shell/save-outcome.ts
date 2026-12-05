@@ -436,6 +436,20 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
   damaged: 'save.damaged',
 };
 
+/**
+ * A confirming save on a chain whose operator says how long finality takes (`finalityMinutes`):
+ * "final in about N minutes", so a public chain's long wait doesn't read as stuck. Undefined
+ * otherwise, and for every other outcome: the table's words stand.
+ */
+export function finalityWait(
+  o: SaveOutcome,
+  finalityMinutes: number | undefined,
+): { readonly id: MessageId; readonly values: Record<string, string> } | undefined {
+  return o.kind === 'confirming' && finalityMinutes !== undefined
+    ? { id: 'save.confirmingFor', values: { minutes: String(finalityMinutes) } }
+    : undefined;
+}
+
 /** The message for an outcome, with the detail some outcomes add. */
 export function saveMessage(o: SaveOutcome): MessageId {
   if (o.kind === 'changed' && o.committed > 0) return 'save.changedPartly';

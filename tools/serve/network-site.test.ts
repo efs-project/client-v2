@@ -29,6 +29,7 @@ describe('network site', () => {
       core: LEDGER.toLowerCase(),
       deployment: 'deployments/sepolia.json',
       testnet: true,
+      finalityMinutes: 15,
       nativeCurrency: { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 },
     });
     // The document is served byte for byte as given.

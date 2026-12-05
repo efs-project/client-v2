@@ -639,6 +639,18 @@ describe('a public test network: testnet and nativeCurrency', () => {
     expect(issues).toContainEqual({ at: ['networks', 0, 'testnet'], kind: 'invalidValue' });
   });
 
+  it('keeps a whole number of finality minutes from 2 to 240, and refuses others with an issue', () => {
+    expect(first({ finalityMinutes: 15 }).network.finalityMinutes).toBe(15);
+    for (const finalityMinutes of [1, 2.5, 241, '15', null]) {
+      const { network, issues } = first({ finalityMinutes });
+      expect(network).not.toHaveProperty('finalityMinutes');
+      expect(issues).toContainEqual({
+        at: ['networks', 0, 'finalityMinutes'],
+        kind: 'invalidValue',
+      });
+    }
+  });
+
   it('keeps a well-formed native currency', () => {
     expect(first({ nativeCurrency: ETH }).network.nativeCurrency).toEqual(ETH);
   });

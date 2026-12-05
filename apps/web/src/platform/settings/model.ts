@@ -56,6 +56,12 @@ export interface NetworkDefinition {
    */
   readonly nativeCurrency?: NativeCurrency;
   /**
+   * About how long a save takes to become final here, in whole minutes (2–240): a confirming save
+   * says so, so a long wait on a public chain (Sepolia: about 15) doesn't read as stuck. The
+   * operator's estimate, shown as one; absent, the save says only "confirming".
+   */
+  readonly finalityMinutes?: number;
+  /**
    * The deployment's ledger proxy address, lowercase: with chainId it identifies the realm in
    * full-form links (`eip155:<chainId>/0x<ledger>`). Cross-checked against the deployment.
    */
@@ -696,6 +702,20 @@ export function readConfig(raw: unknown): ConfigRead {
         };
       else if (item.testnet !== false)
         issues.push({ at: ['networks', index, 'testnet'], kind: 'invalidValue' });
+    }
+    if (item.finalityMinutes !== undefined) {
+      const minutes = item.finalityMinutes;
+      if (
+        typeof minutes === 'number' &&
+        Number.isInteger(minutes) &&
+        minutes >= 2 &&
+        minutes <= 240
+      )
+        networks[networks.length - 1] = {
+          ...(networks.at(-1) as NetworkDefinition),
+          finalityMinutes: minutes,
+        };
+      else issues.push({ at: ['networks', index, 'finalityMinutes'], kind: 'invalidValue' });
     }
     const currency = readNativeCurrency(item.nativeCurrency, issues, ['networks', index]);
     if (currency)
