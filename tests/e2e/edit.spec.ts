@@ -60,6 +60,8 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
     await expect(review).toContainText(
       "it's refused if what you're editing changes before it lands",
     );
+    // "Saved as" is named by what it shows (a short account), not a hidden padded principal.
+    await expect(review.locator('.efs-facts [title]')).toHaveCount(0);
     await press(review.locator('wa-button.efs-review-send'));
     chain.step('Send: runSequence (one part, one eth_sendTransaction)');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');

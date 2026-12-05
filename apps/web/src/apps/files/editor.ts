@@ -920,7 +920,8 @@ export class EfsFileEditor extends EfsElement {
           <dt>${t('review.layout')}</dt>
           <dd><code translate="no">${r.layout}</code></dd>
           <dt>${t('review.author')}</dt>
-          <dd><code translate="no" dir="ltr" class="efs-hash" title=${r.author}>${this.#authorLabel(r.author)}</code></dd>
+          <!-- No title: it would make the padded principal this value's name, not what shows. -->
+          <dd><code translate="no" dir="ltr" class="efs-hash">${this.#authorLabel(r.author)}</code></dd>
           <dt>${t('review.parts')}</dt>
           <dd>${r.parts}</dd>
           <dt>${t('review.revision')}</dt>
