@@ -790,6 +790,7 @@
   "save.noticeFee": "\u202EThis network's fee changed. Writes still work; the site's operator needs to update its network settings.\u202C",
   "review.gasOverOne": "\u202EThis save needs a gas limit of about \u202C{$gas :integer}\u202E. If your wallet shows a lower limit, raise it to at least this, or the save will fail.\u202C",
   "review.gasOverPart": "\u202EPart \u202C{$part :integer}\u202E needs a gas limit of about \u202C{$gas :integer}\u202E. If your wallet shows a lower limit, raise it to at least this, or the save will fail.\u202C",
+  "review.gasOverParts": "\u202EParts \u202C{$from :integer}\u202E to \u202C{$to :integer}\u202E need a gas limit of about \u202C{$gas :integer}\u202E. If your wallet shows a lower limit, raise it to at least this, or the save will fail.\u202C",
   "review.gasTooLarge": "\u202EThis save is too large for one transaction; it needs to be split into \u202C{$parts :integer}\u202E transactions. Nothing was sent.\u202C",
   "save.fundsNoLimit": "\u202EYour wallet needs enough to cover this save's gas limit; a save is charged only the gas it uses. Add funds, then send it again.\u202C",
   "save.fundsChecking": "\u202EYour wallet needs enough to cover the gas limit of \u202C{$gasLimit :integer}\u202E; a save is charged only the gas it uses. Checking whether it went out…\u202C",

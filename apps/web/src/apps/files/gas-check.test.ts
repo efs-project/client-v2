@@ -2,7 +2,7 @@ import type { DeploymentInfo } from '@efs/sdk';
 import type { EfsWriter, SequencePartInput } from '@efs/sdk/actions';
 import { describe, expect, it, vi } from 'vitest';
 import en from '../../ui/messages/en.json' with { type: 'json' };
-import { anyFlagged, checkGas, type GasRules } from './gas-check.ts';
+import { anyFlagged, checkGas, type GasRules, gasRuns } from './gas-check.ts';
 
 const CAP = 16_777_216n;
 const D = {} as DeploymentInfo;
@@ -77,7 +77,34 @@ describe('checkGas', () => {
     expect(await checkGas(big, D, writer([], false), [part(60_000_000)])).toEqual({ kind: 'none' });
   });
 
+  it('groups consecutive parts with the same figure: a single part, a run, a run broken by another figure or a gap', () => {
+    expect(gasRuns([])).toEqual([]);
+    expect(gasRuns([{ part: 1, gas: 77_000_000 }])).toEqual([{ from: 1, to: 1, gas: 77_000_000 }]);
+    const run = Array.from({ length: 17 }, (_, i) => ({ part: i + 2, gas: 77_000_000 }));
+    expect(gasRuns(run)).toEqual([{ from: 2, to: 18, gas: 77_000_000 }]);
+    expect(
+      gasRuns([
+        { part: 1, gas: 70_000_000 },
+        { part: 2, gas: 77_000_000 },
+        { part: 3, gas: 77_000_000 },
+        { part: 4, gas: 78_000_000 },
+        { part: 5, gas: 77_000_000 },
+        // Part 6 wasn't flagged: 7 starts a new run, even at the same figure.
+        { part: 7, gas: 77_000_000 },
+      ]),
+    ).toEqual([
+      { from: 1, to: 1, gas: 70_000_000 },
+      { from: 2, to: 3, gas: 77_000_000 },
+      { from: 4, to: 4, gas: 78_000_000 },
+      { from: 5, to: 5, gas: 77_000_000 },
+      { from: 7, to: 7, gas: 77_000_000 },
+    ]);
+  });
+
   it("uses the PM's words", () => {
+    expect(en['review.gasOverParts']).toBe(
+      'Parts {$from :integer} to {$to :integer} need a gas limit of about {$gas :integer}. If your wallet shows a lower limit, raise it to at least this, or the save will fail.',
+    );
     expect(en['review.gasOverOne']).toBe(
       'This save needs a gas limit of about {$gas :integer}. If your wallet shows a lower limit, raise it to at least this, or the save will fail.',
     );

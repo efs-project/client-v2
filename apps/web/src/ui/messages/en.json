@@ -790,6 +790,7 @@
   "save.noticeFee": "This network's fee changed. Writes still work; the site's operator needs to update its network settings.",
   "review.gasOverOne": "This save needs a gas limit of about {$gas :integer}. If your wallet shows a lower limit, raise it to at least this, or the save will fail.",
   "review.gasOverPart": "Part {$part :integer} needs a gas limit of about {$gas :integer}. If your wallet shows a lower limit, raise it to at least this, or the save will fail.",
+  "review.gasOverParts": "Parts {$from :integer} to {$to :integer} need a gas limit of about {$gas :integer}. If your wallet shows a lower limit, raise it to at least this, or the save will fail.",
   "review.gasTooLarge": "This save is too large for one transaction; it needs to be split into {$parts :integer} transactions. Nothing was sent.",
   "save.fundsNoLimit": "Your wallet needs enough to cover this save's gas limit; a save is charged only the gas it uses. Add funds, then send it again.",
   "save.fundsChecking": "Your wallet needs enough to cover the gas limit of {$gasLimit :integer}; a save is charged only the gas it uses. Checking whether it went out…",

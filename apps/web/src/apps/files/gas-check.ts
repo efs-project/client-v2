@@ -87,6 +87,19 @@ export async function checkGas(
   return over.length > 0 ? { kind: 'over', total: parts.length, parts: over } : { kind: 'none' };
 }
 
+/** Consecutive parts with the same (rounded) figure, as one run (PM, 2026-12-05: no 20 lines). */
+export function gasRuns(
+  parts: readonly { readonly part: number; readonly gas: number }[],
+): readonly { readonly from: number; readonly to: number; readonly gas: number }[] {
+  const runs: { from: number; to: number; gas: number }[] = [];
+  for (const { part, gas } of parts) {
+    const last = runs.at(-1);
+    if (last && last.to + 1 === part && last.gas === gas) last.to = part;
+    else runs.push({ from: part, to: part, gas });
+  }
+  return runs;
+}
+
 /**
  * The review's words for a check: a line per part over the cap ("This save needs…" for a save of
  * one part, else "Part k needs…"), or the refusal (the review's Send is disabled with it).
@@ -99,10 +112,14 @@ export function gasLines(check: GasCheck | undefined, t: Translator['t']) {
       <p>${t('review.gasTooLarge', { parts: check.parts })}</p></wa-callout
     >`;
   }
-  return check.parts.map(
-    ({ part, gas }) =>
+  return gasRuns(check.parts).map(
+    ({ from, to, gas }) =>
       html`<p class="efs-review-gas">${
-        check.total === 1 ? t('review.gasOverOne', { gas }) : t('review.gasOverPart', { part, gas })
+        check.total === 1
+          ? t('review.gasOverOne', { gas })
+          : from === to
+            ? t('review.gasOverPart', { part: from, gas })
+            : t('review.gasOverParts', { from, to, gas })
       }</p>`,
   );
 }
