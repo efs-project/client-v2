@@ -3,7 +3,7 @@
 // against a deployment that hasn't been checked.
 
 import type { AppHost } from '../../shell/apps.ts';
-import { openSettings } from '../../shell/network-indicator.ts';
+import { noDeploymentAt, openSettings } from '../../shell/network-indicator.ts';
 import { html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
@@ -52,6 +52,25 @@ export function readerNotice(from: Element, host: AppHost, t: Translator['t']) {
   switch (reader.status) {
     case 'PINNED':
       if (reader.pin.status === 'VERIFIED') return undefined;
+      {
+        const block = noDeploymentAt(reader);
+        // Nothing deployed at this address on this network as of that block; a deploy can
+        // still land, so Check again stays (PM, 2026-12-05).
+        if (block !== undefined)
+          return callout(
+            'warning',
+            'files.reader.noDeployment',
+            { ...name, block: block.toString() },
+            html`<div class="wa-cluster wa-gap-xs">
+              <wa-button size="s" class="efs-reader-retry" @click=${() => host.retryReader()}
+                ><span slot="start">${appIcon('rotate-right')}</span>${t(
+                  'files.reader.checkAgain',
+                )}</wa-button
+              >
+              ${settingsButton}
+            </div>`,
+          );
+      }
       if (reader.pin.status === 'MISMATCH') {
         return callout('danger', 'files.reader.mismatch', name, settingsButton);
       }

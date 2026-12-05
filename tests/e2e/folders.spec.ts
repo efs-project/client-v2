@@ -304,6 +304,38 @@ test('a file link opened fresh lists nothing until asked; a folder link survives
   }
 });
 
+test('a deployment document whose contracts have no code here says so, at a block, with Check again; never "unreachable"', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-pin-no-code',
+    "The fixture chain, served a deployment document whose LedgerReads address has no code on it (a deploy not made yet, or the wrong network): the pin is MISMATCH with code: LedgerReads absent at a block (sdk-v2 ec8f7e7), and the client says there's no EFS deployment here as of that block. Check again pins again.",
+  );
+  try {
+    const doc = JSON.parse(chain.deployment) as { readers: { ledgerReads: string } };
+    doc.readers.ledgerReads = '0x000000000000000000000000000000000000dEaD';
+    await chain.attach(page);
+    await serveConfig(page);
+    await serveDeployment(page, JSON.stringify(doc));
+    await page.goto('./');
+    await booted(page);
+    const indicator = page.locator('efs-network-indicator');
+    await expect(indicator).toContainText(/Testnet\W*· no EFS deployment/);
+    const notice = page.getByRole('main').locator('.efs-reader-notice').first();
+    await expect(notice.locator('p').first()).toHaveText(
+      /^There's no EFS deployment at this address on\W*Testnet\W*\(as of block\W*\d+\W*\)\.$/,
+    );
+    await expect(notice).not.toContainText('reach');
+    chain.step('Open the root: the pin finds no code at LedgerReads');
+    await press(notice.locator('wa-button.efs-reader-retry'));
+    await expect(indicator).toContainText(/no EFS deployment/);
+    await expect(notice).toContainText("There's no EFS deployment at this address");
+    chain.step('Check again: the pin reads again and finds the same');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('an object link to nothing reads as not found yet, never as gone for good (openFile, then openObject): Try again reads it again; never a folder', async ({
   page,
 }) => {

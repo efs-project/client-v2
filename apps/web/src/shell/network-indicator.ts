@@ -28,6 +28,23 @@ export interface IndicatorView {
   readonly busy?: boolean;
 }
 
+/**
+ * The block at which the pin found no code at the deployment document's LedgerReads (sdk-v2
+ * ec8f7e7: MISMATCH, a `code: LedgerReads` row `absent`, at `basis.blockNumber`): nothing is
+ * deployed at this address on this network, at least not yet. Any other MISMATCH is a wrong
+ * deployment document, and undefined here.
+ */
+export function noDeploymentAt(reader: ReaderState): bigint | undefined {
+  if (reader.status !== 'PINNED' || reader.pin.status !== 'MISMATCH') return undefined;
+  // Only when absence is all the pin found: a contract with other code here (or any other row) is a wrong deployment,
+  // and the louder mismatch must not be softened into "no deployment".
+  const rows = reader.pin.mismatches;
+  const absentOnly = rows.every((m) => m.what.startsWith('code: ') && m.actual === 'absent');
+  return absentOnly && rows.some((m) => m.what === 'code: LedgerReads')
+    ? reader.pin.basis.blockNumber
+    : undefined;
+}
+
 /** What the header says, from the configured network and the reader session. Pure, so tested. */
 export function indicatorView(network: NetworkState, reader: ReaderState): IndicatorView {
   if (network.status === 'NONE') {
@@ -72,6 +89,15 @@ export function indicatorView(network: NetworkState, reader: ReaderState): Indic
           icon: 'circle-check',
           message: 'network.indicator.verified',
           values: { ...name, endpoint: reader.pin.basis.endpoint },
+        };
+      }
+      if (noDeploymentAt(reader) !== undefined) {
+        // Not deployed here (yet): a deploy can still land, so a warning, not a wrong document.
+        return {
+          variant: 'warning',
+          icon: 'triangle-exclamation',
+          message: 'network.indicator.noDeployment',
+          values: name,
         };
       }
       if (reader.pin.status === 'MISMATCH') {
