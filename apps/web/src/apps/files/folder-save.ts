@@ -1463,7 +1463,12 @@ export class EfsFolderSave extends EfsElement {
           check === 'ok' || check === 'empty' || check === 'pending'
             ? nothing
             : html`<p class="efs-folder-name-error efs-link-rule" role="alert">
-                ${t(LOCATOR_RULE[check])}
+                ${t(
+                  // A name in a web3:// address stands for a contract: the fix is its 0x address.
+                  check === 'mutable' && isWeb3(locator)
+                    ? 'files.link.mutableWeb3Rule'
+                    : LOCATOR_RULE[check],
+                )}
               </p>`
         }
         ${

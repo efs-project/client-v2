@@ -191,6 +191,7 @@
   "files.link.invalid": "\u202EThe network doesn't accept this address. Check it and try again.\u202C",
   "files.link.encryptedRule": "\u202EThis is an encrypted Swarm address: it carries its own key, so a public record of it would let anyone read the file. Link an unencrypted upload instead.\u202C",
   "files.link.mutableRule": "\u202EThat's a name, which can be pointed at other content later. Use the content's own address (for Swarm, its 64-character reference).\u202C",
+  "files.link.mutableWeb3Rule": "\u202EThat's a name, which can be pointed at another contract later. Use the contract's 0x address.\u202C",
   "files.link.unpublishableRule": "\u202EThis address can't be published as it is: remove any #part, give a web3:// address its chain id, or use a shorter one.\u202C",
   "files.link.readOnce": "\u202EThe review reads it once through \u202C{$hosts}\u202E to check it matches this file, so they'll see your IP address and which address is checked.\u202C",
   "files.verify.noGatewayIpfs": "\u202EYou have no IPFS gateway, so this app can't read it back to check it. Add one, or use public gateways.\u202C",

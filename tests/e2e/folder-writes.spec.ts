@@ -2269,6 +2269,11 @@ test("Store it elsewhere and link it at a web3:// address (F9): read back from t
       .locator('input.efs-upload-input')
       .setInputFiles({ name: 'far.txt', mimeType: 'text/plain', buffer: Buffer.from(SEEDED) });
     await press(dialog(page).locator('wa-button.efs-link-offer'));
+    // A name (ENS) where a web3:// address wants a contract: the fix it names is the 0x address.
+    await dialog(page).locator('wa-input.efs-link-locator input').fill('web3://efs.eth:31337/');
+    await expect(dialog(page).locator('.efs-link-rule')).toHaveText(
+      "That's a name, which can be pointed at another contract later. Use the contract's 0x address.",
+    );
     await dialog(page).locator('wa-input.efs-link-locator input').fill(elsewhere);
     await expect(dialog(page).locator('.efs-link-rule')).toHaveCount(0);
     await press(dialog(page).locator('wa-button.efs-link-review'));
