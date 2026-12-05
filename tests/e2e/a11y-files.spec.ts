@@ -72,6 +72,42 @@ async function slowNameCheck(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Holds back the RPC answers asked for while a dialog hides, until it has hidden and given focus
+ * back (wa-after-hide): the re-read after a save then replaces the row whose button just got focus
+ * back, the race a slow network brings (Firefox met it about 1 run in 10). Returns how many
+ * answers were held, so a test can show the race happened.
+ */
+async function rereadAfterFocusReturns(page: Page): Promise<() => number> {
+  await page.evaluate(() => {
+    const w = globalThis as unknown as { efsDialog: string };
+    w.efsDialog = 'open';
+    const on = (type: string, state: string) =>
+      document.addEventListener(
+        type,
+        (event) => {
+          if ((event.target as Element).localName === 'wa-dialog') w.efsDialog = state;
+        },
+        true,
+      );
+    on('wa-hide', 'hiding');
+    on('wa-after-hide', 'hidden');
+  });
+  const state = () =>
+    page.evaluate(() => (globalThis as unknown as { efsDialog: string }).efsDialog);
+  let held = 0;
+  // Registered after the chain's own route, so it runs first; fallback() hands on to it.
+  await page.route(/^(https:\/\/rpc\.example\.net|http:\/\/127\.0\.0\.1:8545)\//, async (route) => {
+    if ((await state().catch(() => '')) === 'hiding') {
+      held++;
+      await expect.poll(state).toBe('hidden');
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    await route.fallback();
+  });
+  return () => held;
+}
+
 /** Focus is somewhere meaningful, never dropped on the page. */
 async function focusKept(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
@@ -137,8 +173,13 @@ test('Rename by keyboard: the name is selected for editing, a refused name is an
     await page.keyboard.press('Enter');
     await expect(dialog(page)).toContainText(/Rename\W+draft\.txt\W+to\W+final\.txt/);
     expect(await axe(page), 'rename review').toEqual([]);
+    const held = await rereadAfterFocusReturns(page);
     await activate(page, send(page));
     await expect(row(page, 'final.txt')).toBeVisible();
+    // Focus went back to draft.txt's Rename, then the re-read replaced that row: the listing
+    // keeps focus (not the page), as when the dialog's trigger is already gone.
+    expect(held(), 'answers held while the dialog hid').toBeGreaterThan(0);
+    await expect(entries(page).locator('.efs-listing')).toBeFocused();
     await focusKept(page);
     expect(sendRequests(chain)).toHaveLength(1);
     await chain.idle(500);

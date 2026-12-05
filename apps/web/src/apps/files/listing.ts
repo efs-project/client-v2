@@ -179,6 +179,11 @@ export class EfsFilesListing extends EfsElement {
   #selected = state<ReadonlyMap<string, SelectedItem>>(new Map());
   /** Why the last upload didn't start (several files, or one too large to read). */
   #uploadNote = state<'files.upload.oneAtATime' | 'files.upload.tooBig' | undefined>(undefined);
+  /**
+   * What last took focus in this pane. A re-read can replace its row (a rename, a move or a
+   * removal landing) after a dialog has given focus back to it: focus then drops to the page.
+   */
+  #focused: Element | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -186,6 +191,28 @@ export class EfsFilesListing extends EfsElement {
 
   start(scope: OwnerScope): void {
     this.#scope = scope;
+    this.addEventListener(
+      'focusin',
+      (event) => {
+        this.#focused = event.target as Element;
+      },
+      { signal: scope.signal },
+    );
+    // Focus left for nothing while its element stays (a click on the page's background, or
+    // another window): a later re-read removing that element isn't a loss, so focus isn't taken.
+    // Checked a moment later: Chromium fires focusout as it removes the focused element, while
+    // the element is still connected.
+    this.addEventListener(
+      'focusout',
+      (event) => {
+        if (event.relatedTarget !== null) return;
+        const left = event.target as Element;
+        setTimeout(() => {
+          if (left.isConnected && this.#focused === left) this.#focused = undefined;
+        });
+      },
+      { signal: scope.signal },
+    );
     effect(scope, () => {
       const s = this.#state.get();
       queueMicrotask(() => this.shown?.set(s?.phase === 'load-failed' ? undefined : s));
@@ -1140,6 +1167,21 @@ export class EfsFilesListing extends EfsElement {
         .lens=${efs && place ? this.#lens(efs, place) : undefined}
         .keyOf=${this.#keyOf}
       ></efs-files-folder-save>`;
+  }
+
+  /**
+   * A render removed what had focus (its row, replaced by a re-read) and focus fell to the page:
+   * the Entries pane takes it, as it does when a dialog's trigger is gone (#onFocusLost). Seen in
+   * Firefox when Rename's dialog finished closing, and gave focus back to the old row's Rename,
+   * just before the re-read replaced that row.
+   */
+  override updated(): void {
+    const lost = this.#focused;
+    if (!lost || lost.isConnected) return;
+    this.#focused = undefined;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    this.querySelector<HTMLElement>('.efs-listing')?.focus();
   }
 
   /** The folder dialog closed and its trigger is gone: the Entries pane takes focus. */
