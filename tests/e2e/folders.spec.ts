@@ -101,7 +101,9 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect
       .poll(() => new URL(page.url()).hash)
       .toBe(`#/r/testnet/${objectLink(chain.ids.notes as string)}`);
-    await expect(page).toHaveTitle(/^\W*notes\W*· EFS$/);
+    // No bidi isolates in the tab's title for a left-to-right name (tab strips draw them as
+    // spaces): exactly "notes · EFS".
+    await expect(page).toHaveTitle('notes · EFS');
 
     // A file opens by its permanent link, in the Preview; the listing stays where it was. The
     // Preview and the tab name it by the row it was opened from (F3, A1).

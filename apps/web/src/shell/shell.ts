@@ -194,7 +194,14 @@ export class EfsShell extends EfsElement {
       const slot = this.#slot.get();
       const name = slot?.status === 'ready' ? slot.mount.title?.get() : undefined;
       const t = this.translator.t.bind(this.translator);
-      const text = name ? t('shell.title.place', { name }) : t('shell.title.bare');
+      const placed = name ? t('shell.title.place', { name }) : t('shell.title.bare');
+      // MF2 wraps the name in bidi isolates (U+2068…U+2069), which tab strips draw as spaces. They
+      // stay only where they do something: a name with a right-to-left letter, or a
+      // right-to-left page, where they keep "· EFS" on its side. The DOM keeps them everywhere.
+      const text =
+        (name && RTL_LETTER.test(name)) || this.translator.dir === 'rtl'
+          ? placed
+          : placed.replace(BIDI_ISOLATES, '');
       if (document.title !== text) document.title = text;
     });
     // Realm links are kept in canonical form (lowercase ledger, trailing slash), in place.
@@ -576,6 +583,12 @@ export class EfsShell extends EfsElement {
       ></efs-settings-panel>`;
   }
 }
+
+/** A right-to-left letter: Hebrew, Arabic and the scripts beside them, in both planes. */
+const RTL_LETTER =
+  /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+/** The bidi isolate controls (LRI, RLI, FSI, PDI). */
+const BIDI_ISOLATES = /[\u2066-\u2069]/g;
 
 /** A save's news for the live regions: its words, said assertively or politely. */
 interface News {
