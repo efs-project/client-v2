@@ -155,6 +155,11 @@ Browser storage belongs to an origin, and how a copy is hosted decides what its 
   - no IPV6 literals, because CSP can't allow them.
 - **The header shows the active network and endpoint label** ("a default endpoint is named input, never invisible authority").
 - A local node reached from an HTTPS-hosted copy triggers the browser's local-network permission prompt. The UI must distinguish "blocked by browser permission" from "node down".
+- **A public network's own fields** (all optional, the operator's to set):
+  - `testnet: true` puts a "Test network" tag beside the network's name in the header (and in its accessible name).
+  - `nativeCurrency` (`{ name, symbol, decimals: 18 }`, as EIP-3085 has it): a wallet that answers "unknown chain" (4902) to Switch is offered "Add <network> to your wallet" (`wallet_addEthereumChain`, one more prompt, from a click). Only the operator's https RPC endpoints are handed to the wallet, never the person's own (theirs may carry a key); with none, nothing is offered.
+  - `finalityMinutes` (2–240): a confirming save says it "becomes final in about N minutes, with or without this page open", so a public chain's wait (Sepolia: about 15) doesn't read as stuck. Absent, it says only "Saved · confirming".
+- **Serving the build for one network:** `pnpm serve:sepolia --deployment <efs-deployment.json>` serves `apps/web/dist` with an `efs.config.json` for Sepolia (publicnode RPC, `testnet`, `nativeCurrency`, `finalityMinutes: 15`) and the document, both from memory, so nothing is written into the build. `pnpm serve:network` takes `--chain-id --label --rpc --currency --testnet --finality-minutes` for any other chain. A document for another chain, one that isn't JSON or one with no core is refused at start. Against a local fork, pass `--rpc http://127.0.0.1:<port>/`.
 
 ## Appearance and themes
 
