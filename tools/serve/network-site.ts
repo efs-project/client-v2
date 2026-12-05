@@ -15,7 +15,16 @@ export const PRESETS = {
   sepolia: {
     label: 'Sepolia',
     chainId: 11155111,
-    rpcs: [{ url: 'https://ethereum-sepolia-rpc.publicnode.com/', label: 'PublicNode' }],
+    // Order matters for writes. PublicNode (Geth) caps eth_estimateGas at 50,000,000 gas on most
+    // backends (and some cap eth_call at 2^24), while a 16 KiB upload part needs about 59M and the
+    // span tail about 78M: with it first, every upload over a few KiB fails at the estimate.
+    // Tenderly's public gateway has no cap, so it goes first (SDK dev's read-only probe,
+    // 2026-12-05). An endpoint the person adds in Settings (one with their own key) belongs ahead
+    // of both; no key is ever committed here.
+    rpcs: [
+      { url: 'https://sepolia.gateway.tenderly.co/', label: 'Tenderly' },
+      { url: 'https://ethereum-sepolia-rpc.publicnode.com/', label: 'PublicNode' },
+    ],
     testnet: true,
     nativeCurrency: { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 },
     // Two epochs of 32 twelve-second slots is 12.8 minutes; a save sent mid-epoch waits longer.

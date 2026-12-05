@@ -15,6 +15,15 @@ const sepolia = (deployment: unknown, extra: Partial<SiteOptions> = {}): SiteOpt
 });
 
 describe('network site', () => {
+  it("lists Sepolia's uncapped RPC first: PublicNode caps eth_estimateGas below an upload part", () => {
+    expect(PRESETS.sepolia.rpcs.map((r) => r.url)).toEqual([
+      'https://sepolia.gateway.tenderly.co/',
+      'https://ethereum-sepolia-rpc.publicnode.com/',
+    ]);
+    // Never a committed key: both are public, keyless URLs.
+    for (const r of PRESETS.sepolia.rpcs) expect(new URL(r.url).pathname).toBe('/');
+  });
+
   it('writes a config the client accepts, for a document of this chain', () => {
     const result = siteFiles(sepolia({ chainId: 11155111, ledger: LEDGER }));
     if ('error' in result) throw new Error(result.error);
