@@ -361,6 +361,19 @@ export class EfsSettingsPanel extends EfsElement {
         >
         <p class="efs-quiet">${t('settings.content.publisherLocationsHint')}</p>
       </div>
+      <div class="wa-stack wa-gap-2xs">
+        <wa-switch
+          class="efs-bundle-steps"
+          ?checked=${settings.saving.bundle}
+          ?disabled=${readOnly}
+          @change=${(event: Event) => {
+            const on = (event.target as HTMLInputElement).checked;
+            void this.#save((s) => ({ ...s, saving: { ...s.saving, bundle: on } }));
+          }}
+          >${t('settings.saving.bundle')}</wa-switch
+        >
+        <p class="efs-quiet">${t('settings.saving.bundleHint')}</p>
+      </div>
       ${list('rpcs', 'settings.network.rpcs', 'rpc')}
       ${CARRIERS.map((c) => list(GATEWAY_LIST[c], GATEWAYS_HEADING[c], 'gateway'))}
       ${

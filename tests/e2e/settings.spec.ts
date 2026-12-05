@@ -235,3 +235,26 @@ test("an imported file says every part it won't keep, where and why, before anyt
   await expect(rpcList(page)).toContainText('Socket');
   await expect(rpcList(page)).not.toContainText('Plain');
 });
+
+test('bundling steps into one approval is on by default; turning it off is saved and kept', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await booted(page);
+  await openSettings(page);
+  const bundle = page.locator('wa-switch.efs-bundle-steps');
+  await expect(bundle).toHaveText(/Bundle steps into one approval when the wallet can/);
+  await expect(bundle).toHaveAttribute('checked', '');
+
+  await press(bundle);
+  await expect(bundle).not.toHaveAttribute('checked');
+  const downloading = page.waitForEvent('download');
+  await press(page.getByRole('button', { name: 'Export' }));
+  const exported = JSON.parse(readFileSync(await (await downloading).path(), 'utf8'));
+  expect(exported).toMatchObject({ saving: { bundle: false } });
+
+  await page.reload();
+  await booted(page);
+  await openSettings(page);
+  await expect(page.locator('wa-switch.efs-bundle-steps')).not.toHaveAttribute('checked');
+});

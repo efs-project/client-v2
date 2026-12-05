@@ -735,6 +735,8 @@
   "files.preview.loadFailed": "\u202EPart of this client didn't load, so the file can't be shown. Try again reloads the page.\u202C",
   "settings.content.publisherLocations": "\u202EAlso fetch files from publishers' own web addresses\u202C",
   "settings.content.publisherLocationsHint": "\u202ESome files are stored on their publisher's own server, which can then see your IP address. Off by default.\u202C",
+  "settings.saving.bundle": "\u202EBundle steps into one approval when the wallet can\u202C",
+  "settings.saving.bundleHint": "\u202ESome saves take several steps. When your wallet supports it, they go together for one approval. Turn this off if your wallet has trouble with that; each step then asks on its own. On by default.\u202C",
   "files.preview.publisherHost": "\u202EThis file is stored at \u202C{$host}\u202E. Loading it from there lets \u202C{$host}\u202E see your IP address.\u202C",
   "files.preview.alwaysAllow": "\u202EAlways allow in Settings\u202C",
   "files.preview.loadFromHost": "\u202ELoad from \u202C{$host}",

@@ -51,6 +51,11 @@ export interface SavingHost {
   readonly availability: ReadonlySignal<WriterAvailability>;
   /** Opens the wallet dialog: Connect, or Switch network. Call only from a click. */
   requestWallet(): void;
+  /**
+   * How a save's steps go to the wallet (Settings, "Bundle steps into one approval when the
+   * wallet can"): the SDK's `batch` for runSequence and resume, read at each send.
+   */
+  batch(): 'auto' | 'never';
   /** The writer for the connected account, created on first use; undefined unless READY. */
   writer(): Promise<EfsWriter | undefined>;
   /** The saves the banner shows (open, confirming, just saved), newest first. */

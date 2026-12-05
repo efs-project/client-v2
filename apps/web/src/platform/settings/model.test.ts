@@ -207,6 +207,25 @@ describe('readSettings content', () => {
   });
 });
 
+describe('readSettings saving', () => {
+  it('bundling steps into one approval is on unless explicitly false; a wrong type is said', () => {
+    for (const value of [undefined, true, 'no', 0]) {
+      const read = readSettings({ schema: 'efs-settings/1', saving: { bundle: value } });
+      expect(read.status === 'OK' && read.settings.saving.bundle).toBe(true);
+    }
+    expect(readSettings(undefined)).toMatchObject({ settings: { saving: { bundle: true } } });
+    const off = readSettings({ schema: 'efs-settings/1', saving: { bundle: false } });
+    expect(off.status === 'OK' && off.settings.saving.bundle).toBe(false);
+    const wrong = readSettings({ schema: 'efs-settings/1', saving: { bundle: 'no' } });
+    expect(wrong.status === 'OK' && wrong.issues).toEqual([
+      { at: ['saving', 'bundle'], kind: 'invalidValue' },
+    ]);
+    // An older record with no saving section: on, and nothing to say.
+    const older = readSettings({ schema: 'efs-settings/1' });
+    expect(older.status === 'OK' && older.issues).toEqual([]);
+  });
+});
+
 describe('findNetwork', () => {
   it('resolves an alias by id and the full form by chain id and ledger', () => {
     expect(findNetwork(config, { kind: 'alias', id: 'other' })?.id).toBe('other');

@@ -26,6 +26,7 @@ const TOP: Readonly<Record<string, MessageId>> = {
   'network.selected': 'settings.network.select',
   content: 'settings.issue.place.content',
   'content.publisherLocations': 'settings.content.publisherLocations',
+  'saving.bundle': 'settings.saving.bundle',
 };
 
 const LISTS: Readonly<Record<string, MessageId>> = {

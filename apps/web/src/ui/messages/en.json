@@ -735,6 +735,8 @@
   "files.preview.loadFailed": "Part of this client didn't load, so the file can't be shown. Try again reloads the page.",
   "settings.content.publisherLocations": "Also fetch files from publishers' own web addresses",
   "settings.content.publisherLocationsHint": "Some files are stored on their publisher's own server, which can then see your IP address. Off by default.",
+  "settings.saving.bundle": "Bundle steps into one approval when the wallet can",
+  "settings.saving.bundleHint": "Some saves take several steps. When your wallet supports it, they go together for one approval. Turn this off if your wallet has trouble with that; each step then asks on its own. On by default.",
   "files.preview.publisherHost": "This file is stored at {$host}. Loading it from there lets {$host} see your IP address.",
   "files.preview.alwaysAllow": "Always allow in Settings",
   "files.preview.loadFromHost": "Load from {$host}",

@@ -154,6 +154,14 @@ export interface UserSettings {
      */
     readonly publisherLocations: boolean;
   };
+  readonly saving: {
+    /**
+     * Bundle a save's steps into one approval when the wallet can (the SDK's `batch: "auto"`).
+     * On by default; off sends each step for its own approval (`"never"`), for a wallet whose
+     * bundling misbehaves.
+     */
+    readonly bundle: boolean;
+  };
   /** Fields this version doesn't understand, kept verbatim. */
   readonly [unknownField: string]: unknown;
 }
@@ -217,6 +225,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   appearance: { mode: 'system', theme: 'cypher' },
   network: { overrides: {} },
   content: { publisherLocations: false },
+  saving: { bundle: true },
 };
 
 export const EMPTY_CONFIG: OperatorConfig = { schema: CONFIG_SCHEMA, networks: [] };
@@ -489,7 +498,9 @@ export function readSettings(raw: unknown): SettingsRead {
   if (raw === undefined) return { status: 'OK', settings: DEFAULT_SETTINGS, issues: [] };
   if (!isRecord(raw)) return { status: 'INVALID', issues: [{ at: [], kind: 'malformed' }] };
   const issues: SettingsIssue[] = [];
-  const section = (key: 'appearance' | 'network' | 'content'): Record<string, unknown> => {
+  const section = (
+    key: 'appearance' | 'network' | 'content' | 'saving',
+  ): Record<string, unknown> => {
     const value = raw[key];
     if (isRecord(value)) return value;
     if (value !== undefined) issues.push({ at: [key], kind: 'malformed' });
@@ -498,6 +509,7 @@ export function readSettings(raw: unknown): SettingsRead {
   const appearance = section('appearance');
   const network = section('network');
   const content = section('content');
+  const saving = section('saving');
   // A value this client doesn't know is replaced by its default, and said.
   const known = <T>(at: SettingsPath, value: unknown, values: readonly T[], fallback: T): T => {
     const found = values.find((v) => v === value);
@@ -522,6 +534,9 @@ export function readSettings(raw: unknown): SettingsRead {
   if (content.publisherLocations !== undefined && typeof content.publisherLocations !== 'boolean') {
     issues.push({ at: ['content', 'publisherLocations'], kind: 'invalidValue' });
   }
+  if (saving.bundle !== undefined && typeof saving.bundle !== 'boolean') {
+    issues.push({ at: ['saving', 'bundle'], kind: 'invalidValue' });
+  }
   const settings: UserSettings = {
     ...raw,
     schema: SETTINGS_SCHEMA,
@@ -537,6 +552,8 @@ export function readSettings(raw: unknown): SettingsRead {
     },
     // Only an explicit true turns it on.
     content: { ...content, publisherLocations: content.publisherLocations === true },
+    // Only an explicit false turns it off.
+    saving: { ...saving, bundle: saving.bundle !== false },
   };
   if (raw.schema !== SETTINGS_SCHEMA) {
     if (typeof raw.schema === 'string' && raw.schema.startsWith('efs-settings/')) {

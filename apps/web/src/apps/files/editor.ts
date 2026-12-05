@@ -462,6 +462,7 @@ export class EfsFileEditor extends EfsElement {
 
   #progressOpts(plan: Planned, writer: EfsWriter): SequenceOpts {
     return {
+      batch: this.host.saving.batch(),
       onProgress: (now, event) => {
         // Said at once, before the SDK's settle wait (up to 60 s) ends.
         if (event.kind === 'wallet-answer') {

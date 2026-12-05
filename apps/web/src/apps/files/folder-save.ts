@@ -1035,6 +1035,7 @@ export class EfsFolderSave extends EfsElement {
       // settle wait (up to 60 s) ends.
       this.#answered.set(undefined);
       const opts: SequenceOpts = {
+        batch: this.host.saving.batch(),
         onProgress: (_now, event) => {
           if (event.kind === 'wallet-answer') this.#answered.set(answerCopy(event.reason));
         },

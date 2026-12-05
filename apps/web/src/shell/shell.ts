@@ -383,6 +383,7 @@ export class EfsShell extends EfsElement {
       availability: this.writer.availability,
       requestWallet: () => this.#requestWallet(),
       writer: () => this.writer.writer(),
+      batch: () => (this.os.settings.get().saving.bundle ? 'auto' : 'never'),
       saves: computed(() => {
         const s = saves.state.get();
         return s.status === 'READY' ? s.saves : [];
@@ -523,6 +524,7 @@ export class EfsShell extends EfsElement {
                 .drafts=${this.drafts}
                 .writer=${this.writer}
                 .network=${this.os.network.get()}
+                .batch=${this.os.settings.get().saving.bundle ? 'auto' : 'never'}
                 .translator=${this.translator}
                 @efs-request-wallet=${() => this.#requestWallet()}
               ></efs-saves-banner>`

@@ -76,6 +76,7 @@ export class EfsSavesBanner extends EfsElement {
     drafts: { attribute: false },
     writer: { attribute: false },
     network: { attribute: false },
+    batch: { attribute: false },
     translator: { attribute: false },
   };
   declare saves: SavesSession;
@@ -84,6 +85,8 @@ export class EfsSavesBanner extends EfsElement {
   declare writer: WriterSession;
   /** The network in view, to name a chain the wallet must switch back to. */
   declare network: NetworkState;
+  /** Settings' "Bundle steps into one approval when the wallet can", for Continue's resume. */
+  declare batch: 'auto' | 'never' | undefined;
   declare translator: Translator;
 
   /** The save whose action is running (its buttons show progress). */
@@ -204,6 +207,7 @@ export class EfsSavesBanner extends EfsElement {
     void this.#act(p, (writer, id) => {
       markEach('efs:send');
       return writer.resume(id, {
+        batch: this.batch ?? 'auto',
         onProgress: (now, event) => {
           if (event.kind === 'wallet-answer') {
             this.#answered.set(answerCopy(event.reason));
