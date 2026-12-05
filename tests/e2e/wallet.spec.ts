@@ -1,7 +1,15 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { press } from './press.ts';
-import { booted, type FakeWallet, installWallets, serveConfig, walletCalls } from './support.ts';
+import {
+  booted,
+  type FakeWallet,
+  installWallets,
+  serveConfig,
+  TEST_CONFIG,
+  walletAdded,
+  walletCalls,
+} from './support.ts';
 
 const ACCOUNT = '0x1234567890abcdef1234567890abcdef12345678';
 const FIXTURE: FakeWallet = {
@@ -45,6 +53,77 @@ test('a wallet on another chain is flagged; switching is one explicit prompt', a
   expect(
     (await walletCalls(page)).filter((c) => c.endsWith('wallet_switchEthereumChain')),
   ).toHaveLength(1);
+});
+
+/** TEST_CONFIG's network as a public test network with its currency (A2, A6). */
+const PUBLIC_TESTNET = {
+  ...TEST_CONFIG,
+  networks: [
+    {
+      ...TEST_CONFIG.networks[0],
+      testnet: true,
+      nativeCurrency: { name: 'Test Ether', symbol: 'TETH', decimals: 18 },
+    },
+  ],
+};
+
+test('a wallet that does not know the network is offered to add it: one more explicit prompt (A2)', async ({
+  page,
+}) => {
+  await installWallets(page, [{ ...FIXTURE, chainId: 1, knownChains: [1] }]);
+  await serveConfig(page, PUBLIC_TESTNET);
+  await page.goto('./#/files');
+  await booted(page);
+  await press(connectButton(page));
+  await press(dialog(page).getByRole('button', { name: /Switch wallet to\W*Testnet/ }));
+  await expect(dialog(page).getByRole('status')).toContainText(/doesn't know\W*Testnet\W*yet/);
+  expect(await walletAdded(page)).toEqual([]);
+  await press(dialog(page).getByRole('button', { name: /Add\W*Testnet\W*to your wallet/ }));
+  await expect(dialog(page)).toContainText(/on\W*Testnet/);
+  await expect(connectButton(page)).toHaveAttribute('variant', 'neutral');
+  // Only the operator's https endpoint, never anything the person added.
+  expect(await walletAdded(page)).toEqual([
+    {
+      chainId: '0x7a69',
+      chainName: 'Testnet',
+      nativeCurrency: { name: 'Test Ether', symbol: 'TETH', decimals: 18 },
+      rpcUrls: ['https://rpc.example.net/'],
+    },
+  ]);
+});
+
+test('without a configured currency the wallet is told to add the network itself', async ({
+  page,
+}) => {
+  await installWallets(page, [{ ...FIXTURE, chainId: 1, knownChains: [1] }]);
+  await serveConfig(page);
+  await page.goto('./#/files');
+  await booted(page);
+  await press(connectButton(page));
+  await press(dialog(page).getByRole('button', { name: /Switch wallet to\W*Testnet/ }));
+  await expect(dialog(page).getByRole('status')).toContainText(
+    /Add it in your wallet, then switch/,
+  );
+  await expect(dialog(page).getByRole('button', { name: /to your wallet/ })).toHaveCount(0);
+});
+
+test('a public test network says so in the header, and in its accessible name (A6)', async ({
+  page,
+}) => {
+  await serveConfig(page, PUBLIC_TESTNET);
+  await page.goto('./#/files');
+  await booted(page);
+  const indicator = page.locator('wa-button.efs-network-indicator');
+  await expect(indicator.locator('.efs-testnet-tag')).toHaveText('Test network');
+  await expect(indicator.getByRole('button')).toHaveAccessibleName(/Testnet.*Test network/);
+});
+
+test('a network not marked as a test network has no tag', async ({ page }) => {
+  await serveConfig(page);
+  await page.goto('./#/files');
+  await booted(page);
+  await expect(page.locator('wa-button.efs-network-indicator')).toBeVisible();
+  await expect(page.locator('.efs-testnet-tag')).toHaveCount(0);
 });
 
 test('with several wallets the person chooses one', async ({ page }) => {

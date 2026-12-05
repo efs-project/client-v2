@@ -79,6 +79,48 @@ export async function switchChain(
   }
 }
 
+/** What a wallet is asked to add (EIP-3085's AddEthereumChainParameter, the fields EFS sends). */
+export interface WalletChain {
+  readonly chainId: string;
+  readonly chainName: string;
+  readonly nativeCurrency: {
+    readonly name: string;
+    readonly symbol: string;
+    readonly decimals: number;
+  };
+  readonly rpcUrls: readonly string[];
+}
+
+/**
+ * May prompt (wallet_addEthereumChain): asks the wallet to add a chain it doesn't know, which
+ * wallets follow by offering to switch to it. Call only from the person's click. Success says only
+ * that the wallet accepted the request: the chain in use still arrives through chainChanged.
+ */
+export async function addChain(
+  provider: Eip1193Provider,
+  chain: WalletChain,
+): Promise<SwitchResult> {
+  try {
+    await provider.request({
+      method: 'wallet_addEthereumChain',
+      params: [
+        {
+          chainId: chain.chainId,
+          chainName: chain.chainName,
+          nativeCurrency: { ...chain.nativeCurrency },
+          rpcUrls: [...chain.rpcUrls],
+        },
+      ],
+    });
+    return { status: 'SWITCHED' };
+  } catch (error) {
+    const code = codeOf(error);
+    if (code === 4001) return { status: 'REFUSED' };
+    if (code === -32002) return { status: 'PENDING' };
+    return { status: 'ERROR', detail: detailOf(error) };
+  }
+}
+
 /** Follows the wallet's account and chain changes until `signal` aborts. */
 export function watchWallet(
   provider: Eip1193Provider,

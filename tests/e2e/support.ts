@@ -223,6 +223,11 @@ export interface FakeWallet {
   readonly chainId: number;
   /** Refuse eth_requestAccounts (EIP-1193 4001). */
   readonly refuse?: boolean;
+  /**
+   * The chains the wallet knows: a switch to any other is refused with 4902 until
+   * wallet_addEthereumChain adds it (which, like MetaMask, then switches to it). Unset: every chain.
+   */
+  readonly knownChains?: readonly number[];
 }
 
 /**
@@ -233,8 +238,11 @@ export async function installWallets(page: Page, wallets: readonly FakeWallet[])
   await page.addInitScript((list) => {
     const calls: string[] = [];
     Object.defineProperty(window, '__efsWalletCalls', { value: calls });
+    const added: unknown[] = [];
+    Object.defineProperty(window, '__efsWalletAdded', { value: added });
     const providers = list.map((w) => {
       let chainId = w.chainId;
+      const known = w.knownChains ? new Set(w.knownChains) : undefined;
       const listeners = new Map<string, Set<(v: unknown) => void>>();
       const emit = (event: string, value: unknown) => {
         for (const fn of listeners.get(event) ?? []) fn(value);
@@ -250,8 +258,19 @@ export async function installWallets(page: Page, wallets: readonly FakeWallet[])
           if (method === 'eth_chainId') return `0x${chainId.toString(16)}`;
           if (method === 'wallet_switchEthereumChain') {
             const wanted = Number.parseInt((params as [{ chainId: string }])[0].chainId, 16);
+            if (known && !known.has(wanted))
+              throw Object.assign(new Error('Unrecognized chain'), { code: 4902 });
             chainId = wanted;
             setTimeout(() => emit('chainChanged', `0x${wanted.toString(16)}`), 0);
+            return null;
+          }
+          if (method === 'wallet_addEthereumChain') {
+            const chain = (params as [{ chainId: string }])[0];
+            added.push(chain);
+            const wanted = Number.parseInt(chain.chainId, 16);
+            known?.add(wanted);
+            chainId = wanted;
+            setTimeout(() => emit('chainChanged', chain.chainId), 0);
             return null;
           }
           throw Object.assign(new Error(`unsupported ${method}`), { code: 4200 });
@@ -277,6 +296,10 @@ export async function installWallets(page: Page, wallets: readonly FakeWallet[])
     });
   }, wallets);
 }
+
+/** The chains the fake wallets were asked to add (wallet_addEthereumChain's parameter). */
+export const walletAdded = (page: Page): Promise<unknown[]> =>
+  page.evaluate(() => (window as unknown as { __efsWalletAdded: unknown[] }).__efsWalletAdded);
 
 export const walletCalls = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as { __efsWalletCalls: string[] }).__efsWalletCalls);

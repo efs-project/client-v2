@@ -17,6 +17,7 @@ import {
   readSettings,
   swarmNodeOf,
   versionsPageOf,
+  walletChainOf,
 } from './model.ts';
 
 const config: OperatorConfig = {
@@ -605,5 +606,74 @@ describe('readConfig: dev accounts past the limit, or not a list, are said', () 
     expect(read.status === 'OK' && read.issues).toEqual([
       { at: ['networks', 0, 'devAccounts'], kind: 'tooMany', limit: 32 },
     ]);
+  });
+});
+
+describe('a public test network: testnet and nativeCurrency', () => {
+  const sepolia = (extra: Record<string, unknown>, rpcs = ['https://rpc.example.net/']) => ({
+    id: 'sepolia',
+    label: 'Sepolia',
+    chainId: 11155111,
+    core: `0x${'bb'.repeat(20)}`,
+    deployment: 'deployments/sepolia.json',
+    release: 'deployments/sepolia-release.json',
+    rpcs: rpcs.map((url) => ({ url })),
+    ...extra,
+  });
+  const ETH = { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 };
+  const first = (extra: Record<string, unknown>, rpcs?: string[]) => {
+    const read = readConfig({ schema: 'efs-config/1', networks: [sepolia(extra, rpcs)] });
+    if (read.status !== 'OK') throw new Error('config');
+    return { network: read.config.networks[0] as NetworkDefinition, issues: read.issues };
+  };
+
+  it('keeps testnet: true, and leaves it out for false or absent', () => {
+    expect(first({ testnet: true }).network.testnet).toBe(true);
+    expect(first({ testnet: false }).network).not.toHaveProperty('testnet');
+    expect(first({}).network).not.toHaveProperty('testnet');
+  });
+
+  it('refuses a testnet that is not a boolean, with an issue, and keeps the network', () => {
+    const { network, issues } = first({ testnet: 'yes' });
+    expect(network).not.toHaveProperty('testnet');
+    expect(issues).toContainEqual({ at: ['networks', 0, 'testnet'], kind: 'invalidValue' });
+  });
+
+  it('keeps a well-formed native currency', () => {
+    expect(first({ nativeCurrency: ETH }).network.nativeCurrency).toEqual(ETH);
+  });
+
+  it.each([
+    { ...ETH, decimals: 6 },
+    { ...ETH, symbol: 'E' },
+    { ...ETH, symbol: 'Sep ETH' },
+    { ...ETH, name: '' },
+    { ...ETH, name: 'x'.repeat(65) },
+    'SepETH',
+  ])('refuses the native currency %j, with an issue', (nativeCurrency) => {
+    const { network, issues } = first({ nativeCurrency });
+    expect(network).not.toHaveProperty('nativeCurrency');
+    expect(issues).toContainEqual({ at: ['networks', 0, 'nativeCurrency'], kind: 'invalidValue' });
+  });
+
+  it('offers the chain to a wallet with its https operator endpoints only', () => {
+    const { network } = first({ nativeCurrency: ETH }, [
+      'https://rpc.example.net/',
+      'http://127.0.0.1:8545/',
+      'https://rpc2.example.net/',
+    ]);
+    expect(walletChainOf(network)).toEqual({
+      chainId: '0xaa36a7',
+      chainName: 'Sepolia',
+      nativeCurrency: ETH,
+      rpcUrls: ['https://rpc.example.net/', 'https://rpc2.example.net/'],
+    });
+  });
+
+  it('offers nothing without a native currency or without an https endpoint', () => {
+    expect(walletChainOf(first({}).network)).toBeUndefined();
+    expect(
+      walletChainOf(first({ nativeCurrency: ETH }, ['http://127.0.0.1:8545/']).network),
+    ).toBeUndefined();
   });
 });

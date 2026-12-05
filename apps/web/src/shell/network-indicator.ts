@@ -2,7 +2,7 @@
 // never invisible authority"), and whether the deployment pin verified it. Clicking opens the
 // network settings, where the details are.
 
-import { EfsElement, html } from '../ui/element.ts';
+import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import type { AppIcon } from '../ui/wa/icon-ids.ts';
@@ -26,10 +26,19 @@ export interface IndicatorView {
   readonly values: Readonly<Record<string, string>>;
   /** True while the session is still opening or pinning. */
   readonly busy?: boolean;
+  /** The operator marks this network a public test network: the header says so beside its name. */
+  readonly testnet?: true;
 }
 
 /** What the header says, from the configured network and the reader session. Pure, so tested. */
 export function indicatorView(network: NetworkState, reader: ReaderState): IndicatorView {
+  const view = statusView(network, reader);
+  return 'network' in network && network.network.definition.testnet
+    ? { ...view, testnet: true }
+    : view;
+}
+
+function statusView(network: NetworkState, reader: ReaderState): IndicatorView {
   if (network.status === 'NONE') {
     return {
       variant: 'warning',
@@ -143,6 +152,13 @@ export class EfsNetworkIndicator extends EfsElement {
         >${view.busy ? html`<wa-spinner></wa-spinner>` : appIcon(view.icon)}</span
       >
       <span class="efs-network-text">${this.translator.t(view.message, view.values)}</span>
+      ${
+        view.testnet
+          ? html`<span slot="end" class="efs-testnet-tag"
+              >${this.translator.t('network.indicator.testnet')}</span
+            >`
+          : nothing
+      }
     </wa-button>`;
   }
 }
