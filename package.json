@@ -38,16 +38,16 @@
     "icons": "node tools/build/icons.ts --write"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.13.0",
-    "@biomejs/biome": "2.5.14",
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.9",
     "@efs/fixture": "file:vendor/efs-fixture-0.0.0-1ee625b.tgz",
     "@efs/sdk": "file:vendor/efs-sdk-0.0.0-506c98f.tgz",
-    "@playwright/test": "1.63.0",
-    "@types/node": "24.13.6",
-    "acorn": "8.15.0",
-    "messageformat": "4.0.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11",
+    "acorn": "8.19.0",
+    "messageformat": "4.1.0",
     "typescript": "7.0.2",
-    "vite": "8.3.1",
-    "vitest": "5.0.2"
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   }
 }
