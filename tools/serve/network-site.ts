@@ -1,0 +1,161 @@
+// Serves the built client for one public network, as an operator would host it: the build as
+// plain files, with an efs.config.json and the network's deployment document served from memory
+// (nothing is written into apps/web/dist). Reads go to the network's public RPC endpoints, from
+// the browser; this tool sends nothing to any chain.
+//
+//   pnpm serve:sepolia --deployment path/to/efs-deployment.json
+//   node tools/serve/network-site.ts --id <id> --chain-id <n> --label <name> --rpc <https url> \
+//     [--currency "Name:SYMBOL"] [--testnet] --deployment path/to/efs-deployment.json
+import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { serveStatic } from './static-serve.ts';
+
+/** Known public networks: what an operator would put in efs.config.json for them. */
+export const PRESETS = {
+  sepolia: {
+    label: 'Sepolia',
+    chainId: 11155111,
+    rpcs: [{ url: 'https://ethereum-sepolia-rpc.publicnode.com/', label: 'PublicNode' }],
+    testnet: true,
+    nativeCurrency: { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 },
+  },
+} as const;
+
+export interface SiteOptions {
+  readonly id: string;
+  readonly label: string;
+  readonly chainId: number;
+  readonly rpcs: readonly { readonly url: string; readonly label?: string }[];
+  readonly testnet: boolean;
+  readonly nativeCurrency?: {
+    readonly name: string;
+    readonly symbol: string;
+    readonly decimals: 18;
+  };
+  /** The deployment document's text, exactly as the deployer published it. */
+  readonly deployment: string;
+  /** The core address; the deployment document's ledger when not given. */
+  readonly core?: string;
+}
+
+/**
+ * The files the site serves from memory, or the reason it can't: the deployment document must be
+ * JSON for this very chain, with a core address. Checked here so a wrong file fails at start, not
+ * as a "setup problem" in the header; the client still verifies everything itself (the pin).
+ */
+export function siteFiles(
+  options: SiteOptions,
+): { readonly files: ReadonlyMap<string, string> } | { readonly error: string } {
+  let document: { chainId?: unknown; ledger?: unknown };
+  try {
+    document = JSON.parse(options.deployment);
+  } catch {
+    return { error: 'The deployment document is not JSON.' };
+  }
+  if (typeof document !== 'object' || document === null)
+    return { error: 'The deployment document is not a JSON object.' };
+  if (document.chainId !== options.chainId)
+    return {
+      error: `The deployment document is for chain ${String(document.chainId)}, not ${options.label} (${options.chainId}).`,
+    };
+  const core = options.core ?? document.ledger;
+  if (typeof core !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(core))
+    return { error: 'No core address: the document has no ledger; pass --core.' };
+  if (options.rpcs.length === 0) return { error: 'No RPC endpoint: pass --rpc.' };
+  const deploymentPath = `deployments/${options.id}.json`;
+  const config = {
+    schema: 'efs-config/1',
+    defaultNetwork: options.id,
+    networks: [
+      {
+        id: options.id,
+        label: options.label,
+        chainId: options.chainId,
+        core: core.toLowerCase(),
+        deployment: deploymentPath,
+        release: `deployments/${options.id}-release.json`,
+        rpcs: options.rpcs,
+        ipfsGateways: [],
+        arweaveGateways: [],
+        swarmGateways: [],
+        ...(options.testnet ? { testnet: true } : {}),
+        ...(options.nativeCurrency ? { nativeCurrency: options.nativeCurrency } : {}),
+      },
+    ],
+  };
+  return {
+    files: new Map([
+      ['efs.config.json', `${JSON.stringify(config, null, 2)}\n`],
+      [deploymentPath, options.deployment],
+    ]),
+  };
+}
+
+/** "Name:SYMBOL" → an 18-decimal native currency. */
+function parseCurrency(text: string): SiteOptions['nativeCurrency'] {
+  const at = text.lastIndexOf(':');
+  if (at <= 0 || at === text.length - 1) throw new Error('--currency is "Name:SYMBOL"');
+  return { name: text.slice(0, at), symbol: text.slice(at + 1), decimals: 18 };
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      network: { type: 'string' },
+      deployment: { type: 'string' },
+      core: { type: 'string' },
+      id: { type: 'string' },
+      label: { type: 'string' },
+      'chain-id': { type: 'string' },
+      rpc: { type: 'string', multiple: true },
+      testnet: { type: 'boolean' },
+      currency: { type: 'string' },
+      dir: { type: 'string', default: 'apps/web/dist' },
+      prefix: { type: 'string', default: '/' },
+      port: { type: 'string', default: '0' },
+      host: { type: 'string', default: '127.0.0.1' },
+    },
+  });
+  if (!values.deployment) throw new Error('--deployment <efs-deployment.json> is required');
+  const preset =
+    values.network === undefined
+      ? undefined
+      : (PRESETS as Record<string, (typeof PRESETS)[keyof typeof PRESETS]>)[values.network];
+  if (values.network !== undefined && !preset)
+    throw new Error(
+      `Unknown --network ${values.network}; known: ${Object.keys(PRESETS).join(', ')}`,
+    );
+  const chainId = values['chain-id'] ? Number(values['chain-id']) : preset?.chainId;
+  const label = values.label ?? preset?.label;
+  if (!chainId || !Number.isSafeInteger(chainId) || !label)
+    throw new Error('Give --network, or --chain-id and --label');
+  const currency = values.currency ? parseCurrency(values.currency) : preset?.nativeCurrency;
+  const result = siteFiles({
+    id: values.id ?? values.network ?? 'network',
+    label,
+    chainId,
+    rpcs: values.rpc?.length ? values.rpc.map((url) => ({ url })) : (preset?.rpcs ?? []),
+    testnet: values.testnet ?? preset?.testnet ?? false,
+    ...(currency ? { nativeCurrency: currency } : {}),
+    deployment: readFileSync(values.deployment, 'utf8'),
+    ...(values.core ? { core: values.core } : {}),
+  });
+  if ('error' in result) throw new Error(result.error);
+  const { server, url } = await serveStatic({
+    dir: values.dir,
+    prefix: values.prefix,
+    port: Number(values.port),
+    host: values.host,
+    overlay: result.files,
+  });
+  console.log(JSON.stringify({ event: 'listening', url, network: label, chainId }));
+  for (const signal of ['SIGINT', 'SIGTERM'] as const)
+    process.on(signal, () => server.close(() => process.exit(0)));
+}
+
+if (import.meta.main) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

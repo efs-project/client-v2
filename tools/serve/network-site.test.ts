@@ -1,0 +1,73 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { readConfig } from '../../apps/web/src/platform/settings/model.ts';
+import { PRESETS, type SiteOptions, siteFiles } from './network-site.ts';
+import { serveStatic } from './static-serve.ts';
+
+const LEDGER = `0x${'Ab'.repeat(20)}`;
+const sepolia = (deployment: unknown, extra: Partial<SiteOptions> = {}): SiteOptions => ({
+  id: 'sepolia',
+  ...PRESETS.sepolia,
+  deployment: JSON.stringify(deployment),
+  ...extra,
+});
+
+describe('network site', () => {
+  it('writes a config the client accepts, for a document of this chain', () => {
+    const result = siteFiles(sepolia({ chainId: 11155111, ledger: LEDGER }));
+    if ('error' in result) throw new Error(result.error);
+    const read = readConfig(JSON.parse(result.files.get('efs.config.json') ?? ''));
+    expect(read.status).toBe('OK');
+    if (read.status !== 'OK') return;
+    expect(read.issues).toEqual([]);
+    expect(read.config.networks[0]).toMatchObject({
+      id: 'sepolia',
+      label: 'Sepolia',
+      chainId: 11155111,
+      core: LEDGER.toLowerCase(),
+      deployment: 'deployments/sepolia.json',
+      testnet: true,
+      nativeCurrency: { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 },
+    });
+    // The document is served byte for byte as given.
+    expect(result.files.get('deployments/sepolia.json')).toBe(
+      JSON.stringify({ chainId: 11155111, ledger: LEDGER }),
+    );
+  });
+
+  it('refuses a document for another chain, one that is not JSON, and one with no core', () => {
+    expect(siteFiles(sepolia({ chainId: 31337, ledger: LEDGER }))).toEqual({
+      error: 'The deployment document is for chain 31337, not Sepolia (11155111).',
+    });
+    expect(siteFiles({ ...sepolia({}), deployment: '{' })).toEqual({
+      error: 'The deployment document is not JSON.',
+    });
+    expect(siteFiles(sepolia({ chainId: 11155111 }))).toMatchObject({
+      error: expect.stringMatching(/No core address/),
+    });
+    expect(siteFiles(sepolia({ chainId: 11155111 }, { core: LEDGER }))).not.toHaveProperty('error');
+  });
+
+  it('serves the overlay from memory and the build from disk, under a prefix', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'efs-site-'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html>');
+    writeFileSync(join(dir, 'efs.config.json'), '{"networks":[]}');
+    const overlay = new Map([['efs.config.json', '{"overlaid":true}']]);
+    const { server, url } = await serveStatic({
+      dir,
+      prefix: '/x/',
+      port: 0,
+      host: '127.0.0.1',
+      overlay,
+    });
+    try {
+      expect(await (await fetch(`${url}efs.config.json`)).json()).toEqual({ overlaid: true });
+      expect(await (await fetch(url)).text()).toBe('<!doctype html>');
+      expect((await fetch(`${url}deployments/missing.json`)).status).toBe(404);
+    } finally {
+      server.close();
+    }
+  });
+});
