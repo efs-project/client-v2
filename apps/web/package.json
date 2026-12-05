@@ -8,7 +8,7 @@
     "@efs/sdk": "file:../../vendor/efs-sdk-0.0.0-506c98f.tgz",
     "@lit-labs/signals": "0.3.0",
     "lit": "3.3.3",
-    "messageformat": "4.0.0",
+    "messageformat": "4.1.0",
     "signal-polyfill": "0.2.3"
   }
 }
