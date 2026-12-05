@@ -231,6 +231,9 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   // no record has that id at the block read); FIXED_FEE_CHANGED is a notice a send still goes with.
   NO_RECORD: true,
   FIXED_FEE_CHANGED: true,
+  // Named since sdk-v2 8d7002c: a notice a send still goes with (the node's tip was over the
+  // ceiling, and the save offered the ceiling), never a stop.
+  TIP_OVER_CEILING: true,
 };
 
 /**

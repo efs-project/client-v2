@@ -18,6 +18,7 @@ import { pressedOnce } from '../ui/press-once.ts';
 import type { DraftStore } from './drafts.ts';
 import type { NetworkState } from './network-state.ts';
 import { heldMessage, touchesOf, twinStanding } from './save-hold.ts';
+import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
   isFault,
@@ -376,6 +377,9 @@ export class EfsSavesBanner extends EfsElement {
           }
         </div>
       </div>
+      ${noticeLines(p.notices).map(
+        (line) => html`<p class="efs-quiet efs-save-notice">${t(line.id, line.values)}</p>`,
+      )}
       ${
         outcome.kind === 'funds-late' && local
           ? html`<p class="efs-save-wait">${t('save.fundsWaitLocal')}</p>`

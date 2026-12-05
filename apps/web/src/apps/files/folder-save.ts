@@ -80,6 +80,7 @@ import {
   type ViewPath,
   withoutIndices,
 } from './folder-requests.ts';
+import { anyFlagged, checkGas, type GasCheck, gasLines, loadGasRules } from './gas-check.ts';
 import { checkTwin, settleTwin } from './held.ts';
 import {
   checkLocator,
@@ -563,6 +564,8 @@ export class EfsFolderSave extends EfsElement {
     undefined,
   );
   #phase = state<Phase>({ phase: 'closed' });
+  /** What the review says about the gas limit, for the plan it was read for (gas-check.ts). */
+  #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
   /** What the wallet or its node answered, while the save still checks the ledger. */
   #answered = state<ReturnType<typeof answerCopy> | undefined>(undefined);
   #controller: AbortController | undefined;
@@ -808,8 +811,10 @@ export class EfsFolderSave extends EfsElement {
       }
       const plan = await planRequest(await loadPlanners(), efs, writer, request, lens, signal);
       if (signal.aborted) return;
-      if (plan.status === 'PLANNED') this.#phase.set({ phase: 'review', request, plan, writer });
-      else if (
+      if (plan.status === 'PLANNED') {
+        void this.#checkGas(efs, plan, writer, signal);
+        this.#phase.set({ phase: 'review', request, plan, writer });
+      } else if (
         plan.status === 'LOCATION_UNVERIFIED' &&
         (request.kind === 'createFile' ||
           request.kind === 'newVersion' ||
@@ -994,6 +999,23 @@ export class EfsFolderSave extends EfsElement {
    * before the page re-renders (WebKit delivered one) must find this exact review gone: two sends
    * of one plan would be two saves of it.
    */
+  /**
+   * Whether this plan's gas limit is worth a line in the review, read once per plan and only for
+   * the parts the SDK flags (never on prague or osaka). Says nothing on any failure: the send
+   * estimates again and refuses for itself. Stops with the dialog's own signal.
+   */
+  async #checkGas(efs: Efs, plan: Planned, writer: EfsWriter, signal: AbortSignal): Promise<void> {
+    this.#gasCheck.set(undefined);
+    try {
+      const rules = await loadGasRules();
+      if (!anyFlagged(rules, efs.deployment, plan.parts)) return;
+      const check = await checkGas(rules, efs.deployment, writer, plan.parts, signal);
+      if (!signal.aborted) this.#gasCheck.set({ plan, check });
+    } catch (error) {
+      if (!signal.aborted) console.error(error);
+    }
+  }
+
   #send(s: Extract<Phase, { phase: 'review' | 'sending' }>): boolean {
     if (this.#phase.get() !== s || s.phase !== 'review') return false;
     this.#phase.set({ ...s, phase: 'sending' });
@@ -3405,6 +3427,9 @@ export class EfsFolderSave extends EfsElement {
           // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
           const resplit = sent?.outcome.kind === 'resplit';
           const prepareAgain = sent?.outcome.kind === 'stale' || hold?.kind === 'account';
+          const shownGas = this.#gasCheck.get();
+          const gas = shownGas?.plan === s.plan ? shownGas.check : undefined;
+          const tooLarge = gas?.kind === 'too-large';
           const holdLine =
             hold?.kind === 'paused'
               ? t('files.save.paused')
@@ -3433,6 +3458,7 @@ export class EfsFolderSave extends EfsElement {
               <p class="efs-review-prompts">
                 ${approvalsLine(t, prompts)}
               </p>
+              ${gasLines(gas, t)}
               ${
                 sending
                   ? html`<p class="wa-cluster wa-gap-xs" role="status">
@@ -3522,7 +3548,7 @@ export class EfsFolderSave extends EfsElement {
                       variant=${isRemove ? 'danger' : 'brand'}
                       class="efs-folder-send"
                       ?loading=${sending}
-                      .disabled=${live(sending || !canSendAgain || hold !== undefined)}
+                      .disabled=${live(sending || !canSendAgain || tooLarge || hold !== undefined)}
                       @click=${(e: Event) => {
                         if (s.phase === 'review' && this.#send(s)) pressedOnce(e);
                       }}

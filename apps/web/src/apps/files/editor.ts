@@ -62,6 +62,7 @@ import { approvalsLine } from './approvals.ts';
 import { attachNotice } from './attach-notice.ts';
 import { newFileKey } from './compose.ts';
 import { nameRuleMessage, refusalMessage } from './folder-requests.ts';
+import { anyFlagged, checkGas, type GasCheck, gasLines, loadGasRules } from './gas-check.ts';
 import { checkTwin, settleTwin } from './held.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
@@ -232,6 +233,9 @@ export class EfsFileEditor extends EfsElement {
   #formatted = state(false);
   #parsed: { readonly text: string; readonly blocks: readonly Block[] } | undefined;
   #phase = state<Phase>({ phase: 'editing' });
+  /** What the review says about the gas limit, for the plan it was read for (gas-check.ts). */
+  #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
+  #gasAbort: AbortController | undefined;
   /** A held save's twin the saves don't list, as its attempt last read (#checkTwin). */
   #twinChecked = state<
     { readonly planId: string; readonly standing: 'settled' | 'waiting' } | undefined
@@ -290,6 +294,7 @@ export class EfsFileEditor extends EfsElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#gasAbort?.abort();
     this.#controller.abort();
   }
 
@@ -528,6 +533,7 @@ export class EfsFileEditor extends EfsElement {
       if (signal.aborted) return;
       switch (result.status) {
         case 'PLANNED':
+          void this.#checkGas(result, writer);
           this.#phase.set(
             afterRace
               ? { phase: 'own-changed', plan: result, writer }
@@ -592,6 +598,7 @@ export class EfsFileEditor extends EfsElement {
     if (signal.aborted) return;
     switch (result.status) {
       case 'PLANNED':
+        void this.#checkGas(result, writer);
         this.#phase.set({ phase: 'review', plan: result, writer });
         return;
       case 'REFUSED':
@@ -848,8 +855,37 @@ export class EfsFileEditor extends EfsElement {
     </wa-dialog>`;
   }
 
+  /**
+   * Whether this plan's gas limit is worth a line in the review, read once per plan and only for
+   * the parts the SDK flags (never on prague or osaka). Says nothing on any failure: the send
+   * estimates again and refuses for itself.
+   */
+  async #checkGas(plan: Planned, writer: EfsWriter): Promise<void> {
+    this.#gasAbort?.abort();
+    const controller = new AbortController();
+    this.#gasAbort = controller;
+    this.#gasCheck.set(undefined);
+    try {
+      const rules = await loadGasRules();
+      if (!anyFlagged(rules, this.efs.deployment, plan.parts)) return;
+      const check = await checkGas(
+        rules,
+        this.efs.deployment,
+        writer,
+        plan.parts,
+        controller.signal,
+      );
+      if (!controller.signal.aborted) this.#gasCheck.set({ plan, check });
+    } catch (error) {
+      if (!controller.signal.aborted) console.error(error);
+    }
+  }
+
   #review(s: Extract<Phase, { phase: 'review' | 'sending' }>, t: Translator['t']) {
     const r = s.plan.review;
+    const shown = this.#gasCheck.get();
+    const gas = shown?.plan === s.plan ? shown.check : undefined;
+    const tooLarge = gas?.kind === 'too-large';
     const sending = s.phase === 'sending';
     const sent = s.phase === 'review' ? s.sent : undefined;
     const author =
@@ -913,6 +949,7 @@ export class EfsFileEditor extends EfsElement {
         <p class="efs-review-prompts">
           ${approvalsLine(t, r.prompts)}
         </p>
+        ${gasLines(gas, t)}
         <dl class="efs-facts">
           <dt>${t('review.size')}</dt>
           <dd>${t('files.preview.sizeValue', { size: Number(r.size) })}</dd>
@@ -1009,7 +1046,10 @@ export class EfsFileEditor extends EfsElement {
               class="efs-review-send"
               ?loading=${sending}
               .disabled=${live(
-                sending || !canSendAgain || this.#hold(sent?.sequenceId).hold !== undefined,
+                sending ||
+                  !canSendAgain ||
+                  tooLarge ||
+                  this.#hold(sent?.sequenceId).hold !== undefined,
               )}
               @click=${(e: Event) => {
                 if (s.phase === 'review' && this.#send(s.plan, s.writer, sent?.sequenceId)) {
