@@ -790,7 +790,7 @@
   "wallet.switch": "Switch wallet to {$network}",
   "wallet.switch.refused": "The switch was declined in your wallet.",
   "wallet.switch.unknownChain": "Your wallet doesn't know {$network} yet. Add it in your wallet, then switch.",
-  "wallet.switch.unknownChainAddable": "Your wallet doesn't know {$network} yet. It can add it: your wallet shows the network's details for you to check first.",
+  "wallet.switch.unknownChainAddable": "Your wallet doesn't have {$network} yet. Add it, and your wallet will show you the network's details to check first.",
   "wallet.switch.error": "The wallet couldn't switch networks.",
   "wallet.addChain": "Add {$network} to your wallet",
   "wallet.addChain.refused": "Adding the network was declined in your wallet.",
