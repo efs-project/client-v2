@@ -106,6 +106,8 @@ export function touchesOf(effect: SequenceProgress['effect']): Touches {
     case 'files.restore':
     case 'files.unhide':
     case 'files.hide':
+    // Hardlinks (planLinkEntries, sdk-v2 1ee625b): one more entry at each (folder, name).
+    case 'files.link':
       return Array.isArray(e.entries)
         ? keysOf((e.entries as Record<string, unknown>[]).map((x) => [x.folder, x.name] as const))
         : { kind: 'unknown' };
@@ -129,6 +131,9 @@ export function touchesOf(effect: SequenceProgress['effect']): Touches {
     // Another location for some bytes (planAddLocation): one files-external/1 record. It places
     // no name and moves no HEAD, so it holds only a save publishing that same record.
     case 'files.addLocation':
+    // A location withdrawn (planWithdrawLocation, sdk-v2 1ee625b): the same record, so it holds
+    // (and is held by) a save adding or withdrawing that record.
+    case 'files.withdrawLocation':
       return typeof e.descriptor === 'string'
         ? { kind: 'statements', keys: new Set([`location:${e.descriptor.toLowerCase()}`]) }
         : { kind: 'unknown' };

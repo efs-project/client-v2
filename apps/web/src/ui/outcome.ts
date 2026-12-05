@@ -91,6 +91,17 @@ const BEHIND: Omit<OutcomeView, 'code'> = {
 };
 
 /**
+ * UNKNOWN with reason LIMITS_MISMATCH (sdk-v2 1ee625b): every endpoint refused a call inside the
+ * deployment document's own bounds, so the document doesn't match the chain. A configuration
+ * error, retry never: never "check again", never "not found".
+ */
+export const LIMITS_MISMATCH = 'LIMITS_MISMATCH';
+const LIMITS_MISMATCH_VIEW: Omit<OutcomeView, 'code'> = {
+  tone: 'danger',
+  message: 'outcome.limitsMismatch',
+};
+
+/**
  * INVALID with reason LENS_TOO_WIDE (the client's own reason, `object-kind.ts` ownPlace): a file's
  * own place ("you, then its creator, then that Lens") would name more than 64 accounts, which the
  * SDK refuses (sdk-v2 bdcbe6e). Never a crash, never "not present"; retrying can't change it.
@@ -103,7 +114,7 @@ const LENS_TOO_WIDE_VIEW: Omit<OutcomeView, 'code'> = {
 
 /**
  * NO_RECORD: nothing had this id at the block read (PM, 2026-12-04). The SDK's reason on INVALID
- * from lookupEntry and resolvePath's `from` (sdk-v2 5046ab4, not yet pinned; folders.ts noRecord);
+ * from lookupEntry and resolvePath's `from` (sdk-v2 2775069, pinned at 62e2309; folders.ts noRecord);
  * the client's own reason on ABSENT_PROVEN, which the SDK never sends with it, for an object link
  * (openObject), a path link's start folder (openPath's "efs.object" answer) and a folder listing
  * (listFolder) whose id nothing has. It is a statement about one block: a new folder or file on
@@ -123,22 +134,28 @@ export function describeOutcome(kind: OutcomeKind, code: string, reason?: string
   const view =
     code === 'UNKNOWN' && reason === 'BEHIND'
       ? BEHIND
-      : code === 'INVALID' && reason === LENS_TOO_WIDE
-        ? LENS_TOO_WIDE_VIEW
-        : kind === 'read' &&
-            (code === 'INVALID' || code === 'ABSENT_PROVEN') &&
-            reason === NO_RECORD
-          ? NOT_FOUND_YET
-          : (known ?? UNRECOGNIZED);
+      : code === 'UNKNOWN' && reason === LIMITS_MISMATCH
+        ? LIMITS_MISMATCH_VIEW
+        : code === 'INVALID' && reason === LENS_TOO_WIDE
+          ? LENS_TOO_WIDE_VIEW
+          : kind === 'read' &&
+              (code === 'INVALID' || code === 'ABSENT_PROVEN') &&
+              reason === NO_RECORD
+            ? NOT_FOUND_YET
+            : (known ?? UNRECOGNIZED);
   return { ...view, code, ...(reason ? { reason } : {}) };
 }
 
 /**
  * The words shown: a surface's own copy for a plain UNKNOWN ("Other names for this tag can't be
- * read right now"), else the table's. Never over BEHIND, which says what is actually wrong.
+ * read right now"), else the table's. Never over BEHIND or LIMITS_MISMATCH, which say what is
+ * actually wrong.
  */
 export function shownMessage(view: OutcomeView, unknownMessage?: MessageId): MessageId {
-  return unknownMessage && view.code === 'UNKNOWN' && view.message !== BEHIND.message
+  return unknownMessage &&
+    view.code === 'UNKNOWN' &&
+    view.message !== BEHIND.message &&
+    view.message !== LIMITS_MISMATCH_VIEW.message
     ? unknownMessage
     : view.message;
 }
@@ -169,6 +186,7 @@ export function outcomeMessageIds(): MessageId[] {
     UNRECOGNIZED.message,
     BEHIND.message,
     LENS_TOO_WIDE_VIEW.message,
+    LIMITS_MISMATCH_VIEW.message,
     NOT_FOUND_YET.message,
   ]);
   for (const table of Object.values(TABLES))

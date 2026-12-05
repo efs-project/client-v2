@@ -181,6 +181,27 @@ describe('saveHold for folder operations: per (folder, name), fail-closed', () =
     expect(touchesOf({ kind: 'files.addLocation' } as never)).toEqual({ kind: 'unknown' });
   });
 
+  it('a hardlink (files.link) holds its places; a withdrawn location holds the same record as adding it (sdk-v2 1ee625b)', () => {
+    const link = {
+      kind: 'files.link',
+      entries: [{ folder: DIR, name: 'a.txt', target: FILE }],
+    };
+    expect(at(DIR, 'a.txt')([partial(link)]).hold).toBeDefined();
+    expect(at(DIR2, 'zzz')([partial(link)])).toEqual({ lapsed: false });
+    const D = `0x${'de'.repeat(32)}`;
+    const withdraw = {
+      kind: 'files.withdrawLocation',
+      descriptor: D,
+      admission: '7',
+      sha256: `0x${'5a'.repeat(32)}`,
+      size: '73',
+    };
+    expect(touchesOf(withdraw as never)).toEqual({
+      kind: 'statements',
+      keys: new Set([`location:${D}`]),
+    });
+  });
+
   it('an unknown or missing effect holds every save of the account', () => {
     const unknown = partial({ kind: 'files.somethingNew', folder: DIR, name: 'a.txt' });
     expect(at(DIR2, 'zzz')([unknown]).hold).toEqual({ kind: 'unsettled' });

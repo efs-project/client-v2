@@ -22,6 +22,7 @@ import type {
   FolderRef,
   ReadOpts,
 } from '@efs/sdk/files';
+import { NO_RECORD } from '../../ui/outcome.ts';
 
 /** How far up a walk reads: deeper than this is "not known above" (a cap, not a claim). */
 export const TRAIL_WALK_MAX = 12;
@@ -220,6 +221,11 @@ export async function followsDown(
     }
     if (signal.aborted) return undefined;
     if (answer.status === 'UNKNOWN') return { failed: answer.reason };
+    // No record had this folder's id at the block read (sdk-v2 2775069): the endpoint may not have
+    // caught up with the walk up, so the lookup couldn't be made yet, never "leads elsewhere".
+    if (answer.status === 'INVALID' && answer.reason.code === NO_RECORD) {
+      return { failed: answer.reason };
+    }
     if (answer.status !== 'PRESENT') return 'elsewhere';
     const target = answer.selected.target;
     if (target?.kind !== 'folder' || lower(target.directory) !== lower(step.folder.directory))

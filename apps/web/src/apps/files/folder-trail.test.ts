@@ -1,5 +1,12 @@
-import type { Efs, Lens } from '@efs/sdk';
-import type { EntryLookup, FolderNamesResult, FolderRef } from '@efs/sdk/files';
+import { readFileSync } from 'node:fs';
+import { createEfs, type Efs, type Lens } from '@efs/sdk';
+import {
+  type EntryLookup,
+  type FolderNamesResult,
+  type FolderRef,
+  lookupEntry,
+} from '@efs/sdk/files';
+import { type RpcTranscript, replayFetch } from '@efs/sdk/testing';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type DownReads,
@@ -265,5 +272,47 @@ describe('rootSteps and followsDown: a root trail only when the names lead back 
     expect(await followsDown(d, efs, root, steps, lensFor, signal)).toEqual({
       failed: { code: 'BEHIND' },
     });
+  });
+});
+
+describe("followsDown on the SDK's own answers (recorded by tools/dev/record-trail-reads.ts)", () => {
+  const recorded = JSON.parse(
+    readFileSync(
+      new URL('../../../../../tests/e2e/transcripts/unit-trail-reads.json', import.meta.url),
+      'utf8',
+    ),
+  ) as RpcTranscript & { readonly deployment: unknown };
+  const at = (directory: string | undefined): FolderRef => {
+    if (!directory) throw new Error('the recording names no such id');
+    return { kind: 'folder', directory: directory as never };
+  };
+  const step = (folder: FolderRef) => ({
+    folder,
+    name: 'x',
+    named: { text: 'x', by: undefined, settled: true },
+  });
+
+  it('a folder no record has at the block read is a lookup not made yet, never "elsewhere"; another Type is', async () => {
+    const fetch = replayFetch(recorded);
+    const real = createEfs({
+      rpcs: ['https://rpc.example.net/'],
+      deployment: recorded.deployment as never,
+      fetch,
+    });
+    const reads: DownReads = { lookupEntry };
+    const lensFor = () => real.lens.default;
+    const signal = new AbortController().signal;
+    // In the recorded order: the id nothing has, then a seed file's head revision.
+    const nowhere = at(recorded.ids.nowhere);
+    expect(await followsDown(reads, real, nowhere, [step(nowhere)], lensFor, signal)).toMatchObject(
+      {
+        failed: { code: 'NO_RECORD', retry: 'transient' },
+      },
+    );
+    const revision = at(recorded.ids.revision);
+    expect(await followsDown(reads, real, revision, [step(revision)], lensFor, signal)).toBe(
+      'elsewhere',
+    );
+    expect(fetch.replay.misses).toEqual([]);
   });
 });

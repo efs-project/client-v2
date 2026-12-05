@@ -804,7 +804,10 @@ export class EfsFolderSave extends EfsElement {
         // Its host shows the file as it is now (the Preview reloads behind the dialog), so the
         // words "look at the file as it is now, then upload yours again" hold.
         this.dispatchEvent(new CustomEvent(BASE_CHANGED_EVENT, { bubbles: true }));
-      } else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
+      } else if (plan.status === 'UNCHANGED')
+        // A new version with the same bytes as the version shown (sdk-v2 1ee625b): nothing to save.
+        this.#phase.set({ phase: 'plan-failed', request, code: 'UNCHANGED' });
+      else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
         // A tag's name: one statement, refused as a whole (its own codes, named apart).
         this.#phase.set({
           phase: 'refused',
@@ -3181,6 +3184,7 @@ export class EfsFolderSave extends EfsElement {
           const intoItself = s.code === 'INTO_ITSELF';
           const tooLarge = s.code === 'TOO_LARGE';
           const baseChanged = s.code === 'BASE_CHANGED';
+          const unchanged = s.code === 'UNCHANGED';
           const privateHost = s.code === 'PRIVATE_HOST';
           const badLocator = s.code === 'BAD_LOCATOR' || privateHost;
           const message = noWallet
@@ -3189,18 +3193,20 @@ export class EfsFolderSave extends EfsElement {
               ? t('files.move.intoSelf')
               : baseChanged
                 ? t('files.version.baseChanged')
-                : tooLarge
-                  ? t('files.upload.tooLarge')
-                  : privateHost
-                    ? t('files.link.privateHost')
-                    : badLocator
-                      ? t('files.link.invalid')
-                      : s.feeSchedule
-                        ? t(
-                            feeScheduleCopy(s.feeSchedule).id,
-                            feeScheduleCopy(s.feeSchedule).values,
-                          )
-                        : t('files.save.planFailed', { code: s.code });
+                : unchanged
+                  ? t('files.version.unchanged')
+                  : tooLarge
+                    ? t('files.upload.tooLarge')
+                    : privateHost
+                      ? t('files.link.privateHost')
+                      : badLocator
+                        ? t('files.link.invalid')
+                        : s.feeSchedule
+                          ? t(
+                              feeScheduleCopy(s.feeSchedule).id,
+                              feeScheduleCopy(s.feeSchedule).values,
+                            )
+                          : t('files.save.planFailed', { code: s.code });
           // Too large for the chain, or an address the SDK refused: link it instead, or fix it.
           const relink =
             isUpload(ask) &&
@@ -3211,8 +3217,10 @@ export class EfsFolderSave extends EfsElement {
                   locator: s.request.content instanceof Uint8Array ? '' : s.request.content.locator,
                 }
               : undefined;
-          body = html`<wa-callout variant=${noWallet ? 'neutral' : 'danger'} size="small">
-              <span slot="icon">${appIcon(noWallet ? 'wallet' : 'circle-exclamation')}</span>
+          body = html`<wa-callout variant=${noWallet || unchanged ? 'neutral' : 'danger'} size="small">
+              <span slot="icon"
+                >${appIcon(noWallet ? 'wallet' : unchanged ? 'circle-info' : 'circle-exclamation')}</span
+              >
               <p>${message}</p>
             </wa-callout>
             <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}

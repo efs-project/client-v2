@@ -37,6 +37,23 @@ describe('describeOutcome', () => {
   });
 });
 
+describe('UNKNOWN LIMITS_MISMATCH (sdk-v2 1ee625b): a configuration error', () => {
+  it('has its own copy and no retry, on every kind; a surface never words it as "can\'t read right now"', () => {
+    for (const kind of ['read', 'coverage', 'bytes', 'pin', 'write'] as const) {
+      const view = describeOutcome(kind, 'UNKNOWN', 'LIMITS_MISMATCH');
+      expect(view).toEqual({
+        tone: 'danger',
+        message: 'outcome.limitsMismatch',
+        code: 'UNKNOWN',
+        reason: 'LIMITS_MISMATCH',
+      });
+      expect(outcomeActions(view, { retryable: true, canReset: true })).toEqual([]);
+      expect(shownMessage(view, 'outcome.read.unknown')).toBe('outcome.limitsMismatch');
+    }
+    expect(outcomeMessageIds()).toContain('outcome.limitsMismatch');
+  });
+});
+
 describe('UNKNOWN BEHIND (the read floor)', () => {
   it('has its own copy, keeps the code and the reason, and is retried as transient', () => {
     for (const kind of ['read', 'coverage', 'bytes', 'pin'] as const) {

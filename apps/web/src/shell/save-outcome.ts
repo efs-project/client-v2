@@ -190,6 +190,8 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   BASIS_STALE: true,
   LIMIT_EXCEEDED: true,
   NOT_VERIFIED_DEPLOYMENT: true,
+  // The deployment document doesn't match the chain (sdk-v2 1ee625b): a read refusal, never a stop.
+  LIMITS_MISMATCH: true,
   GATEWAY_UNAVAILABLE: true,
   DIGEST_MISMATCH: true,
   POLICY_BLOCKED: true,
@@ -210,6 +212,10 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   CANCELLED: true,
   INVALID: true,
   NOT_IN_JOURNAL: true,
+  // Named since sdk-v2 62e2309, never a save's stop: NO_RECORD is a read's (INVALID, transient:
+  // no record has that id at the block read); FIXED_FEE_CHANGED is a notice a send still goes with.
+  NO_RECORD: true,
+  FIXED_FEE_CHANGED: true,
 };
 
 /**
