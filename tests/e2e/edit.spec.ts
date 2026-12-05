@@ -28,6 +28,7 @@ import {
   replayRpc,
   serveConfig,
   serveDeployment,
+  TEST_CONFIG,
   transcript,
   trapWallet,
   walletTouches,
@@ -50,7 +51,12 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
     "Edit docs/readme.txt as anvil #6 from a link carrying the sharer's Lens (the fixture author first): connect, review (not visible in that Lens), one approval, Saved · confirming; Show my version reads the edit back.",
   );
   try {
-    await start(page, chain, undefined, true);
+    // An operator who says how long finality takes here: the confirming save says so (Sepolia).
+    const config = {
+      ...TEST_CONFIG,
+      networks: [{ ...TEST_CONFIG.networks[0], finalityMinutes: 15 }],
+    };
+    await start(page, chain, undefined, true, config);
     chain.step(
       "Open docs/readme.txt by object link with the sharer's Lens: pin, openFile, readBytes",
     );
@@ -64,7 +70,9 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
     await expect(review.locator('.efs-facts [title]')).toHaveCount(0);
     await press(review.locator('wa-button.efs-review-send'));
     chain.step('Send: runSequence (one part, one eth_sendTransaction)');
-    await expect(save(page, 'confirming')).toContainText('Saved · confirming');
+    await expect(save(page, 'confirming').locator('.efs-save-message')).toHaveText(
+      /^Saved · confirming\. It becomes final in about \W*15\W* minutes, with or without this page open\.$/,
+    );
     await expect(review).toHaveCount(0);
     expect(sends(chain)).toHaveLength(1);
     // This view still shows the fixture's version; the person can put theirs first.

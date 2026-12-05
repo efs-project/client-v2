@@ -94,9 +94,10 @@ export async function start(
   chain: TestChain,
   expected = SEEDED,
   shared = false,
+  config?: unknown,
 ): Promise<void> {
   await chain.attach(page);
-  await serveConfig(page);
+  await serveConfig(page, config);
   await serveDeployment(page, chain.deployment);
   await openFile(page, chain, shared);
   await expect(preview(page).locator('.efs-preview-text')).toHaveText(expected);

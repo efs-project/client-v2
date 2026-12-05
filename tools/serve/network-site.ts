@@ -5,7 +5,7 @@
 //
 //   pnpm serve:sepolia --deployment path/to/efs-deployment.json
 //   node tools/serve/network-site.ts --id <id> --chain-id <n> --label <name> --rpc <https url> \
-//     [--currency "Name:SYMBOL"] [--testnet] --deployment path/to/efs-deployment.json
+//     [--currency "Name:SYMBOL"] [--testnet] [--finality-minutes N] --deployment path/to/efs-deployment.json
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './static-serve.ts';
@@ -18,6 +18,8 @@ export const PRESETS = {
     rpcs: [{ url: 'https://ethereum-sepolia-rpc.publicnode.com/', label: 'PublicNode' }],
     testnet: true,
     nativeCurrency: { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 },
+    // Two epochs of 32 twelve-second slots is 12.8 minutes; a save sent mid-epoch waits longer.
+    finalityMinutes: 15,
   },
 } as const;
 
@@ -27,6 +29,7 @@ export interface SiteOptions {
   readonly chainId: number;
   readonly rpcs: readonly { readonly url: string; readonly label?: string }[];
   readonly testnet: boolean;
+  readonly finalityMinutes?: number;
   readonly nativeCurrency?: {
     readonly name: string;
     readonly symbol: string;
@@ -80,6 +83,7 @@ export function siteFiles(
         swarmGateways: [],
         ...(options.testnet ? { testnet: true } : {}),
         ...(options.nativeCurrency ? { nativeCurrency: options.nativeCurrency } : {}),
+        ...(options.finalityMinutes ? { finalityMinutes: options.finalityMinutes } : {}),
       },
     ],
   };
@@ -110,6 +114,7 @@ async function main(): Promise<void> {
       rpc: { type: 'string', multiple: true },
       testnet: { type: 'boolean' },
       currency: { type: 'string' },
+      'finality-minutes': { type: 'string' },
       dir: { type: 'string', default: 'apps/web/dist' },
       prefix: { type: 'string', default: '/' },
       port: { type: 'string', default: '0' },
@@ -136,6 +141,9 @@ async function main(): Promise<void> {
     chainId,
     rpcs: values.rpc?.length ? values.rpc.map((url) => ({ url })) : (preset?.rpcs ?? []),
     testnet: values.testnet ?? preset?.testnet ?? false,
+    ...(values['finality-minutes'] || preset?.finalityMinutes
+      ? { finalityMinutes: Number(values['finality-minutes'] ?? preset?.finalityMinutes) }
+      : {}),
     ...(currency ? { nativeCurrency: currency } : {}),
     deployment: readFileSync(values.deployment, 'utf8'),
     ...(values.core ? { core: values.core } : {}),

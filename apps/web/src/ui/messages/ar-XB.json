@@ -799,6 +799,7 @@
   "wallet.disconnect": "\u202EDisconnect\u202C",
   "save.saved": "\u202ESaved\u202C",
   "save.confirming": "\u202ESaved · confirming\u202C",
+  "save.confirmingFor": "\u202ESaved · confirming. It becomes final in about \u202C{$minutes}\u202E minutes, with or without this page open.\u202C",
   "save.partial": "\u202EPartially saved (\u202C{$committed :integer}\u202E of \u202C{$total :integer}\u202E)\u202C",
   "save.checking": "\u202EChecking the network for your save…\u202C",
   "save.undone": "\u202EThis save was undone by the network.\u202C",

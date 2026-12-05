@@ -21,6 +21,7 @@ import { heldMessage, touchesOf, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
+  finalityWait,
   isFault,
   type SaveAction,
   saveAction,
@@ -52,6 +53,11 @@ export function describeSave(
 ): string {
   const t = translator.t.bind(translator);
   const outcome = shownOutcome(p, later);
+  const wait = finalityWait(
+    outcome,
+    'network' in network ? network.network.definition.finalityMinutes : undefined,
+  );
+  if (wait) return t(wait.id, wait.values);
   return t(
     saveMessage(outcome),
     saveValues(outcome, shortAccount, (id) => chainName(network, id, t), translator.locale),
