@@ -3,6 +3,8 @@
 // connection in this tab: EIP-1193 has no disconnect, so the wallet keeps its own grant.
 
 import type { Hosting } from '../platform/hosting.ts';
+import { walletChainOf } from '../platform/settings/model.ts';
+import type { WalletChain } from '../platform/wallet/connect.ts';
 import type { WalletOption } from '../platform/wallet/discovery.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
@@ -22,6 +24,14 @@ const SWITCH_MESSAGE: Readonly<Record<Exclude<SwitchOutcome, 'SWITCHED'>, Messag
   PENDING: 'wallet.pending',
   UNKNOWN_CHAIN: 'wallet.switch.unknownChain',
   ERROR: 'wallet.switch.error',
+};
+
+const ADD_MESSAGE: Readonly<Record<Exclude<SwitchOutcome, 'SWITCHED'>, MessageId>> = {
+  REFUSED: 'wallet.addChain.refused',
+  PENDING: 'wallet.pending',
+  // Not sent by addChain; the wallet answered as if asked to switch.
+  UNKNOWN_CHAIN: 'wallet.addChain.error',
+  ERROR: 'wallet.addChain.error',
 };
 
 export class EfsWallet extends EfsElement {
@@ -99,6 +109,17 @@ export class EfsWallet extends EfsElement {
       ? { chainId: n.network.definition.chainId, label: n.network.definition.label }
       : undefined;
   }
+
+  /** What the wallet can be asked to add when it doesn't know this network (EIP-3085), if anything. */
+  #walletChain(): WalletChain | undefined {
+    const n = this.network;
+    return 'network' in n ? walletChainOf(n.network.definition) : undefined;
+  }
+
+  #add = async (chain: WalletChain): Promise<void> => {
+    const outcome = await this.wallet.addChain(chain);
+    this.#switchNotice.set(outcome === 'SWITCHED' ? undefined : ADD_MESSAGE[outcome]);
+  };
 
   #name(option: WalletOption, t: Translator['t']): string {
     return option.name || t('wallet.browserWallet');
@@ -203,6 +224,7 @@ export class EfsWallet extends EfsElement {
       case 'CONNECTED': {
         const wanted = this.#wanted();
         const notice = this.#switchNotice.get();
+        const chain = this.#walletChain();
         const persona = this.#persona(s);
         return html`${
           s.option.rdns === DEV_WALLET_RDNS
@@ -255,13 +277,30 @@ export class EfsWallet extends EfsElement {
                         @click=${async () => {
                           const outcome = await this.wallet.switchChain(wanted.chainId);
                           this.#switchNotice.set(
-                            outcome === 'SWITCHED' ? undefined : SWITCH_MESSAGE[outcome],
+                            outcome === 'SWITCHED'
+                              ? undefined
+                              : outcome === 'UNKNOWN_CHAIN' && chain
+                                ? 'wallet.switch.unknownChainAddable'
+                                : SWITCH_MESSAGE[outcome],
                           );
                         }}
                         >${t('wallet.switch', { network: wanted.label })}</wa-button
                       >
                     </div>
                     ${notice ? html`<p role="status">${t(notice, { network: wanted.label })}</p>` : nothing}
+                    ${
+                      notice === 'wallet.switch.unknownChainAddable' && chain
+                        ? html`<div>
+                            <wa-button
+                              size="s"
+                              appearance="outlined"
+                              class="efs-wallet-add-chain"
+                              @click=${() => void this.#add(chain)}
+                              >${t('wallet.addChain', { network: wanted.label })}</wa-button
+                            >
+                          </div>`
+                        : nothing
+                    }
                   </div>
                 </wa-callout>`
               : wanted

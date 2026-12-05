@@ -33,10 +33,28 @@ export interface DevAccount {
   readonly address: string;
 }
 
+/** A chain's native currency, as a wallet adds the chain (EIP-3085). */
+export interface NativeCurrency {
+  readonly name: string;
+  readonly symbol: string;
+  readonly decimals: number;
+}
+
 export interface NetworkDefinition {
   readonly id: string;
   readonly label: string;
   readonly chainId: number;
+  /**
+   * A public test network (Sepolia, say): the header says so, beside the network's name. Its
+   * ether has no value. The operator's to set; a local dev chain says so by its own label.
+   */
+  readonly testnet?: true;
+  /**
+   * The chain's native currency: with it, a wallet that doesn't know the chain is offered "Add
+   * <network> to your wallet" (wallet_addEthereumChain), with the operator's https RPC endpoints
+   * only, never the person's own (theirs may carry a key).
+   */
+  readonly nativeCurrency?: NativeCurrency;
   /**
    * The deployment's ledger proxy address, lowercase: with chainId it identifies the realm in
    * full-form links (`eip155:<chainId>/0x<ledger>`). Cross-checked against the deployment.
@@ -196,6 +214,54 @@ function webUrl(value: unknown): URL | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** EIP-3085's nativeCurrency: a name, a 2–6 character symbol, and 18 decimals (all EVM chains). */
+function readNativeCurrency(
+  raw: unknown,
+  issues: SettingsIssue[],
+  network: SettingsPath,
+): NativeCurrency | undefined {
+  if (raw === undefined) return undefined;
+  if (
+    !isRecord(raw) ||
+    typeof raw.name !== 'string' ||
+    raw.name.length === 0 ||
+    raw.name.length > MAX_LABEL_LENGTH ||
+    typeof raw.symbol !== 'string' ||
+    !/^[A-Za-z0-9]{2,6}$/.test(raw.symbol) ||
+    raw.decimals !== 18
+  ) {
+    issues.push({ at: [...network, 'nativeCurrency'], kind: 'invalidValue' });
+    return undefined;
+  }
+  return { name: raw.name, symbol: raw.symbol, decimals: 18 };
+}
+
+/**
+ * What a wallet that doesn't know this network is asked to add (EIP-3085), or undefined when it
+ * can't be offered: no native currency configured, or no operator https RPC endpoint (a wallet
+ * refuses others, and the person's own endpoints, which may carry a key, are never handed on).
+ */
+export function walletChainOf(definition: NetworkDefinition):
+  | {
+      readonly chainId: string;
+      readonly chainName: string;
+      readonly nativeCurrency: NativeCurrency;
+      readonly rpcUrls: readonly string[];
+    }
+  | undefined {
+  const currency = definition.nativeCurrency;
+  const rpcUrls = definition.rpcs
+    .filter((e) => e.enabled && e.url.startsWith('https://'))
+    .map((e) => e.url);
+  if (!currency || rpcUrls.length === 0) return undefined;
+  return {
+    chainId: `0x${definition.chainId.toString(16)}`,
+    chainName: definition.label,
+    nativeCurrency: currency,
+    rpcUrls,
+  };
 }
 
 function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | undefined {
@@ -638,6 +704,21 @@ export function readConfig(raw: unknown): ConfigRead {
       networks[networks.length - 1] = {
         ...(networks.at(-1) as NetworkDefinition),
         devVersionsPage: page,
+      };
+    if (item.testnet !== undefined) {
+      if (item.testnet === true)
+        networks[networks.length - 1] = {
+          ...(networks.at(-1) as NetworkDefinition),
+          testnet: true,
+        };
+      else if (item.testnet !== false)
+        issues.push({ at: ['networks', index, 'testnet'], kind: 'invalidValue' });
+    }
+    const currency = readNativeCurrency(item.nativeCurrency, issues, ['networks', index]);
+    if (currency)
+      networks[networks.length - 1] = {
+        ...(networks.at(-1) as NetworkDefinition),
+        nativeCurrency: currency,
       };
   }
   const defaultNetwork =

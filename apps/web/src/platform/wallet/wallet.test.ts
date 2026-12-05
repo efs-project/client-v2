@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { connect, firstAccount, parseChainId, switchChain, watchWallet } from './connect.ts';
+import {
+  addChain,
+  connect,
+  firstAccount,
+  parseChainId,
+  switchChain,
+  watchWallet,
+} from './connect.ts';
 import { discoverWallets, type Eip1193Provider, readAnnouncement } from './discovery.ts';
 
 const provider = (answers: Record<string, unknown> = {}): Eip1193Provider => ({
@@ -107,6 +114,27 @@ describe('connect / switchChain', () => {
     expect(await switchChain(provider({ wallet_switchEthereumChain: { code: 4902 } }), 1)).toEqual({
       status: 'UNKNOWN_CHAIN',
     });
+  });
+
+  it('asks a wallet to add a chain (EIP-3085), and reports a refusal or a waiting request', async () => {
+    const chain = {
+      chainId: '0xaa36a7',
+      chainName: 'Sepolia',
+      nativeCurrency: { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 },
+      rpcUrls: ['https://rpc.example.net/'],
+    };
+    const p = provider({ wallet_addEthereumChain: null });
+    expect(await addChain(p, chain)).toEqual({ status: 'SWITCHED' });
+    expect(p.request).toHaveBeenCalledWith({ method: 'wallet_addEthereumChain', params: [chain] });
+    expect(await addChain(provider({ wallet_addEthereumChain: { code: 4001 } }), chain)).toEqual({
+      status: 'REFUSED',
+    });
+    expect(await addChain(provider({ wallet_addEthereumChain: { code: -32002 } }), chain)).toEqual({
+      status: 'PENDING',
+    });
+    expect(
+      (await addChain(provider({ wallet_addEthereumChain: { code: -32602 } }), chain)).status,
+    ).toBe('ERROR');
   });
 
   it('parses only well-formed chain ids and accounts', () => {

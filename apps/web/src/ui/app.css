@@ -118,11 +118,22 @@ main.efs-main {
   text-overflow: ellipsis;
 }
 
+/* A public test network says so beside its name, outside the label's ellipsis. The outline is
+   text-quiet: the loud border colour misses 3:1 on every surface. */
+.efs-testnet-tag {
+  padding-inline: var(--wa-space-2xs);
+  border: var(--wa-border-width-s) solid var(--wa-color-text-quiet);
+  border-radius: var(--wa-border-radius-s);
+  font-size: var(--wa-font-size-2xs);
+  white-space: nowrap;
+}
+
 /* On the narrowest phones the network indicator keeps only its icon; the text stays as the
    button's accessible name. */
 @container efs-header (max-width: 22rem) {
   .efs-wallet-text,
-  .efs-network-text {
+  .efs-network-text,
+  .efs-testnet-tag {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

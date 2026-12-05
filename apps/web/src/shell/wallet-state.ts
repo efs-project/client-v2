@@ -4,6 +4,7 @@
 
 import type { OwnerScope } from '../platform/scope.ts';
 import type { DevAccount } from '../platform/settings/model.ts';
+import type { WalletChain } from '../platform/wallet/connect.ts';
 import type { WalletOption } from '../platform/wallet/discovery.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 
@@ -55,6 +56,8 @@ export interface WalletSession {
   choose(option: WalletOption): Promise<void>;
   /** From a click only: asks the wallet to switch chain (one prompt). */
   switchChain(chainId: number): Promise<SwitchOutcome>;
+  /** From a click only: asks the wallet to add a chain it doesn't know (one prompt). */
+  addChain(chain: WalletChain): Promise<SwitchOutcome>;
   /** Forgets the connection in this tab (EIP-1193 has no disconnect; the wallet keeps its grant). */
   disconnect(): void;
   /** From a click only, with the dev wallet: choose another dev account (an identity change). */
@@ -187,6 +190,14 @@ export function createWalletSession(
       if (!mods || now.status !== 'CONNECTED') return 'ERROR';
       const result = await mods[1].switchChain(now.option.provider, chainId);
       // A successful switch arrives through chainChanged; nothing is assumed here.
+      return result.status;
+    },
+    async addChain(chain) {
+      const now = current.get();
+      const mods = await loaded();
+      if (!mods || now.status !== 'CONNECTED') return 'ERROR';
+      const result = await mods[1].addChain(now.option.provider, chain);
+      // As with a switch, the chain in use arrives through chainChanged.
       return result.status;
     },
     disconnect() {

@@ -21,6 +21,7 @@ function fakeProvider(accounts: unknown = [ACCOUNT], chainId = '0x7a69') {
       }
       if (method === 'eth_chainId') return chainId;
       if (method === 'wallet_switchEthereumChain') return null;
+      if (method === 'wallet_addEthereumChain') return null;
       throw new Error(`unexpected ${method}`);
     }),
     on: (event, fn) => listeners.set(event, fn),
@@ -94,6 +95,21 @@ describe('createWalletSession', () => {
     const { s } = session([option(provider)]);
     await s.connect();
     expect(await s.switchChain(11155111)).toBe('SWITCHED');
+    expect(s.state.get()).toMatchObject({ chainId: 31337 });
+  });
+
+  it('adding a chain is reported but never assumed either', async () => {
+    const { provider } = fakeProvider();
+    const { s } = session([option(provider)]);
+    await s.connect();
+    expect(
+      await s.addChain({
+        chainId: '0xaa36a7',
+        chainName: 'Sepolia',
+        nativeCurrency: { name: 'Sepolia Ether', symbol: 'SepETH', decimals: 18 },
+        rpcUrls: ['https://rpc.example.net/'],
+      }),
+    ).toBe('SWITCHED');
     expect(s.state.get()).toMatchObject({ chainId: 31337 });
   });
 
