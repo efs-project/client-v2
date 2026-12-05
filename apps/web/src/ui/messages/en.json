@@ -123,7 +123,7 @@
   "files.sort.listed": "As listed",
   "files.sort.name": "Name, A to Z",
   "files.sort.nameDesc": "Name, Z to A",
-  "files.sort.recent": "Recently changed",
+  "files.sort.recent": "Recently added or moved",
   "files.sort.kind": "Folders first",
   "files.sort.size": "Largest first",
   "files.sort.partial": "Sorted among the entries read so far. There may be more: Keep looking finds them.",

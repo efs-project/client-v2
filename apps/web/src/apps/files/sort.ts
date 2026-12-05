@@ -50,7 +50,9 @@ export function sortRows(
       ? byName
       : order === 'nameDesc'
         ? (a, b) => byName(b, a)
-        : order === 'recent'
+        : // The entry's latest change in the folder: placed, renamed or moved. A new version moves
+          // the file's HEAD, not its entry, so it doesn't count ("Recently added or moved").
+          order === 'recent'
           ? (a, b) =>
               a.admission === b.admission ? byName(a, b) : a.admission > b.admission ? -1 : 1
           : order === 'kind'
