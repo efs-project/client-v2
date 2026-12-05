@@ -76,7 +76,9 @@ test('a wallet that does not know the network is offered to add it: one more exp
   await booted(page);
   await press(connectButton(page));
   await press(dialog(page).getByRole('button', { name: /Switch wallet to\W*Testnet/ }));
-  await expect(dialog(page).getByRole('status')).toContainText(/doesn't know\W*Testnet\W*yet/);
+  await expect(dialog(page).getByRole('status')).toHaveText(
+    /^Your wallet doesn't have\W*Testnet\W*yet\. Add it, and your wallet will show you the network's details to check first\.$/,
+  );
   expect(await walletAdded(page)).toEqual([]);
   await press(dialog(page).getByRole('button', { name: /Add\W*Testnet\W*to your wallet/ }));
   await expect(dialog(page)).toContainText(/on\W*Testnet/);
