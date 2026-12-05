@@ -31,7 +31,7 @@ import {
   send,
   withInbox,
 } from './folder-support.ts';
-import { press } from './press.ts';
+import { choose, press } from './press.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -569,6 +569,51 @@ test('README from the Overview: Write a README where there is none, saved, shown
     expect(sendRequests(chain)).toHaveLength(1);
     await chain.idle(500);
     chain.step('Edit README from a cold Preview: the editor opens once the README is read');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a new version of a listed file updates its row without a reload: its size, and Largest first (B1)', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-row-after-edit',
+    'small.txt and big.txt by anvil #6 at the root; small.txt edited to the larger.',
+  );
+  try {
+    await fileAtRoot(chain, 6, 'small.txt', 'short\n');
+    await fileAtRoot(chain, 6, 'big.txt', 'a little longer\n');
+    await openRoot(page, chain);
+    await expect(row(page, 'small.txt')).toContainText(/\b6\W+bytes/);
+    await expect(row(page, 'big.txt')).toContainText(/\b16\W+bytes/);
+    chain.step('small.txt 6 bytes, big.txt 16 bytes');
+
+    await press(row(page, 'small.txt').getByRole('link', { name: 'small.txt' }));
+    await press(preview(page).locator('wa-button.efs-edit-start'));
+    await page.locator('textarea.efs-edit-text').fill('now the longest of the two\n');
+    await press(page.locator('wa-button.efs-edit-review-button'));
+    const review = page.locator('wa-dialog.efs-edit-review');
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect(save(page, 'confirming')).toContainText('Saved · confirming');
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step('Edit small.txt to 27 bytes; one send; Saved · confirming');
+
+    // The row lists the new size with no reload, and the sort by size uses it.
+    await expect(row(page, 'small.txt')).toContainText(/\b27\W+bytes/);
+    await choose(
+      entries(page).locator('wa-select.efs-entries-sort'),
+      page.locator('wa-option[value="size"]'),
+    );
+    // The fixture's docs/ folder has no size: last.
+    await expect(entries(page).locator('.efs-entry-name')).toHaveText([
+      'small.txt',
+      'big.txt',
+      'docs',
+    ]);
+    await chain.idle(500);
+    chain.step('The row says 27 bytes; Largest first puts small.txt on top');
   } finally {
     await chain.finish();
   }

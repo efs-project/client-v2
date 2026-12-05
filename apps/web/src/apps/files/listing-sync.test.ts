@@ -1,7 +1,7 @@
 import type { SequenceProgress } from '@efs/sdk/actions';
 import type { FolderRow } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
-import { pendingCreates, showsEffect, touchesFolder } from './listing-sync.ts';
+import { pendingCreates, showsEffect, touchesFolder, touchesListing } from './listing-sync.ts';
 
 const DIR = `0x${'d1'.repeat(32)}`;
 const OTHER = `0x${'d2'.repeat(32)}`;
@@ -32,6 +32,31 @@ describe('touchesFolder', () => {
     // A block shows once nothing is listed at the name.
     expect(showsEffect(hide, OTHER, [row('x', YOU)], ME)).toBe(false);
     expect(showsEffect(hide, OTHER, [], ME)).toBe(true);
+  });
+});
+
+describe('a new version of a listed file (B1: its row showed the old size until a reload)', () => {
+  const FILE = `0x${'f1'.repeat(32)}`;
+  const REV = `0x${'e1'.repeat(32)}`;
+  const OLD = `0x${'e0'.repeat(32)}`;
+  const edit = { kind: 'files.edit', file: FILE.toUpperCase(), revision: REV } as never;
+  const fileRow = (author: string, head: string) =>
+    ({
+      name: 'README.md',
+      author,
+      target: { kind: 'file', subject: FILE },
+      head: { record: head, revision: 2n },
+    }) as unknown as FolderRow;
+  it('lists again when the edited file is listed here, not otherwise', () => {
+    expect(touchesListing(edit, DIR, [fileRow(ME, OLD)])).toBe(true);
+    expect(touchesListing(edit, DIR, [row('other')])).toBe(false);
+    expect(touchesListing(create('a'), DIR, [])).toBe(true);
+  });
+  it("shows once my entry has the new HEAD; another author's entry is not waited for", () => {
+    expect(showsEffect(edit, DIR, [fileRow(ME, OLD)], ME)).toBe(false);
+    expect(showsEffect(edit, DIR, [fileRow(ME, REV)], ME)).toBe(true);
+    expect(showsEffect(edit, DIR, [fileRow(YOU, OLD)], ME)).toBe(true);
+    expect(showsEffect(edit, DIR, [], ME)).toBe(true);
   });
 });
 

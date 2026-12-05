@@ -54,7 +54,7 @@ import type {
   FolderSavedDetail,
   SelectedEntry,
 } from './folder-save.ts';
-import { pendingCreates, showsEffect, touchesFolder } from './listing-sync.ts';
+import { pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel } from './who.ts';
@@ -289,15 +289,17 @@ export class EfsFilesListing extends EfsElement {
       this.#loaded = key;
       queueMicrotask(() => this.#load(efs, folder, kind));
     });
-    // Any save touching the folder on screen (from here, another tab, or resumed by the banner):
-    // list again once every part is committed, and again once it's final.
+    // Any save touching the folder on screen, or a new version of a file listed there (its size
+    // changes), from here, another tab, or resumed by the banner: list again once every part is
+    // committed, and again once it's final.
     effect(scope, () => {
       const s = this.#state.get();
       // Saves name a folder by its record, an address by its padded word (once read).
       const dir = s?.phase === 'page' ? this.#keyOf(s.folder) : undefined;
+      const rows = s?.phase === 'page' ? s.rows : [];
       for (const p of this.host.saving.saves.get()) {
         this.#watchRemoval(p);
-        if (!dir || !touchesFolder(p.effect, dir)) continue;
+        if (!dir || !touchesListing(p.effect, dir, rows)) continue;
         const stage = p.final
           ? 'final'
           : p.total > 0 && p.committed === p.total

@@ -75,10 +75,36 @@ export function showsEffect(
             (same(m.toFolder, folder) && m.toName === m.name) ||
             !mine(String(m.name))),
       );
+    case 'files.edit':
+      // The person's own entry shows its new HEAD; another author's entry (shown before theirs by
+      // the Lens) never will, so it isn't waited for.
+      return rows.every(
+        (r) =>
+          !listsFile(r, e.file) ||
+          r.author.toLowerCase() !== me.toLowerCase() ||
+          same(r.head?.record, String(e.revision)),
+      );
     default:
       return true;
   }
 }
+
+/**
+ * Whether `effect` changes what the listing on screen shows: it names the folder (touchesFolder),
+ * or it is a new version of a file listed there (its size, and the sort by size, change).
+ */
+export function touchesListing(
+  effect: Effect,
+  folder: string,
+  rows: readonly FolderRow[],
+): boolean {
+  if (touchesFolder(effect, folder)) return true;
+  const e = effect as Record<string, unknown> | undefined;
+  return e?.kind === 'files.edit' && rows.some((r) => listsFile(r, e.file));
+}
+
+const listsFile = (row: FolderRow, file: unknown) =>
+  row.target?.kind === 'file' && same(file, row.target.subject);
 
 /** Names an unsettled save is creating in `folder` that the listing doesn't show yet. */
 export function pendingCreates(
