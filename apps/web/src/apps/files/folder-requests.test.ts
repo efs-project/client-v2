@@ -110,6 +110,7 @@ describe('planRequest', () => {
     planRestoreEntries: vi.fn(async () => ({ status: 'PLANNED' })),
     planUnhideEntries: vi.fn(async () => ({ status: 'PLANNED' })),
     planHideEntries: vi.fn(async () => ({ status: 'PLANNED' })),
+    planAddLocation: vi.fn(async () => ({ status: 'PLANNED' })),
     planLabel: vi.fn(async () => ({ status: 'PLANNED' })),
     planSame: vi.fn(async () => ({ status: 'PLANNED' }) as unknown),
     planBroader: vi.fn(async () => ({ status: 'PLANNED' })),
@@ -360,6 +361,50 @@ describe('planRequest', () => {
     expect(placesOf(request)).toEqual([]);
     expect(fileOf(request)).toBe(`0x${'f1'.repeat(32)}`);
     expect(fileOf({ kind: 'createFolder', folder, name: 'a' })).toBeUndefined();
+  });
+
+  it('another location (F2) plans one record for the bytes on screen, with no Lens and no folder', async () => {
+    const p = planners();
+    const content = {
+      kind: 'external',
+      length: 18n,
+      sha256: `0x${'ab'.repeat(32)}`,
+      locator: 'ipfs://bafkreiaopnwjnxkmkwwnoiyxupo5xk43vaowd5e6pbgof4eao3yaftdn6y',
+    } as const;
+    const request = {
+      kind: 'addLocation',
+      file: { kind: 'file', subject: `0x${'F2'.repeat(32)}` },
+      name: 'readme.txt',
+      content,
+      mediaType: 'text/plain',
+    } as const;
+    await planRequest(p as unknown as FolderPlanners, efs, writer, request, lens, signal);
+    expect(p.planAddLocation).toHaveBeenCalledWith(
+      efs,
+      writer,
+      { content, mediaType: 'text/plain' },
+      { signal },
+    );
+    // A web address: that one origin may be read for the check; unchecked, none.
+    const web = { ...request, content: { ...content, locator: 'https://mirror.example/r.txt' } };
+    await planRequest(p as unknown as FolderPlanners, efs, writer, web, lens, signal);
+    expect(p.planAddLocation).toHaveBeenLastCalledWith(
+      efs,
+      writer,
+      { content: web.content, mediaType: 'text/plain' },
+      { signal, allowOrigins: ['https://mirror.example'] },
+    );
+    const unchecked = { ...web, content: { ...web.content, verify: false } };
+    await planRequest(p as unknown as FolderPlanners, efs, writer, unchecked, lens, signal);
+    expect(p.planAddLocation).toHaveBeenLastCalledWith(
+      efs,
+      writer,
+      { content: unchecked.content, mediaType: 'text/plain' },
+      { signal },
+    );
+    // It holds no folder name and no file.
+    expect(placesOf(request)).toEqual([]);
+    expect(fileOf(request)).toBeUndefined();
   });
 
   it('a move is one plan for the whole selection; via goes with the folders only', async () => {

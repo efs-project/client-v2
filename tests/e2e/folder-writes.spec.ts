@@ -815,6 +815,10 @@ test('Upload a new version (v1 parity F1): from the Preview, the picked file bec
     await expect(d.locator('.efs-version-review')).toContainText(
       /Saves a new version of\W+note\.txt/,
     );
+    // The person's own file: who sees it, as the edit review says.
+    await expect(d.locator('.efs-version-audience')).toHaveText(
+      'Your edit appears to anyone whose lens includes you.',
+    );
     await expect(d.locator('.efs-review-not-visible')).toHaveCount(0);
     await expect(d.locator('.efs-upload-type')).toContainText('text/plain');
     expect(sendRequests(chain)).toHaveLength(0);
@@ -828,6 +832,38 @@ test('Upload a new version (v1 parity F1): from the Preview, the picked file bec
     await expect(row(page, 'note.txt')).toBeVisible();
     await expect(row(page, 'note-v2.txt')).toHaveCount(0);
     chain.step('Send: one transaction; the Preview shows the new version; still note.txt');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("Upload a new version of another person's file (v1-eyes F1): the review says whose file it is, that theirs stays, and who sees the new one", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-new-version-others-file',
+    'docs/readme.txt (the fixture seed, by anvil #0) opened from the root while connected as anvil #6; a new version picked and reviewed, not sent.',
+  );
+  const d = previewDialog(page);
+  try {
+    await openRoot(page, chain);
+    await press(row(page, 'docs').locator('button.efs-entry-open'));
+    await press(row(page, 'readme.txt').locator('a.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
+    await preview(page)
+      .locator('input.efs-version-input')
+      .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });
+    await press(d.locator('wa-button.efs-folder-review'));
+    await expect(d.locator('.efs-version-review')).toContainText(
+      /Saves a new version of\W+readme\.txt/,
+    );
+    await expect(d.locator('.efs-version-audience')).toHaveText(
+      /^\s*This is \W*\S.*\W*'s file\. Your new version is your own: it appears to anyone whose lens includes you, and \W*\S.*\W*'s version stays as it is\.\s*$/,
+    );
+    expect(sendRequests(chain)).toHaveLength(0);
+    chain.step(
+      "Review a new version of #0's readme.txt as #6: whose file, theirs stays, who sees it",
+    );
   } finally {
     await chain.finish();
   }

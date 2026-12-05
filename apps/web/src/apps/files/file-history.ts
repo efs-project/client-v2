@@ -1,0 +1,255 @@
+// "Earlier revisions" in the Preview: what the shown version was before (the SDK's
+// revisionHistory), read only when the person opens the section (history-model.ts has the rules).
+//
+// - Each row opens its revision by its revision link (built by the SDK), so the Preview shows
+//   exactly that revision; Back returns here.
+// - Load older reads the next page from `next`; focus moves to its first new row, or stays on the
+//   button. Another revision closes the section; `stamp` re-reads it in place when open.
+
+import type { Efs } from '@efs/sdk';
+import type { OpenedFile } from '@efs/sdk/files';
+import { link } from '@efs/sdk/links';
+import type { AppHost } from '../../shell/apps.ts';
+import { CatchUpRetry } from '../../shell/catch-up.ts';
+import { readFloorReset } from '../../shell/read-floor.ts';
+import { state } from '../../state/signals.ts';
+import { EfsElement, html, nothing } from '../../ui/element.ts';
+import type { Translator } from '../../ui/i18n.ts';
+import {
+  firstPage,
+  type HistoryState,
+  historyBehind,
+  historyEnd,
+  morePage,
+} from './history-model.ts';
+import { shortId } from './who.ts';
+
+const loadFiles = async () => import('@efs/sdk/files');
+
+export class EfsFileHistory extends EfsElement {
+  static override properties = {
+    host: { attribute: false },
+    efs: { attribute: false },
+    file: { attribute: false },
+    stamp: { attribute: false },
+  };
+  declare host: AppHost;
+  declare efs: Efs | undefined;
+  /** The revision shown, as openFile opened it: the history starts there. */
+  declare file: OpenedFile | undefined;
+  /** Moves when what was read may be stale (a save on this file): open, it reads again. */
+  declare stamp: string | undefined;
+
+  #state = state<HistoryState>({ phase: 'closed' });
+  #busy = state<boolean>(false);
+  #controller: AbortController | undefined;
+  #revisionSeen: string | undefined;
+  #stampSeen: string | undefined;
+  /** Load older: the index of the first new row to focus, or -1 to keep focus where it is. */
+  #focus: number | undefined;
+  #catchUp = new CatchUpRetry();
+
+  protected override createRenderRoot() {
+    return this;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#controller?.abort();
+    this.#catchUp.reset();
+  }
+
+  override updated(): void {
+    const revision = this.file?.revision.toLowerCase();
+    if (revision !== this.#revisionSeen) {
+      this.#revisionSeen = revision;
+      this.#stampSeen = this.stamp;
+      this.#controller?.abort();
+      this.#catchUp.reset();
+      queueMicrotask(() => {
+        this.#state.set({ phase: 'closed' });
+        this.#busy.set(false);
+        const details = this.querySelector('details');
+        if (details) details.open = false;
+      });
+      return;
+    }
+    if (this.stamp !== this.#stampSeen) {
+      this.#stampSeen = this.stamp;
+      if (this.#state.get().phase !== 'closed') {
+        const open = this.querySelector('details')?.open === true;
+        queueMicrotask(() => {
+          if (open) void this.#load();
+          else this.#state.set({ phase: 'closed' });
+        });
+      }
+    }
+    this.#placeFocus();
+  }
+
+  #begin(): AbortSignal {
+    this.#controller?.abort();
+    const controller = new AbortController();
+    this.#controller = controller;
+    this.dataset.reading = '';
+    return controller.signal;
+  }
+
+  async #load(): Promise<void> {
+    const { efs, file } = this;
+    if (!efs || !file) return;
+    this.#catchUp.reading();
+    const signal = this.#begin();
+    this.#state.set({ phase: 'loading' });
+    try {
+      const files = await loadFiles();
+      const result = await files.revisionHistory(
+        efs,
+        { kind: 'revision', recordId: file.revision, file: file.file },
+        { signal },
+      );
+      if (signal.aborted) return;
+      const next = firstPage(result);
+      this.#state.set(next);
+      if (historyBehind(next)) this.#catchUp.behind(efs, () => void this.#load());
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      this.#state.set({ phase: 'unknown' });
+    } finally {
+      if (!signal.aborted) delete this.dataset.reading;
+    }
+  }
+
+  async #older(before: Extract<HistoryState, { phase: 'read' }>): Promise<void> {
+    const { efs } = this;
+    if (!efs || !before.next) return;
+    const signal = this.#begin();
+    this.#busy.set(true);
+    try {
+      const files = await loadFiles();
+      const result = await files.revisionHistory(efs, before.next, { signal });
+      if (signal.aborted) return;
+      const next = morePage(before, result);
+      const grew = next.phase === 'read' && next.rows.length > before.rows.length;
+      this.#focus = grew ? before.rows.length : -1;
+      this.#state.set(next);
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      this.#focus = -1;
+      this.#state.set({ ...before, more: 'failed' });
+    } finally {
+      if (!signal.aborted) {
+        this.#busy.set(false);
+        delete this.dataset.reading;
+      }
+    }
+  }
+
+  /** After Load older: the first new row, else the button (still there) or the heading; never body. */
+  #placeFocus(): void {
+    const want = this.#focus;
+    if (want === undefined) return;
+    this.#focus = undefined;
+    if (want >= 0) {
+      this.querySelectorAll<HTMLElement>('li.efs-history-row')[want]?.focus();
+      return;
+    }
+    if (this.contains(document.activeElement)) return;
+    (
+      this.querySelector<HTMLElement>('wa-button.efs-history-older') ??
+      this.querySelector<HTMLElement>('summary')
+    )?.focus();
+  }
+
+  #row(row: OpenedFile, t: Translator['t']) {
+    const id = shortId(row.revision);
+    return html`<li class="efs-entry efs-history-row" tabindex="-1" data-revision=${row.revision.toLowerCase()}>
+      <span class="efs-entry-name">
+        ${t('files.history.revision', { id })}
+      </span>
+      <span class="efs-entry-meta efs-quiet">
+        <span>${t('files.preview.sizeValue', { size: Number(row.size) })}</span>
+      </span>
+      <span class="efs-entry-actions">
+        <wa-button
+          size="s"
+          appearance="outlined"
+          class="efs-history-open"
+          @click=${() => this.host.openLink(link({ kind: 'revision', recordId: row.revision }))}
+          ><span aria-hidden="true">${t('files.history.open')}</span
+          ><span class="wa-visually-hidden">${t('files.history.openLabel', { id })}</span></wa-button
+        >
+      </span>
+    </li>`;
+  }
+
+  #body(t: Translator['t']) {
+    const s = this.#state.get();
+    switch (s.phase) {
+      case 'closed':
+        return nothing;
+      case 'loading':
+        return html`<p class="wa-cluster wa-gap-xs" role="status">
+          <wa-spinner></wa-spinner>${t('files.history.reading')}
+        </p>`;
+      case 'unknown':
+        return html`<efs-outcome
+          .kind=${'read'}
+          .code=${'UNKNOWN'}
+          .reason=${s.reason?.code}
+          .unknownMessage=${'files.history.unknown'}
+          .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
+          .translator=${this.host.translator}
+          retryable
+          @efs-retry=${() => void this.#load()}
+        ></efs-outcome>`;
+      case 'read': {
+        const end = historyEnd(s);
+        return html`<p class="efs-quiet">${t('files.history.intro')}</p>
+          ${
+            s.rows.length > 0
+              ? html`<ul class="efs-entries efs-history" role="list">
+                  ${s.rows.map((r) => this.#row(r, t))}
+                </ul>`
+              : nothing
+          }
+          ${end ? html`<p class="efs-quiet efs-history-end">${t(end)}</p>` : nothing}
+          ${
+            s.more === 'failed'
+              ? html`<p class="efs-history-more-failed" role="status">${t('files.history.moreFailed')}</p>`
+              : nothing
+          }
+          ${
+            s.next
+              ? html`<div class="wa-cluster wa-gap-xs">
+                  <wa-button
+                    size="s"
+                    class="efs-history-older"
+                    ?loading=${this.#busy.get()}
+                    @click=${() => void this.#older(s)}
+                    >${t(s.more === 'failed' ? 'outcome.retry' : 'files.history.loadOlder')}</wa-button
+                  >
+                </div>`
+              : nothing
+          }`;
+      }
+    }
+  }
+
+  override render() {
+    const t = this.host.translator.t.bind(this.host.translator);
+    if (!this.file) return nothing;
+    return html`<details
+      class="efs-file-history"
+      @toggle=${(event: Event) => {
+        const open = (event.target as HTMLDetailsElement).open;
+        if (open && this.#state.get().phase === 'closed') void this.#load();
+      }}
+    >
+      <summary>${t('files.history.title')}</summary>
+      <div class="wa-stack wa-gap-s efs-file-history-body">${this.#body(t)}</div>
+    </details>`;
+  }
+}

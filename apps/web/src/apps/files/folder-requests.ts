@@ -27,6 +27,7 @@ export type FolderPlanners = Pick<
   | 'planRestoreEntries'
   | 'planUnhideEntries'
   | 'planHideEntries'
+  | 'planAddLocation'
 > &
   Pick<
     typeof import('@efs/sdk/tags'),
@@ -57,6 +58,18 @@ export type FolderRequest =
       readonly content: Uint8Array | ExternalContent;
       readonly mediaType: string;
       readonly lens?: Lens;
+    }
+  /**
+   * Another location of the file shown's bytes (v1 parity F2): where else they are stored, with
+   * their length and SHA-256 from the revision on screen. One files-external/1 record; it names no
+   * folder entry and no file. `name`: as it was listed (for words only).
+   */
+  | {
+      readonly kind: 'addLocation';
+      readonly file: FileRef;
+      readonly name: string;
+      readonly content: ExternalContent;
+      readonly mediaType: string;
     }
   | { readonly kind: 'rename'; readonly from: EntryRef; readonly to: string }
   /**
@@ -198,6 +211,9 @@ export function placesOf(
     case 'newVersion':
       // A new version names no folder entry: it is held by its file (fileOf).
       return [];
+    case 'addLocation':
+      // Another location names no folder entry and no file: its record is its own (save-hold).
+      return [];
   }
 }
 
@@ -213,6 +229,8 @@ export type AnyFolderPlan =
   | import('@efs/sdk/files').CreateFilePlanResult
   /** A new version: also BASE_CHANGED (the file moved on since it was opened). */
   | import('@efs/sdk/files').EditPlanResult
+  /** Another location: also LOCATION_UNVERIFIED (the address didn't read back as the bytes). */
+  | import('@efs/sdk/files').AddLocationPlanResult
   | FolderPlanResult<
       | import('@efs/sdk/files').CreateFileReview
       | import('@efs/sdk/files').CreateFolderReview
@@ -270,6 +288,13 @@ export function planRequest(
           mediaType: r.mediaType,
           lens: r.lens ?? lens,
         },
+        { ...o, ...linkedOrigin(r.content) },
+      );
+    case 'addLocation':
+      return planners.planAddLocation(
+        efs,
+        writer,
+        { content: r.content, mediaType: r.mediaType },
         { ...o, ...linkedOrigin(r.content) },
       );
     case 'rename':

@@ -215,6 +215,8 @@ export class EfsFilesPreview extends EfsElement {
   #catchUp = new CatchUpRetry();
   /** Saves handed off from this pane, and those already refreshed for (once each). */
   #handedOff = new Set<string>();
+  /** Of those, the ones that only added a location (the file shown doesn't change). */
+  #locationOnly = new Set<string>();
   /** Open results from the object-kind resolver already shown once (never reused after). */
   #usedOpens = new WeakSet<object>();
   #refreshed = new Set<string>();
@@ -318,9 +320,12 @@ export class EfsFilesPreview extends EfsElement {
         if (p.state !== 'COMPLETE' || !this.#handedOff.has(p.sequenceId)) continue;
         if (this.#refreshed.has(p.sequenceId)) continue;
         this.#refreshed.add(p.sequenceId);
+        // Another location leaves the file as it is: only the sections that read around it (Other
+        // locations, when open) read again, in place.
+        const fileChanged = !this.#locationOnly.has(p.sequenceId);
         queueMicrotask(() => {
           this.#fileSaves.set(this.#fileSaves.get() + 1);
-          this.#reload();
+          if (fileChanged) this.#reload();
         });
       }
     });
@@ -734,6 +739,7 @@ export class EfsFilesPreview extends EfsElement {
       base: { kind: 'revision', recordId: opened.revision },
       ...(lens ? { lens } : {}),
       listed: this.nav?.nameFor(opened.file) ?? shortId(opened.file),
+      author: opened.author,
       name: picked.name,
       file: picked,
     } as const;
@@ -749,15 +755,34 @@ export class EfsFilesPreview extends EfsElement {
     dialog.open({ ...base, bytes, mediaType: type.mediaType, typeFrom: type.from });
   }
 
+  /**
+   * "Add a location" (v1 parity F2): the save dialog asks where else the bytes of the revision
+   * shown are stored; their length, SHA-256 and declared type are the revision's.
+   */
+  #addLocation(open: { readonly status: string; readonly file?: OpenedFile }): void {
+    if (open.status !== 'PRESENT' || !open.file) return;
+    const file = open.file;
+    this.querySelector<EfsFolderSave>('efs-files-folder-save.efs-preview-tag-dialog')?.open({
+      kind: 'location',
+      target: { kind: 'file', subject: file.file },
+      listed: this.nav?.nameFor(file.file) ?? shortId(file.file),
+      length: file.size,
+      sha256: file.sha256,
+      mediaType: file.mediaType ?? '',
+    });
+  }
+
   /** The account of the last save from this pane (for "Show my version"). */
   #lastAccount: string | undefined;
 
   /** A tag saved from this file's Tag dialog: say so, with the tag's page and its word page. */
   #onTagged(event: Event, at: string): void {
     const { request, sequenceId } = (event as CustomEvent<FolderSavedDetail>).detail;
-    // A new version (F1) handed to the banner: shown here once it reaches the ledger.
-    if (request.kind === 'newVersion') {
+    // A new version (F1), or another location (F2), handed to the banner: shown here (and Other
+    // locations read again, when open) once it reaches the ledger.
+    if (request.kind === 'newVersion' || request.kind === 'addLocation') {
       this.#handedOff.add(sequenceId);
+      if (request.kind === 'addLocation') this.#locationOnly.add(sequenceId);
       return;
     }
     if (request.kind !== 'tag' || request.stance === 'untag' || !Array.isArray(request.place)) {
@@ -1508,7 +1533,26 @@ export class EfsFilesPreview extends EfsElement {
               .shown=${shownAuthor(s)}
               .stamp=${this.#versionsStamp(efs, link)}
               @efs-version-show=${(event: Event) => this.#onVersionShow(event, efs)}
-            ></efs-files-file-versions>`
+            ></efs-files-file-versions>
+            ${
+              // Where else these bytes are stored (v1 parity F2), for the revision shown.
+              s && 'open' in s && s.open.status === 'PRESENT'
+                ? html`<efs-files-file-history
+                      .host=${this.host}
+                      .efs=${efs}
+                      .file=${s.open.file}
+                      .stamp=${String(this.#fileSaves.get())}
+                    ></efs-files-file-history>
+                    <efs-files-file-locations
+                    .host=${this.host}
+                    .efs=${efs}
+                    .file=${s.open.file}
+                    .stamp=${String(this.#fileSaves.get())}
+                    .canAdd=${!this.host.saving.hosting.shared}
+                    @efs-location-add=${() => this.#addLocation(s.open)}
+                  ></efs-files-file-locations>`
+                : nothing
+            }`
           : nothing
       }
     </div>`;

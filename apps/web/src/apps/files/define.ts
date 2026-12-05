@@ -1,5 +1,7 @@
 // Registration module for the File Browser's elements. Imported by its entry only.
 import { EfsFileEditor } from './editor.ts';
+import { EfsFileHistory } from './file-history.ts';
+import { EfsFileLocations } from './file-locations.ts';
 import { EfsFileTags } from './file-tags.ts';
 import { EfsFileVersions } from './file-versions.ts';
 import { EfsFolderPicker } from './folder-picker.ts';
@@ -26,6 +28,12 @@ export function registerFilesElements(): void {
   }
   if (!customElements.get('efs-files-file-versions')) {
     customElements.define('efs-files-file-versions', EfsFileVersions);
+  }
+  if (!customElements.get('efs-files-file-history')) {
+    customElements.define('efs-files-file-history', EfsFileHistory);
+  }
+  if (!customElements.get('efs-files-file-locations')) {
+    customElements.define('efs-files-file-locations', EfsFileLocations);
   }
   if (!customElements.get('efs-files-folder-save')) {
     customElements.define('efs-files-folder-save', EfsFolderSave);

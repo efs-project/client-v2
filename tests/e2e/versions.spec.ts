@@ -93,7 +93,7 @@ test("Versions: the view's decision first, the Lens tier, then everyone else (pu
         .locator('summary')
         .evaluate((el) => el === document.activeElement),
     ).toBe(true);
-    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 3\s*$/);
+    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 3 people\s*$/);
     const lensRows = tier(page, 'lens').locator('li.efs-version');
     await expect(lensRows).toHaveCount(1);
     await expect(lensRows.first()).toHaveAttribute('data-shown', '');
@@ -184,7 +184,7 @@ test("Versions in a Lens without the creator: the creator's row comes after the 
       /This view shows .+'s version\./,
     );
     await settled(page);
-    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 3\s*$/);
+    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 3 people\s*$/);
     await expect(tier(page, 'lens').locator('li.efs-version')).toHaveCount(1);
     await expect(versionRow(page, p2)).toHaveAttribute('data-shown', '');
     const creator = tier(page, 'creator').locator('li.efs-version');
@@ -246,7 +246,7 @@ test('Versions one entry per read: the 3-read budget, Load more keeping focus, t
     const pub = tier(page, 'public').locator('li.efs-version');
     const more = versions(page).locator('wa-button.efs-versions-more');
     await expect(tier(page, 'lens').locator('li.efs-version')).toHaveCount(7);
-    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 8\s*$/);
+    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 8 people\s*$/);
     // Three reads of one entry each, all Lens authors: no rows, and never "nobody else".
     await expect(versions(page).locator('.efs-versions-unchecked')).toHaveText(
       'More of the list to check.',
@@ -282,7 +282,7 @@ test('Versions one entry per read: the 3-read budget, Load more keeping focus, t
     await settled(page);
     await expect(pub.first()).toHaveAttribute('data-author', (p[1] as string).toLowerCase());
     await expect(versions(page).locator('.efs-versions-changed')).toHaveCount(0);
-    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 9\s*$/);
+    await expect(versions(page).locator('summary')).toHaveText(/^\s*Versions · 9 people\s*$/);
     // Read again in place: focus on the first row, never on body.
     expect(await focused(versions(page).locator('li.efs-version').first())).toBe(true);
     await chain.idle(500);
