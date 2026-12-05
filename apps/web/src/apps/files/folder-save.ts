@@ -3109,7 +3109,10 @@ export class EfsFolderSave extends EfsElement {
             : t(title, { name: first?.name ?? '' })
           : ask?.kind === 'tag'
             ? t(title, { name: ask.names.join(', ') })
-            : t(title);
+            : ask
+              ? t(title)
+              : // Closed with nothing asked: no title, rather than one missing its arguments.
+                '';
     let body: unknown = nothing;
     if (open && ask) {
       switch (s.phase) {

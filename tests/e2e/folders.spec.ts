@@ -58,6 +58,12 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
   page,
 }) => {
   const chain = await testChain('client-folders-list', 'notes/todo.txt under the realm root.');
+  // A message rendered without its arguments logs MF2's "Variable not available" (a closed
+  // dialog's title once did, on every folder page).
+  const unfilled: string[] = [];
+  page.on('console', (m) => {
+    if (m.text().includes('Variable not available')) unfilled.push(m.text().split('\n')[0] ?? '');
+  });
   try {
     await withNotes(chain);
     await open(page, chain, './');
@@ -130,6 +136,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(row(page, 'notes')).toBeVisible();
     await expect(crumbs(page)).toHaveCount(1);
     await expect(page).toHaveTitle('EFS');
+    expect(unfilled).toEqual([]);
   } finally {
     await chain.finish();
   }
