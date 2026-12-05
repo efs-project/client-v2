@@ -691,7 +691,7 @@ export class EfsFileEditor extends EfsElement {
       this.#phase.set({ phase: 'unconfirmed', noJournal: thrown.noJournal });
       return;
     }
-    const outcome = saveOutcome(progress);
+    const outcome = saveOutcome(progress, plan.parts);
     if (progress.state === 'NOT_STARTED') {
       if (outcome.kind === 'changed') {
         // The person's own version moved (E_CAS). Nothing was sent; drop this plan and check the

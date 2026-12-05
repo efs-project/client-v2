@@ -1066,7 +1066,7 @@ export class EfsFolderSave extends EfsElement {
       return;
     }
     if (progress.state === 'NOT_STARTED') {
-      const outcome = saveOutcome(progress);
+      const outcome = saveOutcome(progress, plan.parts);
       if (outcome.kind === 'changed') {
         // Something at these names moved (E_CAS) and nothing was sent: drop this plan and plan
         // again, which shows what's there now (or a refusal).

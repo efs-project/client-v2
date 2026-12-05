@@ -75,6 +75,8 @@ const R = {
     revert: { selector: '0x94b0e1fa', error: 'E_INDEX_CALL' },
   },
   overCap: { code: 'OVER_TX_GAS_CAP', retry: 'after-replan' },
+  // Every connection that answered caps eth_estimateGas (sdk-v2 e94943a): still RPC_ERROR, transient.
+  rpcGasCap: { code: 'RPC_ERROR', retry: 'transient', rpcGasCap: 50_000_000n },
   // sdk-v2 4043ce7 (src/actions/send.ts): what a part the SDK can't split further stops with.
   overCapSplit: {
     code: 'OVER_TX_GAS_CAP',
@@ -244,6 +246,69 @@ describe('saveOutcome', () => {
       expect(en[id]).toContain('too large for one transaction');
     }
     expect(saveAction(none)).toBeUndefined();
+  });
+
+  it("connections that cap the estimate say the cap and the part's need, never a vendor; the same plan goes again", () => {
+    // The part's planned whole gas (amsterdam), from the plan the dialog holds.
+    const parts = [{ gas: 15_000_000, total: 58_734_112 }];
+    const none = saveOutcome(p({ reason: reason(R.rpcGasCap) }), parts);
+    expect(none).toEqual({
+      kind: 'gas-cap',
+      committed: 0,
+      total: 1,
+      cap: 50_000_000n,
+      need: 58_734_112n,
+    });
+    expect(saveMessage(none)).toBe('save.gasCap');
+    // "About" rounds up to the next million: never said as less than it is.
+    expect(saveValues(none, String, String)).toMatchObject({ cap: 50_000_000, need: 59_000_000 });
+    expect(saveAction(none)).toBe('retry');
+    // No whole gas (a clamp profile): the batch estimate.
+    expect(saveOutcome(p({ reason: reason(R.rpcGasCap) }), [{ gas: 60_000_000 }])).toMatchObject({
+      need: 60_000_000n,
+    });
+    // The banner's resume holds no plan: the cap alone.
+    const banner = saveOutcome(p({ reason: reason(R.rpcGasCap) }));
+    expect(banner).not.toHaveProperty('need');
+    expect(saveMessage(banner)).toBe('save.gasCapNoNeed');
+    // Partly saved: the part that stopped (the first not committed), and Continue.
+    const some = saveOutcome(
+      p({
+        state: 'PARTIAL',
+        committed: 2,
+        total: 4,
+        current: { index: 2 },
+        reason: reason(R.rpcGasCap),
+      }),
+      [{ total: 1 }, { total: 1 }, { total: 77_100_000 }, { total: 1 }],
+    );
+    expect(saveMessage(some)).toBe('save.gasCapPart');
+    expect(saveValues(some, String, String)).toEqual({
+      committed: 2,
+      total: 4,
+      part: 3,
+      cap: 50_000_000,
+      need: 78_000_000,
+    });
+    expect(saveAction(some)).toBe('continue');
+    expect(
+      saveMessage(
+        saveOutcome(p({ state: 'PARTIAL', committed: 1, total: 2, reason: reason(R.rpcGasCap) })),
+      ),
+    ).toBe('save.gasCapPartNoNeed');
+    for (const id of [
+      'save.gasCap',
+      'save.gasCapNoNeed',
+      'save.gasCapPart',
+      'save.gasCapPartNoNeed',
+    ] as const) {
+      expect(en[id]).toContain('Add a connection without that limit in Settings');
+      expect(en[id]).not.toMatch(/publicnode|tenderly|alchemy|infura|geth|reth/i);
+    }
+    // The PM's words, exactly.
+    expect(en['save.gasCap']).toBe(
+      "Your network connections won't simulate a transaction this large: they cap it at {$cap :integer} gas, and this part needs about {$need :integer}. Add a connection without that limit in Settings, then try again.",
+    );
   });
 
   it('a wallet short of funds names the gas limit, never a cost, and offers Send again', () => {

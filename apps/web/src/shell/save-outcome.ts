@@ -85,6 +85,20 @@ export type SaveOutcome =
    */
   | { readonly kind: 'funds'; readonly gasLimit?: bigint }
   /**
+   * Not sent: every network connection that answered refused to simulate the part, for its own
+   * eth_estimateGas cap (RPC_ERROR with `reason.rpcGasCap`, sdk-v2 e94943a; Geth and reth cap it
+   * at 50M by default). `cap` is the lowest cap; `need` is the part's planned whole gas, when the
+   * caller holds the plan (the banner's resume doesn't). An endpoint without that cap can estimate
+   * it, so the same plan may go again once one is added. No endpoint is named.
+   */
+  | {
+      readonly kind: 'gas-cap';
+      readonly committed: number;
+      readonly total: number;
+      readonly cap: bigint;
+      readonly need?: bigint;
+    }
+  /**
    * Send again after a funds refusal, with under a minute left before the plan's deadline: the
    * same plan isn't sent again (IN_FLIGHT, ALREADY_ATTEMPTED, no twin). It waits until reconcile
    * proves it never went out (EXPIRED); then Send again plans it anew. Nothing to press meanwhile.
@@ -171,6 +185,8 @@ export const OWN_STOP_CODES = [
   'USER_REJECTED',
   'BUSY',
   'OVER_TX_GAS_CAP',
+  // Said as such only with `rpcGasCap` (every connection caps the estimate); otherwise generic.
+  'RPC_ERROR',
   'UNSUPPORTED_PROFILE',
   'ALREADY_ATTEMPTED',
   'STALE',
@@ -185,7 +201,6 @@ type OwnStopCode = (typeof OWN_STOP_CODES)[number];
  */
 export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnStopCode>, true>> = {
   RPC_UNAVAILABLE: true,
-  RPC_ERROR: true,
   CHAIN_MISMATCH: true,
   BASIS_STALE: true,
   LIMIT_EXCEEDED: true,
@@ -236,7 +251,17 @@ const SAME_AGAIN: Readonly<Record<Reason['retry'], boolean>> = {
 const sameAgain = (retry: string | undefined): boolean =>
   retry === undefined || (Object.hasOwn(SAME_AGAIN, retry) && SAME_AGAIN[retry as Reason['retry']]);
 
-export function saveOutcome(p: SequenceProgress): SaveOutcome {
+/** A part as the plan carries it: its batch estimate, and its whole gas on amsterdam. */
+export interface PlannedPart {
+  readonly gas?: number;
+  readonly total?: number;
+}
+
+/**
+ * The save's outcome. `parts`: the plan's parts, when the caller holds them (the review dialogs),
+ * for what the part that stopped needs; never computed here.
+ */
+export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[]): SaveOutcome {
   const reason = p.reason;
   const code = reason?.code;
   // The state first, then the code. A reorg is always the network's doing: while its part is in
@@ -287,6 +312,19 @@ export function saveOutcome(p: SequenceProgress): SaveOutcome {
           return parts === undefined
             ? { kind: 'too-large', committed: p.committed, total: p.total }
             : { kind: 'too-large', committed: p.committed, total: p.total, parts };
+        }
+        case 'RPC_ERROR': {
+          const cap = reason?.rpcGasCap;
+          if (cap === undefined) return otherwise(p, code, reason?.retry);
+          const part = parts?.[p.current?.index ?? p.committed];
+          const need = part?.total ?? part?.gas;
+          return {
+            kind: 'gas-cap',
+            committed: p.committed,
+            total: p.total,
+            cap,
+            ...(need === undefined ? {} : { need: BigInt(Math.ceil(need)) }),
+          };
         }
         case 'UNSUPPORTED_PROFILE': {
           // Named only when nothing of the save is on chain; a partial save is said as stuck.
@@ -431,6 +469,7 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
   'too-large': 'save.tooLarge',
   funds: 'save.funds',
   'funds-late': 'save.fundsLate',
+  'gas-cap': 'save.gasCap',
   'fee-schedule': 'save.feeSchedule',
   busy: 'save.busy',
   'no-journal': 'save.noJournal',
@@ -455,6 +494,10 @@ export function saveMessage(o: SaveOutcome): MessageId {
     return o.parts === undefined ? 'save.tooLarge' : 'save.tooLargeSplit';
   }
   if (o.kind === 'funds' && o.gasLimit === undefined) return 'save.fundsNoLimit';
+  if (o.kind === 'gas-cap') {
+    if (o.committed > 0) return o.need === undefined ? 'save.gasCapPartNoNeed' : 'save.gasCapPart';
+    return o.need === undefined ? 'save.gasCapNoNeed' : 'save.gasCap';
+  }
   if (o.kind === 'fee-schedule') return feeScheduleCopy(o).id;
   if (o.kind === 'resplit') {
     // Put off: a partial save is said as partial; one not started says it's waiting.
@@ -486,6 +529,14 @@ export function saveValues(
         part: o.committed + 1,
         ...(o.parts === undefined ? {} : { parts: o.parts }),
       };
+    case 'gas-cap':
+      return {
+        committed: o.committed,
+        total: o.total,
+        part: o.committed + 1,
+        cap: Number(o.cap),
+        ...(o.need === undefined ? {} : { need: aboutGas(o.need) }),
+      };
     case 'funds':
       // A gas limit, in gas (never a price): it fits a double exactly.
       return o.gasLimit === undefined ? {} : { gasLimit: Number(o.gasLimit) };
@@ -510,6 +561,15 @@ export function saveValues(
   }
 }
 
+/**
+ * "About" a planned figure: up to the next million, so it's never said as less than it is (a need
+ * of 50.3M against a 50M cap reads 51,000,000, never 50,000,000). Under a million, exact.
+ */
+export function aboutGas(gas: bigint): number {
+  const million = 1_000_000n;
+  return Number(gas < million ? gas : ((gas + million - 1n) / million) * million);
+}
+
 export type SaveAction = 'continue' | 'send-again' | 'reopen' | 'retry' | 'abandon';
 
 /** What the person can do next: finish, re-send, edit again, or stop offering to continue. */
@@ -521,6 +581,9 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
     case 'wallet-mismatch':
     case 'resplit':
       return 'continue';
+    case 'gas-cap':
+      // Transient (sdk-v2 e94943a): the same plan goes once a connection without the cap is added.
+      return o.committed > 0 ? 'continue' : 'retry';
     case 'undone':
     case 'expired':
     case 'not-through':

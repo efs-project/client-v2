@@ -52,6 +52,7 @@ export function saveLevel(o: SaveOutcome): SaveLevel {
     case 'stale':
     case 'wallet-mismatch':
     case 'too-large':
+    case 'gas-cap':
     case 'funds':
     case 'fee-schedule':
     case 'busy':
