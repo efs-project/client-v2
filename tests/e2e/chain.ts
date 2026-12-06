@@ -195,6 +195,12 @@ export interface TestChain {
   idle(ms?: number): Promise<void>;
   /** Routes the page's RPC origin and installs the EIP-6963 test wallet. Call before goto. */
   attach(page: Page): Promise<void>;
+  /**
+   * Installs Playwright's page clock (in place of `page.clock.install()`), at the recording's time
+   * when replaying (see attach). Call before attach. Playwright's clock also fakes `performance`,
+   * whose marks then read empty: a test counting `efs:send` marks doesn't use it.
+   */
+  startClock(page: Page): Promise<void>;
   /** Records the steps of this case (written into the transcript in record mode). */
   step(text: string): void;
   /** Replay: fails on any miss. Record: writes the transcript. Live: stops the chain. */
@@ -334,6 +340,10 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
   let ids: Record<string, string>;
   let control: TestChain['control'];
   let finish: () => Promise<void>;
+  /** Replay: the page's clock at attach (ms), the first head the recording served. */
+  let pageTime: number | undefined;
+  /** Pages whose clock this test installed (startClock): attach leaves their time alone. */
+  const clocked = new WeakSet<Page>();
 
   if (CHAIN_MODE === 'replay') {
     const transcript = JSON.parse(
@@ -341,6 +351,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
     ) as RpcTranscript;
     deployment = readFileSync(`${TRANSCRIPTS}${name}.deployment.json`, 'utf8');
     ids = { ...transcript.ids };
+    pageTime = firstHeadTime(transcript);
     const replay = createReplay(transcript);
     answerRpc = async (body) => replay.answer(body);
     askWallet = (r) => replay.provider.request(r as never);
@@ -712,7 +723,19 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
         .toBe(0);
       await finish();
     },
+    async startClock(page) {
+      clocked.add(page);
+      await page.clock.install(pageTime === undefined ? {} : { time: pageTime });
+    },
     async attach(page) {
+      // The recorded heads are as old as the recording, and the SDK refuses a send once this
+      // device's clock is past the plan's deadline (its basis block + 900 s, sdk-v2 daf14c8): a
+      // replay would refuse every save 15 minutes after recording. So the page's Date starts at
+      // the first head the recording served and runs from there. Only Date is shifted: timers and
+      // `performance` (its marks count sends) stay the browser's own. A page with Playwright's
+      // clock (startClock) already has the recording's time.
+      if (pageTime !== undefined && !clocked.has(page))
+        await page.addInitScript(shiftDate, pageTime - Date.now());
       await page.route(RPC_ORIGIN, async (route) => {
         lastRpc = Date.now();
         inFlight++;
@@ -821,4 +844,45 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
       });
     },
   };
+}
+
+/**
+ * The first head the recording served (its eth_getBlockByNumber answer's timestamp), in ms, plus a
+ * second: the page saw that head no earlier than it was made. Undefined when none was recorded.
+ */
+function firstHeadTime(transcript: RpcTranscript): number | undefined {
+  const asList = <T>(x: T | readonly T[]): readonly T[] => (Array.isArray(x) ? x : [x as T]);
+  for (const call of transcript.calls) {
+    const answers = new Map(
+      asList(call.response as { id?: unknown; result?: unknown }).map((r) => [
+        JSON.stringify(r.id),
+        r.result,
+      ]),
+    );
+    for (const req of asList(call.request as { id?: unknown; method?: string })) {
+      if (req.method !== 'eth_getBlockByNumber') continue;
+      const block = answers.get(JSON.stringify(req.id)) as { timestamp?: string } | undefined;
+      if (typeof block?.timestamp === 'string')
+        return Number(BigInt(block.timestamp)) * 1000 + 1000;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Runs in the page (an init script, before any of its own): `Date` reads `offset` ms from the
+ * browser's clock. `new Date(x)`, `Date.parse`, `Date.UTC` and `instanceof Date` are unchanged.
+ */
+function shiftDate(offset: number): void {
+  const Real = Date;
+  const now = () => Real.now() + offset;
+  function Shifted(this: unknown, ...args: unknown[]): Date | string {
+    if (!new.target) return new Real(now()).toString();
+    return args.length === 0
+      ? new Real(now())
+      : new (Real as unknown as new (...a: unknown[]) => Date)(...args);
+  }
+  Shifted.prototype = Real.prototype;
+  Object.assign(Shifted, { now, parse: Real.parse, UTC: Real.UTC });
+  (globalThis as { Date: unknown }).Date = Shifted;
 }

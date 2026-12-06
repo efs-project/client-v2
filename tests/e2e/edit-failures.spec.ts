@@ -386,7 +386,7 @@ test('the file changed under another author: told, then "save over the new versi
  * offers Send again. Returns the banner row.
  */
 async function refusedForFunds(page: Page, chain: TestChain) {
-  await page.clock.install();
+  await chain.startClock(page);
   await start(page, chain);
   await chain.control?.setBalance(chain.ids.account as string, 1n);
   chain.step('the editing account holds 1 wei');

@@ -1128,7 +1128,7 @@ test('the same big file into two folders: the second waits until the first is fi
     'The realm root; upload big.txt (150 KiB: a content part, then the name), then the same bytes into docs/ while the first is confirming. Its content part is the same publication, so the SDK holds the save back (ALREADY_ATTEMPTED, its twin the first save): the review says an earlier save with the same contents is still confirming, and Send waits. After 64 blocks the first is final, and Send sends the second (its content part goes out again, then the name).',
   );
   try {
-    await page.clock.install();
+    await chain.startClock(page);
     await openRoot(page, chain);
     await entries(page)
       .locator('input.efs-upload-input')

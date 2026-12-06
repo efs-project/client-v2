@@ -86,7 +86,7 @@ test('a reload mid-flight is settled from the ledger, wallet-free: Saved · conf
     'Edit docs/readme.txt as anvil #6; the wallet broadcasts but its answer is lost and the page is left while the transaction is pending. The next load settles it from the ledger with no wallet request (Saved · confirming); once its block is finalized, the banner says Saved. One eth_sendTransaction in all.',
   );
   try {
-    await page.clock.install();
+    await chain.startClock(page);
     await start(page, chain);
     chain.step('Open docs/readme.txt by object link: pin, openFile, readBytes');
     const review = await editAndReview(page, chain, text);
