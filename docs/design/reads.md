@@ -6,6 +6,7 @@
 
 - **Reader session.** When a usable network is in view, the shell lazily loads the SDK, fetches the site's deployment document and creates one SDK instance from the user's ordered endpoints. It pins the deployment before anything is read. The header and Settings show the outcome and its evidence.
 - **Preview pane.** An object or revision link (`#/r/<realm>/~efs/o/…`, `…/~efs/v/…`) opens that file in Preview. Verified text is shown; other verified contents can be saved; anything not verified is never shown as contents.
+- **The fingerprint, short** (PM, 2026-12-06, for matching bytes across readers): under a VERIFIED badge, "Fingerprint (SHA-256)" and the SDK's `sha256` of the file as `0x` + 8 hex digits + "…" + the last 8 (`apps/files/fingerprint.ts`; display only). The short form is hidden from screen readers, whose text says it is shortened; Copy puts the whole value on the clipboard and says "Copied the whole fingerprint." (or that the browser didn't allow it, pointing at the full SHA-256 in the file's details).
 - **`<efs-outcome>`** renders any SDK status (read, bytes, pin, write) with its raw code. Unrecognized codes are never shown as success, empty or absent.
 
 Listings, the tree and the breadcrumb are in `file-operations.md` (the breadcrumb's walk up from a folder opened by its link: `folderNames`, one level per read).

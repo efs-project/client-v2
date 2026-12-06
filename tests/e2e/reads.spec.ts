@@ -149,6 +149,43 @@ test.describe('verified reads (recorded chain traffic)', () => {
     expect(replay.misses).toEqual([]);
   });
 
+  test('a verified file shows its fingerprint short, and Copy copies the whole of it', async ({
+    page,
+  }) => {
+    // A stand-in clipboard, so every browser gives the same answer (none needs a permission).
+    await page.addInitScript(() => {
+      const copied: string[] = [];
+      Object.defineProperty(window, '__copied', { value: copied });
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (text: string) => void copied.push(text) },
+      });
+    });
+    await serveConfig(page);
+    await serveDeployment(page);
+    const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
+    const file = transcript('open-inline').ids.file as string;
+    await page.goto(`./#/r/testnet/${objectLink(file)}`);
+    await booted(page);
+    const line = preview(page).locator('.efs-fingerprint');
+    await expect(line).toContainText('Fingerprint (SHA-256)');
+    const short = (await line.locator('code').textContent()) ?? '';
+    expect(short).toMatch(/^0x[0-9a-f]{8}…[0-9a-f]{8}$/);
+    // The screen-reader text says it's shortened; the visible short form is hidden from it.
+    await expect(line.locator('code')).toHaveAttribute('aria-hidden', 'true');
+    await expect(line).toContainText(/shortened\. Copy copies all of it\./);
+    await press(line.getByRole('button', { name: /^Copy\W*the whole fingerprint$/ }));
+    await expect(line.getByRole('status')).toHaveText('Copied the whole fingerprint.');
+    const copied = await page.evaluate(
+      () => (window as unknown as { __copied: string[] }).__copied,
+    );
+    expect(copied).toHaveLength(1);
+    const whole = copied[0] ?? '';
+    expect(whole).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(whole.startsWith(short.slice(0, 10))).toBe(true);
+    expect(whole.endsWith(short.slice(-8))).toBe(true);
+    expect(replay.misses).toEqual([]);
+  });
+
   // "Proven absent" moved to folders.spec.ts: an object link now also asks openObject whether the
   // id is a folder, which these recorded SDK fixtures predate.
 

@@ -31,6 +31,7 @@ import { type Composer, type NewFile, newFileKey } from './compose.ts';
 import { editAskStep } from './edit-ask.ts';
 import type { EditDoneDetail } from './editor.ts';
 import type { VersionShowDetail } from './file-versions.ts';
+import { type CopyState, fingerprintLine } from './fingerprint.ts';
 import { placeLens } from './folder-model.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
@@ -211,6 +212,21 @@ export class EfsFilesPreview extends EfsElement {
    * pane host moves this element between layouts, so each move reconnects it.
    */
   #narrow = state(false);
+  /** The last Copy of a fingerprint: which one, and whether the clipboard took it. */
+  #copied = state<{ readonly sha256: string; readonly state: CopyState } | undefined>(undefined);
+
+  #copyFingerprint = (sha256: string): void => {
+    const done = (copy: CopyState) => this.#copied.set({ sha256, state: copy });
+    // The clipboard needs a secure context and the person's click; anything else says so.
+    if (!navigator.clipboard) {
+      done('failed');
+      return;
+    }
+    navigator.clipboard.writeText(sha256).then(
+      () => done('copied'),
+      () => done('failed'),
+    );
+  };
   /** A BEHIND read re-reads itself once, on the SDK's catch-up signal (shell/catch-up.ts). */
   #catchUp = new CatchUpRetry();
   /** Saves handed off from this pane, and those already refreshed for (once each). */
@@ -1243,6 +1259,18 @@ export class EfsFilesPreview extends EfsElement {
             retryable
             @efs-retry=${retry}
           ></efs-outcome>
+          ${
+            verified && open.status === 'PRESENT'
+              ? fingerprintLine(
+                  open.file.sha256,
+                  this.#copied.get()?.sha256 === open.file.sha256
+                    ? (this.#copied.get()?.state ?? 'idle')
+                    : 'idle',
+                  () => this.#copyFingerprint(open.file.sha256),
+                  t,
+                )
+              : nothing
+          }
           ${narrow ? nothing : this.#facts(open, t, bytes.location)}
           ${this.#viewNotices(t)}
           ${verified ? nothing : this.#gatewayOffer(open.file, t)}

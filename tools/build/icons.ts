@@ -23,6 +23,7 @@ export const APP_ICONS = [
   'circle-check',
   'circle-exclamation',
   'circle-info',
+  'copy',
   'download',
   'file',
   'file-export',
