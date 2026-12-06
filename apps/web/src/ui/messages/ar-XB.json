@@ -162,7 +162,7 @@
   "files.adopt.backTitle": "\u202EGo back to this version\u202C",
   "files.adopt.review": "\u202EThis is \u202C{$author}\u202E's version of \u202C{$name}\u202E. Using it publishes nothing new: anyone whose view includes you will see \u202C{$author}\u202E's version here. It stays this version even if \u202C{$author}\u202E edits later.\u202C",
   "files.adopt.reviewBack": "\u202EThis goes back to your earlier version of \u202C{$name}\u202E. It publishes nothing new: anyone whose view includes you will see that version here again.\u202C",
-  "files.adopt.notVisible": "\u202EYour choice will be saved, but this view shows another version of this file first.\u202C",
+  "files.adopt.notVisible": "\u202EYour choice will be saved, but the view you're using puts someone else's version of this file first, so you won't see it here.\u202C",
   "files.adopt.yes": "\u202EUse this version\u202C",
   "files.adopt.backYes": "\u202EGo back to this version\u202C",
   "files.adopt.unchanged": "\u202EYou already show this version, so there's nothing to save.\u202C",
