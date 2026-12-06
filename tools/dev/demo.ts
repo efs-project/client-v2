@@ -42,7 +42,7 @@ export interface DemoLinks {
 type Planned = { readonly status: string; readonly parts?: unknown; readonly review?: unknown };
 
 /** One JSON-RPC call to anvil. */
-function rpcTo(url: string) {
+export function rpcTo(url: string) {
   let id = 0;
   return async (method: string, params: readonly unknown[] = []): Promise<unknown> => {
     const response = await fetch(url, {
@@ -57,7 +57,7 @@ function rpcTo(url: string) {
 }
 
 /** A wallet over anvil for one unlocked account: anvil signs eth_sendTransaction for it. */
-function anvilWallet(rpc: ReturnType<typeof rpcTo>, account: string) {
+export function anvilWallet(rpc: ReturnType<typeof rpcTo>, account: string) {
   return {
     async request({ method, params }: { method: string; params?: readonly unknown[] }) {
       switch (method) {

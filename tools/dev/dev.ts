@@ -4,6 +4,7 @@
 //
 //   pnpm dev           start (foreground; Ctrl-C stops both)
 //   pnpm demo          the same, with a small demo dataset seeded on the chain (demo.ts)
+//   pnpm demo:arcade   the same, with the HumanodeCon rehearsal: two editors' collections (arcade.ts)
 //   pnpm dev:status    this worktree's instance, if any
 //   pnpm dev:stop      stop this worktree's instance
 //   pnpm dev:reset     stop it and forget its state (the next start is a fresh chain anyway)
@@ -19,6 +20,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'no
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type ArcadeLinks, seedArcade } from './arcade.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
 import { devIdentity } from './identity.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
@@ -156,7 +158,7 @@ function devConfig(
   };
 }
 
-async function start(demo = false): Promise<void> {
+async function start(demo: 'none' | 'demo' | 'arcade' = 'none'): Promise<void> {
   const already = running();
   if (already) {
     console.log(`Already running: ${already.uiUrl} (pnpm dev:status, pnpm dev:stop)`);
@@ -270,7 +272,21 @@ async function start(demo = false): Promise<void> {
   }
 
   let links: DemoLinks | undefined;
-  if (demo) {
+  let arcade: ArcadeLinks | undefined;
+  if (demo === 'arcade') {
+    console.log('Seeding the arcade rehearsal: two editors, their collections, a correction…');
+    try {
+      arcade = await seedArcade(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`);
+    } catch (error) {
+      console.error(
+        'The arcade rehearsal could not be seeded:',
+        error instanceof Error ? error.message : error,
+      );
+      process.exitCode = 1;
+      await shutdown();
+    }
+  }
+  if (demo === 'demo') {
     console.log('Seeding the demo: folders, files, two addresses, tags and a label…');
     try {
       links = await seedDemo(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`);
@@ -316,6 +332,24 @@ clear it for this network (MetaMask: Settings > Advanced > Clear activity tab da
 
 pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (links) console.log(demoText(uiUrl, links));
+  if (arcade) console.log(arcadeText(arcade));
+}
+
+/** What the arcade rehearsal seeded, and where to click. */
+function arcadeText(links: ArcadeLinks): string {
+  return `
+Arcade rehearsal is in (local chain only). Editor A is Hal Finney (${links.editorA}),
+Editor B is Wei Dai (${links.editorB}); connect either with EFS dev accounts.
+
+  1. Editor A's collection, "Humanode originals":  ${links.folderA}
+  2. Editor B's collection, "Guest-friendly games": ${links.folderB}
+     lantern-run.md is A's card, linked: the same file in both.
+  3. arcade/featured as Editor A features it:      ${links.featuredA}
+  4. arcade/featured as Editor B features it:      ${links.featuredB}
+  5. The corrected card (Earlier revisions has the first; the fingerprint is under the badge):
+                                                   ${links.card}
+  Kill the frontend: stop this app, serve the build anywhere else against the same chain
+  (pnpm build, then pnpm preview:static), and open the same links there.`;
 }
 
 /** What the demo seeded, and where to click. */
@@ -342,7 +376,14 @@ README.md, "Try it".`;
 
 const command = process.argv[2] ?? 'start';
 const commands: Record<string, () => Promise<unknown>> = {
-  start: () => start(process.argv.includes('--demo')),
+  start: () =>
+    start(
+      process.argv.includes('--arcade')
+        ? 'arcade'
+        : process.argv.includes('--demo')
+          ? 'demo'
+          : 'none',
+    ),
   status,
   stop,
   reset,
