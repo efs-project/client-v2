@@ -37,6 +37,7 @@ describe('a test network faucet line', () => {
       'wallet.faucetNoSymbol',
       'save.fundsFaucet',
       'save.fundsFaucetNoSymbol',
+      'wallet.faucetSwap',
     ] as const)
       expect(en[id]).toMatch(/:$/);
   });

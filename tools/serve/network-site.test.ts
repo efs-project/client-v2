@@ -65,6 +65,10 @@ describe('network site', () => {
       faucet: {
         url: 'https://t.me/HumanodeTestnet5FaucetBot',
         label: 'Humanode Testnet 5 faucet (Telegram)',
+        swap: {
+          url: 'https://evm-playground.testnet5.stages.humanode.io/swap/native-to-evm',
+          label: 'Humanode EVM playground: swap HMND to eHMND',
+        },
       },
     });
     expect(read.config.networks[0]).not.toHaveProperty('finalityMinutes');

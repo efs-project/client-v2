@@ -40,10 +40,19 @@ export interface NativeCurrency {
   readonly decimals: number;
 }
 
-/** A test network's faucet: an https page and the operator's name for it. */
-export interface Faucet {
+/** An https page and the operator's name for it. */
+export interface WebLink {
   readonly url: string;
   readonly label: string;
+}
+
+/**
+ * A test network's faucet: an https page and the operator's name for it, and, when the faucet
+ * pays into the network's native accounts first (Humanode's pays native HMND), where to move the
+ * coins to the wallet's account.
+ */
+export interface Faucet extends WebLink {
+  readonly swap?: WebLink;
 }
 
 export interface NetworkDefinition {
@@ -256,8 +265,17 @@ function readNativeCurrency(
   return { name: raw.name, symbol: raw.symbol, decimals: 18 };
 }
 
-/** A faucet: an https URL (never another scheme, never http) and a label; else undefined. */
+/** A faucet: an https URL (never another scheme, never http) and a label, and an optional swap
+ * link of the same shape; else undefined (a malformed swap refuses the whole faucet). */
 function readFaucet(raw: unknown): Faucet | undefined {
+  const link = readWebLink(raw);
+  if (!link || !isRecord(raw)) return undefined;
+  if (raw.swap === undefined) return link;
+  const swap = readWebLink(raw.swap);
+  return swap ? { ...link, swap } : undefined;
+}
+
+function readWebLink(raw: unknown): WebLink | undefined {
   if (!isRecord(raw)) return undefined;
   if (
     typeof raw.label !== 'string' ||

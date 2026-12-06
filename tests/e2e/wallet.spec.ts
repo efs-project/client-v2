@@ -94,6 +94,36 @@ test('a wallet that does not know the network is offered to add it: one more exp
   ]);
 });
 
+test('a test network with a faucet links it, and its swap page, in the wallet panel', async ({
+  page,
+}) => {
+  const faucet = {
+    url: 'https://faucet.example/bot',
+    label: 'Example faucet',
+    swap: { url: 'https://swap.example/native-to-evm', label: 'Example swap' },
+  };
+  await installWallets(page, [FIXTURE]);
+  await serveConfig(page, {
+    ...PUBLIC_TESTNET,
+    networks: [{ ...PUBLIC_TESTNET.networks[0], faucet }],
+  });
+  await page.goto('./#/files');
+  await booted(page);
+  await press(connectButton(page));
+  await expect(dialog(page).locator('.efs-faucet')).toContainText(
+    /Testnet\W*is a test network: its\W*TETH\W*has no value/,
+  );
+  for (const link of [faucet, faucet.swap]) {
+    const a = dialog(page).getByRole('link', { name: link.label });
+    await expect(a).toHaveAttribute('href', link.url);
+    await expect(a).toHaveAttribute('target', '_blank');
+    await expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  await expect(dialog(page).locator('.efs-faucet-swap')).toContainText(
+    "That faucet pays into the network's native accounts first",
+  );
+});
+
 test('without a configured currency the wallet is told to add the network itself', async ({
   page,
 }) => {

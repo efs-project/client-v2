@@ -797,6 +797,7 @@
   "wallet.addChain.error": "\u202EThe wallet couldn't add \u202C{$network}\u202E. Add it in your wallet, then switch.\u202C",
   "wallet.faucet": "{$network}\u202E is a test network: its \u202C{$symbol}\u202E has no value, and you can get some free from its faucet:\u202C",
   "wallet.faucetNoSymbol": "{$network}\u202E is a test network: its coin has no value, and you can get some free from its faucet:\u202C",
+  "wallet.faucetSwap": "\u202EThat faucet pays into the network's native accounts first; move the coins to your wallet's account with:\u202C",
   "wallet.disconnectHint": "\u202EDisconnecting forgets the wallet in this tab. Your wallet keeps its own permission for this site until you remove it there.\u202C",
   "wallet.disconnect": "\u202EDisconnect\u202C",
   "save.saved": "\u202ESaved\u202C",

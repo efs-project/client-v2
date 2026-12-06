@@ -731,6 +731,14 @@ describe('a test network: its faucet', () => {
     expect(first({ testnet: true, faucet: BOT }).network.faucet).toEqual(BOT);
   });
 
+  it("keeps a faucet's swap link, of the same https shape", () => {
+    const swap = { url: 'https://swap.example/native-to-evm', label: 'Swap page' };
+    expect(first({ testnet: true, faucet: { ...BOT, swap } }).network.faucet).toEqual({
+      ...BOT,
+      swap,
+    });
+  });
+
   it('refuses a faucet on a network not marked as a test network, with an issue', () => {
     const { network: n, issues } = first({ faucet: BOT });
     expect(n).not.toHaveProperty('faucet');
@@ -746,6 +754,9 @@ describe('a test network: its faucet', () => {
     { ...BOT, label: 'x'.repeat(65) },
     { url: BOT.url },
     BOT.url,
+    { ...BOT, swap: { url: 'http://swap.example/', label: 'Swap' } },
+    { ...BOT, swap: { url: 'https://swap.example/' } },
+    { ...BOT, swap: 'https://swap.example/' },
   ])('refuses the faucet %j, with an issue', (faucet) => {
     const { network: n, issues } = first({ testnet: true, faucet });
     expect(n).not.toHaveProperty('faucet');

@@ -26,10 +26,21 @@ export function faucetLine(
 ) {
   const copy = definition && faucetCopy(definition, where);
   if (!definition?.faucet || !copy) return nothing;
+  const { faucet } = definition;
   return html`<p class="efs-faucet">
-    ${t(copy.id, copy.values)}
-    <a href=${definition.faucet.url} target="_blank" rel="noopener noreferrer" translate="no"
-      >${definition.faucet.label}</a
-    >
-  </p>`;
+      ${t(copy.id, copy.values)}
+      <a href=${faucet.url} target="_blank" rel="noopener noreferrer" translate="no"
+        >${faucet.label}</a
+      >
+    </p>
+    ${
+      faucet.swap
+        ? html`<p class="efs-faucet-swap">
+            ${t('wallet.faucetSwap')}
+            <a href=${faucet.swap.url} target="_blank" rel="noopener noreferrer" translate="no"
+              >${faucet.swap.label}</a
+            >
+          </p>`
+        : nothing
+    }`;
 }
