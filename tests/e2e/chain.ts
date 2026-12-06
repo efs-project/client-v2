@@ -197,8 +197,12 @@ export interface TestChain {
   attach(page: Page): Promise<void>;
   /**
    * Installs Playwright's page clock (in place of `page.clock.install()`), at the recording's time
-   * when replaying (see attach). Call before attach. Playwright's clock also fakes `performance`,
-   * whose marks then read empty: a test counting `efs:send` marks doesn't use it.
+   * when replaying (see attach). Call before attach.
+   *
+   * Why attach shifts only Date, and doesn't simply use this for every page: Playwright's clock
+   * also replaces `performance`, and its fake answers getEntriesByName with [] (playwright-core
+   * 1.63), so the `efs:send` marks that prove "one press, one send" would read 0. Keep the two
+   * apart: Date-only shift by default, Playwright's clock only for tests that need its timers.
    */
   startClock(page: Page): Promise<void>;
   /** Records the steps of this case (written into the transcript in record mode). */
