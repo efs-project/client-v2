@@ -10,6 +10,10 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './static-serve.ts';
 
+/** A known network's fields, as SiteOptions takes them. */
+type Preset = Pick<SiteOptions, 'label' | 'chainId' | 'rpcs' | 'testnet'> &
+  Partial<Pick<SiteOptions, 'nativeCurrency' | 'finalityMinutes' | 'faucet'>>;
+
 /** Known public networks: what an operator would put in efs.config.json for them. */
 export const PRESETS = {
   sepolia: {
@@ -30,7 +34,23 @@ export const PRESETS = {
     // Two epochs of 32 twelve-second slots is 12.8 minutes; a save sent mid-epoch waits longer.
     finalityMinutes: 15,
   },
-} as const;
+  // Humanode Testnet 5 "Israfel" (chainid.network entry 14853, read 2026-12-06): Humanode's own
+  // public endpoint (CORS *), the chain list's currency name, so a wallet adding the chain shows no
+  // mismatch, and its faucet, a Telegram bot. Its base fee is fixed at 715,000 gwei a gas (the
+  // deployment document records it; the SDK signs with it). Blocks every ~6 s, finalized ~3 blocks
+  // behind: under the 2-minute floor of finalityMinutes, so a save says only "confirming".
+  'humanode-testnet5': {
+    label: 'Humanode Testnet 5',
+    chainId: 14853,
+    rpcs: [{ url: 'https://explorer-rpc-http.testnet5.stages.humanode.io/', label: 'Humanode' }],
+    testnet: true,
+    nativeCurrency: { name: 'eHMND', symbol: 'eHMND', decimals: 18 },
+    faucet: {
+      url: 'https://t.me/HumanodeTestnet5FaucetBot',
+      label: 'Humanode Testnet 5 faucet (Telegram)',
+    },
+  },
+} as const satisfies Record<string, Preset>;
 
 export interface SiteOptions {
   readonly id: string;
@@ -39,6 +59,7 @@ export interface SiteOptions {
   readonly rpcs: readonly { readonly url: string; readonly label?: string }[];
   readonly testnet: boolean;
   readonly finalityMinutes?: number;
+  readonly faucet?: { readonly url: string; readonly label: string };
   readonly nativeCurrency?: {
     readonly name: string;
     readonly symbol: string;
@@ -93,6 +114,7 @@ export function siteFiles(
         ...(options.testnet ? { testnet: true } : {}),
         ...(options.nativeCurrency ? { nativeCurrency: options.nativeCurrency } : {}),
         ...(options.finalityMinutes ? { finalityMinutes: options.finalityMinutes } : {}),
+        ...(options.testnet && options.faucet ? { faucet: options.faucet } : {}),
       },
     ],
   };
@@ -134,7 +156,7 @@ async function main(): Promise<void> {
   const preset =
     values.network === undefined
       ? undefined
-      : (PRESETS as Record<string, (typeof PRESETS)[keyof typeof PRESETS]>)[values.network];
+      : (PRESETS as Readonly<Record<string, Preset>>)[values.network];
   if (values.network !== undefined && !preset)
     throw new Error(
       `Unknown --network ${values.network}; known: ${Object.keys(PRESETS).join(', ')}`,
@@ -154,6 +176,7 @@ async function main(): Promise<void> {
       ? { finalityMinutes: Number(values['finality-minutes'] ?? preset?.finalityMinutes) }
       : {}),
     ...(currency ? { nativeCurrency: currency } : {}),
+    ...(preset?.faucet ? { faucet: preset.faucet } : {}),
     deployment: readFileSync(values.deployment, 'utf8'),
     ...(values.core ? { core: values.core } : {}),
   });

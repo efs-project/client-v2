@@ -10,6 +10,7 @@ import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
 import { sharedGatewayNotice } from './shared-gateway.ts';
 import {
@@ -307,6 +308,7 @@ export class EfsWallet extends EfsElement {
                 ? html`<p>${t('wallet.onNetwork', { network: wanted.label })}</p>`
                 : nothing
           }
+          ${faucetLine('network' in this.network ? this.network.network.definition : undefined, 'wallet', t)}
           <p class="efs-quiet">${t('wallet.disconnectHint')}</p>
           <div>
             <wa-button size="s" appearance="outlined" @click=${() => this.wallet.disconnect()}

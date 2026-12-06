@@ -47,6 +47,32 @@ describe('network site', () => {
     );
   });
 
+  it('writes Humanode Testnet 5 with its currency and faucet, which the client accepts', () => {
+    const result = siteFiles({
+      id: 'humanode-testnet5',
+      ...PRESETS['humanode-testnet5'],
+      deployment: JSON.stringify({ chainId: 14853, ledger: LEDGER }),
+    });
+    if ('error' in result) throw new Error(result.error);
+    const read = readConfig(JSON.parse(result.files.get('efs.config.json') ?? ''));
+    if (read.status !== 'OK') throw new Error('config');
+    expect(read.issues).toEqual([]);
+    expect(read.config.networks[0]).toMatchObject({
+      label: 'Humanode Testnet 5',
+      chainId: 14853,
+      testnet: true,
+      nativeCurrency: { name: 'eHMND', symbol: 'eHMND', decimals: 18 },
+      faucet: {
+        url: 'https://t.me/HumanodeTestnet5FaucetBot',
+        label: 'Humanode Testnet 5 faucet (Telegram)',
+      },
+    });
+    expect(read.config.networks[0]).not.toHaveProperty('finalityMinutes');
+    expect(read.config.networks[0]?.rpcs.map((r) => r.url)).toEqual([
+      'https://explorer-rpc-http.testnet5.stages.humanode.io/',
+    ]);
+  });
+
   it('refuses a document for another chain, one that is not JSON, and one with no core', () => {
     expect(siteFiles(sepolia({ chainId: 31337, ledger: LEDGER }))).toEqual({
       error: 'The deployment document is for chain 31337, not Sepolia (11155111).',

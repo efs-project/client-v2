@@ -708,3 +708,47 @@ describe('a public test network: testnet and nativeCurrency', () => {
     ).toBeUndefined();
   });
 });
+
+describe('a test network: its faucet', () => {
+  const network = (extra: Record<string, unknown>) => ({
+    id: 'humanode-testnet5',
+    label: 'Humanode Testnet 5',
+    chainId: 14853,
+    core: `0x${'bb'.repeat(20)}`,
+    deployment: 'deployments/humanode-testnet5.json',
+    release: 'deployments/humanode-testnet5-release.json',
+    rpcs: [{ url: 'https://rpc.example.net/' }],
+    ...extra,
+  });
+  const first = (extra: Record<string, unknown>) => {
+    const read = readConfig({ schema: 'efs-config/1', networks: [network(extra)] });
+    if (read.status !== 'OK') throw new Error('config');
+    return { network: read.config.networks[0] as NetworkDefinition, issues: read.issues };
+  };
+  const BOT = { url: 'https://t.me/ExampleFaucetBot', label: 'Telegram faucet bot' };
+
+  it('keeps an https faucet with a label on a test network', () => {
+    expect(first({ testnet: true, faucet: BOT }).network.faucet).toEqual(BOT);
+  });
+
+  it('refuses a faucet on a network not marked as a test network, with an issue', () => {
+    const { network: n, issues } = first({ faucet: BOT });
+    expect(n).not.toHaveProperty('faucet');
+    expect(issues).toContainEqual({ at: ['networks', 0, 'faucet'], kind: 'invalidValue' });
+  });
+
+  it.each([
+    { ...BOT, url: 'http://t.me/ExampleFaucetBot' },
+    { ...BOT, url: 'javascript:alert(1)' },
+    { ...BOT, url: 'https://user:pw@faucet.example/' },
+    { ...BOT, url: 'not a url' },
+    { ...BOT, label: '' },
+    { ...BOT, label: 'x'.repeat(65) },
+    { url: BOT.url },
+    BOT.url,
+  ])('refuses the faucet %j, with an issue', (faucet) => {
+    const { network: n, issues } = first({ testnet: true, faucet });
+    expect(n).not.toHaveProperty('faucet');
+    expect(issues).toContainEqual({ at: ['networks', 0, 'faucet'], kind: 'invalidValue' });
+  });
+});

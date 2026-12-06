@@ -38,6 +38,7 @@
     "preview:static": "node tools/serve/static-serve.ts --dir apps/web/dist",
     "serve:network": "node tools/serve/network-site.ts",
     "serve:sepolia": "node tools/serve/network-site.ts --network sepolia",
+    "serve:humanode": "node tools/serve/network-site.ts --network humanode-testnet5",
     "icons": "node tools/build/icons.ts --write"
   },
   "devDependencies": {

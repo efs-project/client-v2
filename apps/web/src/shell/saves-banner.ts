@@ -16,6 +16,7 @@ import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { pressedOnce } from '../ui/press-once.ts';
 import type { DraftStore } from './drafts.ts';
+import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
 import { heldMessage, touchesOf, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
@@ -387,6 +388,15 @@ export class EfsSavesBanner extends EfsElement {
       ${noticeLines(p.notices).map(
         (line) => html`<p class="efs-quiet efs-save-notice">${t(line.id, line.values)}</p>`,
       )}
+      ${
+        outcome.kind === 'funds' || outcome.kind === 'funds-late'
+          ? faucetLine(
+              'network' in this.network ? this.network.network.definition : undefined,
+              'funds',
+              t,
+            )
+          : nothing
+      }
       ${
         outcome.kind === 'funds-late' && local
           ? html`<p class="efs-save-wait">${t('save.fundsWaitLocal')}</p>`

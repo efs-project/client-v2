@@ -40,6 +40,12 @@ export interface NativeCurrency {
   readonly decimals: number;
 }
 
+/** A test network's faucet: an https page and the operator's name for it. */
+export interface Faucet {
+  readonly url: string;
+  readonly label: string;
+}
+
 export interface NetworkDefinition {
   readonly id: string;
   readonly label: string;
@@ -61,6 +67,12 @@ export interface NetworkDefinition {
    * operator's estimate, shown as one; absent, the save says only "confirming".
    */
   readonly finalityMinutes?: number;
+  /**
+   * Where a test network's coin comes from (a faucet's https page, a bot, say), with the operator's
+   * name for it: a test network only. The wallet panel and a save stopped for funds link to it, as a
+   * plain link the person opens; this app never contacts it.
+   */
+  readonly faucet?: Faucet;
   /**
    * The deployment's ledger proxy address, lowercase: with chainId it identifies the realm in
    * full-form links (`eip155:<chainId>/0x<ledger>`). Cross-checked against the deployment.
@@ -242,6 +254,26 @@ function readNativeCurrency(
     return undefined;
   }
   return { name: raw.name, symbol: raw.symbol, decimals: 18 };
+}
+
+/** A faucet: an https URL (never another scheme, never http) and a label; else undefined. */
+function readFaucet(raw: unknown): Faucet | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (
+    typeof raw.label !== 'string' ||
+    raw.label.length === 0 ||
+    raw.label.length > MAX_LABEL_LENGTH
+  )
+    return undefined;
+  if (typeof raw.url !== 'string') return undefined;
+  try {
+    const url = new URL(raw.url);
+    return url.protocol === 'https:' && url.username === '' && url.password === ''
+      ? { url: url.href, label: raw.label }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -733,6 +765,16 @@ export function readConfig(raw: unknown): ConfigRead {
           finalityMinutes: minutes,
         };
       else issues.push({ at: ['networks', index, 'finalityMinutes'], kind: 'invalidValue' });
+    }
+    if (item.faucet !== undefined) {
+      const faucet = readFaucet(item.faucet);
+      // A faucet belongs to a test network only: real money has none.
+      if (faucet && (networks.at(-1) as NetworkDefinition).testnet)
+        networks[networks.length - 1] = {
+          ...(networks.at(-1) as NetworkDefinition),
+          faucet,
+        };
+      else issues.push({ at: ['networks', index, 'faucet'], kind: 'invalidValue' });
     }
     const currency = readNativeCurrency(item.nativeCurrency, issues, ['networks', index]);
     if (currency)
