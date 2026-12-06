@@ -1,7 +1,7 @@
 // What the person asked a folder to do, as plain data: the places it holds, how the SDK plans it,
 // and the words for each refusal. Pure apart from the injected planners, so every rule is tested.
 
-import type { Efs, Lens, NameRule } from '@efs/sdk';
+import type { Efs, Lens, NameRule, RecordId } from '@efs/sdk';
 import type { EfsWriter } from '@efs/sdk/actions';
 import type {
   EntryRef,
@@ -28,6 +28,7 @@ export type FolderPlanners = Pick<
   | 'planUnhideEntries'
   | 'planHideEntries'
   | 'planAddLocation'
+  | 'planAdoptRevision'
 > &
   Pick<
     typeof import('@efs/sdk/tags'),
@@ -57,6 +58,20 @@ export type FolderRequest =
       readonly name: string;
       readonly content: Uint8Array | ExternalContent;
       readonly mediaType: string;
+      readonly lens?: Lens;
+    }
+  /**
+   * Make an existing revision of a file your version of it (gap 1): one bind of your HEAD, nothing
+   * published. Someone else's revision ("Use this version"), or one of your own earlier ones ("Go
+   * back to this version"). `lens`: the one the view showing the file uses (it decides only the
+   * review's "will this view show it"). `name`: as it was listed (for words only). Held by the
+   * file, as an edit is.
+   */
+  | {
+      readonly kind: 'adopt';
+      readonly file: FileRef;
+      readonly revision: RecordId;
+      readonly name: string;
       readonly lens?: Lens;
     }
   /**
@@ -209,7 +224,8 @@ export function placesOf(
       // it holds no name.
       return [];
     case 'newVersion':
-      // A new version names no folder entry: it is held by its file (fileOf).
+    case 'adopt':
+      // A new version (or another one chosen) names no folder entry: it is held by its file (fileOf).
       return [];
     case 'addLocation':
       // Another location names no folder entry and no file: its record is its own (save-hold).
@@ -219,7 +235,7 @@ export function placesOf(
 
 /** The file a request saves a version of (held by the file, as an edit is); else undefined. */
 export function fileOf(r: FolderRequest): string | undefined {
-  return r.kind === 'newVersion' ? r.file.subject.toLowerCase() : undefined;
+  return r.kind === 'newVersion' || r.kind === 'adopt' ? r.file.subject.toLowerCase() : undefined;
 }
 
 export type AnyFolderPlan =
@@ -231,6 +247,8 @@ export type AnyFolderPlan =
   | import('@efs/sdk/files').EditPlanResult
   /** Another location: also LOCATION_UNVERIFIED (the address didn't read back as the bytes). */
   | import('@efs/sdk/files').AddLocationPlanResult
+  /** Choosing a version: also UNCHANGED (you show it already) and NOT_A_REVISION. */
+  | import('@efs/sdk/files').AdoptPlanResult
   | FolderPlanResult<
       | import('@efs/sdk/files').CreateFileReview
       | import('@efs/sdk/files').CreateFolderReview
@@ -289,6 +307,13 @@ export function planRequest(
           lens: r.lens ?? lens,
         },
         { ...o, ...linkedOrigin(r.content) },
+      );
+    case 'adopt':
+      return planners.planAdoptRevision(
+        efs,
+        writer,
+        { file: r.file, revision: r.revision, lens: r.lens ?? lens },
+        o,
       );
     case 'addLocation':
       return planners.planAddLocation(

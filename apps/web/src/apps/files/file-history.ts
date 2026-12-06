@@ -22,9 +22,17 @@ import {
   historyEnd,
   morePage,
 } from './history-model.ts';
+import { readerOf } from './object-kind.ts';
 import { shortId } from './who.ts';
 
 const loadFiles = async () => import('@efs/sdk/files');
+
+/** "Go back to this version" on an earlier revision of the person's own (gap 1): its host reviews it. */
+export const ADOPT_EVENT = 'efs-adopt';
+export interface AdoptDetail {
+  readonly file: OpenedFile['file'];
+  readonly revision: string;
+}
 
 export class EfsFileHistory extends EfsElement {
   static override properties = {
@@ -163,6 +171,18 @@ export class EfsFileHistory extends EfsElement {
     )?.focus();
   }
 
+  /**
+   * Whether the connected writer may go back to `row` (gap 1): a revision they published, never on
+   * a shared gateway. Other people's earlier revisions offer nothing for now (PM, 2026-12-06).
+   */
+  #ownRevision(row: OpenedFile): boolean {
+    if (this.host.saving.hosting.shared || !this.efs) return false;
+    const reader = readerOf(this.host);
+    if (!reader) return false;
+    const me = this.efs.lens.principalOf(reader as never).toLowerCase();
+    return row.revisionPublisher.toLowerCase() === me;
+  }
+
   #row(row: OpenedFile, t: Translator['t']) {
     const id = shortId(row.revision);
     return html`<li class="efs-entry efs-history-row" tabindex="-1" data-revision=${row.revision.toLowerCase()}>
@@ -181,6 +201,24 @@ export class EfsFileHistory extends EfsElement {
           ><span aria-hidden="true">${t('files.history.open')}</span
           ><span class="wa-visually-hidden">${t('files.history.openLabel', { id })}</span></wa-button
         >
+        ${
+          this.#ownRevision(row)
+            ? html`<wa-button
+                size="s"
+                class="efs-history-back"
+                @click=${() =>
+                  this.dispatchEvent(
+                    new CustomEvent<AdoptDetail>(ADOPT_EVENT, {
+                      detail: { file: row.file, revision: row.revision },
+                      bubbles: true,
+                      composed: true,
+                    }),
+                  )}
+                ><span aria-hidden="true">${t('files.adopt.historyButton')}</span
+                ><span class="wa-visually-hidden">${t('files.adopt.historyLabel', { id })}</span></wa-button
+              >`
+            : nothing
+        }
       </span>
     </li>`;
   }

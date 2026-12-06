@@ -111,6 +111,7 @@ describe('planRequest', () => {
     planUnhideEntries: vi.fn(async () => ({ status: 'PLANNED' })),
     planHideEntries: vi.fn(async () => ({ status: 'PLANNED' })),
     planAddLocation: vi.fn(async () => ({ status: 'PLANNED' })),
+    planAdoptRevision: vi.fn(async () => ({ status: 'PLANNED' })),
     planLabel: vi.fn(async () => ({ status: 'PLANNED' })),
     planSame: vi.fn(async () => ({ status: 'PLANNED' }) as unknown),
     planBroader: vi.fn(async () => ({ status: 'PLANNED' })),
@@ -361,6 +362,33 @@ describe('planRequest', () => {
     expect(placesOf(request)).toEqual([]);
     expect(fileOf(request)).toBe(`0x${'f1'.repeat(32)}`);
     expect(fileOf({ kind: 'createFolder', folder, name: 'a' })).toBeUndefined();
+  });
+
+  it('choosing a version (gap 1) plans one bind of your HEAD, in the Lens the file was read in, held by the file', async () => {
+    const p = planners();
+    const file = { kind: 'file', subject: `0x${'A1'.repeat(32)}` } as const;
+    const revision = `0x${'C0'.repeat(32)}` as const;
+    const readIn = { principals: ['x'] } as unknown as Lens;
+    const request = { kind: 'adopt', file, revision, name: 'notes.txt', lens: readIn } as const;
+    await planRequest(p as unknown as FolderPlanners, efs, writer, request, lens, signal);
+    expect(p.planAdoptRevision).toHaveBeenCalledWith(
+      efs,
+      writer,
+      { file, revision, lens: readIn },
+      { signal },
+    );
+    // Without its own Lens: the dialog's.
+    const { lens: _drop, ...plain } = request;
+    await planRequest(p as unknown as FolderPlanners, efs, writer, plain, lens, signal);
+    expect(p.planAdoptRevision).toHaveBeenLastCalledWith(
+      efs,
+      writer,
+      { file, revision, lens },
+      { signal },
+    );
+    // It names no folder entry; it is held by its file, as an edit is (so the two never overlap).
+    expect(placesOf(request)).toEqual([]);
+    expect(fileOf(request)).toBe(`0x${'a1'.repeat(32)}`);
   });
 
   it('another location (F2) plans one record for the bytes on screen, with no Lens and no folder', async () => {

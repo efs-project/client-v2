@@ -8,7 +8,7 @@
 //   these places until a check finds the save;
 // - once the wallet has answered, the banner owns the save.
 
-import type { Efs, Lens, NameCheck } from '@efs/sdk';
+import type { Efs, Lens, NameCheck, RecordId } from '@efs/sdk';
 import type { EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
 import type {
   AddLocationReview,
@@ -246,6 +246,7 @@ const loadPlanners = async (): Promise<FolderPlanners> => {
     planUnhideEntries: files.planUnhideEntries,
     planHideEntries: files.planHideEntries,
     planAddLocation: files.planAddLocation,
+    planAdoptRevision: files.planAdoptRevision,
   };
 };
 
@@ -266,6 +267,22 @@ export type FolderAsk =
       readonly sha256: `0x${string}`;
       /** The revision's declared media type ("" none): part of the record. */
       readonly mediaType: string;
+    }
+  /**
+   * Make an existing revision of the file shown your version (gap 1): "Use this version" on
+   * someone else's, "Go back to this version" on an earlier one of your own. Nothing is asked: it
+   * is planned as soon as the dialog opens, and the review says what it does.
+   */
+  | {
+      readonly kind: 'adopt';
+      readonly target: FileRef;
+      readonly revision: RecordId;
+      /** The Lens the file was read in: the review says whether that view will show it. */
+      readonly lens?: Lens;
+      /** The file as it was listed (else its short id): for words only. */
+      readonly listed: string;
+      /** True: an earlier revision of the person's own ("Go back"); else someone else's. */
+      readonly back: boolean;
     }
   /** Named here, then written in the editor (no plan in this dialog). */
   | { readonly kind: 'createFile'; readonly folder: ParentRef; readonly folderName: string }
@@ -634,6 +651,7 @@ export class EfsFolderSave extends EfsElement {
     } else if (ask.kind === 'upload') this.#phase.set({ phase: 'naming', value: ask.name });
     else if (ask.kind === 'version') this.#phase.set({ phase: 'naming', value: '' });
     else if (ask.kind === 'location') this.#startLinking(ask.listed);
+    else if (ask.kind === 'adopt') void this.#plan(this.#request(ask, ''));
     else if (ask.kind === 'rename') this.#phase.set({ phase: 'naming', value: ask.from.name });
     else if (ask.kind === 'label') {
       if (!this.#checkText.get()) {
@@ -782,6 +800,14 @@ export class EfsFolderSave extends EfsElement {
         throw new Error('a join is planned from its picker');
       case 'location':
         throw new Error('a location is planned from its address step');
+      case 'adopt':
+        return {
+          kind: 'adopt',
+          file: ask.target,
+          revision: ask.revision,
+          name: ask.listed,
+          ...(ask.lens ? { lens: ask.lens } : {}),
+        };
     }
   }
 
@@ -838,8 +864,12 @@ export class EfsFolderSave extends EfsElement {
         // words "look at the file as it is now, then upload yours again" hold.
         this.dispatchEvent(new CustomEvent(BASE_CHANGED_EVENT, { bubbles: true }));
       } else if (plan.status === 'UNCHANGED')
-        // A new version with the same bytes as the version shown (sdk-v2 1ee625b): nothing to save.
+        // A new version with the same bytes as the version shown (sdk-v2 1ee625b), or a version
+        // chosen that you show already: nothing to save.
         this.#phase.set({ phase: 'plan-failed', request, code: 'UNCHANGED' });
+      else if (plan.status === 'NOT_A_REVISION')
+        // Not a version of this file (or none this app can open): said as that, never as a code.
+        this.#phase.set({ phase: 'plan-failed', request, code: 'NOT_A_REVISION' });
       else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
         // A tag's name: one statement, refused as a whole (its own codes, named apart).
         this.#phase.set({
@@ -2992,6 +3022,33 @@ export class EfsFolderSave extends EfsElement {
       }
       case 'efs.addLocationReview':
         return this.#locationReview(r, ask);
+      case 'efs.adoptReview': {
+        // Choosing a version (gap 1): one bind of the person's HEAD, nothing published. Whose
+        // version it is, who will see it, and that it stays put when its writer edits again.
+        const name = ask.kind === 'adopt' ? ask.listed : '';
+        const back = r.revisionPublisher.toLowerCase() === r.author.toLowerCase();
+        const publisher = authorLabel(
+          this.efs,
+          r.revisionPublisher,
+          undefined,
+          this.host.names.get(),
+        );
+        return html`<p class="efs-adopt-review">
+            ${
+              back
+                ? t('files.adopt.reviewBack', { name })
+                : t('files.adopt.review', { author: publisher, name })
+            }
+          </p>
+          ${
+            r.visibleInLens
+              ? nothing
+              : html`<wa-callout variant="warning" size="small" class="efs-review-not-visible">
+                  <span slot="icon">${appIcon('triangle-exclamation')}</span>
+                  <p>${t('files.adopt.notVisible')}</p>
+                </wa-callout>`
+          }`;
+      }
       case 'efs.createFileReview':
         if (r.layout === 'external') return this.#linkReview(r, ask);
         return html`<p>
@@ -3200,25 +3257,29 @@ export class EfsFolderSave extends EfsElement {
               ? 'files.version.title'
               : ask?.kind === 'location'
                 ? 'files.location.title'
-                : ask?.kind === 'rename'
-                  ? 'files.rename.title'
-                  : ask?.kind === 'move'
-                    ? 'files.move.title'
-                    : ask?.kind === 'restore'
-                      ? 'files.restore'
-                      : ask?.kind === 'unhide'
-                        ? 'files.unhide.title'
-                        : ask?.kind === 'hide'
-                          ? 'files.hide.title'
-                          : ask?.kind === 'tag'
-                            ? 'files.tag.title'
-                            : ask?.kind === 'label'
-                              ? 'files.label.title'
-                              : ask?.kind === 'join'
-                                ? ask.how === 'same'
-                                  ? 'files.join.sameTitle'
-                                  : 'files.join.underTitle'
-                                : 'files.remove.title';
+                : ask?.kind === 'adopt'
+                  ? ask.back
+                    ? 'files.adopt.backTitle'
+                    : 'files.adopt.title'
+                  : ask?.kind === 'rename'
+                    ? 'files.rename.title'
+                    : ask?.kind === 'move'
+                      ? 'files.move.title'
+                      : ask?.kind === 'restore'
+                        ? 'files.restore'
+                        : ask?.kind === 'unhide'
+                          ? 'files.unhide.title'
+                          : ask?.kind === 'hide'
+                            ? 'files.hide.title'
+                            : ask?.kind === 'tag'
+                              ? 'files.tag.title'
+                              : ask?.kind === 'label'
+                                ? 'files.label.title'
+                                : ask?.kind === 'join'
+                                  ? ask.how === 'same'
+                                    ? 'files.join.sameTitle'
+                                    : 'files.join.underTitle'
+                                  : 'files.remove.title';
     const many = (ask?.kind === 'remove' || ask?.kind === 'move') && ask.entries.length > 1;
     const first =
       ask?.kind === 'remove' || ask?.kind === 'move' ? ask.entries[0]?.entry : undefined;
@@ -3333,19 +3394,25 @@ export class EfsFolderSave extends EfsElement {
               : baseChanged
                 ? t('files.version.baseChanged')
                 : unchanged
-                  ? t('files.version.unchanged')
-                  : tooLarge
-                    ? t('files.upload.tooLarge')
-                    : privateHost
-                      ? t('files.link.privateHost')
-                      : badLocator
-                        ? t('files.link.invalid')
-                        : s.feeSchedule
-                          ? t(
-                              feeScheduleCopy(s.feeSchedule, this.host.translator.locale).id,
-                              feeScheduleCopy(s.feeSchedule, this.host.translator.locale).values,
-                            )
-                          : t('files.save.planFailed', { code: s.code });
+                  ? t(
+                      s.request.kind === 'adopt'
+                        ? 'files.adopt.unchanged'
+                        : 'files.version.unchanged',
+                    )
+                  : s.code === 'NOT_A_REVISION'
+                    ? t('files.adopt.notARevision')
+                    : tooLarge
+                      ? t('files.upload.tooLarge')
+                      : privateHost
+                        ? t('files.link.privateHost')
+                        : badLocator
+                          ? t('files.link.invalid')
+                          : s.feeSchedule
+                            ? t(
+                                feeScheduleCopy(s.feeSchedule, this.host.translator.locale).id,
+                                feeScheduleCopy(s.feeSchedule, this.host.translator.locale).values,
+                              )
+                            : t('files.save.planFailed', { code: s.code });
           // Too large for the chain, or an address the SDK refused: link it instead, or fix it.
           const relink =
             isUpload(ask) &&
@@ -3384,7 +3451,11 @@ export class EfsFolderSave extends EfsElement {
                       @click=${() => this.#startLinking(relink.name, relink.locator)}
                       >${t(badLocator ? 'files.link.fix' : 'files.link.offer')}</wa-button
                     >`
-                  : intoItself || tooLarge || baseChanged
+                  : intoItself ||
+                      tooLarge ||
+                      baseChanged ||
+                      s.code === 'NOT_A_REVISION' ||
+                      (unchanged && s.request.kind === 'adopt')
                     ? nothing
                     : html`<wa-button
                       slot="footer"
@@ -3407,7 +3478,11 @@ export class EfsFolderSave extends EfsElement {
           const answered = sending ? this.#answered.get() : undefined;
           const sent = s.sent;
           const { hold, lapsed } = this.#hold(s.request, s.writer, s.plan, sent?.sequenceId);
-          const prompts = s.plan.review.prompts;
+          // Choosing a version is one bind, so one approval: its review counts no prompts.
+          const prompts =
+            'prompts' in s.plan.review
+              ? s.plan.review.prompts
+              : { sequential: s.plan.parts.length, atomicBatch: s.plan.parts.length };
           const isRemove = ask.kind === 'remove';
           // Held back: which case it is, from the saves listed (and Send again once it may).
           const held =
@@ -3579,7 +3654,11 @@ export class EfsFolderSave extends EfsElement {
                                           : 'files.join.underYes'
                                       : s.plan.review.kind === 'efs.tagReview'
                                         ? TAG_SEND[tagStance(s.plan.review)]
-                                        : 'review.send',
+                                        : ask.kind === 'adopt'
+                                          ? ask.back
+                                            ? 'files.adopt.backYes'
+                                            : 'files.adopt.yes'
+                                          : 'review.send',
                       )}</wa-button
                     >`
             }`;

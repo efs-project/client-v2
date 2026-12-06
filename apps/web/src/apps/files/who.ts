@@ -53,6 +53,34 @@ export function curatorsOf(
   });
 }
 
+/**
+ * "A's version, chosen by B" (gap 1): B's HEAD names a revision A published (B adopted it, nothing
+ * republished). Undefined when they are the same principal: an ordinary edit, or going back to
+ * one's own revision, which says nothing new. "chosen by you" when B is the reader.
+ */
+export function chosenWords(
+  efs: Efs | undefined,
+  publisher: string,
+  author: string | null,
+  reader: string | undefined,
+  names?: ReadonlyMap<string, string>,
+):
+  | {
+      readonly id: 'files.adopt.chosenBy' | 'files.adopt.chosenByYou';
+      readonly values: { readonly publisher: string; readonly author?: string };
+    }
+  | undefined {
+  if (!author || author.toLowerCase() === publisher.toLowerCase()) return undefined;
+  const who = authorLabel(efs, publisher, undefined, names);
+  const me = efs && reader ? efs.lens.principalOf(reader as Address).toLowerCase() : undefined;
+  return me === author.toLowerCase()
+    ? { id: 'files.adopt.chosenByYou', values: { publisher: who } }
+    : {
+        id: 'files.adopt.chosenBy',
+        values: { publisher: who, author: authorLabel(efs, author, undefined, names) },
+      };
+}
+
 /** A list as the locale writes one ("you, Satoshi Nakamoto"). */
 export function listText(locale: string, items: readonly string[]): string {
   return new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(items);

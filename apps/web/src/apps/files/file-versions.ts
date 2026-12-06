@@ -35,7 +35,7 @@ import {
   versionsBehind,
   versionsCount,
 } from './versions-model.ts';
-import { authorLabel } from './who.ts';
+import { authorLabel, chosenWords } from './who.ts';
 
 const loadFiles = async () => import('@efs/sdk/files');
 
@@ -256,6 +256,9 @@ export class EfsFileVersions extends EfsElement {
     const mine = me !== undefined && author === me;
     const showing = (this.#requested.get() ?? this.shown?.toLowerCase()) === author;
     const label = authorLabel(efs, row.author, undefined, this.host.names.get());
+    // "A's version, chosen by B" (gap 1): this author's HEAD names a revision someone else published.
+    const publisher = 'revisionPublisher' in row ? row.revisionPublisher : row.author;
+    const chosen = chosenWords(efs, publisher, row.author, reader, this.host.names.get());
     const gated = tier === 'public';
     const show = (event: Event) => {
       this.#requested.set(author);
@@ -282,6 +285,7 @@ export class EfsFileVersions extends EfsElement {
         ${row.creator ? html`<span>${t('files.versions.markCreator')}</span>` : nothing}
         ${gated ? html`<span>${t('files.versions.markPublic')}</span>` : nothing}
       </span>
+      ${chosen ? html`<span class="efs-entry-meta efs-quiet efs-version-chosen">${t(chosen.id, chosen.values)}</span>` : nothing}
       <span class="efs-entry-actions">
         ${
           showing

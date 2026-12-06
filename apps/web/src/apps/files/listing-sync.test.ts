@@ -58,6 +58,14 @@ describe('a new version of a listed file (B1: its row showed the old size until 
     expect(showsEffect(edit, DIR, [fileRow(YOU, OLD)], ME)).toBe(true);
     expect(showsEffect(edit, DIR, [], ME)).toBe(true);
   });
+  it('a version chosen (gap 1) is waited for and listed again the same way', () => {
+    const adopt = { kind: 'files.adopt', file: FILE, revision: REV } as never;
+    expect(touchesListing(adopt, DIR, [fileRow(ME, OLD)])).toBe(true);
+    expect(touchesListing(adopt, DIR, [row('other')])).toBe(false);
+    expect(showsEffect(adopt, DIR, [fileRow(ME, OLD)], ME)).toBe(false);
+    expect(showsEffect(adopt, DIR, [fileRow(ME, REV)], ME)).toBe(true);
+    expect(showsEffect(adopt, DIR, [fileRow(YOU, OLD)], ME)).toBe(true);
+  });
 });
 
 describe('showsEffect: did the endpoint answer from after the save?', () => {

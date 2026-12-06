@@ -30,6 +30,7 @@ import { labelParts, plainVisible, visible, wordParts } from '../../ui/visible-t
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
 import { editAskStep } from './edit-ask.ts';
 import type { EditDoneDetail } from './editor.ts';
+import type { AdoptDetail } from './file-history.ts';
 import type { VersionShowDetail } from './file-versions.ts';
 import { type CopyState, fingerprintLine } from './fingerprint.ts';
 import { placeLens } from './folder-model.ts';
@@ -51,7 +52,7 @@ import {
 import type { LinkState } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
-import { authorLabel, shortId } from './who.ts';
+import { authorLabel, chosenWords, shortId } from './who.ts';
 
 /** "This file is stored on …, and you have no gateway for it", per carrier (carriers.ts). */
 const STORED_ON = {
@@ -788,15 +789,50 @@ export class EfsFilesPreview extends EfsElement {
     });
   }
 
+  /**
+   * Whether the connected writer may choose the revision shown as their version ("Use this
+   * version", gap 1): a file opened by its object link, never on a shared gateway, whose author is
+   * someone else. A guest (no wallet) sees nothing (PM, 2026-12-06).
+   */
+  #adoptable(file: OpenedFile): boolean {
+    const link = this.target.get();
+    if (this.host.saving.hosting.shared) return false;
+    if (link.status !== 'target' || link.target.kind !== 'file') return false;
+    const reader = readerOf(this.host);
+    const efs = verifiedEfs(this.host.reader.get());
+    if (!reader || !efs || !file.author) return false;
+    return efs.lens.principalOf(reader as never).toLowerCase() !== file.author.toLowerCase();
+  }
+
+  /**
+   * Choose a revision of `file` as the person's own version (gap 1), reviewed in the save dialog:
+   * the one shown ("Use this version"), or an earlier one of their own ("Go back to this version").
+   */
+  #adopt(file: OpenedFile['file'], revision: string, back: boolean): void {
+    const lens = this.#currentLens();
+    this.querySelector<EfsFolderSave>('efs-files-folder-save.efs-preview-tag-dialog')?.open({
+      kind: 'adopt',
+      target: { kind: 'file', subject: file },
+      revision: revision as OpenedFile['revision'],
+      ...(lens ? { lens } : {}),
+      listed: this.nav?.nameFor(file) ?? shortId(file),
+      back,
+    });
+  }
+
   /** The account of the last save from this pane (for "Show my version"). */
   #lastAccount: string | undefined;
 
   /** A tag saved from this file's Tag dialog: say so, with the tag's page and its word page. */
   #onTagged(event: Event, at: string): void {
     const { request, sequenceId } = (event as CustomEvent<FolderSavedDetail>).detail;
-    // A new version (F1), or another location (F2), handed to the banner: shown here (and Other
-    // locations read again, when open) once it reaches the ledger.
-    if (request.kind === 'newVersion' || request.kind === 'addLocation') {
+    // A new version (F1), another location (F2), or a version chosen (gap 1), handed to the banner:
+    // shown here (and Other locations read again, when open) once it reaches the ledger.
+    if (
+      request.kind === 'newVersion' ||
+      request.kind === 'addLocation' ||
+      request.kind === 'adopt'
+    ) {
       this.#handedOff.add(sequenceId);
       if (request.kind === 'addLocation') this.#locationOnly.add(sequenceId);
       return;
@@ -964,6 +1000,7 @@ export class EfsFilesPreview extends EfsElement {
               </dd>`
           : nothing
       }
+      ${this.#chosenFact(file, t)}
       <dt>${t('files.preview.meta.size')}</dt>
       <dd>${t('files.preview.sizeValue', { size: Number(file.size) })}</dd>
       <dt>${t('files.preview.meta.sha256')}</dt>
@@ -975,6 +1012,24 @@ export class EfsFilesPreview extends EfsElement {
       <dt>${t('files.preview.meta.basis')}</dt>
       <dd translate="no" dir="ltr">${basis.blockNumber.toString()} · ${basis.endpoint}</dd>
     </dl>`;
+  }
+
+  /**
+   * "A's version, chosen by B" (gap 1): the author whose HEAD decided this view chose a revision
+   * someone else published. Nothing when they are the same (an ordinary edit, or going back to
+   * one's own), or for a revision opened directly (no author).
+   */
+  #chosenFact(file: OpenedFile, t: Translator['t']) {
+    const words = chosenWords(
+      verifiedEfs(this.host.reader.get()),
+      file.revisionPublisher,
+      file.author,
+      readerOf(this.host),
+      this.host.names.get(),
+    );
+    if (!words) return nothing;
+    return html`<dt>${t('files.preview.meta.version')}</dt>
+      <dd class="efs-preview-chosen">${t(words.id, words.values)}</dd>`;
   }
 
   /** Text the editor can round-trip: verified, shown in full, and opened by object link. */
@@ -1328,6 +1383,16 @@ export class EfsFilesPreview extends EfsElement {
                         : nothing
                     }
                     ${this.#versionButton(open.file, t)}
+                    ${
+                      this.#adoptable(open.file)
+                        ? html`<wa-button
+                            size="s"
+                            class="efs-adopt-use"
+                            @click=${() => this.#adopt(open.file.file, open.file.revision, false)}
+                            ><span slot="start">${appIcon('circle-check')}</span>${t('files.adopt.button')}</wa-button
+                          >`
+                        : nothing
+                    }
                     <wa-button
                       size="s"
                       @click=${() => this.#save(verified, open.file, content)}
@@ -1570,6 +1635,10 @@ export class EfsFilesPreview extends EfsElement {
                       .efs=${efs}
                       .file=${s.open.file}
                       .stamp=${String(this.#fileSaves.get())}
+                      @efs-adopt=${(event: Event) => {
+                        const { file, revision } = (event as CustomEvent<AdoptDetail>).detail;
+                        this.#adopt(file, revision, true);
+                      }}
                     ></efs-files-file-history>
                     <efs-files-file-locations
                     .host=${this.host}

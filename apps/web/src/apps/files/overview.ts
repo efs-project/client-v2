@@ -109,7 +109,7 @@ export class EfsFilesOverview extends EfsElement {
         ),
       );
     });
-    // An edit of the README, saved: read it again.
+    // An edit of the README (or another version of it chosen), saved: read it again.
     effect(scope, () => {
       for (const p of this.host.saving.saves.get()) {
         if (p.state !== 'COMPLETE' || this.#synced.has(p.sequenceId)) continue;
@@ -119,7 +119,7 @@ export class EfsFilesOverview extends EfsElement {
         const row = s?.phase === 'page' ? readmeRow(s.rows) : undefined;
         const subject = row?.target?.kind === 'file' ? row.target.subject : undefined;
         if (
-          e?.kind === 'files.edit' &&
+          (e?.kind === 'files.edit' || e?.kind === 'files.adopt') &&
           subject &&
           e.file?.toLowerCase() === subject.toLowerCase()
         ) {
