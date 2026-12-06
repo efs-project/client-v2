@@ -810,6 +810,8 @@
   "save.noJournal": "\u202EThis browser isn't keeping data for this site (for example, a private window), so saving is turned off here.\u202C",
   "save.abandoned": "\u202EStopped. Parts already sent stay on the network but won't appear as a file.\u202C",
   "save.notSent": "\u202ENot sent. Nothing was saved.\u202C",
+  "save.stalled": "\u202ENot sent: the network hasn't made a block for \u202C{$minutes :integer}\u202E minutes, so it can't take this save yet. Nothing was saved. Send again once it's making blocks.\u202C",
+  "save.stalledRecent": "\u202ENot sent: the network hasn't made a new block since this save was prepared, so it can't take it yet. Nothing was saved. Send again once it's making blocks.\u202C",
   "save.resplit": "\u202EThis save now needs \u202C{$now :integer}\u202E approvals (it was \u202C{$before :integer}\u202E). Continue?\u202C",
   "save.resplitMore": "\u202EThis save now needs more approvals than its review said. Continue?\u202C",
   "save.resplitLater": "\u202ENot sent yet. Continue when you're ready.\u202C",

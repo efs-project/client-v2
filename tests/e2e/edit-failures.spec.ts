@@ -518,7 +518,8 @@ test('a deployment priced for another fee schedule: nothing is planned or sent, 
     await press(reviewButton);
     chain.step('Review: the fee-schedule check refuses to plan');
     await expect(editor(page).locator('[role="alert"]')).toContainText(
-      /This app's deployment was set up for the \W*amsterdam\W* fee schedule, but this network uses \W*prague\W*\. Nothing was sent\./,
+      // Every schedule the chain's price fits: anvil's 22,108 is both prague's and shanghai's.
+      /This app's deployment was set up for the \W*amsterdam\W* fee schedule, but this network uses \W*prague or shanghai\W*\. Nothing was sent\./,
     );
     // Nothing was planned, so there is no review to open.
     await expect(reviewDialog(page)).toHaveCount(0);

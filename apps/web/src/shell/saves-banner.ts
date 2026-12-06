@@ -47,13 +47,14 @@ export function chainName(network: NetworkState, id: number, t: Translator['t'])
 export function describeSave(
   p: SequenceProgress,
   network: NetworkState,
-  t: Translator['t'],
+  translator: Translator,
   later?: ReadonlySet<string>,
 ): string {
+  const t = translator.t.bind(translator);
   const outcome = shownOutcome(p, later);
   return t(
     saveMessage(outcome),
-    saveValues(outcome, shortAccount, (id) => chainName(network, id, t)),
+    saveValues(outcome, shortAccount, (id) => chainName(network, id, t), translator.locale),
   );
 }
 
@@ -318,7 +319,7 @@ export class EfsSavesBanner extends EfsElement {
       ? t('save.damaged')
       : standing
         ? t(heldMessage(standing, local))
-        : describeSave(p, this.network, t, later);
+        : describeSave(p, this.network, this.translator, later);
     const approving = this.#busy.get() === p.sequenceId ? this.#approving.get() : undefined;
     const answered = this.#busy.get() === p.sequenceId ? this.#answered.get() : undefined;
     // Nothing is in flight in these states, so stopping is allowed (the SDK refuses otherwise).

@@ -84,6 +84,9 @@ export function touchesOf(effect: SequenceProgress['effect']): Touches {
   const kind = effect?.kind as SequenceEffect['kind'] | undefined;
   switch (kind) {
     case 'files.edit':
+    // Adopting a revision (planAdoptRevision, sdk-v2 b2d7482): one HEAD bind on that file, so it
+    // holds new saves of the file as an edit does.
+    case 'files.adopt':
       return typeof e.file === 'string'
         ? { kind: 'file', file: e.file.toLowerCase() }
         : { kind: 'unknown' };

@@ -434,7 +434,7 @@ type Phase =
       readonly request: FolderRequest;
       readonly code: string;
       /** UNSUPPORTED_PROFILE: the deployment's fee schedule and the chain's, said by name. */
-      readonly feeSchedule?: { readonly document: string; readonly chain: string | null };
+      readonly feeSchedule?: { readonly document: string; readonly schedules: readonly string[] };
     }
   | {
       readonly phase: 'review' | 'sending';
@@ -874,7 +874,7 @@ export class EfsFolderSave extends EfsElement {
           phase: 'plan-failed',
           request,
           code: plan.status === 'TOO_LARGE' ? 'TOO_LARGE' : plan.reason.code,
-          ...(fee ? { feeSchedule: { document: fee.document, chain: fee.chain } } : {}),
+          ...(fee ? { feeSchedule: { document: fee.document, schedules: fee.schedules } } : {}),
         });
       }
     } catch (error) {
@@ -3342,8 +3342,8 @@ export class EfsFolderSave extends EfsElement {
                         ? t('files.link.invalid')
                         : s.feeSchedule
                           ? t(
-                              feeScheduleCopy(s.feeSchedule).id,
-                              feeScheduleCopy(s.feeSchedule).values,
+                              feeScheduleCopy(s.feeSchedule, this.host.translator.locale).id,
+                              feeScheduleCopy(s.feeSchedule, this.host.translator.locale).values,
                             )
                           : t('files.save.planFailed', { code: s.code });
           // Too large for the chain, or an address the SDK refused: link it instead, or fix it.
@@ -3478,7 +3478,7 @@ export class EfsFolderSave extends EfsElement {
                         : held
                           ? heldMessage(held, this.#onLocalChain())
                           : saveMessage(sent.outcome),
-                      saveValues(sent.outcome, shortAccount, () => ''),
+                      saveValues(sent.outcome, shortAccount, () => '', this.host.translator.locale),
                     )}</p>
                     ${
                       (held === 'waiting' || held === 'unlisted') &&

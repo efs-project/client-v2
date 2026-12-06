@@ -158,10 +158,10 @@ const loadCreate = async () => (await import('@efs/sdk/files')).planCreateFile;
  * schedule isn't the chain's (UNSUPPORTED_PROFILE, sdk-v2 1054c2c) names both; anything else is
  * "couldn't check the file".
  */
-function planUnknown(result: object): Extract<Phase, { phase: 'plan-failed' }> {
+function planUnknown(result: object, locale: string): Extract<Phase, { phase: 'plan-failed' }> {
   const fee = 'reason' in result ? (result.reason as Reason | undefined)?.feeSchedule : undefined;
   if (!fee) return { phase: 'plan-failed', message: 'files.edit.unknown' };
-  const copy = feeScheduleCopy(fee);
+  const copy = feeScheduleCopy(fee, locale);
   return { phase: 'plan-failed', message: copy.id, values: copy.values };
 }
 const loadCheckName = async () => (await import('@efs/sdk')).checkName;
@@ -555,7 +555,7 @@ export class EfsFileEditor extends EfsElement {
           this.#phase.set({ phase: 'plan-failed', message: 'files.edit.tooLarge' });
           return;
         default:
-          this.#phase.set(planUnknown(result));
+          this.#phase.set(planUnknown(result, this.host.translator.locale));
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -611,7 +611,7 @@ export class EfsFileEditor extends EfsElement {
         this.#phase.set({ phase: 'plan-failed', message: 'files.edit.tooLarge' });
         return;
       default:
-        this.#phase.set(planUnknown(result));
+        this.#phase.set(planUnknown(result, this.host.translator.locale));
     }
   }
 
@@ -891,7 +891,12 @@ export class EfsFileEditor extends EfsElement {
     const author =
       'shownInstead' in r ? (r.shownInstead?.author ?? '—') : (this.file?.author ?? '—');
     const values = sent
-      ? saveValues(sent.outcome, shortAccount, (id) => this.#chainName(id, t))
+      ? saveValues(
+          sent.outcome,
+          shortAccount,
+          (id) => this.#chainName(id, t),
+          this.host.translator.locale,
+        )
       : {};
     // Sent again (continued) only when the SDK says this same save can go as planned.
     // Held back: which case it is, from the saves listed (and Send again once it may).

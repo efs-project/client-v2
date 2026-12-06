@@ -173,7 +173,6 @@ export class EfsShell extends EfsElement {
       const s = this.saves.state.get();
       const saves = s.status === 'READY' ? s.saves : [];
       const network = this.os.network.get();
-      const t = this.translator.t.bind(this.translator);
       const next = new Map<string, string>();
       const news: News[] = [];
       for (const p of saves) {
@@ -182,7 +181,7 @@ export class EfsShell extends EfsElement {
         const kind = outcome.kind === 'resplit' && outcome.later ? 'resplit-later' : outcome.kind;
         next.set(p.sequenceId, kind);
         if (this.#announced.get(p.sequenceId) !== kind) {
-          const words = describeSave(p, network, t, later);
+          const words = describeSave(p, network, this.translator, later);
           news.push({ sequenceId: p.sequenceId, words, urgent: sayUrgently(outcome) });
         }
       }

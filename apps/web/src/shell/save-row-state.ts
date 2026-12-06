@@ -58,6 +58,7 @@ export function saveLevel(o: SaveOutcome): SaveLevel {
     case 'busy':
     case 'no-journal':
     case 'not-sent':
+    case 'stalled':
     case 'nothing-new':
     case 'resplit':
     case 'damaged':

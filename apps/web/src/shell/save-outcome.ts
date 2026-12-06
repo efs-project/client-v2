@@ -106,15 +106,26 @@ export type SaveOutcome =
   | { readonly kind: 'funds-late' }
   /**
    * The deployment document's fee schedule isn't this chain's (UNSUPPORTED_PROFILE with
-   * `reason.feeSchedule`). Nothing was sent. `chain` is null for a schedule the SDK doesn't know.
+   * `reason.feeSchedule`). Nothing was sent. `schedules` is every schedule the chain's price fits,
+   * in the SDK's order; empty for a price the SDK doesn't know.
    */
-  | { readonly kind: 'fee-schedule'; readonly document: string; readonly chain: string | null }
+  | {
+      readonly kind: 'fee-schedule';
+      readonly document: string;
+      readonly schedules: readonly string[];
+    }
   | { readonly kind: 'busy' }
   /** This browser won't keep the save journal (e.g. some private modes): saving is off here. */
   | { readonly kind: 'no-journal' }
   | { readonly kind: 'abandoned' }
   /** Not sent, for a reason this version doesn't name. Never shown as success. */
   | { readonly kind: 'not-sent'; readonly code: string; readonly canRetry: boolean }
+  /**
+   * Nothing was sent: the plan's deadline has passed on this device's clock and the network has
+   * made no block since (CHAIN_STALLED, sdk-v2 daf14c8). The same plan goes once a block lands.
+   * `minutes` since the last block, when that is 2 or more.
+   */
+  | { readonly kind: 'stalled'; readonly minutes?: number }
   /**
    * A call threw, and the SDK says that call sent nothing, but earlier parts of the save may be on
    * chain (or it can't tell): "nothing new was sent", never "nothing was saved".
@@ -188,6 +199,8 @@ export const OWN_STOP_CODES = [
   // Said as such only with `rpcGasCap` (every connection caps the estimate); otherwise generic.
   'RPC_ERROR',
   'UNSUPPORTED_PROFILE',
+  // Said as such only on a save not started; a partial one is said by its retry class.
+  'CHAIN_STALLED',
   'ALREADY_ATTEMPTED',
   'STALE',
   'RESPLIT',
@@ -333,7 +346,7 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
           // Named only when nothing of the save is on chain; a partial save is said as stuck.
           const fee = reason?.feeSchedule;
           if (fee && !partial) {
-            return { kind: 'fee-schedule', document: fee.document, chain: fee.chain };
+            return { kind: 'fee-schedule', document: fee.document, schedules: fee.schedules };
           }
           return otherwise(p, code, reason?.retry);
         }
@@ -342,6 +355,12 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
           return twin
             ? { kind: 'held', committed: p.committed, total: p.total, twin }
             : { kind: 'held', committed: p.committed, total: p.total };
+        }
+        case 'CHAIN_STALLED': {
+          if (partial) return otherwise(p, code, reason?.retry);
+          const seconds = reason?.stall?.secondsSinceHead;
+          const minutes = seconds === undefined ? 0 : Math.floor(seconds / 60);
+          return minutes >= 2 ? { kind: 'stalled', minutes } : { kind: 'stalled' };
         }
         case 'RESPLIT': {
           const prompts = reason?.prompts;
@@ -418,17 +437,22 @@ export function answerCopy(reason: WalletAnswerReason): {
   }
 }
 
-/** The copy that names both fee schedules (a send refused, or a plan that never was). */
-export function feeScheduleCopy(fee: {
-  readonly document: string;
-  readonly chain: string | null;
-}): {
+/**
+ * The copy that names the document's fee schedule and every one the chain's price fits (a send
+ * refused, or a plan that never was): one price can fit several ("prague or shanghai", in the
+ * locale's words), and the SDK lists them all, so all are shown.
+ */
+export function feeScheduleCopy(
+  fee: { readonly document: string; readonly schedules: readonly string[] },
+  locale: string,
+): {
   readonly id: MessageId;
   readonly values: Record<string, string>;
 } {
-  return fee.chain === null
-    ? { id: 'save.feeScheduleUnknown', values: { document: fee.document } }
-    : { id: 'save.feeSchedule', values: { document: fee.document, chain: fee.chain } };
+  if (fee.schedules.length === 0)
+    return { id: 'save.feeScheduleUnknown', values: { document: fee.document } };
+  const chain = new Intl.ListFormat(locale, { type: 'disjunction' }).format(fee.schedules);
+  return { id: 'save.feeSchedule', values: { document: fee.document, chain } };
 }
 
 /**
@@ -478,6 +502,7 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
   'no-journal': 'save.noJournal',
   abandoned: 'save.abandoned',
   'not-sent': 'save.notSent',
+  stalled: 'save.stalledRecent',
   'nothing-new': 'save.nothingNew',
   held: 'save.held',
   resplit: 'save.resplit',
@@ -487,6 +512,7 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
 /** The message for an outcome, with the detail some outcomes add. */
 export function saveMessage(o: SaveOutcome): MessageId {
   if (o.kind === 'changed' && o.committed > 0) return 'save.changedPartly';
+  if (o.kind === 'stalled' && o.minutes !== undefined) return 'save.stalled';
   if (o.kind === 'partial' && !o.canContinue) return 'save.partialStuck';
   if (o.kind === 'stale' && o.error) return 'save.refusedByLedger';
   if (o.kind === 'wallet-mismatch' && o.account) return 'save.walletMismatchTo';
@@ -501,7 +527,8 @@ export function saveMessage(o: SaveOutcome): MessageId {
     if (o.committed > 0) return o.need === undefined ? 'save.gasCapPartNoNeed' : 'save.gasCapPart';
     return o.need === undefined ? 'save.gasCapNoNeed' : 'save.gasCap';
   }
-  if (o.kind === 'fee-schedule') return feeScheduleCopy(o).id;
+  if (o.kind === 'fee-schedule')
+    return o.schedules.length === 0 ? 'save.feeScheduleUnknown' : 'save.feeSchedule';
   if (o.kind === 'resplit') {
     // Put off: a partial save is said as partial; one not started says it's waiting.
     if (o.later) return o.committed > 0 ? 'save.partial' : 'save.resplitLater';
@@ -515,6 +542,7 @@ export function saveValues(
   o: SaveOutcome,
   shortAccount: (a: string) => string,
   chainName: (id: number) => string,
+  locale: string,
 ): Record<string, string | number> {
   switch (o.kind) {
     case 'partial':
@@ -544,7 +572,9 @@ export function saveValues(
       // A gas limit, in gas (never a price): it fits a double exactly.
       return o.gasLimit === undefined ? {} : { gasLimit: Number(o.gasLimit) };
     case 'fee-schedule':
-      return feeScheduleCopy(o).values;
+      return feeScheduleCopy(o, locale).values;
+    case 'stalled':
+      return o.minutes === undefined ? {} : { minutes: o.minutes };
     case 'resplit':
       return {
         committed: o.committed,
@@ -598,6 +628,8 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
     case 'refused':
     case 'busy':
     case 'nothing-new':
+    // The same plan goes once the network makes a block.
+    case 'stalled':
       return 'retry';
     case 'not-sent':
       return o.canRetry ? 'retry' : undefined;

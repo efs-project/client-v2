@@ -99,14 +99,30 @@ const R = {
   feeSchedule: {
     code: 'UNSUPPORTED_PROFILE',
     retry: 'never',
-    feeSchedule: { document: 'prague', chain: 'amsterdam', freshSlotGas: 110_020n },
+    feeSchedule: {
+      document: 'prague',
+      chain: 'amsterdam',
+      schedules: ['amsterdam'],
+      freshSlotGas: 110_020n,
+    },
   },
   feeScheduleUnknown: {
     code: 'UNSUPPORTED_PROFILE',
     retry: 'never',
-    feeSchedule: { document: 'prague', chain: null, freshSlotGas: 54_321n },
+    feeSchedule: { document: 'prague', chain: null, schedules: [], freshSlotGas: 54_321n },
   },
   unsupportedProfile: { code: 'UNSUPPORTED_PROFILE', retry: 'never' },
+  // sdk-v2 daf14c8: past the plan's deadline on this device's clock, no block since.
+  stalled: {
+    code: 'CHAIN_STALLED',
+    retry: 'transient',
+    stall: { headBlock: 83n, headTimestamp: 1_765_000_000n, secondsSinceHead: 1_234 },
+  },
+  stalledJustNow: {
+    code: 'CHAIN_STALLED',
+    retry: 'transient',
+    stall: { headBlock: 83n, headTimestamp: 1_765_000_000n, secondsSinceHead: 45 },
+  },
   limit: { code: 'LIMIT_EXCEEDED', retry: 'after-replan' },
   journalTransient: { code: 'JOURNAL_UNAVAILABLE', retry: 'transient' },
   journalReconcile: { code: 'JOURNAL_UNAVAILABLE', retry: 'after-reconcile' },
@@ -227,13 +243,18 @@ describe('saveOutcome', () => {
     const none = saveOutcome(p({ total: 2, reason: reason(R.overCapSplit) }));
     expect(none).toEqual({ kind: 'too-large', committed: 0, total: 2, parts: 3 });
     expect(saveMessage(none)).toBe('save.tooLargeSplit');
-    expect(saveValues(none, String, String)).toMatchObject({ parts: 3 });
+    expect(saveValues(none, String, String, 'en')).toMatchObject({ parts: 3 });
     // Earlier parts are on chain: never "nothing was saved".
     const some = saveOutcome(
       p({ state: 'PARTIAL', committed: 2, total: 5, reason: reason(R.overCapSplit) }),
     );
     expect(saveMessage(some)).toBe('save.tooLargeSplitPart');
-    expect(saveValues(some, String, String)).toEqual({ committed: 2, total: 5, part: 3, parts: 3 });
+    expect(saveValues(some, String, String, 'en')).toEqual({
+      committed: 2,
+      total: 5,
+      part: 3,
+      parts: 3,
+    });
     // Recorded by an older SDK (no count): the old words, and partly saved stays partly saved.
     expect(saveMessage(saveOutcome(p({ reason: reason(R.overCap) })))).toBe('save.tooLarge');
     expect(
@@ -261,7 +282,10 @@ describe('saveOutcome', () => {
     });
     expect(saveMessage(none)).toBe('save.gasCap');
     // "About" rounds up to the next million: never said as less than it is.
-    expect(saveValues(none, String, String)).toMatchObject({ cap: 50_000_000, need: 59_000_000 });
+    expect(saveValues(none, String, String, 'en')).toMatchObject({
+      cap: 50_000_000,
+      need: 59_000_000,
+    });
     expect(saveAction(none)).toBe('retry');
     // No whole gas (a clamp profile): the batch estimate.
     expect(saveOutcome(p({ reason: reason(R.rpcGasCap) }), [{ gas: 60_000_000 }])).toMatchObject({
@@ -283,7 +307,7 @@ describe('saveOutcome', () => {
       [{ total: 1 }, { total: 1 }, { total: 77_100_000 }, { total: 1 }],
     );
     expect(saveMessage(some)).toBe('save.gasCapPart');
-    expect(saveValues(some, String, String)).toEqual({
+    expect(saveValues(some, String, String, 'en')).toEqual({
       committed: 2,
       total: 4,
       part: 3,
@@ -315,12 +339,12 @@ describe('saveOutcome', () => {
     const one = saveOutcome(p({ state: 'IN_FLIGHT', reason: reason(R.funds) }));
     expect(one).toEqual({ kind: 'funds', gasLimit: 1_152_000n });
     expect(saveMessage(one)).toBe('save.funds');
-    expect(saveValues(one, String, String)).toEqual({ gasLimit: 1_152_000 });
+    expect(saveValues(one, String, String, 'en')).toEqual({ gasLimit: 1_152_000 });
     // A batch: the wallet set each call's gas, so there's no limit to name.
     const batch = saveOutcome(p({ state: 'IN_FLIGHT', reason: reason(R.fundsBatch) }));
     expect(batch).toEqual({ kind: 'funds' });
     expect(saveMessage(batch)).toBe('save.fundsNoLimit');
-    expect(saveValues(batch, String, String)).toEqual({});
+    expect(saveValues(batch, String, String, 'en')).toEqual({});
     // Send again sends the same plan again (sdk-v2 f1c5625): after a top-up it goes at once.
     expect(saveAction(one)).toBe('send-again');
     expect(saveAction(batch)).toBe('send-again');
@@ -370,19 +394,49 @@ describe('saveOutcome', () => {
     );
   });
 
+  it('a stalled network: nothing sent, the minutes since its last block, the same save again', () => {
+    const long = saveOutcome(p({ reason: reason(R.stalled) }));
+    expect(long).toEqual({ kind: 'stalled', minutes: 20 });
+    expect(saveMessage(long)).toBe('save.stalled');
+    expect(saveValues(long, String, String, 'en')).toEqual({ minutes: 20 });
+    expect(saveAction(long)).toBe('retry');
+    // Under two minutes the count says nothing useful: "since this save was prepared".
+    const recent = saveOutcome(p({ reason: reason(R.stalledJustNow) }));
+    expect(recent).toEqual({ kind: 'stalled' });
+    expect(saveMessage(recent)).toBe('save.stalledRecent');
+    expect(saveValues(recent, String, String, 'en')).toEqual({});
+    // Parts already on chain: said as a partial save that can go on, never "nothing was saved".
+    expect(
+      saveOutcome(p({ state: 'PARTIAL', committed: 1, total: 2, reason: reason(R.stalled) })),
+    ).toEqual({ kind: 'partial', committed: 1, total: 2, canContinue: true });
+    for (const id of ['save.stalled', 'save.stalledRecent'] as const)
+      expect(en[id]).toContain('Nothing was saved.');
+    expect(en['save.stalled']).toContain('{$minutes :integer}');
+  });
+
   it("a fee schedule that is not the chain's names both, and nothing was sent", () => {
     const known = saveOutcome(p({ reason: reason(R.feeSchedule) }));
-    expect(known).toEqual({ kind: 'fee-schedule', document: 'prague', chain: 'amsterdam' });
+    expect(known).toEqual({ kind: 'fee-schedule', document: 'prague', schedules: ['amsterdam'] });
     expect(saveMessage(known)).toBe('save.feeSchedule');
-    expect(saveValues(known, String, String)).toEqual({ document: 'prague', chain: 'amsterdam' });
-    expect(feeScheduleCopy({ document: 'prague', chain: 'amsterdam' })).toEqual({
+    expect(saveValues(known, String, String, 'en')).toEqual({
+      document: 'prague',
+      chain: 'amsterdam',
+    });
+    expect(feeScheduleCopy({ document: 'prague', schedules: ['amsterdam'] }, 'en')).toEqual({
       id: 'save.feeSchedule',
       values: { document: 'prague', chain: 'amsterdam' },
     });
+    // One price can fit several schedules (22,108 is both prague's and shanghai's): all are named.
+    expect(
+      feeScheduleCopy({ document: 'amsterdam', schedules: ['prague', 'shanghai'] }, 'en'),
+    ).toEqual({
+      id: 'save.feeSchedule',
+      values: { document: 'amsterdam', chain: 'prague or shanghai' },
+    });
     const unknown = saveOutcome(p({ reason: reason(R.feeScheduleUnknown) }));
-    expect(unknown).toEqual({ kind: 'fee-schedule', document: 'prague', chain: null });
+    expect(unknown).toEqual({ kind: 'fee-schedule', document: 'prague', schedules: [] });
     expect(saveMessage(unknown)).toBe('save.feeScheduleUnknown');
-    expect(saveValues(unknown, String, String)).toEqual({ document: 'prague' });
+    expect(saveValues(unknown, String, String, 'en')).toEqual({ document: 'prague' });
     expect(saveAction(known)).toBeUndefined();
     // Without the schedules, or with parts on chain: not named (never "nothing was sent" then).
     expect(saveOutcome(p({ reason: reason(R.unsupportedProfile) }))).toEqual({
@@ -476,6 +530,7 @@ describe('saveOutcome', () => {
         o,
         (a) => `${a.slice(0, 6)}…`,
         (id) => (id === 31337 ? 'Testnet' : `chain ${id}`),
+        'en',
       ),
     ).toEqual({ account: '0xabab…', chain: 'Testnet' });
   });
@@ -593,7 +648,12 @@ describe('saveOutcome', () => {
     const o = saveOutcome(resplit);
     expect(o).toEqual({ kind: 'resplit', committed: 1, total: 3, before: 2, now: 3 });
     expect(saveMessage(o)).toBe('save.resplit');
-    expect(saveValues(o, String, String)).toEqual({ committed: 1, total: 3, now: 3, before: 2 });
+    expect(saveValues(o, String, String, 'en')).toEqual({
+      committed: 1,
+      total: 3,
+      now: 3,
+      before: 2,
+    });
     expect(saveAction(o)).toBe('continue');
     expect(en['save.resplit']).toBe(
       'This save now needs {$now :integer} approvals (it was {$before :integer}). Continue?',
