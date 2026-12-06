@@ -5,9 +5,13 @@
 // planLinkEntries, planEditFile, planTag), sent by anvil's unlocked accounts exactly as a wallet
 // would send them; nothing here builds an action or computes an id.
 //
-// Who (dev personas; the rehearsal says "Editor A" and "Editor B" until there are two real ones):
-// - Editor A, Hal Finney (anvil #1): keeps "Humanode originals" at his address.
-// - Editor B, Wei Dai (anvil #3): keeps "Guest-friendly games" at hers.
+// Who: two editors on anvil's unlocked accounts #1 and #3, named only by the names given
+// (`--editor-a`, `--editor-b`; default "Editor A" and "Editor B"). In this mode the dev wallet
+// lists those two accounts under those names, never their usual personas: content shown at the
+// demo must not put a real person's name on words they didn't write (PM, 2026-12-06). A public
+// run uses James's own accounts or plainly fictional names.
+// - Editor A (#1): keeps "Humanode originals" at that address.
+// - Editor B (#3): keeps "Guest-friendly games" at hers.
 //
 // What (original text only: link cards that point at a game, never a copy of its site or code):
 // - A's folder: README.md and two cards, botkiller.md (a real game, linked, described in our own
@@ -21,6 +25,41 @@
 // B's adoption of the correction ("Use this version") waits for the SDK's planAdoptRevision.
 
 import { anvilWallet, rpcTo } from './demo.ts';
+import type { Persona } from './personas.ts';
+
+/** The editors' display names: fictional by default. */
+export interface ArcadeNames {
+  readonly a: string;
+  readonly b: string;
+}
+
+export const DEFAULT_NAMES: ArcadeNames = { a: 'Editor A', b: 'Editor B' };
+
+/** Which unlocked anvil accounts the editors use. */
+const EDITOR_A = 1;
+const EDITOR_B = 3;
+
+/**
+ * A display name given on the command line: 1–40 characters, one line, no control characters.
+ * Undefined when absent; throws on anything else, before the chain starts.
+ */
+export function editorName(raw: string | undefined, flag: string): string | undefined {
+  if (raw === undefined) return undefined;
+  const name = raw.trim();
+  if (name.length === 0 || name.length > 40 || /[\p{Cc}\p{Cf}]/u.test(name))
+    throw new Error(`${flag} is a name of 1 to 40 characters on one line`);
+  return name;
+}
+
+/** The dev wallet's personas with the two editors renamed: the only names the app shows for them. */
+export function arcadePersonas(
+  personas: readonly Persona[],
+  names: ArcadeNames,
+): readonly Persona[] {
+  return personas.map((p, i) =>
+    i === EDITOR_A ? { ...p, name: names.a } : i === EDITOR_B ? { ...p, name: names.b } : p,
+  );
+}
 
 interface Chain {
   readonly rpcUrl: string;
@@ -42,20 +81,21 @@ type Planned = { readonly status: string; readonly parts?: unknown; readonly rev
 
 const text = (s: string) => new TextEncoder().encode(s);
 
-export const CARDS = {
+/** The cards' text, naming the editors as given. Original text only. */
+export const cards = (n: ArcadeNames) => ({
   readmeA: `# Humanode originals
 
-Games that run on Humanode, as Editor A sees them. Each card links to the game itself; nothing
+Games that run on Humanode, as ${n.a} sees them. Each card links to the game itself; nothing
 here is a copy of it.
 
-Featured: *arcade/featured* (opened with Editor A's view).
+Featured: *arcade/featured* (opened with ${n.a}'s view).
 `,
   botkiller: `# BotKiller
 
 A browser arcade game with an on-chain leaderboard on Humanode.
 
 - Play: https://botkiller.club
-- Card by Editor A. Our own description, not the publisher's.
+- Card by ${n.a}. Our own description, not the publisher's.
 `,
   botkillerCorrected: `# BotKiller
 
@@ -65,36 +105,38 @@ A browser arcade game with an on-chain leaderboard on Humanode.
 - Scores: wallet-authenticated and self-reported. A wallet on the board is not proof of a fair
   run or of a unique player.
 - Source: the public leaderboard contract, read without the game's frontend.
-- Card by Editor A. Our own description, not the publisher's. Corrected: the score note above.
+- Card by ${n.a}. Our own description, not the publisher's. Corrected: the score note above.
 `,
   lanternRun: `# Lantern Run (example)
 
 An invented example game for this rehearsal: carry a lantern through a maze before it goes out.
 There is no such game; the card shows how one entry can sit in two collections.
 
-- Card by Editor A.
+- Card by ${n.a}.
 `,
   readmeB: `# Guest-friendly games
 
-Games a first-time visitor can play without a wallet, as Editor B sees them. Lantern Run is
-Editor A's card, linked here: the same file, not a copy.
+Games a first-time visitor can play without a wallet, as ${n.b} sees them. Lantern Run is
+${n.a}'s card, linked here: the same file, not a copy.
 
-Featured: *arcade/featured* (opened with Editor B's view).
+Featured: *arcade/featured* (opened with ${n.b}'s view).
 `,
   tidePool: `# Tide Pool (example)
 
 An invented example game for this rehearsal: sort the shells before the tide comes back.
 There is no such game.
 
-- Card by Editor B.
+- Card by ${n.b}.
 `,
-} as const;
+});
 
 /** Seeds the rehearsal. Returns what to open. */
 export async function seedArcade(
   chain: Chain,
   uiRoute: (link: string) => string,
+  names: ArcadeNames = DEFAULT_NAMES,
 ): Promise<ArcadeLinks> {
+  const CARDS = cards(names);
   const [{ createEfs, link }, { createWriter, memoryJournal }, files, tags] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/actions'),
@@ -182,8 +224,8 @@ export async function seedArcade(
     return { account, folder, file, linkIn, edit, feature };
   };
 
-  const a = await as(1);
-  const b = await as(3);
+  const a = await as(EDITOR_A);
+  const b = await as(EDITOR_B);
 
   // Editor A's collection.
   const originals = await a.folder('Humanode originals');

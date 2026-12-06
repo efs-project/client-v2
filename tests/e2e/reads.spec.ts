@@ -128,6 +128,10 @@ test.describe('verified reads (recorded chain traffic)', () => {
     await openSettings(page);
     await expect(networkStatus(page)).toContainText('Connected to the expected EFS deployment');
     await expect(networkStatus(page)).toContainText('31337');
+    // Nothing is open on the app's own route: the Entries pane says so, never "opened by its link".
+    const listing = page.locator('efs-files-listing');
+    await expect(listing).toContainText('Nothing is open yet');
+    await expect(listing).not.toContainText('opened by its link');
     expect(replay.misses).toEqual([]);
   });
 

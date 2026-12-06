@@ -89,6 +89,7 @@
   "files.navigation.label": "Locations",
   "files.list.loading": "Reading this folder…",
   "files.list.notBrowsing": "This file was opened by its link. Browse this network's shared folder to see what's next to it.",
+  "files.list.nothingOpen": "Nothing is open yet. Browse this network's shared folder to start.",
   "files.list.browse": "Browse the shared folder",
   "files.list.empty": "This folder is empty.",
   "files.home.empty": "Nothing is placed at this address yet, in your view.",

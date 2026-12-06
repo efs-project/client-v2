@@ -20,7 +20,14 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'no
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type ArcadeLinks, seedArcade } from './arcade.ts';
+import {
+  type ArcadeLinks,
+  type ArcadeNames,
+  arcadePersonas,
+  DEFAULT_NAMES,
+  editorName,
+  seedArcade,
+} from './arcade.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
 import { devIdentity } from './identity.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
@@ -158,7 +165,10 @@ function devConfig(
   };
 }
 
-async function start(demo: 'none' | 'demo' | 'arcade' = 'none'): Promise<void> {
+async function start(
+  demo: 'none' | 'demo' | 'arcade' = 'none',
+  names: ArcadeNames = DEFAULT_NAMES,
+): Promise<void> {
   const already = running();
   if (already) {
     console.log(`Already running: ${already.uiUrl} (pnpm dev:status, pnpm dev:stop)`);
@@ -204,7 +214,9 @@ async function start(demo: 'none' | 'demo' | 'arcade' = 'none'): Promise<void> {
   const stopTicker = startBlockTicker(chain.rpcUrl);
   const ledger = String((chain.deployment as { ledger?: unknown }).ledger ?? '');
   // Every persona can send: anvil's unlocked ten, and the rest impersonated and funded.
-  const personas = await readyPersonas(chain.rpcUrl, chain.accounts.unlocked);
+  const ready = await readyPersonas(chain.rpcUrl, chain.accounts.unlocked);
+  // The arcade rehearsal shows its two editors only by the names given (never a real person's).
+  const personas = demo === 'arcade' ? arcadePersonas(ready, names) : ready;
   const { config, label } = devConfig(chain.chainId, ledger, chain.rpcUrl, personas);
   const files = new Map<string, string>([
     ['/efs.config.json', JSON.stringify(config, null, 2)],
@@ -276,7 +288,7 @@ async function start(demo: 'none' | 'demo' | 'arcade' = 'none'): Promise<void> {
   if (demo === 'arcade') {
     console.log('Seeding the arcade rehearsal: two editors, their collections, a correction…');
     try {
-      arcade = await seedArcade(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`);
+      arcade = await seedArcade(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`, names);
     } catch (error) {
       console.error(
         'The arcade rehearsal could not be seeded:',
@@ -332,20 +344,35 @@ clear it for this network (MetaMask: Settings > Advanced > Clear activity tab da
 
 pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (links) console.log(demoText(uiUrl, links));
-  if (arcade) console.log(arcadeText(arcade));
+  if (arcade) console.log(arcadeText(arcade, names));
+}
+
+/** `--editor-a <name>` and `--editor-b <name>`: the arcade editors' names, fictional by default. */
+function arcadeNames(): ArcadeNames {
+  const flag = (name: string) => {
+    const at = process.argv.indexOf(name);
+    return at === -1 ? undefined : (process.argv[at + 1] ?? '');
+  };
+  return {
+    a: editorName(flag('--editor-a'), '--editor-a') ?? DEFAULT_NAMES.a,
+    b: editorName(flag('--editor-b'), '--editor-b') ?? DEFAULT_NAMES.b,
+  };
 }
 
 /** What the arcade rehearsal seeded, and where to click. */
-function arcadeText(links: ArcadeLinks): string {
+function arcadeText(links: ArcadeLinks, names: ArcadeNames): string {
   return `
-Arcade rehearsal is in (local chain only). Editor A is Hal Finney (${links.editorA}),
-Editor B is Wei Dai (${links.editorB}); connect either with EFS dev accounts.
+Arcade rehearsal is in (local chain only). ${names.a} is ${links.editorA},
+${names.b} is ${links.editorB}; connect either with EFS dev accounts (listed by those names).
 
-  1. Editor A's collection, "Humanode originals":  ${links.folderA}
-  2. Editor B's collection, "Guest-friendly games": ${links.folderB}
-     lantern-run.md is A's card, linked: the same file in both.
-  3. arcade/featured as Editor A features it:      ${links.featuredA}
-  4. arcade/featured as Editor B features it:      ${links.featuredB}
+  1. ${names.a}'s collection, "Humanode originals":
+     ${links.folderA}
+  2. ${names.b}'s collection, "Guest-friendly games" (lantern-run.md is ${names.a}'s card, linked):
+     ${links.folderB}
+  3. arcade/featured as ${names.a} features it:
+     ${links.featuredA}
+  4. arcade/featured as ${names.b} features it:
+     ${links.featuredB}
   5. The corrected card (Earlier revisions has the first; the fingerprint is under the badge):
                                                    ${links.card}
   Kill the frontend: stop this app, serve the build anywhere else against the same chain
@@ -383,6 +410,7 @@ const commands: Record<string, () => Promise<unknown>> = {
         : process.argv.includes('--demo')
           ? 'demo'
           : 'none',
+      arcadeNames(),
     ),
   status,
   stop,

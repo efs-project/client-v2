@@ -893,8 +893,10 @@ export class EfsFilesListing extends EfsElement {
     const location = this.host.location.get();
     const browsing = this.nav.browsing.get() || (location.kind === 'realm' && location.link === '');
     if (!browsing) {
+      // A link is open (a file's, say), or nothing is yet (the app's own route, no realm).
+      const opened = location.kind === 'realm' && location.link !== '';
       return html`<div class="wa-stack wa-gap-s efs-listing">
-        <p class="efs-quiet">${t('files.list.notBrowsing')}</p>
+        <p class="efs-quiet">${t(opened ? 'files.list.notBrowsing' : 'files.list.nothingOpen')}</p>
         <div>
           <wa-button size="s" class="efs-entries-browse" @click=${() => this.host.openLink('')}
             ><span slot="start">${appIcon('folder')}</span>${t('files.list.browse')}</wa-button

@@ -216,6 +216,10 @@ They are one SDK operation: one atomic change of placement. It releases the entr
   - **A batch is all or nothing at plan time.** If any item is refused, nothing is planned. The answer is REFUSED, with each refused item's `index` and `code`.
   - The dialog then lists those items with their reasons, and offers "Leave these out and review the rest", which plans again without them. It never sends a part of the selection silently.
 
+### Linking an existing file into another folder (not built)
+
+The SDK's `planLinkEntries` puts the same file in one more place (a hardlink: a version saved through any place shows in all). `pnpm demo:arcade` uses it to put one editor's card in another editor's collection. A future "Link to my collection" button must plan under a Lens that includes the file's author (for example `mineFirst(me, from([author]))`): under the person's own Lens alone the plan refuses NOT_IN_LENS, by design, because the link would list as something that can't be opened (PM, 2026-12-06; not built now).
+
 ## Remove and restore
 
 The words are "Remove" and "Restore", never "Delete" or "Hide" (A7, B4). Removing takes an entry out of a place. It doesn't destroy anything.
