@@ -18,5 +18,5 @@
 
 - A Web Awesome upgrade can change the two style hashes; the CSP e2e test fails with the new values. Dependabot PRs for Web Awesome need that update and a re-read of its release-matched skills.
 - Web Awesome registers its `wa-*` elements when its modules evaluate, before the support probe's result is checked. On an unsupported browser the static message still shows and none of our code runs, but `wa-*` definitions happen (and a browser without custom elements throws once).
-- `wa-markdown`, `wa-include` and string toast helpers are unusable under the policy; markdown needs our own Trusted-Types-safe renderer.
+- `wa-markdown`, `wa-include`, HTML toasts (`toast.create` with `allowHtml: true`) and the toast helper's `icon` option are unusable under the policy (plain-text toasts are fine; see `docs/design/shell.md`); markdown needs our own Trusted-Types-safe renderer.
 - The UI-library boundary holds where it matters for longevity: `platform/` and `state/` never import Lit or Web Awesome (Biome-enforced), so settings, appearance, routing and outcomes survive a component-library change.
