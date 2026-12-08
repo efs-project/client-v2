@@ -133,9 +133,7 @@ export function siteFiles(
         deployment: deploymentPath,
         release: `deployments/${options.id}-release.json`,
         rpcs: options.rpcs,
-        ipfsGateways: [],
-        arweaveGateways: [],
-        swarmGateways: [],
+        // No gateway lists: the client's default public gateways (carriers.ts), listed in Settings.
         ...(options.testnet ? { testnet: true } : {}),
         ...(options.nativeCurrency ? { nativeCurrency: options.nativeCurrency } : {}),
         ...(options.finalityMinutes ? { finalityMinutes: options.finalityMinutes } : {}),

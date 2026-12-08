@@ -31,7 +31,7 @@ import {
   onLocalChain,
   swarmNodeOf,
 } from '../../platform/settings/model.ts';
-import { hasGateway, publicGatewayHosts } from '../../platform/settings/public-gateways.ts';
+import { hasGateway, publicGatewayNames } from '../../platform/settings/public-gateways.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { openSettings } from '../../shell/network-indicator.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
@@ -1507,7 +1507,7 @@ export class EfsFolderSave extends EfsElement {
     const network = this.#network();
     const readers =
       carrier && network
-        ? gatewaysOf(network, carrier).map((e) => new URL(e.url).host)
+        ? gatewaysOf(network, carrier).map((e) => e.label ?? new URL(e.url).host)
         : check === 'ok' && isHttps(locator)
           ? [new URL(locator).host]
           : [];
@@ -2258,7 +2258,7 @@ export class EfsFolderSave extends EfsElement {
                     >
                   </div>
                   <p class="efs-quiet">
-                    ${t('files.gateway.publicNote', { hosts: publicGatewayHosts('swarm').join(', ') })}
+                    ${t('files.gateway.publicNote', { hosts: publicGatewayNames('swarm').join(', ') })}
                   </p>
                 </div>`
               : nothing
@@ -2512,7 +2512,7 @@ export class EfsFolderSave extends EfsElement {
                 >
               </div>
               <p class="efs-quiet">
-                ${t('files.gateway.publicNote', { hosts: publicGatewayHosts(carrier).join(', ') })}
+                ${t('files.gateway.publicNote', { hosts: publicGatewayNames(carrier).join(', ') })}
               </p>`
             : nothing
         }
@@ -2848,7 +2848,7 @@ export class EfsFolderSave extends EfsElement {
     const hosts = isHttps(locator)
       ? [this.#hostOf(locator)]
       : carrier && network
-        ? gatewaysOf(network, carrier).map((e) => this.#hostOf(e.url))
+        ? gatewaysOf(network, carrier).map((e) => e.label ?? this.#hostOf(e.url))
         : [];
     return hosts.length > 0
       ? t('files.verify.readBack', { hosts: hosts.join(', ') })

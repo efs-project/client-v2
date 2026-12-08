@@ -13,6 +13,7 @@ import type { EffectiveNetwork } from '../platform/settings/model.ts';
 import type { ReaderOpen } from '../session/reader.ts';
 import { effect } from '../state/effect.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
+import { createGatewayActivity, type GatewayActivity } from './gateway-activity.ts';
 import type { NetworkState } from './network-state.ts';
 
 export type ReaderState =
@@ -30,6 +31,8 @@ export type ReaderState =
 
 export interface ReaderSession {
   readonly state: ReadonlySignal<ReaderState>;
+  /** The gateway requests its reads have made (the Preview's progress and failure words). */
+  readonly gateways: GatewayActivity;
   /**
    * Tries again after an UNKNOWN pin or a failed open, with the same configuration. After
    * LOAD_FAILED it reloads the page: browsers keep a failed module fetch, so re-importing in the
@@ -72,6 +75,7 @@ export function createReaderSession(
   }: ReaderSessionOptions = {},
 ): ReaderSession {
   const current = state<ReaderState>({ status: 'OFF' });
+  const gateways = createGatewayActivity();
   let key: string | undefined;
   let active: { network: EffectiveNetwork; publisher: boolean; run: OwnerScope } | undefined;
 
@@ -91,6 +95,7 @@ export function createReaderSession(
         const module = await load();
         const opened = await module.openReader(next, base, run.signal, fetch, {
           publisherLocations: publisher,
+          watchGateways: gateways.watch,
         });
         if (run.signal.aborted) return;
         if (opened.status !== 'READY') {
@@ -129,6 +134,7 @@ export function createReaderSession(
 
   return {
     state: current,
+    gateways,
     retry() {
       const now = current.get();
       if (now.status === 'LOAD_FAILED') {

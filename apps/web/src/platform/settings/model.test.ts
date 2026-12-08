@@ -323,7 +323,45 @@ describe('effectiveNetwork', () => {
     expect(chosen?.customized).toEqual({ rpcs: true, gateways: false });
   });
 
-  it('Swarm (Bee) gateways: none by default; the operator may list some, and the user may replace them', () => {
+  it('gateways the operator leaves out are the defaults, by name and in order; [] is none; the user may replace them', () => {
+    const { ipfsGateways, arweaveGateways, swarmGateways, ...bare } = config.networks[0] ?? {};
+    const read = readConfig({ ...config, networks: [bare] });
+    if (read.status !== 'OK') throw new Error('expected OK');
+    expect(read.issues).toEqual([]);
+    const network = read.config.networks[0];
+    const named = (
+      list: readonly { url: string; label?: string; enabled: boolean }[] | undefined,
+    ) => list?.map((e) => [e.label, e.url, e.enabled]);
+    expect(named(network?.ipfsGateways)).toEqual([
+      ['Filebase', 'https://ipfs.filebase.io/', true],
+      ['Pinata', 'https://gateway.pinata.cloud/', true],
+    ]);
+    expect(named(network?.arweaveGateways)).toEqual([
+      ['arweave.net', 'https://arweave.net/', true],
+      ['ArDrive', 'https://ardrive.net/', true],
+    ]);
+    expect(named(network?.swarmGateways)).toEqual([
+      ['Swarm Foundation', 'https://api.gateway.ethswarm.org/', true],
+      ['bzz.limo', 'https://bzz.limo/', true],
+    ]);
+    // In effect too, until the person replaces a list; removing their list (Reset) brings the
+    // defaults back.
+    const effective = effectiveNetwork(read.config, DEFAULT_SETTINGS);
+    expect(effective?.swarmGateways.map((e) => e.url)).toEqual([
+      'https://api.gateway.ethswarm.org/',
+      'https://bzz.limo/',
+    ]);
+    const own = effectiveNetwork(read.config, {
+      ...DEFAULT_SETTINGS,
+      network: { overrides: { local: { ipfsGateways: [] } } },
+    });
+    expect(own?.ipfsGateways).toEqual([]);
+    expect(own?.customized.gateways).toBe(true);
+    // An operator's explicit [] still means none.
+    expect(effectiveNetwork(config, DEFAULT_SETTINGS)?.ipfsGateways).toEqual([]);
+  });
+
+  it('Swarm (Bee) gateways: none when the operator gives []; the operator may list some, and the user may replace them', () => {
     expect(effectiveNetwork(config, DEFAULT_SETTINGS)?.swarmGateways).toEqual([]);
     const read = readConfig({
       schema: 'efs-config/1',

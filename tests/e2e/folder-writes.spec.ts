@@ -2364,7 +2364,7 @@ test('Store it elsewhere and link it: fingerprinted here, read back before the r
   const CID = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
   try {
     // The public gateways answer the right bytes; the test's own IPFS gateway answers wrong ones.
-    const arweave = await gateway(page, /^https:\/\/(arweave\.net|ar-io\.net)\//, TALK);
+    const arweave = await gateway(page, /^https:\/\/(arweave\.net|ardrive\.net)\//, TALK);
     await gateway(page, /^https:\/\/ipfs\.example\.net\//, 'not the bytes that were linked\n');
     await openRoot(page, chain);
 
@@ -2444,7 +2444,7 @@ test('Store it elsewhere and link it: fingerprinted here, read back before the r
     const offer = preview(page).locator('.efs-gateway-offer');
     await expect(offer).toContainText('This file is stored on Arweave');
     await expect(offer.locator('.efs-gateway-note')).toContainText(
-      /arweave\.net, ar-io\.net\W+see your IP address and which file you read/,
+      /arweave\.net, ArDrive\W+see your IP address and which file you read/,
     );
     expect(arweave).toEqual([]);
     chain.step(

@@ -409,7 +409,7 @@ test("a bzz:// file with no Swarm gateway: the Preview names Swarm's public gate
     const offer = preview(page).locator('.efs-gateway-offer');
     await expect(offer).toContainText('This file is stored on Swarm');
     await expect(offer.locator('.efs-gateway-note')).toContainText(
-      /bzz\.limo, api\.gateway\.ethswarm\.org\W+see your IP address and which file you read/,
+      /Swarm Foundation, bzz\.limo\W+see your IP address and which file you read/,
     );
     // Named, never on by itself: nothing was asked of any Swarm gateway.
     expect(asked).toEqual([]);
@@ -562,7 +562,7 @@ test("a pasted address is read back before it's linked: a web address from that 
     expect(asked).toEqual([]);
     await press(check.locator('wa-button.efs-gateway-public'));
     await expect(dialog(page).locator('.efs-link-checked')).toContainText(
-      /Read back through\W+bzz\.limo.*it matches this file\./,
+      /Read back through\W+Swarm Foundation, bzz\.limo\W+it matches this file\./,
       { timeout: 20_000 },
     );
     expect(asked).toContain('GET bzz.limo');

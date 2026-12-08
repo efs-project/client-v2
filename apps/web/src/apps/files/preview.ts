@@ -6,15 +6,22 @@ import type { Location, OpenedFile } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
-import { type Carrier, carrierOf, gatewaysOf } from '../../platform/settings/carriers.ts';
+import {
+  CARRIERS,
+  type Carrier,
+  carrierOf,
+  GATEWAY_TIMEOUT_MS,
+  gatewaysOf,
+} from '../../platform/settings/carriers.ts';
 import {
   type GatewayKind,
   hasGateway,
-  publicGatewayHosts,
+  publicGatewayNames,
 } from '../../platform/settings/public-gateways.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { CatchUpRetry } from '../../shell/catch-up.ts';
 import { draftKey } from '../../shell/drafts.ts';
+import type { GatewayRequest } from '../../shell/gateway-activity.ts';
 import { openSettings } from '../../shell/network-indicator.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
@@ -35,6 +42,7 @@ import type { VersionShowDetail } from './file-versions.ts';
 import { type CopyState, fingerprintLine } from './fingerprint.ts';
 import { placeLens } from './folder-model.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
+import { gatewayName, gatewayTries, waitingOn } from './gateway-words.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { renderMarkdown } from './markdown-view.ts';
@@ -172,6 +180,8 @@ export class EfsFilesPreview extends EfsElement {
     { readonly link: string; readonly words: readonly string[]; readonly deny: boolean } | undefined
   >(undefined);
   #run: OwnerScope | undefined;
+  /** Where this pane's current read starts in the gateway activity record (its own requests). */
+  #gatewayMark = 0;
   #scope: OwnerScope | undefined;
   #loaded: { efs: Efs; key: string } | undefined;
   /** The editor is open on the file shown. */
@@ -421,6 +431,7 @@ export class EfsFilesPreview extends EfsElement {
     // show the previous result, and anything waiting for "read" (focus returning to Edit after
     // a save) would act on content that is about to be replaced.
     this.#state.set({ phase: 'opening' });
+    this.#gatewayMark = this.host.gateways?.mark() ?? 0;
     loadReads()
       .catch((error: unknown) => {
         if (!run.signal.aborted) {
@@ -1224,13 +1235,66 @@ export class EfsFilesPreview extends EfsElement {
     }
   }
 
+  /** This pane's current read's gateway requests (none before it reaches a gateway). */
+  #gatewayRequests(): readonly GatewayRequest[] {
+    const mark = this.#gatewayMark;
+    return this.host.gateways?.requests.get().filter((r) => r.seq >= mark) ?? [];
+  }
+
+  /** The network's gateway lists in effect, for naming a gateway by its label. */
+  #gatewayLists() {
+    const n = this.host.network.get();
+    return n.status === 'CONFIGURED' ? CARRIERS.map((c) => gatewaysOf(n.network, c)) : [];
+  }
+
+  /**
+   * While a read runs: the gateway it is waiting on, by name ("Fetching from Filebase…", then
+   * "Trying Pinata…" once the first has failed or timed out), never a bare spinner. Before any
+   * gateway request, the phase's own words.
+   */
+  #progress(phase: 'opening' | 'reading', t: Translator['t']) {
+    const requests = this.#gatewayRequests();
+    const waiting = waitingOn(requests);
+    if (!waiting) return t(phase === 'opening' ? 'files.preview.opening' : 'files.preview.reading');
+    const name = gatewayName(waiting.origin, this.#gatewayLists());
+    return t(waiting.seq === requests[0]?.seq ? 'files.gateway.fetching' : 'files.gateway.trying', {
+      name,
+    });
+  }
+
+  /** No gateway gave the file: each one tried, and why, in plain words; then when to try again. */
+  #gatewayFailure(
+    mediaType: string | undefined,
+    attempts: Parameters<typeof gatewayTries>[1],
+    t: Translator['t'],
+  ) {
+    const tries = gatewayTries(this.#gatewayRequests(), attempts, mediaType);
+    if (tries.length === 0) return nothing;
+    const lists = this.#gatewayLists();
+    const seconds = String(GATEWAY_TIMEOUT_MS / 1000);
+    return html`<div class="wa-stack wa-gap-3xs efs-gateway-tries">
+      <p>${t('files.gateway.tried')}</p>
+      <ul>
+        ${tries.map(
+          (g) =>
+            html`<li>${t(`files.gateway.why.${g.why}`, { name: gatewayName(g.origin, lists), seconds })}</li>`,
+        )}
+      </ul>
+      ${
+        tries.some((g) => g.why === 'timeout' || g.why === 'busy' || g.why === 'missing')
+          ? html`<p class="efs-quiet">${t('files.gateway.tryLater')}</p>`
+          : nothing
+      }
+    </div>`;
+  }
+
   #body(s: PaneState, t: Translator['t']) {
     const retry = () => this.#reload();
     switch (s.phase) {
       case 'opening':
       case 'reading':
         return html`<p class="wa-cluster wa-gap-xs" role="status">
-          <wa-spinner></wa-spinner>${t(s.phase === 'opening' ? 'files.preview.opening' : 'files.preview.reading')}
+          <wa-spinner></wa-spinner>${this.#progress(s.phase, t)}
         </p>`;
       case 'load-failed':
         return html`<wa-callout variant="danger">
@@ -1443,16 +1507,20 @@ export class EfsFilesPreview extends EfsElement {
                     </div>
                   </div>`
                 : bytes.attempts.length > 0
-                  ? html`<div class="wa-stack wa-gap-3xs">
-                    <p class="efs-quiet">${t('files.preview.attempts')}</p>
-                    <ul class="efs-attempts">
-                      ${bytes.attempts.map(
-                        (a) => html`<li translate="no" dir="ltr">
-                          <code>${a.location}</code> · ${a.outcome}${a.detail ? ` (${a.detail})` : ''}
-                        </li>`,
-                      )}
-                    </ul>
-                  </div>`
+                  ? html`${this.#gatewayFailure(open.file.mediaType, bytes.attempts, t)}
+                    <details class="efs-preview-technical">
+                      <summary>${t('files.preview.technical')}</summary>
+                      <div class="wa-stack wa-gap-3xs">
+                        <p class="efs-quiet">${t('files.preview.attempts')}</p>
+                        <ul class="efs-attempts">
+                          ${bytes.attempts.map(
+                            (a) => html`<li translate="no" dir="ltr">
+                              <code>${a.location}</code> · ${a.outcome}${a.detail ? ` (${a.detail})` : ''}
+                            </li>`,
+                          )}
+                        </ul>
+                      </div>
+                    </details>`
                   : nothing
           }
           ${
@@ -1469,7 +1537,7 @@ export class EfsFilesPreview extends EfsElement {
 
   /**
    * A file on a carrier (IPFS, Arweave, Swarm: carriers.ts) that can't be read because no gateway
-   * for it is set up (the client ships none, D14): what it is, "Use public gateways" (named, with
+   * is in effect (a config's or the person's `[]`; otherwise the defaults, carriers.ts): what it is, "Use public gateways" (named, with
    * what they see), and "Add my own gateway". Nothing is turned on without the person's click.
    * The first of the file's locations, in order, whose carrier has no gateway in effect.
    */
@@ -1509,7 +1577,7 @@ export class EfsFilesPreview extends EfsElement {
         >
       </div>
       <p class="efs-quiet efs-gateway-note">
-        ${t('files.gateway.publicNote', { hosts: publicGatewayHosts(kind).join(', ') })}
+        ${t('files.gateway.publicNote', { hosts: publicGatewayNames(kind).join(', ') })}
       </p>
       ${
         state === 'failed'

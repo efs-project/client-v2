@@ -12,6 +12,7 @@ import type { GatewayKind } from '../platform/settings/public-gateways.ts';
 import type { ReadonlySignal } from '../state/signals.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import type { DraftStore } from './drafts.ts';
+import type { GatewayActivity } from './gateway-activity.ts';
 import type { NetworkState } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
 import type { CheckResult, Draft, Unconfirmed } from './saves-state.ts';
@@ -105,6 +106,8 @@ export interface AppHost {
   readonly reader: ReadonlySignal<ReaderState>;
   /** Tries the session again (after an UNKNOWN pin or a failed open). */
   retryReader(): void;
+  /** The gateway requests the session's reads have made (what the Preview says while reading). */
+  readonly gateways?: GatewayActivity;
   readonly location: ReadonlySignal<AppLocation>;
   /** Goes to an app route `#/<app>/<rest>`. */
   navigate(rest: string, options?: { readonly replace?: boolean }): void;

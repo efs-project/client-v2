@@ -4,6 +4,7 @@
 // and never imports the SDK, so the agreement is pinned here instead.
 import { checkGatewayUrl } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
+import { CARRIERS, DEFAULT_GATEWAYS } from './carriers.ts';
 import { checkEndpoint } from './model.ts';
 
 const SAMPLES = [
@@ -41,5 +42,15 @@ describe('gateways: the settings boundary never accepts what the SDK refuses', (
       'http://127.0.0.1:1633/',
       'http://localhost:1633',
     ]);
+  });
+
+  it('every default gateway passes both, as given and as its origin', () => {
+    for (const carrier of CARRIERS) {
+      for (const { url } of DEFAULT_GATEWAYS[carrier]) {
+        const check = checkEndpoint(url, 'gateway');
+        expect(check.status, url).toBe('VALID');
+        if (check.status === 'VALID') expect(checkGatewayUrl(check.origin).ok, url).toBe(true);
+      }
+    }
   });
 });

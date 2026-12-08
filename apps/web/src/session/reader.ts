@@ -5,8 +5,13 @@
 // document and hands the SDK the user's ordered endpoints. Everything about what is on chain
 // (pinning, reads, verification) is the SDK's.
 
-import { createEfs, type Efs, EfsFault } from '@efs/sdk';
-import { CARRIER_SCHEME, CARRIERS, gatewaysOf } from '../platform/settings/carriers.ts';
+import { createEfs, type Efs, EfsFault, type FetchLike } from '@efs/sdk';
+import {
+  CARRIER_SCHEME,
+  CARRIERS,
+  GATEWAY_TIMEOUT_MS,
+  gatewaysOf,
+} from '../platform/settings/carriers.ts';
 import type { EffectiveNetwork, Endpoint } from '../platform/settings/model.ts';
 
 /** Deployment documents are small JSON; anything larger is refused unread. */
@@ -71,6 +76,11 @@ async function loadDeployment(
 export interface ReaderOptions {
   /** Also fetch from publishers' own https:// locations (the person opted in, in Settings). */
   readonly publisherLocations?: boolean;
+  /**
+   * Wraps the fetch the SDK uses for content, given the gateway origins in effect: the reader
+   * session's activity record (shell/gateway-activity.ts), standing in for an SDK progress event.
+   */
+  readonly watchGateways?: (fetchImpl: FetchLike, origins: ReadonlySet<string>) => FetchLike;
 }
 
 export async function openReader(
@@ -78,7 +88,7 @@ export async function openReader(
   base: string,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
-  { publisherLocations = false }: ReaderOptions = {},
+  { publisherLocations = false, watchGateways }: ReaderOptions = {},
 ): Promise<ReaderOpen> {
   // The deployment document ships with the site, like efs.config.json. A cross-origin URL would
   // be a request to a host the user can't see in Settings, so it is refused unread.
@@ -86,9 +96,18 @@ export async function openReader(
   if (url.origin !== new URL(base).origin) return { status: 'DEPLOYMENT_UNAVAILABLE' };
   const deployment = await loadDeployment(url, signal, fetchImpl);
   if (deployment === undefined) return { status: 'DEPLOYMENT_UNAVAILABLE' };
+  const gatewayOrigins = new Set(CARRIERS.flatMap((c) => origins(gatewaysOf(network, c))));
   let efs: Efs;
   try {
     efs = createEfs({
+      ...(watchGateways
+        ? {
+            fetch: watchGateways(
+              (input, init) => fetch(input, init as RequestInit),
+              gatewayOrigins,
+            ),
+          }
+        : {}),
       rpcs: network.rpcs.map((e) => (e.label ? { url: e.url, label: e.label } : { url: e.url })),
       deployment,
       gateways: {
@@ -101,6 +120,7 @@ export async function openReader(
         allowSchemes: publisherLocations
           ? [...ALLOWED_LOCATION_SCHEMES, 'https']
           : [...ALLOWED_LOCATION_SCHEMES],
+        timeoutMs: GATEWAY_TIMEOUT_MS,
       },
     });
   } catch (error) {

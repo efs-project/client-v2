@@ -1,8 +1,9 @@
 // `pnpm site:bake`: the built client as a self-contained static folder for one network, with its
 // efs.config.json and deployment document baked in (the files serve:network serves from memory).
 // Anyone can host the folder on any static host, under any path, with nothing else running: it
-// reads the network with no wallet, and contacts only that network's RPC endpoints (no gateway is
-// configured, so nothing else is fetched unless a reader adds one in Settings). Its shipped bytes
+// reads the network with no wallet, and contacts that network's RPC endpoints and, when a file
+// stored on IPFS, Arweave or Swarm is opened, the client's default public gateways (listed by name
+// in Settings, where a reader can change or remove them). Its shipped bytes
 // are the reproducible build's, unchanged; only the two data files are added.
 //
 //   pnpm build

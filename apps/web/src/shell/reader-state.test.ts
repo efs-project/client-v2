@@ -115,7 +115,11 @@ describe('createReaderSession', () => {
     publisherLocations.set(true);
     await tick();
     expect(openReader).toHaveBeenCalledTimes(2);
-    expect(openReader.mock.calls[1]?.[4]).toEqual({ publisherLocations: true });
+    expect(openReader.mock.calls[1]?.[4]).toEqual({
+      publisherLocations: true,
+      // And the gateway activity watcher, so the Preview can name the gateways it waits on.
+      watchGateways: expect.any(Function),
+    });
     scope.dispose();
   });
 

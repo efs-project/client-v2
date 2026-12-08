@@ -3,7 +3,7 @@
 // index.html) → the user's own settings (IndexedDB). Unknown fields are preserved so a newer
 // client's data survives a round trip through an older one; a newer schema is read-only here.
 
-import { FOUNDATION_UPLOAD_HOST } from './carriers.ts';
+import { defaultGateways, FOUNDATION_UPLOAD_HOST } from './carriers.ts';
 
 export const SETTINGS_SCHEMA = 'efs-settings/1';
 export const CONFIG_SCHEMA = 'efs-config/1';
@@ -93,7 +93,10 @@ export interface NetworkDefinition {
   readonly rpcs: readonly Endpoint[];
   readonly ipfsGateways: readonly Endpoint[];
   readonly arweaveGateways: readonly Endpoint[];
-  /** Swarm (Bee) gateways for `bzz://` files: none by default (D14), like IPFS and Arweave. */
+  /**
+   * Swarm (Bee) gateways for `bzz://` files. Like IPFS's and Arweave's: the client's defaults when
+   * the operator's config leaves the list out (carriers.ts), none when it gives `[]`.
+   */
   readonly swarmGateways: readonly Endpoint[];
   /**
    * The local dev chain's accounts (the generated config of `pnpm dev` / `pnpm demo`). Kept only
@@ -781,21 +784,30 @@ export function readConfig(raw: unknown): ConfigRead {
       deployment: item.deployment,
       release: item.release,
       rpcs: readEndpoints(item.rpcs, 'rpc', issues, ['networks', index, 'rpcs']),
-      ipfsGateways: readEndpoints(item.ipfsGateways, 'gateway', issues, [
-        'networks',
-        index,
-        'ipfsGateways',
-      ]),
-      arweaveGateways: readEndpoints(item.arweaveGateways, 'gateway', issues, [
-        'networks',
-        index,
-        'arweaveGateways',
-      ]),
-      swarmGateways: readEndpoints(item.swarmGateways, 'gateway', issues, [
-        'networks',
-        index,
-        'swarmGateways',
-      ]),
+      ipfsGateways:
+        item.ipfsGateways === undefined
+          ? defaultGateways('ipfs')
+          : readEndpoints(item.ipfsGateways, 'gateway', issues, [
+              'networks',
+              index,
+              'ipfsGateways',
+            ]),
+      arweaveGateways:
+        item.arweaveGateways === undefined
+          ? defaultGateways('arweave')
+          : readEndpoints(item.arweaveGateways, 'gateway', issues, [
+              'networks',
+              index,
+              'arweaveGateways',
+            ]),
+      swarmGateways:
+        item.swarmGateways === undefined
+          ? defaultGateways('swarm')
+          : readEndpoints(item.swarmGateways, 'gateway', issues, [
+              'networks',
+              index,
+              'swarmGateways',
+            ]),
     });
     const rpcs = networks.at(-1)?.rpcs ?? [];
     const dev = readDevAccounts(item.devAccounts, rpcs, issues, ['networks', index]);

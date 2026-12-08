@@ -338,6 +338,7 @@ export class EfsShell extends EfsElement {
       network: this.os.network,
       reader: this.reader.state,
       retryReader: () => this.reader.retry(),
+      gateways: this.reader.gateways,
       location,
       navigate: (rest, options) => this.#go(formatRoute(app.id, rest), options?.replace),
       openLink: (link, options) => {

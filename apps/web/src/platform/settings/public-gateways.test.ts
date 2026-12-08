@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { NetworkDefinition, UserSettings } from './model.ts';
 import {
   hasGateway,
-  publicGatewayHosts,
+  publicGatewayNames,
   withGateway,
   withPublicGateways,
 } from './public-gateways.ts';
@@ -12,7 +12,7 @@ const settings = {
   network: { overrides: { other: { rpcs: [] } } },
 } as unknown as UserSettings;
 
-describe("public gateways: offered, then saved into the network's own list", () => {
+describe("the default gateways: offered back, then saved into the network's own list", () => {
   it('adds them after the gateways in effect, each on; other networks are untouched', () => {
     const next = withPublicGateways(
       settings,
@@ -22,19 +22,19 @@ describe("public gateways: offered, then saved into the network's own list", () 
     );
     expect(next.network.overrides.testnet?.arweaveGateways).toEqual([
       { url: 'https://mine.example/', enabled: false },
-      { url: 'https://arweave.net/', enabled: true },
-      { url: 'https://ar-io.net/', enabled: true },
+      { url: 'https://arweave.net/', label: 'arweave.net', enabled: true },
+      { url: 'https://ardrive.net/', label: 'ArDrive', enabled: true },
     ]);
     expect(next.network.overrides.other).toEqual({ rpcs: [] });
   });
 
-  it("Swarm's public read gateways are offered the same way, into the network's Swarm list", () => {
+  it("Swarm's defaults are offered back the same way, into the network's Swarm list", () => {
     const next = withPublicGateways(settings, network, [], 'swarm');
     expect(next.network.overrides.testnet?.swarmGateways).toEqual([
-      { url: 'https://bzz.limo/', enabled: true },
-      { url: 'https://api.gateway.ethswarm.org/', enabled: true },
+      { url: 'https://api.gateway.ethswarm.org/', label: 'Swarm Foundation', enabled: true },
+      { url: 'https://bzz.limo/', label: 'bzz.limo', enabled: true },
     ]);
-    expect(publicGatewayHosts('swarm')).toEqual(['bzz.limo', 'api.gateway.ethswarm.org']);
+    expect(publicGatewayNames('swarm')).toEqual(['Swarm Foundation', 'bzz.limo']);
   });
 
   it('adds one gateway the person chose, by its origin, on; one already there is turned on', () => {
@@ -58,18 +58,17 @@ describe("public gateways: offered, then saved into the network's own list", () 
     const next = withPublicGateways(
       settings,
       network,
-      [{ url: 'https://ipfs.io', label: 'mine', enabled: false }],
+      [{ url: 'https://ipfs.filebase.io', label: 'mine', enabled: false }],
       'ipfs',
     );
     expect(next.network.overrides.testnet?.ipfsGateways).toEqual([
-      { url: 'https://ipfs.io', label: 'mine', enabled: true },
-      { url: 'https://dweb.link/', enabled: true },
-      { url: 'https://trustless-gateway.link/', enabled: true },
+      { url: 'https://ipfs.filebase.io', label: 'mine', enabled: true },
+      { url: 'https://gateway.pinata.cloud/', label: 'Pinata', enabled: true },
     ]);
   });
 
-  it('names them by host for the offer, and says whether a list has one on', () => {
-    expect(publicGatewayHosts('ipfs')).toEqual(['ipfs.io', 'dweb.link', 'trustless-gateway.link']);
+  it('names them by operator for the offer, and says whether a list has one on', () => {
+    expect(publicGatewayNames('ipfs')).toEqual(['Filebase', 'Pinata']);
     expect(hasGateway([{ url: 'https://a.example/', enabled: false }])).toBe(false);
     expect(hasGateway([{ url: 'https://a.example/', enabled: true }])).toBe(true);
   });

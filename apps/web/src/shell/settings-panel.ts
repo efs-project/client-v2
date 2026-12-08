@@ -375,6 +375,7 @@ export class EfsSettingsPanel extends EfsElement {
         <p class="efs-quiet">${t('settings.saving.bundleHint')}</p>
       </div>
       ${list('rpcs', 'settings.network.rpcs', 'rpc')}
+      ${definition ? html`<p class="efs-quiet efs-gateway-privacy">${t('settings.network.gatewayPrivacy')}</p>` : nothing}
       ${CARRIERS.map((c) => list(GATEWAY_LIST[c], GATEWAYS_HEADING[c], 'gateway'))}
       ${
         definition

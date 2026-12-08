@@ -156,9 +156,7 @@ function devConfig(
           deployment: `deployments/${NETWORK_ID}.json`,
           release: `deployments/${NETWORK_ID}-release.json`,
           rpcs: [{ url: rpcUrl, label: 'This worktree’s anvil' }],
-          ipfsGateways: [],
-          arweaveGateways: [],
-          swarmGateways: [],
+          // No gateway lists: the client's default public gateways (carriers.ts), listed in Settings.
           // "EFS dev accounts" in the wallet picker: names and addresses; the chain signs.
           devAccounts,
         },
