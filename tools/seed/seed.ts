@@ -10,6 +10,11 @@
 //       Sends. Keys: a mode 600 file each (documented place ~/.config/efs/seed-a.key, seed-b.key),
 //       or EFS_SEED_KEY_A / EFS_SEED_KEY_B; never on the command line. An RPC that is not loopback
 //       needs --i-understand-this-is-a-live-network, and never takes the public anvil keys.
+//   pnpm seed:network --deployment … --rpc URL --demo-keys [--plan] [--i-understand-this-is-a-live-network]
+//       Test networks only (this machine, or a chain serve:network marks as a test network):
+//       makes up two throwaway curator keys in ~/.config/efs/demo/ (seed-a.key, seed-b.key, mode
+//       600, created once, never printed; --demo-key-dir to put them elsewhere) and uses them. The
+//       plan prints their addresses and what each must hold, so they can be funded.
 //   Options:
 //     --rpc URL                 or the EFS_SEED_RPC variable (keeps a provider key out of the history)
 //     --content DIR             default tools/seed/content/arcade
@@ -25,10 +30,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-
+import { PRESETS } from '../serve/network-site.ts';
 import { CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
 import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
-import { publicDevAddresses, readKey } from './keys.ts';
+import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
 import { fileProgress, PROGRESS_SCHEMA, type StepRecord } from './progress.ts';
 
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
@@ -40,6 +45,13 @@ const CHAINS: Readonly<Record<number, { readonly symbol: string; readonly networ
   14853: { symbol: 'eHMND', network: 'humanode-testnet5' },
   11155111: { symbol: 'SepETH', network: 'sepolia' },
 };
+
+/** The chains marked as test networks (serve:network's presets): where --demo-keys may be used. */
+export const TEST_CHAIN_IDS: ReadonlySet<number> = new Set(
+  Object.values(PRESETS)
+    .filter((p) => p.testnet)
+    .map((p) => p.chainId),
+);
 
 /** A rehearsal's measured gas, per step: what --plan prices. */
 export interface GasReference {
@@ -157,6 +169,8 @@ async function main(): Promise<void> {
       'key-file-b': { type: 'string' },
       'address-a': { type: 'string' },
       'address-b': { type: 'string' },
+      'demo-keys': { type: 'boolean', default: false },
+      'demo-key-dir': { type: 'string' },
       symbol: { type: 'string' },
       network: { type: 'string' },
       [LIVE_FLAG]: { type: 'boolean', default: false },
@@ -191,15 +205,41 @@ async function main(): Promise<void> {
   const chain = CHAINS[chainId];
   const symbol = values.symbol ?? chain?.symbol ?? 'ETH';
 
+  // Throwaway demo keys: test networks only, created when missing, never printed.
+  const testnet = loopback || TEST_CHAIN_IDS.has(chainId);
+  let keyFiles: Record<CuratorKey, string | undefined> = {
+    a: values['key-file-a'],
+    b: values['key-file-b'],
+  };
+  if (values['demo-keys']) {
+    if (!testnet)
+      stop(
+        `--demo-keys is for test networks only, and chain ${chainId} is not one (known test networks: ${[...TEST_CHAIN_IDS].join(', ')}, or this machine). Nothing was written or sent.`,
+      );
+    if (
+      values['key-file-a'] ||
+      values['key-file-b'] ||
+      process.env.EFS_SEED_KEY_A ||
+      process.env.EFS_SEED_KEY_B
+    )
+      stop('--demo-keys uses its own two keys: leave out --key-file-a/-b and EFS_SEED_KEY_A/_B.');
+    const dir = values['demo-key-dir'] ?? join(homedir(), '.config', 'efs', 'demo');
+    const demo = await demoKeyFiles(dir);
+    keyFiles = demo.files;
+    console.log(
+      `Demo keys (test networks only): ${dir}${demo.created.length ? ` (created now: ${demo.created.map((k) => `seed-${k}.key`).join(', ')})` : ''}. Keys are never printed.`,
+    );
+  }
   // Who: the keys when given (always, to send), else the addresses (plan only).
   const keys: Partial<Record<CuratorKey, `0x${string}`>> = {};
   const accounts = {} as Record<CuratorKey, string>;
   const { privateKeyToAccount } = await import('viem/accounts');
-  const wantKeys = !values.plan || values['key-file-a'] || process.env.EFS_SEED_KEY_A;
+  const wantKeys =
+    !values.plan || values['demo-keys'] || values['key-file-a'] || process.env.EFS_SEED_KEY_A;
   for (const k of CURATORS) {
     if (wantKeys) {
       try {
-        keys[k] = readKey(k, values[`key-file-${k}`]);
+        keys[k] = readKey(k, keyFiles[k], values['demo-keys'] ? {} : process.env);
       } catch (e) {
         stop((e as Error).message);
       }

@@ -65,7 +65,7 @@ describe('a seed is checked before any chain is touched', () => {
       parseSeed(doc([folder], { a: { name: 'One' }, b: { name: 'Two' }, c: {} }), read),
     ).toThrow(/"a" and "b"/);
     expect(() =>
-      parseSeed(doc([folder], { a: { name: 'One' }, b: { name: 'rlo‮here' } }), read),
+      parseSeed(doc([folder], { a: { name: 'One' }, b: { name: 'rlo\u202Ehere' } }), read),
     ).toThrow(/1 to 40 characters/);
     expect(() =>
       parseSeed(doc([folder], { a: { name: 'Same' }, b: { name: 'Same' } }), read),

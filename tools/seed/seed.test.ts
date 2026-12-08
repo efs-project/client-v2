@@ -88,3 +88,12 @@ describe('amounts and networks', () => {
       expect(isLoopback(new URL(u))).toBe(false);
   });
 });
+
+describe('demo keys stay on test networks', () => {
+  it('knows Humanode Testnet 5 and Sepolia as test networks, and Ethereum mainnet as not', async () => {
+    const { TEST_CHAIN_IDS } = await import('./seed.ts');
+    expect(TEST_CHAIN_IDS.has(14853)).toBe(true);
+    expect(TEST_CHAIN_IDS.has(11155111)).toBe(true);
+    expect(TEST_CHAIN_IDS.has(1)).toBe(false);
+  });
+});

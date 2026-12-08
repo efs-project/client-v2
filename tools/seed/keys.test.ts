@@ -49,3 +49,29 @@ describe('a curator key is read only from a private file or the environment', ()
     expect(pub.has('0x70997970c51812dc3a010c7d01b50e0d17dc79c8')).toBe(true);
   });
 });
+
+describe('throwaway demo keys', () => {
+  it('creates two private key files once, mode 600 in a mode 700 folder, and never overwrites them', async () => {
+    const { demoKeyFiles } = await import('./keys.ts');
+    const { readFileSync: read, statSync: stat } = await import('node:fs');
+    const demo = join(dir, 'demo');
+    const first = await demoKeyFiles(demo);
+    expect(first.created).toEqual(['a', 'b']);
+    expect(stat(demo).mode & 0o777).toBe(0o700);
+    for (const f of Object.values(first.files)) expect(stat(f).mode & 0o777).toBe(0o600);
+    const a = read(first.files.a, 'utf8');
+    expect(readKey('a', first.files.a, {})).toBe(a.trim());
+    const again = await demoKeyFiles(demo);
+    expect(again.created).toEqual([]);
+    expect(read(first.files.a, 'utf8')).toBe(a);
+    expect(read(first.files.a, 'utf8')).not.toBe(read(first.files.b, 'utf8'));
+  });
+
+  it('refuses a folder other users can open', async () => {
+    const { demoKeyFiles } = await import('./keys.ts');
+    const open = join(dir, 'open');
+    (await import('node:fs')).mkdirSync(open, { mode: 0o755 });
+    chmodSync(open, 0o755);
+    await expect(demoKeyFiles(open)).rejects.toThrow(/open to other users \(mode 755\)/);
+  });
+});

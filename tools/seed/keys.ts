@@ -3,7 +3,7 @@
 // an environment variable (EFS_SEED_KEY_A, EFS_SEED_KEY_B). Never from the command line, never
 // printed, and never one of the keys every anvil node prints, on a network that is not loopback.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 import type { CuratorKey } from './content.ts';
@@ -82,4 +82,34 @@ export async function publicDevAddresses(): Promise<ReadonlySet<string>> {
   for (let i = 0; i < 20; i++)
     out.add(mnemonicToAccount(PUBLIC_DEV_MNEMONIC, { addressIndex: i }).address.toLowerCase());
   return out;
+}
+
+/**
+ * Throwaway demo keys for the two curators, for test networks only (James, 2026-12-08: "Just make
+ * up test accounts to get the demo working and we can make it real later"): `dir`/seed-a.key and
+ * seed-b.key, created when missing (mode 600, in a mode 700 folder, never overwritten). Nothing
+ * here prints, logs or returns a key: only the paths, and which files were created now.
+ */
+export async function demoKeyFiles(dir: string): Promise<{
+  readonly files: Readonly<Record<CuratorKey, string>>;
+  readonly created: readonly CuratorKey[];
+}> {
+  const { generatePrivateKey } = await import('viem/accounts');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const mode = statSync(dir).mode & 0o777;
+  if (mode & 0o077)
+    throw new Error(
+      `${dir} is open to other users (mode ${mode.toString(8)}); chmod 700 it. Nothing was written.`,
+    );
+  const files = { a: resolve(dir, 'seed-a.key'), b: resolve(dir, 'seed-b.key') };
+  const created: CuratorKey[] = [];
+  for (const k of ['a', 'b'] as const) {
+    try {
+      writeFileSync(files[k], `${generatePrivateKey()}\n`, { mode: 0o600, flag: 'wx' });
+      created.push(k);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
+  }
+  return { files, created };
 }
