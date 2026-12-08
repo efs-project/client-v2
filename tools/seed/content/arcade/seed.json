@@ -1,0 +1,82 @@
+{
+  "schema": "efs-seed/1",
+  "about": "HumanodeCon rehearsal: two editors' collections over the same cards, a linked card, a correction and its adoption. Placeholder names only.",
+  "curators": {
+    "a": { "name": "Editor A" },
+    "b": { "name": "Editor B" }
+  },
+  "steps": [
+    { "id": "originals", "by": "a", "do": "folder", "name": "Humanode originals" },
+    {
+      "id": "originals-readme",
+      "by": "a",
+      "do": "file",
+      "in": "originals",
+      "name": "README.md",
+      "text": "readme-a.md"
+    },
+    {
+      "id": "botkiller",
+      "by": "a",
+      "do": "file",
+      "in": "originals",
+      "name": "botkiller.md",
+      "text": "botkiller.md"
+    },
+    {
+      "id": "lantern-run",
+      "by": "a",
+      "do": "file",
+      "in": "originals",
+      "name": "lantern-run.md",
+      "text": "lantern-run.md"
+    },
+    { "id": "guests", "by": "b", "do": "folder", "name": "Guest-friendly games" },
+    {
+      "id": "guests-readme",
+      "by": "b",
+      "do": "file",
+      "in": "guests",
+      "name": "README.md",
+      "text": "readme-b.md"
+    },
+    {
+      "id": "tide-pool",
+      "by": "b",
+      "do": "file",
+      "in": "guests",
+      "name": "tide-pool.md",
+      "text": "tide-pool.md"
+    },
+    {
+      "id": "guests-lantern-run",
+      "by": "b",
+      "do": "link",
+      "in": "guests",
+      "name": "lantern-run.md",
+      "target": "lantern-run"
+    },
+    {
+      "id": "featured-a",
+      "by": "a",
+      "do": "tag",
+      "topic": ["arcade", "featured"],
+      "targets": ["botkiller", "lantern-run"]
+    },
+    {
+      "id": "featured-b",
+      "by": "b",
+      "do": "tag",
+      "topic": ["arcade", "featured"],
+      "targets": ["lantern-run", "tide-pool"]
+    },
+    {
+      "id": "botkiller-corrected",
+      "by": "a",
+      "do": "edit",
+      "file": "botkiller",
+      "text": "botkiller-corrected.md"
+    },
+    { "id": "botkiller-adopted", "by": "b", "do": "adopt", "revision": "botkiller-corrected" }
+  ]
+}

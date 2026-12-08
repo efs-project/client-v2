@@ -1,0 +1,74 @@
+// `pnpm site:bake`: the built client as a self-contained static folder for one network, with its
+// efs.config.json and deployment document baked in (the files serve:network serves from memory).
+// Anyone can host the folder on any static host, under any path, with nothing else running: it
+// reads the network with no wallet, and contacts only that network's RPC endpoints (no gateway is
+// configured, so nothing else is fetched unless a reader adds one in Settings). Its shipped bytes
+// are the reproducible build's, unchanged; only the two data files are added.
+//
+//   pnpm build
+//   pnpm site:bake --network humanode-testnet5 --deployment path/to/efs-deployment.json --out DIR
+//   (any serve:network option: --rpc, --label, --chain-id, --currency, --id, --core, …)
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { SITE_ARGS, siteFilesFromArgs } from './network-site.ts';
+
+/** Every file under `dir`, with its size. */
+function walk(dir: string): { path: string; size: number }[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name);
+    return e.isDirectory() ? walk(p) : [{ path: p, size: statSync(p).size }];
+  });
+}
+
+/** Bakes `files` over a copy of `dist` into `out`, which must not exist or be empty. */
+export function bake(dist: string, out: string, files: ReadonlyMap<string, string>) {
+  if (!existsSync(join(dist, 'index.html')))
+    throw new Error(`${dist} has no index.html: run pnpm build first`);
+  if (existsSync(out) && readdirSync(out).length > 0)
+    throw new Error(`${out} is not empty: give a new folder (nothing was written)`);
+  const targets = [...files].map(([path, text]) => {
+    const target = resolve(out, path);
+    if (relative(resolve(out), target).startsWith('..'))
+      throw new Error(`refusing to write ${path} outside ${out} (nothing was written)`);
+    return [target, text] as const;
+  });
+  cpSync(dist, out, { recursive: true });
+  for (const [target, text] of targets) {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, text);
+  }
+  const all = walk(out);
+  return { files: all.length, bytes: all.reduce((n, f) => n + f.size, 0) };
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      ...SITE_ARGS,
+      dist: { type: 'string', default: 'apps/web/dist' },
+      out: { type: 'string' },
+    },
+  });
+  if (!values.out) throw new Error('--out DIR is required (a new or empty folder)');
+  const { files, label, chainId } = siteFilesFromArgs(values);
+  const size = bake(values.dist, values.out, files);
+  console.log(
+    JSON.stringify({
+      event: 'baked',
+      out: resolve(values.out),
+      network: label,
+      chainId,
+      files: size.files,
+      bytes: size.bytes,
+    }),
+  );
+}
+
+if (import.meta.main) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

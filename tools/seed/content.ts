@@ -1,0 +1,244 @@
+// A seed's content: a folder holding seed.json and the text files it names (tools/seed/content/*).
+// Swapping what gets seeded means swapping this folder, never code. Everything is checked here,
+// before a chain is touched: a bad file fails with the step and field that are wrong.
+//
+// seed.json (efs-seed/1):
+//   curators  { "a": { "name": … }, "b": { "name": … } }: who writes. Names are display names only
+//             (1 to 40 characters on one line); the keys behind them are given to the tool, never here.
+//   steps     in order; each has an `id` (unique), `by` (a curator) and `do`:
+//     folder  { name }                         a folder in the curator's own home
+//     file    { in: <folder step>, name, text } a Markdown file in that folder
+//     link    { in: <folder step>, name, target: <file step> }   another curator's file, linked in
+//     tag     { topic: [segments], targets: [<file step>…] }
+//     edit    { file: <file step>, text }      a new revision of the curator's own file
+//     adopt   { revision: <file or edit step> } use that revision as the curator's version
+// Text files are UTF-8, inside the content folder, and may say {{a}} or {{b}} for a curator's name.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { isAbsolute, join, normalize, sep } from 'node:path';
+
+export const SEED_SCHEMA = 'efs-seed/1';
+export const CURATORS = ['a', 'b'] as const;
+export type CuratorKey = (typeof CURATORS)[number];
+
+/** A text file's largest size: what one inline revision holds comfortably (the planner splits above). */
+const MAX_TEXT = 16 * 1024;
+
+export type Step =
+  | { readonly id: string; readonly by: CuratorKey; readonly do: 'folder'; readonly name: string }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'file';
+      readonly in: string;
+      readonly name: string;
+      readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'link';
+      readonly in: string;
+      readonly name: string;
+      readonly target: string;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'tag';
+      readonly topic: readonly string[];
+      readonly targets: readonly string[];
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'edit';
+      readonly file: string;
+      readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'adopt';
+      readonly revision: string;
+    };
+
+/** A checked seed: names as given, every text read and rendered. */
+export interface Seed {
+  readonly names: Readonly<Record<CuratorKey, string>>;
+  readonly steps: readonly Step[];
+  /** sha256 of the rendered steps: a gas reference is valid only for the content it was measured on. */
+  readonly digest: string;
+}
+
+/**
+ * A display name: 1 to 40 characters on one line, no control or format characters (no bidi
+ * overrides). Throws with `where` in the message.
+ */
+export function curatorName(raw: unknown, where: string): string {
+  const name = typeof raw === 'string' ? raw.trim() : '';
+  if (name.length === 0 || name.length > 40 || /[\p{Cc}\p{Cf}]/u.test(name))
+    throw new Error(`${where} is a name of 1 to 40 characters on one line`);
+  return name;
+}
+
+const fail = (where: string, what: string): never => {
+  throw new Error(`seed: ${where}: ${what}`);
+};
+
+const str = (v: unknown, where: string): string =>
+  typeof v === 'string' && v.length > 0 ? v : fail(where, 'expected a non-empty string');
+
+/** Reads a content folder. `names` overrides the curators' names (the local demo's flags). */
+export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>>): Seed {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(readFileSync(join(dir, 'seed.json'), 'utf8'));
+  } catch (e) {
+    return fail(join(dir, 'seed.json'), e instanceof Error ? e.message : 'unreadable');
+  }
+  return parseSeed(doc, (file) => readText(dir, file), names);
+}
+
+/** A text file named by seed.json: a relative path that stays inside the content folder. */
+function readText(dir: string, file: string): string {
+  const path = normalize(file);
+  if (isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`))
+    fail(file, 'a text file must be a path inside the content folder');
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(join(dir, path));
+  } catch {
+    return fail(file, 'not found in the content folder');
+  }
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  return text;
+}
+
+/** Checks a parsed seed.json; `read` returns a text file's contents. */
+export function parseSeed(
+  doc: unknown,
+  read: (file: string) => string,
+  override: Partial<Record<CuratorKey, string>> = {},
+): Seed {
+  if (typeof doc !== 'object' || doc === null) return fail('seed.json', 'not a JSON object');
+  const d = doc as Record<string, unknown>;
+  if (d.schema !== SEED_SCHEMA) fail('seed.json', `schema must be "${SEED_SCHEMA}"`);
+  const curators = (d.curators ?? {}) as Record<string, { name?: unknown }>;
+  for (const key of Object.keys(curators))
+    if (!(CURATORS as readonly string[]).includes(key))
+      fail(`curators.${key}`, 'the curators are "a" and "b"');
+  const names = Object.fromEntries(
+    CURATORS.map((k) => [k, curatorName(override[k] ?? curators[k]?.name, `curators.${k}.name`)]),
+  ) as Record<CuratorKey, string>;
+  if (names.a === names.b) fail('curators', 'the two curators need different names');
+  if (!Array.isArray(d.steps) || d.steps.length === 0) return fail('steps', 'expected a list');
+
+  const render = (file: string, where: string): string => {
+    const raw = read(file);
+    const text = raw.replace(/\{\{(\w+)\}\}/g, (_, k: string) =>
+      k === 'a' || k === 'b'
+        ? names[k]
+        : fail(`${where} (${file})`, `unknown placeholder {{${k}}}`),
+    );
+    if (new TextEncoder().encode(text).length > MAX_TEXT)
+      fail(`${where} (${file})`, `over ${MAX_TEXT} bytes`);
+    return text;
+  };
+
+  const kinds = new Map<string, Step['do']>();
+  const need = (ref: unknown, where: string, allowed: readonly Step['do'][]): string => {
+    const id = str(ref, where);
+    const kind = kinds.get(id);
+    if (!kind) fail(where, `"${id}" is not an earlier step`);
+    if (!allowed.includes(kind as Step['do']))
+      fail(where, `"${id}" is a ${kind} step; expected ${allowed.join(' or ')}`);
+    return id;
+  };
+  const owner = new Map<string, CuratorKey>();
+
+  const steps = d.steps.map((raw: unknown, i: number): Step => {
+    const s = (raw ?? {}) as Record<string, unknown>;
+    const at = `steps[${i}]`;
+    const id = str(s.id, `${at}.id`);
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id))
+      fail(`${at}.id`, 'lower-case letters, digits and hyphens, up to 64');
+    if (kinds.has(id)) fail(`${at}.id`, `"${id}" is used twice`);
+    const by = s.by;
+    if (by !== 'a' && by !== 'b') return fail(`${at}.by`, 'expected "a" or "b"');
+    const where = `step ${id}`;
+    let step: Step;
+    switch (s.do) {
+      case 'folder':
+        step = { id, by, do: 'folder', name: str(s.name, `${where}.name`) };
+        break;
+      case 'file':
+        step = {
+          id,
+          by,
+          do: 'file',
+          in: need(s.in, `${where}.in`, ['folder']),
+          name: str(s.name, `${where}.name`),
+          text: render(str(s.text, `${where}.text`), where),
+        };
+        break;
+      case 'link':
+        step = {
+          id,
+          by,
+          do: 'link',
+          in: need(s.in, `${where}.in`, ['folder']),
+          name: str(s.name, `${where}.name`),
+          target: need(s.target, `${where}.target`, ['file']),
+        };
+        break;
+      case 'tag': {
+        if (!Array.isArray(s.topic) || s.topic.length === 0)
+          fail(`${where}.topic`, 'expected a list of segments');
+        if (!Array.isArray(s.targets) || s.targets.length === 0)
+          fail(`${where}.targets`, 'expected a list of file steps');
+        step = {
+          id,
+          by,
+          do: 'tag',
+          topic: (s.topic as unknown[]).map((t, j) => str(t, `${where}.topic[${j}]`)),
+          targets: (s.targets as unknown[]).map((t, j) =>
+            need(t, `${where}.targets[${j}]`, ['file']),
+          ),
+        };
+        break;
+      }
+      case 'edit': {
+        const file = need(s.file, `${where}.file`, ['file']);
+        if (owner.get(file) !== by) fail(`${where}.file`, `"${file}" is another curator's file`);
+        step = { id, by, do: 'edit', file, text: render(str(s.text, `${where}.text`), where) };
+        break;
+      }
+      case 'adopt':
+        step = {
+          id,
+          by,
+          do: 'adopt',
+          revision: need(s.revision, `${where}.revision`, ['file', 'edit']),
+        };
+        break;
+      default:
+        return fail(`${where}.do`, 'expected folder, file, link, tag, edit or adopt');
+    }
+    kinds.set(id, step.do);
+    owner.set(id, by);
+    return step;
+  });
+
+  const digest = createHash('sha256').update(JSON.stringify({ names, steps })).digest('hex');
+  return { names, steps, digest };
+}
+
+/** The file step a step's revision belongs to (a file step itself, or the file an edit revises). */
+export function fileOfStep(steps: readonly Step[], id: string): string {
+  const step = steps.find((s) => s.id === id);
+  if (!step) throw new Error(`seed: no step ${id}`);
+  if (step.do === 'file') return step.id;
+  if (step.do === 'edit') return step.file;
+  throw new Error(`seed: step ${id} is not a file or an edit`);
+}

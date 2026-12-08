@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { fileOfStep, parseSeed } from './content.ts';
+
+const TEXTS: Record<string, string> = {
+  'a.md': 'by {{a}}',
+  'b.md': 'by {{b}} and {{a}}',
+  'bad.md': '{{c}}',
+};
+const read = (f: string) => {
+  const t = TEXTS[f];
+  if (t === undefined) throw new Error(`${f}: not found`);
+  return t;
+};
+const doc = (steps: unknown[], curators: unknown = { a: { name: 'One' }, b: { name: 'Two' } }) => ({
+  schema: 'efs-seed/1',
+  curators,
+  steps,
+});
+const folder = { id: 'f', by: 'a', do: 'folder', name: 'Folder' };
+const file = { id: 'x', by: 'a', do: 'file', in: 'f', name: 'x.md', text: 'a.md' };
+
+describe('a seed is checked before any chain is touched', () => {
+  it('renders the names into the texts and digests the result', () => {
+    const s = parseSeed(
+      doc([folder, file, { id: 'y', by: 'b', do: 'file', in: 'f', name: 'y.md', text: 'b.md' }]),
+      read,
+    );
+    expect(s.steps.map((x) => ('text' in x ? x.text : null))).toEqual([
+      null,
+      'by One',
+      'by Two and One',
+    ]);
+    expect(s.digest).toMatch(/^[0-9a-f]{64}$/);
+    const renamed = parseSeed(doc([folder, file]), read, { a: 'Other' });
+    expect(renamed.digest).not.toBe(parseSeed(doc([folder, file]), read).digest);
+  });
+
+  it('refuses a step that refers to a later or wrong-kind step', () => {
+    expect(() => parseSeed(doc([file, folder]), read)).toThrow(
+      /step x\.in: "f" is not an earlier step/,
+    );
+    expect(() =>
+      parseSeed(
+        doc([folder, file, { id: 'l', by: 'b', do: 'link', in: 'x', name: 'n', target: 'x' }]),
+        read,
+      ),
+    ).toThrow(/"x" is a file step; expected folder/);
+  });
+
+  it("refuses an edit of the other curator's file", () => {
+    expect(() =>
+      parseSeed(
+        doc([folder, file, { id: 'e', by: 'b', do: 'edit', file: 'x', text: 'a.md' }]),
+        read,
+      ),
+    ).toThrow(/another curator's file/);
+  });
+
+  it('refuses duplicate ids, unknown placeholders, unknown curators and bad names', () => {
+    expect(() => parseSeed(doc([folder, folder]), read)).toThrow(/used twice/);
+    expect(() => parseSeed(doc([folder, { ...file, text: 'bad.md' }]), read)).toThrow(
+      /unknown placeholder \{\{c\}\}/,
+    );
+    expect(() =>
+      parseSeed(doc([folder], { a: { name: 'One' }, b: { name: 'Two' }, c: {} }), read),
+    ).toThrow(/"a" and "b"/);
+    expect(() =>
+      parseSeed(doc([folder], { a: { name: 'One' }, b: { name: 'rlo‮here' } }), read),
+    ).toThrow(/1 to 40 characters/);
+    expect(() =>
+      parseSeed(doc([folder], { a: { name: 'Same' }, b: { name: 'Same' } }), read),
+    ).toThrow(/different names/);
+    expect(() => parseSeed({ ...doc([folder]), schema: 'other' }, read)).toThrow(/schema/);
+  });
+
+  it('names the file a revision step belongs to', () => {
+    const s = parseSeed(
+      doc([folder, file, { id: 'e', by: 'a', do: 'edit', file: 'x', text: 'a.md' }]),
+      read,
+    );
+    expect(fileOfStep(s.steps, 'e')).toBe('x');
+    expect(fileOfStep(s.steps, 'x')).toBe('x');
+    expect(() => fileOfStep(s.steps, 'f')).toThrow(/not a file or an edit/);
+  });
+});

@@ -148,25 +148,39 @@ function parseCurrency(text: string): SiteOptions['nativeCurrency'] {
   return { name: text.slice(0, at), symbol: text.slice(at + 1), decimals: 18 };
 }
 
-async function main(): Promise<void> {
-  const { values } = parseArgs({
-    options: {
-      network: { type: 'string' },
-      deployment: { type: 'string' },
-      core: { type: 'string' },
-      id: { type: 'string' },
-      label: { type: 'string' },
-      'chain-id': { type: 'string' },
-      rpc: { type: 'string', multiple: true },
-      testnet: { type: 'boolean' },
-      currency: { type: 'string' },
-      'finality-minutes': { type: 'string' },
-      dir: { type: 'string', default: 'apps/web/dist' },
-      prefix: { type: 'string', default: '/' },
-      port: { type: 'string', default: '0' },
-      host: { type: 'string', default: '127.0.0.1' },
-    },
-  });
+/** The command-line options both network commands share (serve:network and site:bake). */
+export const SITE_ARGS = {
+  network: { type: 'string' },
+  deployment: { type: 'string' },
+  core: { type: 'string' },
+  id: { type: 'string' },
+  label: { type: 'string' },
+  'chain-id': { type: 'string' },
+  rpc: { type: 'string', multiple: true },
+  testnet: { type: 'boolean' },
+  currency: { type: 'string' },
+  'finality-minutes': { type: 'string' },
+} as const;
+
+type SiteArgs = {
+  network?: string;
+  deployment?: string;
+  core?: string;
+  id?: string;
+  label?: string;
+  'chain-id'?: string;
+  rpc?: string[];
+  testnet?: boolean;
+  currency?: string;
+  'finality-minutes'?: string;
+};
+
+/** The files a site for these options serves (efs.config.json and the deployment), or throws why not. */
+export function siteFilesFromArgs(values: SiteArgs): {
+  readonly files: ReadonlyMap<string, string>;
+  readonly label: string;
+  readonly chainId: number;
+} {
   if (!values.deployment) throw new Error('--deployment <efs-deployment.json> is required');
   const preset =
     values.network === undefined
@@ -196,12 +210,26 @@ async function main(): Promise<void> {
     ...(values.core ? { core: values.core } : {}),
   });
   if ('error' in result) throw new Error(result.error);
+  return { files: result.files, label, chainId };
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      ...SITE_ARGS,
+      dir: { type: 'string', default: 'apps/web/dist' },
+      prefix: { type: 'string', default: '/' },
+      port: { type: 'string', default: '0' },
+      host: { type: 'string', default: '127.0.0.1' },
+    },
+  });
+  const { files, label, chainId } = siteFilesFromArgs(values);
   const { server, url } = await serveStatic({
     dir: values.dir,
     prefix: values.prefix,
     port: Number(values.port),
     host: values.host,
-    overlay: result.files,
+    overlay: files,
   });
   console.log(JSON.stringify({ event: 'listening', url, network: label, chainId }));
   for (const signal of ['SIGINT', 'SIGTERM'] as const)

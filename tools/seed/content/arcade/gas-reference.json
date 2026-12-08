@@ -1,0 +1,130 @@
+{
+  "schema": "efs-seed-gas/1",
+  "content": "056ce8b1e6b239519c23b5965cdfd67b1a62263ce370cf29f80b86fd978da336",
+  "measuredOn": {
+    "chainId": 14853,
+    "feeSchedule": "shanghai"
+  },
+  "steps": {
+    "originals": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1320601",
+          "gasLimit": "1739360"
+        }
+      ]
+    },
+    "originals-readme": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2656966",
+          "gasLimit": "3533680"
+        }
+      ]
+    },
+    "botkiller": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2662781",
+          "gasLimit": "3504282"
+        }
+      ]
+    },
+    "lantern-run": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2584131",
+          "gasLimit": "3537202"
+        }
+      ]
+    },
+    "guests": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1286753",
+          "gasLimit": "1741196"
+        }
+      ]
+    },
+    "guests-readme": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2395642",
+          "gasLimit": "3267627"
+        }
+      ]
+    },
+    "tide-pool": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2656912",
+          "gasLimit": "3474432"
+        }
+      ]
+    },
+    "guests-lantern-run": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "733377",
+          "gasLimit": "1128862"
+        }
+      ]
+    },
+    "featured-a": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2208405",
+          "gasLimit": "2837108"
+        }
+      ]
+    },
+    "featured-b": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1192913",
+          "gasLimit": "1559005"
+        }
+      ]
+    },
+    "botkiller-corrected": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1922487",
+          "gasLimit": "2634243"
+        }
+      ]
+    },
+    "botkiller-adopted": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "649866",
+          "gasLimit": "1085412"
+        }
+      ]
+    }
+  }
+}

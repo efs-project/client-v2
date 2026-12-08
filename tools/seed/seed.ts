@@ -1,0 +1,435 @@
+// `pnpm seed:network`: seeds a seed's content (tools/seed/content/*, content.ts) on a network, as
+// two curators, exactly once (engine.ts). The same content and engine run `pnpm demo:arcade` on the
+// local dev chain.
+//
+//   pnpm seed:network --deployment efs-deployment.json --rpc URL --plan [--address-a 0x… --address-b 0x…]
+//       Lists every save with its gas and cost at the node's current price, each curator's total,
+//       what each must hold and has, and sends nothing. Needs no key (the addresses, or the keys,
+//       say whose balances to read). Gas comes from a rehearsal's gas reference (below).
+//   pnpm seed:network --deployment … --rpc URL --key-file-a PATH --key-file-b PATH [--i-understand-this-is-a-live-network]
+//       Sends. Keys: a mode 600 file each (documented place ~/.config/efs/seed-a.key, seed-b.key),
+//       or EFS_SEED_KEY_A / EFS_SEED_KEY_B; never on the command line. An RPC that is not loopback
+//       needs --i-understand-this-is-a-live-network, and never takes the public anvil keys.
+//   Options:
+//     --rpc URL                 or the EFS_SEED_RPC variable (keeps a provider key out of the history)
+//     --content DIR             default tools/seed/content/arcade
+//     --state DIR               progress and the two journals; default ~/.config/efs/seed/<chain>-<realm>-<content>
+//     --gas-reference FILE      default <content>/gas-reference.json
+//     --write-gas-reference FILE   after a complete, fully measured run (a rehearsal), write the reference
+//     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
+//     --network ID              the site's network id, for the printed links (default by chain)
+//
+// Re-running is always safe: what is done is skipped, a save that may have been sent is settled
+// from the journal first, and nothing is sent twice (engine.ts).
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
+import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
+import { publicDevAddresses, readKey } from './keys.ts';
+import { fileProgress, PROGRESS_SCHEMA, type StepRecord } from './progress.ts';
+
+export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
+export const GAS_SCHEMA = 'efs-seed-gas/1';
+const DEFAULT_CONTENT = resolve(import.meta.dirname, 'content', 'arcade');
+
+/** The coin and the site's network id, by chain. */
+const CHAINS: Readonly<Record<number, { readonly symbol: string; readonly network: string }>> = {
+  14853: { symbol: 'eHMND', network: 'humanode-testnet5' },
+  11155111: { symbol: 'SepETH', network: 'sepolia' },
+};
+
+/** A rehearsal's measured gas, per step: what --plan prices. */
+export interface GasReference {
+  readonly schema: typeof GAS_SCHEMA;
+  readonly content: string;
+  readonly measuredOn: { readonly chainId: number; readonly feeSchedule?: string };
+  readonly steps: Readonly<
+    Record<
+      string,
+      {
+        readonly by: CuratorKey;
+        readonly parts: number;
+        readonly txs: readonly { gasUsed: string; gasLimit: string }[];
+      }
+    >
+  >;
+}
+
+/** True for an RPC on this machine. */
+export function isLoopback(url: URL): boolean {
+  const h = url.hostname.replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+/** The RPC as safe to print: origin only off loopback (a provider's path usually carries a key). */
+export const shownRpc = (url: URL) =>
+  isLoopback(url) ? `${url.origin}${url.pathname}` : url.origin;
+
+/** wei → "1,234.5678 SYM" (four decimals, rounded up so a shown need is never short). */
+export function coins(wei: bigint, symbol: string): string {
+  const unit = 10n ** 18n;
+  const scaled = (wei * 10_000n + unit - 1n) / unit;
+  const whole = scaled / 10_000n;
+  const frac = (scaled % 10_000n).toString().padStart(4, '0');
+  return `${whole.toLocaleString('en-US')}.${frac} ${symbol}`;
+}
+
+/**
+ * The plan: per step its gas and cost, and per curator the total and what must be held when the
+ * largest of its remaining sends goes out (everything before it spent, plus that send's full limit).
+ */
+export function costPlan(
+  seed: Seed,
+  done: Readonly<Record<string, StepRecord>>,
+  reference: GasReference | undefined,
+  price: bigint,
+): {
+  readonly rows: readonly {
+    id: string;
+    do: string;
+    by: CuratorKey;
+    state: 'saved' | 'to send' | 'started';
+    parts?: number;
+    gas?: bigint;
+    cost?: bigint;
+  }[];
+  readonly total: Readonly<Record<CuratorKey, bigint>>;
+  readonly hold: Readonly<Record<CuratorKey, bigint>>;
+  readonly unknown: readonly string[];
+} {
+  const total = { a: 0n, b: 0n };
+  const hold = { a: 0n, b: 0n };
+  const unknown: string[] = [];
+  const rows = seed.steps.map((s) => {
+    const r = done[s.id];
+    if (r?.state === 'done') return { id: s.id, do: s.do, by: s.by, state: 'saved' as const };
+    const ref = reference?.steps[s.id];
+    if (!ref) {
+      unknown.push(s.id);
+      return {
+        id: s.id,
+        do: s.do,
+        by: s.by,
+        state: r ? ('started' as const) : ('to send' as const),
+      };
+    }
+    let gas = 0n;
+    for (const tx of ref.txs) {
+      const used = BigInt(tx.gasUsed);
+      const need = total[s.by] + BigInt(tx.gasLimit) * price;
+      if (need > hold[s.by]) hold[s.by] = need;
+      total[s.by] += used * price;
+      gas += used;
+    }
+    return {
+      id: s.id,
+      do: s.do,
+      by: s.by,
+      state: r ? ('started' as const) : ('to send' as const),
+      parts: ref.parts,
+      gas,
+      cost: gas * price,
+    };
+  });
+  for (const k of CURATORS) if (total[k] > hold[k]) hold[k] = total[k];
+  return { rows, total, hold, unknown };
+}
+
+const stop = (message: string, code = 2): never => {
+  console.error(message);
+  process.exit(code);
+};
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      deployment: { type: 'string' },
+      rpc: { type: 'string' },
+      content: { type: 'string', default: DEFAULT_CONTENT },
+      state: { type: 'string' },
+      plan: { type: 'boolean', default: false },
+      'gas-reference': { type: 'string' },
+      'write-gas-reference': { type: 'string' },
+      'key-file-a': { type: 'string' },
+      'key-file-b': { type: 'string' },
+      'address-a': { type: 'string' },
+      'address-b': { type: 'string' },
+      symbol: { type: 'string' },
+      network: { type: 'string' },
+      [LIVE_FLAG]: { type: 'boolean', default: false },
+    },
+  });
+  if (!values.deployment) stop('--deployment <efs-deployment.json> is required');
+  const deploymentText = readFileSync(values.deployment as string, 'utf8');
+  const deployment = JSON.parse(deploymentText) as Record<string, unknown> & {
+    chainId: number;
+    realmId: string;
+    chain?: { feeSchedule?: string; baseFee?: { fixed?: string } };
+  };
+  const seed = loadSeed(values.content);
+  const rpcText = values.rpc ?? process.env.EFS_SEED_RPC;
+  if (!rpcText) stop('--rpc URL (or the EFS_SEED_RPC variable) is required');
+  let url: URL;
+  try {
+    url = new URL(rpcText as string);
+  } catch {
+    return stop('--rpc is not a URL');
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) stop('--rpc must be http or https');
+  if (url.username || url.password)
+    stop('--rpc carries credentials before the host: not supported. Nothing was fetched or sent.');
+  const loopback = isLoopback(url);
+  const rpc = rpcTo(url.href);
+  const chainId = Number(BigInt((await rpc('eth_chainId')) as string));
+  if (chainId !== deployment.chainId)
+    stop(
+      `${shownRpc(url)} is chain ${chainId}, but the deployment document is for chain ${deployment.chainId}. Nothing was sent.`,
+    );
+  const chain = CHAINS[chainId];
+  const symbol = values.symbol ?? chain?.symbol ?? 'ETH';
+
+  // Who: the keys when given (always, to send), else the addresses (plan only).
+  const keys: Partial<Record<CuratorKey, `0x${string}`>> = {};
+  const accounts = {} as Record<CuratorKey, string>;
+  const { privateKeyToAccount } = await import('viem/accounts');
+  const wantKeys = !values.plan || values['key-file-a'] || process.env.EFS_SEED_KEY_A;
+  for (const k of CURATORS) {
+    if (wantKeys) {
+      try {
+        keys[k] = readKey(k, values[`key-file-${k}`]);
+      } catch (e) {
+        stop((e as Error).message);
+      }
+      accounts[k] = privateKeyToAccount(keys[k] as `0x${string}`).address.toLowerCase();
+    } else {
+      const a = values[`address-${k}`];
+      if (!a || !/^0x[0-9a-fA-F]{40}$/.test(a))
+        stop(`--plan without keys needs --address-${k} 0x… (whose balance to read)`);
+      accounts[k] = (a as string).toLowerCase();
+    }
+  }
+  if (accounts.a === accounts.b) stop('The two curators must be different accounts.');
+  if (!loopback) {
+    const pub = await publicDevAddresses();
+    for (const k of CURATORS)
+      if (pub.has(accounts[k]))
+        stop(
+          `Curator ${k} is a public anvil account (its key is printed by every anvil node): refused on ${shownRpc(url)}. Nothing was sent.`,
+        );
+  }
+
+  const state =
+    values.state ??
+    join(
+      homedir(),
+      '.config',
+      'efs',
+      'seed',
+      `${chainId}-${deployment.realmId.slice(2, 12)}-${basename(resolve(values.content))}`,
+    );
+  const progressPath = join(state, 'progress.json');
+  const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
+  const reference = existsSync(referencePath)
+    ? (JSON.parse(readFileSync(referencePath, 'utf8')) as GasReference)
+    : undefined;
+  if (reference && reference.content !== seed.digest)
+    console.warn(
+      `The gas reference ${referencePath} was measured on other content (or other names): its figures are a guide only. Re-record it with a rehearsal (--write-gas-reference).`,
+    );
+  if (reference && reference.measuredOn.feeSchedule !== deployment.chain?.feeSchedule)
+    console.warn(
+      `The gas reference was measured on a ${reference.measuredOn.feeSchedule} chain; this deployment is ${deployment.chain?.feeSchedule}.`,
+    );
+
+  // Done steps must be on this chain: a progress record from a chain that was reset is refused.
+  const done: Record<string, StepRecord> = existsSync(progressPath)
+    ? ((
+        JSON.parse(readFileSync(progressPath, 'utf8')) as {
+          schema: string;
+          steps: Record<string, StepRecord>;
+        }
+      ).steps ?? {})
+    : {};
+  const lastTx = Object.values(done)
+    .flatMap((r) => r.txs ?? [])
+    .at(-1);
+  if (lastTx && !(await rpc('eth_getTransactionReceipt', [lastTx.hash]).catch(() => null)))
+    stop(
+      `${progressPath} records a transaction this node has never seen (${lastTx.hash}): the chain was reset, or this is another network. Use another --state folder. Nothing was sent.`,
+    );
+
+  // The node's price, or the deployment document's fixed base fee if that is higher: a need is
+  // never understated (on a fixed-fee chain they should agree; the SDK reports when they don't).
+  const fixed = deployment.chain?.baseFee?.fixed ? BigInt(deployment.chain.baseFee.fixed) : 0n;
+  const price = await (async () => {
+    const gasPrice = BigInt((await rpc('eth_gasPrice')) as string);
+    const block = (await rpc('eth_getBlockByNumber', ['latest', false])) as {
+      baseFeePerGas?: string;
+    };
+    const base = block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n;
+    return [gasPrice, base, fixed].reduce((m, v) => (v > m ? v : m), 0n);
+  })();
+  const balances = Object.fromEntries(
+    await Promise.all(
+      CURATORS.map(
+        async (k) =>
+          [k, BigInt((await rpc('eth_getBalance', [accounts[k], 'latest'])) as string)] as const,
+      ),
+    ),
+  ) as Record<CuratorKey, bigint>;
+  const cost = costPlan(seed, done, reference, price);
+
+  const printPlan = () => {
+    console.log(
+      `Seed: ${values.content} (${seed.steps.length} steps; curators "${seed.names.a}" and "${seed.names.b}")`,
+    );
+    console.log(
+      `Network: chain ${chainId} at ${shownRpc(url)}; price ${(Number(price) / 1e9).toLocaleString('en-US')} gwei a gas`,
+    );
+    console.log(
+      `Gas: ${reference ? `measured in a rehearsal (${referencePath})` : 'no gas reference: run a rehearsal on a local chain with --write-gas-reference first'}`,
+    );
+    console.log('');
+    for (const r of cost.rows) {
+      const fig =
+        r.gas === undefined
+          ? r.state === 'saved'
+            ? ''
+            : 'no figure'
+          : `${r.gas.toLocaleString('en-US')} gas  ${coins(r.cost ?? 0n, symbol)}`;
+      console.log(
+        `  ${r.state.padEnd(8)} ${r.by.toUpperCase()}  ${`${r.do} ${r.id}`.padEnd(34)} ${r.parts ? `${r.parts} tx  ` : ''}${fig}`,
+      );
+    }
+    console.log('');
+    for (const k of CURATORS) {
+      const short =
+        cost.hold[k] > balances[k] ? `  SHORT by ${coins(cost.hold[k] - balances[k], symbol)}` : '';
+      console.log(
+        `  Curator ${k.toUpperCase()} (${seed.names[k]}) ${accounts[k]}: spends ${coins(cost.total[k], symbol)}; must hold ${coins(cost.hold[k], symbol)}; has ${coins(balances[k], symbol)}${short}`,
+      );
+    }
+    console.log(`  Total: ${coins(cost.total.a + cost.total.b, symbol)}`);
+    if (cost.unknown.length) console.log(`  No figure for: ${cost.unknown.join(', ')}`);
+  };
+
+  if (values.plan) {
+    printPlan();
+    console.log('\nPlan only: nothing was sent.');
+    return;
+  }
+
+  if (!loopback && !values[LIVE_FLAG])
+    stop(
+      `${shownRpc(url)} is not this machine: sending would write to a live network. Nothing was sent. Rehearse on a local chain first; --plan shows the cost; to send for real, pass --${LIVE_FLAG}.`,
+    );
+  for (const k of CURATORS)
+    if (cost.unknown.length === 0 && cost.hold[k] > balances[k])
+      stop(
+        `Curator ${k} (${accounts[k]}) holds ${coins(balances[k], symbol)} but needs ${coins(cost.hold[k], symbol)}. Nothing was sent. (--plan shows every figure.)`,
+      );
+
+  printPlan();
+  console.log(`\nSending. State: ${state}`);
+  const { fileJournal } = await import('@efs/sdk/node');
+  const { keccak256 } = await import('viem');
+  const progress = fileProgress(state, { chainId, realmId: deployment.realmId, accounts });
+  const curators = Object.fromEntries(
+    CURATORS.map((k) => {
+      const acct = privateKeyToAccount(keys[k] as `0x${string}`);
+      const listeners: ((tx: { hash: string; gasLimit: bigint }) => void)[] = [];
+      const setup: CuratorSetup = {
+        account: accounts[k],
+        authorizer: {
+          kind: 'local',
+          profile: 'direct',
+          account: {
+            address: acct.address,
+            async signTransaction(tx) {
+              const signed = await acct.signTransaction(tx);
+              const hash = keccak256(signed);
+              for (const l of listeners) l({ hash, gasLimit: tx.gas });
+              return signed;
+            },
+          },
+        },
+        journal: fileJournal(join(state, `journal-${k}`)),
+        sent: (l) => listeners.push(l),
+      };
+      return [k, setup];
+    }),
+  ) as Record<CuratorKey, CuratorSetup>;
+
+  let result: Awaited<ReturnType<typeof runSeed>>;
+  try {
+    result = await runSeed({
+      rpcUrl: url.href,
+      deployment,
+      seed,
+      curators,
+      progress,
+      log: (l) => console.log(l),
+    });
+  } catch (e) {
+    if (e instanceof SeedStop) stop(`Stopped: ${e.message}`, 1);
+    throw e;
+  }
+
+  const network = values.network ?? chain?.network ?? 'network';
+  const { link } = await import('@efs/sdk');
+  console.log('\nSeeded. Open on a site for this network (append to its address):');
+  for (const s of seed.steps) {
+    const o = result.outputs.get(s.id);
+    if (o?.kind === 'folder')
+      console.log(
+        `  ${s.id}: #/r/${network}/${link({ kind: 'object', subject: o.ref.directory as never })}`,
+      );
+  }
+
+  if (values['write-gas-reference']) {
+    const all = progress.all();
+    const incomplete = seed.steps.filter((s) => {
+      const r = all[s.id];
+      return !(r?.state === 'done' && r.measured && r.txs.every((t) => t.gasUsed));
+    });
+    if (incomplete.length)
+      stop(
+        `Not writing a gas reference: ${incomplete.map((s) => s.id).join(', ')} were not measured in this run (already saved, or settled after a restart). Rehearse from a fresh chain and state.`,
+        1,
+      );
+    const ref: GasReference = {
+      schema: GAS_SCHEMA,
+      content: seed.digest,
+      measuredOn: {
+        chainId,
+        ...(deployment.chain?.feeSchedule ? { feeSchedule: deployment.chain.feeSchedule } : {}),
+      },
+      steps: Object.fromEntries(
+        seed.steps.map((s) => {
+          const r = all[s.id] as Extract<StepRecord, { state: 'done' }>;
+          return [
+            s.id,
+            {
+              by: s.by,
+              parts: r.parts,
+              txs: r.txs.map((t) => ({ gasUsed: t.gasUsed as string, gasLimit: t.gasLimit })),
+            },
+          ];
+        }),
+      ),
+    };
+    writeFileSync(values['write-gas-reference'], `${JSON.stringify(ref, null, 2)}\n`);
+    console.log(`Gas reference written: ${values['write-gas-reference']}`);
+  }
+  void PROGRESS_SCHEMA;
+}
+
+if (import.meta.main) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? (error.stack ?? error.message) : error);
+    process.exit(1);
+  });
+}

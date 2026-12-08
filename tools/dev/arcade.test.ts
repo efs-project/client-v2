@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { arcadePersonas, cards, DEFAULT_NAMES, editorName } from './arcade.ts';
+import { loadSeed } from '../seed/content.ts';
+import { ARCADE_CONTENT, arcadePersonas, DEFAULT_NAMES, editorName } from './arcade.ts';
 import { PERSONAS } from './personas.ts';
 
 describe('the arcade rehearsal names only its editors as given', () => {
@@ -11,11 +12,31 @@ describe('the arcade rehearsal names only its editors as given', () => {
   });
 
   it('puts no persona name in any card: only the names given', () => {
-    const text = Object.values(cards({ a: 'Arcade guild', b: 'Night shift' })).join('\n');
+    const seed = loadSeed(ARCADE_CONTENT, { a: 'Arcade guild', b: 'Night shift' });
+    const text = seed.steps.map((s) => ('text' in s ? s.text : '')).join('\n');
     expect(text).toContain('Card by Arcade guild.');
     expect(text).toContain('Card by Night shift.');
     for (const p of PERSONAS) expect(text).not.toContain(p.name);
-    expect(text).not.toMatch(/Editor [AB]/);
+    expect(text).not.toMatch(/Editor [AB]|\{\{/);
+  });
+
+  it('seeds the content folder that seed:network seeds, with its placeholder names by default', () => {
+    const seed = loadSeed(ARCADE_CONTENT);
+    expect(seed.names).toEqual({ a: DEFAULT_NAMES.a, b: DEFAULT_NAMES.b });
+    expect(seed.steps.map((s) => s.do)).toEqual([
+      'folder',
+      'file',
+      'file',
+      'file',
+      'folder',
+      'file',
+      'file',
+      'link',
+      'tag',
+      'tag',
+      'edit',
+      'adopt',
+    ]);
   });
 
   it('takes a name of 1 to 40 characters on one line, and refuses others', () => {

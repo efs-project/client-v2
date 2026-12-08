@@ -16,7 +16,8 @@ The EFS SDK has no public release yet, so `vendor/` holds its packed tarballs (`
 |---|---|
 | `pnpm install` | Frozen, supply-chain-checked install (1-day minimum release age; no install scripts allowed) |
 | `pnpm dev` | This worktree's own local EFS: an `@efs/fixture` chain (needs `anvil`) plus Vite, with a generated config pointing at it. Prints the app URL, wallet settings and an "Edit me" link. `dev:status`, `dev:stop` and `dev:reset` act only on this worktree's `.efs-dev/` |
-| `pnpm demo:arcade` | `pnpm dev` with the HumanodeCon rehearsal seeded on the local chain: two editors' collections over the same cards, a linked card, a correction, and each editor's `arcade/featured` (`tools/dev/arcade.ts`; local only) |
+| `pnpm demo:arcade` | `pnpm dev` with the HumanodeCon rehearsal seeded on the local chain: two editors' collections over the same cards, a linked card, a correction, each editor's `arcade/featured`, and editor B adopting the correction. The content is data, `tools/seed/content/arcade/`, seeded by the same engine as `seed:network` (local only) |
+| `pnpm seed:network --deployment <file> --rpc <url> --plan` | Prices a seed (default the arcade content) on a network from a rehearsal's gas reference, with each curator's total and balance, and sends nothing. Without `--plan` it sends, as two curators whose keys are mode 600 files (`--key-file-a`, `--key-file-b`) or `EFS_SEED_KEY_A`/`_B`; off loopback only with `--i-understand-this-is-a-live-network`, and never with anvil's public keys. Re-running resumes and never sends twice (`tools/seed/seed.ts`) |
 | `pnpm bootstrap` | Installs Playwright's Chromium, Firefox and WebKit |
 | `pnpm check` | Biome, typecheck (browser and Node configs), message catalogs, unit and source-rule tests |
 | `pnpm build` | Builds `apps/web/dist` and runs every output check (see below) |
@@ -26,6 +27,7 @@ The EFS SDK has no public release yet, so `vendor/` holds its packed tarballs (`
 | `pnpm transcripts:record` | Re-records the write tests' transcripts from a live chain (never edit them by hand; see `docs/design/writes.md`) |
 | `pnpm preview:static` | Serves `apps/web/dist` as plain files (`--prefix /x/y/` to test path hosting) |
 | `pnpm serve:sepolia --deployment <file>` | Serves `apps/web/dist` for Sepolia with that deployment document (`serve:humanode` for Humanode Testnet 5, `serve:network` for another chain; `docs/design/shell.md`, Network configuration) |
+| `pnpm site:bake --network <id> --deployment <file> --out <dir>` | The built client as a static folder for one network, with its `efs.config.json` and deployment document baked in: any static host can serve it, it reads with no wallet, and it contacts only that network's RPC (no gateways). The shipped bytes are the build's, unchanged |
 | `pnpm messages` | Regenerates the pseudo-locale catalogs after editing `en.json` |
 | `pnpm icons` | Regenerates the icon sprite and its typed ids after editing `APP_ICONS` in `tools/build/icons.ts` |
 
