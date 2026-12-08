@@ -55,7 +55,7 @@ Almost everything below follows from that one type.
 | `navigation.ts`, `folder-trail*.ts`, `views.ts` | The trail starts at the realm root or at a home, and is walked back up by names to find a folder's breadcrumb. | The path *is* the breadcrumb: each prefix is a link. The trail state and its walk-up (`folder-trail-state.ts`) mostly go. That's a simplification. |
 | `tree.ts` | The tree lists folder entries under the root, and shows homes as top nodes (`kind: 'home'`). | The tree lists sub-paths, read through the place Lens. Whether homes stay top nodes depends on James's question 1 (an address path is "an ordinary path"). |
 | `folder-requests.ts` `planCreateFolder` (New folder) | **New folder publishes a directory record owned by the writer**, then an entry naming it. | **A folder is a typed item attached to a path, and may be empty** (James, 7351a02). "New folder" attaches one folder item at `<path>/<name>`, which is one send, as today, but with no owner. Whose folder items show at a path is the Lens's choice, like any attachment. |
-| File names (listing rows, the editor's "name", duplicate checks, `names.ts`) | Every entry has a byte-exact name in its folder, and one name per author per folder. | **Names are per folder, with an optional global name** (James, 7351a02; the data model is open). A row shows the name this folder gives the item, else its global name, else a short id, the way authors show ENS > EFS name > address. One function owns that order, beside `authorLabel`. Two authors' names at one path: the Lens picks, and everyone shows all, as today. In a tag view such as `/clouds/`, an item may have no name there, so the row shows its global name or a short id. |
+| File names (listing rows, the editor's "name", duplicate checks, `names.ts`) | Every entry has a byte-exact name in its folder, and one name per author per folder. | **Names are per folder, with an optional global name** (James, 7351a02; the data model is open). A row's name follows the order already specified (`Reviews/2026-11-25-tag-model-spec.md` §3.7: the tagger's name, the creator's, the first from the lens, then type and short id), with **this folder's name for the item first**, then its global name in the creator's place. One function owns that order, beside `authorLabel`, and serves folders and topics alike. Two authors' names at one path: the Lens picks, and everyone shows all, as today. In a tag view such as `/clouds/`, an item may have no name there, so the row shows its global name or a short id. |
 | Rename, move, remove (`folder-save.ts`, `file-operations.md`) | Renaming or moving a folder re-points one entry at the same directory record; its contents travel with it. | **Ruled: a shared folder can't be renamed or moved, only aliased** (or its files attached again at the new path). Folder Rename and Move leave the actions menu for folders; an "Alias this folder" action replaces them once the chain has aliases. Removing and restoring your own attachments stays, since attachments are per author. With names per folder (below), renaming a file is changing the name you give it in this folder, and moving it is attaching it elsewhere and removing your own attachment here. The data model for that is still open. |
 | `poll-model.ts`, `view-model.ts` | The poll is **the folder's own entry** `view.poll.json`, read in the folder's place Lens: "whoever curates the folder's default view publishes it". Theme paths are resolved from the poll's folder. | The look in effect (`efs/view`, data through the place Lens) names its poll, and both come from a Lens author such as the place's community (§2). Everything a look names is read pinned to that author. |
 | `boot/main.ts`, `efs.config.json` `home` (start route, on main as 508541e) | The bare address opens a configured link: today an object link to Editor A's "Humanode projects" folder. | `home` becomes a path (`#/humanode/`). The config code doesn't change, only its value and the docs. |
@@ -82,9 +82,23 @@ The first setting found wins:
    The fixed list keeps strangers out, and the order within it is a courtesy. The user can override at any folder.
 3. **The client's built-in default**, when the walk finds nothing.
 
-Never the lens, never "everyone". **The OS maintainer** is the address named in the site's `efs.config.json`,
-shown in Settings so a reader sees whose defaults they get; locally it is the deployer (`pnpm dev` and
-`demo:humanode` write it into the generated config).
+Never the lens, never "everyone". The walk keeps the three rules of James's "Settings inherit down a path"
+(`Ideas.md`, 2026-11-25), on the chain and in the device layer alike:
+- **An unreadable level stops the walk.** If `/humanode/` can't be read (a dead RPC, a refused read), the
+  answer is UNKNOWN for that level, and the UI says so: "Couldn't read this folder's settings · Try again". It
+  never falls through to the root's theme, community or lens list (the silent-absence bug class; a config read
+  is stricter than browsing, `Designs/efsv2/lens-read-gotchas.md`).
+- **A child can block inheritance.** A setting at a folder may say "don't inherit this key from above", and the
+  walk stops there with the built-in default.
+- **Path-first or trust-first is per kind of setting**, still open with James. The working default above is
+  depth first. The client takes the order from the SDK's answer per key, so either drops in.
+
+**The OS maintainer** is named by the site (the address in `efs.config.json`; locally the deployer, which
+`pnpm dev` and `demo:humanode` write into the generated config). Its settings are **defaults only**. James wrote
+in August that a configuration's author must not become "permanent infrastructure or authority for its users"
+(`Designs/web-client-os/system-profiles-and-generations.md`). So Settings shows the maintainer's address, and the
+user can replace it with another or remove it. Removing it leaves the user's own settings, then the EFS defaults.
+The choice is a device setting, never written for them on chain.
 
 **2. Two settings feed the lens.**
 - `efs/lenslist`: the reader's base list (theirs, else the maintainer's, else the client's default list).
@@ -115,6 +129,12 @@ Consequences for the client:
   asked", "Default view". The author is named the way addresses are named everywhere else (their label in your
   view, else the short address), never as an owner of the folder. A voter sees the gate label and their own
   vote, as today. "Plain view" stays one press away.
+- **A lens in a link is the sender's suggestion, never the reader's trust** (`Designs/efsv2/lens-spec.md` §8:
+  a View can't carry trust, and URL parameters may narrow or decorate, never loosen). A link with `?lens=`
+  (or v1's `?lenses=`) opens as "Viewing as <sender>'s suggested view · Use my view", for this visit. It is
+  never saved into the reader's lens list without a click ("Add these people to my lens…", a reviewed
+  setting). Today's client reads a link's `?lens=` as the whole lens for that view, never saved and never
+  carried into copied links. The words and the narrowing rule are the change.
 - **Settings shows where trust comes from** (my proposal): the OS maintainer's address, and for this place, its community and
   which of the three set it, with "Use another community here" saving the user's own `efs/community`.
 - **The device layer is the client's own code**, alongside today's `plainView` record (which becomes one of
@@ -146,8 +166,18 @@ Consequences for the client:
 - **Feedback 1 and 2 fit inside this.** The icon view is `layout: "icons"`, and "Show details" is the Preview's `details` option. I'd build both as pane options now, so they don't have to be redone.
 - **Saving a view: both, ruled** (7351a02). "Save on this device" is free, private and per device (phone,
   tablet, TV each their own). "Save as my default" writes the person's view on chain: one send, public, read
-  through anyone's Lens that includes them, and used by their new devices. The review says it is public. A
+  through anyone's Lens that includes them. The review says it is public and permanent. A
   curator's or community's view is the same act from their account.
+- **A new device and the chain's settings: open with James.** The active client design says an on-chain
+  profile "becomes effective only through an exact local import/activation decision", and that a private local
+  overlay is required (`Designs/web-client-os/architecture-and-modules.md`). James said that night that a saved
+  lens list fills new devices automatically, and the PM has asked him which he means. The client is written so
+  either drops in:
+  - the device layer is that private overlay, and always wins;
+  - the chain layer is read either way. On a device with no device settings yet, the client either applies it
+    (automatic), or first shows one banner, "Use your saved settings? Your lens list and views from <you> ·
+    Use them · Not now", and applies them on the click (the activation decision). The choice is kept on the
+    device. One flag decides which.
 - **The same untrusted-input rules as themes apply**: byte caps, schema check, no URLs except EFS paths, and source shown in chrome outside the themed box.
 
 ## 3. What the client needs from the SDK
