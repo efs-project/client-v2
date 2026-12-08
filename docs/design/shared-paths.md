@@ -27,12 +27,18 @@ Sources:
     chain by place, the deepest folder first and up to the root; at each place, each lens author in order. The
     first setting found wins.
 
+- His correction (planning 366e175): **"Data and config are different."** Settings are checked against a fixed
+  list (the reader's address, then the "OS maintainer" address, then the EFS defaults), never the Lens and
+  never "everyone". The device-then-chain and walk-up-the-path parts stand. It replaces the PM's interim
+  "everyone" rule (Decisions.md 555229f) and its correction.
+
 Nothing here is built. Where an open question changes the client, this page says so.
 
 Reading of the model used here (the PM's version 1, as James has since refined it):
 - every folder is a shared path that nobody owns, and a folder is a typed item attached there;
 - putting a file in a folder attaches it there, with a name for that folder and its author recorded;
-- a config found through loadConfig (this device, then up the path through the lens) decides what a path shows.
+- a config found through loadConfig (this device, then up the path, checking the fixed list at each place)
+  decides how a path behaves; whether its look is config or data is still open (§2).
 
 ## 1. What in the client assumes owned folders
 
@@ -58,58 +64,70 @@ Almost everything below follows from that one type.
 
 ## 2. How a config-driven view would work
 
-**Resolution: `loadConfig(key, P)`, James's two cascades (7351a02).** The first setting found wins:
+**Data and config are different** (James, planning 366e175, correcting the PM's interim rule). Data (files,
+names, tags, attachments) is read through the reader's Lens, with "everyone" per place as today. **Config is
+never read through the Lens and never from "everyone"**: it is checked against a fixed list of authors.
+
+**Resolution: `loadConfig(key, P)`.** The first setting found wins:
 1. **This device** (the client's own layer): the settings record, keyed by network, config key and path, saved
    by "Save on this device". It cascades up the path like the chain does, so a device view saved at `/humanode/`
    also covers `/humanode/projects/`.
-2. **The chain** (the SDK's cascading loadConfig): at P, then each parent up to the root. At each place, each
-   author in the reader's Lens, in order: the reader first, so "Save as my default" (on chain) beats the
-   community's, then the others, such as the Humanode community DAO.
-3. **Everyone's**, when "everyone" is on, **only after the whole walk finds nothing from any Lens author** (PM's
-   interim call, 2026-12-08, until James rules in the tag talk). A stranger's config at `/humanode/` never beats
-   a Lens author's at the root. This is for config keys: anything that changes how a place looks or behaves
-   (view, lens list). Data reads keep "everyone" per place, as today: it fills names no Lens author has.
-4. **The client's built-in default.**
+2. **The chain** (the SDK's cascading loadConfig): at P, then each parent up to the root (7351a02, unchanged).
+   At each place, only the fixed list, in order:
+   1. the reader's own address ("Save as my default");
+   2. the **OS maintainer's** address.
+3. **The EFS defaults**, built into the client.
 
-Consequences for the client:
+Never the Lens, never "everyone". Consequences:
+- **The Lens list is itself config**, loaded the same way: the reader's saved list, else the OS maintainer's,
+  else the client's default list. A stranger can't add themselves to anyone's Lens by attesting at a path.
+  The lens-injection worry in the interim rule goes away entirely.
+- **Who the OS maintainer is: open with James.** The PM's proposal: the address the site's `efs.config.json`
+  names (the distribution you're running), shown in Settings so a reader can see whose defaults they get;
+  for local dev, the deployer (`pnpm dev` and `demo:humanode` would write it into the generated config). The
+  client reads it from the site config either way. Only where it comes from is open.
 - **A config is inherited downward.** A theme set at `/humanode/` themes its sub-folders unless a deeper one is
-  set. The source line names the place it came from: "View: Humanode community's choice, set at /humanode/".
+  set. The source line names the place it came from: "View: set at /humanode/".
 - **The device layer is the client's own code**, alongside today's `plainView` record (which becomes one of
   its keys). It never syncs anywhere. Settings → Data exports and imports it, as today.
-- **The default lens list is part of the web client** (James). It is a client default, overridable by a
-  person's on-chain default lens list (read through the same loadConfig) and then by this device's. The
-  deployment's `efs.lens.default` stays the chain's own fallback. Which one the site's `efs.config.json` may
-  set is a small call for the PM.
+- The deployment's `efs.lens.default` stays the chain's own fallback for data reads with no Lens at all.
 
-The SDK resolves this, not the client (§3). It answers `{ source: 'yours' | 'place' | 'everyone' | 'default', revision?, settings }`, so the page can say where the view came from. For example: "View: chosen by the community vote · Use the plain view", or "Your view · Reset".
+The SDK resolves the chain side, not the client (§3). It answers `{ source: 'yours' | 'maintainer' | 'default', place?, revision?, settings }` (the device layer is the client's own), so the page can say where the view came from: "Your view · Reset", "View from this site's maintainer, set at /humanode/", "Default view".
 
-**When the config and poll come from a lens entry, not a folder owner** (James's Q3). `/humanode/` is a normal
-folder unless the reader's Lens includes the Humanode community DAO (in the demo it does, through the default
-lens list):
-- **Which config.** The DAO attests a config at `/humanode/`. Read through the Lens, the DAO is the first author
-  there with one, so step 2 picks it. A reader whose Lens doesn't include the DAO gets step 3 (if everyone is on)
-  or the default: a plain folder, as James said.
-- **The poll is named by the config, not found by a file name.** The config says
-  `"poll": { "revision": "<link>" }`, the DAO's poll at that path. Its choices are other configs. The vote
-  panel appears only when the config in effect names a poll, and the poll's winner becomes the config shown.
-  Today's well-known `view.poll.json` in the folder's own place goes.
+**Open with James: is a folder's look config or data?** A folder's look is its theme, panes and community poll.
+His Humanode DAO example (Q3) has the community's vote decide it. The client is written so either answer drops in:
+- **(a) Config, on the fixed list.** The look at `/humanode/` is whatever the reader or the OS maintainer set
+  there, found by the walk above. A community's look applies when the maintainer's (or the reader's) config
+  points at it. For example, the maintainer's config at `/humanode/` names the DAO's poll, and the poll's winner
+  is the view shown. A reader who wants a different community saves their own config there.
+- **(b) Presentation data, through the Lens.** The DAO attests the look at `/humanode/` as data, read through
+  the reader's Lens. The DAO is in that Lens only because the reader, the maintainer or the client's defaults
+  put it there: the Lens list is config. A reader whose Lens lacks the DAO sees a plain folder. A look from "everyone" is
+  shown only after the reader asks ("Show a public view for this folder?"), never by itself (PM, 2026-12-08).
+- **Either way:**
+  - **The poll is named by the look, not found by a file name.** The look says
+    `"poll": { "revision": "<link>" }`. Its choices are other looks, and the vote panel appears only when the
+    look in effect names a poll. Today's well-known `view.poll.json` in the folder's own place goes.
+  - In the client, the only difference is which SDK read supplies the look. (a) is `loadConfig` with the fixed
+    list; (b) is a Lens read of the look at the path. Everything below holds for both.
 - **Whose files a config may use.** Today a theme path is read "in the poll's Lens". With shared paths, anyone
   can attach `themes/paper.css` at `/humanode/`, so a path read through the reader's Lens could swap in a
   stranger's stylesheet under the DAO's choice. So everything a config names (theme, images, the poll, the
   choices) is read **pinned to the config's own author**: a Lens of just that author, or by revision link.
   The SDK's view resolution should return that author.
 - **What the page says.** The chrome outside the themed area says where the view came from and who chose it:
-  "View: Humanode community's choice (community vote)", "Your view", "Everyone's most-used view" or "Default
-  view". The author is named the way addresses are named everywhere else (their label in your view, else the
+  "View: Humanode community's choice (community vote)", "Your view", "View from this site's maintainer" or
+  "Default view"; under (b), "A public view, shown because you asked". The author is named the way addresses are named everywhere else (their label in your view, else the
   short address), never as an owner of the folder.
   - When the view came from the Lens, the people who could change it are the ones the Lens names, so a voter
     sees the gate label and their own vote, as today.
   - "Plain view" stays one press away.
-  - When the reader's Lens has no view there but the public tier does, the page can offer "Others' views here:
-    Humanode community" to try for this visit. It is never applied by itself.
+  - Under (b), when the reader's Lens has no look there but the public tier does, the page offers "Show a public
+    view for this folder?" for this visit. It is never applied by itself, and never for a setting that decides
+    trust (the Lens list, a place's community): those are config, on the fixed list, under either answer.
 - **The demo.** The seed gains the "Humanode community" account. It publishes `/humanode/`'s config, the three
-  choices and the poll. The client's default lens list gains its address (James: the list is part of the web
-  client).
+  choices and the poll. Under (a), the demo's OS maintainer (the deployer, locally) sets `/humanode/`'s config
+  to name the DAO's poll. Under (b), the client's default Lens list gains the DAO's address.
   - **Still open in his own words:** how a place is associated with a community's address beyond the demo.
     The client shows whatever the Lens yields, so it doesn't depend on that answer.
 
@@ -144,9 +162,11 @@ lens list):
 2. **`listPath(path, { lens, kinds, cursor })`**: the attachments under the path by name (per author, Lens-decided, plus the public tier) and its sub-paths, with the page law and coverage the listing already depends on (COMPLETE, PARTIAL, UNKNOWN). Ideally it is the same read as `topicItems`, so tag and folder views can't disagree.
 3. **`lens.place` without an owner**: reader → the address for an address path → base, with everyone last. The client never splices principals (rule 4 holds).
 4. **Link grammar**: path links as the readable folder form, object links for files only, parse and build in the SDK. This merges with plan B and the f333cec re-vendor.
-5. **A cascading `loadConfig(key, path, { lens, everyone })`** (the SDK dev is turning `readView` into this): the
-   chain side of §2, up the path and through the Lens at each place, returning the setting, the place it was
-   found at and its author, so the client can pin a config's files to that author and say where it came from.
+5. **A cascading `loadConfig(key, path, { authors })`** (the SDK dev is turning `readView` into this): the
+   chain side of §2, up the path, checking at each place only the fixed list `authors` (the reader, then the OS
+   maintainer; never a Lens, never "everyone"). It returns the setting, the place it was found at and its
+   author, so the client can pin a config's files to that author and say where it came from. The Lens list is
+   one such key.
    The poll is found the same way (`openPoll` and `pollResult` on what it returns). The client adds only the
    device layer in front, and never re-implements the chain order.
 6. **Planners**:
