@@ -10,7 +10,7 @@ What `main` carries:
   gradient, Paper; `docs/design/themes.md`) in `Humanode projects/themes/`, and its gas reference.
 - `tools/seed/content/humanode-library-rehearsal/`: extends the library with the view poll
   (`view.poll.json` in "Humanode projects", the three themes as its choices) counted through the TEST
-  gate, and both curators voting for Dawn gradient. The client labels the poll TEST. The real poll
+  gate, and both curators voting for Dawn gradient. The poll's badge says "Test". The real poll
   counts through the Biomapper gate.
 
 ## 1. Build
@@ -31,7 +31,9 @@ anvil --load-state state.json --hardfork shanghai --chain-id 14853 --base-fee 71
 ```
 
 A loaded state keeps its old clock, and the SDK refuses to send on a chain whose latest block is
-old (`CHAIN_STALLED`). Bring the clock to now with one block:
+old (`CHAIN_STALLED`); the client then says it couldn't reach the chain to check its EFS
+deployment. Bring the clock to now with one block. Do this after loading the state, and again
+whenever the chain has had no block for 15 minutes (anvil mines only when something is sent):
 
 ```bash
 cast rpc evm_setNextBlockTimestamp $(date +%s) --rpc-url http://127.0.0.1:8545
@@ -54,6 +56,11 @@ pnpm seed:network --deployment efs-deployment.json --rpc http://127.0.0.1:8545/ 
 `--demo-keys` makes up two curator keys the first time (`seed-a.key`, `seed-b.key`, mode 600, never
 printed) and reuses them after. The plan prints their addresses, every step's gas and cost, what
 each curator must hold, and a funding table (below). It sends nothing.
+
+The eHMND figures on a local chain are not Humanode's. The plan prices at the higher of the node's
+price and the deployment document's fixed base fee, and both are local: anvil's fee drifts as
+blocks are mined, and a deployment made on a local anvil records that anvil's fee (one run priced
+at 36 gwei a gas, not 715,000). The figures to fund Humanode with are in the funding table below.
 
 Where things are kept:
 
@@ -95,9 +102,11 @@ node tools/serve/static-serve.ts --dir ../humanode-site --port 4173
 
 There is no `local` network name: a local chain is `--network humanode-testnet5` (chain 14853, the
 same as the deployment document's) with `--rpc` pointing at it, which replaces Humanode's public
-RPC, so the site contacts only this machine. Open http://127.0.0.1:4173/, then "Humanode projects":
-its poll shows TEST, and the folder shows the Dawn gradient theme, below the line that says the
-folder's own look starts there.
+RPC, so the site contacts only this machine. Open http://127.0.0.1:4173/ followed by the
+`projects:` link the seed printed at the end of step 4, for example
+`http://127.0.0.1:4173/#/r/humanode-testnet5/~efs/o/0x…`. That is "Humanode projects": its poll's
+badge says "Test", and after a few seconds of "Reading the theme…" the folder shows the Dawn
+gradient theme in its box, below the line that says the folder's own look starts there.
 
 ## The funding table
 
@@ -106,6 +115,28 @@ folder's own look starts there.
 - Curator A: A's writes in the pack, and that plus a 25% margin.
 - Curator B: the same for B.
 - Each voter: the TEST-gate allow (sent by the voter itself) plus its first vote.
+
+Voter A is Curator A's own account and Voter B is Curator B's, so each voter row adds to its
+curator's row. Two figures per curator, and they mean different things:
+
+- **must hold** (in the per-curator lines above the table): the least the account can start with.
+  At each send a node checks that the balance covers the send's full gas limit, not only the gas it
+  will use, so this is the largest, over the curator's sends, of what it spent before that send plus
+  that send's gas limit.
+- **with a 25% margin**: what to send it. Gas used can differ a little from the rehearsal's, and
+  the margin covers that, with change left over.
+
+James funds the two curators by a transfer from his own funded account; their keys are the demo
+keys above, which nobody else holds.
+
+At Humanode's 715,000 gwei a gas, from the re-recorded gas reference (2026-12-08):
+
+| Pack | Curator A writes | A with 25% margin | Curator B writes | B with 25% margin | Votes (A, B) |
+|---|---|---|---|---|---|
+| `humanode-library-rehearsal` | 42,882.4690 eHMND | 53,603.0862 eHMND | 18,146.6214 eHMND | 22,683.2767 eHMND | 89.9034, 77.6769 eHMND |
+| `humanode-library` | 40,767.0771 eHMND | 50,958.8464 eHMND | 18,146.6042 eHMND | 22,683.2553 eHMND | none |
+
+So for the rehearsal pack, Curator A spends 42,972.3723 eHMND in all, writes and vote together.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.
