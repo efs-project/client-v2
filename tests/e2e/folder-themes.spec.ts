@@ -80,7 +80,8 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // The README and the list are in the themed area; the poll and its TEST mark are not.
     await expect(host(page).locator('.efs-readme-body')).toContainText('Theme gallery');
     await expect(host(page).locator('.efs-view-item')).not.toHaveCount(0);
-    await expect(page.locator('efs-files-poll .efs-poll-mark-result')).toHaveText('TEST');
+    // The SDK's label is TEST; the badge says it in words (files.poll.mark.test).
+    await expect(page.locator('efs-files-poll .efs-poll-mark-result')).toHaveText('Test');
     expect(
       await page.evaluate(
         () =>
