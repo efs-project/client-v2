@@ -159,6 +159,24 @@
       "target": "vortex"
     },
     {
+      "id": "start-adopt-botkiller",
+      "by": "b",
+      "do": "adopt",
+      "revision": "botkiller"
+    },
+    {
+      "id": "start-adopt-biomapper",
+      "by": "b",
+      "do": "adopt",
+      "revision": "biomapper"
+    },
+    {
+      "id": "start-adopt-vortex",
+      "by": "b",
+      "do": "adopt",
+      "revision": "vortex"
+    },
+    {
       "id": "start-here-a",
       "by": "a",
       "do": "tag",
