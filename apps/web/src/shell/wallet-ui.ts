@@ -10,11 +10,13 @@ import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { devAccountList } from './dev-accounts-ui.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
 import { sharedGatewayNotice } from './shared-gateway.ts';
 import {
   DEV_WALLET_RDNS,
+  type DevChoice,
   type SwitchOutcome,
   shortAccount,
   type WalletSession,
@@ -170,6 +172,18 @@ export class EfsWallet extends EfsElement {
     </wa-button>`;
   }
 
+  /** The local test chain's dev accounts, right below the browser wallets: one click connects. */
+  #devSection(dev: DevChoice, t: Translator['t']) {
+    return html`<section class="wa-stack wa-gap-xs efs-wallet-dev" aria-labelledby="efs-wallet-dev-heading">
+      <h3 id="efs-wallet-dev-heading" class="efs-wallet-dev-heading">${t('devAccounts.heading')}</h3>
+      <wa-callout variant="warning" size="small" class="efs-dev-accounts-only">
+        <span slot="icon">${appIcon('triangle-exclamation')}</span>
+        <p>${t('devAccounts.only')}</p>
+      </wa-callout>
+      ${devAccountList(t, dev.accounts, dev.current, dev.curators, (a) => void this.wallet.chooseDev(a.address))}
+    </section>`;
+  }
+
   #body(t: Translator['t']) {
     if (this.hosting?.shared) return sharedGatewayNotice(this.hosting, t);
     const s = this.wallet.state.get();
@@ -183,7 +197,11 @@ export class EfsWallet extends EfsElement {
       case 'DISCOVERING':
         return html`<p class="wa-cluster wa-gap-xs" role="status"><wa-spinner></wa-spinner>${t('wallet.discovering')}</p>`;
       case 'CHOOSING':
-        return html`<p>${t('wallet.choose')}</p>
+        return html`${
+          s.options.length > 0
+            ? html`<p>${t('wallet.choose')}</p>`
+            : html`<p class="efs-quiet efs-wallet-no-browser">${t('wallet.noBrowserWallet')}</p>`
+        }
           <ul class="wa-stack wa-gap-xs efs-wallet-options" role="list">
             ${s.options.map(
               (option) => html`<li>
@@ -197,7 +215,8 @@ export class EfsWallet extends EfsElement {
                 </wa-button>
               </li>`,
             )}
-          </ul>`;
+          </ul>
+          ${s.dev ? this.#devSection(s.dev, t) : nothing}`;
       case 'NO_WALLET':
         return html`<p>${t('wallet.none')}</p>
           <div>${retry}</div>`;

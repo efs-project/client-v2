@@ -24,6 +24,42 @@ export function defaultCurators(efs: Efs | undefined): ReadonlySet<string> {
   return out;
 }
 
+/**
+ * The dev accounts as a list of buttons: the Connect dialog's dev section and the Switch persona
+ * dialog share it. `current` is marked "in use"; the default curators say what that means.
+ */
+export function devAccountList(
+  t: Translator['t'],
+  accounts: readonly DevAccount[],
+  current: string | undefined,
+  curators: ReadonlySet<string>,
+  pick: (account: DevAccount) => void,
+) {
+  return html`<ul class="efs-entries efs-dev-account-list" role="list">
+    ${accounts.map(
+      (a) => html`<li class="efs-entry efs-dev-account">
+        <button
+          type="button"
+          class="efs-entry-open"
+          aria-current=${a.address === current ? 'true' : 'false'}
+          @click=${() => pick(a)}
+        >
+          ${appIcon('wallet')}
+          <span class="efs-entry-name" translate="no">${a.name}</span>
+        </button>
+        <span class="efs-entry-meta efs-quiet" translate="no" dir="ltr"
+          >${shortAccount(a.address)}${a.address === current ? html` · ${t('devAccounts.current')}` : nothing}</span
+        >
+        ${
+          curators.has(a.address.toLowerCase())
+            ? html`<p class="efs-quiet efs-dev-curator">${t('devAccounts.curator')}</p>`
+            : nothing
+        }
+      </li>`,
+    )}
+  </ul>`;
+}
+
 export function chooseDevAccount(
   translator: Translator,
   accounts: readonly DevAccount[],
@@ -56,32 +92,10 @@ export function chooseDevAccount(
             <span slot="icon">${appIcon('triangle-exclamation')}</span>
             <p>${t('devAccounts.only')}</p>
           </wa-callout>
-          <ul class="efs-entries efs-dev-account-list" role="list">
-            ${accounts.map(
-              (a) => html`<li class="efs-entry efs-dev-account">
-                <button
-                  type="button"
-                  class="efs-entry-open"
-                  aria-current=${a.address === current ? 'true' : 'false'}
-                  @click=${() => {
-                    chosen = a;
-                    close();
-                  }}
-                >
-                  ${appIcon('wallet')}
-                  <span class="efs-entry-name" translate="no">${a.name}</span>
-                </button>
-                <span class="efs-entry-meta efs-quiet" translate="no" dir="ltr"
-                  >${shortAccount(a.address)}${a.address === current ? html` · ${t('devAccounts.current')}` : nothing}</span
-                >
-                ${
-                  curators.has(a.address.toLowerCase())
-                    ? html`<p class="efs-quiet efs-dev-curator">${t('devAccounts.curator')}</p>`
-                    : nothing
-                }
-              </li>`,
-            )}
-          </ul>
+          ${devAccountList(t, accounts, current, curators, (a) => {
+            chosen = a;
+            close();
+          })}
         </div>
         <wa-button slot="footer" appearance="outlined" @click=${close}
           >${t('review.cancel')}</wa-button

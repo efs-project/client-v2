@@ -71,11 +71,10 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await expect(row(page, 'Notes')).toBeVisible();
     await press(walletButton);
     await press(
-      page.locator('wa-dialog.efs-wallet-dialog wa-button.efs-wallet-option', {
-        hasText: 'EFS dev accounts',
+      page.locator('wa-dialog.efs-wallet-dialog section.efs-wallet-dev button.efs-entry-open', {
+        hasText: SATOSHI.name,
       }),
     );
-    await press(persona(SATOSHI.name));
     await expect(walletButton).toContainText(SATOSHI.name);
     await page.keyboard.press('Escape');
     chain.step('The demo root; Connect with EFS dev accounts as Satoshi Nakamoto');

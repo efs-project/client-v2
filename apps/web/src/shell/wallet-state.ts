@@ -5,6 +5,7 @@
 import type { OwnerScope } from '../platform/scope.ts';
 import type { DevAccount } from '../platform/settings/model.ts';
 import type { WalletChain } from '../platform/wallet/connect.ts';
+import type { devWallet } from '../platform/wallet/dev-accounts.ts';
 import type { WalletOption } from '../platform/wallet/discovery.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 
@@ -12,8 +13,16 @@ export type WalletState =
   | { readonly status: 'DISCONNECTED' }
   /** Asking installed wallets to announce themselves (a moment, after the click). */
   | { readonly status: 'DISCOVERING' }
-  /** More than one wallet: the person picks one. */
-  | { readonly status: 'CHOOSING'; readonly options: readonly WalletOption[] }
+  /**
+   * More than one choice: the person picks a browser wallet, or, on a local test chain that
+   * offers them, one of the dev accounts listed right below (one dialog, no second step).
+   */
+  | {
+      readonly status: 'CHOOSING';
+      /** Browser wallets (EIP-6963), never the dev wallet. */
+      readonly options: readonly WalletOption[];
+      readonly dev?: DevChoice;
+    }
   | { readonly status: 'NO_WALLET' }
   /** Waiting for the person in their wallet. */
   | { readonly status: 'CONNECTING'; readonly option: WalletOption }
@@ -30,10 +39,22 @@ export type WalletState =
   /** The wallet code didn't load (blocked or offline). */
   | { readonly status: 'LOAD_FAILED' };
 
+/** The dev wallet as made by dev-accounts.ts (a lazy chunk; its type only here). */
+type DevOption = ReturnType<typeof devWallet>;
+
 export type SwitchOutcome = 'SWITCHED' | 'REFUSED' | 'PENDING' | 'UNKNOWN_CHAIN' | 'ERROR';
 
 /** The dev chain's wallet ("EFS dev accounts", platform/wallet/dev-accounts.ts), by its id. */
 export const DEV_WALLET_RDNS = 'dev.efs.accounts';
+
+/** The dev accounts as the Connect dialog lists them. */
+export interface DevChoice {
+  readonly accounts: readonly DevAccount[];
+  /** The persona in use or this tab's remembered one (lowercase), marked "in use". */
+  readonly current: string | undefined;
+  /** This deployment's default curators (lowercase): what they name, everyone sees. */
+  readonly curators: ReadonlySet<string>;
+}
 
 /** What the dev wallet needs: the accounts, where to send, and the chain (devAccountsOf). */
 export interface DevSetup {
@@ -54,6 +75,8 @@ export interface WalletSession {
   connect(): Promise<void>;
   /** From a click only: connects the chosen wallet. */
   choose(option: WalletOption): Promise<void>;
+  /** From a click only: connects the dev wallet as that dev account (asks nothing more). */
+  chooseDev(address: string): Promise<void>;
   /** From a click only: asks the wallet to switch chain (one prompt). */
   switchChain(chainId: number): Promise<SwitchOutcome>;
   /** From a click only: asks the wallet to add a chain it doesn't know (one prompt). */
@@ -73,6 +96,8 @@ export interface WalletSessionOptions {
   /** The dev accounts the selected network offers now (a local test chain only), if any. */
   readonly devSetup?: () => DevSetup | undefined;
   readonly chooseDevAccount?: ChooseDevAccount;
+  /** This deployment's default curators (lowercase), marked in the Connect dialog's dev list. */
+  readonly devCurators?: () => ReadonlySet<string>;
   /** This tab's remembered dev persona (dev-accounts.ts `remember`). */
   readonly devPersona?: {
     readonly get: () => string | undefined;
@@ -91,13 +116,14 @@ export function createWalletSession(
       ]),
     devSetup,
     chooseDevAccount,
+    devCurators = () => new Set(),
     devPersona,
   }: WalletSessionOptions = {},
 ): WalletSession {
   const current = state<WalletState>({ status: 'DISCONNECTED' });
   /** The dev wallet, kept per setup so a reconnect keeps its persona. */
-  let dev: { readonly key: string; readonly option: WalletOption } | undefined;
-  const devOption = async (): Promise<WalletOption | undefined> => {
+  let dev: { readonly key: string; readonly option: DevOption } | undefined;
+  const devOption = async (): Promise<DevOption | undefined> => {
     const setup = devSetup?.();
     if (!setup || !chooseDevAccount) return undefined;
     const key = JSON.stringify([setup.rpcUrl, setup.chainId, setup.accounts]);
@@ -173,17 +199,34 @@ export function createWalletSession(
       if (!mods) return;
       current.set({ status: 'DISCOVERING' });
       const found = await mods[0].discoverWallets(target, scope.signal);
-      // The dev chain's accounts sit beside installed wallets, picked like any of them.
+      // The dev chain's accounts are listed below installed wallets, each picked in one step.
       const devWallet = await devOption().catch((error: unknown) => {
         console.error(error);
         return undefined;
       });
-      const options = devWallet ? [...found, devWallet] : found;
-      if (options.length === 0) current.set({ status: 'NO_WALLET' });
-      else if (options.length === 1) await choose(options[0] as WalletOption);
-      else current.set({ status: 'CHOOSING', options });
+      const persona = devWallet?.persona();
+      if (!devWallet) {
+        if (found.length === 0) current.set({ status: 'NO_WALLET' });
+        else if (found.length === 1) await choose(found[0] as WalletOption);
+        else current.set({ status: 'CHOOSING', options: found });
+      } else if (found.length === 0 && persona !== undefined) {
+        // Only the dev accounts, and this tab already chose one: connect as it, asking nothing.
+        await choose(devWallet);
+      } else {
+        const setup = devSetup?.();
+        current.set({
+          status: 'CHOOSING',
+          options: found,
+          dev: { accounts: setup?.accounts ?? [], current: persona, curators: devCurators() },
+        });
+      }
     },
     choose,
+    async chooseDev(address) {
+      const devWallet = await devOption().catch(() => undefined);
+      if (!devWallet?.select(address)) return;
+      await choose(devWallet);
+    },
     async switchChain(chainId) {
       const now = current.get();
       const mods = await loaded();

@@ -128,3 +128,81 @@ describe('createWalletSession', () => {
     expect(shortAccount(ACCOUNT)).toBe('0xabab…abab');
   });
 });
+
+describe('the dev accounts in the Connect dialog (one step)', () => {
+  const SATOSHI = { name: 'Satoshi', address: `0x${'5a'.repeat(20)}` };
+  const HAL = { name: 'Hal', address: `0x${'4a'.repeat(20)}` };
+
+  function devSession(options: WalletOption[], remembered?: string) {
+    let kept = remembered;
+    const chooseDevAccount = vi.fn(async () => undefined);
+    const s = createWalletSession(createScope(), {
+      target: {} as Window,
+      load: async () => [
+        { discoverWallets: async () => options, readAnnouncement: vi.fn() },
+        connectModule,
+      ],
+      devSetup: () => ({
+        accounts: [SATOSHI, HAL],
+        rpcUrl: 'http://127.0.0.1:8545/',
+        chainId: 31337,
+      }),
+      chooseDevAccount,
+      devCurators: () => new Set([SATOSHI.address]),
+      devPersona: { get: () => kept, set: (a) => (kept = a) },
+    });
+    return { s, chooseDevAccount, kept: () => kept };
+  }
+
+  it('lists the dev accounts below the browser wallets, never as a wallet option', async () => {
+    const { provider } = fakeProvider();
+    const { s } = devSession([option(provider)]);
+    await s.connect();
+    const now = s.state.get();
+    expect(now).toMatchObject({ status: 'CHOOSING' });
+    if (now.status !== 'CHOOSING') return;
+    expect(now.options.map((o) => o.uuid)).toEqual(['u-1']);
+    expect(now.dev).toEqual({
+      accounts: [SATOSHI, HAL],
+      current: undefined,
+      curators: new Set([SATOSHI.address]),
+    });
+  });
+
+  it('a dev account connects in one click: no second dialog, and the choice is remembered', async () => {
+    const { provider } = fakeProvider();
+    const { s, chooseDevAccount, kept } = devSession([option(provider)]);
+    await s.connect();
+    await s.chooseDev(HAL.address);
+    expect(s.state.get()).toMatchObject({ status: 'CONNECTED', account: HAL.address });
+    expect(chooseDevAccount).not.toHaveBeenCalled();
+    expect(kept()).toBe(HAL.address);
+  });
+
+  it('with no browser wallet the dialog still lists the dev accounts', async () => {
+    const { s } = devSession([]);
+    await s.connect();
+    expect(s.state.get()).toMatchObject({ status: 'CHOOSING', options: [] });
+  });
+
+  it("with no browser wallet and this tab's persona remembered, Connect connects as it", async () => {
+    const { s, chooseDevAccount } = devSession([], SATOSHI.address);
+    await s.connect();
+    expect(s.state.get()).toMatchObject({ status: 'CONNECTED', account: SATOSHI.address });
+    expect(chooseDevAccount).not.toHaveBeenCalled();
+  });
+
+  it('marks the remembered persona when browser wallets are listed too', async () => {
+    const { provider } = fakeProvider();
+    const { s } = devSession([option(provider)], HAL.address);
+    await s.connect();
+    expect(s.state.get()).toMatchObject({ status: 'CHOOSING', dev: { current: HAL.address } });
+  });
+
+  it('ignores an address that is not one of the dev accounts', async () => {
+    const { s } = devSession([]);
+    await s.connect();
+    await s.chooseDev(`0x${'00'.repeat(20)}`);
+    expect(s.state.get()).toMatchObject({ status: 'CHOOSING' });
+  });
+});

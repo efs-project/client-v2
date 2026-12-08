@@ -58,18 +58,20 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     await booted(page);
     await expect(entries(page)).toContainText('This folder is empty.');
 
-    // The dev accounts sit beside the installed wallet in the picker.
+    // One dialog: the browser wallets, then the dev accounts right below, each one click.
     await press(walletButton);
-    const choose = page.locator('wa-dialog.efs-wallet-dialog wa-button.efs-wallet-option', {
-      hasText: 'EFS dev accounts',
-    });
-    await expect(choose).toBeVisible();
-    await press(choose);
-    await expect(page.locator('wa-dialog.efs-dev-accounts')).toContainText(
-      'Dev account: local test chain only',
-    );
-    await press(persona(SATOSHI.name));
+    const devSection = page.locator('wa-dialog.efs-wallet-dialog section.efs-wallet-dev');
+    await expect(devSection.getByRole('heading', { name: 'EFS dev accounts' })).toBeVisible();
+    await expect(devSection).toContainText('Dev account: local test chain only');
+    // The dev wallet is never a wallet option of its own (no second step).
+    await expect(
+      page.locator('wa-dialog.efs-wallet-dialog wa-button.efs-wallet-option', {
+        hasText: 'EFS dev accounts',
+      }),
+    ).toHaveCount(0);
+    await press(devSection.locator('button.efs-entry-open', { hasText: SATOSHI.name }));
     await expect(walletButton).toContainText(SATOSHI.name);
+    await expect(page.locator('wa-dialog.efs-dev-accounts')).toHaveCount(0);
     await page.keyboard.press('Escape');
     chain.step(
       "In inbox/ (Adam Back's): Connect with EFS dev accounts, labelled local-only; pick Satoshi",
@@ -144,16 +146,12 @@ test('whose names, synonyms and hidden tags apply: the default curator for a gue
     chain.step('A guest on /notes/todo: the default Lens, Satoshi Nakamoto');
 
     await press(walletButton);
-    await press(
-      page.locator('wa-dialog.efs-wallet-dialog wa-button.efs-wallet-option', {
-        hasText: 'EFS dev accounts',
-      }),
-    );
-    await expect(chooser.locator('li.efs-dev-account', { hasText: SATOSHI.name })).toContainText(
+    const devSection = page.locator('wa-dialog.efs-wallet-dialog section.efs-wallet-dev');
+    await expect(devSection.locator('li.efs-dev-account', { hasText: SATOSHI.name })).toContainText(
       "This chain's default curator: everyone sees what they name, join or hide.",
     );
-    await expect(chooser.locator('.efs-dev-curator')).toHaveCount(1);
-    await press(persona(SATOSHI.name));
+    await expect(devSection.locator('.efs-dev-curator')).toHaveCount(1);
+    await press(devSection.locator('button.efs-entry-open', { hasText: SATOSHI.name }));
     await expect(walletButton).toContainText(SATOSHI.name);
     await page.keyboard.press('Escape');
     await expect(tagLine).toHaveText(/from:\s+you\s*$/);

@@ -516,6 +516,16 @@ span.efs-entry-open {
   inline-size: 100%;
 }
 
+/* The Connect dialog's dev accounts: a subsection under the wallets, not a page heading. */
+.efs-wallet-dev {
+  margin-block-start: var(--wa-space-m);
+}
+
+.efs-wallet-dev-heading {
+  margin: 0;
+  font-size: var(--wa-font-size-m);
+}
+
 .efs-wallet-option img {
   inline-size: 1.5rem;
   block-size: 1.5rem;

@@ -149,6 +149,7 @@ async function boot(): Promise<void> {
         current,
         defaultCurators(verifiedEfs(reader.state.get())),
       ),
+    devCurators: () => defaultCurators(verifiedEfs(reader.state.get())),
     // The persona this tab chose (a local test chain only): per tab, kept across a reload, so
     // two tabs can act as two people. The one storage key outside settings and the save journal,
     // written only when the person picks a dev account; a blocked storage just asks again.

@@ -48,6 +48,13 @@ const fault = (message: string, code: number) => Object.assign(new Error(message
 export function devWallet(o: DevWalletOptions): WalletOption & {
   /** The persona in use (lowercase address), if any. */
   readonly current: () => string | undefined;
+  /** The persona in use, else this tab's remembered one: what the Connect dialog marks. */
+  readonly persona: () => string | undefined;
+  /**
+   * The persona the person picked in the Connect dialog (from a click only), so connecting asks
+   * nothing more. False for an address that isn't one of the accounts.
+   */
+  readonly select: (address: string) => boolean;
 } {
   const fetchImpl = o.fetch ?? globalThis.fetch.bind(globalThis);
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -141,5 +148,17 @@ export function devWallet(o: DevWalletOptions): WalletOption & {
     rdns: o.rdns,
     provider,
     current: () => current,
+    persona: () => current ?? remembered(),
+    select(address) {
+      const next = address.toLowerCase();
+      if (!o.accounts.some((a) => a.address === next)) return false;
+      o.remember?.set(next);
+      if (next !== current) {
+        const before = current;
+        current = next;
+        if (before !== undefined) emit('accountsChanged', [current]);
+      }
+      return true;
+    },
   };
 }
