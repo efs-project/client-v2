@@ -13,6 +13,25 @@ What `main` carries:
   gate, and both curators voting for Dawn gradient. The poll's badge says "Test". The real poll
   counts through the Biomapper gate.
 
+## To click around in: `pnpm demo:humanode`
+
+One command, no wallet, no keys: this worktree's fresh dev chain (`@efs/fixture` on anvil, like
+`pnpm demo:arcade`), with the poll contracts (GatedPoll and the TEST gate) deployed on it and the
+`humanode-library-rehearsal` pack seeded by both editors, votes included. It needs `anvil` 1.8.3
+on PATH.
+
+```bash
+pnpm demo:humanode
+```
+
+It prints the start link ("Humanode projects") and a short "what to try" list. The dev wallet
+("EFS dev accounts") lists Editor A, Editor B and Visitor, nobody else. The Visitor was let
+through the TEST gate at start, so all three can vote or change their vote from the app; the
+poll's badge says "Test". The chain is fresh at each start, and nothing leaves this machine.
+`pnpm dev:stop` (or Ctrl-C) stops the app and the chain together.
+
+The rest of this page is the Humanode-shaped rehearsal: the fee James pays, and a static site.
+
 ## 1. Build
 
 ```bash

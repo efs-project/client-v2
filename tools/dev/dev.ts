@@ -5,6 +5,7 @@
 //   pnpm dev           start (foreground; Ctrl-C stops both)
 //   pnpm demo          the same, with a small demo dataset seeded on the chain (demo.ts)
 //   pnpm demo:arcade   the same, with the HumanodeCon rehearsal: two editors' collections (arcade.ts)
+//   pnpm demo:humanode the same, with the Humanode library, its themes and its view poll (humanode.ts)
 //   pnpm dev:status    this worktree's instance, if any
 //   pnpm dev:stop      stop this worktree's instance
 //   pnpm dev:reset     stop it and forget its state (the next start is a fresh chain anyway)
@@ -29,6 +30,7 @@ import {
   seedArcade,
 } from './arcade.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
+import { type HumanodeLinks, humanodePersonas, seedHumanode } from './humanode.ts';
 import { devIdentity } from './identity.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
 import { type Persona, readyPersonas } from './personas.ts';
@@ -166,7 +168,7 @@ function devConfig(
 }
 
 async function start(
-  demo: 'none' | 'demo' | 'arcade' = 'none',
+  demo: 'none' | 'demo' | 'arcade' | 'humanode' = 'none',
   names: ArcadeNames = DEFAULT_NAMES,
 ): Promise<void> {
   const already = running();
@@ -216,7 +218,13 @@ async function start(
   // Every persona can send: anvil's unlocked ten, and the rest impersonated and funded.
   const ready = await readyPersonas(chain.rpcUrl, chain.accounts.unlocked);
   // The arcade rehearsal shows its two editors only by the names given (never a real person's).
-  const personas = demo === 'arcade' ? arcadePersonas(ready, names) : ready;
+  // The Humanode library lists only its two editors and a Visitor, by those names.
+  const personas =
+    demo === 'arcade'
+      ? arcadePersonas(ready, names)
+      : demo === 'humanode'
+        ? humanodePersonas(ready)
+        : ready;
   const { config, label } = devConfig(chain.chainId, ledger, chain.rpcUrl, personas);
   const files = new Map<string, string>([
     ['/efs.config.json', JSON.stringify(config, null, 2)],
@@ -285,6 +293,22 @@ async function start(
 
   let links: DemoLinks | undefined;
   let arcade: ArcadeLinks | undefined;
+  let humanode: HumanodeLinks | undefined;
+  if (demo === 'humanode') {
+    console.log(
+      'Seeding the Humanode library: the poll contracts, both editors, the themes and the votes…',
+    );
+    try {
+      humanode = await seedHumanode(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`);
+    } catch (error) {
+      console.error(
+        'The Humanode library could not be seeded:',
+        error instanceof Error ? error.message : error,
+      );
+      process.exitCode = 1;
+      await shutdown();
+    }
+  }
   if (demo === 'arcade') {
     console.log('Seeding the arcade rehearsal: two editors, their collections, a correction…');
     try {
@@ -323,7 +347,9 @@ EFS dev is running for this worktree.
   App:      ${uiUrl}
   Edit me:  ${fileLink ?? '(the fixture seeded no readme.txt)'}
 
-Easiest: Connect, choose "EFS dev accounts" and pick any persona (Satoshi Nakamoto, Hal Finney…).
+Easiest: Connect, choose "EFS dev accounts" and pick any persona (${
+    demo === 'humanode' ? 'Editor A, Editor B or Visitor' : 'Satoshi Nakamoto, Hal Finney…'
+  }).
 No keys or wallet needed; the local chain signs for them.
 
 Or add this network to your wallet:
@@ -332,7 +358,11 @@ Or add this network to your wallet:
   Chain ID: ${chain.chainId}
   Currency: ETH
 
-Import this account (it authored the seeded files, so your edits show in the default view):
+Import this account (${
+    demo === 'humanode'
+      ? "it wrote the fixture's readme; the library's files are Editor A's and Editor B's"
+      : 'it authored the seeded files, so your edits show in the default view'
+  }):
   Address:     ${account.address}
   Private key: ${account.privateKey}   <- public test key, never use elsewhere
 
@@ -345,6 +375,33 @@ clear it for this network (MetaMask: Settings > Advanced > Clear activity tab da
 pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (links) console.log(demoText(uiUrl, links));
   if (arcade) console.log(arcadeText(arcade, names));
+  if (humanode) console.log(humanodeText(humanode));
+}
+
+/** What the Humanode library seeded, and what to try. */
+function humanodeText(links: HumanodeLinks): string {
+  return `
+The Humanode library is in (local chain only). Start here:
+
+  ${links.projects}
+
+That is "Humanode projects", Editor A's folder. Other places:
+  Getting started on Humanode (Editor B's folder):      ${links.start}
+  The three themes:                                     ${links.themes}
+  A's BotKiller card (its versions are in the Preview): ${links.botkiller}
+
+What to try:
+  1. The poll above the folder: the Test badge, 2 votes, Dawn gradient shown, and the line
+     that says the poll chose it. The folder below it wears the theme, and with nothing open in
+     Preview it takes most of the width. Plain view turns the theme off on this device.
+  2. Open botkiller.md: Earlier revisions has A's first version (the correction is the latest).
+  3. Getting started on Humanode: A's BotKiller, Biomapper and Vortex cards, linked into B's
+     folder, open as files.
+  4. Connect (EFS dev accounts) as Editor A, Editor B or Visitor (${links.visitor}), and try:
+     a new text file, an edit, an upload, a tag, "Use this version" on a card, and a vote.
+     All three can vote or change their vote through the TEST gate (the Visitor was let in
+     at start); a different winner changes the theme.
+  The chain is fresh on every start: nothing you do here is kept, and nothing leaves this machine.`;
 }
 
 /** `--editor-a <name>` and `--editor-b <name>`: the arcade editors' names, fictional by default. */
@@ -407,9 +464,11 @@ const commands: Record<string, () => Promise<unknown>> = {
     start(
       process.argv.includes('--arcade')
         ? 'arcade'
-        : process.argv.includes('--demo')
-          ? 'demo'
-          : 'none',
+        : process.argv.includes('--humanode')
+          ? 'humanode'
+          : process.argv.includes('--demo')
+            ? 'demo'
+            : 'none',
       arcadeNames(),
     ),
   status,
