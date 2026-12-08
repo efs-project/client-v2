@@ -8,10 +8,14 @@
 
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
-import { expect, objectLink } from './edit-support.ts';
+import { expect as baseExpect, objectLink } from './edit-support.ts';
 import { booted, serveConfig, serveDeployment } from './support.ts';
 
 const PACK = new URL('./theme-pack/', import.meta.url).pathname;
+// Recording only (never in CI, which replays or runs live): a loaded machine's anvil can take
+// minutes to answer the first folder read, so a recording waits longer for each step. Replay and
+// live keep the config's expect timeout.
+const expect = CHAIN_MODE === 'record' ? baseExpect.configure({ timeout: 180_000 }) : baseExpect;
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
