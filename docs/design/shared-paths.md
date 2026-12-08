@@ -65,8 +65,10 @@ Almost everything below follows from that one type.
 2. **The chain** (the SDK's cascading loadConfig): at P, then each parent up to the root. At each place, each
    author in the reader's Lens, in order: the reader first, so "Save as my default" (on chain) beats the
    community's, then the others, such as the Humanode community DAO.
-3. **Everyone's**, when "everyone" is on, after the Lens at each place, or only at the end: a question for the
-   SDK dev and the PM. I'd put it at the end, so a stranger's config never beats a Lens author's at a parent.
+3. **Everyone's**, when "everyone" is on, **only after the whole walk finds nothing from any Lens author** (PM's
+   interim call, 2026-12-08, until James rules in the tag talk). A stranger's config at `/humanode/` never beats
+   a Lens author's at the root. This is for config keys: anything that changes how a place looks or behaves
+   (view, lens list). Data reads keep "everyone" per place, as today: it fills names no Lens author has.
 4. **The client's built-in default.**
 
 Consequences for the client:
