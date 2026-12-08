@@ -44,6 +44,10 @@ test('the route names the app; unknown apps get an honest message', async ({ pag
   await page.goto('./#/files/some/folder');
   await booted(page);
   await expect(page.getByRole('banner')).toContainText('File Browser');
+  // With no `home` configured, the EFS logo links to the root.
+  await expect(
+    page.getByRole('banner').getByRole('link', { name: 'EFS', exact: true }),
+  ).toHaveAttribute('href', '#/');
 
   await page.evaluate(() => {
     location.hash = '#/no-such-app';
@@ -57,7 +61,7 @@ test('the route names the app; unknown apps get an honest message', async ({ pag
   expect(new URL(page.url()).hash).toBe('#/');
 });
 
-test("an address with no fragment opens on the operator's home link; #/ is still the root", async ({
+test("an address with no fragment opens on the operator's home link, and so does the logo; #/ is still the root", async ({
   page,
 }) => {
   const home =
@@ -66,12 +70,17 @@ test("an address with no fragment opens on the operator's home link; #/ is still
   await page.goto('./');
   await booted(page);
   expect(new URL(page.url()).hash).toBe(home);
-  // The root, asked for by its own link (the EFS logo's), stays the root across a reload.
+  // The root, asked for by its own link, stays the root across a reload.
   await page.goto(new URL('#/', page.url()).href);
   await page.reload();
   await booted(page);
   // (`#/`, or the default network's root it is shown as.)
   expect(new URL(page.url()).hash).toMatch(/^#\/(r\/testnet\/)?$/);
+  // The EFS logo goes home, not to the root.
+  const logo = page.getByRole('banner').getByRole('link', { name: 'EFS', exact: true });
+  await expect(logo).toHaveAttribute('href', home);
+  await press(logo);
+  await expect.poll(() => new URL(page.url()).hash).toBe(home);
 });
 
 test('the skip link moves focus to main without changing the route', async ({

@@ -534,6 +534,12 @@ export class EfsShell extends EfsElement {
     if (urgent.length > 0) speak(this.#alert, urgent.join(' '));
   }
 
+  /** The logo's link: the operator's home (efs.config.json `home`) when set, else `#/`. */
+  #homeLink(): string {
+    const config = this.os.config.get();
+    return (config.status === 'OK' ? config.config.home : undefined) ?? '#/';
+  }
+
   override render() {
     this.#syncApp();
     const t = this.translator.t.bind(this.translator);
@@ -568,7 +574,7 @@ export class EfsShell extends EfsElement {
         }
         <header slot="header" class="wa-split efs-header">
           <div class="wa-cluster wa-gap-s">
-            <a class="efs-wordmark" href="#/" translate="no">EFS</a>
+            <a class="efs-wordmark" href=${this.#homeLink()} translate="no">EFS</a>
             ${title ? html`<h1 class="efs-app-title">${t(title)}</h1>` : nothing}
           </div>
           <div class="wa-cluster wa-gap-2xs">
