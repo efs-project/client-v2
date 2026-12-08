@@ -77,6 +77,21 @@ describe('network site', () => {
     ]);
   });
 
+  it('bakes a home link on this network, which the client accepts, and refuses one elsewhere', () => {
+    const doc = { chainId: 11155111, ledger: LEDGER };
+    for (const given of ['#/r/sepolia/~efs/o/0xabc', 'r/sepolia/~efs/o/0xabc']) {
+      const result = siteFiles(sepolia(doc, { home: given }));
+      if ('error' in result) throw new Error(result.error);
+      const read = readConfig(JSON.parse(result.files.get('efs.config.json') ?? ''));
+      expect(read.status === 'OK' && read.config.home).toBe('#/r/sepolia/~efs/o/0xabc');
+      expect(read.status === 'OK' && read.issues).toEqual([]);
+    }
+    for (const bad of ['#/r/humanode-testnet5/~efs/o/0xabc', '#/files', '#/r/sepolia/a b'])
+      expect(siteFiles(sepolia(doc, { home: bad }))).toMatchObject({
+        error: expect.stringContaining('--home'),
+      });
+  });
+
   it('refuses a document for another chain, one that is not JSON, and one with no core', () => {
     expect(siteFiles(sepolia({ chainId: 31337, ledger: LEDGER }))).toEqual({
       error: 'The deployment document is for chain 31337, not Sepolia (11155111).',

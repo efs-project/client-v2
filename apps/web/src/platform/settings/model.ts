@@ -235,6 +235,12 @@ export interface OperatorConfig {
   readonly networks: readonly NetworkDefinition[];
   /** How this deployment is delivered (docs/design/offline-brief.md). */
   readonly delivery?: DeliveryConfig;
+  /**
+   * Where the app opens when its address has no fragment at all: a realm link on one of these
+   * networks, `#/r/<network id>/<link>`. The link is the SDK's, passed through untouched; `#/`
+   * (the EFS logo's link) still opens the root.
+   */
+  readonly home?: string;
 }
 
 export interface DeliveryConfig {
@@ -336,6 +342,25 @@ export function walletChainOf(definition: NetworkDefinition):
     nativeCurrency: currency,
     rpcUrls,
   };
+}
+
+/** The longest route the app takes (boot/route.ts MAX_ROUTE_CHARS). */
+const MAX_HOME_CHARS = 8192;
+
+/** `#/r/<network id>/<link>` on a configured network, one line, no spaces. */
+function readHome(
+  raw: unknown,
+  networks: ReadonlySet<string>,
+  issues: SettingsIssue[],
+): string | undefined {
+  if (raw === undefined) return undefined;
+  const realm =
+    typeof raw === 'string' && raw.length <= MAX_HOME_CHARS
+      ? /^#\/r\/([^/\s]+)\/\S*$/.exec(raw)?.[1]
+      : undefined;
+  if (realm !== undefined && networks.has(realm)) return raw as string;
+  issues.push({ at: ['home'], kind: 'invalidValue' });
+  return undefined;
 }
 
 function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | undefined {
@@ -830,6 +855,7 @@ export function readConfig(raw: unknown): ConfigRead {
       ? raw.defaultNetwork
       : undefined;
   const delivery = readDelivery(raw.delivery, issues);
+  const home = readHome(raw.home, new Set(networks.map((n) => n.id)), issues);
   return {
     status: 'OK',
     config: {
@@ -837,6 +863,7 @@ export function readConfig(raw: unknown): ConfigRead {
       networks,
       ...(defaultNetwork ? { defaultNetwork } : {}),
       ...(delivery ? { delivery } : {}),
+      ...(home ? { home } : {}),
     },
     issues,
   };

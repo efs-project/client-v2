@@ -75,6 +75,10 @@ async function boot(): Promise<void> {
     manifest.href = 'manifest.webmanifest';
     document.head.append(manifest);
   }
+  // An address with no fragment at all opens on the operator's home link, as if it had been
+  // typed; `#/` (the EFS logo's link) still opens the root.
+  const home = config.status === 'OK' ? config.config.home : undefined;
+  if (home && location.hash === '') history.replaceState(history.state, '', home);
   const snapshot = await store.load().catch(() => undefined);
   const read = snapshot?.read;
   const settings =

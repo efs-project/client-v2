@@ -4,7 +4,9 @@ import {
   booted,
   distFiles,
   recordRequests,
+  serveConfig,
   startupFiles,
+  TEST_CONFIG,
   trapWallet,
   walletTouches,
 } from './support.ts';
@@ -53,6 +55,23 @@ test('the route names the app; unknown apps get an honest message', async ({ pag
   await expect(page.locator('efs-pane-host')).toBeVisible();
   // Home: the default realm's root, or (as here, with no networks) the bare root.
   expect(new URL(page.url()).hash).toBe('#/');
+});
+
+test("an address with no fragment opens on the operator's home link; #/ is still the root", async ({
+  page,
+}) => {
+  const home =
+    '#/r/testnet/~efs/o/0x2622de76d5a50a625b5284237bd266b4e24676333fd24668acb5d62c8d359639';
+  await serveConfig(page, { ...TEST_CONFIG, home });
+  await page.goto('./');
+  await booted(page);
+  expect(new URL(page.url()).hash).toBe(home);
+  // The root, asked for by its own link (the EFS logo's), stays the root across a reload.
+  await page.goto(new URL('#/', page.url()).href);
+  await page.reload();
+  await booted(page);
+  // (`#/`, or the default network's root it is shown as.)
+  expect(new URL(page.url()).hash).toMatch(/^#\/(r\/testnet\/)?$/);
 });
 
 test('the skip link moves focus to main without changing the route', async ({

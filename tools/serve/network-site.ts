@@ -84,6 +84,11 @@ export interface SiteOptions {
   readonly deployment: string;
   /** The core address; the deployment document's ledger when not given. */
   readonly core?: string;
+  /**
+   * Where the site opens when its address has no fragment: a realm link on this network, as the
+   * seed prints it (`#/r/<id>/<link>`; the leading `#` may be left off).
+   */
+  readonly home?: string;
 }
 
 /**
@@ -110,6 +115,11 @@ export function siteFiles(
   if (typeof core !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(core))
     return { error: 'No core address: the document has no ledger; pass --core.' };
   if (options.rpcs.length === 0) return { error: 'No RPC endpoint: pass --rpc.' };
+  const home = options.home === undefined ? undefined : `#/${options.home.replace(/^#?\/?/, '')}`;
+  if (home !== undefined && !(home.startsWith(`#/r/${options.id}/`) && !/\s/.test(home)))
+    return {
+      error: `--home must be a link on this network, #/r/${options.id}/<link> (as the seed prints it).`,
+    };
   const deploymentPath = `deployments/${options.id}.json`;
   const config = {
     schema: 'efs-config/1',
@@ -132,6 +142,7 @@ export function siteFiles(
         ...(options.testnet && options.faucet ? { faucet: options.faucet } : {}),
       },
     ],
+    ...(home ? { home } : {}),
   };
   return {
     files: new Map([
@@ -160,6 +171,7 @@ export const SITE_ARGS = {
   testnet: { type: 'boolean' },
   currency: { type: 'string' },
   'finality-minutes': { type: 'string' },
+  home: { type: 'string' },
 } as const;
 
 type SiteArgs = {
@@ -173,6 +185,7 @@ type SiteArgs = {
   testnet?: boolean;
   currency?: string;
   'finality-minutes'?: string;
+  home?: string;
 };
 
 /** The files a site for these options serves (efs.config.json and the deployment), or throws why not. */
@@ -208,6 +221,7 @@ export function siteFilesFromArgs(values: SiteArgs): {
     ...(preset?.faucet ? { faucet: preset.faucet } : {}),
     deployment: readFileSync(values.deployment, 'utf8'),
     ...(values.core ? { core: values.core } : {}),
+    ...(values.home ? { home: values.home } : {}),
   });
   if ('error' in result) throw new Error(result.error);
   return { files: result.files, label, chainId };

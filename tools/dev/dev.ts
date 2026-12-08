@@ -300,6 +300,11 @@ async function start(
     );
     try {
       humanode = await seedHumanode(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`);
+      // The app opens on "Humanode projects" (efs.config.json home); `#/` is still the root.
+      files.set(
+        '/efs.config.json',
+        JSON.stringify({ ...(config as object), home: new URL(humanode.projects).hash }, null, 2),
+      );
     } catch (error) {
       console.error(
         'The Humanode library could not be seeded:',
@@ -375,17 +380,18 @@ clear it for this network (MetaMask: Settings > Advanced > Clear activity tab da
 pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (links) console.log(demoText(uiUrl, links));
   if (arcade) console.log(arcadeText(arcade, names));
-  if (humanode) console.log(humanodeText(humanode));
+  if (humanode) console.log(humanodeText(humanode, uiUrl));
 }
 
 /** What the Humanode library seeded, and what to try. */
-function humanodeText(links: HumanodeLinks): string {
+function humanodeText(links: HumanodeLinks, uiUrl: string): string {
   return `
 The Humanode library is in (local chain only). Start here:
 
   ${links.projects}
 
-That is "Humanode projects", Editor A's folder. Other places:
+That is "Humanode projects", Editor A's folder; the app opens there (${uiUrl}).
+Other places:
   Getting started on Humanode (Editor B's folder):      ${links.start}
   The three themes:                                     ${links.themes}
   A's BotKiller card (its versions are in the Preview): ${links.botkiller}

@@ -24,7 +24,7 @@ on PATH.
 pnpm demo:humanode
 ```
 
-It prints the start link ("Humanode projects") and a short "what to try" list. The dev wallet
+The app opens on "Humanode projects" (its start link, `home` in the generated `efs.config.json`), and the command prints that link and a short "what to try" list. The dev wallet
 ("EFS dev accounts") lists Editor A, Editor B and Visitor, nobody else. The Visitor was let
 through the TEST gate at start, so all three can vote or change their vote from the app; the
 poll's badge says "Test". The chain is fresh at each start, and nothing leaves this machine.
@@ -112,7 +112,7 @@ resumes and never sends a step twice.
 ## 5. Bake the site and open it
 
 ```bash
-pnpm site:bake --network humanode-testnet5 --rpc http://127.0.0.1:8545/ --deployment efs-deployment.json --out ../humanode-site
+pnpm site:bake --network humanode-testnet5 --rpc http://127.0.0.1:8545/ --deployment efs-deployment.json --home '#/r/humanode-testnet5/~efs/o/0x…' --out ../humanode-site
 ```
 
 ```bash
@@ -121,9 +121,9 @@ node tools/serve/static-serve.ts --dir ../humanode-site --port 4173
 
 There is no `local` network name: a local chain is `--network humanode-testnet5` (chain 14853, the
 same as the deployment document's) with `--rpc` pointing at it, which replaces Humanode's public
-RPC, so the site contacts only this machine. Open http://127.0.0.1:4173/ followed by the
-`projects:` link the seed printed at the end of step 4, for example
-`http://127.0.0.1:4173/#/r/humanode-testnet5/~efs/o/0x…`. That is "Humanode projects": its poll's
+RPC, so the site contacts only this machine. `--home` is the `projects:` link the seed printed at
+the end of step 4, so http://127.0.0.1:4173/ opens on it (any other link, `#/` included, still
+opens what it names). That is "Humanode projects": its poll's
 badge says "Test", and after a few seconds of "Reading the theme…" the folder shows the Dawn
 gradient theme in its box, below the line that says the folder's own look starts there.
 

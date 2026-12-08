@@ -178,6 +178,27 @@ describe('readConfig', () => {
     });
   });
 
+  it('reads home: a realm link on a configured network, else an issue and no home', () => {
+    const home = '#/r/local/~efs/o/0xabc';
+    const ok = readConfig({ ...config, home });
+    expect(ok.status === 'OK' && ok.config.home).toBe(home);
+    expect(ok.status === 'OK' && ok.issues).toEqual([]);
+    for (const bad of [
+      '#/r/elsewhere/~efs/o/0xabc',
+      'r/local/~efs/o/0xabc',
+      '#/files',
+      '#/r/local/~efs/o/0x abc',
+      `#/r/local/${'a'.repeat(8192)}`,
+      42,
+    ]) {
+      const read = readConfig({ ...config, home: bad });
+      expect(read.status === 'OK' && read.config.home, String(bad)).toBeUndefined();
+      expect(read.status === 'OK' && read.issues, String(bad)).toEqual([
+        { at: ['home'], kind: 'invalidValue' },
+      ]);
+    }
+  });
+
   it('rejects documents that are not efs-config/1', () => {
     expect(readConfig({ networks: [] }).status).toBe('INVALID');
   });
