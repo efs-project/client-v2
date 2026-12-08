@@ -20,6 +20,7 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import type { Composer } from './compose.ts';
 import { shortId } from './editor.ts';
@@ -38,6 +39,17 @@ import type { PlaceLink } from './topic.ts';
 import { loadView } from './view-load.ts';
 import type { PlainWhy } from './view-model.ts';
 import { authorLabel } from './who.ts';
+
+/** Each reason a chosen view is shown plain, said in a plain sentence before its code. */
+const PLAIN_WHY: Readonly<Record<PlainWhy, MessageId>> = {
+  'settings-unreadable': 'files.view.reason.settingsUnreadable',
+  'settings-unknown': 'files.view.reason.settingsUnknown',
+  'settings-invalid': 'files.view.reason.settingsInvalid',
+  'no-theme': 'files.view.reason.noTheme',
+  'theme-unreadable': 'files.view.reason.themeUnreadable',
+  'theme-too-large': 'files.view.reason.themeTooLarge',
+  'theme-not-text': 'files.view.reason.themeNotText',
+};
 
 const loadReads = async (): Promise<PreviewReads> => {
   const { openFile, readBytes } = await import('@efs/sdk/files');
@@ -422,7 +434,8 @@ export class EfsFilesOverview extends EfsElement {
       ${
         view.phase === 'plain' && !plain
           ? html`<p class="efs-quiet efs-view-why">
-              ${t('files.view.why')} <code translate="no" dir="ltr">${view.why}</code>
+              ${t(PLAIN_WHY[view.why])} ${t('files.view.why')}
+              <code translate="no" dir="ltr">${view.why}</code>
             </p>`
           : view.phase === 'themed' && view.dropped > 0 && !plain
             ? html`<p class="efs-quiet efs-view-dropped">

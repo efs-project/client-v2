@@ -43,8 +43,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
   page,
 }) => {
   // Like mvp-tour's: the seed is two contract deploys and eight saves from Node before the page
-  // opens (live and record); replay is quick.
-  test.setTimeout(120_000);
+  // opens (live and record); replay is quick. A longer --timeout on the command line (a recording
+  // on a loaded machine) still applies; the config's timeout is unchanged.
+  test.setTimeout(Math.max(120_000, test.info().timeout));
   const chain = await testChain(
     'client-folder-themes',
     'A folder with a view poll over two themes (TEST gate, no votes): Bold applies; Plain view.',
@@ -56,6 +57,11 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
 
     // Themed: the curator's first choice, inside the folder's area only.
     await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
+    // Nothing claims a verified person: the curators are made-up accounts, and the location never
+    // calls one biomapped (only the SDK may decide that, and nothing here asks it).
+    const location = page.locator('wa-breadcrumb:not(.efs-picker-location)');
+    await expect(location).toBeVisible();
+    await expect(location).not.toContainText(/biomapped/i);
     await expect(host(page)).toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).toBe(BOLD);
     // The theme's url("grid.svg") is the verified file, as a data: URL; its made-up cost is not.
