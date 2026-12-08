@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <title>Paper background</title>
+  <defs>
+    <pattern id="pp-rule" width="1600" height="36" patternUnits="userSpaceOnUse">
+      <path d="M0 35.5H1600" stroke="#d8d0bf" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="pp-edge" cx="0.5" cy="0.5" r="0.75">
+      <stop offset="0.6" stop-color="#e6dcc8" stop-opacity="0"/>
+      <stop offset="1" stop-color="#e6dcc8" stop-opacity="0.7"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="#f7f2e8"/>
+  <rect y="108" width="1600" height="792" fill="url(#pp-rule)" opacity="0.8"/>
+  <path d="M168 0V900" stroke="#e3b7ad" stroke-width="1.5" opacity="0.7"/>
+  <rect width="1600" height="900" fill="url(#pp-edge)"/>
+  <g fill="none" stroke="#cfc4ae" stroke-linecap="round" opacity="0.35">
+    <path d="M420 230c14 3 26 2 38-2"/>
+    <path d="M1180 380c10-4 22-5 33-2"/>
+    <path d="M760 610c12 2 22 6 30 12"/>
+    <path d="M300 760c9-5 20-7 31-6"/>
+    <path d="M1380 820c13 1 24-2 34-7"/>
+  </g>
+</svg>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { fileOfStep, parseSeed } from './content.ts';
+import { fileOfStep, parseSeed, svgProblem } from './content.ts';
 
 const TEXTS: Record<string, string> = {
+  'bg.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(#g)"/><!-- {{a}} --></svg>',
   'a.md': 'by {{a}}',
   'b.md': 'by {{b}} and {{a}}',
   'bad.md': '{{c}}',
@@ -81,5 +82,50 @@ describe('a seed is checked before any chain is touched', () => {
     expect(fileOfStep(s.steps, 'e')).toBe('x');
     expect(fileOfStep(s.steps, 'x')).toBe('x');
     expect(() => fileOfStep(s.steps, 'f')).toThrow(/not a file or an edit/);
+  });
+});
+
+describe('media types', () => {
+  it('defaults to Markdown, and publishes any other type byte for byte, with no names put in', () => {
+    const s = parseSeed(
+      doc([
+        folder,
+        file,
+        {
+          id: 'bg',
+          by: 'a',
+          do: 'file',
+          in: 'f',
+          name: 'bg.svg',
+          text: 'bg.svg',
+          mediaType: 'image/svg+xml',
+        },
+      ]),
+      read,
+    );
+    const [, md, svg] = s.steps as readonly { mediaType?: string; text?: string }[];
+    expect(md?.mediaType).toBe('text/markdown');
+    expect(svg?.mediaType).toBe('image/svg+xml');
+    expect(svg?.text).toContain('{{a}}');
+  });
+
+  it('refuses a type it does not publish', () => {
+    expect(() => parseSeed(doc([folder, { ...file, mediaType: 'image/png' }]), read)).toThrow(
+      /mediaType: one of text\/markdown/,
+    );
+  });
+
+  it('refuses an SVG that could run or load anything', () => {
+    expect(svgProblem('<svg><rect fill="url(#g)"/><a href="#top"/></svg>')).toBeUndefined();
+    expect(svgProblem('<svg><script>alert(1)</script></svg>')).toMatch(/script/);
+    expect(svgProblem('<svg onload="x()"></svg>')).toMatch(/event handler/);
+    expect(svgProblem('<svg><image href="https://example.com/a.png"/></svg>')).toMatch(
+      /links outside/,
+    );
+    expect(svgProblem('<svg><rect style="fill:url(https://x/y)"/></svg>')).toMatch(
+      /loads something/,
+    );
+    expect(svgProblem('<svg><foreignObject/></svg>')).toMatch(/foreignObject/);
+    expect(svgProblem('<svg><style>@import "x.css";</style></svg>')).toMatch(/imports/);
   });
 });

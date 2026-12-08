@@ -1,0 +1,198 @@
+{
+  "schema": "efs-seed/1",
+  "about": "HumanodeCon library on Humanode Testnet 5: Editor A's project cards, Editor B's getting-started guides with links to three of A's cards, a shared start-here topic, three poll backgrounds, and the BotKiller correction with its adoption. Placeholder names only.",
+  "curators": {
+    "a": { "name": "Editor A" },
+    "b": { "name": "Editor B" }
+  },
+  "steps": [
+    { "id": "projects", "by": "a", "do": "folder", "name": "Humanode projects" },
+    {
+      "id": "projects-readme",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "README.md",
+      "text": "readme-a.md"
+    },
+    {
+      "id": "botkiller",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "botkiller.md",
+      "text": "botkiller.md"
+    },
+    {
+      "id": "biomapper",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "biomapper.md",
+      "text": "biomapper.md"
+    },
+    {
+      "id": "botbasher",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "botbasher.md",
+      "text": "botbasher.md"
+    },
+    {
+      "id": "vortex",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "vortex.md",
+      "text": "vortex.md"
+    },
+    {
+      "id": "catacomb-crawlers",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "catacomb-crawlers.md",
+      "text": "catacomb-crawlers.md"
+    },
+    {
+      "id": "launcher",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "humanode-launcher.md",
+      "text": "launcher.md"
+    },
+    {
+      "id": "safe",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "safe-on-humanode.md",
+      "text": "safe.md"
+    },
+    { "id": "start", "by": "b", "do": "folder", "name": "Getting started on Humanode" },
+    {
+      "id": "start-readme",
+      "by": "b",
+      "do": "file",
+      "in": "start",
+      "name": "README.md",
+      "text": "readme-b.md"
+    },
+    {
+      "id": "what-this-library-is",
+      "by": "b",
+      "do": "file",
+      "in": "start",
+      "name": "what-this-library-is.md",
+      "text": "what-this-library-is.md"
+    },
+    {
+      "id": "get-test-hmnd",
+      "by": "b",
+      "do": "file",
+      "in": "start",
+      "name": "get-test-hmnd.md",
+      "text": "get-test-hmnd.md"
+    },
+    {
+      "id": "what-biomapper-proves",
+      "by": "b",
+      "do": "file",
+      "in": "start",
+      "name": "what-biomapper-proves.md",
+      "text": "what-biomapper-proves.md"
+    },
+    {
+      "id": "verify-on-testnet5",
+      "by": "b",
+      "do": "file",
+      "in": "start",
+      "name": "verify-on-testnet5.md",
+      "text": "verify-on-testnet5.md"
+    },
+    {
+      "id": "governance",
+      "by": "b",
+      "do": "file",
+      "in": "start",
+      "name": "governance-vortex-formation.md",
+      "text": "governance.md"
+    },
+    {
+      "id": "start-botkiller",
+      "by": "b",
+      "do": "link",
+      "in": "start",
+      "name": "botkiller.md",
+      "target": "botkiller"
+    },
+    {
+      "id": "start-biomapper",
+      "by": "b",
+      "do": "link",
+      "in": "start",
+      "name": "biomapper.md",
+      "target": "biomapper"
+    },
+    {
+      "id": "start-vortex",
+      "by": "b",
+      "do": "link",
+      "in": "start",
+      "name": "vortex.md",
+      "target": "vortex"
+    },
+    {
+      "id": "start-here-a",
+      "by": "a",
+      "do": "tag",
+      "topic": ["humanode", "start-here"],
+      "targets": ["botkiller", "biomapper"]
+    },
+    {
+      "id": "start-here-b",
+      "by": "b",
+      "do": "tag",
+      "topic": ["humanode", "start-here"],
+      "targets": ["what-this-library-is", "get-test-hmnd", "botkiller"]
+    },
+    { "id": "backgrounds", "by": "a", "do": "folder", "name": "Backgrounds" },
+    {
+      "id": "bg-night-grid",
+      "by": "a",
+      "do": "file",
+      "in": "backgrounds",
+      "name": "night-grid.svg",
+      "text": "night-grid.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "bg-dawn-gradient",
+      "by": "a",
+      "do": "file",
+      "in": "backgrounds",
+      "name": "dawn-gradient.svg",
+      "text": "dawn-gradient.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "bg-paper",
+      "by": "a",
+      "do": "file",
+      "in": "backgrounds",
+      "name": "paper.svg",
+      "text": "paper.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "botkiller-corrected",
+      "by": "a",
+      "do": "edit",
+      "file": "botkiller",
+      "text": "botkiller-corrected.md"
+    },
+    { "id": "botkiller-adopted", "by": "b", "do": "adopt", "revision": "botkiller-corrected" }
+  ]
+}

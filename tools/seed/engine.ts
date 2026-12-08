@@ -139,7 +139,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           folder: out(step.in, 'folder').ref as ParentRef,
           name: step.name,
           content: text(step.text),
-          mediaType: 'text/markdown',
+          mediaType: step.mediaType,
           lens,
         }) as Promise<Planned>;
       case 'link': {
@@ -169,7 +169,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           file: target,
           base: { kind: 'revision', recordId: base as never, file: target.subject },
           content: text(step.text),
-          mediaType: 'text/markdown',
+          mediaType: step.mediaType,
           lens,
         }) as Promise<Planned>;
       }

@@ -1,0 +1,280 @@
+{
+  "schema": "efs-seed-gas/1",
+  "content": "206bac74676561eb6da054109cb2927d2b3f85f8e8d42f38f27700ed84220bc4",
+  "measuredOn": {
+    "chainId": 14853,
+    "feeSchedule": "shanghai"
+  },
+  "steps": {
+    "projects": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1320413",
+          "gasLimit": "1739121"
+        }
+      ]
+    },
+    "projects-readme": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2726725",
+          "gasLimit": "3622208"
+        }
+      ]
+    },
+    "botkiller": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2662793",
+          "gasLimit": "3504297"
+        }
+      ]
+    },
+    "biomapper": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2769020",
+          "gasLimit": "3771852"
+        }
+      ]
+    },
+    "botbasher": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2704229",
+          "gasLimit": "3683338"
+        }
+      ]
+    },
+    "vortex": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2795249",
+          "gasLimit": "3709268"
+        }
+      ]
+    },
+    "catacomb-crawlers": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2670448",
+          "gasLimit": "3596365"
+        }
+      ]
+    },
+    "launcher": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2794385",
+          "gasLimit": "3712615"
+        }
+      ]
+    },
+    "safe": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2747079",
+          "gasLimit": "3744007"
+        }
+      ]
+    },
+    "start": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1287973",
+          "gasLimit": "1742743"
+        }
+      ]
+    },
+    "start-readme": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2488456",
+          "gasLimit": "3385421"
+        }
+      ]
+    },
+    "what-this-library-is": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3052507",
+          "gasLimit": "3976501"
+        }
+      ]
+    },
+    "get-test-hmnd": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3006142",
+          "gasLimit": "4066508"
+        }
+      ]
+    },
+    "what-biomapper-proves": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3075722",
+          "gasLimit": "4065230"
+        }
+      ]
+    },
+    "verify-on-testnet5": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3006998",
+          "gasLimit": "4067595"
+        }
+      ]
+    },
+    "governance": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3136539",
+          "gasLimit": "4216587"
+        }
+      ]
+    },
+    "start-botkiller": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "752453",
+          "gasLimit": "1128832"
+        }
+      ]
+    },
+    "start-biomapper": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "733377",
+          "gasLimit": "1128862"
+        }
+      ]
+    },
+    "start-vortex": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "733377",
+          "gasLimit": "1128862"
+        }
+      ]
+    },
+    "start-here-a": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "2208925",
+          "gasLimit": "2837768"
+        }
+      ]
+    },
+    "start-here-b": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1610135",
+          "gasLimit": "2100731"
+        }
+      ]
+    },
+    "backgrounds": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1279393",
+          "gasLimit": "1717463"
+        }
+      ]
+    },
+    "bg-night-grid": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3572613",
+          "gasLimit": "4711113"
+        }
+      ]
+    },
+    "bg-dawn-gradient": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3318559",
+          "gasLimit": "4419818"
+        }
+      ]
+    },
+    "bg-paper": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "3298850",
+          "gasLimit": "4326012"
+        }
+      ]
+    },
+    "botkiller-corrected": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "1911895",
+          "gasLimit": "2634690"
+        }
+      ]
+    },
+    "botkiller-adopted": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "649878",
+          "gasLimit": "1085427"
+        }
+      ]
+    }
+  }
+}

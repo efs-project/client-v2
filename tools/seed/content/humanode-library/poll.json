@@ -1,0 +1,21 @@
+{
+  "about": "One-person-one-vote poll for the library's background. Not an efs-seed/1 step: the client maps this to a poll step later. Candidates are file steps in seed.json (folder step \"backgrounds\", curator a).",
+  "question": "Which background should the Humanode library use?",
+  "candidates": [
+    {
+      "step": "bg-night-grid",
+      "file": "night-grid.svg",
+      "description": "Night grid: a dark blue sky with a faint square grid and a few small stars."
+    },
+    {
+      "step": "bg-dawn-gradient",
+      "file": "dawn-gradient.svg",
+      "description": "Dawn gradient: deep indigo fading to lavender and cream, with soft light low in the middle."
+    },
+    {
+      "step": "bg-paper",
+      "file": "paper.svg",
+      "description": "Paper: warm off-white with faint ruled lines and a pale margin line."
+    }
+  ]
+}

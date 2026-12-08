@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <title>Dawn gradient background</title>
+  <defs>
+    <linearGradient id="dg-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e1c4d"/>
+      <stop offset="0.35" stop-color="#4f4a8c"/>
+      <stop offset="0.62" stop-color="#a98fc0"/>
+      <stop offset="0.82" stop-color="#e9cfd8"/>
+      <stop offset="1" stop-color="#f8eee6"/>
+    </linearGradient>
+    <radialGradient id="dg-light" cx="0.5" cy="0.95" r="0.55">
+      <stop offset="0" stop-color="#fff6dc" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#fff6dc" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#dg-sky)"/>
+  <rect width="1600" height="900" fill="url(#dg-light)"/>
+  <g fill="none" stroke="#ffffff" stroke-linecap="round">
+    <path d="M-20 560C300 520 560 600 860 570S1360 520 1620 556" stroke-width="2" opacity="0.18"/>
+    <path d="M-20 640C340 610 620 680 900 650S1380 610 1620 640" stroke-width="1.5" opacity="0.14"/>
+    <path d="M-20 720C320 700 640 750 940 730S1400 700 1620 724" stroke-width="1.2" opacity="0.1"/>
+  </g>
+</svg>

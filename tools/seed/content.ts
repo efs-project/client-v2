@@ -12,7 +12,10 @@
 //     tag     { topic: [segments], targets: [<file step>…] }
 //     edit    { file: <file step>, text }      a new revision of the curator's own file
 //     adopt   { revision: <file or edit step> } use that revision as the curator's version
-// Text files are UTF-8, inside the content folder, and may say {{a}} or {{b}} for a curator's name.
+// Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
+// (default text/markdown; also text/plain, image/svg+xml, application/json). Only Markdown may say
+// {{a}} or {{b}} for a curator's name; any other type is published byte for byte, and an SVG with
+// a script, an event handler or a reference outside itself is refused.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, normalize, sep } from 'node:path';
@@ -24,6 +27,30 @@ export type CuratorKey = (typeof CURATORS)[number];
 /** A text file's largest size: what one inline revision holds comfortably (the planner splits above). */
 const MAX_TEXT = 16 * 1024;
 
+const MARKDOWN = 'text/markdown';
+/** The media types a step may name: text a reader shows safely (an SVG only as an image). */
+export const TEXT_TYPES: readonly string[] = [
+  MARKDOWN,
+  'text/plain',
+  'image/svg+xml',
+  'application/json',
+];
+
+/**
+ * Why an SVG may not be seeded, or undefined: no script, no event handler, no foreignObject, and
+ * no reference outside the file (href or url() to anything but #id). The client shows an SVG
+ * only as an image, where none of these run; this keeps the published bytes clean as well.
+ */
+export function svgProblem(svg: string): string | undefined {
+  if (/<script\b/i.test(svg)) return 'an SVG with a script';
+  if (/<foreignObject\b/i.test(svg)) return 'an SVG with foreignObject';
+  if (/\son[a-z]+\s*=/i.test(svg)) return 'an SVG with an event handler';
+  if (/\bhref\s*=\s*["'](?!#)/i.test(svg)) return 'an SVG that links outside itself';
+  if (/url\(\s*["']?(?!#)/i.test(svg)) return 'an SVG that loads something outside itself';
+  if (/@import\b/i.test(svg)) return 'an SVG that imports a stylesheet';
+  return undefined;
+}
+
 export type Step =
   | { readonly id: string; readonly by: CuratorKey; readonly do: 'folder'; readonly name: string }
   | {
@@ -33,6 +60,7 @@ export type Step =
       readonly in: string;
       readonly name: string;
       readonly text: string;
+      readonly mediaType: string;
     }
   | {
       readonly id: string;
@@ -55,6 +83,7 @@ export type Step =
       readonly do: 'edit';
       readonly file: string;
       readonly text: string;
+      readonly mediaType: string;
     }
   | {
       readonly id: string;
@@ -134,16 +163,34 @@ export function parseSeed(
   if (names.a === names.b) fail('curators', 'the two curators need different names');
   if (!Array.isArray(d.steps) || d.steps.length === 0) return fail('steps', 'expected a list');
 
-  const render = (file: string, where: string): string => {
+  /** A text file's content: Markdown gets the names; any other type goes byte for byte. */
+  const render = (file: string, where: string, mediaType: string): string => {
     const raw = read(file);
-    const text = raw.replace(/\{\{(\w+)\}\}/g, (_, k: string) =>
-      k === 'a' || k === 'b'
-        ? names[k]
-        : fail(`${where} (${file})`, `unknown placeholder {{${k}}}`),
-    );
+    const text =
+      mediaType === MARKDOWN
+        ? raw.replace(/\{\{(\w+)\}\}/g, (_, k: string) =>
+            k === 'a' || k === 'b'
+              ? names[k]
+              : fail(`${where} (${file})`, `unknown placeholder {{${k}}}`),
+          )
+        : raw;
     if (new TextEncoder().encode(text).length > MAX_TEXT)
       fail(`${where} (${file})`, `over ${MAX_TEXT} bytes`);
+    if (mediaType === 'image/svg+xml') {
+      const bad = svgProblem(text);
+      if (bad) fail(`${where} (${file})`, bad);
+    }
     return text;
+  };
+  const typeOf = (raw: unknown, where: string): string => {
+    if (raw === undefined) return MARKDOWN;
+    if (typeof raw !== 'string' || !TEXT_TYPES.includes(raw))
+      fail(`${where}.mediaType`, `one of ${TEXT_TYPES.join(', ')}`);
+    return raw as string;
+  };
+  const withText = (s: Record<string, unknown>, where: string) => {
+    const mediaType = typeOf(s.mediaType, where);
+    return { text: render(str(s.text, `${where}.text`), where, mediaType), mediaType };
   };
 
   const kinds = new Map<string, Step['do']>();
@@ -179,7 +226,7 @@ export function parseSeed(
           do: 'file',
           in: need(s.in, `${where}.in`, ['folder']),
           name: str(s.name, `${where}.name`),
-          text: render(str(s.text, `${where}.text`), where),
+          ...withText(s, where),
         };
         break;
       case 'link':
@@ -211,7 +258,7 @@ export function parseSeed(
       case 'edit': {
         const file = need(s.file, `${where}.file`, ['file']);
         if (owner.get(file) !== by) fail(`${where}.file`, `"${file}" is another curator's file`);
-        step = { id, by, do: 'edit', file, text: render(str(s.text, `${where}.text`), where) };
+        step = { id, by, do: 'edit', file, ...withText(s, where) };
         break;
       }
       case 'adopt':
