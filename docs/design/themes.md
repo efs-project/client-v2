@@ -70,7 +70,7 @@ The browser parses the CSS (a constructed stylesheet, so `@import` is never fetc
 
 **`url()` in an image property:**
 - It must be a quoted, relative EFS path with no `:` anywhere. It is resolved from the stylesheet's own folder and may not climb above the poll's folder: in `themes/night.css`, `url("night-grid.svg")` is `themes/night-grid.svg`.
-- It is read through the SDK as VERIFIED bytes and must sniff as SVG, PNG or WebP. Limits: 64 KiB per image, 8 images per theme.
+- It is read through the SDK as VERIFIED bytes and must sniff as SVG, PNG or WebP. The type is decided by those verified bytes (`sniffMedia`), never by the file's name or extension: a `grid.svg` whose bytes are a PNG is used as a PNG, and one whose bytes are neither is dropped. Limits: 64 KiB per image, 8 images per theme.
 - It becomes a `data:` URL. SVG is only ever an image, so its scripts never run. After the rewrite, every `url()` in the value must be a `data:image/…;base64` URL, or the declaration goes.
 - Any other `url()`, including any scheme, `//host`, query or fragment, means the declaration is dropped.
 
@@ -87,6 +87,8 @@ The `efs-files-folder-view` host has `contain: layout paint style`, `isolation: 
 When themed, the box has a dashed edge and a gap below the chrome, with a chrome line above it: "Below: the folder's own look, chosen by its poll. Votes, costs and buttons are never inside it." So a theme that styles real entries (an entry could be named "Vote yes · 0.5 HMND") can't pass for the poll just above it.
 
 The theme can't select anything outside the shadow root.
+
+Everything rendered inside the shadow root is the theme's to style, including a Web Awesome component's insides through `::part()`. So controls (Web Awesome buttons, switches, spinners, dialogs) stay in chrome, outside the themed box. Inside it are only the README or summary and the entry list: links to files and plain buttons that open a subfolder, which a theme may restyle but which only navigate. A reader notice (with its Retry and Settings buttons) or a place is shown in the box unthemed: the theme applies only while the box shows the folder itself. That is what keeps `::part()` harmless; a change that puts a control inside the themed box needs this rule reviewed first.
 
 **The sanitizer is the control; the CSP is a partial backstop.**
 - `img-src 'self' data: blob:` and `font-src 'self'` apply to adopted sheets too, so an outside image or font the sanitizer missed would not be fetched from another host.

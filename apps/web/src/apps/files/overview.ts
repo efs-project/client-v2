@@ -387,7 +387,9 @@ export class EfsFilesOverview extends EfsElement {
     const poll = page && s?.phase === 'page' ? this.#poll(s) : nothing;
     const view = this.#view.get();
     const plain = s?.phase === 'page' && this.host.plainViews.get().has(parentKey(s.folder));
-    const theme = view.phase === 'themed' && !plain ? view.sheet : undefined;
+    // Only the folder itself is ever themed: a reader notice (its Retry and Settings buttons) or a
+    // place shows in a plain box, so a theme's ::part() never reaches a control.
+    const theme = page && view.phase === 'themed' && !plain ? view.sheet : undefined;
     // Chrome first (what the poll chose, the plain-view switch, the poll itself), then the
     // folder's own area, where only the theme applies.
     const actions = page && s?.phase === 'page' ? this.#readmeActions(s) : nothing;
