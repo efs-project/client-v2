@@ -9,6 +9,7 @@
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
+import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment } from './support.ts';
 
 const PACK = new URL('./theme-pack/', import.meta.url).pathname;
@@ -45,9 +46,10 @@ const overviewShare = (page: Page) =>
 /** Whether the page scrolls sideways. */
 const overflows = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-/** The outer divider (Overview | the rest). */
+/** The outer divider (Overview | the rest): its own, not the nested split's (a descendant
+    locator pierces shadow roots and finds both). */
 const divider = (page: Page) =>
-  page.locator('efs-pane-host > wa-split-panel[data-depth="0"]').locator('[part~="divider"]');
+  page.locator('efs-pane-host > wa-split-panel[data-depth="0"] > [part~="divider"]');
 const WIDE = 0.65;
 const EQUAL = 0.4;
 
@@ -170,8 +172,11 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     expect(Math.abs((await overviewShare(page)) - moved)).toBeLessThan(0.01);
     chain.step('A divider the person moved stays where they put it');
 
-    // 1024 px: still themed and confined, with nothing scrolling sideways.
+    // 1024 px: too narrow for three panes side by side, so they are tabs. The Overview's tab shows
+    // the folder still themed and confined, with nothing scrolling sideways.
     await page.setViewportSize({ width: 1024, height: 768 });
+    await press(page.getByRole('tab', { name: 'Overview' }));
+    await expect(host(page)).toBeVisible();
     await expect(host(page)).toHaveAttribute('data-themed', '');
     await expect.poll(() => overflows(page)).toBe(false);
     const box = await host(page).boundingBox();

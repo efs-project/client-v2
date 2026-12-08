@@ -201,6 +201,15 @@ html {
   block-size: 100%;
 }
 
+/* The slots are the split panel's grid items (its own <slot>s are display: contents, so their
+   overflow: hidden does nothing). Its end column is `auto`, and a grid item's automatic minimum
+   is its content's min-content width: a narrow share (the wide view's Preview at 1440px) or a
+   dragged divider left that column wider than what was left, and the page scrolled sideways.
+   With no minimum the columns take the shares, and the pane wraps or scrolls its body. */
+.efs-split-slot {
+  min-inline-size: 0;
+}
+
 .efs-pane {
   display: flex;
   flex-direction: column;
