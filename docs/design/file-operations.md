@@ -138,6 +138,18 @@ Draft flows and copy for the integration owner's (PM's) review. Revised for the 
 - **The tree** (the navigation pane) shows folders only, loaded one level at a time when expanded, never recursively (#36 hard case 5: folders form a graph, not a tree). A cycle is legitimate (any author may write an entry in any folder, and a Lens shows several authors), so the tree's nodes are keyed by their path of names and each turn round a cycle is a new node, read only when the person expands it: `folder-writes.spec.ts` builds one on the fixture (the SDK's tests-only `planFolderEntry`, sdk-v2 a61b2e8) and expands it five levels, one level per expand, nothing read below.
 - **Phone.** Choosing an entry moves to the next pane (`shell.md`'s planned drill-in, which arrives with real data).
 
+## A folder's poll (HumanodeCon, 2026-12-08)
+
+A folder's entry named exactly `view.poll.json` is its poll: which of its choices becomes the folder's view settings, today a theme (`themes.md`). It is the client's convention, not a protocol rule; the poll's format, its count, its gate and its label all come from the SDK (`@efs/sdk/integrations/biomapper`).
+- **Read where the README is:** in the folder's place Lens, with `openPoll`, then `pollResult` for the counts, the winner and the person's own vote.
+- **The view is the SDK's winner:** with no votes, the curator's first choice; on a tie, the earliest of the tied choices (`decidedBy`). The winner is an `efs-view/1` settings file, read by the revision the poll counted; its theme is read by path from the poll's folder, in the poll's Lens, and applied only inside the folder's own area (`themes.md`). Anything unreadable is the plain view with a reason code.
+- **Chrome, not content:** the poll, its result and gate badge, the vote buttons and costs, the "Theme: …" line and the Plain view switch render above the folder's area, where no theme reaches.
+- **Only the SDK's label is shown,** never one worked out here. VERIFIED_HUMANS reads "Verified unique humans (Humanode Biomapper)"; TEST is marked beside the result and on every vote button; CUSTOM counts but says nothing about who voted; UNKNOWN has no mark and shows the SDK's reason code with Try again.
+- **Vote, change and take back:** `planVote` or `planRetract`, then a review with the cost in the network's coin before the wallet is asked once (`sendVote`). NOT_ELIGIBLE and UNCHANGED say why and send nothing. SUBMITTED and AMBIGUOUS lock voting until "Check again" reads the vote: a vote isn't in the save journal, so it is never resent by itself.
+- **"Verify with Humanode"** (the SDK's `biomapperChain(chainId).app`) is a plain link for an account the gate refuses, opened only by a click; nothing is fetched from it.
+- **Not built yet:** a "verified human" mark beside a person's name (room is left for it).
+- **Seeding:** the seed engine's `poll` and `vote` steps; `tools/seed/content/humanode-library-rehearsal/` creates the rehearsal view poll over the three themes on the TEST gate, with both demo curators voting (local chains only: it deploys the poll contracts only on loopback).
+
 ## Filter by kind
 
 It's named a kind filter until topic views bring a filter by Type id (SDK dev, 2026-11-25).

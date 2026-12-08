@@ -16,6 +16,7 @@ import {
   defaultNetwork,
   devAccountsOf,
   EMPTY_CONFIG,
+  readPlainViews,
 } from '../platform/settings/model.ts';
 import {
   storedGateways,
@@ -317,6 +318,15 @@ export class EfsShell extends EfsElement {
     return new Map(dev?.accounts.map((a) => [a.address, a.name]) ?? []);
   });
 
+  /** The folders this person views plain on the network in view (Settings record, local only). */
+  #plainViews = computed<ReadonlySet<string>>(() => {
+    const now = this.os.network.get();
+    if (!('network' in now)) return new Set();
+    return new Set(
+      this.os.settings.get().network.overrides[now.network.definition.id]?.plainViews ?? [],
+    );
+  });
+
   #hostFor(app: AppDescriptor): AppHost {
     const location = computed<AppLocation>(() => {
       const r = this.os.route.get();
@@ -336,6 +346,30 @@ export class EfsShell extends EfsElement {
       },
       saving: this.#saving(),
       names: this.#names,
+      plainViews: this.#plainViews,
+      setPlainView: async (folder, plain) => {
+        const now = this.os.network.get();
+        if (!('network' in now)) return 'FAILED';
+        const id = now.network.definition.id;
+        const key = folder.toLowerCase();
+        const result = await this.os.updateSettings((s) => {
+          const here = s.network.overrides[id] ?? {};
+          const was = (here.plainViews ?? []).filter((k) => k !== key);
+          const next = readPlainViews(plain ? [...was, key] : was) ?? [];
+          const { plainViews: _was, ...others } = here;
+          return {
+            ...s,
+            network: {
+              ...s.network,
+              overrides: {
+                ...s.network.overrides,
+                [id]: next.length > 0 ? { ...others, plainViews: next } : others,
+              },
+            },
+          };
+        });
+        return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
+      },
       // Both start from the list as stored (the person's switched-off gateways and labels kept),
       // never from the list in effect, which has only the ones that are on.
       usePublicGateways: async (kind) => {
@@ -382,6 +416,7 @@ export class EfsShell extends EfsElement {
       availability: this.writer.availability,
       requestWallet: () => this.#requestWallet(),
       writer: () => this.writer.writer(),
+      callWallet: () => this.writer.callWallet(),
       batch: () => (this.os.settings.get().saving.bundle ? 'auto' : 'never'),
       saves: computed(() => {
         const s = saves.state.get();

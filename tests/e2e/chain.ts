@@ -188,6 +188,12 @@ export interface TestChain {
    */
   readonly seedDemo: () => Promise<void>;
   /**
+   * Seeds a content pack (tools/seed/content.ts format; `tools/dev/arcade.ts` seedPack) from Node
+   * as the two editors, poll contracts included; each step's object id joins `ids` as
+   * `pack.<step>`. Marked in replay.
+   */
+  readonly seedPack: (dir: string) => Promise<void>;
+  /**
    * Resolves once no RPC request is in flight and none has started for `ms`. Use it with the
    * page clock paused: then the SDK can only continue through answers already in flight (its
    * timers can't fire), so "idle" means its current step is done, not merely quiet for a while.
@@ -334,6 +340,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
   let editAs: TestChain['editAs'];
   let actAs: TestChain['actAs'];
   let seedDemo: TestChain['seedDemo'] = async () => {};
+  let seedPack: TestChain['seedPack'] = async () => {};
   /** Called after the page's RPC eth_sendTransaction is answered: the head moved. */
   let markRpcSend: () => void = () => {};
   const rpcSends: number[] = [];
@@ -362,6 +369,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
     // Head moves the page didn't make: the recorded mark, served in its place.
     editAs = async (index) => replay.mark(`editAs #${index}`);
     seedDemo = async () => replay.mark('seedDemo');
+    seedPack = async () => replay.mark('seedPack');
     markRpcSend = () => replay.mark('rpc eth_sendTransaction');
     actAs = async (index) => replay.mark(`actAs #${index}`);
     control = {
@@ -572,6 +580,12 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
       for (const [key, value] of Object.entries(links)) ids[`demo.${key}`] = value;
       mark('seedDemo');
     };
+    seedPack = async (dir) => {
+      const { seedPack: seed } = await import('../../tools/dev/arcade.ts');
+      const out = await seed(chain as never, dir);
+      for (const [key, value] of Object.entries(out)) ids[`pack.${key}`] = value;
+      mark('seedPack');
+    };
     const actOn = actAs;
     const editOn = editAs;
     const controlOn = control;
@@ -700,6 +714,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
     broadcasts,
     rpcSends,
     seedDemo: () => within('seedDemo (the demo content, from Node)', seedDemo()),
+    seedPack: (dir) => within(`seedPack ${dir} (from Node)`, seedPack(dir)),
     async idle(ms = 300) {
       await within(
         `chain.idle(${ms}): the page's RPC going quiet`,

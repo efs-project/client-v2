@@ -35,6 +35,7 @@ import { CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
 import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
 import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
 import { fileProgress, PROGRESS_SCHEMA, type StepRecord } from './progress.ts';
+import { localWallet } from './wallet.ts';
 
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
 export const GAS_SCHEMA = 'efs-seed-gas/1';
@@ -148,6 +149,41 @@ export function costPlan(
   });
   for (const k of CURATORS) if (total[k] > hold[k]) hold[k] = total[k];
   return { rows, total, hold, unknown };
+}
+
+/**
+ * What to fund, for the whole pack (saved steps included, from the gas reference): each curator's
+ * share of the writes (every step but votes) and that plus a 25% margin, and each vote apart with
+ * its transactions (on a TEST gate the voter's own allow, then the first vote). The poll
+ * contracts' deployment is not a seed step and is not in it.
+ */
+export function fundingTable(
+  seed: Seed,
+  reference: GasReference | undefined,
+  price: bigint,
+): {
+  readonly writes: Readonly<Record<CuratorKey, bigint>>;
+  readonly withMargin: Readonly<Record<CuratorKey, bigint>>;
+  readonly votes: readonly { id: string; by: CuratorKey; txs: number; gas: bigint; cost: bigint }[];
+  readonly unknown: readonly string[];
+} {
+  const writes = { a: 0n, b: 0n };
+  const votes: { id: string; by: CuratorKey; txs: number; gas: bigint; cost: bigint }[] = [];
+  const unknown: string[] = [];
+  for (const s of seed.steps) {
+    const ref = reference?.steps[s.id];
+    if (!ref) {
+      unknown.push(s.id);
+      continue;
+    }
+    const gas = ref.txs.reduce((n, t) => n + BigInt(t.gasUsed), 0n);
+    if (s.do === 'vote')
+      votes.push({ id: s.id, by: s.by, txs: ref.txs.length, gas, cost: gas * price });
+    else writes[s.by] += gas * price;
+  }
+  // Rounded up, so a shown need is never short.
+  const margin = (wei: bigint) => (wei * 5n + 3n) / 4n;
+  return { writes, withMargin: { a: margin(writes.a), b: margin(writes.b) }, votes, unknown };
 }
 
 const stop = (message: string, code = 2): never => {
@@ -354,6 +390,20 @@ async function main(): Promise<void> {
     }
     console.log(`  Total: ${coins(cost.total.a + cost.total.b, symbol)}`);
     if (cost.unknown.length) console.log(`  No figure for: ${cost.unknown.join(', ')}`);
+    const fund = fundingTable(seed, reference, price);
+    console.log('');
+    console.log(
+      'To fund (the whole pack, saved steps included; the poll contracts are deployed apart and are not in it):',
+    );
+    for (const k of CURATORS)
+      console.log(
+        `  Curator ${k.toUpperCase()} (${seed.names[k]}): writes ${coins(fund.writes[k], symbol)}; with a 25% margin ${coins(fund.withMargin[k], symbol)}`,
+      );
+    for (const v of fund.votes)
+      console.log(
+        `  Voter ${v.by.toUpperCase()} (${v.id}): ${v.txs === 2 ? 'TEST-gate allow (sent by the voter) + first vote' : `${v.txs} tx`}, ${v.gas.toLocaleString('en-US')} gas  ${coins(v.cost, symbol)}`,
+      );
+    if (fund.unknown.length) console.log(`  No figure for: ${fund.unknown.join(', ')}`);
   };
 
   if (values.plan) {
@@ -398,6 +448,7 @@ async function main(): Promise<void> {
         },
         journal: fileJournal(join(state, `journal-${k}`)),
         sent: (l) => listeners.push(l),
+        wallet: localWallet(rpc, acct as never, chainId),
       };
       return [k, setup];
     }),
@@ -412,6 +463,7 @@ async function main(): Promise<void> {
       curators,
       progress,
       log: (l) => console.log(l),
+      localChain: loopback,
     });
   } catch (e) {
     if (e instanceof SeedStop) stop(`Stopped: ${e.message}`, 1);

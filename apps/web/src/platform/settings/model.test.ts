@@ -9,6 +9,7 @@ import {
   findNetwork,
   isTrialUpload,
   MAX_ENDPOINTS,
+  MAX_PLAIN_VIEWS,
   type NetworkDefinition,
   type OperatorConfig,
   onLocalChain,
@@ -224,6 +225,37 @@ describe('readSettings saving', () => {
     // An older record with no saving section: on, and nothing to say.
     const older = readSettings({ schema: 'efs-settings/1' });
     expect(older.status === 'OK' && older.issues).toEqual([]);
+  });
+});
+
+describe('readSettings plain views (local only)', () => {
+  const dir = `0x${'ab'.repeat(32)}`;
+  const home = `home:0x${'cd'.repeat(20)}`;
+  it('keeps known folder keys per network, once each, and says anything else', () => {
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      network: { overrides: { n: { plainViews: [dir, home, dir, 'nope', 7] } } },
+    });
+    expect(read.status === 'OK' && read.settings.network.overrides.n?.plainViews).toEqual([
+      dir,
+      home,
+    ]);
+    expect(read.status === 'OK' && read.issues).toEqual([
+      { at: ['network', 'overrides', 'n', 'plainViews'], kind: 'invalidValue' },
+    ]);
+  });
+  it('keeps the newest MAX_PLAIN_VIEWS', () => {
+    const many = Array.from(
+      { length: MAX_PLAIN_VIEWS + 3 },
+      (_, i) => `0x${i.toString(16).padStart(64, '0')}`,
+    );
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      network: { overrides: { n: { plainViews: many } } },
+    });
+    const kept = read.status === 'OK' ? read.settings.network.overrides.n?.plainViews : undefined;
+    expect(kept?.length).toBe(MAX_PLAIN_VIEWS);
+    expect(kept?.at(-1)).toBe(many.at(-1));
   });
 });
 

@@ -129,6 +129,24 @@ export interface NetworkOverrides {
   readonly arweaveGateways?: readonly Endpoint[];
   readonly swarmGateways?: readonly Endpoint[];
   readonly swarmUpload?: SwarmUploadSetting;
+  /**
+   * Folders this person views plain (their poll's theme off), by folder key: a directory id, or
+   * `home:` + an address, lowercase. Local only: nothing on chain, no wallet.
+   */
+  readonly plainViews?: readonly string[];
+}
+
+/** The most folders kept in plain view per network; the oldest are dropped past it. */
+export const MAX_PLAIN_VIEWS = 256;
+const PLAIN_VIEW_KEY = /^(0x[0-9a-f]{64}|home:0x[0-9a-f]{40})$/;
+
+/** A plain-view list as stored: known folder keys only, no repeats, at most MAX_PLAIN_VIEWS. */
+export function readPlainViews(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const keys = [
+    ...new Set(value.filter((k): k is string => typeof k === 'string' && PLAIN_VIEW_KEY.test(k))),
+  ];
+  return keys.slice(-MAX_PLAIN_VIEWS);
 }
 
 /** A postage batch id: 64 hex (an optional 0x), stored lowercase without it. */
@@ -600,6 +618,12 @@ function readOverrides(value: unknown, issues: SettingsIssue[]): Record<string, 
     if (bzz) entry.swarmGateways = bzz;
     const upload = readSwarmUpload(raw.swarmUpload, issues, [...here, 'swarmUpload']);
     if (upload) entry.swarmUpload = upload;
+    if (raw.plainViews !== undefined) {
+      const plain = readPlainViews(raw.plainViews);
+      if (!plain || plain.length !== (raw.plainViews as unknown[]).length)
+        issues.push({ at: [...here, 'plainViews'], kind: 'invalidValue' });
+      if (plain && plain.length > 0) entry.plainViews = plain;
+    }
     out[id] = entry;
   }
   return out;

@@ -106,7 +106,7 @@ const SAVE_MESSAGE: Readonly<Record<Exclude<SaveResult['status'], 'SAVED'>, Mess
   FAILED: 'settings.save.failed',
 };
 
-type ListKey = Exclude<keyof NetworkOverrides, 'swarmUpload'>;
+type ListKey = Exclude<keyof NetworkOverrides, 'swarmUpload' | 'plainViews'>;
 
 export class EfsSettingsPanel extends EfsElement {
   static override properties = {

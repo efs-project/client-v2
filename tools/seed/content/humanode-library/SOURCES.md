@@ -36,10 +36,14 @@ in any card.
 | `verify-on-testnet5.md` | Dashboard, terms and age, face scan and liveness check, sign, `proveUniqueness` transaction, then bridging from the dashboard; transaction pays Biomapper's price plus fees | <https://docs.biomapper.hmnd.app/user-flow/>; price: <https://docs.biomapper.hmnd.app/get-ehmnd/mainnet/> ("Biomapping price and network fees") and the generations page; app <https://testnet5.biomapper.hmnd.app/> (HTTP 200) | Read. **The app's screens were not seen** (client-side app) |
 | `governance.md` | Governors are Human Nodes (validators); proposal pool, then chamber vote with quorum and about two-thirds approval; authors can't vote on their own proposals; Formation teams, milestones voted before funds are released; joining by application, membership only on acceptance; delegation within a chamber; off-chain simulator | <https://gitbook.humanode.io/vortex-1.0/basis-of-vortex>, <https://gitbook.humanode.io/vortex-1.0/voting-delegation-and-quorum>, <https://gitbook.humanode.io/vortex-1.0/formation>; <https://blog.humanode.io/vortex-dev-log-21-a-fair-chance-to-govern/> (2026-09-30); <https://blog.humanode.io/whats-happening-in-egalitarian-humanode-dao-vortex/> (2026-09-28); <https://github.com/humanode-network/vortex-simulator-web> | Read. Quorum and delegation come from the design paper; the guide says today's rules may differ |
 
-## Backgrounds (`night-grid.svg`, `dawn-gradient.svg`, `paper.svg`)
+## Themes (`themes/` in Humanode projects)
 
-Written by hand for this pack. No text, fonts, scripts, links or embedded images. Colours avoid
-the orange-to-red gradient Humanode uses in its own artwork.
+Three themes for the library's view poll, written by hand for this pack: Night grid, Dawn gradient
+and Paper. Each is a view settings file (`<name>.view.json`, efs-view/1), a stylesheet
+(`<name>.css`, written against the theme surface in the client's `docs/design/themes.md`) and a
+background image (`<name>.svg`). The SVGs have no text, fonts, scripts, links or embedded images.
+Colours avoid the orange-to-red gradient Humanode uses in its own artwork; every text colour in the
+stylesheets is at least 7:1 against the panel behind it.
 
 ## Left out
 

@@ -1,0 +1,91 @@
+{
+  "schema": "efs-seed/1",
+  "about": "TEST ONLY (tests/e2e/folder-themes.spec.ts): a folder with a README, two themes in themes/, and its view poll on the TEST gate with no votes, so the first theme (Bold) applies.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "gallery",
+      "by": "a",
+      "do": "folder",
+      "name": "Theme gallery"
+    },
+    {
+      "id": "readme",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "README.md",
+      "text": "README.md",
+      "mediaType": "text/markdown"
+    },
+    {
+      "id": "themes",
+      "by": "a",
+      "do": "folder",
+      "name": "themes",
+      "in": "gallery"
+    },
+    {
+      "id": "grid",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "grid.svg",
+      "text": "grid.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "css-bold",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "bold.css",
+      "text": "bold.css",
+      "mediaType": "text/css"
+    },
+    {
+      "id": "view-bold",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "bold.view.json",
+      "text": "bold.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "view-quiet",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "quiet.view.json",
+      "text": "quiet.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "view-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "gallery",
+      "name": "view.poll.json",
+      "question": "Which theme should this folder use?",
+      "choices": [
+        {
+          "label": "Bold",
+          "target": "view-bold"
+        },
+        {
+          "label": "Quiet",
+          "target": "view-quiet"
+        }
+      ],
+      "gate": "test"
+    }
+  ]
+}

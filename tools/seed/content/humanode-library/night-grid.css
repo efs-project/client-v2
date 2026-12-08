@@ -1,0 +1,85 @@
+/* Night grid: a dark sky, monospace type, and the folder's entries as a grid of cards.
+   Theme surface: docs/design/themes.md. */
+.efs-view {
+  --wa-color-text-normal: #e8ecff;
+  --wa-color-text-quiet: #b9c2e8;
+  --wa-color-text-link: #8fdcff;
+  color: #e8ecff;
+  background-color: #0b1230;
+  background-image: url("night-grid.svg");
+  background-size: cover;
+  background-position: center top;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  padding: 1rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.efs-readme,
+.efs-folder-summary,
+.efs-view-list-section {
+  background: rgb(8 13 36 / 0.92);
+  border: 1px solid #3b4a8a;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+
+.efs-readme-body h1,
+.efs-readme-body h2,
+.efs-readme-body h3,
+.efs-folder-summary h3,
+.efs-view-list-title {
+  color: #ffffff;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 1rem;
+}
+
+.efs-readme-body a,
+.efs-readme-caption a {
+  color: #8fdcff;
+}
+
+.efs-view-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.5rem;
+}
+
+.efs-view-item {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  padding: 0.6rem;
+  background: #121b45;
+  border: 1px solid #3b4a8a;
+  border-radius: 4px;
+  animation: efs-night-rise 0.4s ease-out both;
+}
+
+.efs-view-item[data-kind="folder"] {
+  border-color: #8fdcff;
+}
+
+.efs-view-name {
+  color: #8fdcff;
+  font-family: inherit;
+  word-break: break-word;
+}
+
+.efs-view-kind,
+.efs-view-size {
+  color: #b9c2e8;
+  font-size: 0.8rem;
+}
+
+@keyframes efs-night-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

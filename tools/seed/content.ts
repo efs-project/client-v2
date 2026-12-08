@@ -12,6 +12,14 @@
 //     tag     { topic: [segments], targets: [<file step>…] }
 //     edit    { file: <file step>, text }      a new revision of the curator's own file
 //     adopt   { revision: <file or edit step> } use that revision as the curator's version
+//     poll    { in: <folder step>, name, question, choices: [{ label, target: <file or edit step> }…],
+//               gate: "test" | "biomapper" }   a one-person-one-vote poll file (efs-poll/1, the SDK's
+//               Biomapper integration) counted by contracts-v2's GatedPoll; its bytes are made when
+//               it is planned (the counter, the gate and the scope are read from the chain then)
+//     vote    { poll: <poll step>, choice: <index> }   the curator's vote, one plain call (not journaled:
+//               a re-run reads the vote first and sends nothing when it is already this one)
+//   extends   optional: another content folder beside this one (its name only); its curators and
+//             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
 // (default text/markdown; also text/plain, image/svg+xml, application/json). Only Markdown may say
 // {{a}} or {{b}} for a curator's name; any other type is published byte for byte, and an SVG with
@@ -34,6 +42,7 @@ export const TEXT_TYPES: readonly string[] = [
   'text/plain',
   'image/svg+xml',
   'application/json',
+  'text/css',
 ];
 
 /**
@@ -52,7 +61,14 @@ export function svgProblem(svg: string): string | undefined {
 }
 
 export type Step =
-  | { readonly id: string; readonly by: CuratorKey; readonly do: 'folder'; readonly name: string }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'folder';
+      readonly name: string;
+      /** The curator's own earlier folder it goes in; absent, the curator's home. */
+      readonly in?: string;
+    }
   | {
       readonly id: string;
       readonly by: CuratorKey;
@@ -90,7 +106,31 @@ export type Step =
       readonly by: CuratorKey;
       readonly do: 'adopt';
       readonly revision: string;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'poll';
+      readonly in: string;
+      readonly name: string;
+      readonly question: string;
+      readonly choices: readonly { readonly label: string; readonly target: string }[];
+      readonly gate: PollGate;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'vote';
+      readonly poll: string;
+      readonly choice: number;
     };
+
+/**
+ * Which gate a poll step counts through: "test" is contracts-v2's TestGate (anyone can let anyone
+ * vote; readers label it TEST), for rehearsals; "biomapper" is the BiomapperGate over Humanode's
+ * BiomapperLog on the chain, in its current generation.
+ */
+export type PollGate = 'test' | 'biomapper';
 
 /** A checked seed: names as given, every text read and rendered. */
 export interface Seed {
@@ -118,15 +158,49 @@ const fail = (where: string, what: string): never => {
 const str = (v: unknown, where: string): string =>
   typeof v === 'string' && v.length > 0 ? v : fail(where, 'expected a non-empty string');
 
-/** Reads a content folder. `names` overrides the curators' names (the local demo's flags). */
-export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>>): Seed {
+const readDoc = (dir: string): Record<string, unknown> => {
   let doc: unknown;
   try {
     doc = JSON.parse(readFileSync(join(dir, 'seed.json'), 'utf8'));
   } catch (e) {
     return fail(join(dir, 'seed.json'), e instanceof Error ? e.message : 'unreadable');
   }
-  return parseSeed(doc, (file) => readText(dir, file), names);
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc))
+    return fail(join(dir, 'seed.json'), 'not a JSON object');
+  return doc as Record<string, unknown>;
+};
+
+/** Where a step's text files are read from: its own content folder, or the one it extends. */
+const ORIGIN = Symbol('origin');
+
+/** Reads a content folder. `names` overrides the curators' names (the local demo's flags). */
+export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>>): Seed {
+  const doc = readDoc(dir);
+  if (doc.extends === undefined) return parseSeed(doc, (file) => readText(dir, file), names);
+  const base = doc.extends;
+  if (typeof base !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(base))
+    return fail('extends', 'the name of a content folder beside this one');
+  const baseDir = join(dir, '..', base);
+  const parent = readDoc(baseDir);
+  if (parent.extends !== undefined)
+    return fail('extends', `${base} extends another: one level only`);
+  if (parent.schema !== doc.schema) return fail('extends', `${base} has another schema`);
+  if (!Array.isArray(parent.steps) || !Array.isArray(doc.steps))
+    return fail('steps', 'expected a list');
+  const tagged = (steps: unknown[], origin: 'base' | 'own') =>
+    steps.map((s) =>
+      typeof s === 'object' && s !== null ? Object.assign({}, s, { [ORIGIN]: origin }) : s,
+    );
+  const merged = {
+    schema: doc.schema,
+    curators: doc.curators ?? parent.curators,
+    steps: [...tagged(parent.steps, 'base'), ...tagged(doc.steps, 'own')],
+  };
+  return parseSeed(
+    merged,
+    (file, step) => readText(step?.[ORIGIN] === 'base' ? baseDir : dir, file),
+    names,
+  );
 }
 
 /** A text file named by seed.json: a relative path that stays inside the content folder. */
@@ -144,10 +218,10 @@ function readText(dir: string, file: string): string {
   return text;
 }
 
-/** Checks a parsed seed.json; `read` returns a text file's contents. */
+/** Checks a parsed seed.json; `read` returns a text file's contents (for the step that names it). */
 export function parseSeed(
   doc: unknown,
-  read: (file: string) => string,
+  read: (file: string, step?: Record<PropertyKey, unknown>) => string,
   override: Partial<Record<CuratorKey, string>> = {},
 ): Seed {
   if (typeof doc !== 'object' || doc === null) return fail('seed.json', 'not a JSON object');
@@ -164,8 +238,13 @@ export function parseSeed(
   if (!Array.isArray(d.steps) || d.steps.length === 0) return fail('steps', 'expected a list');
 
   /** A text file's content: Markdown gets the names; any other type goes byte for byte. */
-  const render = (file: string, where: string, mediaType: string): string => {
-    const raw = read(file);
+  const render = (
+    file: string,
+    where: string,
+    mediaType: string,
+    step: Record<PropertyKey, unknown>,
+  ): string => {
+    const raw = read(file, step);
     const text =
       mediaType === MARKDOWN
         ? raw.replace(/\{\{(\w+)\}\}/g, (_, k: string) =>
@@ -190,7 +269,7 @@ export function parseSeed(
   };
   const withText = (s: Record<string, unknown>, where: string) => {
     const mediaType = typeOf(s.mediaType, where);
-    return { text: render(str(s.text, `${where}.text`), where, mediaType), mediaType };
+    return { text: render(str(s.text, `${where}.text`), where, mediaType, s), mediaType };
   };
 
   const kinds = new Map<string, Step['do']>();
@@ -203,6 +282,8 @@ export function parseSeed(
     return id;
   };
   const owner = new Map<string, CuratorKey>();
+  /** Each poll step's number of choices. */
+  const polls = new Map<string, number>();
 
   const steps = d.steps.map((raw: unknown, i: number): Step => {
     const s = (raw ?? {}) as Record<string, unknown>;
@@ -217,7 +298,15 @@ export function parseSeed(
     let step: Step;
     switch (s.do) {
       case 'folder':
-        step = { id, by, do: 'folder', name: str(s.name, `${where}.name`) };
+        step = {
+          id,
+          by,
+          do: 'folder',
+          name: str(s.name, `${where}.name`),
+          ...(s.in === undefined ? {} : { in: need(s.in, `${where}.in`, ['folder']) }),
+        };
+        if (step.in !== undefined && owner.get(step.in) !== by)
+          fail(`${where}.in`, "a folder goes in its own curator's folder");
         break;
       case 'file':
         step = {
@@ -269,8 +358,46 @@ export function parseSeed(
           revision: need(s.revision, `${where}.revision`, ['file', 'edit']),
         };
         break;
+      case 'poll': {
+        if (!Array.isArray(s.choices) || s.choices.length < 2 || s.choices.length > 256)
+          fail(`${where}.choices`, 'expected a list of 2 to 256 choices');
+        const choices = (s.choices as unknown[]).map((c, j) => {
+          const x = (c ?? {}) as Record<string, unknown>;
+          return {
+            label: str(x.label, `${where}.choices[${j}].label`),
+            target: need(x.target, `${where}.choices[${j}].target`, ['file', 'edit']),
+          };
+        });
+        if (s.gate !== 'test' && s.gate !== 'biomapper')
+          fail(`${where}.gate`, 'expected "test" or "biomapper"');
+        step = {
+          id,
+          by,
+          do: 'poll',
+          in: need(s.in, `${where}.in`, ['folder']),
+          name: str(s.name, `${where}.name`),
+          question: str(s.question, `${where}.question`),
+          choices,
+          gate: s.gate as PollGate,
+        };
+        polls.set(id, choices.length);
+        break;
+      }
+      case 'vote': {
+        const poll = need(s.poll, `${where}.poll`, ['poll']);
+        const n = polls.get(poll) ?? 0;
+        if (
+          typeof s.choice !== 'number' ||
+          !Number.isInteger(s.choice) ||
+          s.choice < 0 ||
+          s.choice >= n
+        )
+          fail(`${where}.choice`, `a choice's index, 0 to ${n - 1}`);
+        step = { id, by, do: 'vote', poll, choice: s.choice as number };
+        break;
+      }
       default:
-        return fail(`${where}.do`, 'expected folder, file, link, tag, edit or adopt');
+        return fail(`${where}.do`, 'expected folder, file, link, tag, edit, adopt, poll or vote');
     }
     kinds.set(id, step.do);
     owner.set(id, by);

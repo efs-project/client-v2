@@ -98,6 +98,7 @@ export async function seedArcade(
       },
       journal: memoryJournal(),
       sent: () => {},
+      wallet,
     };
   };
   const { outputs, accounts } = await runSeed({
@@ -132,4 +133,59 @@ export async function seedArcade(
     editorA: accounts.a,
     editorB: accounts.b,
   };
+}
+
+/**
+ * Arachnid's deterministic deployment proxy, as anvil installs it by default at
+ * POLL_ARTIFACTS.factory.address. `@efs/fixture`'s anvil leaves it out, so a test pack with a poll
+ * puts it back (local chains only) before the poll contracts are deployed through it.
+ */
+const CREATE2_FACTORY_CODE =
+  '0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3';
+
+/**
+ * Seeds a small content pack (tools/seed/content.ts format) on a local test chain, as the two
+ * editors, deploying the poll contracts if it has a poll. Returns each step's object id: a
+ * folder's directory or a file's subject.
+ */
+export async function seedPack(chain: Chain, dir: string): Promise<Record<string, string>> {
+  const [{ POLL_ARTIFACTS }, { memoryJournal }] = await Promise.all([
+    import('../seed/poll/contracts.ts'),
+    import('@efs/sdk/actions'),
+  ]);
+  const rpc = rpcTo(chain.rpcUrl);
+  const factory = POLL_ARTIFACTS.factory.address;
+  if (((await rpc('eth_getCode', [factory, 'latest'])) as string) === '0x')
+    await rpc('anvil_setCode', [factory, CREATE2_FACTORY_CODE]);
+  const curator = (index: number): CuratorSetup => {
+    const account = chain.accounts.unlocked[index]?.toLowerCase();
+    if (!account) throw new Error(`no anvil account #${index}`);
+    const wallet = anvilWallet(rpc, account);
+    return {
+      account,
+      authorizer: {
+        kind: 'eip1193',
+        profile: 'direct',
+        provider: wallet,
+        account: account as never,
+      },
+      journal: memoryJournal(),
+      sent: () => {},
+      wallet,
+    };
+  };
+  const { outputs } = await runSeed({
+    rpcUrl: chain.rpcUrl,
+    deployment: chain.deployment,
+    seed: loadSeed(dir, DEFAULT_NAMES),
+    curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
+    progress: memoryProgress(),
+    localChain: true,
+  });
+  const ids: Record<string, string> = {};
+  for (const [id, o] of outputs) {
+    if (o.kind === 'folder') ids[id] = o.ref.directory as string;
+    else if (o.kind === 'file') ids[id] = o.subject as string;
+  }
+  return ids;
 }

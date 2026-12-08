@@ -15,7 +15,7 @@ import type { DraftStore } from './drafts.ts';
 import type { NetworkState } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
 import type { CheckResult, Draft, Unconfirmed } from './saves-state.ts';
-import type { WriterAvailability } from './writer-state.ts';
+import type { CallWallet, WriterAvailability } from './writer-state.ts';
 
 /** One pane in a layout: which view, and optionally its share of the width (0–1). */
 export interface PaneSpec {
@@ -58,6 +58,12 @@ export interface SavingHost {
   batch(): 'auto' | 'never';
   /** The writer for the connected account, created on first use; undefined unless READY. */
   writer(): Promise<EfsWriter | undefined>;
+  /**
+   * The connected wallet, for one plain call outside the EFS write path that the person reviewed
+   * and confirmed (a poll vote: the SDK's sendVote asks the wallet once). Undefined unless READY.
+   * Never for anything sent without that click; never kept.
+   */
+  callWallet(): CallWallet | undefined;
   /** The saves the banner shows (open, confirming, just saved), newest first. */
   readonly saves: ReadonlySignal<readonly SequenceProgress[]>;
   /**
@@ -125,6 +131,13 @@ export interface AppHost {
    * upload dialog sends anything to it, so every request goes to an endpoint Settings shows.
    */
   saveSwarmUpload(value: SwarmUploadSetting): Promise<'SAVED' | 'FAILED'>;
+  /** Folders viewed plain on the network in view (their poll's theme off), by folder key. */
+  readonly plainViews: ReadonlySignal<ReadonlySet<string>>;
+  /**
+   * Views a folder plain, or with its theme again: the person's local setting (the Settings
+   * record), never on chain, no wallet.
+   */
+  setPlainView(folder: string, plain: boolean): Promise<'SAVED' | 'FAILED'>;
 }
 
 export interface AppMount {

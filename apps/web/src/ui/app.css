@@ -624,3 +624,190 @@ wa-dialog.efs-folder-save wa-button::part(base) {
   padding: 0;
   list-style: none;
 }
+
+/* A folder's poll and what it chose sit in the Overview's chrome, outside the folder's own area. */
+efs-files-poll {
+  display: block;
+}
+
+efs-files-overview > * + * {
+  margin-block-start: var(--wa-space-s);
+}
+
+.efs-view-bar-row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.efs-view-caption,
+.efs-view-why,
+.efs-view-dropped {
+  margin: 0;
+}
+
+.efs-view-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-block-size: 24px;
+}
+
+/* The folder's own area (apps/files/folder-view.ts): a theme applies only inside it, and nothing
+   inside paints outside its box, fixes itself to the page, stacks above the chrome, or changes a
+   counter outside it. */
+efs-files-folder-view {
+  display: block;
+  position: relative;
+  contain: layout paint style;
+  isolation: isolate;
+  overflow: clip;
+}
+
+/* Themed, the area has a visible edge and a gap below the chrome, so a theme styling real entries
+   can't pass for the poll or its buttons just above it (docs/design/themes.md). */
+efs-files-folder-view[data-themed] {
+  margin-block-start: var(--wa-space-xs);
+  border: 2px dashed var(--wa-color-text-quiet);
+  border-radius: var(--wa-border-radius-m);
+}
+
+.efs-view-edge {
+  margin: 0;
+  margin-block-start: var(--wa-space-m);
+}
+
+/* The folder's own area, plain: its parts spaced like the rest of the Overview. */
+.efs-view {
+  display: grid;
+  gap: var(--wa-space-m);
+}
+
+/* The plain view's entries (the theme surface, docs/design/themes.md). */
+.efs-view-list-title {
+  margin: 0;
+  font-size: var(--wa-font-size-m);
+}
+
+.efs-view-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--wa-space-3xs);
+}
+
+.efs-view-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--wa-space-xs);
+}
+
+.efs-view-name {
+  min-block-size: 24px;
+  font: inherit;
+  color: var(--wa-color-text-link);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: start;
+}
+
+.efs-view-kind,
+.efs-view-size {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+}
+
+.efs-poll-head {
+  align-items: center;
+}
+
+.efs-poll-title {
+  margin: 0;
+  font-size: var(--wa-font-size-m);
+}
+
+.efs-poll-question {
+  margin: 0;
+  font-weight: var(--wa-font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.efs-poll-gate,
+.efs-poll-decided {
+  margin: 0;
+}
+
+/* The gate's mark (TEST, verified humans, custom gate): beside the result and on each vote button.
+   The outline uses text-quiet, which keeps 3:1 on every surface. */
+.efs-poll-mark {
+  display: inline-block;
+  margin-inline-start: var(--wa-space-2xs);
+  padding-inline: var(--wa-space-2xs);
+  border: var(--wa-border-width-s) solid var(--wa-color-text-quiet);
+  border-radius: var(--wa-border-radius-s);
+  font-size: var(--wa-font-size-2xs);
+  font-weight: var(--wa-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.efs-poll-mark[data-variant="warning"] {
+  border-color: var(--wa-color-warning-on-quiet);
+  color: var(--wa-color-warning-on-quiet);
+}
+
+.efs-poll-mark[data-variant="success"] {
+  border-color: var(--wa-color-success-on-quiet);
+  color: var(--wa-color-success-on-quiet);
+}
+
+.efs-poll-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.efs-poll-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-2xs);
+  padding: var(--wa-space-xs);
+  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  border-radius: var(--wa-border-radius-m);
+}
+
+.efs-poll-choice[data-winner] {
+  border-color: var(--wa-color-brand-on-quiet);
+}
+
+.efs-poll-choice-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--wa-space-xs);
+  overflow-wrap: anywhere;
+}
+
+.efs-poll-meter {
+  inline-size: 100%;
+  block-size: 0.5rem;
+}
+
+.efs-poll-shown,
+.efs-poll-yours {
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.efs-poll-you p,
+.efs-poll-verify,
+.efs-poll-review-what,
+.efs-poll-review-gate,
+.efs-poll-cost {
+  margin: 0;
+}

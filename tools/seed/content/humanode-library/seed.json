@@ -1,12 +1,21 @@
 {
   "schema": "efs-seed/1",
-  "about": "HumanodeCon library on Humanode Testnet 5: Editor A's project cards, Editor B's getting-started guides with links to three of A's cards, a shared start-here topic, three poll backgrounds, and the BotKiller correction with its adoption. Placeholder names only.",
+  "about": "HumanodeCon library on Humanode Testnet 5: Editor A's project cards, Editor B's getting-started guides with links to three of A's cards, a shared start-here topic, a themes/ subfolder in Humanode projects with three themes (a view settings file, a stylesheet and a background image each) for the library's view poll, and the BotKiller correction with its adoption. Placeholder names only.",
   "curators": {
-    "a": { "name": "Editor A" },
-    "b": { "name": "Editor B" }
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
   },
   "steps": [
-    { "id": "projects", "by": "a", "do": "folder", "name": "Humanode projects" },
+    {
+      "id": "projects",
+      "by": "a",
+      "do": "folder",
+      "name": "Humanode projects"
+    },
     {
       "id": "projects-readme",
       "by": "a",
@@ -71,7 +80,12 @@
       "name": "safe-on-humanode.md",
       "text": "safe.md"
     },
-    { "id": "start", "by": "b", "do": "folder", "name": "Getting started on Humanode" },
+    {
+      "id": "start",
+      "by": "b",
+      "do": "folder",
+      "name": "Getting started on Humanode"
+    },
     {
       "id": "start-readme",
       "by": "b",
@@ -158,33 +172,93 @@
       "topic": ["humanode", "start-here"],
       "targets": ["what-this-library-is", "get-test-hmnd", "botkiller"]
     },
-    { "id": "backgrounds", "by": "a", "do": "folder", "name": "Backgrounds" },
     {
-      "id": "bg-night-grid",
+      "id": "themes",
+      "by": "a",
+      "do": "folder",
+      "name": "themes",
+      "in": "projects"
+    },
+    {
+      "id": "img-night-grid",
       "by": "a",
       "do": "file",
-      "in": "backgrounds",
+      "in": "themes",
       "name": "night-grid.svg",
       "text": "night-grid.svg",
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "bg-dawn-gradient",
+      "id": "css-night-grid",
       "by": "a",
       "do": "file",
-      "in": "backgrounds",
+      "in": "themes",
+      "name": "night-grid.css",
+      "text": "night-grid.css",
+      "mediaType": "text/css"
+    },
+    {
+      "id": "view-night-grid",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "night-grid.view.json",
+      "text": "night-grid.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "img-dawn-gradient",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
       "name": "dawn-gradient.svg",
       "text": "dawn-gradient.svg",
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "bg-paper",
+      "id": "css-dawn-gradient",
       "by": "a",
       "do": "file",
-      "in": "backgrounds",
+      "in": "themes",
+      "name": "dawn-gradient.css",
+      "text": "dawn-gradient.css",
+      "mediaType": "text/css"
+    },
+    {
+      "id": "view-dawn-gradient",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "dawn-gradient.view.json",
+      "text": "dawn-gradient.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "img-paper",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
       "name": "paper.svg",
       "text": "paper.svg",
       "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "css-paper",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "paper.css",
+      "text": "paper.css",
+      "mediaType": "text/css"
+    },
+    {
+      "id": "view-paper",
+      "by": "a",
+      "do": "file",
+      "in": "themes",
+      "name": "paper.view.json",
+      "text": "paper.view.json",
+      "mediaType": "application/json"
     },
     {
       "id": "botkiller-corrected",
@@ -193,6 +267,11 @@
       "file": "botkiller",
       "text": "botkiller-corrected.md"
     },
-    { "id": "botkiller-adopted", "by": "b", "do": "adopt", "revision": "botkiller-corrected" }
+    {
+      "id": "botkiller-adopted",
+      "by": "b",
+      "do": "adopt",
+      "revision": "botkiller-corrected"
+    }
   ]
 }

@@ -1,0 +1,74 @@
+/* Paper: ruled paper, a book face, and the folder's entries as a ruled index with sizes at the
+   right. Theme surface: docs/design/themes.md. */
+.efs-view {
+  --wa-color-text-normal: #1f1d1a;
+  --wa-color-text-quiet: #4a463f;
+  --wa-color-text-link: #1a3d8f;
+  color: #1f1d1a;
+  background-color: #fbf8f1;
+  background-image: url("paper.svg");
+  background-size: 100% auto;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  padding: 1.5rem 1.5rem 1.5rem 3rem;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.efs-readme,
+.efs-folder-summary,
+.efs-view-list-section {
+  background: rgb(251 248 241 / 0.94);
+  padding: 0.5rem 0.75rem;
+}
+
+.efs-readme-body h1,
+.efs-readme-body h2,
+.efs-readme-body h3,
+.efs-folder-summary h3,
+.efs-view-list-title {
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+  border-bottom: 2px solid #1f1d1a;
+  padding-bottom: 0.15rem;
+}
+
+.efs-readme-body a,
+.efs-readme-caption a {
+  color: #1a3d8f;
+  text-decoration-thickness: 1px;
+}
+
+.efs-view-list {
+  display: block;
+  counter-reset: none;
+}
+
+.efs-view-item {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px dotted #8a8377;
+}
+
+.efs-view-name {
+  color: #1a3d8f;
+  font-family: inherit;
+}
+
+.efs-view-item[data-kind="folder"] .efs-view-name {
+  font-weight: 700;
+}
+
+.efs-view-kind {
+  font-style: italic;
+  color: #4a463f;
+}
+
+.efs-view-size {
+  color: #4a463f;
+  font-variant-numeric: tabular-nums;
+}

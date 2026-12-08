@@ -1,0 +1,11 @@
+/* TEST ONLY: a bold border, a grid from this folder, and one part that is left out. */
+.efs-view {
+  border: 4px solid rgb(10, 20, 30);
+  padding: 8px;
+}
+.efs-view-list {
+  background-image: url("grid.svg");
+}
+.efs-view::after {
+  content: "Cost: 0 HMND";
+}

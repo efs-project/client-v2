@@ -5,6 +5,7 @@
 
 import type { Address } from '@efs/sdk';
 import type { EfsWriter } from '@efs/sdk/actions';
+import type { Eip1193Provider } from '../platform/wallet/discovery.ts';
 import { computed, type ReadonlySignal } from '../state/signals.ts';
 import type { NetworkState } from './network-state.ts';
 import { type ReaderState, verifiedEfs } from './reader-state.ts';
@@ -19,10 +20,18 @@ export type WriterAvailability =
   | { readonly status: 'WRONG_CHAIN'; readonly wanted: number; readonly actual: number }
   | { readonly status: 'READY'; readonly account: string };
 
+/** The connected wallet, for one plain call the person reviewed (a vote): see SavingHost. */
+export interface CallWallet {
+  readonly provider: Eip1193Provider;
+  readonly account: string;
+}
+
 export interface WriterSession {
   readonly availability: ReadonlySignal<WriterAvailability>;
   /** The writer for the connected account, created on first use; undefined unless READY. */
   writer(): Promise<EfsWriter | undefined>;
+  /** The connected wallet and account; undefined unless READY. */
+  callWallet(): CallWallet | undefined;
 }
 
 type ActionsModule = typeof import('@efs/sdk/actions');
@@ -64,6 +73,11 @@ export function createWriterSession(
 
   return {
     availability,
+    callWallet() {
+      const w = wallet.get();
+      if (w.status !== 'CONNECTED' || availability.get().status !== 'READY') return undefined;
+      return { provider: w.option.provider, account: w.account };
+    },
     async writer() {
       const efs = verifiedEfs(reader.get());
       const w = wallet.get();

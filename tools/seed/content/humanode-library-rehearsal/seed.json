@@ -1,0 +1,44 @@
+{
+  "schema": "efs-seed/1",
+  "about": "REHEARSAL ONLY. The Humanode library (../humanode-library, every step) plus its view poll in \"Humanode projects\" (view.poll.json), choosing between the three themes in its themes/ subfolder, counted through contracts-v2's TEST gate, where anyone can let anyone vote, so the two curators can vote without being biomapped. The client labels this poll TEST. For a local chain or a test network; the real poll counts through the Biomapper gate.",
+  "extends": "humanode-library",
+  "steps": [
+    {
+      "id": "view-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "projects",
+      "name": "view.poll.json",
+      "question": "Which theme should the Humanode library use?",
+      "choices": [
+        {
+          "label": "Night grid",
+          "target": "view-night-grid"
+        },
+        {
+          "label": "Dawn gradient",
+          "target": "view-dawn-gradient"
+        },
+        {
+          "label": "Paper",
+          "target": "view-paper"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-a",
+      "by": "a",
+      "do": "vote",
+      "poll": "view-poll",
+      "choice": 1
+    },
+    {
+      "id": "vote-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "view-poll",
+      "choice": 1
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+/* Dawn gradient: warm light, a serif voice, and the folder's entries as rounded chips that flow.
+   Theme surface: docs/design/themes.md. */
+.efs-view {
+  --wa-color-text-normal: #2a1f4a;
+  --wa-color-text-quiet: #4f4470;
+  --wa-color-text-link: #6a1b74;
+  color: #2a1f4a;
+  background-color: #f6e7d8;
+  background-image: url("dawn-gradient.svg");
+  background-size: cover;
+  background-position: center;
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  padding: 1.25rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.efs-readme,
+.efs-folder-summary,
+.efs-view-list-section {
+  background: rgb(255 249 242 / 0.95);
+  border-radius: 18px;
+  padding: 1rem 1.25rem;
+  box-shadow: 0 6px 24px rgb(42 31 74 / 0.18);
+}
+
+.efs-readme-body h1,
+.efs-readme-body h2,
+.efs-readme-body h3,
+.efs-folder-summary h3,
+.efs-view-list-title {
+  color: #3b1f5e;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.efs-readme-body a,
+.efs-readme-caption a {
+  color: #6a1b74;
+}
+
+.efs-view-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.efs-view-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: #fbe3cf;
+  border: 1px solid #d9a77f;
+}
+
+.efs-view-item[data-kind="folder"] {
+  background: #eadcf7;
+  border-color: #9b7cc9;
+}
+
+.efs-view-name {
+  color: #6a1b74;
+  font-family: inherit;
+}
+
+.efs-view-kind {
+  display: none;
+}
+
+.efs-view-size {
+  color: #4f4470;
+  font-size: 0.8rem;
+}

@@ -1,21 +1,21 @@
 {
-  "about": "One-person-one-vote poll for the library's background. Not an efs-seed/1 step: the client maps this to a poll step later. Candidates are file steps in seed.json (folder step \"backgrounds\", curator a).",
-  "question": "Which background should the Humanode library use?",
+  "about": "One-person-one-vote poll for the library's view: the governed folder is \"Humanode projects\" (folder step \"projects\", curator a), which holds the poll file view.poll.json. Candidates are view settings files (efs-view/1) in its themes/ subfolder; each names a theme as a path from the poll's folder. Not an efs-seed/1 step: humanode-library-rehearsal maps it to a poll step.",
+  "question": "Which theme should the Humanode library use?",
   "candidates": [
     {
-      "step": "bg-night-grid",
-      "file": "night-grid.svg",
-      "description": "Night grid: a dark blue sky with a faint square grid and a few small stars."
+      "step": "view-night-grid",
+      "file": "themes/night-grid.view.json",
+      "description": "Night grid: a dark sky with a faint grid, monospace type, and the entries as a grid of cards."
     },
     {
-      "step": "bg-dawn-gradient",
-      "file": "dawn-gradient.svg",
-      "description": "Dawn gradient: deep indigo fading to lavender and cream, with soft light low in the middle."
+      "step": "view-dawn-gradient",
+      "file": "themes/dawn-gradient.view.json",
+      "description": "Dawn gradient: indigo fading to cream, a serif voice, and the entries as rounded chips that flow."
     },
     {
-      "step": "bg-paper",
-      "file": "paper.svg",
-      "description": "Paper: warm off-white with faint ruled lines and a pale margin line."
+      "step": "view-paper",
+      "file": "themes/paper.view.json",
+      "description": "Paper: warm ruled paper, a book face, and the entries as a ruled index with sizes at the right."
     }
   ]
 }

@@ -31,8 +31,12 @@ import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
 import { type FolderNav, parentKey, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import type { PollWinner } from './poll.ts';
+import { pollRow } from './poll-model.ts';
 import { type PreviewReads, runPreview } from './preview-model.ts';
 import type { PlaceLink } from './topic.ts';
+import { loadView } from './view-load.ts';
+import type { PlainWhy } from './view-model.ts';
 import { authorLabel } from './who.ts';
 
 const loadReads = async (): Promise<PreviewReads> => {
@@ -46,6 +50,18 @@ type Readme =
   | { readonly phase: 'shown'; readonly blocks: readonly Block[]; readonly truncated: boolean }
   /** Found, but not shown: too large, not verified text, or not readable now. */
   | { readonly phase: 'not-shown'; readonly why: 'too-large' | 'not-text' | 'unavailable' };
+
+/** The view the folder's poll chose: being read, applied, or plain with why. */
+type FolderViewState =
+  | { readonly phase: 'none' }
+  | { readonly phase: 'loading'; readonly label: string }
+  | {
+      readonly phase: 'themed';
+      readonly label: string;
+      readonly sheet: CSSStyleSheet;
+      readonly dropped: number;
+    }
+  | { readonly phase: 'plain'; readonly label: string; readonly why: PlainWhy };
 
 /** The folder's README: README.md first, else a readme.md in any case. Files only. */
 export function readmeRow(rows: readonly FolderRow[]): FolderRow | undefined {
@@ -82,6 +98,16 @@ export class EfsFilesOverview extends EfsElement {
   /** Bumped when a save of the README lands, so it is read again. */
   #generation = state(0);
   #synced = new Set<string>();
+  /** What the folder's poll chose (poll.ts), for the folder it was read in; undefined without. */
+  #winner = state<{ readonly folder: string; readonly winner: PollWinner } | undefined>(undefined);
+  /** The chosen view, read for `key` (view-load.ts). */
+  #view = state<FolderViewState>({ phase: 'none' });
+  #viewKey: string | undefined;
+  #viewRun: AbortController | undefined;
+  /** The plain-view switch is being saved (a local setting). */
+  #savingPlain = state(false);
+  /** prefers-reduced-motion: reduce, followed live (a change reads the theme again). */
+  #reduceMotion = state(false);
 
   protected override createRenderRoot() {
     return this;
@@ -127,7 +153,66 @@ export class EfsFilesOverview extends EfsElement {
         }
       }
     });
-    scope.signal.addEventListener('abort', () => this.#run?.abort());
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    this.#reduceMotion.set(motion.matches);
+    motion.addEventListener('change', () => this.#reduceMotion.set(motion.matches), {
+      signal: scope.signal,
+    });
+    // The poll's winner, read for the folder on screen: its settings, then its theme.
+    effect(scope, () => {
+      const reduceMotion = this.#reduceMotion.get();
+      const efs = verifiedEfs(this.host.reader.get());
+      const s = this.shown.get();
+      const w = this.#winner.get();
+      const here = s?.phase === 'page' && !this.place?.get() ? parentKey(s.folder) : undefined;
+      const won =
+        w && here && w.folder === here && pollRow(s?.phase === 'page' ? s.rows : [])
+          ? w.winner
+          : undefined;
+      const key = efs && won && here ? `${here}|${won.target}|${reduceMotion}` : undefined;
+      if (key === this.#viewKey) return;
+      this.#viewKey = key;
+      this.#viewRun?.abort();
+      if (!key || !efs || !won || s?.phase !== 'page') {
+        queueMicrotask(() => this.#view.set({ phase: 'none' }));
+        return;
+      }
+      const run = new AbortController();
+      this.#viewRun = run;
+      const folder = s.folder;
+      const lens = placeLens(efs, folder, readerOf(this.host));
+      queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
+      loadView({
+        efs,
+        target: won.target,
+        folder,
+        lens,
+        signal: run.signal,
+        reducedMotion: reduceMotion,
+      })
+        .then((v) => {
+          if (run.signal.aborted) return;
+          this.#view.set(
+            v.phase === 'themed'
+              ? {
+                  phase: 'themed',
+                  label: won.label,
+                  sheet: v.theme.sheet,
+                  dropped: v.theme.dropped,
+                }
+              : { phase: 'plain', label: won.label, why: v.why },
+          );
+        })
+        .catch((error: unknown) => {
+          if (run.signal.aborted) return;
+          console.error(error);
+          this.#view.set({ phase: 'plain', label: won.label, why: 'theme-unreadable' });
+        });
+    });
+    scope.signal.addEventListener('abort', () => {
+      this.#run?.abort();
+      this.#viewRun?.abort();
+    });
   }
 
   #read(efs: Efs | undefined, subject: string | undefined, lens: Lens | undefined): void {
@@ -264,7 +349,210 @@ export class EfsFilesOverview extends EfsElement {
     this.host.openLink(readmeLink);
   }
 
+  /** The folder's poll, in the chrome above its own area: it chooses the folder's view. */
+  #poll(s: Extract<ListingState, { phase: 'page' }>) {
+    const row = pollRow(s.rows);
+    const efs = verifiedEfs(this.host.reader.get());
+    if (row?.target?.kind !== 'file' || !efs) return nothing;
+    return html`<efs-files-poll
+      .host=${this.host}
+      .efs=${efs}
+      .file=${row.target}
+      .lens=${placeLens(efs, s.folder, readerOf(this.host))}
+      .onWinner=${(winner: PollWinner | undefined) => {
+        const folder = parentKey(s.folder);
+        const was = this.#winner.get();
+        if (was?.folder === folder && was.winner.target === winner?.target) return;
+        this.#winner.set(winner ? { folder, winner } : undefined);
+      }}
+    ></efs-files-poll>`;
+  }
+
   override render() {
+    const s = this.shown.get();
+    const t = this.host.translator.t.bind(this.host.translator);
+    const page = s?.phase === 'page' && !this.place?.get() && !readerNotice(this, this.host, t);
+    const poll = page && s?.phase === 'page' ? this.#poll(s) : nothing;
+    const view = this.#view.get();
+    const plain = s?.phase === 'page' && this.host.plainViews.get().has(parentKey(s.folder));
+    const theme = view.phase === 'themed' && !plain ? view.sheet : undefined;
+    // Chrome first (what the poll chose, the plain-view switch, the poll itself), then the
+    // folder's own area, where only the theme applies.
+    const actions = page && s?.phase === 'page' ? this.#readmeActions(s) : nothing;
+    // Themed, a chrome line marks where the folder's own look begins.
+    const edge = theme
+      ? html`<p class="efs-quiet efs-view-edge">${t('files.view.edge')}</p>`
+      : nothing;
+    return html`${page && s?.phase === 'page' ? this.#viewBar(s, view, plain) : nothing}${poll}${actions}${edge}
+      <efs-files-folder-view .content=${this.#content()} .theme=${theme}></efs-files-folder-view>`;
+  }
+
+  /** What the folder's poll chose, and the switch that views this folder plain (chrome). */
+  #viewBar(s: Extract<ListingState, { phase: 'page' }>, view: FolderViewState, plain: boolean) {
+    if (view.phase === 'none' || !pollRow(s.rows)) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    const folder = parentKey(s.folder);
+    const line =
+      view.phase === 'loading'
+        ? html`<wa-spinner></wa-spinner> ${t('files.view.loading', { label: view.label })}`
+        : plain
+          ? t('files.view.plainOn', { label: view.label })
+          : view.phase === 'themed'
+            ? t('files.view.themed', { label: view.label })
+            : t('files.view.notUsed', { label: view.label });
+    return html`<div class="wa-stack wa-gap-2xs efs-view-bar" data-phase=${view.phase}>
+      <div class="wa-cluster wa-gap-s efs-view-bar-row">
+        <p class="efs-view-caption" role="status">${line}</p>
+        <label class="efs-view-plain">
+          <input
+            type="checkbox"
+            .checked=${plain}
+            ?disabled=${this.#savingPlain.get()}
+            @change=${async (event: Event) => {
+              const box = event.target as HTMLInputElement;
+              this.#savingPlain.set(true);
+              const r = await this.host.setPlainView(folder, box.checked);
+              this.#savingPlain.set(false);
+              if (r !== 'SAVED') box.checked = !box.checked;
+            }}
+          />
+          ${t('files.view.plain')}
+        </label>
+      </div>
+      ${
+        view.phase === 'plain' && !plain
+          ? html`<p class="efs-quiet efs-view-why">
+              ${t('files.view.why')} <code translate="no" dir="ltr">${view.why}</code>
+            </p>`
+          : view.phase === 'themed' && view.dropped > 0 && !plain
+            ? html`<p class="efs-quiet efs-view-dropped">
+                ${t('files.view.dropped', { count: view.dropped })}
+              </p>`
+            : nothing
+      }
+    </div>`;
+  }
+
+  /**
+   * The README's Edit or Write button (docs/v1-parity.md, F5), in chrome above the folder's own
+   * area so no theme can hide or restyle it (docs/design/themes.md).
+   */
+  #readmeActions(s: Extract<ListingState, { phase: 'page' }>) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const readme = this.#readme.get();
+    const row = readmeRow(s.rows);
+    const location = this.host.location.get();
+    const readmeLink =
+      row?.target?.kind === 'file' && location.kind === 'realm'
+        ? link({ kind: 'object', subject: row.target.subject })
+        : undefined;
+    // Where this person can write: a folder (an
+    // address's README is its owner's business), never on a shared gateway.
+    const writable =
+      s.folder.kind === 'folder' &&
+      location.kind === 'realm' &&
+      this.composer !== undefined &&
+      !this.host.saving.hosting.shared;
+    // Edit: the README shown (verified text) opens in the Preview's editor.
+    const edit =
+      writable && readme.phase === 'shown' && row?.target?.kind === 'file' && readmeLink
+        ? html`<div class="wa-cluster wa-gap-xs">
+            <wa-button
+              size="s"
+              class="efs-readme-edit"
+              @click=${() => this.#editReadme(s, row, readmeLink)}
+              ><span slot="start">${appIcon('pen-to-square')}</span>${t('files.overview.readmeEdit')}</wa-button
+            >
+          </div>`
+        : nothing;
+    // Write: none on any page of the folder (all read: one on a later page isn't missed).
+    const write =
+      writable && !row && s.next === undefined && location.kind === 'realm'
+        ? html`<div class="wa-cluster wa-gap-xs">
+            <wa-button
+              size="s"
+              class="efs-readme-write"
+              @click=${() => this.#writeReadme(s, location.link)}
+              ><span slot="start">${appIcon('file')}</span>${t('files.overview.readmeWrite')}</wa-button
+            >
+          </div>`
+        : nothing;
+    return html`${edit}${write}`;
+  }
+
+  /** The folder's own area: its README or summary, then its entries (the theme's surface). */
+  #content() {
+    const body = this.#contentBody();
+    const s = this.shown.get();
+    const t = this.host.translator.t.bind(this.host.translator);
+    if (s?.phase !== 'page' || this.place?.get() || readerNotice(this, this.host, t)) return body;
+    return html`${body}${this.#list(s)}`;
+  }
+
+  /**
+   * The folder's entries as its view shows them (docs/design/themes.md, the theme surface):
+   * opening one does what the Entries pane does. Other and invalid rows stay in Entries.
+   */
+  #list(s: Extract<ListingState, { phase: 'page' }>) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const rows = s.rows.filter(
+      (r) =>
+        (r.kind === 'file' && r.target?.kind === 'file') ||
+        (r.kind === 'folder' && r.target?.kind === 'folder'),
+    );
+    if (rows.length === 0) return nothing;
+    const location = this.host.location.get();
+    const efs = verifiedEfs(this.host.reader.get());
+    const lens = efs ? placeLens(efs, s.folder, readerOf(this.host)) : undefined;
+    const item = (row: FolderRow) => {
+      const target = row.target;
+      const name = html`<span class="efs-view-name-text" translate="no" dir="auto">${row.name}</span>`;
+      let open: unknown = nothing;
+      if (row.kind === 'folder' && target?.kind === 'folder') {
+        open = html`<button
+          type="button"
+          class="efs-view-name"
+          @click=${() => {
+            this.nav.open({ folder: target, name: row.name });
+            this.host.openLink(link({ kind: 'object', subject: target.directory as never }));
+          }}
+        >
+          ${name}
+        </button>`;
+      } else if (target?.kind === 'file') {
+        const objectLink = link({ kind: 'object', subject: target.subject });
+        open = html`<a
+          class="efs-view-name"
+          href=${location.kind === 'realm' ? formatRealmRoute(location.realm, objectLink) : nothing}
+          @click=${(event: MouseEvent) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+            event.preventDefault();
+            if (lens) this.nav.rememberLens(target.subject, lens);
+            this.nav.rememberName(target.subject, row.name);
+            this.host.openLink(objectLink);
+          }}
+          >${name}</a
+        >`;
+      }
+      return html`<li class="efs-view-item" data-kind=${row.kind}>
+        ${open}
+        <span class="efs-view-kind">${t(row.kind === 'folder' ? 'files.kind.folder' : 'files.kind.file')}</span>
+        ${
+          row.size !== undefined
+            ? html`<span class="efs-view-size">${t('files.list.size', { size: Number(row.size) })}</span>`
+            : nothing
+        }
+      </li>`;
+    };
+    return html`<section class="wa-stack wa-gap-xs efs-view-list-section" aria-label=${t('files.view.list')}>
+      <h3 class="efs-view-list-title">${t('files.view.list')}</h3>
+      <ul class="efs-view-list">
+        ${rows.map(item)}
+      </ul>
+    </section>`;
+  }
+
+  #contentBody() {
     const t = this.host.translator.t.bind(this.host.translator);
     const notice = readerNotice(this, this.host, t);
     if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
@@ -313,46 +601,15 @@ export class EfsFilesOverview extends EfsElement {
           }
         </p>`
       : nothing;
-    // README actions (docs/v1-parity.md, F5), where this person can write: a folder (an
-    // address's README is its owner's business), never on a shared gateway.
-    const writable =
-      s.folder.kind === 'folder' &&
-      location.kind === 'realm' &&
-      this.composer !== undefined &&
-      !this.host.saving.hosting.shared;
-    // Edit: the README shown (verified text) opens in the Preview's editor.
-    const edit =
-      writable && readme.phase === 'shown' && row?.target?.kind === 'file' && readmeLink
-        ? html`<div class="wa-cluster wa-gap-xs">
-            <wa-button
-              size="s"
-              class="efs-readme-edit"
-              @click=${() => this.#editReadme(s, row, readmeLink)}
-              ><span slot="start">${appIcon('pen-to-square')}</span>${t('files.overview.readmeEdit')}</wa-button
-            >
-          </div>`
-        : nothing;
-    // Write: none on any page of the folder (all read: one on a later page isn't missed).
-    const write =
-      writable && !row && s.next === undefined && location.kind === 'realm'
-        ? html`<div class="wa-cluster wa-gap-xs">
-            <wa-button
-              size="s"
-              class="efs-readme-write"
-              @click=${() => this.#writeReadme(s, location.link)}
-              ><span slot="start">${appIcon('file')}</span>${t('files.overview.readmeWrite')}</wa-button
-            >
-          </div>`
-        : nothing;
     if (readme.phase === 'shown') {
       return html`<section class="wa-stack wa-gap-s efs-readme" aria-label=${t('files.overview.readme')}>
-        ${caption} ${edit}
+        ${caption}
         <div class="efs-readme-body" translate="no" dir="auto">${renderMarkdown(readme.blocks, this.#resolve)}</div>
         ${readme.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
       </section>`;
     }
     return html`<div class="wa-stack wa-gap-m">
-      ${this.#summary(s)} ${write}
+      ${this.#summary(s)}
       ${
         readme.phase === 'reading'
           ? html`<p class="efs-quiet" role="status"><wa-spinner></wa-spinner> ${t('files.overview.readmeReading')}</p>`

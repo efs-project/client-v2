@@ -15,7 +15,7 @@ export type StepOut =
   | { readonly kind: 'folder'; readonly ref: { kind: 'folder'; directory: string; owner?: string } }
   | { readonly kind: 'file'; readonly subject: string; readonly revision: string }
   | { readonly kind: 'edit'; readonly subject: string; readonly revision: string }
-  | { readonly kind: 'link' | 'tag' | 'adopt' };
+  | { readonly kind: 'link' | 'tag' | 'adopt' | 'vote' };
 
 /** One transaction a step sent; gas figures as decimal strings once its receipt was read. */
 export interface TxRecord {

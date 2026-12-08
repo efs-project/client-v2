@@ -12,8 +12,13 @@
 //     the save landed and became final in the moment before the record was written. The second
 //     case is caught by the planners themselves (the name is taken, or the version is already
 //     yours), and stops the run instead of sending.
+//
+// A poll step publishes its poll file the same way (planCreateFile). A vote step is one plain call
+// outside the EFS write path (the SDK's planVote and sendVote, not journaled): it is exactly-once
+// because planVote reads the curator's vote first and answers UNCHANGED when it is already there.
 import type { Authorizer } from '@efs/sdk/actions';
 import type { CuratorKey, Seed, Step } from './content.ts';
+import { allowInTestGate, type Eip1193Like, ensurePollContracts } from './poll/contracts.ts';
 import type { Progress, StepOut, StepRecord, TxRecord } from './progress.ts';
 
 /** One JSON-RPC call. */
@@ -40,6 +45,8 @@ export interface CuratorSetup {
   readonly journal: import('@efs/sdk/actions').Journal;
   /** Every transaction this curator's signer sends is reported here (hash and gas limit). */
   readonly sent: (listener: (tx: { hash: string; gasLimit: bigint }) => void) => void;
+  /** The same account as an EIP-1193 wallet, for plain calls (votes; on a local chain, deploys). */
+  readonly wallet: Eip1193Like;
 }
 
 export interface RunOptions {
@@ -51,7 +58,15 @@ export interface RunOptions {
   readonly log?: (line: string) => void;
   /** How long to keep settling a save that is still in flight before stopping (default 10 minutes). */
   readonly settleTimeoutMs?: number;
+  /**
+   * A local chain: a poll step may deploy the poll contracts it needs (GatedPoll, the TestGate) at
+   * their listed addresses. Never on a real network.
+   */
+  readonly localChain?: boolean;
 }
+
+/** A TEST-gate poll's scope: any 32 bytes; the TestGate lets accounts in per scope. */
+export const TEST_SCOPE = `0x${'0'.repeat(63)}1`;
 
 export interface RunResult {
   readonly outputs: ReadonlyMap<string, StepOut>;
@@ -83,11 +98,12 @@ const why = (r: unknown): string => {
 /** Runs every step not yet done. Throws SeedStop with what to do when a step can't go on. */
 export async function runSeed(o: RunOptions): Promise<RunResult> {
   const log = o.log ?? (() => {});
-  const [{ createEfs }, { createWriter }, files, tags] = await Promise.all([
+  const [{ createEfs }, { createWriter }, files, tags, bio] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/actions'),
     import('@efs/sdk/files'),
     import('@efs/sdk/tags'),
+    import('@efs/sdk/integrations/biomapper'),
   ]);
   type FileRef = import('@efs/sdk/files').FileRef;
   type ParentRef = import('@efs/sdk/files').ParentRef;
@@ -130,7 +146,9 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     switch (step.do) {
       case 'folder':
         return files.planCreateFolder(efs, w, {
-          folder: { kind: 'home', address: me } as ParentRef,
+          folder: (step.in === undefined
+            ? { kind: 'home', address: me }
+            : out(step.in, 'folder').ref) as ParentRef,
           name: step.name,
           lens,
         }) as Promise<Planned>;
@@ -182,6 +200,49 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           lens: efs.lens.mineFirst(me as never, efs.lens.from([from as never])),
         }) as Promise<Planned>;
       }
+      case 'poll': {
+        const chainId = efs.deployment.chainId;
+        const where = await ensurePollContracts(
+          rpc,
+          step.gate,
+          chainId,
+          o.localChain ? { wallet: o.curators[step.by].wallet, from: me } : undefined,
+          log,
+        );
+        let scope = TEST_SCOPE;
+        if (step.gate === 'biomapper') {
+          const g = await bio.currentGeneration(efs);
+          if (g.status !== 'PRESENT')
+            throw new SeedStop(
+              `step ${step.id}: Biomapper's current generation could not be read (${g.status}). Nothing was sent.`,
+            );
+          scope = bio.scopeOfGeneration(g.generation);
+        }
+        const bytes = bio.encodePoll({
+          format: bio.POLL_FORMAT,
+          question: step.question,
+          choices: step.choices.map((c) => ({
+            label: c.label,
+            target: revisionOf(c.target).revision as never,
+          })),
+          count: {
+            kind: 'counter',
+            chainId,
+            counter: where.counter as never,
+            gate: where.gate as never,
+            scope: scope as never,
+          },
+        });
+        return files.planCreateFile(efs, w, {
+          folder: out(step.in, 'folder').ref as ParentRef,
+          name: step.name,
+          content: bytes,
+          mediaType: 'application/json',
+          lens,
+        }) as Promise<Planned>;
+      }
+      case 'vote':
+        throw new Error('seed: a vote step is not planned as a save');
     }
   };
 
@@ -192,7 +253,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         const created = review.created as { kind: 'folder'; directory: string; owner?: string };
         return { kind: 'folder', ref: created };
       }
-      case 'file': {
+      case 'file':
+      case 'poll': {
         const f = review.file as { subject: string };
         return { kind: 'file', subject: f.subject, revision: String(review.revision) };
       }
@@ -201,6 +263,72 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       default:
         return { kind: step.do };
     }
+  };
+
+  /**
+   * A vote: the curator's vote in the poll, as one plain call. On a TEST gate the curator first lets
+   * itself in (anyone may; its own transaction, recorded with the vote's so a plan prices both).
+   * Nothing is sent when the vote is already this one.
+   */
+  const vote = async (step: Extract<Step, { do: 'vote' }>, label: string, digest: string) => {
+    const me = account(step.by);
+    const c = o.curators[step.by];
+    const pollStep = stepOf.get(step.poll);
+    const author = account(pollStep?.by ?? step.by);
+    const opened = await bio.openPoll(efs, fileRef(step.poll), {
+      lens: efs.lens.from([author as never]),
+    });
+    if (opened.status !== 'PRESENT')
+      throw new SeedStop(
+        `${label}: the poll could not be opened (${opened.status}${'why' in opened ? `: ${opened.why}` : ''}). Nothing was sent.`,
+      );
+    const poll = opened.poll;
+    const allow: TxRecord[] = [];
+    if (poll.gate.label === 'TEST' && poll.poll.count.kind === 'counter') {
+      const sentAllow = await allowInTestGate(rpc, c.wallet, me, poll.poll.count.scope, me);
+      if (sentAllow) {
+        allow.push(sentAllow);
+        log(`  let ${me} vote through the TEST gate`);
+      }
+    }
+    const planned = await bio.planVote(efs, { account: me as never, poll, choice: step.choice });
+    if (planned.status === 'UNCHANGED') {
+      const v: StepOut = { kind: 'vote' };
+      o.progress.put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
+      log(`${label}: already this curator's vote (nothing to send)`);
+      return;
+    }
+    if (planned.status !== 'PLANNED')
+      throw new SeedStop(
+        `${label}: could not be planned (${planned.status}${'reason' in planned ? why(planned.reason) : ''}). Nothing was sent.`,
+      );
+    o.progress.put(step.id, {
+      state: 'started',
+      digest,
+      out: { kind: 'vote' },
+      parts: allow.length + 1,
+      txs: allow,
+    });
+    log(`${label}: ${planned.review.text}`);
+    const sent = await bio.sendVote(efs, c.wallet as never, planned.plan);
+    if (sent.status !== 'COMMITTED')
+      throw new SeedStop(
+        `${label}: the vote answered ${sent.status}${'reason' in sent ? why(sent.reason) : ''}${'txHash' in sent ? ` (${sent.txHash})` : ''}. Run again: it reads the vote first and sends nothing if it landed.`,
+      );
+    const txs = await measure([
+      ...allow,
+      { hash: sent.txHash, gasLimit: planned.plan.gas.toString() },
+    ]);
+    o.progress.put(step.id, {
+      state: 'done',
+      digest,
+      out: { kind: 'vote' },
+      parts: txs.length,
+      txs,
+      measured: true,
+    });
+    const used = txs.reduce((n, t) => n + BigInt(t.gasUsed ?? 0), 0n);
+    log(`${label}: voted (${txs.length} tx, ${used.toLocaleString('en-US')} gas)`);
   };
 
   const remember = (step: Step, v: StepOut) => {
@@ -272,6 +400,10 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     if (rec?.state === 'done') {
       remember(step, rec.out);
       log(`${label}: already saved`);
+      continue;
+    }
+    if (step.do === 'vote') {
+      await vote(step, label, digest);
       continue;
     }
     const w = writers[step.by];

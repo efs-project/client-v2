@@ -6,8 +6,10 @@ import { EfsFileTags } from './file-tags.ts';
 import { EfsFileVersions } from './file-versions.ts';
 import { EfsFolderPicker } from './folder-picker.ts';
 import { EfsFolderSave } from './folder-save.ts';
+import { EfsFilesFolderView } from './folder-view.ts';
 import { EfsFilesListing } from './listing.ts';
 import { EfsFilesOverview } from './overview.ts';
+import { EfsFilesPoll } from './poll.ts';
 import { EfsFilesPreview } from './preview.ts';
 import { EfsFilesRemoved } from './removed-list.ts';
 import { EfsTagPicker } from './tag-picker.ts';
@@ -34,6 +36,10 @@ export function registerFilesElements(): void {
   }
   if (!customElements.get('efs-files-file-locations')) {
     customElements.define('efs-files-file-locations', EfsFileLocations);
+  }
+  if (!customElements.get('efs-files-poll')) customElements.define('efs-files-poll', EfsFilesPoll);
+  if (!customElements.get('efs-files-folder-view')) {
+    customElements.define('efs-files-folder-view', EfsFilesFolderView);
   }
   if (!customElements.get('efs-files-folder-save')) {
     customElements.define('efs-files-folder-save', EfsFolderSave);

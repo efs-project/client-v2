@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseSeed } from './content.ts';
 import type { StepRecord } from './progress.ts';
-import { coins, costPlan, type GasReference, isLoopback } from './seed.ts';
+import { coins, costPlan, fundingTable, type GasReference, isLoopback } from './seed.ts';
 
 const seed = parseSeed(
   {
@@ -67,6 +67,71 @@ describe('the cost plan', () => {
     expect(p.rows.map((r) => r.state)).toEqual(['saved', 'to send', 'to send']);
     expect(p.total).toEqual({ a: 500n, b: 0n });
     expect(p.unknown).toEqual(['g']);
+  });
+});
+
+describe('the funding table', () => {
+  const voting = parseSeed(
+    {
+      schema: 'efs-seed/1',
+      curators: { a: { name: 'One' }, b: { name: 'Two' } },
+      steps: [
+        { id: 'f', by: 'a', do: 'folder', name: 'F' },
+        { id: 'g', by: 'b', do: 'folder', name: 'G' },
+        { id: 'x', by: 'a', do: 'file', in: 'f', name: 'x.json', text: '{}' },
+        { id: 'y', by: 'a', do: 'file', in: 'f', name: 'y.json', text: '{}' },
+        {
+          id: 'p',
+          by: 'a',
+          do: 'poll',
+          in: 'f',
+          name: 'view.poll.json',
+          question: 'Which?',
+          choices: [
+            { label: 'One', target: 'x' },
+            { label: 'Two', target: 'y' },
+          ],
+          gate: 'test',
+        },
+        { id: 'va', by: 'a', do: 'vote', poll: 'p', choice: 0 },
+        { id: 'vb', by: 'b', do: 'vote', poll: 'p', choice: 1 },
+      ],
+    },
+    () => 'text',
+  );
+  const tx = (used: string) => ({ gasUsed: used, gasLimit: used });
+  const ref: GasReference = {
+    schema: 'efs-seed-gas/1',
+    content: voting.digest,
+    measuredOn: { chainId: 1 },
+    steps: {
+      f: { by: 'a', parts: 1, txs: [tx('100')] },
+      g: { by: 'b', parts: 1, txs: [tx('41')] },
+      x: { by: 'a', parts: 1, txs: [tx('20')] },
+      y: { by: 'a', parts: 1, txs: [tx('30')] },
+      p: { by: 'a', parts: 1, txs: [tx('300')] },
+      va: { by: 'a', parts: 2, txs: [tx('46'), tx('80')] },
+      vb: { by: 'b', parts: 2, txs: [tx('46'), tx('62')] },
+    },
+  };
+
+  it('gives each curator its writes plus 25% (rounded up), and each vote apart with its allow', () => {
+    const f = fundingTable(voting, ref, 2n);
+    // A: (100 + 20 + 30 + 300) × 2 = 900, × 1.25 = 1125; B: 41 × 2 = 82, × 1.25 = 102.5 → 103.
+    expect(f.writes).toEqual({ a: 900n, b: 82n });
+    expect(f.withMargin).toEqual({ a: 1125n, b: 103n });
+    expect(f.votes).toEqual([
+      { id: 'va', by: 'a', txs: 2, gas: 126n, cost: 252n },
+      { id: 'vb', by: 'b', txs: 2, gas: 108n, cost: 216n },
+    ]);
+    expect(f.unknown).toEqual([]);
+  });
+
+  it('counts saved steps too, and names the steps with no figure', () => {
+    const f = fundingTable(voting, { ...ref, steps: { f: ref.steps.f } } as GasReference, 1n);
+    expect(f.writes).toEqual({ a: 100n, b: 0n });
+    expect(f.votes).toEqual([]);
+    expect(f.unknown).toEqual(['g', 'x', 'y', 'p', 'va', 'vb']);
   });
 });
 
