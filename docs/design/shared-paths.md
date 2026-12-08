@@ -13,12 +13,26 @@ Sources:
   - a community's vote is data its lens attests to a path (for the demo, the Humanode community DAO's address
     goes in the default lens list).
 
+- His later answers (planning 7351a02, "Layers, names per folder…"), which this page follows where they differ
+  from the first reading:
+  - **keep the layers apart**: the data model, then tags, then app concepts (files and folders), then complex
+    apps. `/clouds/` lists everything tagged clouds, of any kind, not just files and folders;
+  - **a folder is a typed item attached to a path**, and it may be empty;
+  - **names are per folder, with an optional global name**, shown through a hierarchy like address names
+    (ENS > EFS name > raw address). The bytes live on their own and are linked from elsewhere;
+  - **"Save my view": both** this device (each device needs its own) and the chain (the person's default);
+  - **the default lens list is part of the web client**, and a person can save their own to the chain to fill
+    new devices;
+  - **settings load through two cascades** (`loadConfig`): by source, this device and then the chain; on the
+    chain by place, the deepest folder first and up to the root; at each place, each lens author in order. The
+    first setting found wins.
+
 Nothing here is built. Where an open question changes the client, this page says so.
 
-Reading of the model used here (the PM's version 1):
-- every folder is a shared path that nobody owns;
-- putting a file somewhere attaches it under a name, with its author recorded;
-- a view config at the path, read through the lens, decides what the path shows.
+Reading of the model used here (the PM's version 1, as James has since refined it):
+- every folder is a shared path that nobody owns, and a folder is a typed item attached there;
+- putting a file in a folder attaches it there, with a name for that folder and its author recorded;
+- a config found through loadConfig (this device, then up the path through the lens) decides what a path shows.
 
 ## 1. What in the client assumes owned folders
 
@@ -31,24 +45,39 @@ Almost everything below follows from that one type.
 | `object-kind.ts`, `target.ts` | A folder is opened by its **object link** `~efs/o/<directory id>`; the URL is replaced with that link ("rename-proof"). Path links `~efs/o/<folder>/<name>…` start from a folder id. | A folder's link *is* its path (`#/humanode/projects/`). Object links stay for files only (the permalink, point 5). `openObject`'s folder branch, the URL rewrite and the path-link walk go. This lands with plan B's URL work. |
 | `navigation.ts`, `folder-trail*.ts`, `views.ts` | The trail starts at the realm root or at a home, and is walked back up by names to find a folder's breadcrumb. | The path *is* the breadcrumb: each prefix is a link. The trail state and its walk-up (`folder-trail-state.ts`) mostly go. That's a simplification. |
 | `tree.ts` | The tree lists folder entries under the root, and shows homes as top nodes (`kind: 'home'`). | The tree lists sub-paths, read through the place Lens. Whether homes stay top nodes depends on James's question 1 (an address path is "an ordinary path"). |
-| `folder-requests.ts` `planCreateFolder` (New folder) | **New folder publishes a directory record owned by the writer**, then an entry naming it. | A path exists once something is attached under it. Until the folder-Type options paper is ruled, I'd make "New folder" only name a sub-path and open it, sending nothing until a first file goes in. If James wants empty folders to persist, that is one typed marker attachment. |
-| File names (listing rows, the editor's "name", duplicate checks, `names.ts`) | Every entry has a byte-exact name in its folder, and one name per author per folder. | **Open** (a name tag on the file, a name on the attachment, or both). The listing needs a name per row and a rule for two authors using one name. Today's rule ("the Lens picks whose `test.txt` shows; everyone shows all") carries over either way. A name tag would also let one file have different names at different paths. Waits on that discussion. |
-| Rename, move, remove (`folder-save.ts`, `file-operations.md`) | Renaming or moving a folder re-points one entry at the same directory record; its contents travel with it. | **Ruled: a shared folder can't be renamed or moved, only aliased** (or its files attached again at the new path). Folder Rename and Move leave the actions menu for folders; an "Alias this folder" action replaces them once the chain has aliases. Removing and restoring your own attachments stays, since attachments are per author. How file rename and move work waits on the file-name question (below). |
+| `folder-requests.ts` `planCreateFolder` (New folder) | **New folder publishes a directory record owned by the writer**, then an entry naming it. | **A folder is a typed item attached to a path, and may be empty** (James, 7351a02). "New folder" attaches one folder item at `<path>/<name>`, which is one send, as today, but with no owner. Whose folder items show at a path is the Lens's choice, like any attachment. |
+| File names (listing rows, the editor's "name", duplicate checks, `names.ts`) | Every entry has a byte-exact name in its folder, and one name per author per folder. | **Names are per folder, with an optional global name** (James, 7351a02; the data model is open). A row shows the name this folder gives the item, else its global name, else a short id, the way authors show ENS > EFS name > address. One function owns that order, beside `authorLabel`. Two authors' names at one path: the Lens picks, and everyone shows all, as today. In a tag view such as `/clouds/`, an item may have no name there, so the row shows its global name or a short id. |
+| Rename, move, remove (`folder-save.ts`, `file-operations.md`) | Renaming or moving a folder re-points one entry at the same directory record; its contents travel with it. | **Ruled: a shared folder can't be renamed or moved, only aliased** (or its files attached again at the new path). Folder Rename and Move leave the actions menu for folders; an "Alias this folder" action replaces them once the chain has aliases. Removing and restoring your own attachments stays, since attachments are per author. With names per folder (below), renaming a file is changing the name you give it in this folder, and moving it is attaching it elsewhere and removing your own attachment here. The data model for that is still open. |
 | `poll-model.ts`, `view-model.ts` | The poll is **the folder's own entry** `view.poll.json`, read in the folder's place Lens: "whoever curates the folder's default view publishes it". Theme paths are resolved from the poll's folder. | The config in effect names its poll, and both come from a Lens author such as the community DAO (§2). Everything a config names is read pinned to that author. |
 | `boot/main.ts`, `efs.config.json` `home` (start route, on main as 508541e) | The bare address opens a configured link: today an object link to Editor A's "Humanode projects" folder. | `home` becomes a path (`#/humanode/`). The config code doesn't change, only its value and the docs. |
 | Settings `plainView` keys (`platform/settings/model.ts:144`) | "Plain view" is remembered per **directory id** (`0x<64>`) or `home:<address>`. | Keyed per path id. A stored-settings migration: old keys are dropped, with no error. |
 | `object-kind.ts:89` "a file's own place" (you, its creator, the Lens) | A file with no version in the Lens is read in its creator's place. | Unchanged: files keep authors. |
-| `topic.ts`, `topic-model.ts`, `attach-notice.ts` | **Already the target shape**: topics and address paths are places nobody owns, read with `topicItems` through `lens.place`, with Lens and public tiers, and "your entry appears at … for anyone whose view includes you". | This is the code to grow from. In the model, the folder view and the tag view are the same reads. |
+| `topic.ts`, `topic-model.ts`, `attach-notice.ts` | **Already the target shape**: topics and address paths are places nobody owns, read with `topicItems` through `lens.place`, with Lens and public tiers, and "your entry appears at … for anyone whose view includes you". | This is the code to grow from. Keeping James's layers apart: the tag view (`/clouds/`, every item of any kind) is the lower layer. The File Browser's folder view is an app on top, a default config that filters to files and folders. It never redefines what a tag lists. |
 | Seed (`tools/seed`, both packs) | Top-level folders live in each curator's home (`{ kind: 'home' }`), and `do: folder` steps create directory records. | The seed attaches to paths. The Humanode library moves to `/humanode/…`, which James's model wants anyway. |
 | e2e | About two-thirds of the 35 e2e specs browse folders (rows, the tree, the breadcrumb, `#/r/testnet/` links), and their transcripts record the folder reads. | Re-recorded slice by slice. This is the biggest single cost, but it is mechanical. |
 
 ## 2. How a config-driven view would work
 
-**Resolution, at path P** (order ruled 2026-12-08). The first found wins:
-1. the reader's own saved view;
-2. the first author in the reader's Lens who attests a view at P (with no owners, "the place's entry" is this);
-3. everyone's, when "everyone" is on;
-4. the client's built-in default.
+**Resolution: `loadConfig(key, P)`, James's two cascades (7351a02).** The first setting found wins:
+1. **This device** (the client's own layer): the settings record, keyed by network, config key and path, saved
+   by "Save on this device". It cascades up the path like the chain does, so a device view saved at `/humanode/`
+   also covers `/humanode/projects/`.
+2. **The chain** (the SDK's cascading loadConfig): at P, then each parent up to the root. At each place, each
+   author in the reader's Lens, in order: the reader first, so "Save as my default" (on chain) beats the
+   community's, then the others, such as the Humanode community DAO.
+3. **Everyone's**, when "everyone" is on, after the Lens at each place, or only at the end: a question for the
+   SDK dev and the PM. I'd put it at the end, so a stranger's config never beats a Lens author's at a parent.
+4. **The client's built-in default.**
+
+Consequences for the client:
+- **A config is inherited downward.** A theme set at `/humanode/` themes its sub-folders unless a deeper one is
+  set. The source line names the place it came from: "View: Humanode community's choice, set at /humanode/".
+- **The device layer is the client's own code**, alongside today's `plainView` record (which becomes one of
+  its keys). It never syncs anywhere. Settings → Data exports and imports it, as today.
+- **The default lens list is part of the web client** (James). It is a client default, overridable by a
+  person's on-chain default lens list (read through the same loadConfig) and then by this device's. The
+  deployment's `efs.lens.default` stays the chain's own fallback. Which one the site's `efs.config.json` may
+  set is a small call for the PM.
 
 The SDK resolves this, not the client (§3). It answers `{ source: 'yours' | 'place' | 'everyone' | 'default', revision?, settings }`, so the page can say where the view came from. For example: "View: chosen by the community vote · Use the plain view", or "Your view · Reset".
 
@@ -77,9 +106,8 @@ lens list):
   - When the reader's Lens has no view there but the public tier does, the page can offer "Others' views here:
     Humanode community" to try for this visit. It is never applied by itself.
 - **The demo.** The seed gains the "Humanode community" account. It publishes `/humanode/`'s config, the three
-  choices and the poll. The default lens list gains its address.
-  - **Open for James:** whether the default lens list lives in the deployment (the SDK's `efs.lens.default`)
-    or in the site's `efs.config.json`. A site-level list is cheaper to change and is shown in Settings.
+  choices and the poll. The client's default lens list gains its address (James: the list is part of the web
+  client).
   - **Still open in his own words:** how a place is associated with a community's address beyond the demo.
     The client shows whatever the Lens yields, so it doesn't depend on that answer.
 
@@ -102,7 +130,10 @@ lens list):
   - community view: a theme, plus the poll pane.
   The top-left apps menu can list them as presets.
 - **Feedback 1 and 2 fit inside this.** The icon view is `layout: "icons"`, and "Show details" is the Preview's `details` option. I'd build both as pane options now, so they don't have to be redone.
-- **"Save my view"** (James: "like Windows Explorer / Finder"): open question for James. On chain it is public and costs a transaction; Finder's is private. I'd make it **local by default** (the settings record, per path, like `plainView` today) and offer "Publish as my view" for people who want theirs read through others' lenses. Curators would use that.
+- **Saving a view: both, ruled** (7351a02). "Save on this device" is free, private and per device (phone,
+  tablet, TV each their own). "Save as my default" writes the person's view on chain: one send, public, read
+  through anyone's Lens that includes them, and used by their new devices. The review says it is public. A
+  curator's or community's view is the same act from their account.
 - **The same untrusted-input rules as themes apply**: byte caps, schema check, no URLs except EFS paths, and source shown in chrome outside the themed box.
 
 ## 3. What the client needs from the SDK
@@ -111,17 +142,22 @@ lens list):
 2. **`listPath(path, { lens, kinds, cursor })`**: the attachments under the path by name (per author, Lens-decided, plus the public tier) and its sub-paths, with the page law and coverage the listing already depends on (COMPLETE, PARTIAL, UNKNOWN). Ideally it is the same read as `topicItems`, so tag and folder views can't disagree.
 3. **`lens.place` without an owner**: reader → the address for an address path → base, with everyone last. The client never splices principals (rule 4 holds).
 4. **Link grammar**: path links as the readable folder form, object links for files only, parse and build in the SDK. This merges with plan B and the f333cec re-vendor.
-5. **`resolveView(path, { lens, everyone, reader })`**: the order in §2, including the poll at the path (`openPoll` and `pollResult` by path). The client must not re-implement the order.
+5. **A cascading `loadConfig(key, path, { lens, everyone })`** (the SDK dev is turning `readView` into this): the
+   chain side of §2, up the path and through the Lens at each place, returning the setting, the place it was
+   found at and its author, so the client can pin a config's files to that author and say where it came from.
+   The poll is found the same way (`openPoll` and `pollResult` on what it returns). The client adds only the
+   device layer in front, and never re-implements the chain order.
 6. **Planners**:
    - attach a file at a path under a name (today's create-file, with a path parent);
    - remove or restore your own attachment;
-   - a reader's own view setting, if James wants it on chain;
-   - an empty-folder marker, if he wants empty folders.
+   - a person's own setting at a path ("Save as my default"; the default lens list is one such setting);
+   - a folder item attached at a path (empty folders are allowed).
 7. **Already queued, unrelated**: a per-attempt gateway event (`onAttempt`), so `gateway-activity.ts` can go.
 
 ## Size, roughly
 
-These are my estimates, before the folder-Type and file-name rulings.
+These are my estimates, made before the data model for names and folder items is settled. The device layer
+of loadConfig adds about a day to the config work.
 
 Once the SDK has items 1–5, the client side is about 4–6 days:
 - the place and link changes, 1–2 days;
