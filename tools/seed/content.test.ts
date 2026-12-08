@@ -57,6 +57,30 @@ describe('a seed is checked before any chain is touched', () => {
     ).toThrow(/another curator's file/);
   });
 
+  it("refuses a link to the other curator's file unless the folder's owner adopts it", () => {
+    const bFolder = { id: 'g', by: 'b', do: 'folder', name: 'Mine' };
+    const link = { id: 'l', by: 'b', do: 'link', in: 'g', name: 'x.md', target: 'x' };
+    // No adopt: the row would be "Other" in B's folder (no HEAD under B's place Lens).
+    expect(() => parseSeed(doc([folder, file, bFolder, link]), read)).toThrow(
+      /step l\.target: "x" is the other curator's file: add an adopt step by curator b/,
+    );
+    // B adopts the first version, or an edit of it; before or after the link.
+    const adoptFirst = { id: 'ad', by: 'b', do: 'adopt', revision: 'x' };
+    expect(() => parseSeed(doc([folder, file, bFolder, link, adoptFirst]), read)).not.toThrow();
+    const edit = { id: 'e', by: 'a', do: 'edit', file: 'x', text: 'a.md' };
+    const adoptEdit = { id: 'ad', by: 'b', do: 'adopt', revision: 'e' };
+    expect(() =>
+      parseSeed(doc([folder, file, bFolder, edit, adoptEdit, link]), read),
+    ).not.toThrow();
+    // An adopt by the wrong curator doesn't count; a link to the owner's own file needs none.
+    const adoptByA = { id: 'ad', by: 'a', do: 'adopt', revision: 'x' };
+    expect(() => parseSeed(doc([folder, file, bFolder, link, adoptByA]), read)).toThrow(
+      /add an adopt step by curator b/,
+    );
+    const ownLink = { id: 'm', by: 'a', do: 'link', in: 'f', name: 'again.md', target: 'x' };
+    expect(() => parseSeed(doc([folder, file, ownLink]), read)).not.toThrow();
+  });
+
   it('refuses duplicate ids, unknown placeholders, unknown curators and bad names', () => {
     expect(() => parseSeed(doc([folder, folder]), read)).toThrow(/used twice/);
     expect(() => parseSeed(doc([folder, { ...file, text: 'bad.md' }]), read)).toThrow(

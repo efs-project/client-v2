@@ -404,6 +404,28 @@ export function parseSeed(
     return step;
   });
 
+  // A folder is read in its owner's place Lens, where only the owner's (and the default Lens's)
+  // versions are chosen. So a link to the other curator's file shows as a file there only if the
+  // folder's owner adopts that file (its first version or an edit of it); otherwise the row is
+  // "Other" (no HEAD under the Lens) and can't be opened.
+  const fileOf = (id: string) => {
+    const s = steps.find((x) => x.id === id);
+    return s?.do === 'edit' ? s.file : id;
+  };
+  steps.forEach((step) => {
+    if (step.do !== 'link') return;
+    const folderOwner = owner.get(step.in);
+    if (!folderOwner || owner.get(step.target) === folderOwner) return;
+    const adopted = steps.some(
+      (a) => a.do === 'adopt' && a.by === folderOwner && fileOf(a.revision) === step.target,
+    );
+    if (!adopted)
+      fail(
+        `step ${step.id}.target`,
+        `"${step.target}" is the other curator's file: add an adopt step by curator ${folderOwner} for it (or an edit of it), or the link shows as "Other" in the folder`,
+      );
+  });
+
   const digest = createHash('sha256').update(JSON.stringify({ names, steps })).digest('hex');
   return { names, steps, digest };
 }
