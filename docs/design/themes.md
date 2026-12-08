@@ -102,6 +102,10 @@ The **Plain view** switch sits in chrome above the folder area whenever the fold
 - It makes no chain write, no wallet prompt and costs no HMND.
 - It is always reachable, because the theme can't style it.
 
+## Width (the wide view)
+
+While a themed folder shows and nothing is previewed, the File Browser gives the Overview, where the folder's area is, 70% of the panes' width (Entries 20%, Preview 10%). Opening a file, writing a new one, or Plain view puts the equal shares back. Only the dividers move (`AppMount.shares`, `shell/pane-host.ts`): the box is the same element, never moved to another parent, so its shadow root, sheet and confinement are untouched. A divider the person has moved, by pointer or keyboard, stays where they put it. Where panes are tabs (narrow screens) nothing changes.
+
 ## Residual risk (accepted, PM 2026-12-08)
 
 An image inside the box can still *paint* look-alike text or badges. It stays clipped to the box, and every real label, count and cost sits outside it in chrome. A visitor who distrusts a theme can switch to the plain view.
@@ -109,7 +113,7 @@ An image inside the box can still *paint* look-alike text or badges. It stays cl
 ## Tests
 
 - `tests/e2e/themes.spec.ts` runs the client's own theme code in every browser, with the built stylesheet and CSP. It covers:
-  - confinement: a theme trying to cover, hide or fake the TEST badge, the cost or the vote button fails;
+  - confinement: a theme trying to cover, hide or fake the TEST badge, the cost or the vote button fails, at the default size and at 1440 px;
   - offline: zero outside requests from the sanitizer alone, and from the CSP alone with unsanitized CSS (outside images, fonts and a `<link>`);
   - no made-up text, including list markers and counters;
   - unknown and vendor functions, `@namespace`, `:scope` and a top-level `&`;
@@ -119,6 +123,7 @@ An image inside the box can still *paint* look-alike text or badges. It stays cl
   - reduced motion, including an animated SVG.
 - `tests/e2e/folder-themes.spec.ts` runs the real app with a view poll seeded on the fixture chain. It checks:
   - the theme in the folder area only, with the TEST mark in chrome;
-  - Plain view on and off, remembered across a reload, with no wallet call and nothing sent.
+  - Plain view on and off, remembered across a reload, with no wallet call and nothing sent;
+  - the wide view at 1440 px (the Overview takes most of the width; equal shares again under Plain view), a divider moved by the keyboard staying put, and no sideways scroll at 1024 px.
 - `apps/files/theme-rules.test.ts` covers each declaration rule, the function allowlist, the path rules, moving-image detection and the settings parser.
 - The plain-view setting's storage is covered in `platform/settings/model.test.ts`.

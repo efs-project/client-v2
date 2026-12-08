@@ -18,7 +18,7 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { type ReadonlySignal, state } from '../../state/signals.ts';
+import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
@@ -103,6 +103,8 @@ export class EfsFilesOverview extends EfsElement {
   declare shown: ReadonlySignal<ListingState | undefined>;
   /** A tag or an address shown in Entries instead of a folder: no folder's README then. */
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
+  /** Set while the folder on screen shows its theme (the app widens the Overview then). */
+  declare themed: Signal.State<boolean> | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
   #loaded: string | undefined;
@@ -120,6 +122,8 @@ export class EfsFilesOverview extends EfsElement {
   #savingPlain = state(false);
   /** prefers-reduced-motion: reduce, followed live (a change reads the theme again). */
   #reduceMotion = state(false);
+  /** Whether the last render applied a theme, published to `themed` after the update. */
+  #themedNow = false;
 
   protected override createRenderRoot() {
     return this;
@@ -380,6 +384,13 @@ export class EfsFilesOverview extends EfsElement {
     ></efs-files-poll>`;
   }
 
+  /** Publishes whether a theme applies, after the signal-tracked update (no writes inside it). */
+  override updated(): void {
+    const themed = this.themed;
+    const now = this.#themedNow;
+    if (themed) queueMicrotask(() => themed.get() !== now && themed.set(now));
+  }
+
   override render() {
     const s = this.shown.get();
     const t = this.host.translator.t.bind(this.host.translator);
@@ -390,6 +401,7 @@ export class EfsFilesOverview extends EfsElement {
     // Only the folder itself is ever themed: a reader notice (its Retry and Settings buttons) or a
     // place shows in a plain box, so a theme's ::part() never reaches a control.
     const theme = page && view.phase === 'themed' && !plain ? view.sheet : undefined;
+    this.#themedNow = theme !== undefined;
     // Chrome first (what the poll chose, the plain-view switch, the poll itself), then the
     // folder's own area, where only the theme applies.
     const actions = page && s?.phase === 'page' ? this.#readmeActions(s) : nothing;

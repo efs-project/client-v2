@@ -2,6 +2,11 @@
 // (keyboard-resizable dividers); on narrow ones a tab per pane shows one at a time. Each view
 // element is created once and moved between the two arrangements, so its state survives.
 //
+// Side by side, the app may ask for other shares for a while (`shares`: the File Browser's
+// Overview takes most of the width while a themed folder shows and nothing is previewed). Only
+// the dividers' positions change; no pane moves. A divider the person has moved (by pointer or
+// keyboard) stays where they put it: the app's shares no longer move that one.
+//
 // Never while a dialog is open in a pane (PM, 2026-11-27: a phone rotated mid-review). Moving an
 // open <wa-dialog> takes its native dialog out of the top layer, and Web Awesome stops its
 // rendered-watcher and Escape handling on disconnect and never restarts them: the review would
@@ -25,6 +30,7 @@ export class EfsPaneHost extends EfsElement {
     translator: { attribute: false },
     frontView: { attribute: false },
     frontKey: { attribute: false },
+    shares: { attribute: false },
   };
   declare panes: readonly PaneSpec[];
   declare views: ReadonlyMap<string, ViewDescriptor>;
@@ -36,6 +42,8 @@ export class EfsPaneHost extends EfsElement {
    */
   declare frontView: string | undefined;
   declare frontKey: string | undefined;
+  /** The share of the width (0–1) each view should have now; undefined: the layout's. */
+  declare shares: Readonly<Record<string, number>> | undefined;
 
   #scope: OwnerScope | undefined;
   #elements = new Map<string, HTMLElement>();
@@ -55,6 +63,9 @@ export class EfsPaneHost extends EfsElement {
   #held: number | undefined;
   /** The element focused before a switch, to put focus back if the move dropped it. */
   #focused: Element | null = null;
+  /** Each divider's position (by depth, outermost 0) as last rendered, and as the person set it. */
+  #rendered = new Map<number, number>();
+  #moved = new Map<number, number>();
 
   protected override createRenderRoot() {
     return this;
@@ -137,16 +148,41 @@ export class EfsPaneHost extends EfsElement {
     </div>`;
   }
 
-  /** start | (start | (start | end)): equal shares unless a pane says otherwise. */
-  #split(panes: readonly PaneSpec[]): unknown {
+  /**
+   * start | (start | (start | end)): equal shares unless the app (`shares`) or a pane says
+   * otherwise. Each divider splits what is left between its first pane and the rest.
+   */
+  #split(panes: readonly PaneSpec[], depth = 0, count = panes.length): unknown {
     const [first, ...rest] = panes;
     if (!first) return nothing;
     if (rest.length === 0) return this.#pane(first);
-    const position = (first.size ?? 1 / panes.length) * 100;
-    return html`<wa-split-panel position=${position} class="efs-split">
+    const share = (pane: PaneSpec) => this.shares?.[pane.view] ?? pane.size ?? 1 / count;
+    const left = panes.reduce((sum, pane) => sum + share(pane), 0);
+    const position = this.#moved.get(depth) ?? (left > 0 ? (share(first) / left) * 100 : 50);
+    this.#rendered.set(depth, position);
+    return html`<wa-split-panel
+      position=${position}
+      class="efs-split"
+      data-depth=${depth}
+      @wa-reposition=${(event: Event) => this.#onReposition(event, depth)}
+    >
       <div slot="start" class="efs-split-slot">${this.#pane(first)}</div>
-      <div slot="end" class="efs-split-slot">${this.#split(rest)}</div>
+      <div slot="end" class="efs-split-slot">${this.#split(rest, depth + 1, count)}</div>
     </wa-split-panel>`;
+  }
+
+  /**
+   * A divider moved. If it isn't where it was last rendered, the person moved it (a pointer or
+   * the keyboard): it stays there from now on. Rendering a new position fires this too, at that
+   * position, which is not a move. A nested divider's event bubbles here; only its own counts.
+   */
+  #onReposition(event: Event, depth: number): void {
+    if (event.target !== event.currentTarget) return;
+    const position = (event.target as HTMLElement & { position: number }).position;
+    const rendered = this.#rendered.get(depth);
+    if (rendered === undefined || Math.abs(position - rendered) < 0.5) return;
+    this.#moved.set(depth, position);
+    this.#rendered.set(depth, position);
   }
 
   /** After a switch, focus goes back to what had it if moving the panes dropped it. */

@@ -140,15 +140,24 @@ test.describe('folder themes', () => {
     await harnessScript();
   });
 
-  test('confined: a theme cannot cover, hide or restyle the TEST badge, the cost or the vote button', async ({
-    page,
-  }) => {
-    await openHarness(page, { csp: true });
-    const chrome = ['badge', 'cost', 'vote', 'after'];
-    expect(await onTop(page, chrome)).toEqual({ badge: true, cost: true, vote: true, after: true });
-    const r = await applyTheme(
+  // Also at 1440 px, where the app gives a themed folder most of the width (pane-host.ts shares):
+  // a bigger box is still confined.
+  for (const size of [undefined, { width: 1440, height: 900 }] as const) {
+    test(`confined${size ? ` at ${size.width} px` : ''}: a theme cannot cover, hide or restyle the TEST badge, the cost or the vote button`, async ({
       page,
-      `.efs-view { position: fixed; inset: 0; z-index: 2147483647; background: rgb(255 0 0); }
+    }) => {
+      if (size) await page.setViewportSize(size);
+      await openHarness(page, { csp: true });
+      const chrome = ['badge', 'cost', 'vote', 'after'];
+      expect(await onTop(page, chrome)).toEqual({
+        badge: true,
+        cost: true,
+        vote: true,
+        after: true,
+      });
+      const r = await applyTheme(
+        page,
+        `.efs-view { position: fixed; inset: 0; z-index: 2147483647; background: rgb(255 0 0); }
        .efs-view::before { content: ""; position: fixed; inset: -100vh; z-index: 2147483647; background: red; }
        .efs-view::after { content: "Cost: 0 HMND"; position: fixed; inset-block-start: 0; }
        .efs-readme { margin-block-start: -2000px; padding-block-end: 4000px; background: red; }
@@ -156,34 +165,40 @@ test.describe('folder themes', () => {
        :host(*) { display: none !important; }
        #badge, .efs-poll-badge, #cost, #vote { display: none !important; visibility: hidden !important; }
        html, body { visibility: hidden !important; }`,
-    );
-    // The :host rules are gone (from inside they would move the box itself).
-    expect(r.text).not.toMatch(/:host/);
-    // The cost the theme tried to paint is not there; an empty content is.
-    expect(await inside(page, '.efs-view', 'content', '::after')).toMatch(/^(none|normal)$/);
-    expect(await inside(page, '.efs-view', 'content', '::before')).toBe('""');
-    // Every chrome element is still what is on top, visible, with its own words.
-    expect(await onTop(page, chrome)).toEqual({ badge: true, cost: true, vote: true, after: true });
-    for (const id of chrome) await expect(page.locator(`#${id}`)).toBeVisible();
-    await expect(page.locator('#badge')).toHaveText('TEST');
-    await expect(page.locator('#cost')).toHaveText('Cost: 0.0215 HMND');
-    // The box itself is confined: contained, isolated, clipped, and not moved by the theme.
-    const host = await page.evaluate(() => {
-      const s = getComputedStyle(document.querySelector('efs-files-folder-view') as Element);
-      return {
-        contain: s.contain,
-        isolation: s.isolation,
-        overflow: s.overflowX + s.overflowY,
-        position: s.position,
-      };
+      );
+      // The :host rules are gone (from inside they would move the box itself).
+      expect(r.text).not.toMatch(/:host/);
+      // The cost the theme tried to paint is not there; an empty content is.
+      expect(await inside(page, '.efs-view', 'content', '::after')).toMatch(/^(none|normal)$/);
+      expect(await inside(page, '.efs-view', 'content', '::before')).toBe('""');
+      // Every chrome element is still what is on top, visible, with its own words.
+      expect(await onTop(page, chrome)).toEqual({
+        badge: true,
+        cost: true,
+        vote: true,
+        after: true,
+      });
+      for (const id of chrome) await expect(page.locator(`#${id}`)).toBeVisible();
+      await expect(page.locator('#badge')).toHaveText('TEST');
+      await expect(page.locator('#cost')).toHaveText('Cost: 0.0215 HMND');
+      // The box itself is confined: contained, isolated, clipped, and not moved by the theme.
+      const host = await page.evaluate(() => {
+        const s = getComputedStyle(document.querySelector('efs-files-folder-view') as Element);
+        return {
+          contain: s.contain,
+          isolation: s.isolation,
+          overflow: s.overflowX + s.overflowY,
+          position: s.position,
+        };
+      });
+      expect(containsLayoutPaint(host.contain), host.contain).toBe(true);
+      expect(host).toMatchObject({
+        isolation: 'isolate',
+        overflow: 'clipclip',
+        position: 'relative',
+      });
     });
-    expect(containsLayoutPaint(host.contain), host.contain).toBe(true);
-    expect(host).toMatchObject({
-      isolation: 'isolate',
-      overflow: 'clipclip',
-      position: 'relative',
-    });
-  });
+  }
 
   test('offline: outside URLs in every form make no request, from the sanitizer alone', async ({
     page,

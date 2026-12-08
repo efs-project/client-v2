@@ -488,6 +488,7 @@ export class EfsShell extends EfsElement {
       .translator=${this.translator}
       .frontView=${view}
       .frontKey=${link === undefined ? undefined : `${link}|${view ?? ''}|${again}`}
+      .shares=${slot.mount.shares?.get()}
     ></efs-pane-host>`;
   }
 

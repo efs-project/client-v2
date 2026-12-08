@@ -34,6 +34,22 @@ const border = (page: Page) =>
     return view ? getComputedStyle(view).borderTopColor : 'missing';
   });
 const BOLD = 'rgb(10, 20, 30)';
+/** The Overview pane's share of the panes' width, side by side (0 when panes are tabs). */
+const overviewShare = (page: Page) =>
+  page.evaluate(() => {
+    const host = document.querySelector('efs-pane-host');
+    const pane = host?.querySelector('wa-split-panel .efs-pane[data-view="overview"]');
+    if (!host || !pane) return 0;
+    return pane.getBoundingClientRect().width / host.getBoundingClientRect().width;
+  });
+/** Whether the page scrolls sideways. */
+const overflows = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+/** The outer divider (Overview | the rest). */
+const divider = (page: Page) =>
+  page.locator('efs-pane-host > wa-split-panel[data-depth="0"]').locator('[part~="divider"]');
+const WIDE = 0.65;
+const EQUAL = 0.4;
 
 async function open(page: Page, chain: TestChain): Promise<void> {
   await chain.attach(page);
@@ -97,6 +113,22 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     ).toBe(true);
     chain.step('Bold themes the folder area; the poll (TEST) and the switch are in chrome');
 
+    // Wide: a themed folder with nothing previewed (the link is the folder's) gives the Overview,
+    // where the folder's area is, most of the width; the poll stays outside the box.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => overviewShare(page)).toBeGreaterThan(WIDE);
+    expect(await overflows(page)).toBe(false);
+    await expect(host(page)).toHaveAttribute('data-themed', '');
+    expect(
+      await page.evaluate(
+        () =>
+          !document
+            .querySelector('efs-files-folder-view')
+            ?.contains(document.querySelector('efs-files-poll')),
+      ),
+    ).toBe(true);
+    chain.step('At 1440 px the themed folder takes most of the width');
+
     // Plain view: off for this folder, at once, with nothing sent and no wallet asked.
     const wallet = chain.walletCalls.length;
     const sends = chain.rpcSends.length;
@@ -104,6 +136,8 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(host(page)).not.toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).not.toBe(BOLD);
     await expect(page.locator('.efs-view-caption')).toContainText(/Plain view/);
+    // Not themed: the layout's equal shares again.
+    await expect.poll(() => overviewShare(page)).toBeLessThan(EQUAL);
     chain.step('Plain view turns the theme off');
 
     // Remembered on this device: still plain after a reload.
@@ -118,6 +152,30 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await plainSwitch(page).uncheck();
     await expect(host(page)).toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).toBe(BOLD);
+    await expect.poll(() => overviewShare(page)).toBeGreaterThan(WIDE);
+
+    // The person's own divider wins: moved by the keyboard, it stays put when the theme goes off
+    // and on again.
+    await divider(page).focus();
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect.poll(() => overviewShare(page)).toBeLessThan(WIDE);
+    const moved = await overviewShare(page);
+    expect(moved).toBeGreaterThan(EQUAL);
+    await plainSwitch(page).check();
+    await expect(host(page)).not.toHaveAttribute('data-themed', '');
+    expect(Math.abs((await overviewShare(page)) - moved)).toBeLessThan(0.01);
+    await plainSwitch(page).uncheck();
+    await expect(host(page)).toHaveAttribute('data-themed', '');
+    expect(Math.abs((await overviewShare(page)) - moved)).toBeLessThan(0.01);
+    chain.step('A divider the person moved stays where they put it');
+
+    // 1024 px: still themed and confined, with nothing scrolling sideways.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(host(page)).toHaveAttribute('data-themed', '');
+    await expect.poll(() => overflows(page)).toBe(false);
+    const box = await host(page).boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 1024).toBe(true);
     expect(chain.walletCalls.length).toBe(wallet);
     expect(chain.rpcSends.length).toBe(sends);
     expect(chain.walletCalls).toEqual([]);

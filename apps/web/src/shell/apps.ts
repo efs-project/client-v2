@@ -160,6 +160,13 @@ export interface AppMount {
    */
   readonly frontAgain?: ReadonlySignal<number>;
   /**
+   * The share of the width (0–1) each view should have now, side by side, when the app wants other
+   * than the layout's (the File Browser's Overview takes most of it while a themed folder shows and
+   * nothing is previewed); undefined: the layout's. The same panes are resized, never moved, and a
+   * divider the person has moved stays where they put it.
+   */
+  readonly shares?: ReadonlySignal<Readonly<Record<string, number>> | undefined>;
+  /**
    * What the app shows now, by the name it gives it on screen (a folder's, a file's, a tag's):
    * the shell titles the tab "<name> · EFS". Undefined: just "EFS". Plain text the app has already
    * made safe to show (ui/visible-text.ts).

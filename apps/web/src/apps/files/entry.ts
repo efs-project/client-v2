@@ -29,6 +29,12 @@ const DEFAULT_LAYOUT: PaneLayout = {
 };
 
 /**
+ * While a themed folder shows and nothing is previewed, the Overview (where the folder's own area
+ * is) takes most of the width; opening a file, or turning the theme off, puts the layout's back.
+ */
+const THEMED_SHARES = { overview: 0.7, entries: 0.2, preview: 0.1 } as const;
+
+/**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
  * the new text file being written, if any.
  */
@@ -56,6 +62,8 @@ interface Shared {
   readonly tagEdits: ReadonlySignal<number>;
   /** Opens a tag's own list: for one word, the plain tag rather than its word's page. */
   readonly openTag: (words: readonly string[]) => void;
+  /** Set by the Overview while the folder on screen shows its theme. */
+  readonly themed: Signal.State<boolean>;
 }
 
 /** The Overview pane: the folder's README, or its summary. */
@@ -67,6 +75,7 @@ function overview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement
   element.place = shared.place;
   element.trail = shared.trail;
   element.composer = shared.composer;
+  element.themed = shared.themed;
   element.start(scope);
   return element;
 }
@@ -232,6 +241,7 @@ export const entry: AppEntry = {
       plain,
       tagEdits: watchTagSaves(host, scope),
       openTag,
+      themed: state(false),
     };
     // A new file is written where it was started: leaving that place ends the composer (its text
     // stays kept, and the folder's listing offers it back).
@@ -293,6 +303,16 @@ export const entry: AppEntry = {
         return kind === 'pending' ? undefined : 'preview';
       }),
       frontAgain: nav.fronts,
+      // Nothing previewed: no new file being written, and no link or a folder's (Preview only
+      // says it is a folder).
+      shares: computed(() => {
+        if (!shared.themed.get() || composer.current.get()) return undefined;
+        const l = link.get();
+        const empty =
+          l.status === 'none' ||
+          (l.status === 'target' && shared.object.kind.get().status === 'folder');
+        return empty ? THEMED_SHARES : undefined;
+      }),
     };
   },
 };
