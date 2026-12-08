@@ -13,7 +13,7 @@ test('the same bytes work at the root and under a deep IPFS-like prefix', async 
   const requests: URL[] = [];
   page.on('response', (r) => r.status() >= 400 && failures.push(`${r.status()} ${r.url()}`));
   page.on('request', (r) => requests.push(new URL(r.url())));
-  await page.goto(`${PREFIX_ORIGIN}${PREFIX}#/files`);
+  await page.goto(`${PREFIX_ORIGIN}${PREFIX}#/~efs/app/files/`);
   await booted(page);
   expect(await page.locator('efs-shell').innerText()).toBe(rootText);
   expect(failures).toEqual([]);

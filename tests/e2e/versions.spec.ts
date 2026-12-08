@@ -175,7 +175,7 @@ test("Versions in a Lens without the creator: the creator's row comes after the 
       subject: chain.ids.file as never,
       lens: { principals: [p2] } as never,
     });
-    await go(page, `#/r/testnet/${shared}`);
+    await go(page, `#/${shared}`);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Version by #2.\n');
     chain.step("The link with the Lens [#2]: #2's version");
 
@@ -236,7 +236,7 @@ test('Versions one entry per read: the 3-read budget, Load more keeping focus, t
       subject: chain.ids.file as never,
       lens: { principals: lens } as never,
     });
-    await page.goto(`./#/r/testnet/${shared}`);
+    await page.goto(`./#/${shared}`);
     await booted(page);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Version by #3.\n');
     chain.step('The link with a Lens of six version authors and #0: #3 shows');
@@ -321,7 +321,7 @@ test("Versions: a Lens author's lone no hides the file; another Lens author's ve
       subject: chain.ids.file as never,
       lens: { principals: [p3, p2] } as never,
     });
-    await page.goto(`./#/r/testnet/${shared}`);
+    await page.goto(`./#/${shared}`);
     await booted(page);
     // Hidden in this Lens: no contents.
     await expect(preview(page).locator('efs-outcome')).toBeVisible();

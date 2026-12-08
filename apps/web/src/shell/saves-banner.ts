@@ -87,6 +87,7 @@ export class EfsSavesBanner extends EfsElement {
     network: { attribute: false },
     batch: { attribute: false },
     translator: { attribute: false },
+    openRoute: { attribute: false },
   };
   declare saves: SavesSession;
   /** Unsaved edits: "Review changes" never replaces one without asking. */
@@ -97,6 +98,11 @@ export class EfsSavesBanner extends EfsElement {
   /** Settings' "Bundle steps into one approval when the wallet can", for Continue's resume. */
   declare batch: 'auto' | 'never' | undefined;
   declare translator: Translator;
+  /**
+   * Goes to a draft's route (always written with its chain head), unless it names the place
+   * already shown: the address bar spells the reader's default network without the head.
+   */
+  declare openRoute: ((route: string) => void) | undefined;
 
   /** The save whose action is running (its buttons show progress). */
   #busy = state<string | undefined>(undefined);
@@ -252,7 +258,8 @@ export class EfsSavesBanner extends EfsElement {
     if (stopped?.state !== 'ABANDONED') return;
     this.drafts.drop(draft.key ?? draft.route);
     this.saves.reopen(draft);
-    if (location.hash !== draft.route) location.hash = draft.route;
+    if (this.openRoute) this.openRoute(draft.route);
+    else if (location.hash !== draft.route) location.hash = draft.route;
   }
 
   #primary(

@@ -319,7 +319,7 @@ test('Show removed lists only your removed entries here; Restore puts one back, 
     // order. (A link-opened folder whose path stays unknown: the loop case below.)
     const atRoot = async () => {
       await press(page.locator('wa-breadcrumb wa-breadcrumb-item').first());
-      await expect.poll(() => new URL(page.url()).hash).toBe('#/r/testnet/');
+      await expect.poll(() => new URL(page.url()).hash).toBe('#/');
       await expect(listed('outer')).toBeVisible();
       await expect(removedList).toContainText("You haven't removed anything here.");
     };
@@ -328,7 +328,7 @@ test('Show removed lists only your removed entries here; Restore puts one back, 
       (hash) => {
         location.hash = hash;
       },
-      `#/r/testnet/${objectLink(chain.ids.outer as string)}`,
+      `#/${objectLink(chain.ids.outer as string)}`,
     );
     await expect(page.locator('efs-files-view wa-breadcrumb-item')).toHaveCount(2);
     await expect(page.locator('efs-files-view wa-breadcrumb-item').last()).toContainText('outer');
@@ -684,15 +684,18 @@ test('New text file whose save loses the name to a race: "Review changes" brings
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Send: the content lands; the finish loses the name (changed)');
 
+    const entries = await page.evaluate(() => history.length);
     await press(changed.locator('wa-button.efs-save-reopen'));
     await expect(editorFor(page).locator('.efs-edit-reopened')).toBeVisible();
+    // Already at its folder: no second history entry for the same place (Back still leaves it).
+    expect(await page.evaluate(() => history.length)).toBe(entries);
     await expect(editorFor(page).locator('wa-input.efs-new-name')).toHaveJSProperty(
       'value',
       'big.txt',
     );
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(LARGE_TEXT);
     await expect(save(page, 'changed')).toHaveCount(0);
-    expect(new URL(page.url()).hash).toBe('#/r/testnet/');
+    expect(new URL(page.url()).hash).toBe('#/');
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Review changes: the old save stops; the editor is back at the root with the text');
   } finally {
@@ -946,7 +949,7 @@ test('Upload a new version, linked, where this view shows another version first:
       (hash) => {
         location.hash = hash;
       },
-      `#/r/testnet/${fileLink(chain, true)}`,
+      `#/${fileLink(chain, true)}`,
     );
     await expect(preview(page).locator('.efs-preview-text')).toBeVisible();
     await preview(page)
@@ -1438,7 +1441,7 @@ async function openByLink(page: Page, directory: string): Promise<void> {
     (hash) => {
       location.hash = hash;
     },
-    `#/r/testnet/${objectLink(directory)}`,
+    `#/${objectLink(directory)}`,
   );
 }
 
@@ -2076,7 +2079,7 @@ test("At someone else's address: New folder and New text file say who sees your 
     });
     const five = chain.ids.account5 as string;
     await openRoot(page, chain);
-    await goTo(page, `#/r/testnet/${five}`);
+    await goTo(page, `#/${five}`);
     await expect(row(page, 'pet.txt')).toBeVisible();
     // Not your address: nothing of anyone else's to block here.
     await expect(row(page, 'pet.txt').locator('wa-button.efs-entry-block')).toHaveCount(0);
@@ -2139,7 +2142,7 @@ test("At your own address: writes need no notice; Block someone else's entry the
       );
     });
     await openRoot(page, chain);
-    await goTo(page, `#/r/testnet/${six}`);
+    await goTo(page, `#/${six}`);
     await expect(row(page, 'spam.txt').locator('.efs-entry-whose')).toHaveText(/0x.+'s/);
     await press(entries(page).locator('wa-button.efs-new-folder'));
     await dialog(page).locator('wa-input.efs-folder-name input').fill('notes');
@@ -2210,7 +2213,7 @@ test('At your own address: Block works on a junk entry too, one that points at n
       );
     });
     await openRoot(page, chain);
-    await goTo(page, `#/r/testnet/${six}`);
+    await goTo(page, `#/${six}`);
     const junk = row(page, 'junk.bin');
     await expect(junk).toHaveAttribute('data-kind', 'other');
     await expect(junk.locator('.efs-entry-whose')).toHaveText(/0x.+'s/);

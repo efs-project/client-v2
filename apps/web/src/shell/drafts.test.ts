@@ -22,12 +22,16 @@ describe('createDraftStore', () => {
 });
 
 describe('draftKey', () => {
-  it("is the file's canonical route: the one the shell writes and the banner navigates to", () => {
-    const ledger = `0x${'AB'.repeat(20)}`;
-    for (const hash of ['#/r/testnet/~efs/o/0x01', `#/r/eip155:11155111/${ledger}/~efs/o/0x01`]) {
-      const route = parseRoute(new URL(`https://efs.example/${hash}`));
-      if (route.kind !== 'realm') throw new Error(`not a realm route: ${hash}`);
-      expect(draftKey(route.realm, route.link)).toBe(route.canonical);
+  it("is the file's route with its chain head, whichever network is the reader's default", () => {
+    for (const isDefault of [true, false]) {
+      const key = draftKey({ head: 'sep', isDefault }, '~efs/o/0x01');
+      expect(key).toBe('#sep/~efs/o/0x01');
+      // The banner navigates there: it opens the same file on the same chain.
+      expect(parseRoute(new URL(`https://efs.example/${key}`))).toEqual({
+        kind: 'realm',
+        head: 'sep',
+        link: '~efs/o/0x01',
+      });
     }
   });
 });

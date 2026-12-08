@@ -111,8 +111,8 @@ async function boot(): Promise<void> {
   );
   followSystemScheme(scope, (dark) => os.prefersDark.set(dark));
   const onHashChange = () => {
-    // In-page anchors (#something, no leading slash) never change which app or location is open.
-    if (location.hash.length > 1 && !location.hash.startsWith('#/')) return;
+    // In-page anchors (#something, no slash) never change which app or location is open.
+    if (location.hash.length > 1 && !location.hash.includes('/')) return;
     os.route.set(parseRoute(new URL(location.href)));
   };
   addEventListener('hashchange', onHashChange);

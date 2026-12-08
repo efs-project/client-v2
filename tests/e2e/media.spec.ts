@@ -55,7 +55,7 @@ async function openWith(
   await chain.attach(page);
   await serveConfig(page);
   await serveDeployment(page, chain.deployment);
-  await page.goto(`./#/r/testnet/${objectLink(chain.ids.file as string)}`);
+  await page.goto(`./#/${objectLink(chain.ids.file as string)}`);
   await booted(page);
   chain.step('Open the readme by object link: pin, openFile, readBytes');
 }

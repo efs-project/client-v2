@@ -85,7 +85,7 @@ export function fileLink(chain: TestChain, shared = false): string {
 }
 
 export async function openFile(page: Page, chain: TestChain, shared = false): Promise<void> {
-  await page.goto(`./#/r/testnet/${fileLink(chain, shared)}`);
+  await page.goto(`./#/${fileLink(chain, shared)}`);
   await booted(page);
 }
 

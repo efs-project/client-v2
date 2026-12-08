@@ -42,7 +42,7 @@ test('startup and Preview stay within their budgets @chromium-only', async ({ pa
   await serveDeployment(page);
   await replayRpc(page, ['pin-verified', 'open-inline']);
   const { ids } = transcript('open-inline');
-  await page.goto(`./#/r/testnet/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
+  await page.goto(`./#/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
   await booted(page);
   await expect(page.locator('efs-files-preview .efs-preview-text')).toHaveText(
     'Meeting at 10:00.\n',
@@ -111,9 +111,9 @@ test('a tag, a word page and an address view stay within their budgets @chromium
     await serveConfig(page);
     await serveDeployment(page, chain.deployment);
     const views = [
-      { view: 'tag', route: '#/r/testnet/photos/sunsets', mark: 'efs:topic-listed' },
-      { view: 'word', route: '#/r/testnet/sunsets', mark: 'efs:word-listed' },
-      { view: 'address', route: `#/r/testnet/${zero}`, mark: 'efs:listing-listed' },
+      { view: 'tag', route: '#/photos/sunsets', mark: 'efs:topic-listed' },
+      { view: 'word', route: '#/sunsets', mark: 'efs:word-listed' },
+      { view: 'address', route: `#/${zero}`, mark: 'efs:listing-listed' },
     ];
     const measured: Record<string, { booted: number; listed: number }> = {};
     for (const { view, route, mark } of views) {

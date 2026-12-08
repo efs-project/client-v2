@@ -66,7 +66,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await chain.attach(page);
     await serveConfig(page, DEMO_CONFIG);
     await serveDeployment(page, chain.deployment);
-    await page.goto('./#/r/testnet/');
+    await page.goto('./#/');
     await booted(page);
     await expect(row(page, 'Notes')).toBeVisible();
     await press(walletButton);
@@ -162,7 +162,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
 
     // The notice's "Open the tag": the tag's own list (one word, so not its word's page).
     await press(tagged.locator('wa-button.efs-tagged-open'));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/r/testnet/my_notes');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/my_notes');
     await settled();
     const mine = topic.locator('[data-section="lens"]');
     await expect(mine.locator('.efs-entry-name')).toHaveText('todo.txt');
@@ -186,7 +186,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     );
 
     // 3. A file at an address: Hal Finney's.
-    await go(`#/r/testnet/${ids['demo.address']}`);
+    await go(`#/${ids['demo.address']}`);
     await expect(row(page, 'about.txt')).toBeVisible();
     await press(entries(page).locator('wa-button.efs-new-file'));
     await dialog(page).locator('wa-input.efs-folder-name input').fill('hello-hal.txt');
@@ -199,7 +199,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     chain.step("Hal Finney's address: New text file hello-hal.txt; listed there as yours");
 
     // 4. Kind filters, with what they leave out counted.
-    await go('#/r/testnet/');
+    await go('#/');
     await press(row(page, 'Notes').locator('button.efs-entry-open'));
     await expect(row(page, 'drafts')).toBeVisible();
     await choose(
@@ -211,7 +211,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await expect(entries(page)).toContainText(/\d+\W+other entries hidden by the filter/);
     chain.step('Notes/ filtered to Folders: drafts; the files are counted as hidden');
 
-    await go(`#/r/testnet/${ids['demo.tag']}`);
+    await go(`#/${ids['demo.tag']}`);
     await expect(topic.locator('.efs-topic-row').first()).toBeVisible();
     await settled();
     await choose(

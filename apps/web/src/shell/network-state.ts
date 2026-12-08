@@ -2,7 +2,7 @@
 // which endpoints it will use. The deployment pin (is this really the expected EFS deployment?)
 // arrives with the SDK; until then nothing here claims the network is verified.
 
-import type { RealmRef } from '../boot/route.ts';
+import { legacyRealmText, type OsRoute } from '../boot/route.ts';
 import {
   type ConfigRead,
   defaultNetwork,
@@ -11,6 +11,7 @@ import {
   effectiveNetwork,
   endpointLabel,
   findNetwork,
+  networkByHead,
   type SettingsIssue,
   type UserSettings,
 } from '../platform/settings/model.ts';
@@ -20,8 +21,11 @@ export type NetworkState =
   | { readonly status: 'NONE' }
   /** The host's efs.config.json exists but is unusable; shown, never silently ignored. */
   | { readonly status: 'CONFIG_INVALID'; readonly issues: readonly SettingsIssue[] }
-  /** A link names a realm this site doesn't set up. Never silently swapped for another. */
-  | { readonly status: 'UNKNOWN_REALM'; readonly realm: RealmRef }
+  /**
+   * A link names a chain this site doesn't set up: `named` is how the link named it (a head, an
+   * old network id or full realm). Never silently swapped for another.
+   */
+  | { readonly status: 'UNKNOWN_REALM'; readonly named: string }
   /** A network is selected but every endpoint is disabled or removed. */
   | { readonly status: 'NO_ENDPOINTS'; readonly network: EffectiveNetwork }
   | {
@@ -32,18 +36,24 @@ export type NetworkState =
     };
 
 /**
- * The network for the current view: the one the route's realm names, or the default network
- * when the route names none (the bare root, or an app's own route).
+ * The network for the current view: the one the route's link names, or the default network when
+ * it names none (a head-less link, or an app's own route).
  */
 export function networkState(
   config: ConfigRead,
   settings: UserSettings,
-  realm?: RealmRef,
+  route?: OsRoute,
 ): NetworkState {
   if (config.status === 'INVALID') return { status: 'CONFIG_INVALID', issues: config.issues };
   const operator = config.status === 'OK' ? config.config : EMPTY_CONFIG;
-  const chosen = realm ? findNetwork(operator, realm) : defaultNetwork(operator, settings);
-  if (realm && !chosen) return { status: 'UNKNOWN_REALM', realm };
+  let chosen = defaultNetwork(operator, settings);
+  if (route?.kind === 'realm' && route.head !== undefined) {
+    chosen = networkByHead(operator.networks, route.head);
+    if (!chosen) return { status: 'UNKNOWN_REALM', named: route.head };
+  } else if (route?.kind === 'legacy-realm') {
+    chosen = findNetwork(operator, route.realm);
+    if (!chosen) return { status: 'UNKNOWN_REALM', named: legacyRealmText(route.realm) };
+  }
   const network = effectiveNetwork(operator, settings, chosen);
   if (!network) return { status: 'NONE' };
   const first = network.rpcs[0];

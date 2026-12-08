@@ -47,7 +47,7 @@ export async function openRoot(page: Page, chain: TestChain): Promise<void> {
   await chain.attach(page);
   await serveConfig(page);
   await serveDeployment(page, chain.deployment);
-  await page.goto('./#/r/testnet/');
+  await page.goto('./#/');
   await booted(page);
   await expect(row(page, 'docs')).toBeVisible();
   await press(page.locator('efs-wallet wa-button.efs-wallet-button'));

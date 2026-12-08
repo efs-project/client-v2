@@ -41,7 +41,7 @@ for (const [kind, at] of GATEWAYS) {
   test(`settings last for the tab on a shared ${kind} gateway, and nothing is stored`, async ({
     page,
   }) => {
-    await page.goto(`${at}#/files`);
+    await page.goto(`${at}#/~efs/app/files/`);
     await booted(page);
     await openSettings(page);
     await expect(page.locator('[data-section="data"]')).toContainText(
@@ -63,7 +63,7 @@ for (const [kind, at] of GATEWAYS) {
     page,
   }) => {
     await trapWallet(page);
-    await page.goto(`${at}#/files`);
+    await page.goto(`${at}#/~efs/app/files/`);
     await booted(page);
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     const dialog = page.locator('wa-dialog.efs-wallet-dialog');
@@ -84,7 +84,7 @@ test("a shared gateway's Preview reads, offers the configured isolated copy inst
   const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
   const { ids } = transcript('open-inline');
   const file = link({ kind: 'object', subject: ids.file as `0x${string}` });
-  await page.goto(`${AT}#/r/testnet/${file}`);
+  await page.goto(`${AT}#/${file}`);
   await booted(page);
   const preview = page.locator('efs-files-preview');
   await expect(preview.locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
@@ -101,7 +101,7 @@ test("a shared gateway's Preview reads, offers the configured isolated copy inst
 // Each case gets a fresh page: a config fetched once may be served from the browser's memory
 // cache on the next navigation, past the test's route.
 test('no delivery config: no install manifest', async ({ page }) => {
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
 });
@@ -114,7 +114,7 @@ test('this origin named as the stable origin: the manifest is linked, with the f
     ...TEST_CONFIG,
     delivery: { stableOrigin: new URL(baseURL as string).origin },
   });
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
   const body = await page.evaluate(async () => {
@@ -126,7 +126,7 @@ test('this origin named as the stable origin: the manifest is linked, with the f
 
 test('another origin named as the stable origin: no manifest here', async ({ page }) => {
   await serveConfig(page, { ...TEST_CONFIG, delivery: { stableOrigin: 'https://efs.example' } });
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
 });
@@ -135,7 +135,7 @@ test('a shared gateway never links the manifest, even if config names its origin
   page,
 }) => {
   await serveConfig(page, { ...TEST_CONFIG, delivery: { stableOrigin: new URL(AT).origin } });
-  await page.goto(`${AT}#/files`);
+  await page.goto(`${AT}#/~efs/app/files/`);
   await booted(page);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
 });

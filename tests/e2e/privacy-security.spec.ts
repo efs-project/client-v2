@@ -115,7 +115,7 @@ test("the style hash matches <wa-page>'s inline style (fails on a Web Awesome or
 
 test('booting and opening settings raise no unexpected CSP violations', async ({ page }) => {
   await recordViolations(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await openAbout(page);
   await page.setViewportSize({ width: 375, height: 812 });
@@ -127,7 +127,7 @@ test('no CSP violations at all where unsafe-hashes covers style attributes @chro
   page,
 }) => {
   await recordViolations(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await openAbout(page);
   expect(await violations(page)).toEqual([]);
@@ -149,7 +149,7 @@ test('Trusted Types rejects string HTML sinks @chromium-only', async ({ page }) 
 
 test('only the expected custom elements are registered', async ({ page }) => {
   await recordRegistrations(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await openAbout(page);
   const names = await registrations(page);

@@ -95,6 +95,25 @@ efs-shell {
   padding: var(--wa-space-s);
 }
 
+/* The Files location bar: the breadcrumb, Copy link and what it says, and the suggested-view line. */
+efs-files-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-2xs) var(--wa-space-s);
+  min-inline-size: 0;
+}
+
+efs-files-view .efs-suggested-view {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+efs-files-view .efs-copy-link-url {
+  overflow-wrap: anywhere;
+}
+
 /* The shell's main region is full-bleed; panes own their gutters. */
 main.efs-main {
   padding: 0;

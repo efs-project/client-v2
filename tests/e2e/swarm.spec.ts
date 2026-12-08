@@ -457,7 +457,7 @@ test("your own Bee as a Swarm gateway never lets a record's own address reach yo
       })),
     });
     await serveDeployment(page, chain.deployment);
-    await page.goto('./#/r/testnet/');
+    await page.goto('./#/');
     await booted(page);
     // And they allow publishers' own web addresses: a public host could now be fetched, but not this.
     await openSettings(page);

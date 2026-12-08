@@ -73,7 +73,7 @@ test('theme screenshots: cypher and paper, light and dark, 320 px and desktop @c
         await page.emulateMedia({ colorScheme: mode });
         for (const [size, viewport] of SIZES) {
           await page.setViewportSize(viewport);
-          await page.goto(`./#/r/testnet/${folder}`);
+          await page.goto(`./#/${folder}`);
           await booted(page);
           if (!(await page.locator('html').getAttribute('class'))?.includes(`efs-theme-${theme}`)) {
             await pickTheme(page, theme);

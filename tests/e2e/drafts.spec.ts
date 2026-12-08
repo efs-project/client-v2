@@ -5,7 +5,7 @@
 
 import { AxeBuilder } from '@axe-core/playwright';
 import { link } from '@efs/sdk';
-import { type Page, test } from '@playwright/test';
+import { type Locator, type Page, test } from '@playwright/test';
 import { editor, expect, preview, SEEDED } from './edit-support.ts';
 import { press } from './press.ts';
 import { booted, replayRpc, serveConfig, serveDeployment, transcript } from './support.ts';
@@ -18,7 +18,7 @@ async function openSeeded(page: Page) {
   await serveDeployment(page);
   const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
   const { ids } = transcript('open-inline');
-  await page.goto(`./#/r/testnet/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
+  await page.goto(`./#/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
   await booted(page);
   await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
   return replay;
@@ -29,7 +29,7 @@ async function leaveAndComeBack(page: Page) {
   const loads: string[] = [];
   page.on('load', () => loads.push(page.url()));
   await page.evaluate(() => {
-    location.hash = '#/files';
+    location.hash = '#/~efs/app/files/';
   });
   await expect(preview(page).locator('.efs-preview-text')).toHaveCount(0);
   await expect(editor(page)).toHaveCount(0);
@@ -100,7 +100,7 @@ test("a kept edit whose file can't be opened for editing is said, and can be dis
   await press(preview(page).locator('wa-button.efs-edit-start'));
   await textarea(page).fill('Meeting moved to 11:00.\n');
   await page.evaluate(() => {
-    location.hash = '#/files';
+    location.hash = '#/~efs/app/files/';
   });
   await expect(editor(page)).toHaveCount(0);
   // From now on the network can't be read: the file can't be opened, let alone edited.
@@ -139,7 +139,7 @@ test('leaving the page asks first only while an edit is unsaved', async ({ page 
   expect(await leavingAsks(page)).toBe(true);
   // Still unsaved while another app is open: it's kept, so leaving still asks.
   await page.evaluate(() => {
-    location.hash = '#/files';
+    location.hash = '#/~efs/app/files/';
   });
   await expect(editor(page)).toHaveCount(0);
   expect(await leavingAsks(page)).toBe(true);
@@ -151,6 +151,21 @@ test('leaving the page asks first only while an edit is unsaved', async ({ page 
 });
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+/**
+ * Waits, after `open()`, until the dialog has finished opening (`wa-after-show`). WebKit doesn't
+ * list a dialog's own transition in getAnimations(), so axe could measure it mid-fade (as low
+ * contrast). The listener is in place before anything opens: the event fires once.
+ */
+async function watchShow(dialog: Locator): Promise<() => Promise<void>> {
+  await dialog.evaluate((el) => {
+    el.removeAttribute('data-test-shown');
+    el.addEventListener('wa-after-show', () => el.setAttribute('data-test-shown', ''), {
+      once: true,
+    });
+  });
+  return () => expect(dialog).toHaveAttribute('data-test-shown', '');
+}
+
 /**
  * axe once the page is still: a dialog mid-animation (WebKit fades it in) measures as low contrast,
  * so it waits for every animation to finish first.
@@ -173,10 +188,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.keyboard.type('Typed.');
     const cancel = editor(page).locator('wa-button.efs-edit-cancel');
     await cancel.focus();
+    const shown = await watchShow(discardDialog(page));
     await page.keyboard.press('Enter');
     await expect(discardDialog(page)).toHaveAttribute('open', '');
     // Enter on the focused default keeps the edit.
     await expect(discardDialog(page).locator('wa-button.efs-edit-keep')).toBeFocused();
+    await shown();
     expect(await axe(page), 'discard dialog').toEqual([]);
     await page.keyboard.press('Enter');
     await expect(textarea(page)).toBeFocused();

@@ -6,15 +6,17 @@ const folder = (n: string): FolderRef => ({
   kind: 'folder',
   directory: `0x${n.repeat(64)}` as `0x${string}`,
 });
-const REALM = { kind: 'alias', id: 'testnet' } as const;
+const REALM = { head: 'testnet', isDefault: true } as const;
 
 describe('newFileKey: an unsaved new file, kept by its folder and name', () => {
   it('is per realm, folder (any case) and exact name, and never a route', () => {
     const a = newFileKey(REALM, folder('a'), 'notes.txt');
     expect(a).toBe(newFileKey(REALM, folder('A'), 'notes.txt'));
     expect(a).not.toBe(newFileKey(REALM, folder('a'), 'Notes.txt'));
-    expect(a).not.toBe(newFileKey({ kind: 'alias', id: 'other' }, folder('a'), 'notes.txt'));
-    expect(a.startsWith('#/')).toBe(false);
+    expect(a).not.toBe(newFileKey({ head: 'other', isDefault: false }, folder('a'), 'notes.txt'));
+    expect(a.startsWith('#')).toBe(false);
+    // The reader's default network changing doesn't lose the edit.
+    expect(a).toBe(newFileKey({ ...REALM, isDefault: false }, folder('a'), 'notes.txt'));
   });
 });
 

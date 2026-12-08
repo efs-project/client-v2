@@ -2,8 +2,8 @@
 // (parseLink; object `~efs/o/<id>`, path `~efs/o/<folder>/<name>…`, revision `~efs/v/…`);
 // nothing here parses it by hand.
 
-import type { Address, Lens, LinkRule, PathLink, WordDetail } from '@efs/sdk';
-import { parseLink } from '@efs/sdk/links';
+import type { Address, Lens, LinkRule, LinkTarget, PathLink, WordDetail } from '@efs/sdk';
+import { link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
 import type { PreviewTarget } from './preview-model.ts';
 
@@ -92,4 +92,17 @@ export function linkState(location: AppLocation): LinkState {
     ...(target.lens ? { lens: target.lens } : {}),
     canonical,
   };
+}
+
+/**
+ * The same link without the Lens it carries (`?lenses=`): the place in the reader's own view. A
+ * link's Lens is the sender's suggested view, read for this link only and never stored; undefined
+ * when the link carries none (or isn't a link).
+ */
+export function withoutLens(text: string): string | undefined {
+  const parsed = parseLink(text);
+  if (parsed.status === 'INVALID' || !('lens' in parsed.target) || !parsed.target.lens)
+    return undefined;
+  const { lens: _sender, ...mine } = parsed.target;
+  return link(mine as LinkTarget);
 }

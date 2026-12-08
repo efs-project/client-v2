@@ -14,7 +14,7 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await serveConfig(page);
-    await page.goto('./#/files');
+    await page.goto('./#/~efs/app/files/');
     await booted(page);
     expect(await axe(page)).toEqual([]);
     await openAbout(page);
@@ -51,7 +51,7 @@ test('keyboard: settings open from the header and return focus on Escape', async
 
 test('reflow at 320 CSS px, forced colors and reduced motion', async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('./#/files/a/very/long/route/segment/that/should/never/scroll/sideways');
+  await page.goto('./#/~efs/app/files/a/very/long/route/segment/that/should/never/scroll/sideways');
   await booted(page);
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(await overflow()).toBeLessThanOrEqual(0);

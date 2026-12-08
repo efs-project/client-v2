@@ -12,6 +12,12 @@ export function state<T>(initial: T): Signal.State<T> {
   return new Signal.State(initial);
 }
 
-export function computed<T>(fn: () => T): Signal.Computed<T> {
-  return new Signal.Computed(fn);
+/** `equals` (default Object.is) decides when dependents see a new value. */
+export function computed<T>(
+  fn: () => T,
+  options?: { readonly equals?: (a: T, b: T) => boolean },
+): Signal.Computed<T> {
+  return options?.equals
+    ? new Signal.Computed(fn, { equals: options.equals })
+    : new Signal.Computed(fn);
 }

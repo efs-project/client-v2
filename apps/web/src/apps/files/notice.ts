@@ -34,8 +34,7 @@ export function readerNotice(from: Element, host: AppHost, t: Translator['t']) {
   if (network.status === 'NONE') return callout('warning', 'files.network.none');
   if (network.status === 'CONFIG_INVALID') return callout('danger', 'files.network.configInvalid');
   if (network.status === 'UNKNOWN_REALM') {
-    const { realm } = network;
-    const id = realm.kind === 'alias' ? realm.id : `eip155:${realm.chainId}/${realm.ledger}`;
+    const id = network.named;
     return callout(
       'danger',
       'files.network.unknownRealm',

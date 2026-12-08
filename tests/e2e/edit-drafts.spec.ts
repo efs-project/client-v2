@@ -31,7 +31,7 @@ const textarea = (page: Page) => page.locator('textarea.efs-edit-text');
 /** Another app route: in-app navigation, never a page load. */
 async function leave(page: Page) {
   await page.evaluate(() => {
-    location.hash = '#/files';
+    location.hash = '#/~efs/app/files/';
   });
   await expect(editor(page)).toHaveCount(0);
 }

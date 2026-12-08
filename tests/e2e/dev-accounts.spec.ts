@@ -53,9 +53,7 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     await chain.attach(page);
     await serveConfig(page, DEV_CONFIG);
     await serveDeployment(page, chain.deployment);
-    await page.goto(
-      `./#/r/testnet/${link({ kind: 'object', subject: chain.ids.inbox as `0x${string}` })}`,
-    );
+    await page.goto(`./#/${link({ kind: 'object', subject: chain.ids.inbox as `0x${string}` })}`);
     await booted(page);
     await expect(entries(page)).toContainText('This folder is empty.');
 
@@ -139,7 +137,7 @@ test('whose names, synonyms and hidden tags apply: the default curator for a gue
     await chain.attach(page);
     await serveConfig(page, DEV_CONFIG);
     await serveDeployment(page, chain.deployment);
-    await page.goto('./#/r/testnet/notes/todo');
+    await page.goto('./#/notes/todo');
     await booted(page);
     await expect(tagLine).toHaveText(
       /Names, synonyms and hidden tags from:\s+Satoshi Nakamoto\s*$/,
@@ -177,7 +175,7 @@ test('whose names, synonyms and hidden tags apply: the default curator for a gue
     // The tag page reads again for the narrow view first; the word page opens once that's done.
     await chain.idle(500);
     await page.evaluate(() => {
-      location.hash = '#/r/testnet/notes';
+      location.hash = '#/notes';
     });
     const wordLine = page.locator('efs-files-word .efs-lens-curators');
     await expect(wordLine).toHaveText(

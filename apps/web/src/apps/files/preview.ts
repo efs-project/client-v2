@@ -4,7 +4,7 @@
 import type { Efs, Lens, WordDetail } from '@efs/sdk';
 import type { Location, OpenedFile } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
-import { formatRealmRoute } from '../../boot/route.ts';
+import { formatSharedRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import {
   CARRIERS,
@@ -380,7 +380,7 @@ export class EfsFilesPreview extends EfsElement {
       const draft = this.host.saving.reopening.get();
       const location = this.host.location.get();
       if (!draft?.create || location.kind !== 'realm') return;
-      if (formatRealmRoute(location.realm, location.link) !== draft.route) return;
+      if (formatSharedRoute(location.realm, location.link) !== draft.route) return;
       queueMicrotask(() => {
         const taken = this.host.saving.takeReopen(draft.link);
         if (!taken?.create) return;
@@ -652,7 +652,7 @@ export class EfsFilesPreview extends EfsElement {
           .efs=${efs}
           .create=${{ folder: c.folder, key: c.key, folderName: c.folderName, name: c.name }}
           .realm=${location.realm}
-          .route=${formatRealmRoute(location.realm, c.route)}
+          .route=${formatSharedRoute(location.realm, c.route)}
           .link=${''}
           .original=${''}
           .draft=${this.#draftText.get()}

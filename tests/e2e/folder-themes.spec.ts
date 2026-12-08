@@ -59,7 +59,7 @@ async function open(page: Page, chain: TestChain): Promise<void> {
   await chain.attach(page);
   await serveConfig(page);
   await serveDeployment(page, chain.deployment);
-  await page.goto(`./#/r/testnet/${objectLink(chain.ids['pack.gallery'] as string)}`);
+  await page.goto(`./#/${objectLink(chain.ids['pack.gallery'] as string)}`);
   await booted(page);
 }
 

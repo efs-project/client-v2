@@ -197,7 +197,7 @@ test('default public gateways: Swarm, IPFS and Arweave files read with no setup;
     await chain.attach(page);
     await serveConfig(page, NO_LISTS);
     await serveDeployment(page, chain.deployment);
-    await page.goto('./#/r/testnet/');
+    await page.goto('./#/');
     await booted(page);
     // Booting asks no gateway: they're used only when a file stored there is opened.
     expect(asked).toEqual([]);

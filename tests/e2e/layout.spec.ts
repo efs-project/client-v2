@@ -24,7 +24,7 @@ for (const [width, height] of VIEWPORTS) {
     page,
   }, info) => {
     await page.setViewportSize({ width, height });
-    await page.goto('./#/files');
+    await page.goto('./#/~efs/app/files/');
     await booted(page);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -59,7 +59,7 @@ test('375 px: a file link opens on its Preview tab; the person can still switch 
   await serveDeployment(page);
   const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
   const { ids } = transcript('open-inline');
-  await page.goto(`./#/r/testnet/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
+  await page.goto(`./#/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
   await booted(page);
   const tab = (name: string) => page.getByRole('tab', { name });
   // Lands on the file, not on Overview: how a shared link first looks on a phone.
@@ -73,7 +73,7 @@ test('375 px: a file link opens on its Preview tab; the person can still switch 
   await expect(text).toBeHidden();
   // Arriving by the link again (back from another route) shows the file again.
   await page.evaluate(() => {
-    location.hash = '#/files';
+    location.hash = '#/~efs/app/files/';
   });
   await expect(text).toHaveCount(0);
   await page.goBack();
@@ -119,9 +119,7 @@ for (const width of [320, 1280] as const) {
     await serveDeployment(page);
     const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
     const { ids } = transcript('open-inline');
-    await page.goto(
-      `./#/r/testnet/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`,
-    );
+    await page.goto(`./#/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
     await booted(page);
     const preview = page.locator('efs-files-preview');
     await expect(preview.locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
@@ -165,7 +163,7 @@ for (const width of [320, 1280] as const) {
 
 test('narrow panes switch by tab and keep each view mounted', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(page.getByRole('tab', { name: 'Preview' }));
   await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
@@ -182,7 +180,7 @@ test('narrow panes switch by tab and keep each view mounted', async ({ page }) =
 test.describe('touch device', () => {
   test.use({ hasTouch: true, isMobile: false, viewport: { width: 390, height: 844 } });
   test('interactive targets are at least 24×24 CSS px (WCAG 2.5.8)', async ({ page }) => {
-    await page.goto('./#/files');
+    await page.goto('./#/~efs/app/files/');
     await booted(page);
     const targets = page.locator('efs-shell').locator('a, button, wa-button, wa-tab, [role="tab"]');
     for (const target of await targets.all()) {

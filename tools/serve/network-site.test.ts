@@ -79,14 +79,25 @@ describe('network site', () => {
 
   it('bakes a home link on this network, which the client accepts, and refuses one elsewhere', () => {
     const doc = { chainId: 11155111, ledger: LEDGER };
-    for (const given of ['#/r/sepolia/~efs/o/0xabc', 'r/sepolia/~efs/o/0xabc']) {
+    for (const [given, home] of [
+      ['#sep/~efs/o/0xabc', '#sep/~efs/o/0xabc'],
+      ['sep/~efs/o/0xabc', '#sep/~efs/o/0xabc'],
+      // The old form still works: the client redirects it.
+      ['#/r/sepolia/~efs/o/0xabc', '#/r/sepolia/~efs/o/0xabc'],
+    ] as const) {
       const result = siteFiles(sepolia(doc, { home: given }));
       if ('error' in result) throw new Error(result.error);
       const read = readConfig(JSON.parse(result.files.get('efs.config.json') ?? ''));
-      expect(read.status === 'OK' && read.config.home).toBe('#/r/sepolia/~efs/o/0xabc');
+      expect(read.status === 'OK' && read.config.home).toBe(home);
+      expect(read.status === 'OK' && read.config.networks[0]?.shortName).toBe('sep');
       expect(read.status === 'OK' && read.issues).toEqual([]);
     }
-    for (const bad of ['#/r/humanode-testnet5/~efs/o/0xabc', '#/files', '#/r/sepolia/a b'])
+    for (const bad of [
+      '#14853/~efs/o/0xabc',
+      '#/r/humanode-testnet5/~efs/o/0xabc',
+      '#/files',
+      '#sep/a b',
+    ])
       expect(siteFiles(sepolia(doc, { home: bad }))).toMatchObject({
         error: expect.stringContaining('--home'),
       });

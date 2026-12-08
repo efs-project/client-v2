@@ -77,7 +77,7 @@ test('more contrast and less transparency are honored @chromium-only', async ({ 
       { name: 'prefers-reduced-transparency', value: 'reduce' },
     ],
   });
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await page.locator('html[data-efs-booted]').waitFor({ state: 'attached' });
   // Resolved colors, read through elements styled by the tokens (CSSOM, allowed by the CSP).
   const resolved = await page.evaluate(() => {
@@ -120,7 +120,7 @@ test("the hidden-character pill's outline keeps 3:1 on every surface it sits on 
     await cdp.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-contrast', value: contrast }],
     });
-    await page.goto('./#/files');
+    await page.goto('./#/~efs/app/files/');
     await page.locator('html[data-efs-booted]').waitFor({ state: 'attached' });
     const ratios = await page.evaluate(async (appearances) => {
       // Any CSS color, resolved to opaque sRGB through a canvas.

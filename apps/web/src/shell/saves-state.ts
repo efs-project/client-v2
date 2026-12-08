@@ -31,7 +31,7 @@ export type SavesState =
 /** The edit a save was made from, kept in this tab's memory only (never stored). */
 export interface Draft {
   /**
-   * The route to come back to (`#/r/<realm>/<link>`): the file's, which is also its key among
+   * The route to come back to (`#<head>/<link>`, always with the chain head): the file's, which is also its key among
    * unsaved edits (shell/drafts.ts); for a new file, the folder it was being created in.
    */
   readonly route: string;

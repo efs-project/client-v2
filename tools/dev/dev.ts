@@ -300,7 +300,7 @@ async function start(
       'Seeding the Humanode library: the poll contracts, both editors, the themes and the votes…',
     );
     try {
-      humanode = await seedHumanode(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`);
+      humanode = await seedHumanode(chain, (l) => `${uiUrl}#${id.chainId}/${l}`);
       // The app opens on "Humanode projects" (efs.config.json home); `#/` is still the root.
       files.set(
         '/efs.config.json',
@@ -318,7 +318,7 @@ async function start(
   if (demo === 'arcade') {
     console.log('Seeding the arcade rehearsal: two editors, their collections, a correction…');
     try {
-      arcade = await seedArcade(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`, names);
+      arcade = await seedArcade(chain, (l) => `${uiUrl}#${id.chainId}/${l}`, names);
     } catch (error) {
       console.error(
         'The arcade rehearsal could not be seeded:',
@@ -331,7 +331,7 @@ async function start(
   if (demo === 'demo') {
     console.log('Seeding the demo: folders, files, two addresses, tags and a label…');
     try {
-      links = await seedDemo(chain, (l) => `${uiUrl}#/r/${NETWORK_ID}/${l}`);
+      links = await seedDemo(chain, (l) => `${uiUrl}#${id.chainId}/${l}`);
     } catch (error) {
       console.error(
         'The demo could not be seeded:',
@@ -344,7 +344,7 @@ async function start(
 
   const readme = chain.seed.files.find((f) => f.name === 'readme.txt');
   const fileLink = readme
-    ? `${uiUrl}#/r/${NETWORK_ID}/${link({ kind: 'object', subject: readme.subjectId })}`
+    ? `${uiUrl}#${id.chainId}/${link({ kind: 'object', subject: readme.subjectId })}`
     : undefined;
   const account = chain.accounts.fixture;
   console.log(`

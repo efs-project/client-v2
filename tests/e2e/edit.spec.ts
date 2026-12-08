@@ -147,7 +147,7 @@ test('a guest reading a file creates no storage and touches no wallet', async ({
   await serveDeployment(page);
   const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
   const { ids } = transcript('open-inline');
-  await page.goto(`./#/r/testnet/${objectLink(ids.file as string)}`);
+  await page.goto(`./#/${objectLink(ids.file as string)}`);
   await booted(page);
   await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
   // The saves check ran (a verified session) and found nothing, without creating its database.

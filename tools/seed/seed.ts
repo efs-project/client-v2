@@ -22,7 +22,8 @@
 //     --gas-reference FILE      default <content>/gas-reference.json
 //     --write-gas-reference FILE   after a complete, fully measured run (a rehearsal), write the reference
 //     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
-//     --network ID              the site's network id, for the printed links (default by chain)
+//     --head NAME               the chain's head in the printed links (default: its short name in
+//                               serve:network's presets, else the chain number)
 //
 // Re-running is always safe: what is done is skipped, a save that may have been sent is settled
 // from the journal first, and nothing is sent twice (engine.ts).
@@ -41,7 +42,7 @@ export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
 export const GAS_SCHEMA = 'efs-seed-gas/1';
 const DEFAULT_CONTENT = resolve(import.meta.dirname, 'content', 'arcade');
 
-/** The coin and the site's network id, by chain. */
+/** The coin and serve:network's preset, by chain. */
 const CHAINS: Readonly<Record<number, { readonly symbol: string; readonly network: string }>> = {
   14853: { symbol: 'eHMND', network: 'humanode-testnet5' },
   11155111: { symbol: 'SepETH', network: 'sepolia' },
@@ -208,7 +209,7 @@ async function main(): Promise<void> {
       'demo-keys': { type: 'boolean', default: false },
       'demo-key-dir': { type: 'string' },
       symbol: { type: 'string' },
-      network: { type: 'string' },
+      head: { type: 'string' },
       [LIVE_FLAG]: { type: 'boolean', default: false },
     },
   });
@@ -470,14 +471,16 @@ async function main(): Promise<void> {
     throw e;
   }
 
-  const network = values.network ?? chain?.network ?? 'network';
+  const preset = chain ? PRESETS[chain.network as keyof typeof PRESETS] : undefined;
+  const head =
+    values.head ?? (preset && 'shortName' in preset ? preset.shortName : String(chainId));
   const { link } = await import('@efs/sdk');
   console.log('\nSeeded. Open on a site for this network (append to its address):');
   for (const s of seed.steps) {
     const o = result.outputs.get(s.id);
     if (o?.kind === 'folder')
       console.log(
-        `  ${s.id}: #/r/${network}/${link({ kind: 'object', subject: o.ref.directory as never })}`,
+        `  ${s.id}: #${head}/${link({ kind: 'object', subject: o.ref.directory as never })}`,
       );
   }
 

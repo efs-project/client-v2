@@ -3,6 +3,7 @@
 // index.html) → the user's own settings (IndexedDB). Unknown fields are preserved so a newer
 // client's data survives a round trip through an older one; a newer schema is read-only here.
 
+import { type LegacyRealm, parseRoute, type RealmRef, SHORT_NAME } from '../../boot/route.ts';
 import { defaultGateways, FOUNDATION_UPLOAD_HOST } from './carriers.ts';
 
 export const SETTINGS_SCHEMA = 'efs-settings/1';
@@ -61,6 +62,12 @@ export interface NetworkDefinition {
   readonly id: string;
   readonly label: string;
   readonly chainId: number;
+  /**
+   * The chain's short name in links (`#sep/…`), as ethereum-lists/chains spells it: lowercase,
+   * starting with a letter. Absent, links name the chain by its number (`#11155111/…`). Each
+   * network's head (short name, else chain number) is unique in a config.
+   */
+  readonly shortName?: string;
   /**
    * A public test network (Sepolia, say): the header says so, beside the network's name. Its
    * ether has no value. The operator's to set; a local dev chain says so by its own label.
@@ -241,9 +248,10 @@ export interface OperatorConfig {
   /** How this deployment is delivered (docs/design/offline-brief.md). */
   readonly delivery?: DeliveryConfig;
   /**
-   * Where the app opens when its address has no fragment at all: a realm link on one of these
-   * networks, `#/r/<network id>/<link>`. The link is the SDK's, passed through untouched; `#/`
-   * (the EFS logo's link) still opens the root.
+   * Where the app opens when its address has no fragment at all: a link on one of these networks,
+   * `#<head>/<link>` or `#/<link>` (the default network), or the old `#/r/<network id>/<link>`,
+   * which the shell redirects. The link is the SDK's, passed through untouched; `#/` (the EFS
+   * logo's link) still opens the root.
    */
   readonly home?: string;
 }
@@ -352,18 +360,26 @@ export function walletChainOf(definition: NetworkDefinition):
 /** The longest route the app takes (boot/route.ts MAX_ROUTE_CHARS). */
 const MAX_HOME_CHARS = 8192;
 
-/** `#/r/<network id>/<link>` on a configured network, one line, no spaces. */
+/**
+ * A link on a configured network, one line, no spaces: `#/<link>` (the default network),
+ * `#<head>/<link>`, or the old `#/r/<network id>/<link>`, which the shell redirects.
+ */
 function readHome(
   raw: unknown,
-  networks: ReadonlySet<string>,
+  networks: readonly NetworkDefinition[],
   issues: SettingsIssue[],
 ): string | undefined {
   if (raw === undefined) return undefined;
-  const realm =
-    typeof raw === 'string' && raw.length <= MAX_HOME_CHARS
-      ? /^#\/r\/([^/\s]+)\/\S*$/.exec(raw)?.[1]
+  const route =
+    typeof raw === 'string' && raw.length <= MAX_HOME_CHARS && /^#\S*\/\S*$/.test(raw)
+      ? parseRoute(new URL(`https://home.invalid/${raw}`))
       : undefined;
-  if (realm !== undefined && networks.has(realm)) return raw as string;
+  if (route?.kind === 'realm') {
+    if (route.head === undefined || networkByHead(networks, route.head)) return raw as string;
+  } else if (route?.kind === 'legacy-realm') {
+    const realm = route.realm;
+    if (realm.kind === 'alias' && networks.some((n) => n.id === realm.id)) return raw as string;
+  }
   issues.push({ at: ['home'], kind: 'invalidValue' });
   return undefined;
 }
@@ -760,6 +776,7 @@ export function readConfig(raw: unknown): ConfigRead {
   const issues: SettingsIssue[] = [];
   const networks: NetworkDefinition[] = [];
   const seen = new Set<string>();
+  const heads = new Set<string>();
   for (const [index, item] of raw.networks.entries()) {
     if (
       !isRecord(item) ||
@@ -778,11 +795,25 @@ export function readConfig(raw: unknown): ConfigRead {
       issues.push({ at: ['networks', index], kind: 'malformed' });
       continue;
     }
+    // A link names the network by its head: the short name, else the chain number. Each head
+    // names one network, so a link never opens a chain other than the one it was copied from.
+    const shortName = item.shortName;
+    if (shortName !== undefined && (typeof shortName !== 'string' || !SHORT_NAME.test(shortName))) {
+      issues.push({ at: ['networks', index, 'shortName'], kind: 'invalidValue' });
+      continue;
+    }
+    const head = shortName ?? String(item.chainId);
+    if (heads.has(head)) {
+      issues.push({ at: ['networks', index, 'shortName'], kind: 'invalidValue' });
+      continue;
+    }
+    heads.add(head);
     seen.add(item.id);
     networks.push({
       id: item.id,
       label: item.label.slice(0, MAX_LABEL_LENGTH),
       chainId: item.chainId,
+      ...(shortName === undefined ? {} : { shortName }),
       core: item.core.toLowerCase(),
       deployment: item.deployment,
       release: item.release,
@@ -870,7 +901,7 @@ export function readConfig(raw: unknown): ConfigRead {
       ? raw.defaultNetwork
       : undefined;
   const delivery = readDelivery(raw.delivery, issues);
-  const home = readHome(raw.home, new Set(networks.map((n) => n.id)), issues);
+  const home = readHome(raw.home, networks, issues);
   return {
     status: 'OK',
     config: {
@@ -896,12 +927,39 @@ export interface EffectiveNetwork {
   readonly customized: { readonly rpcs: boolean; readonly gateways: boolean };
 }
 
-/** The network a link's realm names: by id, or by chainId + ledger for the full form. */
+/** A network's head in links: its short name, else its chain number. */
+export function headOf(network: NetworkDefinition): string {
+  return network.shortName ?? String(network.chainId);
+}
+
+/**
+ * The network a link's head names: the one with that head, else, for a chain number, the one
+ * network on that chain (a network with a short name is still reachable by its number). Two
+ * networks on one chain make the number ambiguous: none.
+ */
+export function networkByHead(
+  networks: readonly NetworkDefinition[],
+  head: string,
+): NetworkDefinition | undefined {
+  const exact = networks.find((n) => headOf(n) === head);
+  if (exact || !/^[0-9]+$/.test(head)) return exact;
+  const onChain = networks.filter((n) => String(n.chainId) === head);
+  return onChain.length === 1 ? onChain[0] : undefined;
+}
+
+/** A resolved network as a link's realm: its head, and whether it is the reader's default. */
+export function realmOf(
+  config: OperatorConfig,
+  settings: UserSettings,
+  network: NetworkDefinition,
+): RealmRef {
+  return { head: headOf(network), isDefault: defaultNetwork(config, settings)?.id === network.id };
+}
+
+/** The network an old `#/r/<realm>/` link names: by id, or by chainId + ledger. */
 export function findNetwork(
   config: OperatorConfig,
-  realm:
-    | { readonly kind: 'alias'; readonly id: string }
-    | { readonly kind: 'full'; readonly chainId: number; readonly ledger: string },
+  realm: LegacyRealm,
 ): NetworkDefinition | undefined {
   return realm.kind === 'alias'
     ? config.networks.find((n) => n.id === realm.id)

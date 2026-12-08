@@ -56,7 +56,7 @@ function setup(store: SettingsStore, settings: UserSettings = DEFAULT_SETTINGS, 
     settings,
     settingsInfo: { persistent: false, readOnly, issues: [] },
     config: CONFIG,
-    route: { kind: 'default' },
+    route: { kind: 'realm', head: undefined, link: '' },
     prefersDark: true,
     root: root as unknown as HTMLElement,
   };

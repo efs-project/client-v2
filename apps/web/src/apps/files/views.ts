@@ -1,16 +1,20 @@
-// The File Browser's location bar: a breadcrumb of the folders opened in this tab. The Entries
-// pane is listing.ts, the navigation pane (the folder tree) tree.ts, the Overview overview.ts.
+// The File Browser's location bar: a breadcrumb of the folders opened in this tab, Copy link, and
+// whether the link's Lens is the sender's suggested view. The Entries pane is listing.ts, the navigation pane (the folder tree) tree.ts, the Overview overview.ts.
 
 import { link } from '@efs/sdk/links';
+import { formatRealmRoute, formatSharedRoute } from '../../boot/route.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
+import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
+import type { CopyState } from './fingerprint.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import type { FolderNav } from './navigation.ts';
+import { withoutLens } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { wordShown } from './topic-model.ts';
 import { authorLabel } from './who.ts';
@@ -50,6 +54,9 @@ export class EfsFilesView extends EfsElement {
   declare place: { get(): PlaceLink | undefined } | undefined;
   /** The path above a folder opened by its link (folder-trail-state.ts). */
   declare trail: TrailState | undefined;
+
+  /** The last Copy link: which address, and whether the clipboard took it. */
+  #copied = state<{ readonly url: string; readonly state: CopyState } | undefined>(undefined);
 
   protected override createRenderRoot() {
     return this;
@@ -285,7 +292,65 @@ export class EfsFilesView extends EfsElement {
     </wa-breadcrumb>`;
   }
 
+  /**
+   * A link that carries a Lens says so on every view: it is the sender's suggested view, read for
+   * this link only (never stored), with the way back to the reader's own.
+   */
+  #suggested() {
+    const location = this.host.location.get();
+    // No network to read with (none set up, or one this site doesn't): nothing to suggest.
+    if (location.kind !== 'realm' || !('network' in this.host.network.get())) return nothing;
+    const mine = withoutLens(location.link);
+    if (mine === undefined) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    return html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-view">
+      ${appIcon('circle-info')}<span>${t('files.lens.suggested')}</span>
+      <a href=${formatRealmRoute(location.realm, mine)}>${t('files.lens.useMine')}</a>
+    </p>`;
+  }
+
+  /**
+   * Copy link: the address of what is open, always with its chain head (`#sep/…`, else the chain
+   * number), so it opens on the same chain for anyone, whatever their default network. The
+   * address bar leaves the head out on the reader's own default; a copy never does.
+   */
+  #copyLink() {
+    const location = this.host.location.get();
+    if (location.kind !== 'realm' || !('network' in this.host.network.get())) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    const url = new URL(formatSharedRoute(location.realm, location.link), window.location.href)
+      .href;
+    const last = this.#copied.get();
+    const copy = last?.url === url ? last.state : 'idle';
+    const onCopy = () => {
+      const done = (state: CopyState) => this.#copied.set({ url, state });
+      // The clipboard needs a secure context and the person's click; anything else says so.
+      if (!navigator.clipboard) {
+        done('failed');
+        return;
+      }
+      navigator.clipboard.writeText(url).then(
+        () => done('copied'),
+        () => done('failed'),
+      );
+    };
+    return html`<wa-button size="s" appearance="plain" class="efs-copy-link" @click=${onCopy}
+        ><span slot="start">${appIcon('copy')}</span>${t('files.location.copyLink')}</wa-button
+      >${
+        copy === 'idle'
+          ? html`<span role="status" class="efs-copy-link-status"></span>`
+          : copy === 'copied'
+            ? html`<span role="status" class="efs-quiet efs-copy-link-status"
+                >${t('files.location.linkCopied')}</span
+              >`
+            : html`<span role="status" class="efs-quiet efs-copy-link-status"
+                >${t('files.location.linkCopyFailed')}
+                <code translate="no" dir="ltr" class="efs-copy-link-url">${url}</code></span
+              >`
+      }`;
+  }
+
   override render() {
-    return this.#breadcrumb();
+    return html`${this.#breadcrumb()}${this.#copyLink()}${this.#suggested()}`;
   }
 }

@@ -7,15 +7,18 @@ import {
   effectiveNetwork,
   endpointLabel,
   findNetwork,
+  headOf,
   isTrialUpload,
   MAX_ENDPOINTS,
   MAX_PLAIN_VIEWS,
   type NetworkDefinition,
+  networkByHead,
   type OperatorConfig,
   onLocalChain,
   pathText,
   readConfig,
   readSettings,
+  realmOf,
   swarmNodeOf,
   versionsPageOf,
   walletChainOf,
@@ -179,12 +182,23 @@ describe('readConfig', () => {
   });
 
   it('reads home: a realm link on a configured network, else an issue and no home', () => {
-    const home = '#/r/local/~efs/o/0xabc';
-    const ok = readConfig({ ...config, home });
-    expect(ok.status === 'OK' && ok.config.home).toBe(home);
-    expect(ok.status === 'OK' && ok.issues).toEqual([]);
+    for (const home of [
+      '#/~efs/o/0xabc',
+      '#/',
+      '#31337/~efs/o/0xabc',
+      '#11155111/notes/',
+      // The old form is still read, and the shell redirects it.
+      '#/r/local/~efs/o/0xabc',
+    ]) {
+      const ok = readConfig({ ...config, home });
+      expect(ok.status === 'OK' && ok.config.home, home).toBe(home);
+      expect(ok.status === 'OK' && ok.issues, home).toEqual([]);
+    }
     for (const bad of [
       '#/r/elsewhere/~efs/o/0xabc',
+      '#1/~efs/o/0xabc',
+      '#sep/~efs/o/0xabc',
+      '#/~efs/app/files/',
       'r/local/~efs/o/0xabc',
       '#/files',
       '#/r/local/~efs/o/0x abc',
@@ -277,6 +291,68 @@ describe('readSettings plain views (local only)', () => {
     const kept = read.status === 'OK' ? read.settings.network.overrides.n?.plainViews : undefined;
     expect(kept?.length).toBe(MAX_PLAIN_VIEWS);
     expect(kept?.at(-1)).toBe(many.at(-1));
+  });
+});
+
+describe('short names and link heads', () => {
+  const net = (id: string, chainId: number, shortName?: string): NetworkDefinition => ({
+    ...(config.networks[0] as NetworkDefinition),
+    id,
+    chainId,
+    ...(shortName === undefined ? {} : { shortName }),
+  });
+
+  it('reads a short name, and refuses a malformed one', () => {
+    const read = readConfig({ ...config, networks: [net('a', 11155111, 'sep')] });
+    expect(read.status === 'OK' && read.config.networks[0]?.shortName).toBe('sep');
+    for (const bad of ['Sep', '1sep', 'sep.eth', '', 7]) {
+      const r = readConfig({ ...config, networks: [net('a', 1, bad as string)] });
+      expect(r.status === 'OK' && r.config.networks, String(bad)).toEqual([]);
+      expect(r.status === 'OK' && r.issues, String(bad)).toEqual([
+        { at: ['networks', 0, 'shortName'], kind: 'invalidValue' },
+      ]);
+    }
+  });
+
+  it('gives each head one network: a repeated one is refused, not shadowed', () => {
+    const read = readConfig({
+      ...config,
+      networks: [net('a', 31337), net('b', 31337), net('c', 1, 'eth'), net('d', 5, 'eth')],
+    });
+    expect(read.status === 'OK' && read.config.networks.map((n) => n.id)).toEqual(['a', 'c']);
+    expect(read.status === 'OK' && read.issues).toEqual([
+      { at: ['networks', 1, 'shortName'], kind: 'invalidValue' },
+      { at: ['networks', 3, 'shortName'], kind: 'invalidValue' },
+    ]);
+    // Two networks on one chain, each with its own short name, are fine.
+    const both = readConfig({ ...config, networks: [net('a', 31337, 'x'), net('b', 31337, 'y')] });
+    expect(both.status === 'OK' && both.config.networks.length).toBe(2);
+  });
+
+  it('resolves a head by short name, else by chain number when one network is on that chain', () => {
+    const networks = [
+      net('s', 11155111, 'sep'),
+      net('l', 31337),
+      net('x', 5, 'x'),
+      net('y', 5, 'y'),
+    ];
+    expect(headOf(networks[0] as NetworkDefinition)).toBe('sep');
+    expect(headOf(networks[1] as NetworkDefinition)).toBe('31337');
+    expect(networkByHead(networks, 'sep')?.id).toBe('s');
+    expect(networkByHead(networks, '11155111')?.id).toBe('s');
+    expect(networkByHead(networks, '31337')?.id).toBe('l');
+    expect(networkByHead(networks, '5')).toBeUndefined();
+    expect(networkByHead(networks, 'eth')).toBeUndefined();
+  });
+
+  it("marks the reader's default network, whose head the address bar leaves out", () => {
+    const other = config.networks[1] as NetworkDefinition;
+    expect(realmOf(config, DEFAULT_SETTINGS, other)).toEqual({
+      head: '11155111',
+      isDefault: false,
+    });
+    const chosen = { ...DEFAULT_SETTINGS, network: { selected: 'other', overrides: {} } };
+    expect(realmOf(config, chosen, other)).toEqual({ head: '11155111', isDefault: true });
   });
 });
 

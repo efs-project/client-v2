@@ -5,7 +5,7 @@
 // new file opens by its own link.
 
 import type { ParentRef } from '@efs/sdk/files';
-import { formatRealmRoute, type RealmRef } from '../../boot/route.ts';
+import { formatSharedRoute, type RealmRef } from '../../boot/route.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 
 export interface NewFile {
@@ -39,9 +39,9 @@ export function createComposer(): Composer {
 
 /**
  * An unsaved new file's key among unsaved edits: its realm, folder and exact name. Routes start
- * with "#/", so it never collides with a file's key (shell/drafts.ts).
+ * with "#", so it never collides with a file's key (shell/drafts.ts).
  */
 export function newFileKey(realm: RealmRef, folder: ParentRef, name: string): string {
   const where = folder.kind === 'folder' ? folder.directory : `home:${folder.address}`;
-  return `new:${formatRealmRoute(realm)}\u0000${where.toLowerCase()}\u0000${name}`;
+  return `new:${formatSharedRoute(realm)}\u0000${where.toLowerCase()}\u0000${name}`;
 }

@@ -30,7 +30,7 @@ test('missing a required browser feature shows the static message, not a half-wo
   await page.addInitScript(() => {
     delete (AbortSignal as { any?: unknown }).any;
   });
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await expectFallback(page, 'browser');
   await expect(page.locator('html')).toHaveAttribute('data-efs-unsupported', /abortsignal-any/);
   expect(errors).toEqual([]);
@@ -78,7 +78,7 @@ test('a blocked stylesheet (Web Awesome and app styles) shows the static message
   page,
 }) => {
   await page.route(/\/assets\/index-[^/]+\.css$/, (route) => route.abort());
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await expectFallback(page, 'load');
 });
 
@@ -111,7 +111,7 @@ test('an app chunk that fails to load shows a retry inside the shell', async ({ 
   await page.route(/\/assets\/entry-[^/]+\.js$/, (route) =>
     block ? route.abort() : route.continue(),
   );
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await page.locator('html[data-efs-booted]').waitFor({ state: 'attached' });
   const main = page.getByRole('main');
   await expect(main).toContainText("This app didn't load");
@@ -121,5 +121,5 @@ test('an app chunk that fails to load shows a retry inside the shell', async ({ 
   block = false;
   await press(main.getByRole('button', { name: 'Try again' }));
   await expect(page.locator('efs-pane-host')).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#/files');
+  expect(new URL(page.url()).hash).toBe('#/~efs/app/files/');
 });

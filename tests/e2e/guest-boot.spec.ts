@@ -41,7 +41,7 @@ test('guest boot is wallet-free and requests only its own static files', async (
 });
 
 test('the route names the app; unknown apps get an honest message', async ({ page }) => {
-  await page.goto('./#/files/some/folder');
+  await page.goto('./#/~efs/app/files/some/folder');
   await booted(page);
   await expect(page.getByRole('banner')).toContainText('File Browser');
   // With no `home` configured, the EFS logo links to the root.
@@ -50,7 +50,7 @@ test('the route names the app; unknown apps get an honest message', async ({ pag
   ).toHaveAttribute('href', '#/');
 
   await page.evaluate(() => {
-    location.hash = '#/no-such-app';
+    location.hash = '#/~efs/app/no-such-app/';
   });
   const main = page.getByRole('main');
   await expect(main).toContainText("This link names an app this client doesn't have");
@@ -64,8 +64,7 @@ test('the route names the app; unknown apps get an honest message', async ({ pag
 test("an address with no fragment opens on the operator's home link, and so does the logo; #/ is still the root", async ({
   page,
 }) => {
-  const home =
-    '#/r/testnet/~efs/o/0x2622de76d5a50a625b5284237bd266b4e24676333fd24668acb5d62c8d359639';
+  const home = '#/~efs/o/0x2622de76d5a50a625b5284237bd266b4e24676333fd24668acb5d62c8d359639';
   await serveConfig(page, { ...TEST_CONFIG, home });
   await page.goto('./');
   await booted(page);
@@ -75,7 +74,7 @@ test("an address with no fragment opens on the operator's home link, and so does
   await page.reload();
   await booted(page);
   // (`#/`, or the default network's root it is shown as.)
-  expect(new URL(page.url()).hash).toMatch(/^#\/(r\/testnet\/)?$/);
+  expect(new URL(page.url()).hash).toBe('#/');
   // The EFS logo goes home, not to the root.
   const logo = page.getByRole('banner').getByRole('link', { name: 'EFS', exact: true });
   await expect(logo).toHaveAttribute('href', home);
@@ -87,7 +86,7 @@ test('the skip link moves focus to main without changing the route', async ({
   page,
   browserName,
 }) => {
-  await page.goto('./#/files/a/b');
+  await page.goto('./#/~efs/app/files/a/b');
   await booted(page);
   // macOS WebKit's Option+Tab path includes links regardless of the system Tab preference.
   const tabKey = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
@@ -97,5 +96,5 @@ test('the skip link moves focus to main without changing the route', async ({
   await expect(skip).toBeInViewport();
   await page.keyboard.press('Enter');
   await expect(page.locator('#efs-main')).toBeFocused();
-  expect(new URL(page.url()).hash).toBe('#/files/a/b');
+  expect(new URL(page.url()).hash).toBe('#/~efs/app/files/a/b');
 });

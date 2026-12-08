@@ -1,10 +1,10 @@
 import { link } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
-import { linkState } from './target.ts';
+import { linkState, withoutLens } from './target.ts';
 
 const SUBJECT = `0x${'ab'.repeat(32)}` as const;
 const RECORD = `0x${'cd'.repeat(32)}` as const;
-const realm = { kind: 'alias', id: 'sepolia' } as const;
+const realm = { head: 'sep', isDefault: true } as const;
 const at = (l: string) => linkState({ kind: 'realm', realm, link: l });
 
 describe('linkState', () => {
@@ -85,5 +85,26 @@ describe('linkState', () => {
     const shared = at(`~efs/o/${RECORD}/a.txt?lens=0x${'12'.repeat(20)}`);
     if (shared.status !== 'path') throw new Error('expected a path');
     expect(shared.link.lens?.principals).toHaveLength(1);
+  });
+});
+
+describe('withoutLens', () => {
+  const account = `0x${'12'.repeat(20)}`;
+  const object = link({ kind: 'object', subject: SUBJECT });
+
+  it("drops the sender's Lens from any link that carries one, by either parameter", () => {
+    expect(withoutLens(`${object}?lenses=${account}`)).toBe(object);
+    expect(withoutLens(`${object}?lens=${account}`)).toBe(object);
+    const topic = link({ kind: 'topic', segments: ['cars', 'tesla'], words: ['cars', 'tesla'] });
+    expect(withoutLens(`${topic}?lenses=${account}`)).toBe(topic);
+    const home = link({ kind: 'home', address: account as `0x${string}`, names: ['notes'] });
+    expect(withoutLens(`${home}?lenses=${account}`)).toBe(home);
+  });
+
+  it('says nothing for a link without one, or for no link at all', () => {
+    expect(withoutLens(object)).toBeUndefined();
+    expect(withoutLens(link({ kind: 'revision', recordId: RECORD }))).toBeUndefined();
+    expect(withoutLens('~efs/o/0x1234?lenses=0x1')).toBeUndefined();
+    expect(withoutLens(`${object}?lens=${account}&lenses=${account}`)).toBeUndefined();
   });
 });

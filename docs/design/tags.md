@@ -24,7 +24,7 @@
 - **Authors** show through the SDK's `displayOf` (`apps/files/who.ts`, everywhere in the Files app): an address as its EIP-55 short form ("0xf39F…2266"); an address view's own address also counts as a contract principal (a Safe's home); anything else as its principal's short id.
 
 **Built (stage 2, `apps/files/word.ts`, children in `topic.ts`):**
-- **The word page:** a one-word link (`#/r/<realm>/tesla`) opens it, grouped by place from the SDK's `wordPage`, never one mixed list. The plain one-word tag comes first ("/tesla (just the word)"), then the rest in the SDK's order. Lens-first ordering waits for a Lens count. Each group shows "about N" (exact plus below), its 3 most recently added items (the page's choice, not a read bound) and Open.
+- **The word page:** a one-word link (`#/tesla`, `#sep/tesla`) opens it, grouped by place from the SDK's `wordPage`, never one mixed list. The plain one-word tag comes first ("/tesla (just the word)"), then the rest in the SDK's order. Lens-first ordering waits for a Lens count. Each group shows "about N" (exact plus below), its 3 most recently added items (the page's choice, not a read bound) and Open.
   - Open on the plain tag shows that tag's own list in place of the page (tab memory: both share one link), with "All places that use tesla" to go back. Open on any other place opens its tag.
   - Groups are read one after another, so a replay sees one order. A group that can't be read says so and is never added in.
   - "N places use it" only for a finished directory; "found so far" with Keep looking otherwise.
@@ -42,7 +42,7 @@
 - **Names:** a file tagged from its Preview is named by its short id until the SDK names files in lists (`topicName` and a file's name in a topic are coming); room is left for them in the review and the rows.
 
 **Built (stage 4a, addresses as places, reads; sdk-v2 13a733d homes):**
-- **An address (`#/r/<realm>/0x…`) lists its own entries in the Entries pane, like a folder** (`listFolder` with the home as the parent), in openHome's Lens: you, then the address's owner (as of the read), then the default. Every row that isn't the owner's says whose, "yours" included, so your own `pet.txt` there shows first and labelled. With nothing of its own: "Nothing is placed at this address yet, in your view."
+- **An address (`#<head>/0x…`) lists its own entries in the Entries pane, like a folder** (`listFolder` with the home as the parent), in openHome's Lens: you, then the address's owner (as of the read), then the default. Every row that isn't the owner's says whose, "yours" included, so your own `pet.txt` there shows first and labelled. With nothing of its own: "Nothing is placed at this address yet, in your view."
 - **What's tagged at the address** lists below its entries ("Things tagged at 0x…"), as before.
 - **The trail can start at an address** (`nav.base`): a folder opened below it keeps the address as the location bar's first crumb ("0x12…ab › docs"). The realm's root, a tree pick, or a folder opened by its own link start a trail of their own.
 - **Names under an address** (`0x…/docs/note.txt`) are looked up with openPath, then opened by the entry's own link (the URL replaced), as path links are; a path that leads nowhere stays and says which name, and why.
@@ -138,10 +138,10 @@ The spec's §5, as the client routes it. Every link goes through the SDK's `pars
 
 | Form | Opens |
 |---|---|
-| `#/r/<realm>/<word>/<word>/…` | a topic: the path view |
-| `#/r/<realm>/<word>` | that word's page: the word view |
-| `#/r/<realm>/0x<40 hex>/<name>/…` | an address, then folder and file names (which keep their case) |
-| `#/r/<realm>/~efs/…` | a permanent object or revision link (as built) |
+| `#<head>/<word>/<word>/…` | a topic: the path view |
+| `#<head>/<word>` | that word's page: the word view |
+| `#<head>/0x<40 hex>/<name>/…` | an address, then folder and file names (which keep their case) |
+| `#<head>/~efs/…` | a permanent object or revision link (as built) |
 
 - **Canonical form.** A typed link is replaced by the SDK's canonical one, so `/Cars/Tesla` becomes `/cars/tesla`. Trailing slashes are ignored, and empty segments are refused, by the SDK.
 - **Object links stay the default for sharing.**

@@ -125,7 +125,8 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
   try {
     await withNotes(chain);
     await open(page, chain, './');
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/r/testnet/');
+    // The bare address is the default network's root already (links.md): it stays as it is.
+    expect(new URL(page.url()).hash).toBe('');
     // The tab's title follows what's shown (docs/v1-parity.md, A1): just the product at the root.
     await expect(page).toHaveTitle('EFS');
     chain.step('The bare root becomes the realm root, which lists its shared folder');
@@ -165,7 +166,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(crumbs(page).last()).toContainText('notes');
     await expect
       .poll(() => new URL(page.url()).hash)
-      .toBe(`#/r/testnet/${objectLink(chain.ids.notes as string)}`);
+      .toBe(`#/${objectLink(chain.ids.notes as string)}`);
     // No bidi isolates in the tab's title for a left-to-right name (tab strips draw them as
     // spaces): exactly "notes · EFS".
     await expect(page).toHaveTitle('notes · EFS');
@@ -279,7 +280,7 @@ test('a file with an unsaved edit says "Unsaved changes" in its folder, from the
   );
   try {
     await withNotes(chain);
-    await open(page, chain, './#/r/testnet/');
+    await open(page, chain, './#/');
     await press(row(page, 'notes').locator('button.efs-entry-open'));
     await expect(row(page, 'todo.txt')).toContainText('File');
     const marker = row(page, 'todo.txt').locator('.efs-entry-draft');
@@ -331,14 +332,14 @@ test('a file link opened fresh lists nothing until asked; a folder link survives
   );
   try {
     await withNotes(chain);
-    await open(page, chain, `./#/r/testnet/${objectLink(chain.ids.file as string)}`);
+    await open(page, chain, `./#/${objectLink(chain.ids.file as string)}`);
     await expect(preview(page).locator('.efs-preview-text')).toBeVisible();
     await expect(entries(page)).toContainText('opened by its link');
     await expect(entries(page).locator('.efs-entry')).toHaveCount(0);
     chain.step('A file link: its Preview only, with no folder read');
 
     await press(entries(page).getByRole('button', { name: 'Browse the shared folder' }));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/r/testnet/');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/');
     await press(row(page, 'notes').locator('button.efs-entry-open'));
     await expect(row(page, 'todo.txt')).toBeVisible();
 
@@ -356,7 +357,7 @@ test('a file link opened fresh lists nothing until asked; a folder link survives
     await expect(crumbs(page).last()).toContainText('notes');
     await expect(crumbs(page).last().locator('.efs-crumb-by')).toContainText(/named by\W*0xf39F/i);
     await press(crumbs(page).first());
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/r/testnet/');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/');
     await expect(row(page, 'notes')).toBeVisible();
     chain.step('Browse, open notes/, reload: still notes/, named; Root goes back to the root');
   } finally {
@@ -402,7 +403,7 @@ test('an object link to nothing reads as not found yet, never as gone for good (
   const chain = await testChain('client-object-absent', 'An object link whose id nothing has.');
   try {
     const nothingHere = `0x${'5e'.repeat(32)}`;
-    await open(page, chain, `./#/r/testnet/${objectLink(nothingHere)}`);
+    await open(page, chain, `./#/${objectLink(nothingHere)}`);
     const outcome = preview(page).locator('efs-outcome');
     // A statement about one block: a new id on an endpoint behind reads the same (PM, 2026-12-04).
     await expect(outcome).toContainText(
@@ -440,7 +441,7 @@ test('a folder link opened before its folder exists: Try again finds it, and the
       planned = plan;
       return { later: plan.review.created.directory as string };
     });
-    await open(page, chain, `./#/r/testnet/${objectLink(chain.ids.later as string)}`);
+    await open(page, chain, `./#/${objectLink(chain.ids.later as string)}`);
     const outcome = preview(page).locator('efs-outcome');
     await expect(outcome).toContainText('Not found here yet.');
     await expect(entries(page).locator('.efs-entry')).toHaveCount(0);
@@ -479,12 +480,12 @@ test('a path link opens what its names lead to by its own link; a path leading n
     await withNotes(chain);
     const root = (JSON.parse(chain.deployment) as { root: { directoryRecordId: string } }).root
       .directoryRecordId;
-    const at = (names: string) => `#/r/testnet/~efs/o/${root}/${names}`;
+    const at = (names: string) => `#/~efs/o/${root}/${names}`;
     const go = (hash: string) =>
       page.evaluate((h) => {
         location.hash = h;
       }, hash);
-    const objectHash = /^#\/r\/testnet\/~efs\/o\/0x[0-9a-f]{64}$/;
+    const objectHash = /^#\/~efs\/o\/0x[0-9a-f]{64}$/;
     const noPath = preview(page).locator('.efs-preview-no-path');
 
     await open(page, chain, `./${at('notes/todo.txt')}`);
@@ -512,11 +513,11 @@ test('a path link opens what its names lead to by its own link; a path leading n
     await expect(noPath).toContainText(/todo\.txt\W+on this path is a file/);
     chain.step('notes/todo.txt/more: todo.txt is a file, so the path stops there');
 
-    await go(`#/r/testnet/~efs/o/${chain.ids.file}/more`);
+    await go(`#/~efs/o/${chain.ids.file}/more`);
     await expect(preview(page).locator('efs-outcome')).toContainText('INVALID');
     chain.step('A path from a file id: INVALID (a file has no names below it)');
 
-    await go('#/r/testnet/~root/notes');
+    await go('#/~root/notes');
     await expect(preview(page)).toContainText("This link isn't a valid EFS link");
     await expect(preview(page)).toContainText('reserved-name');
     await chain.idle(500);
@@ -538,7 +539,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await withNotes(chain);
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 320, height: 640 });
-      await open(page, chain, './#/r/testnet/');
+      await open(page, chain, './#/');
       await press(page.getByRole('tab', { name: 'Entries' }));
       await expect(row(page, 'notes')).toBeVisible();
       expect(

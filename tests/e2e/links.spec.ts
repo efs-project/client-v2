@@ -1,0 +1,133 @@
+// Links (docs/design/links.md): chain heads, the address bar's form, old links redirected, Copy
+// link with the head, and the sender's suggested view.
+
+import { link } from '@efs/sdk';
+import { expect, type Page, test } from '@playwright/test';
+import { press } from './press.ts';
+import {
+  booted,
+  replayRpc,
+  rpcDown,
+  serveConfig,
+  serveDeployment,
+  TEST_CONFIG,
+  transcript,
+} from './support.ts';
+
+const objectLink = (subject: string) => link({ kind: 'object', subject: subject as `0x${string}` });
+const hash = (page: Page) => new URL(page.url()).hash;
+const preview = (page: Page) => page.locator('efs-files-preview');
+const location = (page: Page) => page.locator('efs-files-view');
+/** TEST_CONFIG with a short name for its one network (chain 31337). */
+const NAMED = {
+  ...TEST_CONFIG,
+  networks: TEST_CONFIG.networks.map((n) => ({ ...n, shortName: 'tn' })),
+};
+const ACCOUNT = `0x${'12'.repeat(20)}`;
+
+test('an old full-realm link opens on the configured network, redirected to the new form', async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await serveDeployment(page);
+  const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
+  const file = transcript('open-inline').ids.file as string;
+  const ledger = TEST_CONFIG.networks[0]?.core as string;
+  const shouty = objectLink(file).replace(file.slice(2), file.slice(2).toUpperCase());
+  await page.goto(`./#/r/eip155:31337/${ledger}/${shouty}`);
+  await booted(page);
+  await expect(preview(page).locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
+  // The reader's default network: no head in the address bar, and the SDK's canonical link.
+  await expect.poll(() => hash(page)).toBe(`#/${objectLink(file)}`);
+  expect(replay.misses).toEqual([]);
+});
+
+test("a chain number is shown as the network's short name, left out on the default network", async ({
+  page,
+}) => {
+  await serveConfig(page, NAMED);
+  await serveDeployment(page);
+  await replayRpc(page, ['pin-verified', 'open-inline']);
+  const file = transcript('open-inline').ids.file as string;
+  await page.goto(`./#31337/${objectLink(file)}`);
+  await booted(page);
+  await expect(preview(page).locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
+  await expect.poll(() => hash(page)).toBe(`#/${objectLink(file)}`);
+});
+
+test('Copy link always writes the chain head, which the address bar leaves out', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    (window as unknown as { copied: string[] }).copied = copied;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => void copied.push(text) },
+    });
+  });
+  await serveConfig(page, NAMED);
+  await rpcDown(page);
+  const file = transcript('open-inline').ids.file as string;
+  await page.goto(`./#tn/${objectLink(file)}`);
+  await booted(page);
+  await expect.poll(() => hash(page)).toBe(`#/${objectLink(file)}`);
+  await press(location(page).getByRole('button', { name: 'Copy link' }));
+  await expect(location(page).getByRole('status')).toContainText('Copied a link');
+  const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+  expect(copied.map((u) => new URL(u).hash)).toEqual([`#tn/${objectLink(file)}`]);
+  // It is this page's own address otherwise: same origin and path.
+  expect(new URL(copied[0] as string).pathname).toBe(new URL(page.url()).pathname);
+});
+
+test('a link to a network this site does not set up says so, and is never redirected', async ({
+  page,
+}) => {
+  await serveConfig(page);
+  const file = transcript('open-inline').ids.file as string;
+  for (const [given, named] of [
+    [`#/r/mainnet/${objectLink(file)}`, 'mainnet'],
+    [`#1/${objectLink(file)}`, '1'],
+    // With a Lens: no "Use my view" either, which would lead to the default network.
+    [`#/r/mainnet/${objectLink(file)}?lenses=${ACCOUNT}`, 'mainnet'],
+  ] as const) {
+    await page.goto(`./${given}`);
+    await booted(page);
+    await expect(page.locator('efs-network-indicator')).toContainText('Network not set up here');
+    const main = page.getByRole('main');
+    await expect(
+      main.getByText("This link is for a network this site doesn't set up").first(),
+    ).toBeVisible();
+    await expect(main.locator('code', { hasText: new RegExp(`^${named}$`) }).first()).toBeVisible();
+    expect(hash(page)).toBe(given);
+    await expect(location(page).getByRole('link', { name: 'Use my view' })).toHaveCount(0);
+    await expect(location(page).getByRole('button', { name: 'Copy link' })).toHaveCount(0);
+  }
+});
+
+test('an old app route is redirected under ~efs/app', async ({ page }) => {
+  await serveConfig(page);
+  await rpcDown(page);
+  await page.goto('./#/files/some/folder');
+  await booted(page);
+  await expect.poll(() => hash(page)).toBe('#/~efs/app/files/some/folder');
+});
+
+test("a link's Lens is the sender's suggested view, with the way back to the reader's own", async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await rpcDown(page);
+  const file = transcript('open-inline').ids.file as string;
+  await page.goto(`./#/${objectLink(file)}?lenses=${ACCOUNT}`);
+  await booted(page);
+  const notice = location(page).locator('.efs-suggested-view');
+  await expect(notice).toContainText("The sender's suggested view");
+  const mine = notice.getByRole('link', { name: 'Use my view' });
+  await expect(mine).toHaveAttribute('href', `#/${objectLink(file)}`);
+  await press(mine);
+  await expect.poll(() => hash(page)).toBe(`#/${objectLink(file)}`);
+  await expect(notice).toHaveCount(0);
+  // The old parameter reads the same.
+  await page.goto(`./#/${objectLink(file)}?lens=${ACCOUNT}`);
+  await expect(notice).toContainText("The sender's suggested view");
+});

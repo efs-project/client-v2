@@ -13,10 +13,10 @@ import type { Hosting } from '../platform/hosting.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
 import {
   checkEndpoint,
-  defaultNetwork,
   devAccountsOf,
   EMPTY_CONFIG,
   readPlainViews,
+  realmOf,
 } from '../platform/settings/model.ts';
 import {
   storedGateways,
@@ -204,23 +204,24 @@ export class EfsShell extends EfsElement {
           : placed.replace(BIDI_ISOLATES, '');
       if (document.title !== text) document.title = text;
     });
-    // Realm links are kept in canonical form (lowercase ledger, trailing slash), in place.
+    // Links are kept in the address bar's form, in place: the head left out on the reader's
+    // default chain, a chain number given as its short name, and the old `#/r/<realm>/` and
+    // `#/<app>/` forms redirected to the new ones (docs/design/links.md). A link to a chain this
+    // site doesn't set up stays as it is, and the view says so: never a silent change of chain.
     effect(this.#shellScope, () => {
       const route = this.os.route.get();
-      if (route.kind === 'realm' && location.hash !== route.canonical) {
-        queueMicrotask(() => this.#go(route.canonical, true));
+      const realm = this.#realm.get();
+      const hash = location.hash;
+      let target: string | undefined;
+      if (route.kind === 'legacy-app') target = formatRoute(route.app, route.rest);
+      else if (realm && route.kind === 'legacy-realm') target = formatRealmRoute(realm, route.link);
+      // No route, or an in-page anchor, stays: only a written link is put in canonical form.
+      else if (realm && route.kind === 'realm' && hash.includes('/'))
+        target = formatRealmRoute(realm, route.link);
+      if (target !== undefined && target !== hash) {
+        const to = target;
+        queueMicrotask(() => this.#go(to, true));
       }
-    });
-    // The bare root opens the default realm: #/ becomes #/r/<default>/ (replace, not push).
-    effect(this.#shellScope, () => {
-      if (this.os.route.get().kind !== 'default') return;
-      const config = this.os.config.get();
-      const network = defaultNetwork(
-        config.status === 'OK' ? config.config : EMPTY_CONFIG,
-        this.os.settings.get(),
-      );
-      if (network)
-        queueMicrotask(() => this.#go(formatRealmRoute({ kind: 'alias', id: network.id }), true));
     });
   }
 
@@ -249,21 +250,43 @@ export class EfsShell extends EfsElement {
     }
   }
 
-  /** The realm the view is in: the route's, else the default network's. */
-  #currentRealm(): RealmRef | undefined {
-    const route = this.os.route.get();
-    if (route.kind === 'realm') return route.realm;
+  /**
+   * The realm in view, as links write it: the network the route names, else the default one.
+   * Undefined while no network is set up, or the link names a chain this site doesn't.
+   */
+  #realm = computed<RealmRef | undefined>(() => {
+    const now = this.os.network.get();
+    if (!('network' in now)) return undefined;
     const config = this.os.config.get();
-    const network = defaultNetwork(
+    return realmOf(
       config.status === 'OK' ? config.config : EMPTY_CONFIG,
       this.os.settings.get(),
+      now.network.definition,
     );
-    return network ? { kind: 'alias', id: network.id } : undefined;
-  }
+  });
+
+  /**
+   * Goes to a route written with its chain head (a draft's), unless it is the place already
+   * shown: on the default network the address bar spells it without the head, and a second
+   * history entry for the same place would make Back seem to do nothing.
+   */
+  #openRoute = (route: string): void => {
+    const to = parseRoute(new URL(route, location.href));
+    const here = this.os.route.get();
+    const realm = this.#realm.get();
+    const shown =
+      to.kind === 'realm' &&
+      here.kind === 'realm' &&
+      realm !== undefined &&
+      to.head === realm.head &&
+      to.link === here.link;
+    if (!shown) location.hash = route;
+  };
 
   #targetApp(route: OsRoute): AppDescriptor | string | 'too-long' {
     // Realm links open in the default app (the File Browser handles links).
-    if (route.kind === 'default' || route.kind === 'realm') return this.apps[0] as AppDescriptor;
+    if (route.kind === 'realm' || route.kind === 'legacy-realm')
+      return this.apps[0] as AppDescriptor;
     if (route.kind === 'too-long') return 'too-long';
     if (route.kind === 'malformed') return route.raw;
     return this.apps.find((a) => a.id === route.app) ?? route.app;
@@ -328,11 +351,26 @@ export class EfsShell extends EfsElement {
   });
 
   #hostFor(app: AppDescriptor): AppHost {
-    const location = computed<AppLocation>(() => {
-      const r = this.os.route.get();
-      if (r.kind === 'realm') return { kind: 'realm', realm: r.realm, link: r.link };
-      return { kind: 'app', rest: r.kind === 'app' && r.app === app.id ? r.rest : '' };
-    });
+    // The same place however the address spells it: `#31337/x` put in the address bar's form
+    // `#/x` (or an old link redirected) is not a move, so nothing the app keeps is reset.
+    const location = computed<AppLocation>(
+      () => {
+        const r = this.os.route.get();
+        if (r.kind === 'realm' || r.kind === 'legacy-realm') {
+          // A chain this site doesn't set up keeps the name the link gave it, so a link built
+          // here names that chain too (and is reported the same way), never the default one.
+          const now = this.os.network.get();
+          const head = now.status === 'UNKNOWN_REALM' ? now.named : '';
+          return {
+            kind: 'realm',
+            realm: this.#realm.get() ?? { head, isDefault: false },
+            link: r.link,
+          };
+        }
+        return { kind: 'app', rest: r.kind === 'app' && r.app === app.id ? r.rest : '' };
+      },
+      { equals: sameLocation },
+    );
     return {
       translator: this.translator,
       network: this.os.network,
@@ -342,7 +380,7 @@ export class EfsShell extends EfsElement {
       location,
       navigate: (rest, options) => this.#go(formatRoute(app.id, rest), options?.replace),
       openLink: (link, options) => {
-        const realm = this.#currentRealm();
+        const realm = this.#realm.get();
         if (realm) this.#go(formatRealmRoute(realm, link), options?.replace);
       },
       saving: this.#saving(),
@@ -568,6 +606,7 @@ export class EfsShell extends EfsElement {
                 .network=${this.os.network.get()}
                 .batch=${this.os.settings.get().saving.bundle ? 'auto' : 'never'}
                 .translator=${this.translator}
+                .openRoute=${this.#openRoute}
                 @efs-request-wallet=${() => this.#requestWallet()}
               ></efs-saves-banner>`
             : nothing
@@ -626,6 +665,15 @@ export class EfsShell extends EfsElement {
         .translator=${this.translator}
       ></efs-settings-panel>`;
   }
+}
+
+/** Whether two app locations name the same place: kind, realm (head and default) and link. */
+function sameLocation(a: AppLocation, b: AppLocation): boolean {
+  if (a.kind === 'app') return b.kind === 'app' && a.rest === b.rest;
+  if (b.kind === 'app') return false;
+  return (
+    a.link === b.link && a.realm.head === b.realm.head && a.realm.isDefault === b.realm.isDefault
+  );
 }
 
 /** A right-to-left letter: Hebrew, Arabic and the scripts beside them, in both planes. */

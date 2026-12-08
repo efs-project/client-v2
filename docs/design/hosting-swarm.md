@@ -1,7 +1,7 @@
 # Hosting the client on Swarm
 
 The built app is static: one `index.html`, relative URLs throughout, a meta CSP, and hash routes
-(`#/r/<realm>/…`). That's all a Swarm collection needs. This page is the publish step. Nothing in
+(`#<head>/…`). That's all a Swarm collection needs. This page is the publish step. Nothing in
 this repository publishes anything: putting the app on Swarm, and pointing a name at it, is a
 person's act with their own Bee node or upload service.
 

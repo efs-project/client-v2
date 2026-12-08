@@ -12,13 +12,15 @@ import { serveStatic } from './static-serve.ts';
 
 /** A known network's fields, as SiteOptions takes them. */
 type Preset = Pick<SiteOptions, 'label' | 'chainId' | 'rpcs' | 'testnet'> &
-  Partial<Pick<SiteOptions, 'nativeCurrency' | 'finalityMinutes' | 'faucet'>>;
+  Partial<Pick<SiteOptions, 'shortName' | 'nativeCurrency' | 'finalityMinutes' | 'faucet'>>;
 
 /** Known public networks: what an operator would put in efs.config.json for them. */
 export const PRESETS = {
   sepolia: {
     label: 'Sepolia',
     chainId: 11155111,
+    // ethereum-lists/chains' short name: links read #sep/<link> (planning Decisions.md, 2026-12-08).
+    shortName: 'sep',
     // Order matters for writes. PublicNode (Geth) caps eth_estimateGas at 50,000,000 gas on most
     // backends (and some cap eth_call at 2^24), while a 16 KiB upload part needs about 59M and the
     // span tail about 78M: with it first, every upload over a few KiB fails at the estimate.
@@ -67,6 +69,8 @@ export interface SiteOptions {
   readonly id: string;
   readonly label: string;
   readonly chainId: number;
+  /** The chain's short name in links (`#sep/<link>`); absent, links use the chain number. */
+  readonly shortName?: string;
   readonly rpcs: readonly { readonly url: string; readonly label?: string }[];
   readonly testnet: boolean;
   readonly finalityMinutes?: number;
@@ -85,8 +89,9 @@ export interface SiteOptions {
   /** The core address; the deployment document's ledger when not given. */
   readonly core?: string;
   /**
-   * Where the site opens when its address has no fragment: a realm link on this network, as the
-   * seed prints it (`#/r/<id>/<link>`; the leading `#` may be left off).
+   * Where the site opens when its address has no fragment: a link on this network, as the seed
+   * prints it (`#<head>/<link>`, the head being the short name, else the chain number; the leading
+   * `#` may be left off). The old `#/r/<id>/<link>` still works: the client redirects it.
    */
   readonly home?: string;
 }
@@ -115,10 +120,19 @@ export function siteFiles(
   if (typeof core !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(core))
     return { error: 'No core address: the document has no ledger; pass --core.' };
   if (options.rpcs.length === 0) return { error: 'No RPC endpoint: pass --rpc.' };
-  const home = options.home === undefined ? undefined : `#/${options.home.replace(/^#?\/?/, '')}`;
-  if (home !== undefined && !(home.startsWith(`#/r/${options.id}/`) && !/\s/.test(home)))
+  const head = options.shortName ?? String(options.chainId);
+  const home =
+    options.home === undefined
+      ? undefined
+      : options.home.startsWith('#')
+        ? options.home
+        : `#${options.home}`;
+  if (
+    home !== undefined &&
+    !((home.startsWith(`#${head}/`) || home.startsWith(`#/r/${options.id}/`)) && !/\s/.test(home))
+  )
     return {
-      error: `--home must be a link on this network, #/r/${options.id}/<link> (as the seed prints it).`,
+      error: `--home must be a link on this network, #${head}/<link> (as the seed prints it).`,
     };
   const deploymentPath = `deployments/${options.id}.json`;
   const config = {
@@ -129,6 +143,7 @@ export function siteFiles(
         id: options.id,
         label: options.label,
         chainId: options.chainId,
+        ...(options.shortName ? { shortName: options.shortName } : {}),
         core: core.toLowerCase(),
         deployment: deploymentPath,
         release: `deployments/${options.id}-release.json`,
@@ -210,6 +225,7 @@ export function siteFilesFromArgs(values: SiteArgs): {
     id: values.id ?? values.network ?? 'network',
     label,
     chainId,
+    ...(preset?.shortName && preset.chainId === chainId ? { shortName: preset.shortName } : {}),
     rpcs: values.rpc?.length ? values.rpc.map((url) => ({ url })) : (preset?.rpcs ?? []),
     testnet: values.testnet ?? preset?.testnet ?? false,
     ...(values['finality-minutes'] || preset?.finalityMinutes

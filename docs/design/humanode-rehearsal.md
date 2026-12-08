@@ -115,7 +115,7 @@ resumes and never sends a step twice.
 ## 5. Bake the site and open it
 
 ```bash
-pnpm site:bake --network humanode-testnet5 --rpc http://127.0.0.1:8545/ --deployment efs-deployment.json --home '#/r/humanode-testnet5/~efs/o/0x…' --out ../humanode-site
+pnpm site:bake --network humanode-testnet5 --rpc http://127.0.0.1:8545/ --deployment efs-deployment.json --home '#14853/~efs/o/0x…' --out ../humanode-site
 ```
 
 ```bash

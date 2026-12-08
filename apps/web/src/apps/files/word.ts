@@ -1,5 +1,5 @@
-// The word page (`#/r/<realm>/tesla`): "what does anyone mean by tesla?". Grouped by place, never
-// one mixed list (tags.md, spec §3.4).
+// The word page (`#/tesla`, `#sep/tesla`): "what does anyone mean by tesla?". Grouped by place,
+// never one mixed list (tags.md, spec §3.4).
 //
 // - The groups are the SDK's wordPage: every place whose own last word is the word, the plain
 //   one-word tag first ("/tesla (just the word)"), then the rest in the SDK's order (Lens-first

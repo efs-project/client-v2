@@ -31,7 +31,7 @@ async function openByLink(page: Page, directory: string): Promise<void> {
     (hash) => {
       location.hash = hash;
     },
-    `#/r/testnet/${objectLink(directory)}`,
+    `#/${objectLink(directory)}`,
   );
 }
 
@@ -121,7 +121,7 @@ test('walked-name screenshots: "?" and "named by", a loop, elsewhere @chromium-o
           await page.screenshot({ path: `${OUT}${view}-${mode}-${size}.png` });
           // Back to the root between views, so each is a fresh walk from its own link.
           await page.evaluate(() => {
-            location.hash = '#/r/testnet/';
+            location.hash = '#/';
           });
           await expect(bar).toHaveCount(1);
         }

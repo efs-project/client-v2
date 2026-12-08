@@ -39,7 +39,7 @@ test('the SDK core is lazy: a site with no networks never downloads it', async (
   const chunks = sdkCoreChunks();
   expect(chunks.length).toBeGreaterThan(0);
   const requests = recordRequests(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await page.waitForTimeout(300);
   const fetched = requests.map((u) => u.pathname.slice(1));
@@ -50,7 +50,7 @@ test('a missing deployment document is a visible setup problem, not an empty fol
   page,
 }) => {
   await serveConfig(page); // names deployments/testnet.json, which the static server doesn't have
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await expect(indicator(page)).toContainText('setup problem');
   await expect(page.getByRole('main').getByText("This site's setup for").first()).toBeVisible();
@@ -63,7 +63,7 @@ test('a missing deployment document is a visible setup problem, not an empty fol
 test('a deployment document the SDK rejects is reported as invalid', async ({ page }) => {
   await serveConfig(page);
   await serveDeployment(page, JSON.stringify({ schema: 'efs-deployment/1', chainId: 31337 }));
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await openSettings(page);
   await expect(networkStatus(page)).toContainText("deployment file for this network isn't valid");
@@ -77,7 +77,7 @@ test('a deployment for another chain is refused, with both chain ids shown plain
   await serveConfig(page, config);
   await serveDeployment(page);
   const rpc = await rpcDown(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await openSettings(page);
   // MF2 isolates arguments (U+2068/U+2069), hence the patterns.
@@ -94,7 +94,7 @@ test('an unreachable network is "unreachable", reads wait, and Try again asks ag
   await serveConfig(page);
   await serveDeployment(page);
   const rpc = await rpcDown(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await expect(indicator(page)).toContainText('unreachable');
   const main = page.getByRole('main');
@@ -118,7 +118,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     const replay = await replayRpc(page, ['pin-verified']);
     // An app route, not the realm's root: the root lists its folder, which this recorded traffic
     // doesn't cover (folders.spec.ts records the root, its redirect and its listing).
-    await page.goto('./#/files');
+    await page.goto('./#/~efs/app/files/');
     await booted(page);
     await expect(indicator(page)).toContainText('Example RPC');
     await expect(page.locator('efs-network-indicator wa-button')).toHaveAttribute(
@@ -140,7 +140,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     await serveDeployment(page);
     const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
     const file = transcript('open-inline').ids.file as string;
-    await page.goto(`./#/r/testnet/${objectLink(file)}`);
+    await page.goto(`./#/${objectLink(file)}`);
     await booted(page);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
     await expect(preview(page)).toContainText(
@@ -168,7 +168,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     await serveDeployment(page);
     const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
     const file = transcript('open-inline').ids.file as string;
-    await page.goto(`./#/r/testnet/${objectLink(file)}`);
+    await page.goto(`./#/${objectLink(file)}`);
     await booted(page);
     const line = preview(page).locator('.efs-fingerprint');
     await expect(line).toContainText('Fingerprint (SHA-256)');
@@ -200,7 +200,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     await serveDeployment(page);
     const replay = await replayRpc(page, ['pin-verified', 'open-span']);
     const file = transcript('open-span').ids.file as string;
-    await page.goto(`./#/r/testnet/${objectLink(file)}`);
+    await page.goto(`./#/${objectLink(file)}`);
     await booted(page);
     await expect(preview(page)).toContainText(
       'Contents verified against the published fingerprint',
@@ -229,7 +229,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
         body: ids.httpsText as string,
       });
     });
-    await page.goto(`./#/r/testnet/${objectLink(ids.file as string)}`);
+    await page.goto(`./#/${objectLink(ids.file as string)}`);
     await booted(page);
     // MF2 isolates the host (U+2068/U+2069), hence the pattern.
     await expect(preview(page)).toContainText(/stored at\W*files\.example/);
@@ -246,7 +246,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     // shown and verified, with nobody contacted.
     const link = new URL(page.url()).hash;
     await page.evaluate(() => {
-      location.hash = '#/files';
+      location.hash = '#/~efs/app/files/';
     });
     await expect(preview(page).locator('.efs-preview-text')).toHaveCount(0);
     await page.evaluate((h) => {
@@ -265,38 +265,6 @@ test.describe('verified reads (recorded chain traffic)', () => {
     expect(replay.misses).toEqual([]);
   });
 
-  test('the full realm form resolves to the configured network; links are canonicalized', async ({
-    page,
-  }) => {
-    await serveConfig(page);
-    await serveDeployment(page);
-    await replayRpc(page, ['pin-verified', 'open-inline']);
-    const file = transcript('open-inline').ids.file as string;
-    const ledger = TEST_CONFIG.networks[0]?.core as string;
-    const shouty = objectLink(file).replace(file.slice(2), file.slice(2).toUpperCase());
-    await page.goto(`./#/r/eip155:31337/${ledger}/${shouty}`);
-    await booted(page);
-    await expect(preview(page).locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
-    await expect
-      .poll(() => new URL(page.url()).hash)
-      .toBe(`#/r/eip155:31337/${ledger}/${objectLink(file)}`);
-  });
-
-  test('a link to a network this site does not set up says so, with the realm named', async ({
-    page,
-  }) => {
-    await serveConfig(page);
-    const file = transcript('open-inline').ids.file as string;
-    await page.goto(`./#/r/mainnet/${objectLink(file)}`);
-    await booted(page);
-    await expect(indicator(page)).toContainText('Network not set up here');
-    const main = page.getByRole('main');
-    await expect(
-      main.getByText("This link is for a network this site doesn't set up").first(),
-    ).toBeVisible();
-    await expect(main.locator('code', { hasText: 'mainnet' }).first()).toBeVisible();
-  });
-
   test('a forged deployment document fails the pin, and nothing is read', async ({ page }) => {
     const forged = JSON.parse(DEPLOYMENT) as Record<string, unknown>;
     forged.layoutId = `0x${'11'.repeat(32)}`;
@@ -304,7 +272,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     await serveDeployment(page, JSON.stringify(forged));
     await replayRpc(page, ['pin-verified', 'open-inline']);
     const file = transcript('open-inline').ids.file as string;
-    await page.goto(`./#/r/testnet/${objectLink(file)}`);
+    await page.goto(`./#/${objectLink(file)}`);
     await booted(page);
     await expect(indicator(page)).toContainText('unexpected deployment');
     await expect(preview(page)).toContainText("doesn't have the expected EFS deployment");
@@ -315,7 +283,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
 });
 
 test('an over-long link is refused visibly, never truncated', async ({ page }) => {
-  await page.goto(`./#/r/testnet/${'a'.repeat(9000)}`);
+  await page.goto(`./#/${'a'.repeat(9000)}`);
   await page.locator('html[data-efs-booted]').waitFor({ state: 'attached' });
   await expect(page.getByRole('main')).toContainText('This link is too long to open');
 });

@@ -2,13 +2,13 @@
 // file, another app or Settings, come back, and the edit is where they left it. Never stored: a
 // reload or closing the tab loses them, so the shell asks first while any exist (shell.ts).
 //
-// One draft per file, keyed by the file's canonical route (`#/r/<realm>/<link>`): the same key
+// One draft per file, keyed by the file's route with its chain head (`#<head>/<link>`): the same key
 // the banner's "Review changes" navigates to, so both talk about the same file. A new file not yet
 // saved has no route: it is kept under its folder and name (the Files app's newFileKey) until it
 // is saved.
 
 import type { ParentRef, RevisionRef } from '@efs/sdk/files';
-import { formatRealmRoute, type RealmRef } from '../boot/route.ts';
+import { formatSharedRoute, type RealmRef } from '../boot/route.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 
 export type KeptDraft = EditDraft | NewFileDraft;
@@ -53,7 +53,7 @@ export interface DraftStore {
 }
 
 /** The key of a file's draft: its canonical route. */
-export const draftKey = (realm: RealmRef, link: string): string => formatRealmRoute(realm, link);
+export const draftKey = (realm: RealmRef, link: string): string => formatSharedRoute(realm, link);
 
 export function createDraftStore(): DraftStore {
   const drafts = new Map<string, KeptDraft>();

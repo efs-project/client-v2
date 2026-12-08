@@ -50,7 +50,7 @@ export function createOsState(input: OsStateInput, scope: OwnerScope): OsState {
   const prefersDark = state(input.prefersDark);
   const network = computed(() => {
     const now = route.get();
-    return networkState(config.get(), settings.get(), now.kind === 'realm' ? now.realm : undefined);
+    return networkState(config.get(), settings.get(), now);
   });
   const appearance = computed<Appearance>(() => {
     const { mode, theme } = settings.get().appearance;

@@ -24,7 +24,7 @@ const connectButton = (page: Page) => page.locator('efs-wallet wa-button.efs-wal
 test('nothing touches a wallet until the person clicks Connect', async ({ page }) => {
   await installWallets(page, [FIXTURE]);
   await serveConfig(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await page.waitForTimeout(300);
   expect(await walletCalls(page)).toEqual([]);
@@ -42,7 +42,7 @@ test('nothing touches a wallet until the person clicks Connect', async ({ page }
 test('a wallet on another chain is flagged; switching is one explicit prompt', async ({ page }) => {
   await installWallets(page, [{ ...FIXTURE, chainId: 1 }]);
   await serveConfig(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await expect(connectButton(page)).toHaveAttribute('variant', 'warning');
@@ -72,7 +72,7 @@ test('a wallet that does not know the network is offered to add it: one more exp
 }) => {
   await installWallets(page, [{ ...FIXTURE, chainId: 1, knownChains: [1] }]);
   await serveConfig(page, PUBLIC_TESTNET);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await press(dialog(page).getByRole('button', { name: /Switch wallet to\W*Testnet/ }));
@@ -107,7 +107,7 @@ test('a test network with a faucet links it, and its swap page, in the wallet pa
     ...PUBLIC_TESTNET,
     networks: [{ ...PUBLIC_TESTNET.networks[0], faucet }],
   });
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await expect(dialog(page).locator('.efs-faucet')).toContainText(
@@ -129,7 +129,7 @@ test('without a configured currency the wallet is told to add the network itself
 }) => {
   await installWallets(page, [{ ...FIXTURE, chainId: 1, knownChains: [1] }]);
   await serveConfig(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await press(dialog(page).getByRole('button', { name: /Switch wallet to\W*Testnet/ }));
@@ -143,7 +143,7 @@ test('a public test network says so in the header, and in its accessible name (A
   page,
 }) => {
   await serveConfig(page, PUBLIC_TESTNET);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   const indicator = page.locator('wa-button.efs-network-indicator');
   await expect(indicator.locator('.efs-testnet-tag')).toHaveText('Test network');
@@ -152,7 +152,7 @@ test('a public test network says so in the header, and in its accessible name (A
 
 test('a network not marked as a test network has no tag', async ({ page }) => {
   await serveConfig(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await expect(page.locator('wa-button.efs-network-indicator')).toBeVisible();
   await expect(page.locator('.efs-testnet-tag')).toHaveCount(0);
@@ -163,7 +163,7 @@ test('with several wallets the person chooses one', async ({ page }) => {
     FIXTURE,
     { ...FIXTURE, name: 'Second Wallet', rdns: 'second.wallet' },
   ]);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await expect(dialog(page)).toContainText('Choose a wallet');
@@ -175,7 +175,7 @@ test('with several wallets the person chooses one', async ({ page }) => {
 
 test('a declined connection and a missing wallet are reported plainly', async ({ page }) => {
   await installWallets(page, [{ ...FIXTURE, refuse: true }]);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await expect(dialog(page)).toContainText(/declined in\W*Test Wallet/);
@@ -183,7 +183,7 @@ test('a declined connection and a missing wallet are reported plainly', async ({
 });
 
 test('no wallet in the browser says so', async ({ page }) => {
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await expect(dialog(page)).toContainText('No wallet was found in this browser');
@@ -192,7 +192,7 @@ test('no wallet in the browser says so', async ({ page }) => {
 test('disconnect forgets the wallet in this tab; the dialog passes axe', async ({ page }) => {
   await installWallets(page, [FIXTURE]);
   await serveConfig(page);
-  await page.goto('./#/files');
+  await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
   await expect(dialog(page)).toContainText(ACCOUNT);
