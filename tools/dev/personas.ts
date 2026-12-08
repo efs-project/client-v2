@@ -6,6 +6,8 @@
 export interface Persona {
   readonly name: string;
   readonly address: string;
+  /** Anvil #0: it deployed the test chain and wrote its sample files (the picker says so). */
+  readonly deployer?: true;
 }
 
 export const PERSONAS: readonly Persona[] = [

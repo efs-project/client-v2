@@ -26,7 +26,8 @@ const DEV_CONFIG = {
   networks: TEST_CONFIG.networks.map((n) => ({
     ...n,
     rpcs: [{ url: 'http://127.0.0.1:8545/', label: 'Local test chain' }],
-    devAccounts: [SATOSHI, ADAM],
+    // As pnpm dev marks it: anvil #0 deployed the chain and wrote its sample files.
+    devAccounts: [{ ...SATOSHI, deployer: true }, ADAM],
   })),
 };
 
@@ -151,6 +152,12 @@ test('whose names, synonyms and hidden tags apply: the default curator for a gue
       "This chain's default curator: everyone sees what they name, join or hide.",
     );
     await expect(devSection.locator('.efs-dev-curator')).toHaveCount(1);
+    // The deployer says what it did, never that it owns anything.
+    await expect(devSection.locator('li.efs-dev-account', { hasText: SATOSHI.name })).toContainText(
+      'Deployed this test chain and wrote its sample files.',
+    );
+    await expect(devSection.locator('.efs-dev-deployer')).toHaveCount(1);
+    await expect(devSection).not.toContainText(/owns the root/i);
     await press(devSection.locator('button.efs-entry-open', { hasText: SATOSHI.name }));
     await expect(walletButton).toContainText(SATOSHI.name);
     await page.keyboard.press('Escape');

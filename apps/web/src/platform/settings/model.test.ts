@@ -499,6 +499,26 @@ describe('dev accounts: a local test chain only', () => {
     ]);
   });
 
+  it('keeps the deployer mark only as `true`; anything else is no mark', () => {
+    const HAL = { name: 'Hal', address: `0x${'4a'.repeat(20)}` };
+    const read = readConfig({
+      schema: 'efs-config/1',
+      networks: [
+        net(
+          ['http://127.0.0.1:8588/'],
+          [
+            { ...SATOSHI, name: 'Deployer', deployer: true },
+            { ...HAL, deployer: 'yes' },
+          ],
+        ),
+      ],
+    });
+    expect(read.status === 'OK' && read.config.networks[0]?.devAccounts).toEqual([
+      { name: 'Deployer', address: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266', deployer: true },
+      { name: 'Hal', address: HAL.address },
+    ]);
+  });
+
   it('drops them, with an issue, for any network that reaches another computer', () => {
     const read = readConfig({
       schema: 'efs-config/1',

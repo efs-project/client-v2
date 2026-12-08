@@ -31,6 +31,8 @@ export interface DevAccount {
   readonly name: string;
   /** Lowercase. */
   readonly address: string;
+  /** The account that deployed the test chain and wrote its sample files (said in the picker). */
+  readonly deployer?: true;
 }
 
 /** A chain's native currency, as a wallet adds the chain (EIP-3085). */
@@ -556,6 +558,7 @@ function readDevAccounts(
     out.push({
       name: item.name.trim().slice(0, MAX_LABEL_LENGTH),
       address: item.address.toLowerCase(),
+      ...(item.deployer === true ? { deployer: true as const } : {}),
     });
   }
   return out.length > 0 ? out : undefined;

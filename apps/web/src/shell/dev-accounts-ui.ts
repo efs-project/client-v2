@@ -51,6 +51,11 @@ export function devAccountList(
           >${shortAccount(a.address)}${a.address === current ? html` · ${t('devAccounts.current')}` : nothing}</span
         >
         ${
+          a.deployer
+            ? html`<p class="efs-quiet efs-dev-deployer">${t('devAccounts.deployer')}</p>`
+            : nothing
+        }
+        ${
           curators.has(a.address.toLowerCase())
             ? html`<p class="efs-quiet efs-dev-curator">${t('devAccounts.curator')}</p>`
             : nothing

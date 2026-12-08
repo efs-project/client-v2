@@ -858,6 +858,7 @@
   "devAccounts.heading": "EFS dev accounts",
   "devAccounts.only": "Dev account: local test chain only. These accounts are unlocked on this computer's test chain; they hold nothing real.",
   "devAccounts.current": "in use",
+  "devAccounts.deployer": "Deployed this test chain and wrote its sample files.",
   "devAccounts.curator": "This chain's default curator: everyone sees what they name, join or hide.",
   "devAccounts.label": "Dev account: local test chain only",
   "devAccounts.persona": "Persona",

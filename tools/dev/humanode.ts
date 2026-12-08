@@ -3,9 +3,10 @@
 // rehearsal/ (it extends humanode-library), seeded by the same engine as `pnpm seed:network`
 // (seedPack: the poll contracts, GatedPoll and the TEST gate, go on the dev chain first).
 //
-// Who: Editor A and Editor B on anvil's unlocked accounts #1 and #3 (the seed's curators), and a
-// Visitor on #2. In this mode the dev wallet lists only those three, by those names: nobody real
-// is named, and nobody is called verified (the poll counts through the TEST gate, labelled Test).
+// Who: Editor A and Editor B on anvil's unlocked accounts #1 and #3 (the seed's curators), a
+// Visitor on #2, and the Deployer on #0 (it deployed the chain and wrote the fixture's sample
+// files). In this mode the dev wallet lists only those four, by those names: nobody real is named,
+// and nobody is called verified (the poll counts through the TEST gate, labelled Test).
 // The Visitor is let through the TEST gate here (the gate lets anyone allow anyone), so it can vote
 // from the app; the editors were let through by their seeded votes.
 
@@ -24,19 +25,28 @@ export const HUMANODE_CONTENT = resolve(
   'humanode-library-rehearsal',
 );
 
-/** Anvil's unlocked accounts: the seed's curators (seedPack) and the Visitor. */
+/** Anvil's unlocked accounts: the deployer, the seed's curators (seedPack) and the Visitor. */
+const DEPLOYER = 0;
 const EDITOR_A = 1;
 const VISITOR = 2;
 const EDITOR_B = 3;
 
-/** The dev wallet's accounts in this mode: the two editors and the Visitor, and nobody else. */
+/**
+ * The dev wallet's accounts in this mode: the two editors, the Visitor and the Deployer, and nobody
+ * else. "Deployer", never "owns the root": under the shared-paths model nobody owns a place (PM).
+ */
 export function humanodePersonas(personas: readonly Persona[]): readonly Persona[] {
   const at = (i: number, name: string): Persona => {
     const p = personas[i];
     if (!p) throw new Error(`no dev account #${i}`);
     return { ...p, name };
   };
-  return [at(EDITOR_A, DEFAULT_NAMES.a), at(EDITOR_B, DEFAULT_NAMES.b), at(VISITOR, 'Visitor')];
+  return [
+    at(EDITOR_A, DEFAULT_NAMES.a),
+    at(EDITOR_B, DEFAULT_NAMES.b),
+    at(VISITOR, 'Visitor'),
+    at(DEPLOYER, 'Deployer'),
+  ];
 }
 
 interface Chain {

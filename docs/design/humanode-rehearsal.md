@@ -25,8 +25,11 @@ pnpm demo:humanode
 ```
 
 The app opens on "Humanode projects" (its start link, `home` in the generated `efs.config.json`), and the command prints that link and a short "what to try" list. The dev wallet
-("EFS dev accounts") lists Editor A, Editor B and Visitor, nobody else. The Visitor was let
-through the TEST gate at start, so all three can vote or change their vote from the app; the
+("EFS dev accounts", in the Connect dialog) lists Editor A, Editor B, Visitor and Deployer, nobody
+else. The Deployer is anvil #0: it deployed the chain and wrote the fixture's sample files, and the
+picker says so (never "owns the root": under the shared-paths model nobody owns a place). The
+Visitor was let through the TEST gate at start, so it and the editors can vote or change their
+vote from the app; the
 poll's badge says "Test". The chain is fresh at each start, and nothing leaves this machine.
 `pnpm dev:stop` (or Ctrl-C) stops the app and the chain together.
 

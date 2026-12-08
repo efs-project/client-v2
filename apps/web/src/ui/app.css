@@ -526,6 +526,11 @@ span.efs-entry-open {
   font-size: var(--wa-font-size-m);
 }
 
+/* A dev account's notes (deployer, default curator) read as one block under its name. */
+.efs-dev-account :is(.efs-dev-deployer, .efs-dev-curator) {
+  margin-block: 0;
+}
+
 .efs-wallet-option img {
   inline-size: 1.5rem;
   block-size: 1.5rem;

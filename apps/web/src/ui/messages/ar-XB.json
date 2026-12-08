@@ -858,6 +858,7 @@
   "devAccounts.heading": "\u202EEFS dev accounts\u202C",
   "devAccounts.only": "\u202EDev account: local test chain only. These accounts are unlocked on this computer's test chain; they hold nothing real.\u202C",
   "devAccounts.current": "\u202Ein use\u202C",
+  "devAccounts.deployer": "\u202EDeployed this test chain and wrote its sample files.\u202C",
   "devAccounts.curator": "\u202EThis chain's default curator: everyone sees what they name, join or hide.\u202C",
   "devAccounts.label": "\u202EDev account: local test chain only\u202C",
   "devAccounts.persona": "\u202EPersona\u202C",

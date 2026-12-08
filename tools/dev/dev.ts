@@ -214,7 +214,10 @@ async function start(
   const stopTicker = startBlockTicker(chain.rpcUrl);
   const ledger = String((chain.deployment as { ledger?: unknown }).ledger ?? '');
   // Every persona can send: anvil's unlocked ten, and the rest impersonated and funded.
-  const ready = await readyPersonas(chain.rpcUrl, chain.accounts.unlocked);
+  // Anvil #0 deployed the chain and wrote its sample files: the picker says so, whatever its name.
+  const ready = (await readyPersonas(chain.rpcUrl, chain.accounts.unlocked)).map((p, i) =>
+    i === 0 ? { ...p, deployer: true as const } : p,
+  );
   // The arcade rehearsal shows its two editors only by the names given (never a real person's).
   // The Humanode library lists only its two editors and a Visitor, by those names.
   const personas =
