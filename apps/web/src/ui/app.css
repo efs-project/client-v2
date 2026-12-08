@@ -233,6 +233,29 @@ html {
   overflow: auto;
 }
 
+/* As tabs, the tab already names the pane: its title stays only for screen readers' headings. */
+.efs-pane-tabs .efs-pane-title {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A pane with nothing to show, side by side (the File Browser's Preview while a folder is open):
+   a strip with its title written down it, never a column of one word per line (PM, 2026-12-08).
+   Its view stays in place and keeps working; only its body is hidden. */
+.efs-pane[data-resting] > .efs-pane-title {
+  writing-mode: vertical-rl;
+  border-block-end: 0;
+  white-space: nowrap;
+}
+
+.efs-pane[data-resting] > .efs-pane-body {
+  display: none;
+}
+
 /* ---------- shared bits ---------- */
 .efs-quiet {
   color: var(--wa-color-text-quiet);
@@ -317,6 +340,23 @@ code {
 
 /* On a phone the value column gets too narrow for hashes: stack each term above its value. */
 @media (max-width: 30rem) {
+  .efs-facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .efs-facts dd {
+    margin-block-end: var(--wa-space-2xs);
+  }
+}
+
+/* The same in a narrow Preview pane side by side (at 1280 px a file's name and media type broke
+   mid-word in the value column, PM 2026-12-08): the box the facts sit in measures the pane. */
+.efs-preview-facts-box {
+  container: efs-preview-facts / inline-size;
+}
+
+@container efs-preview-facts (max-width: 24rem) {
   .efs-facts {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0;
@@ -499,6 +539,22 @@ span.efs-entry-open {
 .efs-entry-actions {
   display: inline-flex;
   margin-inline-start: auto;
+}
+
+/* A folder's entries: a name stays on one line and ends in an ellipsis where the pane is too narrow
+   for it, never broken mid-word ("README.m / d", PM 2026-12-08). The whole name is still the
+   link's text for screen readers, and its title on hover. */
+efs-files-listing .efs-entry-open {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+efs-files-listing .efs-entry-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  min-inline-size: 0;
 }
 
 .efs-listing-toolbar {

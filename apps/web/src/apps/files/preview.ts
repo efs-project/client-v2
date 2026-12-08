@@ -967,7 +967,8 @@ export class EfsFilesPreview extends EfsElement {
     // The name it was listed under in this tab (a file's name is its folder entry's, never its
     // link's), and the media type its revision declares (a hint, never proof of the bytes).
     const name = this.nav?.nameFor(file.file);
-    return html`<dl class="efs-facts efs-preview-facts">
+    // In a box the facts measure, to stack in a narrow pane (app.css, .efs-preview-facts-box).
+    return html`<div class="efs-preview-facts-box"><dl class="efs-facts efs-preview-facts">
       ${
         name
           ? html`<dt>${t('files.preview.meta.name')}</dt>
@@ -1022,7 +1023,7 @@ export class EfsFilesPreview extends EfsElement {
       <dd><code translate="no" dir="ltr" class="efs-hash">${file.revision}</code></dd>
       <dt>${t('files.preview.meta.basis')}</dt>
       <dd translate="no" dir="ltr">${basis.blockNumber.toString()} · ${basis.endpoint}</dd>
-    </dl>`;
+    </dl></div>`;
   }
 
   /**

@@ -32,6 +32,11 @@ export interface PaneLayout {
 export interface ViewDescriptor {
   readonly id: string;
   readonly title: MessageId;
+  /**
+   * The narrowest the view may be side by side, in rem (default 18). Where the panes don't all fit
+   * at their minimums, they are tabs instead: never squeezed below them.
+   */
+  readonly minRem?: number;
   /** Creates the view's element. Called once per pane; the element lives in `scope`. */
   create(scope: OwnerScope): HTMLElement;
 }
@@ -164,9 +169,12 @@ export interface AppMount {
   readonly frontAgain?: ReadonlySignal<number>;
   /**
    * The share of the width (0–1) each view should have now, side by side, when the app wants other
-   * than the layout's (the File Browser's Overview takes most of it while a themed folder shows and
-   * nothing is previewed); undefined: the layout's. The same panes are resized, never moved, and a
-   * divider the person has moved stays where they put it.
+   * than the layout's (the File Browser's Overview takes most of it while a themed folder shows);
+   * undefined: the layout's. A share of 0 says the view has nothing to show now (the File
+   * Browser's Preview while a folder or nothing is open): side by side it rests as a narrow strip
+   * with its title, and its width goes to the others. The same panes are resized, never moved, and
+   * a divider the person has moved stays where they put it (except beside a resting view, which
+   * stays a strip until it has something to show). As tabs, every view keeps its tab.
    */
   readonly shares?: ReadonlySignal<Readonly<Record<string, number>> | undefined>;
   /**

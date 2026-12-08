@@ -736,7 +736,9 @@ export class EfsFilesListing extends EfsElement {
         : tagTarget || block !== nothing
           ? html`<span class="efs-entry-actions">${tag} ${block}</span>`
           : nothing;
-    const name = html`<span class="efs-entry-name" translate="no" dir="auto">${row.name}</span>`;
+    const name = html`<span class="efs-entry-name" translate="no" dir="auto" title=${row.name}
+      >${row.name}</span
+    >`;
     const target = row.target;
     let open: unknown;
     if (row.kind === 'folder' && target?.kind === 'folder') {

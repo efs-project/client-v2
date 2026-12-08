@@ -17,7 +17,8 @@ One row per web-platform feature the client **actually uses**. A PR that adds a 
 | `Intl.Locale` text info (`intl-locale-info`) | ECMA-402 | Baseline low (2026-07) | enhancement | used when present; RTL table fallback | `directionOf` | — |
 | CSS nesting (`nesting`) | CSS Nesting | Baseline high (2023-12) | required | full; missing → rescue message | `app.css` | css/css |
 | Cascade layers (`cascade-layers`) | CSS Cascade 5 | Baseline high | required | full | `app.css` | css/css |
-| Container size queries (`container-queries`) | CSS Contain 3 | Baseline high | required | full | `main` (panes), named `efs-header` container (indicator text) | css/size-aware-styling |
+| Container size queries (`container-queries`) | CSS Contain 3 | Baseline high | required | full | `main` (panes), named `efs-header` container (indicator text), named `efs-preview-facts` container (a file's facts stack in a narrow Preview pane) | css/size-aware-styling |
+| Vertical writing mode (`writing-mode`: `vertical-rl`) | CSS Writing Modes 3 | Baseline high | enhancement | where absent, a resting pane's title reads across its strip, clipped | the title of a pane resting as a strip side by side (the File Browser's Preview with nothing to preview; `.efs-pane[data-resting]` in `app.css`, `shell/pane-host.ts`) | css/css (logical properties: the title keeps its logical padding and border in either mode) |
 | `:has()` (`has`) | Selectors 4 | Baseline high (2023-12) | enhancement | icon fallback only | `[data-efs-icons='missing']` rules | css/css |
 | `color-mix()` (`color-mix`) | CSS Color 5 | Baseline high | required | full | Web Awesome theme tokens | css/css |
 | `ResizeObserver` (`resize-observer`) | Resize Observer | Baseline high | required | full | pane host (split panels vs tabs); `<wa-page>`; the file editor's text takes focus once its pane tab is shown; the sticky stack's size (`shell/sticky-inset.ts`) | — |

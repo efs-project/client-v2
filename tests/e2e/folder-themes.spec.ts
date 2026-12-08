@@ -50,8 +50,10 @@ const overflows = (page: Page) =>
     locator pierces shadow roots and finds both). */
 const divider = (page: Page) =>
   page.locator('efs-pane-host > wa-split-panel[data-depth="0"] > [part~="divider"]');
-const WIDE = 0.65;
-const EQUAL = 0.4;
+/** At 1440 px a themed folder's Overview takes all Entries' minimum leaves it (about 0.6); plain,
+    the two share evenly (0.5), and the Preview rests as a strip either way. */
+const WIDE = 0.57;
+const EQUAL = 0.52;
 
 async function open(page: Page, chain: TestChain): Promise<void> {
   await chain.attach(page);
@@ -138,7 +140,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(host(page)).not.toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).not.toBe(BOLD);
     await expect(page.locator('.efs-view-caption')).toContainText(/Plain view/);
-    // Not themed: the layout's equal shares again.
+    // Not themed: Overview and Entries share evenly.
     await expect.poll(() => overviewShare(page)).toBeLessThan(EQUAL);
     chain.step('Plain view turns the theme off');
 
@@ -156,14 +158,15 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect.poll(() => border(page)).toBe(BOLD);
     await expect.poll(() => overviewShare(page)).toBeGreaterThan(WIDE);
 
-    // The person's own divider wins: moved by the keyboard, it stays put when the theme goes off
-    // and on again.
+    // The person's own divider wins: moved by the keyboard (10% a press, from the share's 70%,
+    // shown clamped at Entries' minimum), it stays put when the theme goes off and on again.
     await divider(page).focus();
     await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
-    await expect.poll(() => overviewShare(page)).toBeLessThan(WIDE);
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect.poll(() => overviewShare(page)).toBeLessThan(0.45);
     const moved = await overviewShare(page);
-    expect(moved).toBeGreaterThan(EQUAL);
+    expect(moved).toBeGreaterThan(0.3);
     await plainSwitch(page).check();
     await expect(host(page)).not.toHaveAttribute('data-themed', '');
     expect(Math.abs((await overviewShare(page)) - moved)).toBeLessThan(0.01);

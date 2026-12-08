@@ -3,9 +3,15 @@
 // element is created once and moved between the two arrangements, so its state survives.
 //
 // Side by side, the app may ask for other shares for a while (`shares`: the File Browser's
-// Overview takes most of the width while a themed folder shows and nothing is previewed). Only
-// the dividers' positions change; no pane moves. A divider the person has moved (by pointer or
-// keyboard) stays where they put it: the app's shares no longer move that one.
+// Overview takes most of the width while a themed folder shows). Only the dividers' positions
+// change; no pane moves. A divider the person has moved (by pointer or keyboard) stays where they
+// put it: the app's shares no longer move that one. A view with a share of 0 has nothing to show:
+// it rests as a strip with its title (its element stays in place, only its body is hidden), and
+// the divider beside it holds still until it has something again.
+//
+// No pane is ever narrower than its view's minimum (`minRem`): each divider is clamped so the panes
+// on both sides keep theirs, and where they can't all fit, the panes are tabs (PM, 2026-12-08: the
+// Preview read one word per line and file names broke mid-word at 1280 px).
 //
 // Never while a dialog is open in a pane (PM, 2026-11-27: a phone rotated mid-review). Moving an
 // open <wa-dialog> takes its native dialog out of the top layer, and Web Awesome stops its
@@ -20,8 +26,10 @@ import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
 import type { PaneSpec, ViewDescriptor } from './apps.ts';
 
-/** Below this width per pane, panes switch to one-at-a-time tabs. */
+/** A view's minimum width side by side when it names none. */
 const MIN_PANE_REM = 18;
+/** A resting view's strip: its title, written down the strip. */
+const STRIP_REM = 2.5;
 
 export class EfsPaneHost extends EfsElement {
   static override properties = {
@@ -66,6 +74,11 @@ export class EfsPaneHost extends EfsElement {
   /** Each divider's position (by depth, outermost 0) as last rendered, and as the person set it. */
   #rendered = new Map<number, number>();
   #moved = new Map<number, number>();
+  /**
+   * Each divider's clamp (by depth) as last rendered, set as its `--min` and `--max` after render:
+   * through the CSSOM, since our CSP blocks a `style` attribute (`style-src-attr`).
+   */
+  #clamps = new Map<number, { min: string; max: string }>();
 
   protected override createRenderRoot() {
     return this;
@@ -74,9 +87,12 @@ export class EfsPaneHost extends EfsElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.#scope = createScope();
+    // Every pane at its minimum, a resting one too: whether the panes are side by side never
+    // changes because a view rests or wakes, only with the width.
     const fits = (width: number) => {
       const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      return width >= (this.panes?.length ?? 1) * MIN_PANE_REM * rem;
+      const needed = (this.panes ?? []).reduce((sum, pane) => sum + this.#min(pane), 0);
+      return width >= Math.max(needed, MIN_PANE_REM) * rem;
     };
     // Decide before the first render when the width is already known (it usually is).
     this.#wide.set(fits(this.clientWidth));
@@ -139,10 +155,25 @@ export class EfsPaneHost extends EfsElement {
     return element;
   }
 
-  #pane(spec: PaneSpec) {
+  /** The view's minimum width side by side, in rem. */
+  #min(pane: PaneSpec): number {
+    return this.views?.get(pane.view)?.minRem ?? MIN_PANE_REM;
+  }
+
+  /** Whether the app says the view has nothing to show now (a share of 0). */
+  #resting(pane: PaneSpec): boolean {
+    return this.shares?.[pane.view] === 0;
+  }
+
+  /** The narrowest the pane may be now: a strip while it rests, else its view's minimum. */
+  #floor(pane: PaneSpec): number {
+    return this.#resting(pane) ? STRIP_REM : this.#min(pane);
+  }
+
+  #pane(spec: PaneSpec, resting = false) {
     const descriptor = this.views.get(spec.view);
     if (!descriptor) return nothing;
-    return html`<div class="efs-pane" data-view=${spec.view}>
+    return html`<div class="efs-pane" data-view=${spec.view} ?data-resting=${resting}>
       <h2 class="efs-pane-title">${this.translator.t(descriptor.title)}</h2>
       <div class="efs-pane-body">${this.#element(spec.view)}</div>
     </div>`;
@@ -150,23 +181,37 @@ export class EfsPaneHost extends EfsElement {
 
   /**
    * start | (start | (start | end)): equal shares unless the app (`shares`) or a pane says
-   * otherwise. Each divider splits what is left between its first pane and the rest.
+   * otherwise. Each divider splits what is left between its first pane and the rest, clamped so
+   * every pane keeps its floor. Beside a resting pane (first, or the only one left) the divider
+   * holds the strip and can't be moved.
    */
   #split(panes: readonly PaneSpec[], depth = 0, count = panes.length): unknown {
     const [first, ...rest] = panes;
     if (!first) return nothing;
-    if (rest.length === 0) return this.#pane(first);
+    if (rest.length === 0) return this.#pane(first, this.#resting(first));
     const share = (pane: PaneSpec) => this.shares?.[pane.view] ?? pane.size ?? 1 / count;
     const left = panes.reduce((sum, pane) => sum + share(pane), 0);
-    const position = this.#moved.get(depth) ?? (left > 0 ? (share(first) / left) * 100 : 50);
+    const startRests = this.#resting(first);
+    const endRests = rest.length === 1 && this.#resting(rest[0] as PaneSpec);
+    const position = startRests
+      ? 0
+      : endRests
+        ? 100
+        : (this.#moved.get(depth) ?? (left > 0 ? (share(first) / left) * 100 : 50));
     this.#rendered.set(depth, position);
+    const min = `${this.#floor(first)}rem`;
+    const max = startRests
+      ? `${STRIP_REM}rem`
+      : `calc(100% - ${rest.reduce((sum, pane) => sum + this.#floor(pane), 0)}rem)`;
+    this.#clamps.set(depth, { min, max });
     return html`<wa-split-panel
       position=${position}
       class="efs-split"
       data-depth=${depth}
+      ?disabled=${startRests || endRests}
       @wa-reposition=${(event: Event) => this.#onReposition(event, depth)}
     >
-      <div slot="start" class="efs-split-slot">${this.#pane(first)}</div>
+      <div slot="start" class="efs-split-slot">${this.#pane(first, startRests)}</div>
       <div slot="end" class="efs-split-slot">${this.#split(rest, depth + 1, count)}</div>
     </wa-split-panel>`;
   }
@@ -187,6 +232,12 @@ export class EfsPaneHost extends EfsElement {
 
   /** After a switch, focus goes back to what had it if moving the panes dropped it. */
   override updated(): void {
+    for (const split of this.querySelectorAll<HTMLElement>('wa-split-panel.efs-split')) {
+      const clamp = this.#clamps.get(Number(split.dataset.depth));
+      if (!clamp) continue;
+      split.style.setProperty('--min', clamp.min);
+      split.style.setProperty('--max', clamp.max);
+    }
     const focused = this.#focused;
     this.#focused = null;
     if (!focused?.isConnected || this.contains(document.activeElement)) return;

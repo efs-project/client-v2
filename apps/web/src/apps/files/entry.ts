@@ -29,10 +29,21 @@ const DEFAULT_LAYOUT: PaneLayout = {
 };
 
 /**
- * While a themed folder shows and nothing is previewed, the Overview (where the folder's own area
- * is) takes most of the width; opening a file, or turning the theme off, puts the layout's back.
+ * The panes' shares side by side (pane-host.ts clamps each to its view's minimum). With nothing to
+ * preview (no link, a tag's or an address's, or a folder's: the Preview would only say so) the
+ * Preview rests as a strip and gives its width away: to the Overview, where a themed folder's own
+ * area is, or evenly. With something to preview, the Preview takes the most and the Overview gives
+ * way (PM, 2026-12-08).
  */
-const THEMED_SHARES = { overview: 0.7, entries: 0.2, preview: 0.1 } as const;
+const RESTING_THEMED = { overview: 0.7, entries: 0.3, preview: 0 } as const;
+const RESTING_PLAIN = { overview: 0.5, entries: 0.5, preview: 0 } as const;
+const PREVIEWING = { overview: 0.2, entries: 0.3, preview: 0.5 } as const;
+/**
+ * Minimum widths side by side, in rem. Entries: a file name of about 24 characters on one line with
+ * its kind and size beside it. 16 + 26 + 18 = 60 rem fits beside the navigation at 1280 px, not at
+ * 1024 px, where the panes are tabs.
+ */
+const MIN_REM = { overview: 16, entries: 26, preview: 18 } as const;
 
 /**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
@@ -258,6 +269,7 @@ export const entry: AppEntry = {
         {
           id: 'overview',
           title: 'files.overview.title',
+          minRem: MIN_REM.overview,
           create: (s) => overview(host, shared, s),
         },
       ],
@@ -266,6 +278,7 @@ export const entry: AppEntry = {
         {
           id: 'entries',
           title: 'files.entries.title',
+          minRem: MIN_REM.entries,
           create: (s) => entries(host, shared, s),
         },
       ],
@@ -274,6 +287,7 @@ export const entry: AppEntry = {
         {
           id: 'preview',
           title: 'files.preview.title',
+          minRem: MIN_REM.preview,
           create: (s) => preview(host, shared, s),
         },
       ],
@@ -303,15 +317,19 @@ export const entry: AppEntry = {
         return kind === 'pending' ? undefined : 'preview';
       }),
       frontAgain: nav.fronts,
-      // Nothing previewed: no new file being written, and no link or a folder's (Preview only
-      // says it is a folder).
+      // Nothing to preview: no new file being written, and no link, a tag's or an address's
+      // (listed in Entries), or a folder's (the Preview would only say it is a folder). The
+      // same cases as the Preview's own "Select an entry" and "This link is a folder".
       shares: computed(() => {
-        if (!shared.themed.get() || composer.current.get()) return undefined;
+        if (composer.current.get()) return PREVIEWING;
         const l = link.get();
-        const empty =
+        const resting =
           l.status === 'none' ||
+          l.status === 'topic' ||
+          (l.status === 'home' && l.names.length === 0) ||
           (l.status === 'target' && shared.object.kind.get().status === 'folder');
-        return empty ? THEMED_SHARES : undefined;
+        if (!resting) return PREVIEWING;
+        return shared.themed.get() ? RESTING_THEMED : RESTING_PLAIN;
       }),
     };
   },

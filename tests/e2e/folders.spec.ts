@@ -41,6 +41,64 @@ async function withNotes(chain: TestChain): Promise<void> {
   chain.step('anvil #0 creates notes/ and notes/todo.txt under the realm root; #6 creates mine/');
 }
 
+/**
+ * Side by side at 1440 and 1280 px (PM, 2026-12-08: at 1280 the Preview read one word per line and
+ * names broke mid-word, "README.m / d"): every name in Entries on one line, ending in an ellipsis
+ * if it must, its whole text its title; Entries at least its minimum; the Preview resting as its
+ * strip while nothing is previewed, else at least its own minimum; nothing scrolls sideways. Ends
+ * at 1280 px, the suite's width.
+ */
+async function sideBySide(page: Page, previewing: boolean): Promise<void> {
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(page.locator('efs-pane-host wa-split-panel').first()).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const pane = document.querySelector('efs-pane-host .efs-pane[data-view="preview"]');
+          return pane?.hasAttribute('data-resting');
+        }),
+      )
+      .toBe(!previewing);
+    const m = await page.evaluate(() => {
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const width = (view: string) =>
+        (document
+          .querySelector(`efs-pane-host .efs-pane[data-view="${view}"]`)
+          ?.getBoundingClientRect().width ?? 0) / rem;
+      const names = [...document.querySelectorAll('efs-files-listing .efs-entry-name')].map((n) => {
+        const style = getComputedStyle(n);
+        return {
+          name: n.textContent?.trim(),
+          oneLine: n.getBoundingClientRect().height < 2 * Number.parseFloat(style.fontSize),
+          ellipsis: style.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis',
+          title: n.getAttribute('title'),
+        };
+      });
+      return {
+        entries: width('entries'),
+        preview: width('preview'),
+        names,
+        sideways: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    expect(m.names.length, `${width} px: rows listed`).toBeGreaterThan(0);
+    for (const n of m.names) {
+      expect(n, `${width} px: ${n.name}`).toEqual({
+        ...n,
+        oneLine: true,
+        ellipsis: true,
+        title: n.name,
+      });
+    }
+    expect(m.entries, `${width} px: Entries at least 26 rem`).toBeGreaterThanOrEqual(25.9);
+    if (previewing)
+      expect(m.preview, `${width} px: Preview at least 18 rem`).toBeGreaterThanOrEqual(17.9);
+    else expect(m.preview, `${width} px: Preview a strip`).toBeLessThan(4);
+    expect(m.sideways, `${width} px: nothing scrolls sideways`).toBeLessThanOrEqual(0);
+  }
+}
+
 async function open(page: Page, chain: TestChain, route: string): Promise<void> {
   await chain.attach(page);
   await serveConfig(page);
@@ -78,6 +136,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(row(page, 'notes')).toContainText('Folder');
     await expect(row(page, 'notes').locator('.efs-entry-whose')).toHaveCount(0);
     await expect(row(page, 'mine')).toHaveCount(0);
+    await sideBySide(page, false);
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     const wallet = page.locator('wa-dialog.efs-wallet-dialog');
     await expect(wallet).toContainText(/Your wallet is on .*Testnet/);
@@ -119,6 +178,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(preview(page).locator('.efs-preview-name')).toHaveText('todo.txt');
     await expect(page).toHaveTitle(/^\W*todo\.txt\W*· EFS$/);
     await expect(row(page, 'todo.txt')).toBeVisible();
+    await sideBySide(page, true);
 
     // The kind filter inside notes/: folders only. The file is counted, never silently dropped,
     // and a page with everything filtered out is never "empty".
