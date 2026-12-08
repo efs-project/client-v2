@@ -32,6 +32,7 @@ describe('the arcade rehearsal names only its editors as given', () => {
       'file',
       'file',
       'link',
+      'adopt',
       'tag',
       'tag',
       'edit',

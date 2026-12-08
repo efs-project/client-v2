@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed-gas/1",
-  "content": "135dc2572e8145e807797b65f51b07eb6bd48cd0e53e42f604a68b67efb1ef05",
+  "content": "da163f0b9a889224429360e97aa92227ed4a82efef633fb5e05e1d869bf4399a",
   "measuredOn": {
     "chainId": 14853,
     "feeSchedule": "shanghai"
@@ -11,8 +11,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1320601",
-          "gasLimit": "1739360"
+          "gasUsed": "1314813",
+          "gasLimit": "1717622"
         }
       ]
     },
@@ -21,8 +21,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2656942",
-          "gasLimit": "3533650"
+          "gasUsed": "2417292",
+          "gasLimit": "3236598"
         }
       ]
     },
@@ -31,8 +31,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2662757",
-          "gasLimit": "3504252"
+          "gasUsed": "1981716",
+          "gasLimit": "2793280"
         }
       ]
     },
@@ -51,8 +51,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1286729",
-          "gasLimit": "1741166"
+          "gasUsed": "1263865",
+          "gasLimit": "1720153"
         }
       ]
     },
@@ -61,8 +61,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2395606",
-          "gasLimit": "3267582"
+          "gasUsed": "2440437",
+          "gasLimit": "3265975"
         }
       ]
     },
@@ -71,8 +71,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2656900",
-          "gasLimit": "3474417"
+          "gasUsed": "2588515",
+          "gasLimit": "3477180"
         }
       ]
     },
@@ -81,8 +81,18 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "733353",
-          "gasLimit": "1128832"
+          "gasUsed": "733365",
+          "gasLimit": "1128847"
+        }
+      ]
+    },
+    "guests-adopt-lantern-run": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "649831",
+          "gasLimit": "1085427"
         }
       ]
     },
@@ -91,8 +101,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2208393",
-          "gasLimit": "2837093"
+          "gasUsed": "2146909",
+          "gasLimit": "2759018"
         }
       ]
     },
@@ -101,8 +111,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1192913",
-          "gasLimit": "1559005"
+          "gasUsed": "1192889",
+          "gasLimit": "1558975"
         }
       ]
     },
@@ -111,8 +121,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1922475",
-          "gasLimit": "2634228"
+          "gasUsed": "1410198",
+          "gasLimit": "2017517"
         }
       ]
     },

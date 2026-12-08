@@ -56,6 +56,7 @@
       "name": "lantern-run.md",
       "target": "lantern-run"
     },
+    { "id": "guests-adopt-lantern-run", "by": "b", "do": "adopt", "revision": "lantern-run" },
     {
       "id": "featured-a",
       "by": "a",
