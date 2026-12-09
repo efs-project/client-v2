@@ -1,7 +1,8 @@
 import type { FolderRef } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
 import type { ListingState } from './folder-model.ts';
-import { homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
+import { touchesFolder } from './listing-sync.ts';
+import { chainKey, homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
 
 const folder = (n: string): FolderRef => ({
   kind: 'folder',
@@ -120,5 +121,33 @@ describe('treeKey and trailKeys', () => {
         { folder: folder('b'), name: '' },
       ]),
     ).toBeUndefined();
+  });
+});
+
+describe('chainKey: a node is matched to a save by the id the effect names', () => {
+  const address = `0x${'ab'.repeat(20)}`;
+  const padded = `0x${'0'.repeat(24)}${'ab'.repeat(20)}`;
+  it("an address's node matches a create at the address by its padded id, never the bare address", () => {
+    const create = {
+      kind: 'files.createFolder',
+      folder: padded,
+      name: 'drafts',
+      directory: `0x${'d'.repeat(64)}`,
+    };
+    const home = { kind: 'home', address: address.toUpperCase() };
+    expect(chainKey(home, new Map([[address, padded]]))).toBe(padded);
+    expect(touchesFolder(create as never, chainKey(home, new Map([[address, padded]])) ?? '')).toBe(
+      true,
+    );
+    // The bare address (what the tree compared before) never matches.
+    expect(touchesFolder(create as never, address)).toBe(false);
+    // Not yet known: no key, so nothing is matched by accident.
+    expect(chainKey(home, new Map())).toBeUndefined();
+  });
+  it("a folder's node is its record id, whatever the case; a shared path has none", () => {
+    expect(chainKey({ kind: 'folder', directory: `0x${'A'.repeat(64)}` }, new Map())).toBe(
+      `0x${'a'.repeat(64)}`,
+    );
+    expect(chainKey({ kind: 'path' }, new Map())).toBeUndefined();
   });
 });

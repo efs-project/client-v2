@@ -115,3 +115,18 @@ export function trailKeys(
   for (let i = 1; i <= names.length; i++) keys.push(start + treeKey(names.slice(0, i)));
   return keys;
 }
+
+/**
+ * A node's place as saves' effects name it: a folder's record id, or an address's padded word
+ * (the SDK's homeId, from `homeIds`, lowercase address to id). A create directly at an address
+ * names the padded word, never the bare address, so comparing the address would leave its node
+ * stale (PM review, 2026-12-08). Undefined while an address's id isn't known, and for a shared path.
+ */
+export function chainKey(
+  place: { readonly kind: string; readonly directory?: string; readonly address?: string },
+  homeIds: ReadonlyMap<string, string>,
+): string | undefined {
+  if (place.kind === 'folder') return place.directory?.toLowerCase();
+  if (place.kind === 'home') return homeIds.get(place.address?.toLowerCase() ?? '');
+  return undefined;
+}

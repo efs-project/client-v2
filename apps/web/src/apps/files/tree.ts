@@ -39,7 +39,7 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
-import { homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
+import { chainKey, homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
 import { shortId } from './who.ts';
 
 const loadFiles = async () => import('@efs/sdk/files');
@@ -78,6 +78,8 @@ export class EfsFilesTree extends EfsElement {
   #session: string | undefined;
   /** Saves already listed again for (once each). */
   #synced = new Set<string>();
+  /** Each read address's chain key, as saves' effects name it (the SDK's homeId; lowercase). */
+  #homeIds = new Map<string, string>();
 
   protected override createRenderRoot() {
     return this;
@@ -117,18 +119,10 @@ export class EfsFilesTree extends EfsElement {
       for (const p of this.host.saving.saves.get()) {
         if (p.state !== 'COMPLETE' || this.#synced.has(p.sequenceId)) continue;
         this.#synced.add(p.sequenceId);
-        const touched = [...this.#placed].filter(
-          ([key, at]) =>
-            this.#nodes.get().has(key) &&
-            touchesFolder(
-              p.effect,
-              at.folder.kind === 'folder'
-                ? at.folder.directory
-                : at.folder.kind === 'home'
-                  ? at.folder.address
-                  : '',
-            ),
-        );
+        const touched = [...this.#placed].filter(([key, at]) => {
+          const id = chainKey(at.folder, this.#homeIds);
+          return this.#nodes.get().has(key) && id !== undefined && touchesFolder(p.effect, id);
+        });
         if (touched.length > 0)
           queueMicrotask(() => {
             for (const [key] of touched) this.#read(key, true);
@@ -176,6 +170,7 @@ export class EfsFilesTree extends EfsElement {
     this.#owned(efs, key, at, reader, run.signal)
       .then(async (place) => {
         if (!place) return undefined;
+        if (place.folder.kind === 'home') await this.#learnHomeId(place.folder.address);
         const o = { lens: placeLens(efs, place.folder, reader), kinds: ['folder'] as const };
         return startListing(await loadReads(), efs, place.folder, o, run.signal);
       })
@@ -219,6 +214,14 @@ export class EfsFilesTree extends EfsElement {
     const placed: Placed = { ...at, folder: opened.home, base: opened.home };
     this.#placed.set(key, placed);
     return placed;
+  }
+
+  /** Learns an address's chain key, once (the SDK's id code loads lazily, as the listing's does). */
+  async #learnHomeId(address: string): Promise<void> {
+    const id = address.toLowerCase();
+    if (this.#homeIds.has(id)) return;
+    const { homeId } = await import('@efs/sdk/tags');
+    this.#homeIds.set(id, homeId(id as never).toLowerCase());
   }
 
   /** "More folders…": the node's next page. */

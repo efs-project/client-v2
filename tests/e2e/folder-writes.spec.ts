@@ -1594,6 +1594,20 @@ test("a folder named at an address: the tree keeps the address beside Root for t
     await chain.idle(300);
     chain.step("The address's node: the address opens, its node selected, never Root");
 
+    // A folder made right at the address shows under its node without a reload: the node is matched
+    // to the save by the address's padded id, as the create names it (PM review, 2026-12-08).
+    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await dialog(page).locator('wa-input.efs-folder-name input').fill('drafts');
+    await press(dialog(page).locator('wa-button.efs-folder-review'));
+    await press(send(page));
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'drafts')).toBeVisible();
+    await expect(
+      page.locator(`efs-files-tree wa-tree-item.efs-tree-folder[data-key="@${six}/drafts"]`),
+    ).toBeVisible();
+    await chain.idle(300);
+    chain.step('New folder drafts/ at the address: its tree node lists it, no reload');
+
     // A folder under it opens with the trail from the address.
     await press(projects.locator('span.efs-tree-label').first());
     await expect(projects).toHaveAttribute('selected', '');
