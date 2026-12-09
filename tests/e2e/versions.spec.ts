@@ -171,7 +171,6 @@ test("Versions in a Lens without the creator: the creator's row comes after the 
     const p2 = await principalOf(chain, 2);
     const p3 = await principalOf(chain, 3);
     await start(page, chain);
-    await showDetails(page);
     const shared = link({
       kind: 'object',
       subject: chain.ids.file as never,
@@ -180,6 +179,7 @@ test("Versions in a Lens without the creator: the creator's row comes after the 
     await go(page, `#/${shared}`);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Version by #2.\n');
     chain.step("The link with the Lens [#2]: #2's version");
+    await showDetails(page);
 
     await toggle(page);
     await expect(versions(page).locator('.efs-versions-decision')).toHaveText(
