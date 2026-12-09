@@ -103,21 +103,6 @@ export function checkGraph(): GraphReport {
     }
   }
 
-  // An app's entry chunk may statically import only startup chunks. Measured in WebKit: once a
-  // lazy chunk with a preloaded dependency has failed, WebKit keeps the failure across reloads,
-  // so the shell's "Try again" (a reload) could never recover that app.
-  for (const chunk of provenance.chunks) {
-    const isAppEntry = chunk.modules.some((id) =>
-      /\/apps\/web\/src\/apps\/[^/]+\/entry\.ts$/.test(id),
-    );
-    if (!isAppEntry) continue;
-    for (const dep of chunk.imports) {
-      if (!startup.has(dep)) {
-        errors.push(`app entry ${chunk.fileName} statically imports non-startup chunk ${dep}`);
-      }
-    }
-  }
-
   const signalChunks = provenance.chunks.filter((c) =>
     c.modules.some((id) => packageOf(id) === 'signal-polyfill'),
   );
@@ -129,6 +114,20 @@ export function checkGraph(): GraphReport {
     const code = readFileSync(`${DIST}${chunk.fileName}`, 'utf8');
     if (/\bimport\(\s*(?!["'`])/.test(code))
       errors.push(`non-literal import() in ${chunk.fileName}`);
+    // No lazy chunk is ever preloaded at run time (vite.config.ts, modulePreload): a failed
+    // preload stays in WebKit's memory cache across reloads, so "Try again" could never recover
+    // the app. This holds however the build splits chunks: every runtime preload list Vite writes
+    // (__vite__mapDeps, `m.f=[…]`) may name only a stylesheet index.html already links (the
+    // helper skips it), never a script. (It replaces slice B's rule that an app entry import only
+    // startup chunks, which held for one chunk shape: sdk-v2 16e7574's split preloaded the Files
+    // entry anyway.)
+    for (const list of code.matchAll(/\bm\.f=\[([^\]]*)\]/g)) {
+      for (const dep of (list[1] ?? '').match(/[^"'`,]+\.(?:js|css)/g) ?? []) {
+        const file = `assets/${dep.replace(/^\.\//, '')}`;
+        if (dep.endsWith('.js') || !refs.styles.includes(file))
+          errors.push(`runtime preload of ${file} in ${chunk.fileName}`);
+      }
+    }
   }
 
   const startupFiles = [
