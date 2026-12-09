@@ -482,7 +482,7 @@ async function main(): Promise<void> {
       console.log(
         `  ${s.id}: #${head}/${
           o.ref.kind === 'path'
-            ? link({ kind: 'topic', segments: o.ref.words, words: o.ref.words })
+            ? link({ kind: 'place', place: { kind: 'path', words: o.ref.words } })
             : link({ kind: 'object', subject: o.ref.directory as never })
         }`,
       );

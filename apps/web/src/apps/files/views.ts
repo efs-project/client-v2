@@ -90,7 +90,7 @@ export class EfsFilesView extends EfsElement {
         depth: i + 1,
         data: true,
         go: () => {
-          // The words as typed are the words (no fold until one is ruled): the SDK builds the link.
+          // The place's words, already folded by the SDK's parse: its link, with the trailing `/`.
           const words = place.segments.slice(0, i + 1);
           try {
             this.host.openLink(placeLink(words));

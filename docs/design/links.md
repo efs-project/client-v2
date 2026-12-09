@@ -57,9 +57,21 @@ default fold; PM 2026-12-09):
   with its object link inside (drafts and the save banner key on it) and the address bar keeps the
   readable link; Entries lists the path beside it.
 - **A name looked up and not found** (or hidden there) opens the sub-path, by its link with the
-  slash. A read that can't answer says so with Try again; it never falls through to the sub-path.
+  slash. So does a name under a path nobody has registered (the SDK answers `NO_RECORD`): when the
+  listing's own read proves that path absent, nothing can be named there. When the sub-path is
+  empty, Entries says why: "Nothing is named `<name>` at `<parent>`". A read that can't answer says
+  so with Try again; it never falls through to the sub-path.
+- **A link that carries a Lens** (`#/@…/guide/Mine.txt`) uses it for the whole page under "The
+  sender's suggested view": the name lookup, the file, the listing beside it, a folder found by
+  name and the sub-path it falls to (each keeps the `@` segment). "Use my view" drops it from the
+  link and all of them read again in the reader's own Lens. A suggested Lens gains nothing else:
+  writes plan in the reader's Lens, and nothing is stored.
 - **Address links** (`#/0x…/…`) keep the home grammar: the names below an address, case kept. The
-  SDK also reads them as an address's paths of words, which the client has no reader for yet.
+  SDK's home parse decides first (so `Notes (old)` and `Q&A`, names that aren't words, stay names);
+  it also reads them as an address's paths of words, which the client has no reader for yet.
+- **A name link and its place** count as one link (the start page, the location bar) only when the
+  name as written is the place's last word: `humanode` is `humanode/`, `docs/Guide` is not
+  `docs/guide/`.
 
 ## The address bar and copies
 
@@ -94,7 +106,11 @@ never add a head for them. A link that doesn't parse says so in the view, as any
 ## Not yet
 
 - Readable links for folders under the root, and an address's paths of words, wait for the tag talk.
-- "Copy permanent link" beside a readable link at a path (the file's object link): a name can be
-  moved, its object link can't.
+- **A readable link is read in each reader's own Lens.** `#/guide/Intro.txt` names whatever that
+  reader's Lens puts at `guide/Intro.txt`, so a row showing the sender's own file can give someone
+  else a different file, or none. The remedy is "Copy permanent link" on a file (its object link:
+  a name can be moved or shadowed, its object link can't); after the demo (PM, 2026-12-09).
+- The tree keeps every path a link fell through to (`/readme.md/`, `/nothing-here.txt/`): it
+  should keep registered paths and those the person wrote to; after the demo.
 - A link names the chain, not the ledger: the head names only the chain, so a link follows
   whichever ledger the site sets up for that chain. On the tag-talk agenda (PM, 2026-12-08).

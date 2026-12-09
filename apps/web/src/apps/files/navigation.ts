@@ -53,6 +53,12 @@ export interface FolderNav {
    */
   readonly paths: ReadonlySignal<readonly PathRef[]>;
   /**
+   * A link named something not at its parent, so its sub-path opened instead: Entries says so at
+   * that sub-path (`words`), until the person goes elsewhere (PM 2026-12-09).
+   */
+  readonly notNamed: ReadonlySignal<NotNamed | undefined>;
+  notNamedAt(n: NotNamed | undefined): void;
+  /**
    * Whether the person has been browsing folders in this tab (they opened the realm's root). Until
    * then a file link opened fresh lists nothing: no reads it doesn't need.
    */
@@ -169,11 +175,20 @@ export function ownerOf(p: ParentRef): PrincipalId | undefined {
   return p.kind === 'path' ? undefined : p.owner;
 }
 
+export interface NotNamed {
+  /** The sub-path that opened instead. */
+  readonly words: readonly string[];
+  readonly name: string;
+  /** The parent path's words; undefined at the realm's root. */
+  readonly parent: readonly string[] | undefined;
+}
+
 export function createFolderNav(): FolderNav {
   const path = state<readonly NavStep[]>([]);
   const base = state<HomeRef | PathRef | undefined>(undefined);
   const homes = state<readonly HomeRef[]>([]);
   const paths = state<readonly PathRef[]>([]);
+  const notNamed = state<NotNamed | undefined>(undefined);
   const rememberHome = (home: HomeRef) => {
     const id = home.address.toLowerCase();
     const now = homes.get();
@@ -253,6 +268,10 @@ export function createFolderNav(): FolderNav {
     homes,
     rememberHome,
     paths,
+    notNamed,
+    notNamedAt(n) {
+      if (notNamed.get() !== n) notNamed.set(n);
+    },
     arriveHome(home) {
       browsing.set(true);
       rememberHome(home);

@@ -57,7 +57,7 @@ import {
   type PreviewState,
   runPreview,
 } from './preview-model.ts';
-import { type LinkState, placeLink } from './target.ts';
+import { type LinkState, placeLink, readableLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel, chosenWords, shortId } from './who.ts';
@@ -260,6 +260,8 @@ export class EfsFilesPreview extends EfsElement {
       readonly route: string;
       readonly lens: Lens | undefined;
       readonly name: string;
+      /** Its readable link at a shared path, when its name has one. */
+      readonly at?: string | undefined;
     }
   >();
 
@@ -368,7 +370,7 @@ export class EfsFilesPreview extends EfsElement {
             // person's own new file may have no HEAD yet ("not present").
             if (made.lens) this.nav?.rememberLens(made.subject, made.lens);
             this.nav?.rememberName(made.subject, made.name);
-            this.host.openLink(link({ kind: 'object', subject: made.subject as never }));
+            this.host.openLink(made.at ?? link({ kind: 'object', subject: made.subject as never }));
           });
         }
       }
@@ -629,6 +631,8 @@ export class EfsFilesPreview extends EfsElement {
         route: c.route,
         lens: efs ? placeLens(efs, c.folder, p.account) : undefined,
         name: c.name,
+        // At a shared path, its readable link, as its row gives (PM 2026-12-09).
+        ...(c.folder.kind === 'path' ? { at: readableLink(c.folder, c.name) } : {}),
       });
     }
     this.composer?.end();

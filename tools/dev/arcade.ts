@@ -113,18 +113,17 @@ export async function seedArcade(
   const folder = (id: string) => {
     const o = outputs.get(id);
     if (o?.kind !== 'folder') throw new Error(`arcade: no folder ${id}`);
-    // A shared path opens by its words; a folder record by its object link.
+    // A shared path opens by its place link (its words and `/`); a folder record by its object link.
     if (o.ref.kind === 'path')
-      return route({ kind: 'topic', segments: o.ref.words, words: o.ref.words });
+      return route({ kind: 'place', place: { kind: 'path', words: o.ref.words } });
     return route({ kind: 'object', subject: o.ref.directory as never });
   };
   const card = outputs.get('botkiller');
   if (card?.kind !== 'file') throw new Error('arcade: no botkiller card');
   const featured = (who: string) =>
     route({
-      kind: 'topic',
-      segments: ['arcade', 'featured'],
-      words: ['arcade', 'featured'],
+      kind: 'place',
+      place: { kind: 'path', words: ['arcade', 'featured'] },
       suggested: suggestLens(efs.lens.from([who as never])),
     });
   return {

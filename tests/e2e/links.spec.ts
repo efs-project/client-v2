@@ -179,7 +179,7 @@ test('the retired old forms are plain paths: never redirected', async ({ page })
   }
 });
 
-test('the start link at a shared path: the bare address opens it on its Overview, trailing slash or not', async ({
+test("the start link at a shared path, with its trailing slash: the bare address opens it on its Overview (without the slash: folders.spec, the PM's review)", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1024, height: 768 });

@@ -35,7 +35,7 @@ import { shortAccount } from '../../shell/wallet-state.ts';
 import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
-import type { MessageId } from '../../ui/i18n.ts';
+import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
 import { type Composer, newFileKey } from './compose.ts';
@@ -71,7 +71,7 @@ import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navi
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
-import { readableLink } from './target.ts';
+import { linkState, readableLink } from './target.ts';
 
 const loadReads = async (): Promise<FolderReads> => {
   const { listFolder } = await import('@efs/sdk/files');
@@ -289,6 +289,10 @@ export class EfsFilesListing extends EfsElement {
         } else if (atRoot || arrivedAt) queueMicrotask(() => this.nav.arrive(arrivedAt));
       }
       if (atRoot && !this.nav.browsing.get()) queueMicrotask(() => this.nav.startBrowsing());
+      // A name link still being looked up: what it opens (a file beside its path, a folder, or the
+      // path below) decides what is listed, so nothing is read until it answers (a read of the
+      // place left behind, in the link's new Lens, would be thrown away).
+      if (named.status === 'pending' && linkState(location).status === 'named') return;
       const browsing =
         atRoot ||
         named.status === 'folder' ||
@@ -301,7 +305,9 @@ export class EfsFilesListing extends EfsElement {
       const reader = this.#reader();
       const key =
         efs && folder
-          ? `${parentKey(folder)}|${ownerOf(folder) ?? ''}|${kind}|${reader ?? ''}`
+          ? `${parentKey(folder)}|${ownerOf(folder) ?? ''}|${kind}|${reader ?? ''}|${
+              this.#linkLens(folder)?.principals.join(',') ?? ''
+            }`
           : undefined;
       if (key === this.#loaded) return;
       this.#loaded = key;
@@ -510,8 +516,40 @@ export class EfsFilesListing extends EfsElement {
     return a.status === 'READY' ? a.account : undefined;
   }
 
+  /**
+   * When a link's name wasn't at its parent and this sub-path opened instead, empty: says so, so a
+   * reader who typed `readme.md` for `README.md` isn't left at an empty place (PM 2026-12-09). A
+   * path with entries needs no word on it (a start link `#/guide` is just guide/).
+   */
+  #notNamedLine(folder: ParentRef, t: Translator['t']) {
+    const n = this.nav.notNamed.get();
+    if (!n || folder.kind !== 'path' || folder.words.join('/') !== n.words.join('/'))
+      return nothing;
+    return html`<p class="efs-entries-notice efs-entries-not-named" role="status">
+      ${
+        n.parent
+          ? t('files.path.notNamed', { name: n.name, parent: `/${n.parent.join('/')}/` })
+          : t('files.path.notNamedRoot', { name: n.name })
+      }
+    </p>`;
+  }
+
   #lens(efs: Efs, folder: ParentRef): Lens {
-    return placeLens(efs, folder, this.#reader());
+    return this.#linkLens(folder) ?? placeLens(efs, folder, this.#reader());
+  }
+
+  /**
+   * The sender's suggested view, when the route's link carries one and names this shared path (the
+   * place, the parent its name was found at, or the sub-path it fell through to): one Lens for the
+   * whole page (PM 2026-12-09). "Use my view" drops it from the link, and the listing reads again.
+   */
+  #linkLens(folder: ParentRef): Lens | undefined {
+    if (folder.kind !== 'path') return undefined;
+    const l = linkState(this.host.location.get());
+    if ((l.status !== 'topic' && l.status !== 'named') || !l.lens) return undefined;
+    const here = folder.words.join('/');
+    const named = l.status === 'topic' ? [l.words] : [l.parent?.words, l.sub];
+    return named.some((w) => w !== undefined && w.join('/') === here) ? l.lens : undefined;
   }
 
   /**
@@ -1040,6 +1078,7 @@ export class EfsFilesListing extends EfsElement {
             </p>`
           : nothing
       }
+      ${line?.id === 'files.path.new' || line?.id === 'files.path.empty' ? this.#notNamedLine(folder, t) : nothing}
       ${
         line &&
         !(

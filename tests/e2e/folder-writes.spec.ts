@@ -499,13 +499,16 @@ test('a first file at a shared path nobody registered: New text file and Write a
 }) => {
   const chain = await testChain(
     'client-new-file-new-path',
-    'The realm root; the unregistered path fresh/place.',
+    'The realm root; the unregistered path fresh/place, then README.md written there.',
   );
   try {
     await openRoot(page, chain);
     await page.evaluate(() => {
-      location.hash = '#/fresh/place/';
+      location.hash = '#/fresh/place';
     });
+    // Without its slash (PM review, blocker 1): nothing can be named place at a path nobody
+    // registered, so the path below opens, with its slash.
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/fresh/place/');
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     const registers =
       /also creates the shared path\W+\/fresh\/place\/\W+.*for everyone and for good/s;
@@ -535,6 +538,15 @@ test('a first file at a shared path nobody registered: New text file and Write a
     await expect(review.locator('.efs-review-new-path')).toContainText(registers);
     expect(sendRequests(chain)).toHaveLength(0);
     chain.step('Write a README at fresh/place: the review says it too; nothing sent');
+
+    // Sent: once Saved, it opens by its readable link at the path, as its row links (PM review 5).
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/fresh/place/README.md');
+    await expect(preview(page)).toContainText('Place');
+    await expect(entries(page).locator('.efs-entry-name', { hasText: 'README.md' })).toBeVisible();
+    expect(sendRequests(chain)).toHaveLength(1);
+    await chain.idle(500);
+    chain.step('Send: once Saved, README.md opens as #/fresh/place/README.md');
   } finally {
     await chain.finish();
   }

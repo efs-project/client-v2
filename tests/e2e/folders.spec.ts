@@ -10,7 +10,7 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
 import { choose, press } from './press.ts';
-import { booted, serveConfig, serveDeployment } from './support.ts';
+import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -149,8 +149,10 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await expect.poll(hash).toBe('#/guide/');
     const intro = row(page, 'Intro.txt').locator('a.efs-entry-open');
     await expect(intro).toBeVisible();
-    // Its row links by its readable name at the path, never by an id.
+    // Its row links by its readable name at the path, never by an id. A path with entries needs no
+    // word about the name that wasn't there.
     await expect(intro).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
+    await expect(entries(page).locator('.efs-entries-not-named')).toHaveCount(0);
     chain.step(
       '#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt',
     );
@@ -172,6 +174,9 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await go('#/guide/intro.txt');
     await expect.poll(hash).toBe('#/guide/intro.txt/');
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
+    await expect(entries(page).locator('.efs-entries-not-named')).toHaveText(
+      /Nothing is named\W+intro\.txt\W+at\W+\/guide\//,
+    );
     await chain.idle(500);
     chain.step('#/guide/intro.txt: no file by that name (case kept), so its sub-path opens');
 
@@ -181,6 +186,143 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await expect(crumbs(page).last()).toContainText('manual');
     await chain.idle(500);
     chain.step('#/manual: the root names a folder manual, so it opens by its own link');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("links at a shared path, the PM's review (2026-12-09): no slash under an unregistered path, a tag or an old form; a hidden name; a sender's Lens for the whole page; a read that can't answer", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-path-links-review',
+    'At the shared path guide/: anvil #0 names Gone.txt and removes it; anvil #6 (outside the default Lens) names Mine.txt.',
+  );
+  try {
+    const guide = { kind: 'path' as const, words: ['guide'] };
+    await chain.actAs?.(0, async ({ files, lens, writer, efs, account, save }) => {
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: guide,
+          name: 'Gone.txt',
+          content: new TextEncoder().encode('gone\n'),
+          lens,
+        }),
+      );
+      await save(
+        await files.planRemoveEntries(efs, writer, {
+          entries: [{ folder: guide, name: 'Gone.txt' }],
+          lens,
+        }),
+      );
+      return { p0: efs.lens.principalOf(account as never) as string };
+    });
+    await chain.actAs?.(6, async ({ files, lens, writer, efs, account, save }) => {
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: guide,
+          name: 'Mine.txt',
+          content: new TextEncoder().encode('Mine, by #6.\n'),
+          lens,
+        }),
+      );
+      return { p6: efs.lens.principalOf(account as never) as string };
+    });
+    chain.step('anvil #0 names guide/Gone.txt and removes it; anvil #6 names guide/Mine.txt');
+    const hash = () => new URL(page.url()).hash;
+    const go = (to: string) =>
+      page.evaluate((h) => {
+        location.hash = h;
+      }, to);
+    const notNamed = entries(page).locator('.efs-entries-not-named');
+    const text = preview(page).locator('.efs-preview-text');
+    const notice = page.locator('.efs-suggested-view');
+
+    // Blocker 1 and the retired old form: `files` is a path nobody registered, so nothing can be
+    // named notes there; the sub-path opens, and says why.
+    await open(page, chain, './#/files/notes');
+    await expect.poll(hash).toBe('#/files/notes/');
+    await expect(notNamed).toHaveText(/Nothing is named\W+notes\W+at\W+\/files\/\W+so this is/);
+    await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
+    chain.step(
+      '#/files/notes (an old form, a path nobody registered): files/notes/ opens, saying nothing is named notes at /files/',
+    );
+
+    // A tag link without its slash: the same.
+    await go('#/cars/tesla');
+    await expect.poll(hash).toBe('#/cars/tesla/');
+    await expect(notNamed).toHaveText(/Nothing is named\W+tesla\W+at\W+\/cars\//);
+    chain.step('#/cars/tesla: cars/tesla/ opens');
+
+    // A word the grammar refuses, without the slash: a name at the root, not there, and no path
+    // below it to open.
+    await go('#/Straße');
+    await expect(preview(page).locator('.efs-preview-no-path')).toContainText(
+      /Nothing named\W+Straße\W+is on this path/,
+    );
+    await expect.poll(hash).toBe('#/Stra%C3%9Fe');
+    chain.step('#/Straße: no name Straße at the root, and no path of that word: said so');
+
+    // A hidden name: hidden for the reader, so the sub-path opens, said not named there.
+    await go('#/guide/Gone.txt');
+    await expect.poll(hash).toBe('#/guide/gone.txt/');
+    await expect(notNamed).toHaveText(/Nothing is named\W+Gone\.txt\W+at\W+\/guide\//);
+    chain.step(
+      '#/guide/Gone.txt (removed by #0): guide/gone.txt/ opens, saying Gone.txt is not there',
+    );
+
+    // Going elsewhere takes the line away.
+    await go('#/guide/');
+    await expect(row(page, 'Mine.txt')).toHaveCount(0);
+    await expect(notNamed).toHaveCount(0);
+    chain.step("#/guide/: no line; Mine.txt is not in the reader's view");
+
+    // The sender's Lens arriving with the link: one Lens for the whole page.
+    const suggested = suggestLens({ principals: [chain.ids.p6, chain.ids.p0] } as never);
+    await go(`#/${link({ kind: 'place', name: { parent: guide, name: 'Mine.txt' }, suggested })}`);
+    await expect(text).toHaveText('Mine, by #6.\n');
+    await expect(notice.first()).toContainText("The sender's suggested view");
+    await expect(row(page, 'Mine.txt')).toBeVisible();
+    await expect.poll(hash).toMatch(/^#\/@[^/]+\/guide\/Mine\.txt$/);
+    chain.step(
+      "#/@[#6, #0]/guide/Mine.txt: #6's file, and guide/ beside it, both in the sender's view",
+    );
+
+    await press(notice.first().getByRole('link', { name: 'Use my view' }));
+    await expect.poll(hash).toBe('#/guide/mine.txt/');
+    await expect(notNamed).toHaveText(/Nothing is named\W+Mine\.txt\W+at\W+\/guide\//);
+    await expect(notice).toHaveCount(0);
+    chain.step("Use my view: Mine.txt isn't in the reader's view, so guide/mine.txt/ opens");
+
+    // A read that can't answer: Try again, and never the sub-path.
+    const down = (route: import('@playwright/test').Route) =>
+      route.request().postData()?.includes('"eth_call"') ? route.abort() : route.fallback();
+    await page.route('**/*', down);
+    await go('#/guide/Nope.txt');
+    const outcome = preview(page).locator('efs-outcome');
+    await expect(outcome.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(hash()).toBe('#/guide/Nope.txt');
+    await page.unroute('**/*', down);
+    await press(outcome.getByRole('button', { name: 'Try again' }));
+    await expect.poll(hash).toBe('#/guide/nope.txt/');
+    await expect(notNamed).toHaveText(/Nothing is named\W+Nope\.txt\W+at\W+\/guide\//);
+    chain.step(
+      '#/guide/Nope.txt with the node refusing reads: Try again, the link kept; once it answers, guide/nope.txt/',
+    );
+
+    // The site's start link without its slash, loaded fresh where the panes are tabs: the path
+    // it falls to is the start page, on its Overview.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await serveConfig(page, { ...TEST_CONFIG, home: '#/guide' });
+    await page.goto('./');
+    await booted(page);
+    await expect.poll(hash).toBe('#/guide/');
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await chain.idle(500);
+    chain.step('The start link #/guide, loaded fresh: guide/ on its Overview');
   } finally {
     await chain.finish();
   }

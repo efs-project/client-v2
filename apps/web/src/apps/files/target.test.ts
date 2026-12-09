@@ -144,6 +144,33 @@ describe('place links (PM 2026-12-09)', () => {
     expect(sameLink('Humanode/', 'humanode/')).toBe(true);
     expect(sameLink('humanode/themes/', 'humanode/')).toBe(false);
     expect(sameLink('humanode/README.md', 'humanode/')).toBe(false);
+    // A name counts as its place only when it is the place's last word as written (PM review 3).
+    expect(sameLink('docs/Guide', 'docs/guide/')).toBe(false);
+    expect(sameLink('humanode/README.md', 'humanode/readme.md/')).toBe(false);
+    expect(sameLink('docs/guide', 'docs/guide/')).toBe(true);
+  });
+
+  it('keeps the home grammar for an address link, names that are not words included (PM review 2)', () => {
+    const address = `0x${'ab'.repeat(20)}`;
+    for (const name of ['Notes%20(old)', 'Q%26A', 'Docs']) {
+      const l = at(`${address}/${name}/a.txt`);
+      expect(l.status, name).toBe('home');
+      if (l.status !== 'home') continue;
+      expect(l.names, name).toEqual([decodeURIComponent(name), 'a.txt']);
+    }
+  });
+
+  it('reads a place link with its slash and a name link without it', () => {
+    expect(at('humanode/').status).toBe('topic');
+    const named = at('humanode/getting-started');
+    expect(named.status).toBe('named');
+    if (named.status !== 'named') return;
+    expect(named.parent).toEqual({ kind: 'path', words: ['humanode'] });
+    expect(named.name).toBe('getting-started');
+    expect(named.sub).toEqual(['humanode', 'getting-started']);
+    // A name that is no word: looked up, with no sub-path to fall to.
+    const odd = at('humanode/-x');
+    expect(odd.status === 'named' && odd.sub).toBeFalsy();
   });
 
   it('shows a name that found a file as that file: its object link inside, the readable one kept', () => {

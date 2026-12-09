@@ -293,8 +293,8 @@ export async function seedDemo(
   const route = (target: Parameters<typeof link>[0]) => uiRoute(link(target));
   return {
     folder: route({ kind: 'object', subject: guides.directory as never }),
-    tag: route({ kind: 'topic', segments: ['photos', 'sunsets'], words: ['photos', 'sunsets'] }),
-    word: route({ kind: 'topic', segments: ['sunsets'], words: ['sunsets'] }),
+    tag: route({ kind: 'place', place: { kind: 'path', words: ['photos', 'sunsets'] } }),
+    word: route({ kind: 'place', place: { kind: 'path', words: ['sunsets'] } }),
     address: route({ kind: 'home', address: hal.account as never, names: [] }),
     image: route({ kind: 'object', subject: sunset.subject as never }),
     satoshi: satoshi.account,

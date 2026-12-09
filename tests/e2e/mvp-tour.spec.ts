@@ -212,7 +212,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await expect(entries(page)).toContainText(/\d+\W+other entries hidden by the filter/);
     chain.step('Notes/ filtered to Folders: drafts; the files are counted as hidden');
 
-    await go(`#/${ids['demo.tag']}/`);
+    await go(`#/${ids['demo.tag']}`);
     await expect(topic.locator('.efs-topic-row').first()).toBeVisible();
     await settled();
     await choose(

@@ -1124,6 +1124,8 @@
   "files.swarm.stoppedMayHave": "\u202EThe upload to \u202C{$host}\u202E was stopped, but the file may have reached it already: anyone with its address could read it.\u202C",
   "files.path.empty": "\u202ENothing in your view is named at this path.\u202C",
   "files.path.new": "\u202ENothing has been put at this path yet.\u202C",
+  "files.path.notNamed": "\u202ENothing is named \u202C{$name}\u202E at \u202C{$parent}\u202E, so this is the path below it.\u202C",
+  "files.path.notNamedRoot": "\u202ENothing is named \u202C{$name}\u202E at the top level, so this is the path of that name.\u202C",
   "files.list.writesOff": "\u202EYou can't write here right now: this place's network key couldn't be worked out. Reload to try again.\u202C",
   "files.path.registers": "\u202EIt also creates the shared path \u202C{$path}\u202E on the network, for everyone and for good: anyone can then name things there, and it can't be removed.\u202C",
   "files.path.subpaths": "\u202EPaths under this one\u202C",

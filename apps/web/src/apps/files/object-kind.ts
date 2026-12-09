@@ -33,6 +33,7 @@ import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
 import { LENS_TOO_WIDE } from '../../ui/outcome.ts';
 import { placeLens, rootFolder } from './folder-model.ts';
+import { lookUpName } from './name-lookup.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { type LinkState, placeLink } from './target.ts';
 
@@ -211,6 +212,11 @@ export function objectKindState(
     run = undefined;
     const key = keyOf(l, reader);
     const set = (k: ObjectKind) => answer.set({ key, efs, kind: k });
+    // "Nothing is named that" is said only at the sub-path the name fell through to.
+    const fell = nav.notNamed.get();
+    if (fell && !(l.status === 'topic' && l.words?.join('/') === fell.words.join('/'))) {
+      nav.notNamedAt(undefined);
+    }
     if (efs && l.status === 'path') {
       followPath(efs, l.link, reader, set);
       return;
@@ -394,53 +400,60 @@ export function objectKindState(
     set({ status: 'pending' });
     const { signal } = mine;
     const from = l.parent ?? rootFolder(efs);
+    // The link's suggested view, when it carries one, for everything it opens (PM 2026-12-09).
+    const own = l.suggested ? { suggested: l.suggested } : {};
     void (async () => {
       try {
-        const { openFile, resolvePath } = await loadFiles();
+        const reads = await loadFiles();
         if (signal.aborted) return;
         const lens = l.lens ?? placeLens(efs, from, reader);
-        const answer = await resolvePath(efs, { from, segments: [l.name] }, { signal, lens });
-        if (signal.aborted) return;
-        if (answer.status === 'PRESENT') {
-          const target = answer.target;
-          if (target.kind === 'file') {
-            const open = await openFile(efs, target, { signal, lens });
-            if (signal.aborted) return;
-            if (!l.lens) nav.rememberLens(target.subject, lens);
-            nav.rememberName(target.subject, l.name);
+        const answer = await lookUpName(
+          reads,
+          efs,
+          { from, name: l.name, ...(l.sub ? { sub: l.sub } : {}), lens },
+          signal,
+        );
+        if (!answer) return;
+        switch (answer.kind) {
+          case 'file': {
+            const subject = answer.file.subject;
+            if (!l.lens) nav.rememberLens(subject, lens);
+            nav.rememberName(subject, l.name);
             set({
               status: 'file',
-              open,
+              open: answer.open,
               lens,
-              named: { subject: target.subject, ...(l.parent ? { at: l.parent } : {}) },
+              named: { subject, ...(l.parent ? { at: l.parent } : {}) },
             });
             return;
           }
-          // A folder by name: opened by its own link, its trail the place it was named at.
-          folders.set(target.directory.toLowerCase(), target);
-          const step = { folder: target, name: l.name };
-          if (l.parent) nav.resetTo(step);
-          else nav.goTo([step], undefined);
-          host.openLink(linkOf({ kind: 'object', subject: target.directory as never }), {
-            replace: true,
-          });
-          return;
+          case 'folder': {
+            // A folder by name: opened by its own link, its trail the place it was named at.
+            const folder = answer.folder;
+            folders.set(folder.directory.toLowerCase(), folder);
+            const step = { folder, name: l.name };
+            if (l.parent) nav.resetTo(step);
+            else nav.goTo([step], undefined);
+            host.openLink(linkOf({ kind: 'object', subject: folder.directory as never, ...own }), {
+              replace: true,
+            });
+            return;
+          }
+          case 'sub':
+            // Said in Entries at the sub-path: nothing is named that at its parent.
+            nav.notNamedAt({ words: answer.words, name: l.name, parent: l.parent?.words });
+            host.openLink(placeLink(answer.words, l.suggested), { replace: true });
+            return;
+          case 'none':
+            set({ status: 'noPath', why: answer.why, name: l.name });
+            return;
+          case 'invalid':
+            set({ status: 'invalid', reason: answer.reason });
+            return;
+          case 'unknown':
+            set({ status: 'unknown', reason: answer.reason });
+            return;
         }
-        if ((answer.status === 'ABSENT_PROVEN' || answer.status === 'MASKED') && l.sub) {
-          host.openLink(placeLink(l.sub), { replace: true });
-          return;
-        }
-        if (answer.status === 'ABSENT_PROVEN' || answer.status === 'MASKED') {
-          set({
-            status: 'noPath',
-            why: answer.status === 'MASKED' ? 'masked' : 'absent',
-            name: l.name,
-          });
-          return;
-        }
-        if (answer.status === 'INVALID') set({ status: 'invalid', reason: answer.reason });
-        else if (answer.status === 'UNKNOWN') set({ status: 'unknown', reason: answer.reason });
-        else set({ status: 'noPath', why: 'notFolder', name: l.name });
       } catch (error) {
         if (signal.aborted) return;
         console.error(error);

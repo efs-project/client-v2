@@ -53,6 +53,8 @@ export type LinkState =
       readonly name: string;
       readonly sub?: readonly string[];
       readonly lens?: Lens;
+      /** The link's suggestion as the SDK parsed it (`lens` is it accepted), for what it opens. */
+      readonly suggested?: SuggestedLens;
       readonly canonical: string;
     }
   /**
@@ -110,18 +112,29 @@ export function sameLink(a: string, b: string): boolean {
   const pb = parse(b);
   if (pa.status === 'INVALID' || pb.status === 'INVALID') return false;
   if (pa.canonical === pb.canonical) return true;
-  // `humanode` (a name first) and `humanode/` (the place) are one start link.
-  const placeOf = (p: typeof pa) =>
-    p.target.kind === 'place' && p.target.place?.kind === 'path'
-      ? p.target.place.words.join('/')
-      : undefined;
+  // `humanode` (a name first) and `humanode/` (the place) are one start link: a name link counts
+  // as its place only when the name as written is the place's last word (`docs/Guide` is not
+  // `docs/guide/`, `humanode/README.md` is not `humanode/readme.md/`).
+  const placeOf = (p: typeof pa) => {
+    if (p.target.kind !== 'place' || p.target.place?.kind !== 'path') return undefined;
+    const words = p.target.place.words;
+    if (p.target.name && p.target.name.name !== words.at(-1)) return undefined;
+    return words.join('/');
+  };
   const wa = placeOf(pa);
   return wa !== undefined && wa === placeOf(pb);
 }
 
-/** A shared path's link: its words with the trailing `/` (the SDK writes it). */
-export function placeLink(words: readonly string[]): string {
-  return link({ kind: 'place', place: { kind: 'path', words } });
+/**
+ * A shared path's link: its words with the trailing `/` (the SDK writes it), and the sender's
+ * suggested view when the link it came from carried one.
+ */
+export function placeLink(words: readonly string[], suggested?: SuggestedLens): string {
+  return link({
+    kind: 'place',
+    place: { kind: 'path', words },
+    ...(suggested ? { suggested } : {}),
+  });
 }
 
 /**
@@ -138,14 +151,13 @@ export function readableLink(parent: PathRef, name: string): string | undefined 
 
 /**
  * The SDK's shared-path reading of a link, except an address link (`0x…/…`): that keeps the home
- * grammar, its names case kept, until there is a reader for an address's paths of words.
+ * grammar, its names case kept (`Notes (old)`, `Q&A`: names, not words), until there is a reader
+ * for an address's paths of words. Which it is, the home grammar decides first.
  */
 function parse(text: string): LinkParse | PlaceLinkParse {
-  const parsed = parseLink(text, { paths: true });
-  if (parsed.status !== 'OK' || parsed.target.kind !== 'place') return parsed;
-  const t = parsed.target;
-  const address = t.place?.kind === 'address' || t.name?.parent?.kind === 'address';
-  return address ? parseLink(text) : parsed;
+  const home = parseLink(text);
+  if (home.status === 'OK' && home.target.kind === 'home') return home;
+  return parseLink(text, { paths: true });
 }
 
 /**
@@ -174,6 +186,7 @@ export function linkState(location: AppLocation): LinkState {
   const { target, canonical } = parsed;
   if (target.kind === 'place') {
     const lens = target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {};
+    const suggested = target.suggested ? { suggested: target.suggested } : {};
     const sub = target.place?.kind === 'path' ? target.place.words : undefined;
     if (target.name) {
       const parent = target.name.parent;
@@ -183,6 +196,7 @@ export function linkState(location: AppLocation): LinkState {
         name: target.name.name,
         ...(sub ? { sub } : {}),
         ...lens,
+        ...suggested,
         canonical,
       };
     }
