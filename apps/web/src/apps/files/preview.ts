@@ -648,7 +648,14 @@ export class EfsFilesPreview extends EfsElement {
         html`<efs-file-editor
           .host=${this.host}
           .efs=${efs}
-          .create=${{ folder: c.folder, key: c.key, folderName: c.folderName, name: c.name }}
+          .create=${{
+            folder: c.folder,
+            key: c.key,
+            folderName: c.folderName,
+            name: c.name,
+            // A first write at an unregistered path: the review says it creates the path too.
+            ...(c.newPath ? { newPath: true } : {}),
+          }}
           .realm=${location.realm}
           .route=${formatSharedRoute(location.realm, c.route)}
           .link=${''}

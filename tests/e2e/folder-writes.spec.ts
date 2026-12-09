@@ -494,6 +494,52 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
   }
 });
 
+test('a first file at a shared path nobody registered: New text file and Write a README both say the review creates the path, for everyone and for good', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-new-file-new-path',
+    'The realm root; the unregistered path fresh/place.',
+  );
+  try {
+    await openRoot(page, chain);
+    await page.evaluate(() => {
+      location.hash = '#/fresh/place';
+    });
+    await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
+    const registers =
+      /also creates the shared path\W+\/fresh\/place\/\W+.*for everyone and for good/s;
+    const review = page.locator('wa-dialog.efs-edit-review');
+
+    // New text file: the editor's review names the path it creates (PM 2026-12-09, item 8).
+    await press(entries(page).locator('wa-button.efs-new-file'));
+    await dialog(page).locator('wa-input.efs-folder-name input').fill('first.md');
+    await press(dialog(page).locator('wa-button.efs-folder-write'));
+    await editorFor(page).locator('textarea.efs-edit-text').fill('First.\n');
+    await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
+    await expect(review).toContainText(/Creates\W+first\.md\W+in/);
+    await expect(review.locator('.efs-review-new-path')).toContainText(registers);
+    await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+    chain.step('New text file at fresh/place: the review says it also creates the path');
+
+    // Write a README from the Overview: the same editor, the same line.
+    // Cancel, and discard the text: then the README is a new file of its own.
+    await press(editorFor(page).locator('wa-button.efs-edit-cancel'));
+    await press(page.locator('wa-dialog.efs-edit-discard wa-button.efs-edit-discard-yes'));
+    await expect(editorFor(page)).toHaveCount(0);
+    await press(page.locator('efs-files-overview wa-button.efs-readme-write'));
+    await editorFor(page).locator('textarea.efs-edit-text').fill('# Place\n');
+    await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
+    await expect(review).toContainText(/Creates\W+README\.md\W+in/);
+    await expect(review.locator('.efs-review-new-path')).toContainText(registers);
+    expect(sendRequests(chain)).toHaveLength(0);
+    chain.step('Write a README at fresh/place: the review says it too; nothing sent');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('README from the Overview: Write a README where there is none, saved, shown; then Edit README opens it in the editor, also from a cold Preview', async ({
   page,
 }) => {

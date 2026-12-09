@@ -67,6 +67,7 @@ import { checkTwin, settleTwin } from './held.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { renderMarkdown } from './markdown-view.ts';
+import { pathShown } from './navigation.ts';
 import { isMarkdown } from './preview-model.ts';
 import { authorLabel } from './who.ts';
 
@@ -954,7 +955,9 @@ export class EfsFileEditor extends EfsElement {
                 ${
                   this.create?.newPath
                     ? html`<span class="efs-review-new-path">
-                        ${t('files.path.registers', { path: this.create.folderName })}
+                        ${t('files.path.registers', {
+                          path: pathShown(this.create.folder) ?? this.create.folderName,
+                        })}
                       </span>`
                     : nothing
                 }

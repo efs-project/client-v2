@@ -156,6 +156,14 @@ export function parentKey(p: ParentRef): string {
   return `path:${p.words.join('/')}`;
 }
 
+/**
+ * A shared path as a reader says it, every word: `/fresh/place/` (never a folder's display name,
+ * which is only the last word). Undefined for a folder or an address.
+ */
+export function pathShown(p: ParentRef): string | undefined {
+  return p.kind === 'path' ? `/${p.words.join('/')}/` : undefined;
+}
+
 /** Who a place belongs to, where a read saw it: a folder's creator, a home's author; nobody owns a shared path. */
 export function ownerOf(p: ParentRef): PrincipalId | undefined {
   return p.kind === 'path' ? undefined : p.owner;

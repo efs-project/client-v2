@@ -92,7 +92,7 @@ import {
   type SdkLocatorRules,
 } from './link-model.ts';
 import type { NavStep } from './navigation.ts';
-import { ownerOf } from './navigation.ts';
+import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
 import {
   batchId,
@@ -3077,7 +3077,7 @@ export class EfsFolderSave extends EfsElement {
           ${
             ask.kind === 'upload' && ask.newPath
               ? html`<p class="efs-review-new-path">
-                  ${t('files.path.registers', { path: ask.folderName })}
+                  ${t('files.path.registers', { path: pathShown(ask.folder) ?? ask.folderName })}
                 </p>`
               : nothing
           }
