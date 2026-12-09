@@ -8,6 +8,7 @@ import {
   pollRow,
   reviewWhat,
   sendOutcome,
+  shownCoins,
   viewOfOpen,
 } from './poll-model.ts';
 import { VIEW_POLL } from './view-model.ts';
@@ -95,6 +96,29 @@ describe('coins', () => {
     expect(coins(10n ** 18n)).toBe(1);
     // A first vote on Humanode: about 91,100 gas at 715,000 gwei.
     expect(coins(91_100n * 715_000n * 10n ** 9n)).toBeCloseTo(65.1365, 4);
+  });
+});
+
+describe('shownCoins: a cost never shows as 0 unless it is 0, and "at most" never shows low', () => {
+  const show = (n: number, digits = 4) =>
+    new Intl.NumberFormat('en', { maximumSignificantDigits: digits }).format(n);
+  it('keeps four digits of a tiny local fee', () => {
+    // A take-back on a local anvil: about 30,000 gas at 1.75 gwei.
+    const wei = 30_123n * 1_750_000_000n;
+    expect(show(shownCoins(wei, 'nearest'))).toBe('0.00005272');
+    expect(show(shownCoins(wei, 'up'))).toBe('0.00005272');
+    expect(shownCoins(1n, 'nearest')).toBeGreaterThan(0);
+    expect(shownCoins(0n, 'up')).toBe(0);
+  });
+  it('Humanode: about 21 HMND for a take-back, the bound rounded up', () => {
+    const fee = 29_999n * 715_000n * 10n ** 9n; // 21.449285 HMND
+    expect(show(shownCoins(fee, 'nearest'))).toBe('21.45');
+    expect(show(shownCoins(fee, 'up'))).toBe('21.45');
+    const max = 91_101n * 715_000n * 10n ** 9n; // 65.137215 HMND
+    expect(show(shownCoins(max, 'nearest'))).toBe('65.14');
+    expect(shownCoins(max, 'up')).toBeGreaterThanOrEqual(coins(max));
+    expect(show(shownCoins(65_130_001n * 10n ** 12n, 'up'))).toBe('65.14');
+    expect(show(shownCoins(65_130_001n * 10n ** 12n, 'nearest'))).toBe('65.13');
   });
 });
 

@@ -117,13 +117,28 @@ export function decidedCopy(decidedBy: 'votes' | 'tie' | 'no-votes'): MessageId 
 }
 
 /**
- * Wei as a number of coins for display (`:number`, at most 4 decimals in the message). A vote costs
- * tens of HMND, far inside a double's exact range; this is never used for anything but showing.
+ * Wei as a number of coins for display. A vote costs tens of HMND, far inside a double's exact
+ * range; this is never used for anything but showing.
  */
 export function coins(wei: bigint): number {
   const whole = wei / 10n ** 18n;
   const rest = wei % 10n ** 18n;
   return Number(whole) + Number(rest) / 1e18;
+}
+
+/**
+ * A cost as shown in the review (`:number maximumSignificantDigits=4`): its first four digits,
+ * however small, so a cost that isn't zero never reads as 0 (a local chain's fee is a few
+ * hundred-thousandths of a coin; it read "Costs about 0, at most 0", PM 2026-12-08). "at most"
+ * rounds up, so the bound shown is never below the real one; "about" rounds to nearest.
+ */
+export function shownCoins(wei: bigint, round: 'nearest' | 'up'): number {
+  if (wei <= 0n) return 0;
+  const scale = 10n ** BigInt(Math.max(wei.toString().length - 4, 0));
+  let kept = wei / scale;
+  const rest = wei % scale;
+  if (round === 'up' ? rest > 0n : rest * 2n >= scale) kept += 1n;
+  return coins(kept * scale);
 }
 
 /** What a planned vote's review says it does, from the SDK's review (never its English text). */
