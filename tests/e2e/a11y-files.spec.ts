@@ -4,7 +4,7 @@
 // against the fixture chain like folder-writes (its own transcripts), replayed in all browsers.
 
 import { AxeBuilder } from '@axe-core/playwright';
-import { type Page, test } from '@playwright/test';
+import { type Locator, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { editor, expect, preview, sendRequests } from './edit-support.ts';
 import {
@@ -74,39 +74,67 @@ async function slowNameCheck(page: Page): Promise<void> {
 }
 
 /**
- * Holds back the RPC answers asked for while a dialog hides, until it has hidden and given focus
- * back (wa-after-hide): the re-read after a save then replaces the row whose button just got focus
- * back, the race a slow network brings (Firefox met it about 1 run in 10). Returns how many
- * answers were held, so a test can show the race happened.
+ * Makes the re-read after a save land while the dialog hides, on purpose, and its answers arrive
+ * only once the dialog has hidden and given focus back (wa-after-hide): the re-read then replaces
+ * the row whose button just got focus back, the race a slow network brings (Firefox met it by
+ * chance about 1 run in 10; left to chance, the race sometimes didn't happen at all).
+ *
+ * - The dialog's hide is made long (2 s, `--hide-duration`), so the re-read that follows the save's
+ *   hand-off (efs-folder-saved) starts inside it.
+ * - Every RPC request from the hand-off on is held until the dialog has hidden, then answered.
+ * - `trigger` (the button that opened the dialog) must still be in the page when the dialog has
+ *   hidden: if an answer were applied while the dialog hides, the re-read would have replaced its
+ *   row by then, and `appliedWhileHiding()` says so.
+ *
+ * Returns how many requests were held (the race happened) and whether any answer got through early.
  */
-async function rereadAfterFocusReturns(page: Page): Promise<() => number> {
-  await page.evaluate(() => {
-    const w = globalThis as unknown as { efsDialog: string };
+async function rereadAfterFocusReturns(
+  page: Page,
+  trigger: Locator,
+): Promise<{ held: () => number; appliedWhileHiding: () => Promise<boolean> }> {
+  await trigger.evaluate((el) => {
+    const w = globalThis as unknown as {
+      efsDialog: string;
+      efsTriggerGone?: boolean;
+    };
     w.efsDialog = 'open';
-    const on = (type: string, state: string) =>
-      document.addEventListener(
-        type,
-        (event) => {
-          if ((event.target as Element).localName === 'wa-dialog') w.efsDialog = state;
-        },
-        true,
-      );
-    on('wa-hide', 'hiding');
-    on('wa-after-hide', 'hidden');
+    for (const d of document.querySelectorAll('wa-dialog'))
+      (d as HTMLElement).style.setProperty('--hide-duration', '2s');
+    const on = (type: string, run: (event: Event) => void) =>
+      document.addEventListener(type, run, true);
+    on('efs-folder-saved', () => {
+      w.efsDialog = 'saved';
+    });
+    on('wa-hide', (event) => {
+      if ((event.target as Element).localName === 'wa-dialog' && w.efsDialog !== 'hidden')
+        w.efsDialog = 'hiding';
+    });
+    on('wa-after-hide', (event) => {
+      if ((event.target as Element).localName !== 'wa-dialog') return;
+      w.efsTriggerGone = !el.isConnected;
+      w.efsDialog = 'hidden';
+    });
   });
   const state = () =>
     page.evaluate(() => (globalThis as unknown as { efsDialog: string }).efsDialog);
   let held = 0;
   // Registered after the chain's own route, so it runs first; fallback() hands on to it.
   await page.route(/^(https:\/\/rpc\.example\.net|http:\/\/127\.0\.0\.1:8545)\//, async (route) => {
-    if ((await state().catch(() => '')) === 'hiding') {
+    const now = await state().catch(() => '');
+    if (now === 'saved' || now === 'hiding') {
       held++;
-      await expect.poll(state).toBe('hidden');
+      await expect.poll(state, { timeout: 10_000 }).toBe('hidden');
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     await route.fallback();
   });
-  return () => held;
+  return {
+    held: () => held,
+    appliedWhileHiding: () =>
+      page.evaluate(
+        () => (globalThis as unknown as { efsTriggerGone?: boolean }).efsTriggerGone !== false,
+      ),
+  };
 }
 
 /** Focus is somewhere meaningful, never dropped on the page. */
@@ -174,12 +202,18 @@ test('Rename by keyboard: the name is selected for editing, a refused name is an
     await page.keyboard.press('Enter');
     await expect(dialog(page)).toContainText(/Rename\W+draft\.txt\W+to\W+final\.txt/);
     expect(await axe(page), 'rename review').toEqual([]);
-    const held = await rereadAfterFocusReturns(page);
+    const race = await rereadAfterFocusReturns(
+      page,
+      row(page, 'draft.txt').locator('wa-button.efs-entry-rename'),
+    );
     await activate(page, send(page));
     await expect(row(page, 'final.txt')).toBeVisible();
-    // Focus went back to draft.txt's Rename, then the re-read replaced that row: the listing
-    // keeps focus (not the page), as when the dialog's trigger is already gone.
-    expect(held(), 'answers held while the dialog hid').toBeGreaterThan(0);
+    // The re-read started while the dialog hid (on purpose), and none of its answers was applied
+    // before the dialog had hidden and given focus back to draft.txt's Rename.
+    expect(race.held(), 'reads held while the dialog hid').toBeGreaterThan(0);
+    expect(await race.appliedWhileHiding(), 'an answer applied while the dialog hid').toBe(false);
+    // Then the re-read replaced that row: the listing keeps focus (not the page), as when the
+    // dialog's trigger is already gone.
     await expect(entries(page).locator('.efs-listing')).toBeFocused();
     await focusKept(page);
     expect(sendRequests(chain)).toHaveLength(1);
