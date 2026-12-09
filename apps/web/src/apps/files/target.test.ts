@@ -1,6 +1,14 @@
 import { link } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
-import { linkState, placeLink, readableLink, sameLink, shownLink, withoutLens } from './target.ts';
+import {
+  linkState,
+  placeLink,
+  readableLink,
+  sameLink,
+  shownLink,
+  waitsForName,
+  withoutLens,
+} from './target.ts';
 
 const SUBJECT = `0x${'ab'.repeat(32)}` as const;
 const RECORD = `0x${'cd'.repeat(32)}` as const;
@@ -158,6 +166,31 @@ describe('place links (PM 2026-12-09)', () => {
       if (l.status !== 'home') continue;
       expect(l.names, name).toEqual([decodeURIComponent(name), 'a.txt']);
     }
+  });
+
+  it('never reads an address the home grammar refused as words, nor as a name at the top level (PM review 1)', () => {
+    const address = `0x${'ab'.repeat(20)}`;
+    for (const rest of ['%20Notes/a.txt', '%20Notes/', 'Notes%20/a.txt']) {
+      const l = at(`${address}/${rest}`);
+      expect(l.status, rest).toBe('invalid');
+    }
+  });
+
+  it('applies no suggested view at a shared path: a name link keeps the @ only for its address (PM 2026-12-09)', () => {
+    const suggested = `@0x${'cd'.repeat(20)}`;
+    const named = at(`${suggested}/guide/Mine.txt`);
+    expect(named.status).toBe('named');
+    if (named.status !== 'named') return;
+    expect('lens' in named).toBe(false);
+    expect(named.suggested).toBeDefined();
+  });
+
+  it('the panes wait for a name link while it is looked up, and only then (PM review 6)', () => {
+    const named = at('guide/Nope.txt');
+    expect(waitsForName(named, { status: 'pending' })).toBe(true);
+    expect(waitsForName(named, { status: 'noPath', why: 'absent', name: 'Nope.txt' })).toBe(false);
+    expect(waitsForName(at('guide/'), { status: 'pending' })).toBe(false);
+    expect(waitsForName(at(`~efs/o/0x${'11'.repeat(32)}`), { status: 'pending' })).toBe(false);
   });
 
   it('reads a place link with its slash and a name link without it', () => {

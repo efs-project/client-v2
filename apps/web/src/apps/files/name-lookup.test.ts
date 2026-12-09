@@ -72,7 +72,48 @@ describe('lookUpName (PM 2026-12-09)', () => {
       { status: 'ABSENT_PROVEN' } as never,
     );
     expect(await run(r)).toEqual({ kind: 'sub', words: ['guide', 'intro.txt'], why: 'absent' });
-    expect(r.listFolder).toHaveBeenCalledWith(efs, guide, expect.objectContaining({ lens }));
+    // The cheapest read that proves it: one row, no sizes (PM review 7).
+    expect(r.listFolder).toHaveBeenCalledWith(
+      efs,
+      guide,
+      expect.objectContaining({ lens, limit: 1 }),
+    );
+    expect(r.listFolder).not.toHaveBeenCalledWith(
+      efs,
+      guide,
+      expect.objectContaining({ withSize: true }),
+    );
+  });
+
+  it("gives the parent read's own reason when it is INVALID, and reads again when it lists after all", async () => {
+    const refused = reason('NOT_A_FOLDER_RECORD');
+    expect(
+      await run(
+        reads(
+          { status: 'INVALID', reason: reason('NO_RECORD') } as never,
+          { status: 'INVALID', reason: refused } as never,
+        ),
+      ),
+    ).toEqual({ kind: 'invalid', reason: refused });
+    const listed = await run(
+      reads(
+        { status: 'INVALID', reason: reason('NO_RECORD') } as never,
+        { status: 'PRESENT' } as never,
+      ),
+    );
+    expect(listed?.kind).toBe('unknown');
+  });
+
+  it('opens a file the app just saved by its subject, even while the name lookup lags (PM review 3)', async () => {
+    // The lookup still answers not there: it must not be asked.
+    const r = reads({ status: 'ABSENT_PROVEN' } as never);
+    expect(await run(r, { ...query, known: FILE as never })).toEqual({
+      kind: 'file',
+      file: FILE,
+      open: OPENED,
+    });
+    expect(r.resolvePath).not.toHaveBeenCalled();
+    expect(r.openFile).toHaveBeenCalledWith(efs, FILE, expect.objectContaining({ lens }));
   });
 
   it('keeps Try again when the parent read proves nothing, and never falls through', async () => {

@@ -61,14 +61,25 @@ default fold; PM 2026-12-09):
   listing's own read proves that path absent, nothing can be named there. When the sub-path is
   empty, Entries says why: "Nothing is named `<name>` at `<parent>`". A read that can't answer says
   so with Try again; it never falls through to the sub-path.
-- **A link that carries a Lens** (`#/@…/guide/Mine.txt`) uses it for the whole page under "The
-  sender's suggested view": the name lookup, the file, the listing beside it, a folder found by
-  name and the sub-path it falls to (each keeps the `@` segment). "Use my view" drops it from the
-  link and all of them read again in the reader's own Lens. A suggested Lens gains nothing else:
-  writes plan in the reader's Lens, and nothing is stored.
+- **A suggested view isn't applied at a shared path yet** (PM ruling, 2026-12-09). For a name link
+  (`#/@…/guide/Mine.txt`) the name lookup, the file, the listing, the look and every write use the
+  reader's own place Lens, as for any path, and the page says so in place of "The sender's
+  suggested view": "This link suggests a view. Suggested views aren't applied at shared paths yet:
+  this is your view." The address keeps the `@` as given (a fall-through to the sub-path keeps it);
+  no link the page writes carries it, and a folder found by name opens by its object link without
+  it. A place link's tag lists still read in the suggested view, as before; its named entries
+  don't, and the page says that too. Object links (`#/@…/~efs/o/…`) are unchanged.
+- **A file the app itself just saved at a path** opens by its readable link with the file it holds
+  (its subject), never a fresh name lookup that may still lag the save.
+- **"Nothing is named `<name>`"** lasts only for the redirect it explains: any other navigation,
+  back to the same sub-path included, takes it away.
+- **A start link that is a name** (`#/Guide`) makes the place it lands on (`guide/`, or a folder
+  found by name) the start page, on its Overview.
 - **Address links** (`#/0x…/…`) keep the home grammar: the names below an address, case kept. The
-  SDK's home parse decides first (so `Notes (old)` and `Q&A`, names that aren't words, stay names);
-  it also reads them as an address's paths of words, which the client has no reader for yet.
+  SDK's home parse decides first (so `Notes (old)` and `Q&A`, names that aren't words, stay names).
+  An address link the home grammar refuses (`0x…/%20Notes/a.txt`) gets its refusal: it is never
+  read as an address's paths of words (the client has no reader for those yet), nor ever as a name
+  at the top level.
 - **A name link and its place** count as one link (the start page, the location bar) only when the
   name as written is the place's last word: `humanode` is `humanode/`, `docs/Guide` is not
   `docs/guide/`.
@@ -106,6 +117,8 @@ never add a head for them. A link that doesn't parse says so in the view, as any
 ## Not yet
 
 - Readable links for folders under the root, and an address's paths of words, wait for the tag talk.
+- **Suggested views at a shared path**: their own branch after the demo, its rules written first
+  by the PM (rows, crumbs, writes, the look, tab memory).
 - **A readable link is read in each reader's own Lens.** `#/guide/Intro.txt` names whatever that
   reader's Lens puts at `guide/Intro.txt`, so a row showing the sender's own file can give someone
   else a different file, or none. The remedy is "Copy permanent link" on a file (its object link:

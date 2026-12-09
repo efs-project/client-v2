@@ -52,8 +52,11 @@ export type LinkState =
       readonly parent: PathRef | undefined;
       readonly name: string;
       readonly sub?: readonly string[];
-      readonly lens?: Lens;
-      /** The link's suggestion as the SDK parsed it (`lens` is it accepted), for what it opens. */
+      /**
+       * The link's suggested view, as written. Not applied at a shared path yet (PM 2026-12-09):
+       * the name is looked up and opened in the reader's own place Lens, and the page says so.
+       * Kept only so the address keeps its `@` when the name falls to its sub-path.
+       */
       readonly suggested?: SuggestedLens;
       readonly canonical: string;
     }
@@ -157,7 +160,14 @@ export function readableLink(parent: PathRef, name: string): string | undefined 
 function parse(text: string): LinkParse | PlaceLinkParse {
   const home = parseLink(text);
   if (home.status === 'OK' && home.target.kind === 'home') return home;
-  return parseLink(text, { paths: true });
+  const paths = parseLink(text, { paths: true });
+  // An address the home grammar refused (`0x…/%20Notes/a.txt`) is never read as words, nor ever
+  // a lookup at the top level: the home grammar's refusal stands (PM 2026-12-09).
+  if (paths.status === 'OK' && paths.target.kind === 'place') {
+    const t = paths.target;
+    if (t.place?.kind === 'address' || t.name?.parent?.kind === 'address') return home;
+  }
+  return paths;
 }
 
 /**
@@ -169,10 +179,18 @@ export function shownLink(l: LinkState, kind: ObjectKind): LinkState {
   return {
     status: 'target',
     target: { kind: 'file', subject: kind.named.subject },
-    ...(l.lens ? { lens: l.lens } : {}),
     canonical: link({ kind: 'object', subject: kind.named.subject }),
     readable: l.canonical,
   };
+}
+
+/**
+ * Whether the panes wait for a name link's answer before reading anything for it: what it opens
+ * (a file beside its path, a folder, or the path below) decides what is listed, so a read of the
+ * place left behind would be thrown away (PM 2026-12-09).
+ */
+export function waitsForName(l: LinkState, kind: ObjectKind): boolean {
+  return l.status === 'named' && kind.status === 'pending';
 }
 
 export function linkState(location: AppLocation): LinkState {
@@ -195,12 +213,12 @@ export function linkState(location: AppLocation): LinkState {
         parent: parent?.kind === 'path' ? { kind: 'path', words: parent.words } : undefined,
         name: target.name.name,
         ...(sub ? { sub } : {}),
-        ...lens,
         ...suggested,
         canonical,
       };
     }
-    // A place (its trailing `/`): a tag that is also a shared path, as before.
+    // A place (its trailing `/`): a tag that is also a shared path, as before. Its Lens is the tag
+    // lists' (as on main); the path's own entries never read in it (PM 2026-12-09).
     return {
       status: 'topic',
       segments: sub ?? [],

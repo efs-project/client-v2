@@ -71,7 +71,7 @@ import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navi
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
-import { linkState, readableLink } from './target.ts';
+import { linkState, readableLink, waitsForName } from './target.ts';
 
 const loadReads = async (): Promise<FolderReads> => {
   const { listFolder } = await import('@efs/sdk/files');
@@ -124,6 +124,21 @@ interface Removal {
   readonly blocked: boolean;
   /** Someone else's entry the place's owner blocked here (a lone block): Unblock undoes it. */
   readonly other?: boolean;
+}
+
+/**
+ * What the listing on screen was read for: the place, its owner, the kinds shown and the reader.
+ * One builder for the load effect and for Try again, so a retry never reads twice (PM 2026-12-09).
+ */
+function listingKey(
+  efs: Efs | undefined,
+  folder: ParentRef | undefined,
+  kind: string,
+  reader: string | undefined,
+): string | undefined {
+  return efs && folder
+    ? `${parentKey(folder)}|${ownerOf(folder) ?? ''}|${kind}|${reader ?? ''}`
+    : undefined;
 }
 
 export class EfsFilesListing extends EfsElement {
@@ -292,7 +307,7 @@ export class EfsFilesListing extends EfsElement {
       // A name link still being looked up: what it opens (a file beside its path, a folder, or the
       // path below) decides what is listed, so nothing is read until it answers (a read of the
       // place left behind, in the link's new Lens, would be thrown away).
-      if (named.status === 'pending' && linkState(location).status === 'named') return;
+      if (waitsForName(linkState(location), named)) return;
       const browsing =
         atRoot ||
         named.status === 'folder' ||
@@ -303,12 +318,7 @@ export class EfsFilesListing extends EfsElement {
       const folder = browsing ? this.#folder(efs) : undefined;
       const kind = this.#kind.get();
       const reader = this.#reader();
-      const key =
-        efs && folder
-          ? `${parentKey(folder)}|${ownerOf(folder) ?? ''}|${kind}|${reader ?? ''}|${
-              this.#linkLens(folder)?.principals.join(',') ?? ''
-            }`
-          : undefined;
+      const key = listingKey(efs, folder, kind, reader);
       if (key === this.#loaded) return;
       this.#loaded = key;
       queueMicrotask(() => this.#load(efs, folder, kind));
@@ -535,21 +545,7 @@ export class EfsFilesListing extends EfsElement {
   }
 
   #lens(efs: Efs, folder: ParentRef): Lens {
-    return this.#linkLens(folder) ?? placeLens(efs, folder, this.#reader());
-  }
-
-  /**
-   * The sender's suggested view, when the route's link carries one and names this shared path (the
-   * place, the parent its name was found at, or the sub-path it fell through to): one Lens for the
-   * whole page (PM 2026-12-09). "Use my view" drops it from the link, and the listing reads again.
-   */
-  #linkLens(folder: ParentRef): Lens | undefined {
-    if (folder.kind !== 'path') return undefined;
-    const l = linkState(this.host.location.get());
-    if ((l.status !== 'topic' && l.status !== 'named') || !l.lens) return undefined;
-    const here = folder.words.join('/');
-    const named = l.status === 'topic' ? [l.words] : [l.parent?.words, l.sub];
-    return named.some((w) => w !== undefined && w.join('/') === here) ? l.lens : undefined;
+    return placeLens(efs, folder, this.#reader());
   }
 
   /**
@@ -657,10 +653,7 @@ export class EfsFilesListing extends EfsElement {
     const efs = this.#efs;
     const folder = this.#folder(efs);
     const kind = this.#kind.get();
-    this.#loaded =
-      efs && folder
-        ? `${parentKey(folder)}|${ownerOf(folder) ?? ''}|${kind}|${this.#reader() ?? ''}`
-        : undefined;
+    this.#loaded = listingKey(efs, folder, kind, this.#reader());
     return this.#load(efs, folder, kind);
   }
 

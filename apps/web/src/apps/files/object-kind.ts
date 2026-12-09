@@ -30,12 +30,12 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
+import { computed, type ReadonlySignal, Signal, state } from '../../state/signals.ts';
 import { LENS_TOO_WIDE } from '../../ui/outcome.ts';
 import { placeLens, rootFolder } from './folder-model.ts';
 import { lookUpName } from './name-lookup.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
-import { type LinkState, placeLink } from './target.ts';
+import { type LinkState, linkState, placeLink, sameLink } from './target.ts';
 
 export type ObjectKind =
   /** Not an object link (a revision link, the realm root, an app route): nothing to resolve. */
@@ -179,7 +179,7 @@ export function objectKindState(
     (l.status === 'target' && !l.lens) ||
     (l.status === 'path' && !l.link.suggested) ||
     (l.status === 'home' && !l.lens) ||
-    (l.status === 'named' && !l.lens)
+    l.status === 'named'
       ? readerOf(host)
       : undefined;
   const keyOf = (l: LinkState, reader: string | undefined) =>
@@ -212,11 +212,6 @@ export function objectKindState(
     run = undefined;
     const key = keyOf(l, reader);
     const set = (k: ObjectKind) => answer.set({ key, efs, kind: k });
-    // "Nothing is named that" is said only at the sub-path the name fell through to.
-    const fell = nav.notNamed.get();
-    if (fell && !(l.status === 'topic' && l.words?.join('/') === fell.words.join('/'))) {
-      nav.notNamedAt(undefined);
-    }
     if (efs && l.status === 'path') {
       followPath(efs, l.link, reader, set);
       return;
@@ -389,6 +384,11 @@ export function objectKindState(
    * hidden there): the same words as a sub-path, by its link with the trailing `/`. A read that
    * can't answer says so (Try again), never falls through to the sub-path.
    */
+  // A start link that is a name: where it landed is the start page too.
+  const landed = (l: Extract<LinkState, { status: 'named' }>, to: string) => {
+    const start = host.startLink?.get();
+    if (start !== undefined && sameLink(l.canonical, start)) nav.reachedStart(to);
+  };
   const followName = (
     efs: Efs,
     l: Extract<LinkState, { status: 'named' }>,
@@ -400,24 +400,30 @@ export function objectKindState(
     set({ status: 'pending' });
     const { signal } = mine;
     const from = l.parent ?? rootFolder(efs);
-    // The link's suggested view, when it carries one, for everything it opens (PM 2026-12-09).
-    const own = l.suggested ? { suggested: l.suggested } : {};
     void (async () => {
       try {
         const reads = await loadFiles();
         if (signal.aborted) return;
-        const lens = l.lens ?? placeLens(efs, from, reader);
+        // The reader's own place Lens: a suggested view isn't applied at a shared path yet.
+        const lens = placeLens(efs, from, reader);
+        const saved = nav.takeSaved(l.canonical);
         const answer = await lookUpName(
           reads,
           efs,
-          { from, name: l.name, ...(l.sub ? { sub: l.sub } : {}), lens },
+          {
+            from,
+            name: l.name,
+            ...(l.sub ? { sub: l.sub } : {}),
+            lens,
+            ...(saved ? { known: { kind: 'file', subject: saved as never } } : {}),
+          },
           signal,
         );
         if (!answer) return;
         switch (answer.kind) {
           case 'file': {
             const subject = answer.file.subject;
-            if (!l.lens) nav.rememberLens(subject, lens);
+            nav.rememberLens(subject, lens);
             nav.rememberName(subject, l.name);
             set({
               status: 'file',
@@ -430,20 +436,31 @@ export function objectKindState(
           case 'folder': {
             // A folder by name: opened by its own link, its trail the place it was named at.
             const folder = answer.folder;
+            const to = linkOf({ kind: 'object', subject: folder.directory as never });
+            landed(l, to);
             folders.set(folder.directory.toLowerCase(), folder);
             const step = { folder, name: l.name };
             if (l.parent) nav.resetTo(step);
             else nav.goTo([step], undefined);
-            host.openLink(linkOf({ kind: 'object', subject: folder.directory as never, ...own }), {
-              replace: true,
-            });
+            // Found in the reader's view, so opened in it: without the link's `@`.
+            host.openLink(to, { replace: true });
             return;
           }
-          case 'sub':
-            // Said in Entries at the sub-path: nothing is named that at its parent.
-            nav.notNamedAt({ words: answer.words, name: l.name, parent: l.parent?.words });
-            host.openLink(placeLink(answer.words, l.suggested), { replace: true });
+          case 'sub': {
+            // Said in Entries at the sub-path: nothing is named that at its parent. The address
+            // keeps its `@` as given; the path is still read in the reader's view.
+            const to = placeLink(answer.words, l.suggested);
+            landed(l, to);
+            nav.notNamedAt({
+              words: answer.words,
+              link: to,
+              pending: true,
+              name: l.name,
+              parent: l.parent?.words,
+            });
+            host.openLink(to, { replace: true });
             return;
+          }
           case 'none':
             set({ status: 'noPath', why: answer.why, name: l.name });
             return;
@@ -506,6 +523,19 @@ export function objectKindState(
       replace: true,
     });
   };
+  // "Nothing is named that" lasts only for the redirect it explains: any other navigation, back
+  // to the same sub-path included, takes it away (PM 2026-12-09).
+  effect(scope, () => {
+    const where = host.location.get();
+    // Only the location is tracked: setting the line itself must not count as a navigation.
+    const fell = Signal.subtle.untrack(() => nav.notNamed.get());
+    if (!fell) return;
+    const here = where.kind === 'realm' ? where.link : undefined;
+    if (fell.pending && here === fell.link) nav.notNamedAt({ ...fell, pending: false });
+    // The name link itself is still the location until the redirect lands: kept until then.
+    else if (fell.pending && linkState(where).status === 'named') return;
+    else nav.notNamedAt(undefined);
+  });
   effect(scope, () => {
     const efs = verifiedEfs(host.reader.get());
     const l = link.get();

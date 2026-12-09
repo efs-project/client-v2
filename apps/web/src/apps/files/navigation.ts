@@ -57,6 +57,18 @@ export interface FolderNav {
    * that sub-path (`words`), until the person goes elsewhere (PM 2026-12-09).
    */
   readonly notNamed: ReadonlySignal<NotNamed | undefined>;
+  /**
+   * A file this tab just saved, by the readable link it is opened with: that link opens the file
+   * by its subject once, with no name lookup (which may lag the save). Taken when used.
+   */
+  rememberSaved(readable: string, subject: string): void;
+  /**
+   * Where the operator's start link landed when it is a name (`#/Guide` falls to `guide/`, or
+   * names a folder): that place is the start page too, on its Overview (PM 2026-12-09).
+   */
+  readonly startAt: ReadonlySignal<string | undefined>;
+  reachedStart(link: string): void;
+  takeSaved(readable: string): string | undefined;
   notNamedAt(n: NotNamed | undefined): void;
   /**
    * Whether the person has been browsing folders in this tab (they opened the realm's root). Until
@@ -176,8 +188,11 @@ export function ownerOf(p: ParentRef): PrincipalId | undefined {
 }
 
 export interface NotNamed {
-  /** The sub-path that opened instead. */
+  /** The sub-path that opened instead, and its link (the redirect's). */
   readonly words: readonly string[];
+  readonly link: string;
+  /** Not yet arrived at: the redirect to `link` is the one navigation that keeps it. */
+  readonly pending: boolean;
   readonly name: string;
   /** The parent path's words; undefined at the realm's root. */
   readonly parent: readonly string[] | undefined;
@@ -189,6 +204,8 @@ export function createFolderNav(): FolderNav {
   const homes = state<readonly HomeRef[]>([]);
   const paths = state<readonly PathRef[]>([]);
   const notNamed = state<NotNamed | undefined>(undefined);
+  const saved = new Map<string, string>();
+  const startAt = state<string | undefined>(undefined);
   const rememberHome = (home: HomeRef) => {
     const id = home.address.toLowerCase();
     const now = homes.get();
@@ -269,6 +286,18 @@ export function createFolderNav(): FolderNav {
     rememberHome,
     paths,
     notNamed,
+    startAt,
+    reachedStart(link) {
+      if (startAt.get() !== link) startAt.set(link);
+    },
+    rememberSaved(readable, subject) {
+      saved.set(readable, subject);
+    },
+    takeSaved(readable) {
+      const subject = saved.get(readable);
+      saved.delete(readable);
+      return subject;
+    },
     notNamedAt(n) {
       if (notNamed.get() !== n) notNamed.set(n);
     },

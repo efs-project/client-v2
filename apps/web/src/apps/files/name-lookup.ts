@@ -3,7 +3,8 @@
 // on the answer (PM 2026-12-09).
 //
 // - The name is looked up first at its parent (a shared path, else the realm's root), case kept,
-//   in the Lens given: a file or a folder named that.
+//   in the Lens given: a file or a folder named that. A file the app itself just saved there opens
+//   by its subject instead, with no lookup that may lag the save.
 // - Nothing named that, or an author in the Lens hid it: the same words as a sub-path, when they
 //   fold to one; else "nothing named that here".
 // - A parent path nobody registered has no record, so the lookup answers INVALID NO_RECORD. Then
@@ -36,7 +37,7 @@ export interface NameReads {
   listFolder(
     efs: Efs,
     folder: ParentRef,
-    o?: { lens?: Lens; withSize?: boolean; signal?: AbortSignal },
+    o?: { lens?: Lens; limit?: number; signal?: AbortSignal },
   ): Promise<FolderPage>;
 }
 
@@ -47,6 +48,11 @@ export interface NameQuery {
   /** The same words as a sub-path, when they fold to one. */
   readonly sub?: readonly string[];
   readonly lens: Lens;
+  /**
+   * The file the app itself just saved under this name: opened as it is, by its subject, with no
+   * name lookup, which may still lag the save (PM 2026-12-09).
+   */
+  readonly known?: FileRef;
 }
 
 export type NameAnswer =
@@ -70,6 +76,11 @@ export async function lookUpName(
   q: NameQuery,
   signal: AbortSignal,
 ): Promise<NameAnswer | undefined> {
+  if (q.known) {
+    const open = await reads.openFile(efs, q.known, { signal, lens: q.lens });
+    if (signal.aborted) return undefined;
+    return { kind: 'file', file: q.known, open };
+  }
   const answer = await reads.resolvePath(
     efs,
     { from: q.from, segments: [q.name] },
@@ -94,12 +105,15 @@ export async function lookUpName(
       if (q.from.kind !== 'path' || answer.reason.code !== 'NO_RECORD') {
         return { kind: 'invalid', reason: answer.reason };
       }
-      // A path nobody registered: the listing's read says whether it is proven absent.
-      const page = await reads.listFolder(efs, q.from, { lens: q.lens, withSize: true, signal });
+      // A path nobody registered: the listing's read (its cheapest form: one row, no sizes) says
+      // whether it is proven absent.
+      const page = await reads.listFolder(efs, q.from, { lens: q.lens, limit: 1, signal });
       if (signal.aborted) return undefined;
       if (page.status === 'ABSENT_PROVEN') return notNamed(q, 'absent');
       if (page.status === 'UNKNOWN') return { kind: 'unknown', reason: page.reason };
-      return { kind: 'invalid', reason: answer.reason };
+      if (page.status === 'INVALID') return { kind: 'invalid', reason: page.reason };
+      // Listed after all (registered since): the name lookup is what's stale; read it again.
+      return { kind: 'unknown', reason: answer.reason };
     }
     default:
       return { kind: 'unknown', reason: answer.reason };

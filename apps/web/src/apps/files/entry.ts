@@ -340,7 +340,11 @@ export const entry: AppEntry = {
                 ? 'target'
                 : 'other',
           kind: shared.object.kind.get().status,
-          atStart: start !== undefined && where.kind === 'realm' && sameLink(where.link, start),
+          // The start link, or where it landed when it is a name (`#/Guide` falls to guide/).
+          atStart:
+            start !== undefined &&
+            where.kind === 'realm' &&
+            (sameLink(where.link, start) || where.link === nav.startAt.get()),
         });
       }),
       frontAgain: nav.fronts,

@@ -105,7 +105,8 @@ efs-files-view {
   min-inline-size: 0;
 }
 
-efs-files-view .efs-suggested-view {
+efs-files-view .efs-suggested-view,
+efs-files-view .efs-suggested-not-applied {
   flex-basis: 100%;
   margin: 0;
 }

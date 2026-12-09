@@ -370,6 +370,9 @@ export class EfsFilesPreview extends EfsElement {
             // person's own new file may have no HEAD yet ("not present").
             if (made.lens) this.nav?.rememberLens(made.subject, made.lens);
             this.nav?.rememberName(made.subject, made.name);
+            // At a path, by its readable link, opening the file it holds (never a name lookup
+            // that may lag the save).
+            if (made.at) this.nav?.rememberSaved(made.at, made.subject);
             this.host.openLink(made.at ?? link({ kind: 'object', subject: made.subject as never }));
           });
         }

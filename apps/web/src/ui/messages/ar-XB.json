@@ -852,6 +852,8 @@
   "files.location.linkCopied": "\u202ECopied a link that opens this on the same network.\u202C",
   "files.location.linkCopyFailed": "\u202EThis browser didn't allow copying. The link is:\u202C",
   "files.lens.suggested": "\u202EThe sender's suggested view\u202C",
+  "files.lens.notAtPaths": "\u202EThis link suggests a view. Suggested views aren't applied at shared paths yet: this is your view.\u202C",
+  "files.lens.notAtPathEntries": "\u202EThe entries named at this path are in your view: suggested views aren't applied to them yet.\u202C",
   "files.lens.useMine": "\u202EUse my view\u202C",
   "files.merged.rawOff": "\u202EUnfiltered shows this tag's own list only.\u202C",
   "files.merged.viaSame": "\u202Esame as \u202C{$path}",

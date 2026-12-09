@@ -14,7 +14,7 @@ import type { CopyState } from './fingerprint.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import type { FolderNav } from './navigation.ts';
-import { placeLink, withoutLens } from './target.ts';
+import { linkState, placeLink, withoutLens } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { wordShown } from './topic-model.ts';
 import { authorLabel } from './who.ts';
@@ -321,10 +321,26 @@ export class EfsFilesView extends EfsElement {
     const mine = withoutLens(location.link);
     if (mine === undefined) return nothing;
     const t = this.host.translator.t.bind(this.host.translator);
+    // At a shared path a suggested view isn't applied yet (PM 2026-12-09): a name there is looked
+    // up, opened and listed in the reader's own view, and the page says so, with no link carrying
+    // the `@`. A place's tag lists still read in it, as before; its named entries don't.
+    const l = linkState(location);
+    if (l.status === 'named') {
+      return html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-not-applied">
+        ${appIcon('circle-info')}<span>${t('files.lens.notAtPaths')}</span>
+      </p>`;
+    }
     return html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-view">
-      ${appIcon('circle-info')}<span>${t('files.lens.suggested')}</span>
-      <a href=${formatRealmRoute(location.realm, mine)}>${t('files.lens.useMine')}</a>
-    </p>`;
+        ${appIcon('circle-info')}<span>${t('files.lens.suggested')}</span>
+        <a href=${formatRealmRoute(location.realm, mine)}>${t('files.lens.useMine')}</a>
+      </p>
+      ${
+        l.status === 'topic' && l.words
+          ? html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-not-applied">
+              ${appIcon('circle-info')}<span>${t('files.lens.notAtPathEntries')}</span>
+            </p>`
+          : nothing
+      }`;
   }
 
   /**
