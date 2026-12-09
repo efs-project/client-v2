@@ -1,5 +1,5 @@
 {
-  "about": "One-person-one-vote poll for the library's view: the governed folder is \"Humanode projects\" (folder step \"projects\", curator a), which holds the poll file view.poll.json. Candidates are view settings files (efs-view/1) in its themes/ subfolder; each names a theme as a path from the poll's folder. Not an efs-seed/1 step: humanode-library-rehearsal maps it to a poll step.",
+  "about": "One-person-one-vote poll for the library's view: the governed place is the shared path /humanode/ (path step \"projects\"), where curator a names the poll file view.poll.json. Candidates are view settings files (efs-view/1) at /humanode/themes/; each names a theme as a path from the poll's place (at a shared path, the names above the last are sub-paths). Not an efs-seed/1 step: humanode-library-rehearsal maps it to a poll step.",
   "question": "Which theme should the Humanode library use?",
   "candidates": [
     {

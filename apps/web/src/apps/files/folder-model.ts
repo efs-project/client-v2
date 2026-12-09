@@ -165,6 +165,7 @@ export async function continueListing(
 export type ListingNotice =
   | { readonly id: 'files.list.empty' }
   | { readonly id: 'files.home.empty' }
+  | { readonly id: 'files.path.empty' }
   | { readonly id: 'files.list.nothingShown' }
   | { readonly id: 'files.list.noneFound' }
   | { readonly id: 'files.list.partialEmpty'; readonly count: number }
@@ -183,7 +184,9 @@ export function listingNotice(state: ListingState): ListingNotice | undefined {
     // Empty only when nothing was left out: a filter or a block hid what's there.
     // An address with nothing of its own (in this Lens) says so as an address, never "folder".
     if (state.filtered + state.hidden !== 0) return { id: 'files.list.nothingShown' };
-    return state.folder.kind === 'home' ? { id: 'files.home.empty' } : { id: 'files.list.empty' };
+    if (state.folder.kind === 'home') return { id: 'files.home.empty' };
+    // A shared path: what's named here in your view (others may have named more).
+    return state.folder.kind === 'path' ? { id: 'files.path.empty' } : { id: 'files.list.empty' };
   }
   // PARTIAL with no rows: more to read, or a resumed listing that ended without proving the whole.
   return state.next

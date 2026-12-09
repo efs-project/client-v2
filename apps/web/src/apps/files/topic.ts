@@ -460,7 +460,9 @@ export class EfsFilesTopic extends EfsElement {
         const words = await readWords(efs, topicPath, lists, signal);
         if (!signal.aborted) this.#viaWords.set(words);
       }
-      if (place.status === 'topic' && !signal.aborted)
+      // A tag with words is also a shared path: its sub-paths are listed above, with its entries
+      // (subpaths.ts). Only a tag with no path lists them here.
+      if (place.status === 'topic' && !place.words && !signal.aborted)
         await this.#readChildren(efs, target, signal);
       if (!signal.aborted) await this.#readNames(efs, next, lens, signal);
       if (place.status === 'topic' && !signal.aborted) {
@@ -1400,7 +1402,7 @@ export class EfsFilesTopic extends EfsElement {
       ${
         notice ??
         html`${this.#controls(place, t)}
-          ${place.status === 'topic' ? this.#childrenSection(place, t) : nothing}
+          ${place.status === 'topic' && !place.words ? this.#childrenSection(place, t) : nothing}
           ${place.status === 'topic' ? this.#synonymsSection(place, t) : nothing}
           ${place.status === 'topic' ? this.#broaderSection(place, t) : nothing}
           ${s ? this.#list(s, place, t) : nothing}`

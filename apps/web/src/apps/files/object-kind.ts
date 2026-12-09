@@ -24,7 +24,7 @@
 // can mistake the folder just left for the one arrived at, or "no reader yet" for an answer.
 
 import type { Efs, HomeLink, Lens, PathLink, Reason } from '@efs/sdk';
-import type { FolderRef, HomeRef, OpenResult, PathOpen } from '@efs/sdk/files';
+import type { FolderRef, HomeRef, OpenResult, PathOpen, PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link as linkOf } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -41,6 +41,11 @@ export type ObjectKind =
   | { readonly status: 'none' }
   | { readonly status: 'pending' }
   | { readonly status: 'folder'; readonly folder: FolderRef }
+  /**
+   * A shared path (a topic's words): nobody owns it, and its named entries are listed like a
+   * folder's. Known from the link alone: no read.
+   */
+  | { readonly status: 'path'; readonly path: PathRef }
   /** An address (a home): its owner as of the read, and the Lens to list it in (openHome's). */
   | { readonly status: 'home'; readonly home: HomeRef; readonly lens: Lens }
   /** A file, opened under `lens` (its HEAD may still be absent under it). */
@@ -177,6 +182,10 @@ export function objectKindState(
     if (l.status === 'path' || l.status === 'home') {
       return a.key === keyOf(l, readerFor(l)) && a.efs === efs ? a.kind : { status: 'pending' };
     }
+    if (l.status === 'topic')
+      return l.words
+        ? { status: 'path', path: { kind: 'path', words: l.words } }
+        : { status: 'none' };
     if (l.status !== 'target' || l.target.kind !== 'file') return { status: 'none' };
     if (a.key === keyOf(l, readerFor(l)) && a.efs === efs) return a.kind;
     const folder =

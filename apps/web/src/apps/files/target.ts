@@ -52,6 +52,11 @@ export type LinkState =
   | {
       readonly status: 'topic';
       readonly segments: readonly string[];
+      /**
+       * The folded words (the SDK's fold), when the fold gave them: the topic is then also a shared
+       * path, `{ kind: 'path', words }`, whose named entries the Files listing shows above its tags.
+       */
+      readonly words?: readonly string[];
       readonly lens?: Lens;
       readonly canonical: string;
     }
@@ -79,6 +84,7 @@ export function linkState(location: AppLocation): LinkState {
     return {
       status: 'topic',
       segments: target.segments,
+      ...(target.words ? { words: target.words } : {}),
       ...(target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {}),
       canonical,
     };

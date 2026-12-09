@@ -91,10 +91,19 @@ export interface SiteOptions {
   /**
    * Where the site opens when its address has no fragment: a link on this network, as the seed
    * prints it (`#<head>/<link>`, the head being the short name, else the chain number; the leading
-   * `#` may be left off). The old `#/r/<id>/<link>` still works: the client redirects it.
+   * `#` may be left off), or `#/<link>` (this site's only network is its default): `#/humanode/`.
    */
   readonly home?: string;
+  /**
+   * The site's default lens list (PM 2026-12-09): addresses read first in the default Lens, for a
+   * reader who never chose one (the demo's community stand-in). Checked again by the client.
+   */
+  readonly lensList?: readonly string[];
+  /** This site's default OS maintainer: the reader's own choice comes first. */
+  readonly osMaintainer?: string;
 }
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /**
  * The files the site serves from memory, or the reason it can't: the deployment document must be
@@ -129,11 +138,16 @@ export function siteFiles(
         : `#${options.home}`;
   if (
     home !== undefined &&
-    !((home.startsWith(`#${head}/`) || home.startsWith(`#/r/${options.id}/`)) && !/\s/.test(home))
+    !((home.startsWith(`#${head}/`) || home.startsWith('#/')) && !/\s/.test(home))
   )
     return {
-      error: `--home must be a link on this network, #${head}/<link> (as the seed prints it).`,
+      error: `--home must be a link on this network, #${head}/<link> (as the seed prints it) or #/<link>.`,
     };
+  if (options.lensList?.some((a) => !ADDRESS.test(a)))
+    return { error: '--lens-list must be addresses (0x and 40 hex digits), comma-separated.' };
+  if (options.osMaintainer !== undefined && !ADDRESS.test(options.osMaintainer))
+    return { error: '--os-maintainer must be an address (0x and 40 hex digits).' };
+  const lensList = [...new Set(options.lensList?.map((a) => a.toLowerCase()))];
   const deploymentPath = `deployments/${options.id}.json`;
   const config = {
     schema: 'efs-config/1',
@@ -153,6 +167,8 @@ export function siteFiles(
         ...(options.nativeCurrency ? { nativeCurrency: options.nativeCurrency } : {}),
         ...(options.finalityMinutes ? { finalityMinutes: options.finalityMinutes } : {}),
         ...(options.testnet && options.faucet ? { faucet: options.faucet } : {}),
+        ...(lensList.length > 0 ? { lensList } : {}),
+        ...(options.osMaintainer ? { osMaintainer: options.osMaintainer.toLowerCase() } : {}),
       },
     ],
     ...(home ? { home } : {}),
@@ -185,6 +201,8 @@ export const SITE_ARGS = {
   currency: { type: 'string' },
   'finality-minutes': { type: 'string' },
   home: { type: 'string' },
+  'lens-list': { type: 'string' },
+  'os-maintainer': { type: 'string' },
 } as const;
 
 type SiteArgs = {
@@ -199,6 +217,8 @@ type SiteArgs = {
   currency?: string;
   'finality-minutes'?: string;
   home?: string;
+  'lens-list'?: string;
+  'os-maintainer'?: string;
 };
 
 /** The files a site for these options serves (efs.config.json and the deployment), or throws why not. */
@@ -236,6 +256,10 @@ export function siteFilesFromArgs(values: SiteArgs): {
     deployment: readFileSync(values.deployment, 'utf8'),
     ...(values.core ? { core: values.core } : {}),
     ...(values.home ? { home: values.home } : {}),
+    ...(values['lens-list']
+      ? { lensList: values['lens-list'].split(',').map((a) => a.trim()) }
+      : {}),
+    ...(values['os-maintainer'] ? { osMaintainer: values['os-maintainer'] } : {}),
   });
   if ('error' in result) throw new Error(result.error);
   return { files: result.files, label, chainId };

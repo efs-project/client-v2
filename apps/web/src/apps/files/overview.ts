@@ -180,7 +180,7 @@ export class EfsFilesOverview extends EfsElement {
       const efs = verifiedEfs(this.host.reader.get());
       const s = this.shown.get();
       const w = this.#winner.get();
-      const here = s?.phase === 'page' && !this.place?.get() ? parentKey(s.folder) : undefined;
+      const here = s?.phase === 'page' && !this.#notFolder() ? parentKey(s.folder) : undefined;
       const won =
         w && here && w.folder === here && pollRow(s?.phase === 'page' ? s.rows : [])
           ? w.winner
@@ -196,7 +196,13 @@ export class EfsFilesOverview extends EfsElement {
       const run = new AbortController();
       this.#viewRun = run;
       const folder = s.folder;
-      const lens = placeLens(efs, folder, readerOf(this.host));
+      // At a shared path anyone may name a `themes/paper.css`: everything the poll names is read
+      // from the poll's own author only (PM 2026-12-09), never through the wider view.
+      const author = pollRow(s.rows)?.author;
+      const lens =
+        folder.kind === 'path' && author
+          ? efs.lens.from([author])
+          : placeLens(efs, folder, readerOf(this.host));
       queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
       loadView({
         efs,
@@ -366,6 +372,15 @@ export class EfsFilesOverview extends EfsElement {
     this.host.openLink(readmeLink);
   }
 
+  /**
+   * The tag or address shown in Entries when it isn't shown as a folder: a tag that is also a shared
+   * path (its words) is a folder here, with its README, poll and look (PM 2026-12-09).
+   */
+  #notFolder(): PlaceLink | undefined {
+    const place = this.place?.get();
+    return place?.status === 'topic' && place.words ? undefined : place;
+  }
+
   /** The folder's poll, in the chrome above its own area: it chooses the folder's view. */
   #poll(s: Extract<ListingState, { phase: 'page' }>) {
     const row = pollRow(s.rows);
@@ -395,7 +410,7 @@ export class EfsFilesOverview extends EfsElement {
   override render() {
     const s = this.shown.get();
     const t = this.host.translator.t.bind(this.host.translator);
-    const page = s?.phase === 'page' && !this.place?.get() && !readerNotice(this, this.host, t);
+    const page = s?.phase === 'page' && !this.#notFolder() && !readerNotice(this, this.host, t);
     const poll = page && s?.phase === 'page' ? this.#poll(s) : nothing;
     const view = this.#view.get();
     const plain = s?.phase === 'page' && this.host.plainViews.get().has(parentKey(s.folder));
@@ -513,7 +528,7 @@ export class EfsFilesOverview extends EfsElement {
     const body = this.#contentBody();
     const s = this.shown.get();
     const t = this.host.translator.t.bind(this.host.translator);
-    if (s?.phase !== 'page' || this.place?.get() || readerNotice(this, this.host, t)) return body;
+    if (s?.phase !== 'page' || this.#notFolder() || readerNotice(this, this.host, t)) return body;
     return html`${body}${this.#list(s)}`;
   }
 
@@ -584,7 +599,7 @@ export class EfsFilesOverview extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const notice = readerNotice(this, this.host, t);
     if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
-    const place = this.place?.get();
+    const place = this.#notFolder();
     if (place) {
       return html`<p class="efs-quiet efs-overview-place">
         ${t(place.status === 'topic' ? 'files.overview.tag' : 'files.overview.address')}

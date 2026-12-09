@@ -274,11 +274,17 @@ export class EfsFilesListing extends EfsElement {
         const arrivedAt = named.status === 'folder' ? named.folder : undefined;
         // An address: its entries are listed, and the trail starts there.
         if (named.status === 'home') queueMicrotask(() => this.nav.arriveHome(named.home));
+        // A shared path: its named entries are listed, and the trail starts there.
+        else if (named.status === 'path') queueMicrotask(() => this.nav.arrivePath(named.path));
         else if (atRoot || arrivedAt) queueMicrotask(() => this.nav.arrive(arrivedAt));
       }
       if (atRoot && !this.nav.browsing.get()) queueMicrotask(() => this.nav.startBrowsing());
       const browsing =
-        atRoot || named.status === 'folder' || named.status === 'home' || this.nav.browsing.get();
+        atRoot ||
+        named.status === 'folder' ||
+        named.status === 'home' ||
+        named.status === 'path' ||
+        this.nav.browsing.get();
       const folder = browsing ? this.#folder(efs) : undefined;
       const kind = this.#kind.get();
       const reader = this.#reader();
@@ -417,6 +423,7 @@ export class EfsFilesListing extends EfsElement {
     const last = this.nav.path.get().at(-1)?.name;
     if (last !== undefined) return last;
     const base = this.nav.base.get();
+    if (base?.kind === 'path') return `/${base.words.join('/')}/`;
     return base ? shortAccount(base.address) : this.host.translator.t('files.location.root');
   }
 
@@ -503,25 +510,31 @@ export class EfsFilesListing extends EfsElement {
    */
   #keyOf = (p: ParentRef): string | undefined => {
     if (p.kind === 'folder') return p.directory.toLowerCase();
-    if (p.kind === 'home') return this.#homeKeys.get().get(p.address.toLowerCase());
-    return undefined;
+    // An address's padded word, a shared path's topic id: read once each (#readPlaceKey).
+    return this.#homeKeys.get().get(parentKey(p));
   };
 
-  /** Reads an address's chain key (lazily: the SDK's id code stays out of startup). */
-  #readHomeKey(address: string): void {
-    const id = address.toLowerCase();
+  /**
+   * Reads an address's or a shared path's chain key, as saves' effects name it (lazily: the SDK's id
+   * code stays out of startup): homeId, or placeRefId for a path (its topic id).
+   */
+  #readPlaceKey(efs: Efs, p: ParentRef): void {
+    if (p.kind === 'folder') return;
+    const id = parentKey(p);
     if (this.#homeKeys.get().has(id)) return;
     void import('@efs/sdk/tags')
-      .then(({ homeId }) => {
+      .then(({ homeId, placeRefId }) => {
+        const key =
+          p.kind === 'home' ? homeId(p.address.toLowerCase() as never) : placeRefId(efs, p);
         const next = new Map(this.#homeKeys.get());
-        next.set(id, homeId(id as never).toLowerCase());
+        next.set(id, key.toLowerCase());
         this.#homeKeys.set(next);
       })
       .catch((error: unknown) => console.error(error));
   }
 
   #load(efs: Efs | undefined, folder: ParentRef | undefined, kind: KindFilter): Promise<void> {
-    if (folder?.kind === 'home') this.#readHomeKey(folder.address);
+    if (efs && folder) this.#readPlaceKey(efs, folder);
     // Another folder: what was selected there isn't here.
     const selected = this.#selected.get();
     const parent = selected.values().next().value?.entry.folder;
@@ -945,6 +958,10 @@ export class EfsFilesListing extends EfsElement {
       body = html`<wa-callout variant="danger">
         <p>${t('files.preview.failed')}</p>
       </wa-callout>`;
+    } else if (s.phase === 'absent' && this.nav.base.get()?.kind === 'path') {
+      // A shared path nobody has put anything at: not registered on chain (proven), so nothing is
+      // named here for anyone. A quiet line: its tags and sub-paths may still follow below.
+      body = html`<p class="efs-quiet efs-path-new">${t('files.path.new')}</p>`;
     } else if (s.phase !== 'page') {
       const code =
         s.phase === 'absent' ? 'ABSENT_PROVEN' : s.phase === 'invalid' ? 'INVALID' : 'UNKNOWN';
@@ -1090,7 +1107,14 @@ export class EfsFilesListing extends EfsElement {
         }`;
     }
     const efs = this.#efs;
-    const place = s?.phase === 'page' ? s.folder : undefined;
+    const base = this.nav.base.get();
+    // A shared path nobody has put anything at yet takes writes too: the first one registers it.
+    const place =
+      s?.phase === 'page'
+        ? s.folder
+        : s?.phase === 'absent' && base?.kind === 'path'
+          ? base
+          : undefined;
     // Writes need the place's chain key (an address's is read lazily): until then, read-only.
     const folder = place && this.#keyOf(place) !== undefined ? place : undefined;
     const ready = this.host.saving.availability.get().status !== 'SHARED_GATEWAY';
@@ -1099,17 +1123,28 @@ export class EfsFilesListing extends EfsElement {
     const author = efs && reader ? efs.lens.principalOf(reader as never) : undefined;
     const showRemoved = this.#showRemoved.get() && folder !== undefined && author !== undefined;
     const pending = this.#pending();
+    // At a shared path with nothing named yet, there is nothing to filter, sort or lay out: only
+    // the writes that would put the first entry there (a tag's own filters follow below).
+    const empty =
+      base?.kind === 'path' &&
+      (s?.phase === 'absent' || (s?.phase === 'page' && s.rows.length === 0 && !s.next));
     const toolbar = html`<div class="wa-cluster wa-gap-s efs-listing-toolbar">
-      ${this.#filter()} ${this.#sorter()} ${this.#layoutSwitch()}
+      ${empty ? nothing : html`${this.#filter()} ${this.#sorter()} ${this.#layoutSwitch()}`}
       ${
         folder && ready
-          ? html`<wa-button
-              size="s"
-              class="efs-new-folder"
-              @click=${() =>
-                this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName() })}
-              ><span slot="start">${appIcon('plus')}</span>${t('files.new.folder')}</wa-button
-            >
+          ? html`${
+              // No New folder at a shared path: a sub-folder shows in a view only once a lens
+              // author can mark it (contracts step 2, held). Its sub-paths are listed below.
+              folder.kind === 'path'
+                ? html`<span class="efs-quiet efs-no-new-folder">${t('files.path.noNewFolder')}</span>`
+                : html`<wa-button
+                    size="s"
+                    class="efs-new-folder"
+                    @click=${() =>
+                      this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName() })}
+                    ><span slot="start">${appIcon('plus')}</span>${t('files.new.folder')}</wa-button
+                  >`
+            }
             <wa-button
               size="s"
               class="efs-new-file"
@@ -1197,7 +1232,14 @@ export class EfsFilesListing extends EfsElement {
     // as the session opens again (a gateway added from inside it), never the old one.
     const efs = verifiedEfs(this.host.reader.get());
     const s = this.#state.get();
-    const place = s?.phase === 'page' ? s.folder : undefined;
+    const base = this.nav.base.get();
+    // A shared path nobody has put anything at yet takes writes too: the first one registers it.
+    const place =
+      s?.phase === 'page'
+        ? s.folder
+        : s?.phase === 'absent' && base?.kind === 'path'
+          ? base
+          : undefined;
     return html`${this.#content()}<efs-files-folder-save
         @efs-folder-saved=${this.#onSaved}
         @efs-compose=${this.#onCompose}

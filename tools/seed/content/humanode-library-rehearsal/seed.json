@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "REHEARSAL ONLY. The Humanode library (../humanode-library, every step) plus its view poll in \"Humanode projects\" (view.poll.json), choosing between the three themes in its themes/ subfolder, counted through contracts-v2's TEST gate, where anyone can let anyone vote, so the two made-up curators can vote with no Biomapper check. The client labels this poll TEST. For a local chain or a test network; the real poll counts through the Biomapper gate.",
+  "about": "REHEARSAL ONLY. The Humanode library (../humanode-library, every step) plus its view poll at the shared path /humanode/ (view.poll.json), choosing between the three themes at /humanode/themes/, counted through contracts-v2's TEST gate, where anyone can let anyone vote, so the two made-up curators can vote with no Biomapper check. The client labels this poll TEST. For a local chain or a test network; the real poll counts through the Biomapper gate.",
   "extends": "humanode-library",
   "steps": [
     {

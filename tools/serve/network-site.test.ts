@@ -82,8 +82,9 @@ describe('network site', () => {
     for (const [given, home] of [
       ['#sep/~efs/o/0xabc', '#sep/~efs/o/0xabc'],
       ['sep/~efs/o/0xabc', '#sep/~efs/o/0xabc'],
-      // The old form still works: the client redirects it.
-      ['#/r/sepolia/~efs/o/0xabc', '#/r/sepolia/~efs/o/0xabc'],
+      // The default network's head is left out; the retired #/r/… is a plain path now.
+      ['#/humanode/', '#/humanode/'],
+      ['#/r/sepolia/notes/', '#/r/sepolia/notes/'],
     ] as const) {
       const result = siteFiles(sepolia(doc, { home: given }));
       if ('error' in result) throw new Error(result.error);
@@ -92,15 +93,28 @@ describe('network site', () => {
       expect(read.status === 'OK' && read.config.networks[0]?.shortName).toBe('sep');
       expect(read.status === 'OK' && read.issues).toEqual([]);
     }
-    for (const bad of [
-      '#14853/~efs/o/0xabc',
-      '#/r/humanode-testnet5/~efs/o/0xabc',
-      '#/files',
-      '#sep/a b',
-    ])
+    for (const bad of ['#14853/~efs/o/0xabc', 'humanode/', '#sep/a b'])
       expect(siteFiles(sepolia(doc, { home: bad }))).toMatchObject({
         error: expect.stringContaining('--home'),
       });
+  });
+
+  it("bakes the site's lens list and OS maintainer, which the client reads", () => {
+    const doc = { chainId: 11155111, ledger: LEDGER };
+    const a = `0x${'Ab'.repeat(20)}`;
+    const b = `0x${'cd'.repeat(20)}`;
+    const result = siteFiles(sepolia(doc, { lensList: [a, b, a], osMaintainer: b }));
+    if ('error' in result) throw new Error(result.error);
+    const read = readConfig(JSON.parse(result.files.get('efs.config.json') ?? ''));
+    expect(read.status === 'OK' && read.config.networks[0]?.lensList).toEqual([a.toLowerCase(), b]);
+    expect(read.status === 'OK' && read.config.networks[0]?.osMaintainer).toBe(b);
+    expect(read.status === 'OK' && read.issues).toEqual([]);
+    expect(siteFiles(sepolia(doc, { lensList: ['nope'] }))).toMatchObject({
+      error: expect.stringContaining('--lens-list'),
+    });
+    expect(siteFiles(sepolia(doc, { osMaintainer: 'nope' }))).toMatchObject({
+      error: expect.stringContaining('--os-maintainer'),
+    });
   });
 
   it('refuses a document for another chain, one that is not JSON, and one with no core', () => {

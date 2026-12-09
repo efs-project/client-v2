@@ -59,43 +59,18 @@ and never becomes the reader's view. Every view says so in the location bar: "Th
 suggested view", with **Use my view**, the same link without the Lens (rebuilt by the SDK's
 `link()`).
 
-## Old links
+## Old links (retired)
 
-The old forms are still read, and the shell replaces them with the new form:
-
-| Old | New |
-|---|---|
-| `#/r/<network id>/<link>` | `#<head>/<link>`, or `#/<link>` on the default network |
-| `#/r/eip155:<chain>/0x<ledger>/<link>` | the same, for the network with that chain and ledger |
-| `#/files/<rest>` | `#/~efs/app/files/<rest>` |
-
-- They are matched exactly as narrowly as the old router matched them: `#/r/` followed by a realm
-  the SDK's `splitRealm` accepts, or `files` as a whole first segment. Anything the old router
-  refused (`#/r/Sepolia/x`, `#/files?x`) is a topic now, not a guess at an old link.
-- An old link to a network this site doesn't set up stays as it is and says so: never a dead link,
-  never a silent change of chain.
-
-### Shadowed first words
-
-On the default network a head-less link whose first word is one of these is read as an old link,
-so a topic with that first word is reached only with a head (`#sep/files/`):
-
-| Word | Why |
-|---|---|
-| `files` | the File Browser's old app route |
-| `r` | the old realm links |
-
-The list is fixed (`LEGACY_FIRST_WORDS` in `boot/route.ts`, pinned by `route.test.ts`): a new app
-id never joins it, because new apps only ever had `#/~efs/app/` routes. Links this app writes add
-the head whenever a link would otherwise start with one of these words. No old-form link exists
-outside the local alpha, so retiring both redirects is on the tag-talk agenda with C1.
+The old forms (`#/r/<realm>/<link>` and `#/files/<rest>`) are no longer read (PM, 2026-12-09). No
+old-form link exists outside the local alpha (Decisions, 2026-12-08), and a lasting shadow on the
+words `r` and `files` would be a limit with no good reason: a shared path may start with any word.
+So `#/r/…` and `#/files/…` are plain paths now, a valid path always wins, and links this app writes
+never add a head for them. A link that doesn't parse says so in the view, as any bad link does.
 
 ## Not yet
 
 - Readable folder paths in the address bar, and paths from the shared root, wait for the tag talk.
 - "Copy permanent link" beside a readable path waits for readable paths: today every link the
   app opens is already the permanent object link.
-- A link names the chain, not the ledger. The old full form (`#/r/eip155:<chain>:<ledger>/…`)
-  named both; the new head names only the chain, so a link follows whichever ledger the site
-  sets up for that chain. An old full link still opens only on its own ledger, and says so when
-  the site sets up another. On the tag-talk agenda (PM, 2026-12-08).
+- A link names the chain, not the ledger: the head names only the chain, so a link follows
+  whichever ledger the site sets up for that chain. On the tag-talk agenda (PM, 2026-12-08).

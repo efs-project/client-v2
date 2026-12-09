@@ -1115,5 +1115,11 @@
   "files.swarm.addEndpoint": "Add {$host} to your Swarm gateways",
   "files.swarm.addEndpointNote": "Saved in Settings. {$host} will then see your IP address and which Swarm files you read here.",
   "files.swarm.uploadAgain": "Upload again",
-  "files.swarm.stoppedMayHave": "The upload to {$host} was stopped, but the file may have reached it already: anyone with its address could read it."
+  "files.swarm.stoppedMayHave": "The upload to {$host} was stopped, but the file may have reached it already: anyone with its address could read it.",
+  "files.path.empty": "Nothing in your view is named at this path.",
+  "files.path.new": "Nothing has been put at this path yet.",
+  "files.path.subpaths": "Paths under this one",
+  "files.path.subpathsRaw": "Anyone can add a path here. Your view doesn't filter this list.",
+  "files.path.subpathsUnknown": "The paths under this one can't be listed right now.",
+  "files.path.noNewFolder": "New folder isn't available at a shared path yet: a folder here can't show in a view until its authors can mark it."
 }

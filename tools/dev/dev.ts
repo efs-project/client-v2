@@ -33,7 +33,7 @@ import {
 } from './arcade.ts';
 import { localCountChainId, startLocalCountChain } from './count-chain.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
-import { type HumanodeLinks, humanodePersonas, seedHumanode } from './humanode.ts';
+import { type HumanodeLinks, humanodeNetwork, humanodePersonas, seedHumanode } from './humanode.ts';
 import { devIdentity } from './identity.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
 import { type Persona, readyPersonas } from './personas.ts';
@@ -342,10 +342,23 @@ async function start(
     );
     try {
       humanode = await seedHumanode(chain, (l) => `${uiUrl}#${id.chainId}/${l}`, countChain);
-      // The app opens on "Humanode projects" (efs.config.json home); `#/` is still the root.
+      // The app opens on /humanode/ (efs.config.json home), read through the site's lens list
+      // (both editors); the Deployer is this site's default OS maintainer.
+      const site = config as { networks: Record<string, unknown>[] };
       files.set(
         '/efs.config.json',
-        JSON.stringify({ ...(config as object), home: new URL(humanode.projects).hash }, null, 2),
+        JSON.stringify(
+          {
+            ...site,
+            home: `#/${new URL(humanode.projects).hash.replace(/^#[^/]*\//, '')}`,
+            networks: site.networks.map((n) => ({
+              ...n,
+              ...humanodeNetwork(chain.accounts.unlocked),
+            })),
+          },
+          null,
+          2,
+        ),
       );
     } catch (error) {
       console.error(
@@ -440,10 +453,11 @@ The Humanode library is in (local chain only). Start here:
 
   ${links.projects}
 
-That is "Humanode projects", Editor A's folder; the app opens there (${uiUrl}).
+That is the shared path /humanode/ (nobody owns it: the site's lens list, Editor A and
+Editor B, decides whose entries show); the app opens there (${uiUrl}).
 Other places:
-  Getting started on Humanode (Editor B's folder):      ${links.start}
-  The three themes:                                     ${links.themes}
+  /humanode/getting-started/ (Editor B's guides):       ${links.start}
+  /humanode/themes/ (the three themes):                 ${links.themes}
   A's BotKiller card (its versions are in the Preview): ${links.botkiller}
 
 What to try:
@@ -451,8 +465,9 @@ What to try:
      that says the poll chose it. The folder below it wears the theme, and with nothing open in
      Preview it takes most of the width. Plain view turns the theme off on this device.
   2. Open botkiller.md: Earlier revisions has A's first version (the correction is the latest).
-  3. Getting started on Humanode: A's BotKiller, Biomapper and Vortex cards, linked into B's
-     folder, open as files.
+  3. /humanode/getting-started/: A's BotKiller, Biomapper and Vortex cards, linked in by B,
+     open as files. Back at /humanode/, Entries ends with "Paths under this one" (raw: anyone
+     can add one; the view doesn't filter it).
   4. Connect (EFS dev accounts) as Editor A, Editor B or Visitor (${links.visitor}), and try:
      a new text file, an edit, an upload, a tag, "Use this version" on a card, and a vote.
      All three can vote or change their vote through the TEST gate (the Visitor was let in

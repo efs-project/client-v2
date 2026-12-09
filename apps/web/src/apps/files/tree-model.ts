@@ -99,8 +99,10 @@ export function homeKey(address: string): string {
  */
 export function trailKeys(
   path: readonly NavStep[],
-  base?: { readonly address: string },
+  base?: { readonly kind: 'home'; readonly address: string } | { readonly kind: 'path' },
 ): readonly string[] | undefined {
+  // A shared path isn't a node of the folder tree (its sub-paths are listed in Entries).
+  if (base?.kind === 'path') return undefined;
   const first = path[0];
   const linked = first?.name === '';
   if (path.slice(linked ? 1 : 0).some((step) => step.name === '')) return undefined;

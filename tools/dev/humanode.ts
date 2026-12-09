@@ -26,10 +26,27 @@ export const HUMANODE_CONTENT = resolve(
 );
 
 /** Anvil's unlocked accounts: the deployer, the seed's curators (seedPack) and the Visitor. */
-const DEPLOYER = 0;
-const EDITOR_A = 1;
+export const DEPLOYER = 0;
+export const EDITOR_A = 1;
 const VISITOR = 2;
-const EDITOR_B = 3;
+export const EDITOR_B = 3;
+
+/**
+ * The site's network entry for the demo: the two editors as the site's default lens list (the
+ * community stand-ins; PM 2026-12-09: "add the dao address to the default lens list"), and the
+ * Deployer as this site's default OS maintainer.
+ */
+export function humanodeNetwork(unlocked: readonly string[]): {
+  readonly lensList: readonly string[];
+  readonly osMaintainer: string;
+} {
+  const at = (i: number) => {
+    const a = unlocked[i];
+    if (!a) throw new Error(`humanode: no anvil account #${i}`);
+    return a.toLowerCase();
+  };
+  return { lensList: [at(EDITOR_A), at(EDITOR_B)], osMaintainer: at(DEPLOYER) };
+}
 
 /**
  * The dev wallet's accounts in this mode: the two editors, the Visitor and the Deployer, and nobody
@@ -56,11 +73,11 @@ interface Chain {
 }
 
 export interface HumanodeLinks {
-  /** "Humanode projects": Editor A's folder, with the view poll and its theme. */
+  /** The shared path /humanode/: Editor A's cards, README and view poll, wearing its theme. */
   readonly projects: string;
-  /** "Getting started on Humanode": Editor B's folder, linking A's cards. */
+  /** /humanode/getting-started/: Editor B's guides, linking A's cards. */
   readonly start: string;
-  /** The three themes' files. */
+  /** /humanode/themes/: the three themes' files. */
   readonly themes: string;
   /** A's BotKiller card: its versions (the correction) are in its Preview. */
   readonly botkiller: string;
@@ -85,6 +102,8 @@ export async function seedHumanode(
     return v;
   };
   const object = (step: string) => uiRoute(link({ kind: 'object', subject: id(step) as never }));
+  // A path step's id is its path (`/humanode/themes/`): its link is its words.
+  const path = (step: string) => uiRoute(id(step).replace(/^\//, ''));
 
   // The Visitor, through the TEST gate, for this poll's scope (as the seed lets each editor).
   const editorA = chain.accounts.unlocked[EDITOR_A]?.toLowerCase();
@@ -107,9 +126,9 @@ export async function seedHumanode(
   await allowInTestGate(rpc, anvilWallet(rpc, visitor), visitor, count.scope, visitor);
 
   return {
-    projects: object('projects'),
-    start: object('start'),
-    themes: object('themes'),
+    projects: path('projects'),
+    start: path('start'),
+    themes: path('themes'),
     botkiller: object('botkiller'),
     visitor,
   };

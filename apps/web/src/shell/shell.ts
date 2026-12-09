@@ -208,8 +208,7 @@ export class EfsShell extends EfsElement {
       if (document.title !== text) document.title = text;
     });
     // Links are kept in the address bar's form, in place: the head left out on the reader's
-    // default chain, a chain number given as its short name, and the old `#/r/<realm>/` and
-    // `#/<app>/` forms redirected to the new ones (docs/design/links.md). A link to a chain this
+    // default chain, a chain number given as its short name (docs/design/links.md). A link to a chain this
     // site doesn't set up stays as it is, and the view says so: never a silent change of chain.
     effect(this.#shellScope, () => {
       const route = this.os.route.get();
@@ -223,10 +222,8 @@ export class EfsShell extends EfsElement {
       const realm = this.#realm.get();
       const hash = location.hash;
       let target: string | undefined;
-      if (route.kind === 'legacy-app') target = formatRoute(route.app, route.rest);
-      else if (realm && route.kind === 'legacy-realm') target = formatRealmRoute(realm, route.link);
       // No route, or an in-page anchor, stays: only a written link is put in canonical form.
-      else if (realm && route.kind === 'realm' && hash.includes('/'))
+      if (realm && route.kind === 'realm' && hash.includes('/'))
         target = formatRealmRoute(realm, route.link);
       if (target !== undefined && target !== hash) {
         const to = target;
@@ -298,8 +295,7 @@ export class EfsShell extends EfsElement {
 
   #targetApp(route: OsRoute): AppDescriptor | string | 'too-long' {
     // Realm links open in the default app (the File Browser handles links).
-    if (route.kind === 'realm' || route.kind === 'legacy-realm')
-      return this.apps[0] as AppDescriptor;
+    if (route.kind === 'realm') return this.apps[0] as AppDescriptor;
     if (route.kind === 'too-long') return 'too-long';
     if (route.kind === 'malformed') return route.raw;
     return this.apps.find((a) => a.id === route.app) ?? route.app;
@@ -376,11 +372,11 @@ export class EfsShell extends EfsElement {
 
   #hostFor(app: AppDescriptor): AppHost {
     // The same place however the address spells it: `#31337/x` put in the address bar's form
-    // `#/x` (or an old link redirected) is not a move, so nothing the app keeps is reset.
+    // `#/x` is not a move, so nothing the app keeps is reset.
     const location = computed<AppLocation>(
       () => {
         const r = this.os.route.get();
-        if (r.kind === 'realm' || r.kind === 'legacy-realm') {
+        if (r.kind === 'realm') {
           // A chain this site doesn't set up keeps the name the link gave it, so a link built
           // here names that chain too (and is reported the same way), never the default one.
           const now = this.os.network.get();
@@ -401,7 +397,7 @@ export class EfsShell extends EfsElement {
       if (!home) return undefined;
       // window.location: `location` here is the app's own (above).
       const r = parseRoute(new URL(home, window.location.href));
-      return r.kind === 'realm' || r.kind === 'legacy-realm' ? r.link : undefined;
+      return r.kind === 'realm' ? r.link : undefined;
     });
     return {
       translator: this.translator,

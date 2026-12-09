@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "HumanodeCon library on Humanode Testnet 5: Editor A's project cards, Editor B's getting-started guides with links to three of A's cards, a shared start-here topic, a themes/ subfolder in Humanode projects with three themes (a view settings file, a stylesheet and a background image each) for the library's view poll, and the BotKiller correction with its adoption. Placeholder names only.",
+  "about": "HumanodeCon library on Humanode Testnet 5, at the shared path /humanode/ (nobody owns it; the site's lens list decides whose entries show): Editor A's project cards at /humanode/, Editor B's getting-started guides at /humanode/getting-started/ with links to three of A's cards, a shared start-here topic, three themes at /humanode/themes/ (a view settings file, a stylesheet and a background image each) for the library's view poll, and the BotKiller correction with its adoption. Placeholder names only.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -13,8 +13,8 @@
     {
       "id": "projects",
       "by": "a",
-      "do": "folder",
-      "name": "Humanode projects"
+      "do": "path",
+      "words": ["humanode"]
     },
     {
       "id": "projects-readme",
@@ -83,8 +83,8 @@
     {
       "id": "start",
       "by": "b",
-      "do": "folder",
-      "name": "Getting started on Humanode"
+      "do": "path",
+      "words": ["humanode", "getting-started"]
     },
     {
       "id": "start-readme",
@@ -193,9 +193,8 @@
     {
       "id": "themes",
       "by": "a",
-      "do": "folder",
-      "name": "themes",
-      "in": "projects"
+      "do": "path",
+      "words": ["humanode", "themes"]
     },
     {
       "id": "img-night-grid",

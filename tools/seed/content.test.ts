@@ -48,6 +48,22 @@ describe('a seed is checked before any chain is touched', () => {
     ).toThrow(/"x" is a file step; expected folder/);
   });
 
+  it('puts files and links at a shared path, which nobody owns', () => {
+    const path = { id: 'p', by: 'a', do: 'path', words: ['humanode', 'getting-started'] };
+    const s = parseSeed(
+      doc([
+        path,
+        { id: 'x', by: 'a', do: 'file', in: 'p', name: 'x.md', text: 'a.md' },
+        // B links A's file at the path with no adopt: the path's Lens is the reader's view.
+        { id: 'l', by: 'b', do: 'link', in: 'p', name: 'l.md', target: 'x' },
+      ]),
+      read,
+    );
+    expect(s.steps[0]).toEqual(path);
+    for (const words of [[], ['Humanode'], ['a/b'], 'humanode', [7]])
+      expect(() => parseSeed(doc([{ ...path, words }]), read)).toThrow(/folded words/);
+  });
+
   it("refuses an edit of the other curator's file", () => {
     expect(() =>
       parseSeed(

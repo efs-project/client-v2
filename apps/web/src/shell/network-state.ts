@@ -2,7 +2,7 @@
 // which endpoints it will use. The deployment pin (is this really the expected EFS deployment?)
 // arrives with the SDK; until then nothing here claims the network is verified.
 
-import { legacyRealmText, type OsRoute } from '../boot/route.ts';
+import type { OsRoute } from '../boot/route.ts';
 import {
   type ConfigRead,
   defaultNetwork,
@@ -10,7 +10,6 @@ import {
   EMPTY_CONFIG,
   effectiveNetwork,
   endpointLabel,
-  findNetwork,
   networkByHead,
   type SettingsIssue,
   type UserSettings,
@@ -50,9 +49,6 @@ export function networkState(
   if (route?.kind === 'realm' && route.head !== undefined) {
     chosen = networkByHead(operator.networks, route.head);
     if (!chosen) return { status: 'UNKNOWN_REALM', named: route.head };
-  } else if (route?.kind === 'legacy-realm') {
-    chosen = findNetwork(operator, route.realm);
-    if (!chosen) return { status: 'UNKNOWN_REALM', named: legacyRealmText(route.realm) };
   }
   const network = effectiveNetwork(operator, settings, chosen);
   if (!network) return { status: 'NONE' };

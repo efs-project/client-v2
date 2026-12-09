@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { EffectiveNetwork } from '../platform/settings/model.ts';
-import { openReader } from './reader.ts';
+import { openReader, withLensList } from './reader.ts';
 
 const BASE = 'https://site.example/app/';
 
@@ -116,5 +116,25 @@ describe('openReader', () => {
       respond(JSON.stringify({ schema: 'not-a-deployment' })),
     );
     expect(result).toEqual({ status: 'DEPLOYMENT_INVALID' });
+  });
+});
+
+describe('withLensList', () => {
+  const a = `0x${'ab'.repeat(20)}`;
+  it("reads the site's lens list first in the deployment's default Lens", () => {
+    const doc = { defaultLensPrincipals: ['0x01'], other: 1 };
+    const out = withLensList(doc, [a]) as { defaultLensPrincipals: string[]; other: number };
+    expect(out.other).toBe(1);
+    expect(out.defaultLensPrincipals).toHaveLength(2);
+    expect(out.defaultLensPrincipals[1]).toBe('0x01');
+    expect(out.defaultLensPrincipals[0]?.toLowerCase()).toContain(a.slice(2));
+    // The document itself is left as it was.
+    expect(doc.defaultLensPrincipals).toEqual(['0x01']);
+  });
+  it('leaves the document alone with no list, and hands a non-object on', () => {
+    const doc = { defaultLensPrincipals: [] };
+    expect(withLensList(doc, undefined)).toBe(doc);
+    expect(withLensList(doc, [])).toBe(doc);
+    expect(withLensList('x', [a])).toBe('x');
   });
 });

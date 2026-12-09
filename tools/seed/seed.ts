@@ -480,7 +480,11 @@ async function main(): Promise<void> {
     const o = result.outputs.get(s.id);
     if (o?.kind === 'folder')
       console.log(
-        `  ${s.id}: #${head}/${link({ kind: 'object', subject: o.ref.directory as never })}`,
+        `  ${s.id}: #${head}/${
+          o.ref.kind === 'path'
+            ? link({ kind: 'topic', segments: o.ref.words, words: o.ref.words })
+            : link({ kind: 'object', subject: o.ref.directory as never })
+        }`,
       );
   }
 

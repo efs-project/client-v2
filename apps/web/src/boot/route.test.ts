@@ -3,7 +3,6 @@ import {
   formatRealmRoute,
   formatRoute,
   formatSharedRoute,
-  LEGACY_FIRST_WORDS,
   MAX_ROUTE_CHARS,
   parseRoute,
   sameRoute,
@@ -54,35 +53,16 @@ describe('parseRoute', () => {
     expect(at('#/~efs/app/alice.eth/').kind).toBe('malformed');
   });
 
-  it('reads the old realm form as narrowly as the old router did', () => {
-    expect(at('#/r/sepolia/~efs/o/0xabc?lens=0x1')).toEqual({
-      kind: 'legacy-realm',
-      realm: { kind: 'alias', id: 'sepolia' },
-      link: '~efs/o/0xabc?lens=0x1',
+  it('reads the retired old forms as plain paths: a shared path may start with any word', () => {
+    expect(at('#/r/sepolia/~efs/o/0xabc')).toEqual({
+      kind: 'realm',
+      head: undefined,
+      link: 'r/sepolia/~efs/o/0xabc',
     });
-    expect(at(`#/r/eip155:31337/${LEDGER}/~efs/v/0x01`)).toEqual({
-      kind: 'legacy-realm',
-      realm: { kind: 'full', chainId: 31337, ledger: LEDGER.toLowerCase() },
-      link: '~efs/v/0x01',
-    });
-    // What the old router refused is a topic now, not a guess at an old link.
-    expect(at('#/r/Sepolia/x')).toEqual({ kind: 'realm', head: undefined, link: 'r/Sepolia/x' });
     expect(at('#/r')).toEqual({ kind: 'realm', head: undefined, link: 'r' });
-    expect(at('#/r/eip155:0/0x1/x').kind).toBe('realm');
-    // With a head it is always a link.
+    expect(at('#/files')).toEqual({ kind: 'realm', head: undefined, link: 'files' });
+    expect(at('#/files/a/b')).toEqual({ kind: 'realm', head: undefined, link: 'files/a/b' });
     expect(at('#sep/r/sepolia/x')).toEqual({ kind: 'realm', head: 'sep', link: 'r/sepolia/x' });
-  });
-
-  it('reads the old app form as narrowly as the old router did', () => {
-    expect(at('#/files')).toEqual({ kind: 'legacy-app', app: 'files', rest: '' });
-    expect(at('#/files/a/b')).toEqual({ kind: 'legacy-app', app: 'files', rest: 'a/b' });
-    expect(at('#/files?lenses=0x1').kind).toBe('realm');
-    expect(at('#/filesystem/').kind).toBe('realm');
-  });
-
-  it('pins the shadowed first words: a new app id must not join them unnoticed', () => {
-    expect(LEGACY_FIRST_WORDS).toEqual(['files', 'r']);
-    for (const word of LEGACY_FIRST_WORDS) expect(at(`#/${word}/x/`).kind).toMatch(/^legacy-/);
   });
 
   it('refuses an over-long route visibly instead of truncating it', () => {
@@ -102,15 +82,14 @@ describe('formatRoute / formatRealmRoute / formatSharedRoute', () => {
     expect(at(formatRoute('files', 'a/b'))).toEqual({ kind: 'app', app: 'files', rest: 'a/b' });
   });
 
-  it('leaves the head out on the default chain, unless the link would read as an old form', () => {
+  it('leaves the head out on the default chain, whatever the first word', () => {
     expect(formatRealmRoute(home, '~efs/o/0x1')).toBe('#/~efs/o/0x1');
     expect(formatRealmRoute(home)).toBe('#/');
     expect(formatRealmRoute(sep, '~efs/o/0x1')).toBe('#sep/~efs/o/0x1');
     for (const link of ['files/', 'files', 'r/sepolia/x', 'r?lenses=0x1']) {
-      expect(formatRealmRoute(home, link)).toBe(`#sep/${link}`);
-      expect(at(formatRealmRoute(home, link))).toEqual({ kind: 'realm', head: 'sep', link });
+      expect(formatRealmRoute(home, link)).toBe(`#/${link}`);
+      expect(at(formatRealmRoute(home, link))).toEqual({ kind: 'realm', head: undefined, link });
     }
-    expect(formatRealmRoute(home, 'filesystem/')).toBe('#/filesystem/');
   });
 
   it('always writes the head into a shared link', () => {
@@ -137,7 +116,6 @@ describe('sameRoute', () => {
     expect(sameRoute(at('#sec/a'), at('#xyz/a'))).toBe(false);
     expect(sameRoute(at('#/~efs/app/files/x'), at('#/~efs/app/files/y'))).toBe(false);
     expect(sameRoute(at('#/r/mainnet/a'), at('#/r/sepolia/a'))).toBe(false);
-    expect(sameRoute(at(`#/r/eip155:1/${LEDGER}/a`), at(`#/r/eip155:2/${LEDGER}/a`))).toBe(false);
     // An in-page anchor is the root, never the link it was on.
     expect(sameRoute(at('#/a'), at('#an-anchor'))).toBe(false);
   });

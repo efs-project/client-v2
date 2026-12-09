@@ -264,7 +264,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         }) as Promise<Planned>;
       }
       case 'vote':
-        throw new Error('seed: a vote step is not planned as a save');
+      case 'path':
+        throw new Error(`seed: a ${step.do} step is not planned as a save`);
     }
   };
 
@@ -282,6 +283,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       }
       case 'edit':
         return { kind: 'edit', subject: String(review.file), revision: String(review.revision) };
+      case 'path':
+        throw new Error('seed: a path step is not planned as a save');
       default:
         return { kind: step.do };
     }
@@ -432,6 +435,14 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     }
     if (step.do === 'vote') {
       await vote(step, label, digest);
+      continue;
+    }
+    if (step.do === 'path') {
+      // A shared path is a place, not a record: nothing to send. Its first entry registers it.
+      const v: StepOut = { kind: 'folder', ref: { kind: 'path', words: step.words } };
+      o.progress.put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
+      remember(step, v);
+      log(`${label}: the shared path /${step.words.join('/')}/ (nothing to send)`);
       continue;
     }
     const w = writers[step.by];

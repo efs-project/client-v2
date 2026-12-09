@@ -5,7 +5,7 @@
 // document and hands the SDK the user's ordered endpoints. Everything about what is on chain
 // (pinning, reads, verification) is the SDK's.
 
-import { createEfs, type Efs, EfsFault, type FetchLike } from '@efs/sdk';
+import { createEfs, type Efs, EfsFault, type FetchLike, keyPrincipal } from '@efs/sdk';
 import {
   CARRIER_SCHEME,
   CARRIERS,
@@ -13,6 +13,22 @@ import {
   gatewaysOf,
 } from '../platform/settings/carriers.ts';
 import type { EffectiveNetwork, Endpoint } from '../platform/settings/model.ts';
+
+/**
+ * The deployment document with the site's lens list read first in its default Lens (the SDK's
+ * `efs.lens.default`, which every place read falls back to): the list's addresses, then the
+ * document's own principals. The SDK turns each address into its principal (keyPrincipal) and keeps
+ * each once. A document that isn't an object is handed on as it is, for the SDK to refuse.
+ */
+export function withLensList(deployment: unknown, list: readonly string[] | undefined): unknown {
+  if (!list?.length || typeof deployment !== 'object' || deployment === null) return deployment;
+  const doc = deployment as Record<string, unknown>;
+  const own = Array.isArray(doc.defaultLensPrincipals) ? doc.defaultLensPrincipals : [];
+  return {
+    ...doc,
+    defaultLensPrincipals: [...list.map((a) => keyPrincipal(a as `0x${string}`)), ...own],
+  };
+}
 
 /** Deployment documents are small JSON; anything larger is refused unread. */
 const MAX_DEPLOYMENT_BYTES = 512 * 1024;
@@ -109,7 +125,7 @@ export async function openReader(
           }
         : {}),
       rpcs: network.rpcs.map((e) => (e.label ? { url: e.url, label: e.label } : { url: e.url })),
-      deployment,
+      deployment: withLensList(deployment, network.definition.lensList),
       gateways: {
         // Each carrier's list, under the SDK's own key for it (the same names: carriers.ts). A
         // gateway the person names is trusted app config: the SDK never widens what a record's
@@ -124,7 +140,8 @@ export async function openReader(
       },
     });
   } catch (error) {
-    if (error instanceof EfsFault && error.code === 'MISUSE')
+    // LIMIT: the site's lens list and the document's default together pass the deployment's Lens size.
+    if (error instanceof EfsFault && (error.code === 'MISUSE' || error.code === 'LIMIT'))
       return { status: 'DEPLOYMENT_INVALID' };
     throw error;
   }

@@ -110,8 +110,8 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     );
     await expect(topic(page).locator('.efs-topic-count')).toHaveText(/About\W+2\W+tagged things/);
     await expect(crumbs(page)).toHaveCount(3);
-    // Tags under this one: model_y, with its count.
-    const child = topic(page).locator('[data-section="children"] .efs-topic-child');
+    // Paths under this one (raw, every author's): model_y, with its count.
+    const child = page.locator('efs-files-subpaths [data-section="subpaths"] .efs-subpath');
     await expect(child).toHaveCount(1);
     await expect(child).toContainText('/cars/tesla/model_y');
     await expect(child).toContainText(/about\W+1\W+tagged thing/);
@@ -909,7 +909,9 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
     'client-tags-kinds',
     'At /cars/models, anvil #0 tags c.txt (a file), pics/ (a folder) and anvil #5 (an address).',
   );
-  const kind = (value: string) => page.locator(`wa-option[value="${value}"]`);
+  // The tag's own Kind filter (a path with entries has its listing's too, above it).
+  const kind = (value: string, within = topic(page)) =>
+    within.locator(`wa-option[value="${value}"]`);
   const names = () => topic(page).locator('.efs-topic-row .efs-entry-name').allTextContents();
   try {
     await chain.actAs?.(5, async ({ account }) => ({ account5: account }));
@@ -976,7 +978,10 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
     const group = page.locator('efs-files-word .efs-word-group', { hasText: '/cars/models' });
     await expect(group.locator('.efs-entry')).toHaveCount(3);
     await settled(page);
-    await choose(page.locator('efs-files-word wa-select.efs-topic-kind'), kind('folder'));
+    await choose(
+      page.locator('efs-files-word wa-select.efs-topic-kind'),
+      kind('folder', page.locator('efs-files-word')),
+    );
     await expect(group.locator('.efs-entry')).toHaveCount(1);
     await expect(group.locator('.efs-entry')).toContainText('pics');
     await settled(page);

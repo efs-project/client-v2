@@ -39,10 +39,12 @@ describe('linkState', () => {
   it('reports invalid links, and address and topic links, instead of guessing', () => {
     expect(at('~efs/o/0x1234')).toMatchObject({ status: 'invalid' });
     expect(at('~efs/o/0x1?lens=alice.eth')).toMatchObject({ status: 'invalid' });
-    // A bare path is a topic; a first segment of 0x + 40 hex is an address (home).
+    // A bare path is a topic, and also a shared path (its folded words); a first segment of
+    // 0x + 40 hex is an address (home).
     expect(at('cars/tesla')).toEqual({
       status: 'topic',
       segments: ['cars', 'tesla'],
+      words: ['cars', 'tesla'],
       canonical: 'cars/tesla',
     });
     expect(at(`0x${'ab'.repeat(20)}/photos/cat.jpg`)).toEqual({

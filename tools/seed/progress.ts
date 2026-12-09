@@ -12,7 +12,13 @@ export const PROGRESS_SCHEMA = 'efs-seed-progress/1';
 
 /** What a step made: a folder's ref, a file's subject and revision, or nothing to refer to. */
 export type StepOut =
-  | { readonly kind: 'folder'; readonly ref: { kind: 'folder'; directory: string; owner?: string } }
+  | {
+      readonly kind: 'folder';
+      /** A folder record, or a shared path (a path step: nothing sent, nobody owns it). */
+      readonly ref:
+        | { kind: 'folder'; directory: string; owner?: string }
+        | { kind: 'path'; words: readonly string[] };
+    }
   | { readonly kind: 'file'; readonly subject: string; readonly revision: string }
   | { readonly kind: 'edit'; readonly subject: string; readonly revision: string }
   | { readonly kind: 'link' | 'tag' | 'adopt' | 'vote' };

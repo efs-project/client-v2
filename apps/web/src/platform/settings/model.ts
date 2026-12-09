@@ -3,7 +3,7 @@
 // index.html) → the user's own settings (IndexedDB). Unknown fields are preserved so a newer
 // client's data survives a round trip through an older one; a newer schema is read-only here.
 
-import { type LegacyRealm, parseRoute, type RealmRef, SHORT_NAME } from '../../boot/route.ts';
+import { parseRoute, type RealmRef, SHORT_NAME } from '../../boot/route.ts';
 import { defaultGateways, FOUNDATION_UPLOAD_HOST } from './carriers.ts';
 
 export const SETTINGS_SCHEMA = 'efs-settings/1';
@@ -121,7 +121,27 @@ export interface NetworkDefinition {
    * module is startup code, which never imports the SDK.
    */
   readonly devVersionsPage?: number;
+  /**
+   * The site's default lens list (James 2026-12-08: "the default lens list is part of the web
+   * client"): addresses, lowercase, read before the deployment's own default Lens, so a place with
+   * no owner (a shared path) shows what they publish. For the HumanodeCon demo, the community's
+   * address goes here (James: "For the demo we can cheat and add the dao address to the default lens
+   * list"). Absent: the deployment's default only.
+   */
+  readonly lensList?: readonly string[];
+  /**
+   * This site's default OS maintainer (the SDK's `osMaintainer` authority, lowercase): one of the
+   * three authors a setting is read from, for a reader who never chose one. A choice on the device
+   * comes first (maintainerOf). Absent: no maintainer layer.
+   */
+  readonly osMaintainer?: string;
 }
+
+/**
+ * The most addresses a lens list may hold: LensReader's MAX_PRINCIPALS, the most any read takes (a
+ * deployment may set fewer; the SDK refuses the read then, and the reader says so).
+ */
+export const MAX_LENS_LIST = 64;
 
 /**
  * The Bee node files are uploaded to when the person chooses "Upload to Swarm" (Settings → Swarm
@@ -142,21 +162,34 @@ export interface NetworkOverrides {
   readonly swarmGateways?: readonly Endpoint[];
   readonly swarmUpload?: SwarmUploadSetting;
   /**
-   * Folders this person views plain (their poll's theme off), by folder key: a directory id, or
-   * `home:` + an address, lowercase. Local only: nothing on chain, no wallet.
+   * Folders this person views plain (their poll's theme off), by folder key: a directory id,
+   * `home:` + an address, lowercase, or `path:` + a shared path's folded words joined by `/`. Local
+   * only: nothing on chain, no wallet.
    */
   readonly plainViews?: readonly string[];
 }
 
 /** The most folders kept in plain view per network; the oldest are dropped past it. */
 export const MAX_PLAIN_VIEWS = 256;
-const PLAIN_VIEW_KEY = /^(0x[0-9a-f]{64}|home:0x[0-9a-f]{40})$/;
+/**
+ * A path key's words are the SDK's folded words (no `/`, no control characters); the length bound
+ * only keeps one stored setting small (MAX_PLAIN_VIEW_PATH): a deeper path's plain view is then
+ * kept for the tab only.
+ */
+const MAX_PLAIN_VIEW_PATH = 1024;
+const PLAIN_VIEW_KEY =
+  /^(0x[0-9a-f]{64}|home:0x[0-9a-f]{40}|path:[^\s/\p{Cc}]+(\/[^\s/\p{Cc}]+)*)$/u;
 
 /** A plain-view list as stored: known folder keys only, no repeats, at most MAX_PLAIN_VIEWS. */
 export function readPlainViews(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const keys = [
-    ...new Set(value.filter((k): k is string => typeof k === 'string' && PLAIN_VIEW_KEY.test(k))),
+    ...new Set(
+      value.filter(
+        (k): k is string =>
+          typeof k === 'string' && k.length <= MAX_PLAIN_VIEW_PATH + 5 && PLAIN_VIEW_KEY.test(k),
+      ),
+    ),
   ];
   return keys.slice(-MAX_PLAIN_VIEWS);
 }
@@ -435,12 +468,43 @@ function readHome(
       : undefined;
   if (route?.kind === 'realm') {
     if (route.head === undefined || networkByHead(networks, route.head)) return raw as string;
-  } else if (route?.kind === 'legacy-realm') {
-    const realm = route.realm;
-    if (realm.kind === 'alias' && networks.some((n) => n.id === realm.id)) return raw as string;
   }
   issues.push({ at: ['home'], kind: 'invalidValue' });
   return undefined;
+}
+
+const ADDRESS_TEXT = /^0x[0-9a-fA-F]{40}$/;
+
+/** A network's lens list: addresses, each once (lowercase), at most MAX_LENS_LIST. */
+function readLensList(
+  raw: unknown,
+  issues: SettingsIssue[],
+  at: readonly (string | number)[],
+): readonly string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (
+    !Array.isArray(raw) ||
+    raw.length > MAX_LENS_LIST ||
+    !raw.every((a) => typeof a === 'string' && ADDRESS_TEXT.test(a))
+  ) {
+    issues.push({ at: [...at], kind: 'invalidValue' });
+    return undefined;
+  }
+  const list = [...new Set((raw as string[]).map((a) => a.toLowerCase()))];
+  return list.length > 0 ? list : undefined;
+}
+
+/**
+ * The OS maintainer a setting is read from: the reader's own choice on this device first, else this
+ * site's default for the network. `chosen` null: the reader chose none (no maintainer layer).
+ */
+export function maintainerOf(
+  network: Pick<NetworkDefinition, 'osMaintainer'>,
+  chosen?: string | null,
+): { readonly address: string; readonly from: 'device' | 'site' } | undefined {
+  if (chosen === null) return undefined;
+  if (chosen !== undefined) return { address: chosen.toLowerCase(), from: 'device' };
+  return network.osMaintainer ? { address: network.osMaintainer, from: 'site' } : undefined;
 }
 
 function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | undefined {
@@ -993,6 +1057,18 @@ export function readConfig(raw: unknown): ConfigRead {
         ...(networks.at(-1) as NetworkDefinition),
         nativeCurrency: currency,
       };
+    const lensList = readLensList(item.lensList, issues, ['networks', index, 'lensList']);
+    if (lensList)
+      networks[networks.length - 1] = { ...(networks.at(-1) as NetworkDefinition), lensList };
+    if (item.osMaintainer !== undefined) {
+      const m = item.osMaintainer;
+      if (typeof m === 'string' && ADDRESS_TEXT.test(m))
+        networks[networks.length - 1] = {
+          ...(networks.at(-1) as NetworkDefinition),
+          osMaintainer: m.toLowerCase(),
+        };
+      else issues.push({ at: ['networks', index, 'osMaintainer'], kind: 'invalidValue' });
+    }
   }
   const defaultNetwork =
     typeof raw.defaultNetwork === 'string' && seen.has(raw.defaultNetwork)
@@ -1134,16 +1210,6 @@ export function realmOf(
   network: NetworkDefinition,
 ): RealmRef {
   return { head: headOf(network), isDefault: defaultNetwork(config, settings)?.id === network.id };
-}
-
-/** The network an old `#/r/<realm>/` link names: by id, or by chainId + ledger. */
-export function findNetwork(
-  config: OperatorConfig,
-  realm: LegacyRealm,
-): NetworkDefinition | undefined {
-  return realm.kind === 'alias'
-    ? config.networks.find((n) => n.id === realm.id)
-    : config.networks.find((n) => n.chainId === realm.chainId && n.core === realm.ledger);
 }
 
 /** The network used when no link names one: the user's default, else the site's. */

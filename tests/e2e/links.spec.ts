@@ -25,23 +25,6 @@ const NAMED = {
 };
 const ACCOUNT = `0x${'12'.repeat(20)}`;
 
-test('an old full-realm link opens on the configured network, redirected to the new form', async ({
-  page,
-}) => {
-  await serveConfig(page);
-  await serveDeployment(page);
-  const replay = await replayRpc(page, ['pin-verified', 'open-inline']);
-  const file = transcript('open-inline').ids.file as string;
-  const ledger = TEST_CONFIG.networks[0]?.core as string;
-  const shouty = objectLink(file).replace(file.slice(2), file.slice(2).toUpperCase());
-  await page.goto(`./#/r/eip155:31337/${ledger}/${shouty}`);
-  await booted(page);
-  await expect(preview(page).locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
-  // The reader's default network: no head in the address bar, and the SDK's canonical link.
-  await expect.poll(() => hash(page)).toBe(`#/${objectLink(file)}`);
-  expect(replay.misses).toEqual([]);
-});
-
 test("a chain number is shown as the network's short name, left out on the default network", async ({
   page,
 }) => {
@@ -85,10 +68,9 @@ test('a link to a network this site does not set up says so, and is never redire
   await serveConfig(page);
   const file = transcript('open-inline').ids.file as string;
   for (const [given, named] of [
-    [`#/r/mainnet/${objectLink(file)}`, 'mainnet'],
     [`#1/${objectLink(file)}`, '1'],
     // With a Lens: no "Use my view" either, which would lead to the default network.
-    [`#/r/mainnet/${objectLink(file)}?lenses=${ACCOUNT}`, 'mainnet'],
+    [`#1/${objectLink(file)}?lenses=${ACCOUNT}`, '1'],
   ] as const) {
     await page.goto(`./${given}`);
     await booted(page);
@@ -176,12 +158,16 @@ test("a setting saved before a new link's hashchange arrives never rewrites the 
   }
 });
 
-test('an old app route is redirected under ~efs/app', async ({ page }) => {
+test('the retired old forms are plain paths: never redirected', async ({ page }) => {
   await serveConfig(page);
   await rpcDown(page);
-  await page.goto('./#/files/some/folder');
-  await booted(page);
-  await expect.poll(() => hash(page)).toBe('#/~efs/app/files/some/folder');
+  for (const given of ['#/files/some/folder/', '#/r/sepolia/notes/']) {
+    await page.goto(`./${given}`);
+    await booted(page);
+    await expect(page.locator('efs-files-topic, efs-files-listing').first()).toBeAttached();
+    // Only the address bar's canonical form (no trailing slash), never another network or app.
+    await expect.poll(() => hash(page)).toBe(given.replace(/\/$/, ''));
+  }
 });
 
 test("a link's Lens is the sender's suggested view, with the way back to the reader's own", async ({

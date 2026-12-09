@@ -10,7 +10,7 @@
 // as their start.
 
 import type { Lens, PrincipalId } from '@efs/sdk';
-import type { FolderRef, HomeRef, ParentRef } from '@efs/sdk/files';
+import type { FolderRef, HomeRef, ParentRef, PathRef } from '@efs/sdk/files';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import type { EditAsk } from './edit-ask.ts';
 import type { ViewPath } from './folder-requests.ts';
@@ -30,10 +30,15 @@ export interface NavStep {
 export interface FolderNav {
   /** The folders opened below the trail's start (the realm's root, or `base`), in order. */
   readonly path: ReadonlySignal<readonly NavStep[]>;
-  /** Where the trail starts when it isn't the realm's root: an address (a home), with its owner. */
-  readonly base: ReadonlySignal<HomeRef | undefined>;
+  /**
+   * Where the trail starts when it isn't the realm's root: an address (a home), with its owner, or a
+   * shared path (a topic's words), which nobody owns.
+   */
+  readonly base: ReadonlySignal<HomeRef | PathRef | undefined>;
   /** The URL arrived at an address: its entries are listed, and the trail starts there. */
   arriveHome(home: HomeRef): void;
+  /** The URL arrived at a shared path: its named entries are listed, and the trail starts there. */
+  arrivePath(path: PathRef): void;
   /**
    * Every address the person opened or came through in this tab, in that order (tab memory only):
    * the tree keeps each beside the root, so leaving one never loses the way back.
@@ -152,7 +157,7 @@ export function ownerOf(p: ParentRef): PrincipalId | undefined {
 
 export function createFolderNav(): FolderNav {
   const path = state<readonly NavStep[]>([]);
-  const base = state<HomeRef | undefined>(undefined);
+  const base = state<HomeRef | PathRef | undefined>(undefined);
   const homes = state<readonly HomeRef[]>([]);
   const rememberHome = (home: HomeRef) => {
     const id = home.address.toLowerCase();
@@ -237,12 +242,18 @@ export function createFolderNav(): FolderNav {
       rememberHome(home);
       const now = base.get();
       if (
-        !now ||
+        now?.kind !== 'home' ||
         now.address.toLowerCase() !== home.address.toLowerCase() ||
         now.owner !== home.owner
       ) {
         base.set(home);
       }
+      if (path.get().length > 0) path.set([]);
+    },
+    arrivePath(at) {
+      browsing.set(true);
+      const now = base.get();
+      if (now?.kind !== 'path' || parentKey(now) !== parentKey(at)) base.set(at);
       if (path.get().length > 0) path.set([]);
     },
     browsing,

@@ -7,7 +7,10 @@
 //             (1 to 40 characters on one line); the keys behind them are given to the tool, never here.
 //   steps     in order; each has an `id` (unique), `by` (a curator) and `do`:
 //     folder  { name }                         a folder in the curator's own home
-//     file    { in: <folder step>, name, text } a Markdown file in that folder
+//     path    { words: [word…] }               a shared path (`/humanode/themes/`): nobody owns it,
+//               nothing is sent for it; files, links and polls `in` it are named there, and the
+//               first one registers its words. Words are already folded: a-z, 0-9, `_` and `-`
+//     file    { in: <folder or path step>, name, text } a Markdown file in that folder
 //     link    { in: <folder step>, name, target: <file step> }   another curator's file, linked in
 //     tag     { topic: [segments], targets: [<file step>…] }
 //     edit    { file: <file step>, text }      a new revision of the curator's own file
@@ -68,6 +71,12 @@ export type Step =
       readonly name: string;
       /** The curator's own earlier folder it goes in; absent, the curator's home. */
       readonly in?: string;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'path';
+      readonly words: readonly string[];
     }
   | {
       readonly id: string;
@@ -308,12 +317,22 @@ export function parseSeed(
         if (step.in !== undefined && owner.get(step.in) !== by)
           fail(`${where}.in`, "a folder goes in its own curator's folder");
         break;
+      case 'path': {
+        if (
+          !Array.isArray(s.words) ||
+          s.words.length === 0 ||
+          !s.words.every((w) => typeof w === 'string' && /^[a-z0-9][a-z0-9_-]*$/.test(w))
+        )
+          fail(`${where}.words`, 'expected a list of folded words (a-z, 0-9, _ and -)');
+        step = { id, by, do: 'path', words: s.words as string[] };
+        break;
+      }
       case 'file':
         step = {
           id,
           by,
           do: 'file',
-          in: need(s.in, `${where}.in`, ['folder']),
+          in: need(s.in, `${where}.in`, ['folder', 'path']),
           name: str(s.name, `${where}.name`),
           ...withText(s, where),
         };
@@ -323,7 +342,7 @@ export function parseSeed(
           id,
           by,
           do: 'link',
-          in: need(s.in, `${where}.in`, ['folder']),
+          in: need(s.in, `${where}.in`, ['folder', 'path']),
           name: str(s.name, `${where}.name`),
           target: need(s.target, `${where}.target`, ['file']),
         };
@@ -374,7 +393,7 @@ export function parseSeed(
           id,
           by,
           do: 'poll',
-          in: need(s.in, `${where}.in`, ['folder']),
+          in: need(s.in, `${where}.in`, ['folder', 'path']),
           name: str(s.name, `${where}.name`),
           question: str(s.question, `${where}.question`),
           choices,
@@ -397,7 +416,10 @@ export function parseSeed(
         break;
       }
       default:
-        return fail(`${where}.do`, 'expected folder, file, link, tag, edit, adopt, poll or vote');
+        return fail(
+          `${where}.do`,
+          'expected folder, path, file, link, tag, edit, adopt, poll or vote',
+        );
     }
     kinds.set(id, step.do);
     owner.set(id, by);
@@ -414,6 +436,8 @@ export function parseSeed(
   };
   steps.forEach((step) => {
     if (step.do !== 'link') return;
+    // A shared path has no owner: its Lens is the reader's view, not the folder's creator.
+    if (kinds.get(step.in) === 'path') return;
     const folderOwner = owner.get(step.in);
     if (!folderOwner || owner.get(step.target) === folderOwner) return;
     const adopted = steps.some(

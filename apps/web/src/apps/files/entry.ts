@@ -17,6 +17,7 @@ import { createFolderNav, type FolderNav } from './navigation.ts';
 import { type ObjectKindState, objectKindState } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
 import type { EfsFilesPreview } from './preview.ts';
+import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
 import { type LinkState, linkState } from './target.ts';
 import { filesTitle } from './title.ts';
@@ -131,10 +132,21 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   list.object = shared.object;
   list.composer = shared.composer;
   list.shown = shared.shown;
-  // Only a tag replaces the folder listing: an address lists its own entries there (like a
-  // folder), with what's tagged at it below.
-  const tagged = computed(() => shared.place.get()?.status === 'topic');
+  // A tag is also a shared path (James's model, PM 2026-12-09): like an address, it lists its own
+  // named entries here (like a folder), with what's tagged at it below. Only a tag whose words the
+  // fold refused has no path: then the tag's list alone.
+  const tagged = computed(() => {
+    const p = shared.place.get();
+    return p?.status === 'topic' && !p.words;
+  });
   list.suspended = tagged;
+  // A shared path's sub-paths: raw (every author's), in their own group below its entries.
+  const subpaths = document.createElement('efs-files-subpaths') as EfsFilesSubpaths;
+  subpaths.host = host;
+  subpaths.path = computed(() => {
+    const p = shared.place.get();
+    return p?.status === 'topic' && p.words ? { kind: 'path', words: p.words } : undefined;
+  });
   const topic = document.createElement('efs-files-topic') as EfsFilesTopic;
   topic.host = host;
   topic.nav = shared.nav;
@@ -157,9 +169,10 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   word.place = computed(() => (isWord.get() ? shared.place.get() : undefined));
   word.opened = shared.opened;
   word.plain = shared.plain;
-  box.append(list, topic, word);
+  box.append(list, subpaths, topic, word);
   effect(scope, () => {
     list.hidden = tagged.get();
+    subpaths.hidden = subpaths.path.get() === undefined;
     topic.hidden = topic.place.get() === undefined;
     word.hidden = !isWord.get();
   });
@@ -171,6 +184,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
       queueMicrotask(() => shared.plain.set(undefined));
   });
   list.start(scope);
+  subpaths.start(scope);
   topic.start(scope);
   word.start(scope);
   return box;

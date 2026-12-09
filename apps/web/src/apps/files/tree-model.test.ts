@@ -90,13 +90,13 @@ describe('treeKey and trailKeys', () => {
     const address = `0x${'ab'.repeat(20)}`;
     const own = homeKey(address);
     const steps = [{ folder: folder('a'), name: 'docs' }];
-    expect(trailKeys([], { address })).toEqual([own]);
-    expect(trailKeys(steps, { address })).toEqual([own, own + treeKey(['docs'])]);
+    expect(trailKeys([], { kind: 'home', address })).toEqual([own]);
+    expect(trailKeys(steps, { kind: 'home', address })).toEqual([own, own + treeKey(['docs'])]);
     expect(homeKey(address.toUpperCase())).toBe(own);
     expect(own.startsWith('/')).toBe(false);
     expect(own).not.toBe(linkedKey(address));
     // A folder opened by its own link starts at its own node, whatever the address before it.
-    expect(trailKeys([{ folder: folder('a'), name: '' }], { address })).toEqual([
+    expect(trailKeys([{ folder: folder('a'), name: '' }], { kind: 'home', address })).toEqual([
       linkedKey(folder('a').directory),
     ]);
   });

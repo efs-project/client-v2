@@ -35,6 +35,27 @@ export interface ViewLoadInput {
 
 const plain = (why: PlainWhy): ViewLoad => ({ phase: 'plain', why });
 
+/**
+ * Where a relative path in a view is read from. In a folder or a home, its names are entries, from
+ * there. At a shared path every folder is a path (James's model): the names above the last are
+ * sub-paths (each folded by the SDK's fold), and the last is the entry's name at that sub-path.
+ * Undefined when a sub-path name isn't a word the fold accepts.
+ */
+export async function from(
+  folder: ParentRef,
+  names: readonly string[],
+): Promise<{ readonly from: ParentRef; readonly names: readonly string[] } | undefined> {
+  if (folder.kind !== 'path' || names.length < 2) return { from: folder, names };
+  const { foldWord } = await import('@efs/sdk');
+  const words = [...folder.words];
+  for (const name of names.slice(0, -1)) {
+    const folded = foldWord(name);
+    if (!folded.ok) return undefined;
+    words.push(folded.word);
+  }
+  return { from: { kind: 'path', words }, names: names.slice(-1) };
+}
+
 export async function loadView(i: ViewLoadInput): Promise<ViewLoad> {
   const files = await import('@efs/sdk/files');
   const { efs, signal } = i;
@@ -61,9 +82,11 @@ export async function loadView(i: ViewLoadInput): Promise<ViewLoad> {
   if (!settings.theme) return plain('no-theme');
 
   // The theme, from the poll's folder.
-  const css = await files.readPath(efs, settings.theme, {
+  const themeAt = await from(i.folder, settings.theme);
+  if (!themeAt) return plain('theme-unreadable');
+  const css = await files.readPath(efs, themeAt.names, {
     ...at,
-    from: i.folder,
+    from: themeAt.from,
     signal,
     maxBytes: BigInt(THEME_MAX_BYTES),
   });
@@ -81,9 +104,11 @@ export async function loadView(i: ViewLoadInput): Promise<ViewLoad> {
 
   // Images: verified svg, png or webp from the poll's folder, as data: URLs.
   const resolveImage = async (names: readonly string[]): Promise<string | undefined> => {
-    const img = await files.readPath(efs, names, {
+    const imgAt = await from(i.folder, names);
+    if (!imgAt) return undefined;
+    const img = await files.readPath(efs, imgAt.names, {
       ...at,
-      from: i.folder,
+      from: imgAt.from,
       signal,
       maxBytes: BigInt(THEME_IMAGE_MAX_BYTES),
     });

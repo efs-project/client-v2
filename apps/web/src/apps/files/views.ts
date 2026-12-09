@@ -155,7 +155,21 @@ export class EfsFilesView extends EfsElement {
     const walked = walkFor(this.nav, this.trail);
     const crumbs: Crumb[] = [];
     const top = walked?.top;
-    if (base) {
+    if (base?.kind === 'path') {
+      // A shared path: its words, each opening its own path (the SDK builds the link).
+      crumbs.push({ name: t('files.topic.mark'), data: false, go: undefined });
+      base.words.forEach((_, i) => {
+        const words = base.words.slice(0, i + 1);
+        crumbs.push({
+          name: visible(wordShown(words[i] ?? ''), t),
+          data: true,
+          go: () => {
+            this.nav.back(0);
+            this.host.openLink(link({ kind: 'topic', segments: words, words }));
+          },
+        });
+      });
+    } else if (base) {
       crumbs.push({
         name: shortId(base.address),
         data: true,

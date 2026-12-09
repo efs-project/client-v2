@@ -7,12 +7,13 @@ import {
   effectiveCountNetworks,
   effectiveNetwork,
   endpointLabel,
-  findNetwork,
   headOf,
   isTrialUpload,
   localCountChains,
   MAX_ENDPOINTS,
+  MAX_LENS_LIST,
   MAX_PLAIN_VIEWS,
+  maintainerOf,
   type NetworkDefinition,
   networkByHead,
   type OperatorConfig,
@@ -189,20 +190,20 @@ describe('readConfig', () => {
       '#/',
       '#31337/~efs/o/0xabc',
       '#11155111/notes/',
-      // The old form is still read, and the shell redirects it.
-      '#/r/local/~efs/o/0xabc',
+      '#/humanode/',
+      // The retired old forms are plain paths now.
+      '#/r/elsewhere/~efs/o/0xabc',
+      '#/files',
     ]) {
       const ok = readConfig({ ...config, home });
       expect(ok.status === 'OK' && ok.config.home, home).toBe(home);
       expect(ok.status === 'OK' && ok.issues, home).toEqual([]);
     }
     for (const bad of [
-      '#/r/elsewhere/~efs/o/0xabc',
       '#1/~efs/o/0xabc',
       '#sep/~efs/o/0xabc',
       '#/~efs/app/files/',
       'r/local/~efs/o/0xabc',
-      '#/files',
       '#/r/local/~efs/o/0x abc',
       `#/r/local/${'a'.repeat(8192)}`,
       42,
@@ -322,11 +323,18 @@ describe('readSettings plain views (local only)', () => {
   it('keeps known folder keys per network, once each, and says anything else', () => {
     const read = readSettings({
       schema: 'efs-settings/1',
-      network: { overrides: { n: { plainViews: [dir, home, dir, 'nope', 7] } } },
+      network: {
+        overrides: {
+          n: {
+            plainViews: [dir, home, dir, 'nope', 7, 'path:humanode/themes', 'path:a//b', 'path:'],
+          },
+        },
+      },
     });
     expect(read.status === 'OK' && read.settings.network.overrides.n?.plainViews).toEqual([
       dir,
       home,
+      'path:humanode/themes',
     ]);
     expect(read.status === 'OK' && read.issues).toEqual([
       { at: ['network', 'overrides', 'n', 'plainViews'], kind: 'invalidValue' },
@@ -407,27 +415,6 @@ describe('short names and link heads', () => {
     });
     const chosen = { ...DEFAULT_SETTINGS, network: { selected: 'other', overrides: {} } };
     expect(realmOf(config, chosen, other)).toEqual({ head: '11155111', isDefault: true });
-  });
-});
-
-describe('findNetwork', () => {
-  it('resolves an alias by id and the full form by chain id and ledger', () => {
-    expect(findNetwork(config, { kind: 'alias', id: 'other' })?.id).toBe('other');
-    expect(
-      findNetwork(config, {
-        kind: 'full',
-        chainId: 31337,
-        ledger: '0xbfe0d63fe8bee7e225ed521756f9aa15f68e03c5',
-      })?.id,
-    ).toBe('local');
-    expect(findNetwork(config, { kind: 'alias', id: 'mainnet' })).toBeUndefined();
-    expect(
-      findNetwork(config, {
-        kind: 'full',
-        chainId: 1,
-        ledger: '0xbfe0d63fe8bee7e225ed521756f9aa15f68e03c5',
-      }),
-    ).toBeUndefined();
   });
 });
 
@@ -909,6 +896,39 @@ describe('a public test network: testnet and nativeCurrency', () => {
         kind: 'invalidValue',
       });
     }
+  });
+
+  it('keeps a lens list (lowercase, each once) and refuses a malformed or too long one', () => {
+    const a = `0x${'Ab'.repeat(20)}`;
+    const b = `0x${'cd'.repeat(20)}`;
+    expect(first({ lensList: [a, b, a.toLowerCase()] }).network.lensList).toEqual([
+      a.toLowerCase(),
+      b,
+    ]);
+    expect(first({ lensList: [] }).network).not.toHaveProperty('lensList');
+    const many = Array.from(
+      { length: MAX_LENS_LIST + 1 },
+      (_, i) => `0x${i.toString(16).padStart(40, '0')}`,
+    );
+    for (const lensList of [[a, 'nope'], 'x', many]) {
+      const { network, issues } = first({ lensList });
+      expect(network).not.toHaveProperty('lensList');
+      expect(issues).toContainEqual({ at: ['networks', 0, 'lensList'], kind: 'invalidValue' });
+    }
+  });
+
+  it("keeps the site's OS maintainer, lowercase; the reader's own choice comes first", () => {
+    const m = `0x${'Ef'.repeat(20)}`;
+    const network = first({ osMaintainer: m }).network;
+    expect(network.osMaintainer).toBe(m.toLowerCase());
+    expect(maintainerOf(network)).toEqual({ address: m.toLowerCase(), from: 'site' });
+    const mine = `0x${'12'.repeat(20)}`;
+    expect(maintainerOf(network, mine)).toEqual({ address: mine, from: 'device' });
+    expect(maintainerOf(network, null)).toBeUndefined();
+    expect(maintainerOf(first({}).network)).toBeUndefined();
+    const { network: bad, issues } = first({ osMaintainer: 'nope' });
+    expect(bad).not.toHaveProperty('osMaintainer');
+    expect(issues).toContainEqual({ at: ['networks', 0, 'osMaintainer'], kind: 'invalidValue' });
   });
 
   it('keeps a well-formed native currency', () => {
