@@ -654,6 +654,14 @@ efs-files-listing .efs-entry-name {
   font-size: 2.5rem;
 }
 
+/* The name never shrinks below its line: it clips its overflow (the ellipsis), so as a flex item
+   its minimum height is zero, and a folder's button (a <button>, not a link) sized itself to the
+   icon alone, drawing the name 0 px tall (2026-12-08). */
+.efs-entries[data-layout="icons"] .efs-entry-open > .efs-entry-name {
+  flex-shrink: 0;
+  max-inline-size: 100%;
+}
+
 .efs-entries[data-layout="icons"] .efs-entry-meta,
 .efs-entries[data-layout="icons"] .efs-entry-actions {
   justify-content: center;
