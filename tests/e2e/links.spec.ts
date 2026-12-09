@@ -104,6 +104,50 @@ test('a link to a network this site does not set up says so, and is never redire
   }
 });
 
+test("a setting saved before a new link's hashchange arrives never puts the old link back", async ({
+  page,
+}) => {
+  // The address-bar redirect runs again on any settings change. Between a hash change and its
+  // hashchange event the route it is given is still the old one, and it once wrote that old link
+  // back over the new (CI, 2026-12-08: "Show details" saved just as a link was opened). pushState
+  // stands for that window: the address moves, and no hashchange comes.
+  await serveConfig(page);
+  await serveDeployment(page);
+  await replayRpc(page, ['pin-verified', 'open-inline']);
+  const file = transcript('open-inline').ids.file as string;
+  await page.goto(`./#/${objectLink(file)}`);
+  await booted(page);
+  await expect(preview(page).locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
+  const moved = '#/not-a-link';
+  await page.evaluate((to) => history.pushState(history.state, '', to), moved);
+  const details = preview(page).locator('details.efs-preview-more');
+  await press(details.locator(':scope > summary'));
+  await expect(details).toHaveAttribute('open', '');
+  // Once the record holds the change, the redirect has run again on it.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<unknown>((resolve) => {
+            const open = indexedDB.open('efs-client');
+            open.onsuccess = () => {
+              const get = open.result.transaction('settings').objectStore('settings').get('user');
+              get.onsuccess = () => {
+                resolve(
+                  (get.result as { views?: { folder?: { details?: unknown } } })?.views?.folder
+                    ?.details,
+                );
+                open.result.close();
+              };
+            };
+          }),
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+  expect(hash(page)).toBe(moved);
+});
+
 test('an old app route is redirected under ~efs/app', async ({ page }) => {
   await serveConfig(page);
   await rpcDown(page);

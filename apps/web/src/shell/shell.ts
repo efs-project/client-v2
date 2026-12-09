@@ -210,7 +210,11 @@ export class EfsShell extends EfsElement {
     // `#/<app>/` forms redirected to the new ones (docs/design/links.md). A link to a chain this
     // site doesn't set up stays as it is, and the view says so: never a silent change of chain.
     effect(this.#shellScope, () => {
-      const route = this.os.route.get();
+      // Run again on a route change, but read the route from the address itself: between a hash
+      // change and its hashchange event the signal still holds the old one, and a settings change
+      // landing there would otherwise write the old link back over the new.
+      this.os.route.get();
+      const route = parseRoute(new URL(location.href));
       const realm = this.#realm.get();
       const hash = location.hash;
       let target: string | undefined;
@@ -221,7 +225,10 @@ export class EfsShell extends EfsElement {
         target = formatRealmRoute(realm, route.link);
       if (target !== undefined && target !== hash) {
         const to = target;
-        queueMicrotask(() => this.#go(to, true));
+        // Only if the address is still the one read here; a newer one gets its own run.
+        queueMicrotask(() => {
+          if (location.hash === hash) this.#go(to, true);
+        });
       }
     });
   }
