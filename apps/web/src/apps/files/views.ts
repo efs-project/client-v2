@@ -352,8 +352,13 @@ export class EfsFilesView extends EfsElement {
     const location = this.host.location.get();
     if (location.kind !== 'realm' || !('network' in this.host.network.get())) return nothing;
     const t = this.host.translator.t.bind(this.host.translator);
-    const url = new URL(formatSharedRoute(location.realm, location.link), window.location.href)
-      .href;
+    // What the reader sees: at a name link with `@` the suggestion isn't applied (the page says
+    // so), so the copy leaves it out; a place link keeps it, its tag lists read in it (PM ruling).
+    const shown =
+      linkState(location).status === 'named'
+        ? (withoutLens(location.link) ?? location.link)
+        : location.link;
+    const url = new URL(formatSharedRoute(location.realm, shown), window.location.href).href;
     const last = this.#copied.get();
     const copy = last?.url === url ? last.state : 'idle';
     const onCopy = () => {

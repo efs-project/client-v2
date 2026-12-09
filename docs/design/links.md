@@ -52,8 +52,9 @@ default fold; PM 2026-12-09):
 - **A place is written with its trailing `/`**: the address bar, Copy link, the location bar's
   words, the tree, sub-path rows and every tag link the app writes (`placeLink`, the SDK's
   `link({ kind: 'place' })`). Both forms are read.
-- **A file listed at a path links by its readable name** (`readableLink`); a name the SDK can't
-  write as a link falls back to the file's object link. Opened that way, the Preview shows the file
+- **A file listed at a path links by its readable name** (`fileLink`, in Entries and on the
+  Overview alike: its cards and its README); a name the SDK can't write as a link falls back to
+  the file's object link. Opened that way, the Preview shows the file
   with its object link inside (drafts and the save banner key on it) and the address bar keeps the
   readable link; Entries lists the path beside it.
 - **A name looked up and not found** (or hidden there) opens the sub-path, by its link with the
@@ -68,9 +69,14 @@ default fold; PM 2026-12-09):
   this is your view." The address keeps the `@` as given (a fall-through to the sub-path keeps it);
   no link the page writes carries it, and a folder found by name opens by its object link without
   it. A place link's tag lists still read in the suggested view, as before; its named entries
-  don't, and the page says that too. Object links (`#/@…/~efs/o/…`) are unchanged.
+  don't, and the page says that too. Object links (`#/@…/~efs/o/…`) are unchanged. Copy link
+  copies what the reader sees: at a name link, the link without the `@`; at a place link, the
+  link as given (its tag lists read in it). A suggestion makes a link another link: `#/@…/guide/`
+  is never the start page `#/guide/`.
 - **A file the app itself just saved at a path** opens by its readable link with the file it holds
-  (its subject), never a fresh name lookup that may still lag the save.
+  (its subject), never a fresh name lookup that may still lag the save. The tab keeps that until
+  the lookup's answer is set (a run cut short leaves it for the next), or until the person goes to
+  any other link.
 - **"Nothing is named `<name>`"** lasts only for the redirect it explains: any other navigation,
   back to the same sub-path included, takes it away.
 - **A start link that is a name** (`#/Guide`) makes the place it lands on (`guide/`, or a folder

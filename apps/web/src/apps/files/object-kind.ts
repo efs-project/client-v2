@@ -406,7 +406,8 @@ export function objectKindState(
         if (signal.aborted) return;
         // The reader's own place Lens: a suggested view isn't applied at a shared path yet.
         const lens = placeLens(efs, from, reader);
-        const saved = nav.takeSaved(l.canonical);
+        // Read, not taken: a run cut short (aborted) leaves it for the next (PM review 3).
+        const saved = nav.savedAt(l.canonical);
         const answer = await lookUpName(
           reads,
           efs,
@@ -420,6 +421,7 @@ export function objectKindState(
           signal,
         );
         if (!answer) return;
+        if (saved) nav.answeredSaved(l.canonical);
         switch (answer.kind) {
           case 'file': {
             const subject = answer.file.subject;
@@ -527,6 +529,8 @@ export function objectKindState(
   // to the same sub-path included, takes it away (PM 2026-12-09).
   effect(scope, () => {
     const where = host.location.get();
+    // A saved file's readable link not used before the person went elsewhere: dropped.
+    nav.leftFor(where.kind === 'realm' ? where.link : undefined);
     // Only the location is tracked: setting the line itself must not count as a navigation.
     const fell = Signal.subtle.untrack(() => nav.notNamed.get());
     if (!fell) return;

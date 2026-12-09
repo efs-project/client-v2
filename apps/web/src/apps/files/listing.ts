@@ -71,7 +71,7 @@ import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navi
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
-import { linkState, readableLink, waitsForName } from './target.ts';
+import { fileLink, linkState, waitsForName } from './target.ts';
 
 const loadReads = async (): Promise<FolderReads> => {
   const { listFolder } = await import('@efs/sdk/files');
@@ -821,10 +821,11 @@ export class EfsFilesListing extends EfsElement {
       // link (`humanode/README.md`, PM 2026-12-09); else, or for a name it can't be written with,
       // its object link.
       const place = this.#state.get();
-      const objectLink =
-        (place?.phase === 'page' && place.folder.kind === 'path'
-          ? readableLink(place.folder, row.name)
-          : undefined) ?? link({ kind: 'object', subject: target.subject });
+      const objectLink = fileLink(
+        place?.phase === 'page' ? place.folder : undefined,
+        row.name,
+        target.subject,
+      );
       const href =
         location.kind === 'realm' ? formatRealmRoute(location.realm, objectLink) : undefined;
       open = html`<a

@@ -125,8 +125,16 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
 }) => {
   const chain = await testChain(
     'client-path-links',
-    'Intro.txt named at the shared path guide/, and the folder manual/ at the root, by anvil #0.',
+    'Intro.txt and README.md named at the shared path guide/, and the folder manual/ at the root, by anvil #0.',
   );
+  // Copy link's text, for the name link with `@` below.
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    (window as unknown as { copied: string[] }).copied = copied;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => void copied.push(text) },
+    });
+  });
   try {
     await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save }) => {
       await save(await files.planCreateFolder(efs, writer, { folder: root, name: 'manual', lens }));
@@ -138,10 +146,18 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
           lens,
         }),
       );
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: { kind: 'path', words: ['guide'] },
+          name: 'README.md',
+          content: new TextEncoder().encode('# The guide\n'),
+          lens,
+        }),
+      );
       return {};
     });
     chain.step(
-      'anvil #0 names Intro.txt at the shared path guide/ (registering it), and creates manual/ at the root',
+      'anvil #0 names Intro.txt and README.md at the shared path guide/ (registering it), and creates manual/ at the root',
     );
     const hash = () => new URL(page.url()).hash;
     const go = (to: string) =>
@@ -160,8 +176,20 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     // word about the name that wasn't there.
     await expect(intro).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
     await expect(entries(page).locator('.efs-entries-not-named')).toHaveCount(0);
+    // The Overview links the same files by the same readable links (PM review 2).
+    const overview = page.locator('efs-files-overview');
+    const card = overview.locator('a.efs-view-name', { hasText: 'Intro.txt' });
+    const readme = overview.locator('.efs-readme-caption a');
+    await expect(card).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
+    await expect(readme).toHaveAttribute('href', /\/guide\/README\.md$/);
+    await press(readme);
+    await expect.poll(hash).toBe('#/guide/README.md');
+    await go('#/guide/');
+    await press(card);
+    await expect.poll(hash).toBe('#/guide/Intro.txt');
+    await go('#/guide/');
     chain.step(
-      '#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt',
+      "#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt, in Entries and on the Overview; the Overview's README and card open by their readable links",
     );
 
     await press(intro);
@@ -176,6 +204,29 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await expect(row(page, 'Intro.txt')).toBeVisible();
     await expect.poll(hash).toBe('#/guide/Intro.txt');
     chain.step('The readable link loaded fresh: the file, and guide/ beside it');
+
+    // A name link carrying a suggested view: not applied at a shared path. The file opens in the
+    // reader's view, the page says so in that exact line, no link on the page carries the `@`,
+    // and Copy link copies what the reader sees: the link without it (PM ruling).
+    const suggested = suggestLens({
+      principals: [`0x${'0'.repeat(24)}976ea74026e726554db657fa54763abd0c3a0aa9`],
+    } as never);
+    await go(
+      `#/${link({ kind: 'place', name: { parent: { kind: 'path', words: ['guide'] }, name: 'Intro.txt' }, suggested })}`,
+    );
+    await expect(text).toHaveText('Hello from the guide.\n');
+    await expect(page.locator('.efs-suggested-not-applied')).toHaveText(
+      "This link suggests a view. Suggested views aren't applied at shared paths yet: this is your view.",
+    );
+    await expect(page.locator('.efs-suggested-view')).toHaveCount(0);
+    await expect(page.locator('a[href*="@"]')).toHaveCount(0);
+    await expect.poll(hash).toMatch(/^#\/@[^/]+\/guide\/Intro\.txt$/);
+    await press(page.locator('efs-files-view').getByRole('button', { name: 'Copy link' }));
+    const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+    expect(copied.map((u) => new URL(u).hash.replace(/^#[^/]*/, ''))).toEqual(['/guide/Intro.txt']);
+    chain.step(
+      "#/@[#6]/guide/Intro.txt: the file in the reader's view, said so; no link with the @; Copy link copies guide/Intro.txt",
+    );
 
     // A name keeps its case: intro.txt is not its name, so the sub-path guide/intro.txt/ opens.
     await go('#/guide/intro.txt');
@@ -285,7 +336,11 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await go(`#/${link({ kind: 'place', name: { parent: guide, name: 'Mine.txt' }, suggested })}`);
     await expect.poll(hash).toMatch(/^#\/@[^/]+\/guide\/mine\.txt\/$/);
     await expect(notNamed).toHaveText(/Nothing is named\W+Mine\.txt\W+at\W+\/guide\//);
-    await expect(notApplied.first()).toContainText(/suggested views aren't applied/i);
+    // A place link now (the fall-through): its tag lists read in the suggestion, its named
+    // entries don't, and the second line says exactly that.
+    await expect(notApplied).toHaveText(
+      "The entries named at this path are in your view: suggested views aren't applied to them yet.",
+    );
     await expect(row(page, 'Mine.txt')).toHaveCount(0);
     await expect(text).toHaveCount(0);
     chain.step(

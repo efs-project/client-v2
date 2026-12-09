@@ -59,16 +59,20 @@ export interface FolderNav {
   readonly notNamed: ReadonlySignal<NotNamed | undefined>;
   /**
    * A file this tab just saved, by the readable link it is opened with: that link opens the file
-   * by its subject once, with no name lookup (which may lag the save). Taken when used.
+   * by its subject, with no name lookup (which may lag the save). Read without removing it
+   * (`savedAt`), so a run cut short and run again still has it; removed once its answer is set
+   * (`answeredSaved`), or at the next navigation to any other link (`leftFor`).
    */
   rememberSaved(readable: string, subject: string): void;
+  savedAt(readable: string): string | undefined;
+  answeredSaved(readable: string): void;
+  leftFor(link: string | undefined): void;
   /**
    * Where the operator's start link landed when it is a name (`#/Guide` falls to `guide/`, or
    * names a folder): that place is the start page too, on its Overview (PM 2026-12-09).
    */
   readonly startAt: ReadonlySignal<string | undefined>;
   reachedStart(link: string): void;
-  takeSaved(readable: string): string | undefined;
   notNamedAt(n: NotNamed | undefined): void;
   /**
    * Whether the person has been browsing folders in this tab (they opened the realm's root). Until
@@ -293,10 +297,14 @@ export function createFolderNav(): FolderNav {
     rememberSaved(readable, subject) {
       saved.set(readable, subject);
     },
-    takeSaved(readable) {
-      const subject = saved.get(readable);
+    savedAt(readable) {
+      return saved.get(readable);
+    },
+    answeredSaved(readable) {
       saved.delete(readable);
-      return subject;
+    },
+    leftFor(link) {
+      for (const readable of saved.keys()) if (readable !== link) saved.delete(readable);
     },
     notNamedAt(n) {
       if (notNamed.get() !== n) notNamed.set(n);

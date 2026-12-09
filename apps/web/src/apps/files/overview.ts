@@ -35,6 +35,7 @@ import { readerOf } from './object-kind.ts';
 import type { PollWinner } from './poll.ts';
 import { pollRow } from './poll-model.ts';
 import { type PreviewReads, runPreview } from './preview-model.ts';
+import { fileLink } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { loadView } from './view-load.ts';
 import type { PlainWhy } from './view-model.ts';
@@ -520,7 +521,7 @@ export class EfsFilesOverview extends EfsElement {
     const location = this.host.location.get();
     const readmeLink =
       row?.target?.kind === 'file' && location.kind === 'realm'
-        ? link({ kind: 'object', subject: row.target.subject })
+        ? fileLink(s.folder, row.name, row.target.subject)
         : undefined;
     // Where this person can write: a folder or a shared path (a file named README.md there; an
     // address's README is its owner's business), never on a shared gateway.
@@ -601,7 +602,8 @@ export class EfsFilesOverview extends EfsElement {
           ${name}
         </button>`;
       } else if (target?.kind === 'file') {
-        const objectLink = link({ kind: 'object', subject: target.subject });
+        // As its Entries row links it: readable at a shared path.
+        const objectLink = fileLink(s.folder, row.name, target.subject);
         open = html`<a
           class="efs-view-name"
           href=${location.kind === 'realm' ? formatRealmRoute(location.realm, objectLink) : nothing}
@@ -662,7 +664,7 @@ export class EfsFilesOverview extends EfsElement {
     const location = this.host.location.get();
     const readmeLink =
       row?.target?.kind === 'file' && location.kind === 'realm'
-        ? link({ kind: 'object', subject: row.target.subject })
+        ? fileLink(s.phase === 'page' ? s.folder : undefined, row.name, row.target.subject)
         : undefined;
     const caption = row
       ? html`<p class="efs-quiet efs-readme-caption">

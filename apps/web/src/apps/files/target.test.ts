@@ -156,6 +156,13 @@ describe('place links (PM 2026-12-09)', () => {
     expect(sameLink('docs/Guide', 'docs/guide/')).toBe(false);
     expect(sameLink('humanode/README.md', 'humanode/readme.md/')).toBe(false);
     expect(sameLink('docs/guide', 'docs/guide/')).toBe(true);
+    // A suggested view counts: the same place under another view is another link (PM review 1).
+    const at0 = `@0x${'ab'.repeat(20)}`;
+    expect(sameLink(`${at0}/guide/`, 'guide/')).toBe(false);
+    expect(sameLink(`${at0}/guide`, 'guide/')).toBe(false);
+    expect(sameLink(`${at0}/guide`, `${at0}/guide/`)).toBe(true);
+    expect(sameLink(`guide/?lenses=0x${'ab'.repeat(20)}`, `${at0}/guide/`)).toBe(true);
+    expect(sameLink(`${at0}/guide/`, `@0x${'cd'.repeat(20)}/guide/`)).toBe(false);
   });
 
   it('keeps the home grammar for an address link, names that are not words included (PM review 2)', () => {

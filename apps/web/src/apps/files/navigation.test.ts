@@ -169,3 +169,26 @@ describe('rememberName and relist: the name a file was listed under, kept curren
     expect(nav.nameFor(A)).toBe('a.txt');
   });
 });
+
+describe('a file this tab just saved (PM review 3)', () => {
+  const S = `0x${'12'.repeat(32)}`;
+  it('is read, not taken: a run cut short leaves it for the next run, and its answer removes it', () => {
+    const nav = createFolderNav();
+    nav.rememberSaved('guide/new.txt', S);
+    // The first run reads it, then is aborted before any answer: nothing removed.
+    expect(nav.savedAt('guide/new.txt')).toBe(S);
+    // The second run still opens by subject.
+    expect(nav.savedAt('guide/new.txt')).toBe(S);
+    nav.answeredSaved('guide/new.txt');
+    expect(nav.savedAt('guide/new.txt')).toBeUndefined();
+  });
+
+  it('is dropped at the next navigation to any other link, kept while its own link is shown', () => {
+    const nav = createFolderNav();
+    nav.rememberSaved('guide/new.txt', S);
+    nav.leftFor('guide/new.txt');
+    expect(nav.savedAt('guide/new.txt')).toBe(S);
+    nav.leftFor('guide/');
+    expect(nav.savedAt('guide/new.txt')).toBeUndefined();
+  });
+});

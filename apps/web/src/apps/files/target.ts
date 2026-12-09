@@ -20,7 +20,7 @@ import type {
   SuggestedLens,
   WordDetail,
 } from '@efs/sdk';
-import type { PathRef } from '@efs/sdk/files';
+import type { ParentRef, PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
 import type { ObjectKind } from './object-kind.ts';
@@ -117,15 +117,29 @@ export function sameLink(a: string, b: string): boolean {
   if (pa.canonical === pb.canonical) return true;
   // `humanode` (a name first) and `humanode/` (the place) are one start link: a name link counts
   // as its place only when the name as written is the place's last word (`docs/Guide` is not
-  // `docs/guide/`, `humanode/README.md` is not `humanode/readme.md/`).
+  // `docs/guide/`, `humanode/README.md` is not `humanode/readme.md/`). A suggested view counts
+  // too: `@L/guide` is `@L/guide/`, and neither is `guide/` (PM 2026-12-09).
   const placeOf = (p: typeof pa) => {
     if (p.target.kind !== 'place' || p.target.place?.kind !== 'path') return undefined;
     const words = p.target.place.words;
     if (p.target.name && p.target.name.name !== words.at(-1)) return undefined;
-    return words.join('/');
+    const suggested = p.target.suggested ? JSON.stringify(p.target.suggested.lens) : '';
+    return `${suggested}|${words.join('/')}`;
   };
   const wa = placeOf(pa);
   return wa !== undefined && wa === placeOf(pb);
+}
+
+/**
+ * The link a file listed at `place` is opened by, in every pane (Entries rows, the Overview's
+ * cards, its README): its readable link at a shared path, else (or for a name the SDK can't write
+ * as one) its object link (PM 2026-12-09).
+ */
+export function fileLink(place: ParentRef | undefined, name: string, subject: string): string {
+  return (
+    (place?.kind === 'path' ? readableLink(place, name) : undefined) ??
+    link({ kind: 'object', subject: subject as never })
+  );
 }
 
 /**
