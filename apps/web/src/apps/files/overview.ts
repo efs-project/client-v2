@@ -29,7 +29,7 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
-import { type FolderNav, parentKey, sameParent } from './navigation.ts';
+import { type FolderNav, ownerOf, parentKey, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
 import type { PollWinner } from './poll.ts';
@@ -282,6 +282,7 @@ export class EfsFilesOverview extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     if (this.#isRoot(s)) return t('files.location.root');
     if (s.folder.kind === 'home') return shortId(s.folder.address);
+    if (s.folder.kind === 'path') return s.folder.words.at(-1) ?? '';
     const path = this.nav.path.get();
     const walked =
       path.length === 1 ? walkFor(this.nav, this.trail)?.folders.at(-1)?.name : undefined;
@@ -299,7 +300,7 @@ export class EfsFilesOverview extends EfsElement {
     const root = this.#isRoot(s);
     const reader = readerOf(this.host);
     const efs = verifiedEfs(this.host.reader.get());
-    const owner = s.folder.owner;
+    const owner = ownerOf(s.folder);
     const mine =
       reader !== undefined &&
       owner !== undefined &&

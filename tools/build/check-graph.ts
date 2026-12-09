@@ -21,10 +21,14 @@ const FORBIDDEN_PACKAGES = [/^viem$/, /^ethers$/, /^ox$/, /^abitype$/];
  * 754f6d2 parseLink runs the chain's word grammar (checkWord) on each folded word: names/word (its
  * rules, imports only core/platform and the constants) and generated/constants (data only: the
  * refused-scalar table and the word limits, among the protocol's other constants), 8.9 KB
- * unminified together. Added 2026-11-26, for the PM's check.
+ * unminified together. Added 2026-11-26, for the PM's check. Since sdk-v2 4891ae0 the grammar
+ * splits a link's shape (`~app/`, `@lens/`, `;view`, `?params`) before its target: names/shape,
+ * pure string code (two regexes, a three-name Set, string functions; nothing read or fetched at
+ * import time) that imports only core/errors, 9.8 KB unminified. Added 2026-12-08, for the PM's
+ * check with the re-vendor.
  */
 const STARTUP_SDK_MODULES =
-  /\/dist\/(links\/index|names\/links|names\/fold|names\/word|generated\/constants|core\/errors|names\/name|names\/segment|core\/platform)\.js$/;
+  /\/dist\/(links\/index|names\/links|names\/fold|names\/word|names\/shape|generated\/constants|core\/errors|names\/name|names\/segment|core\/platform)\.js$/;
 // First-party paths that must only ever load after an explicit action (plan §1.2).
 const FORBIDDEN_PATHS = [
   /\/apps\/web\/src\/features\/[^/]+\/write\//,

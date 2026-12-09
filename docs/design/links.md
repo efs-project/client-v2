@@ -30,8 +30,11 @@ redirects (`apps/web/src/shell/shell.ts`).
   only network on that chain; two networks on one chain are reached only by their short names.
 - **A head the site doesn't set up** shows "This link is for a network this site doesn't set up"
   with the head as written. It is never swapped for another network.
-- **`?lenses=`** is the Lens parameter (ADR-0031). `?lens=` is still read; both at once are refused
-  by the SDK.
+- **A Lens is written as an `@` segment** before the link (`@0xab…,0xcd…/~efs/o/…`; sdk-v2
+  9788128). The older `?lenses=` (ADR-0031) and `?lens=` are still read; two forms at once are
+  refused by the SDK (`two-lens-forms`). The SDK also reads `~<app>/` before a link, `;<view>`
+  after it and `?params`; the client keeps them in the link but acts on none of them yet (every
+  link opens in the File Browser).
 - `~efs` is reserved: no name can take it, so an app route never collides with a link.
 
 ## The address bar and copies
@@ -46,7 +49,12 @@ redirects (`apps/web/src/shell/shell.ts`).
 
 ## The sender's suggested view
 
-A link that carries a Lens (`?lenses=`) is read with it, for that link only. It is never stored
+A link that carries a Lens (`@…/`, or the older `?lenses=`) is read with it, for that link only:
+the SDK parses it as a `suggested` view, and the client accepts it for that link
+(`acceptSuggestedLens`). That is the client's policy (PM, 2026-12-08); the SDK itself never
+applies a suggestion. A suggested Lens is never the reader's explicit lens, and nothing that runs
+(an app a link names with `~<app>/`) is ever loaded under a suggested Lens without the reader's
+click. It is never stored
 and never becomes the reader's view. Every view says so in the location bar: "The sender's
 suggested view", with **Use my view**, the same link without the Lens (rebuilt by the SDK's
 `link()`).

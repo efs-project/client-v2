@@ -13,7 +13,7 @@
 // planHeadNo (sdk-v2 bdcbe6e).
 
 import { AxeBuilder } from '@axe-core/playwright';
-import { link } from '@efs/sdk/links';
+import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
 import { type TestChain, testChain } from './chain.ts';
 import { expect, preview, SEEDED, start } from './edit-support.ts';
@@ -174,7 +174,7 @@ test("Versions in a Lens without the creator: the creator's row comes after the 
     const shared = link({
       kind: 'object',
       subject: chain.ids.file as never,
-      lens: { principals: [p2] } as never,
+      suggested: suggestLens({ principals: [p2] } as never),
     });
     await go(page, `#/${shared}`);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Version by #2.\n');
@@ -236,7 +236,7 @@ test('Versions one entry per read: the 3-read budget, Load more keeping focus, t
     const shared = link({
       kind: 'object',
       subject: chain.ids.file as never,
-      lens: { principals: lens } as never,
+      suggested: suggestLens({ principals: lens } as never),
     });
     await page.goto(`./#/${shared}`);
     await booted(page);
@@ -322,7 +322,7 @@ test("Versions: a Lens author's lone no hides the file; another Lens author's ve
     const shared = link({
       kind: 'object',
       subject: chain.ids.file as never,
-      lens: { principals: [p3, p2] } as never,
+      suggested: suggestLens({ principals: [p3, p2] } as never),
     });
     await page.goto(`./#/${shared}`);
     await booted(page);

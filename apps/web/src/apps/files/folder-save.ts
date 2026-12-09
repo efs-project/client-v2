@@ -92,6 +92,7 @@ import {
   type SdkLocatorRules,
 } from './link-model.ts';
 import type { NavStep } from './navigation.ts';
+import { ownerOf } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
 import {
   batchId,
@@ -700,7 +701,8 @@ export class EfsFolderSave extends EfsElement {
   /** Whether the account that planned owns the folder these entries are in. */
   #ownsPlace(ask: FolderAsk, writer: EfsWriter): boolean {
     if (ask.kind !== 'remove') return false;
-    const owner = ask.entries[0]?.entry.folder.owner;
+    const place = ask.entries[0]?.entry.folder;
+    const owner = place && ownerOf(place);
     return owner !== undefined && owner.toLowerCase() === writer.principal.toLowerCase();
   }
 

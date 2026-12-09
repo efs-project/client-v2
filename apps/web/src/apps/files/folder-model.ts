@@ -20,6 +20,7 @@ import type {
   FolderRow,
   ParentRef,
 } from '@efs/sdk/files';
+import { ownerOf } from './navigation.ts';
 
 /** The realm's shared root folder, from the pinned deployment: the stand-in start. */
 export function rootFolder(efs: Efs): FolderRef {
@@ -32,9 +33,10 @@ export function rootFolder(efs: Efs): FolderRef {
  * folder's owner, then the default). The client never splices principals itself.
  */
 export function placeLens(efs: Efs, folder: ParentRef, reader: string | undefined): Lens {
+  const owner = ownerOf(folder);
   return efs.lens.place({
     ...(reader ? { reader: reader as never } : {}),
-    ...(folder.owner ? { owner: folder.owner } : {}),
+    ...(owner ? { owner } : {}),
     base: efs.lens.default,
   });
 }

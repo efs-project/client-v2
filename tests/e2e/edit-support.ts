@@ -2,6 +2,7 @@
 // come from tests/e2e/chain.ts (replay, live or record).
 
 import { link } from '@efs/sdk';
+import { suggestLens } from '@efs/sdk/links';
 import { expect as baseExpect, type Locator, type Page } from '@playwright/test';
 
 /**
@@ -81,7 +82,7 @@ export function fileLink(chain: TestChain, shared = false): string {
   if (!shared) return objectLink(subject);
   const principals = (JSON.parse(chain.deployment) as { defaultLensPrincipals: string[] })
     .defaultLensPrincipals;
-  return link({ kind: 'object', subject, lens: { principals } as never });
+  return link({ kind: 'object', subject, suggested: suggestLens({ principals } as never) });
 }
 
 export async function openFile(page: Page, chain: TestChain, shared = false): Promise<void> {

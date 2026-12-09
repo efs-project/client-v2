@@ -59,8 +59,9 @@ describe('linkState', () => {
     expect(home.address).toBe(`0x${'ab'.repeat(20)}`);
     expect(home.names).toEqual([]);
     expect(home.lens?.principals).toHaveLength(1);
-    // Anything else starting with ~ is the system's, and refused.
-    expect(at('~other/x')).toMatchObject({ status: 'invalid' });
+    // Any other ~<id> names an app (sdk-v2 4891ae0). The client opens every link in the File
+    // Browser for now, so the place is still the tag x; ~efs itself is a link's own prefix.
+    expect(at('~other/x')).toMatchObject({ status: 'topic', segments: ['x'] });
     // ~root and ~home are reserved names, never a link of their own.
     expect(at('~root')).toEqual({ status: 'invalid', rule: 'reserved-name' });
     expect(at('~root/docs')).toEqual({ status: 'invalid', rule: 'reserved-name' });
@@ -84,7 +85,7 @@ describe('linkState', () => {
     // The sharer's Lens travels with the path.
     const shared = at(`~efs/o/${RECORD}/a.txt?lens=0x${'12'.repeat(20)}`);
     if (shared.status !== 'path') throw new Error('expected a path');
-    expect(shared.link.lens?.principals).toHaveLength(1);
+    expect(shared.link.suggested?.lens.sender).toHaveLength(1);
   });
 });
 

@@ -9,7 +9,7 @@
 // came in through one: its entries are listed like a folder's, and folders opened below it keep it
 // as their start.
 
-import type { Lens } from '@efs/sdk';
+import type { Lens, PrincipalId } from '@efs/sdk';
 import type { FolderRef, HomeRef, ParentRef } from '@efs/sdk/files';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import type { EditAsk } from './edit-ask.ts';
@@ -119,17 +119,28 @@ export function viewPath(path: readonly NavStep[], root: ParentRef): ViewPath | 
   return { from: root, segments: path.map((step) => step.name) };
 }
 
-/** The same place, whatever the case of its id: a folder by its record, a home by its address. */
+/**
+ * The same place, whatever the case of its id: a folder by its record, a home by its address, a
+ * shared path by its folded words.
+ */
 export function sameParent(a: ParentRef | undefined, b: ParentRef | undefined): boolean {
   if (!a || !b || a.kind !== b.kind) return false;
-  return a.kind === 'folder'
-    ? a.directory.toLowerCase() === (b as FolderRef).directory.toLowerCase()
-    : a.address.toLowerCase() === (b as HomeRef).address.toLowerCase();
+  return parentKey(a) === parentKey(b);
 }
 
-/** A place's id for the client's own maps (never a chain key): a folder's record, or "home:0x…". */
+/**
+ * A place's id for the client's own maps (never a chain key): a folder's record, "home:0x…", or
+ * "path:" and the shared path's folded words.
+ */
 export function parentKey(p: ParentRef): string {
-  return p.kind === 'folder' ? p.directory.toLowerCase() : `home:${p.address.toLowerCase()}`;
+  if (p.kind === 'folder') return p.directory.toLowerCase();
+  if (p.kind === 'home') return `home:${p.address.toLowerCase()}`;
+  return `path:${p.words.join('/')}`;
+}
+
+/** Who a place belongs to, where a read saw it: a folder's creator, a home's author; nobody owns a shared path. */
+export function ownerOf(p: ParentRef): PrincipalId | undefined {
+  return p.kind === 'path' ? undefined : p.owner;
 }
 
 export function createFolderNav(): FolderNav {

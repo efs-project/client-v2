@@ -96,7 +96,7 @@ The forms, redirects and copies are in `links.md`. In short:
 
 | Family | Fragment | Who parses it | Permanent? |
 |---|---|---|---|
-| Object link | `#<head>/~efs/o/<subject>[?lenses=…]` | the SDK's `parseLink` | yes |
+| Object link | `#<head>/[@<lens>/]~efs/o/<subject>` | the SDK's `parseLink` | yes |
 | Revision link | `#<head>/~efs/v/<record>` | the SDK's `parseLink` | yes |
 | Topic, address, path | `#<head>/<words or 0x…>` | the SDK's `parseLink` | yes |
 | App route | `#/~efs/app/<app>/<rest>` | the app | no (bookmarkable UI state) |
@@ -107,7 +107,7 @@ The forms, redirects and copies are in `links.md`. In short:
 - Links are replaced with the address bar's form in place (replace, not push): no head on the default network, a short name for a chain number, the SDK's canonical form. The old `#/r/<realm>/…` and `#/files/…` are redirected the same way.
 - **The operator's start link:** an address with no fragment at all opens `efs.config.json`'s `home`, if it names one, replacing the empty fragment before anything renders. `home` must be a link on a network the config lists (`#<head>/<link>`, `#/<link>`, or the old `#/r/<network id>/<link>`, which is redirected; at most 8,192 characters, no whitespace); anything else is a settings issue, and the site opens as if there were none. The EFS logo links to `home` too (PM, 2026-12-08), so it goes back to where the site starts. A typed `#/` still opens the realm root, and a link someone shares still opens that link. `site:bake` and `serve:network` set it with `--home` (the link as the seed prints it); `pnpm demo:humanode` sets it to "Humanode projects".
 - **The realm root lists the realm's shared root folder** (`deployment.root`), a stand-in parent until folders live under an address. **An object link is routed by what it names, decided by `openObject` alone** (the kind is a property of the id, never inferred from a HEAD reading PRESENT; PM ruling 2026-11-25). For a file it also returns the file opened under the Lens, which the Preview reuses once; since sdk-v2 fd3db9b the kind and the HEAD are read in one batch, so a file link costs the same round trips as opening the file. A file whose kind was read but whose HEAD then failed shows in its own pane as "couldn't be confirmed", with Try again (which reads it afresh), never as a folder or a generic error. A folder's link lists the folder (and survives a reload) and is never read as "Confirmed not present". The folder trail (the breadcrumb, and the path a folder restore needs) follows the URL only when the URL changes, once its link's kind is known for the current session: back along the trail to a folder on it, a trail of its own for a folder off it (a reload, a shared link), none at the root. A click changes the trail and then the URL; the URL just left is never acted on (`FolderNav.arrive`). A folder link fronts Entries on a phone; a file link fronts Preview. Address (home) and topic links say they're coming soon. A file link opened fresh lists nothing until the person chooses to browse. See `file-operations.md`.
-- Routes longer than 8,192 characters (a 64-entry `?lenses=` is about 4.3 KB) are refused with a visible message, never truncated.
+- Routes longer than 8,192 characters (a 64-principal Lens is about 4.3 KB) are refused with a visible message, never truncated.
 - Link strings are only ever produced by the SDK's `link()` and parsed by its `parseLink()`. The router reads only the head (and, for old links, the SDK's `splitRealm` from the dependency-free `@efs/sdk/links`).
 
 ## Settings

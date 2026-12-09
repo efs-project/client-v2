@@ -3,7 +3,7 @@
 // nothing here parses it by hand.
 
 import type { Address, Lens, LinkRule, LinkTarget, PathLink, WordDetail } from '@efs/sdk';
-import { link, parseLink } from '@efs/sdk/links';
+import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
 import type { PreviewTarget } from './preview-model.ts';
 
@@ -69,7 +69,7 @@ export function linkState(location: AppLocation): LinkState {
     return {
       status: 'topic',
       segments: target.segments,
-      ...(target.lens ? { lens: target.lens } : {}),
+      ...(target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {}),
       canonical,
     };
   }
@@ -78,7 +78,7 @@ export function linkState(location: AppLocation): LinkState {
       status: 'home',
       address: target.address,
       names: target.names,
-      ...(target.lens ? { lens: target.lens } : {}),
+      ...(target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {}),
       canonical,
     };
   }
@@ -89,20 +89,25 @@ export function linkState(location: AppLocation): LinkState {
   return {
     status: 'target',
     target: { kind: 'file', subject: target.subject },
-    ...(target.lens ? { lens: target.lens } : {}),
+    ...(target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {}),
     canonical,
   };
 }
 
 /**
- * The same link without the Lens it carries (`?lenses=`): the place in the reader's own view. A
+ * The same link without the Lens it carries (`@…/`, or the older `?lenses=`): the place in the reader's own view. A
  * link's Lens is the sender's suggested view, read for this link only and never stored; undefined
  * when the link carries none (or isn't a link).
  */
 export function withoutLens(text: string): string | undefined {
   const parsed = parseLink(text);
-  if (parsed.status === 'INVALID' || !('lens' in parsed.target) || !parsed.target.lens)
+  if (parsed.status === 'INVALID' || !('suggested' in parsed.target) || !parsed.target.suggested)
     return undefined;
-  const { lens: _sender, ...mine } = parsed.target;
-  return link(mine as LinkTarget);
+  const { suggested: _sender, ...mine } = parsed.target;
+  const { app, view, params } = parsed;
+  return link(mine as LinkTarget, {
+    ...(app ? { app } : {}),
+    ...(view ? { view } : {}),
+    ...(params?.length ? { params } : {}),
+  });
 }

@@ -162,7 +162,7 @@ export function objectKindState(
   }>({ key: 'none', efs: undefined, kind: { status: 'none' } });
   const readerFor = (l: LinkState) =>
     (l.status === 'target' && !l.lens) ||
-    (l.status === 'path' && !l.link.lens) ||
+    (l.status === 'path' && !l.link.suggested) ||
     (l.status === 'home' && !l.lens)
       ? readerOf(host)
       : undefined;
@@ -362,9 +362,9 @@ export function objectKindState(
     root: FolderRef,
   ) => {
     const target = answer.target;
-    const own = l.lens ? { lens: l.lens } : {};
+    const own = l.suggested ? { suggested: l.suggested } : {};
     if (target.kind === 'file') {
-      if (!l.lens) nav.rememberLens(target.subject, answer.lens);
+      if (!l.suggested) nav.rememberLens(target.subject, answer.lens);
       host.openLink(linkOf({ kind: 'object', subject: target.subject, ...own }), { replace: true });
       return;
     }

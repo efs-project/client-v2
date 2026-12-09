@@ -7,6 +7,7 @@
 import type { ParentRef } from '@efs/sdk/files';
 import { formatSharedRoute, type RealmRef } from '../../boot/route.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
+import { parentKey } from './navigation.ts';
 
 export interface NewFile {
   /** Where it's written: a folder, or an address. */
@@ -42,6 +43,5 @@ export function createComposer(): Composer {
  * with "#", so it never collides with a file's key (shell/drafts.ts).
  */
 export function newFileKey(realm: RealmRef, folder: ParentRef, name: string): string {
-  const where = folder.kind === 'folder' ? folder.directory : `home:${folder.address}`;
-  return `new:${formatSharedRoute(realm)}\u0000${where.toLowerCase()}\u0000${name}`;
+  return `new:${formatSharedRoute(realm)}\u0000${parentKey(folder)}\u0000${name}`;
 }

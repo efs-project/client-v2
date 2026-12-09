@@ -22,7 +22,7 @@ import {
   startListing,
 } from './folder-model.ts';
 import type { ViewPath } from './folder-requests.ts';
-import { type NavStep, viewPath } from './navigation.ts';
+import { type NavStep, ownerOf, viewPath } from './navigation.ts';
 import { cannotMoveHere, cannotOpen, pickerNotice } from './picker-model.ts';
 import { authorLabel } from './who.ts';
 
@@ -257,7 +257,7 @@ export class EfsFolderPicker extends EfsElement {
       body = html`${
         rows.length > 0
           ? html`<ul class="efs-entries efs-picker-folders" aria-label=${t('files.move.folders')}>
-              ${rows.map((row) => this.#row(row, s.folder.owner))}
+              ${rows.map((row) => this.#row(row, ownerOf(s.folder)))}
             </ul>`
           : nothing
       }

@@ -79,7 +79,7 @@ export async function seedArcade(
   names: ArcadeNames = DEFAULT_NAMES,
 ): Promise<ArcadeLinks> {
   const seed = loadSeed(ARCADE_CONTENT, names);
-  const [{ createEfs, link }, { memoryJournal }] = await Promise.all([
+  const [{ createEfs, link, suggestLens }, { memoryJournal }] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/actions'),
   ]);
@@ -122,7 +122,7 @@ export async function seedArcade(
       kind: 'topic',
       segments: ['arcade', 'featured'],
       words: ['arcade', 'featured'],
-      lens: efs.lens.from([who as never]),
+      suggested: suggestLens(efs.lens.from([who as never])),
     });
   return {
     folderA: folder('originals'),

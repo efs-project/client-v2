@@ -67,7 +67,7 @@ import { authorLabel } from './who.ts';
 
 import { markOnce } from '../../platform/marks.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
-import { type FolderNav, parentKey, sameParent, viewPath } from './navigation.ts';
+import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
@@ -284,7 +284,7 @@ export class EfsFilesListing extends EfsElement {
       const reader = this.#reader();
       const key =
         efs && folder
-          ? `${parentKey(folder)}|${folder.owner ?? ''}|${kind}|${reader ?? ''}`
+          ? `${parentKey(folder)}|${ownerOf(folder) ?? ''}|${kind}|${reader ?? ''}`
           : undefined;
       if (key === this.#loaded) return;
       this.#loaded = key;
@@ -498,12 +498,14 @@ export class EfsFilesListing extends EfsElement {
 
   /**
    * A place's chain key, as saves' effects name it: a folder's record, or an address's padded word
-   * (the SDK's homeId, read once per address). Undefined until an address's is read.
+   * (the SDK's homeId, read once per address). Undefined until an address's is read, and for a
+   * shared path, which this listing doesn't open yet.
    */
-  #keyOf = (p: ParentRef): string | undefined =>
-    p.kind === 'folder'
-      ? p.directory.toLowerCase()
-      : this.#homeKeys.get().get(p.address.toLowerCase());
+  #keyOf = (p: ParentRef): string | undefined => {
+    if (p.kind === 'folder') return p.directory.toLowerCase();
+    if (p.kind === 'home') return this.#homeKeys.get().get(p.address.toLowerCase());
+    return undefined;
+  };
 
   /** Reads an address's chain key (lazily: the SDK's id code stays out of startup). */
   #readHomeKey(address: string): void {
@@ -592,7 +594,7 @@ export class EfsFilesListing extends EfsElement {
     const kind = this.#kind.get();
     this.#loaded =
       efs && folder
-        ? `${parentKey(folder)}|${folder.owner ?? ''}|${kind}|${this.#reader() ?? ''}`
+        ? `${parentKey(folder)}|${ownerOf(folder) ?? ''}|${kind}|${this.#reader() ?? ''}`
         : undefined;
     return this.#load(efs, folder, kind);
   }
@@ -645,7 +647,7 @@ export class EfsFilesListing extends EfsElement {
           ? html`<span>${t('files.list.size', { size: Number(row.size) })}</span>`
           : nothing
       }
-      ${this.#whose(row, folder.owner)}
+      ${this.#whose(row, ownerOf(folder))}
       ${
         this.#hasDraft(row)
           ? html`<span class="efs-entry-unsaved-note efs-entry-draft">${t('files.list.unsavedEdit')}</span>`
@@ -677,7 +679,7 @@ export class EfsFilesListing extends EfsElement {
     // address's or folder's owner, cleaning up what others put there). Any row, "other" and invalid
     // included: a block masks the name's place, never reading what the entry points at (the SDK
     // plans it from the Lens's heads there), and junk is what an owner most wants gone.
-    const owner = folder.owner;
+    const owner = ownerOf(folder);
     const block =
       writable && owner !== undefined && this.#isMine(owner) && !this.#isMine(row.author)
         ? html`<wa-button
