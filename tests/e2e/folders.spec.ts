@@ -5,6 +5,7 @@
 // the replay carries the result. The fixture seed already has `docs/` at the root.
 
 import { AxeBuilder } from '@axe-core/playwright';
+import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
@@ -617,6 +618,91 @@ test('a path link opens what its names lead to by its own link; a path leading n
     await expect(preview(page)).toContainText('reserved-name');
     await chain.idle(500);
     chain.step('~root/notes: a reserved name, refused before any read');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("a path link carrying the sender's Lens reads its names in that Lens: an entry only the sender shows opens, said to be their view; without it, not there", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-folders-path-lens',
+    "notes/todo.txt by anvil #0; anvil #6 (outside the default Lens) adds notes/shared.txt in #0's notes/ and pet.txt at #0's address. A guest opens both by path links carrying the Lens [#6, #0].",
+  );
+  try {
+    await withNotes(chain);
+    await chain.actAs?.(0, async ({ efs, account }) => ({
+      account0: account,
+      p0: efs.lens.principalOf(account as never) as string,
+    }));
+    await chain.actAs?.(6, async ({ files, lens, writer, efs, account, save }) => {
+      const notes = { kind: 'folder' as const, directory: chain.ids.notes as `0x${string}` };
+      const home = { kind: 'home' as const, address: chain.ids.account0 as `0x${string}` };
+      for (const [folder, name] of [
+        [notes, 'shared.txt'],
+        [home, 'pet.txt'],
+      ] as const) {
+        await save(
+          await files.planCreateFile(efs, writer, {
+            folder,
+            name,
+            content: new TextEncoder().encode(`${name} by #6\n`),
+            lens,
+          }),
+        );
+      }
+      return { p6: efs.lens.principalOf(account as never) as string };
+    });
+    const root = (JSON.parse(chain.deployment) as { root: { directoryRecordId: string } }).root
+      .directoryRecordId;
+    // The sender's view: the sender first, then the folder's (and the address's) creator.
+    const suggested = suggestLens({ principals: [chain.ids.p6, chain.ids.p0] } as never);
+    const go = (hash: string) =>
+      page.evaluate((h) => {
+        location.hash = h;
+      }, hash);
+    const text = preview(page).locator('.efs-preview-text');
+    const notice = page.locator('.efs-suggested-view');
+    const noPath = preview(page).locator('.efs-preview-no-path');
+
+    const pathLink = link({
+      kind: 'path',
+      folder: root as never,
+      names: ['notes', 'shared.txt'],
+      suggested,
+    });
+    await open(page, chain, `./#/${pathLink}`);
+    await expect(text).toHaveText('shared.txt by #6\n');
+    await expect(notice).toContainText("The sender's suggested view");
+    // The file by its own link, still carrying the sender's Lens.
+    await expect.poll(() => new URL(page.url()).hash).toMatch(/^#\/@.+\/~efs\/o\/0x[0-9a-f]{64}$/);
+    chain.step(
+      "A path link with the Lens [#6, #0]: #6's notes/shared.txt opens, said to be their view",
+    );
+
+    await go(`#/~efs/o/${root}/notes/shared.txt`);
+    await expect(noPath).toContainText(/Nothing named\W+shared\.txt\W+is on this path/);
+    await expect(notice).toHaveCount(0);
+    chain.step("The same path in the reader's own view: shared.txt isn't there");
+
+    const homeLink = link({
+      kind: 'home',
+      address: chain.ids.account0 as never,
+      names: ['pet.txt'],
+      suggested,
+    });
+    await go(`#/${homeLink}`);
+    await expect(text).toHaveText('pet.txt by #6\n');
+    await expect(notice).toContainText("The sender's suggested view");
+    await expect.poll(() => new URL(page.url()).hash).toMatch(/^#\/@.+\/~efs\/o\/0x[0-9a-f]{64}$/);
+    chain.step("A home link with names and the Lens [#6, #0]: #6's pet.txt at #0's address opens");
+
+    await go(`#/${chain.ids.account0}/pet.txt`);
+    await expect(noPath).toContainText(/Nothing named\W+pet\.txt\W+is on this path/);
+    await expect(notice).toHaveCount(0);
+    await chain.idle(500);
+    chain.step("The same names at the address in the reader's own view: pet.txt isn't there");
   } finally {
     await chain.finish();
   }

@@ -25,7 +25,7 @@
 
 import type { Efs, HomeLink, Lens, PathLink, Reason } from '@efs/sdk';
 import type { FolderRef, HomeRef, OpenResult, PathOpen } from '@efs/sdk/files';
-import { link as linkOf } from '@efs/sdk/links';
+import { acceptSuggestedLens, link as linkOf } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
@@ -201,7 +201,7 @@ export function objectKindState(
         kind: 'home',
         address: l.address,
         names: l.names,
-        ...(l.lens ? { lens: l.lens } : {}),
+        ...(l.suggested ? { suggested: l.suggested } : {}),
       };
       if (l.names.length > 0) followPath(efs, homeLink, reader, set);
       else openAddress(efs, l, reader, set);
@@ -329,13 +329,17 @@ export function objectKindState(
       try {
         const { openPath } = await loadFiles();
         if (signal.aborted) return;
-        // The Lens is openPath's: the link's own; else you first, then the start folder's
-        // creator, then the default. It comes back with the answer, and the file opens in it.
-        const answer = await openPath(efs, l, {
-          signal,
-          ...(reader ? { reader: reader as never } : {}),
-          base: efs.lens.default,
-        });
+        // A link's suggested Lens is the sender's view, read for this link (plan B): the SDK never
+        // applies a suggestion itself, so it is passed as `lens`, alone (no reader, no base). With
+        // none, openPath's own: you first, then the start folder's creator, then the default. The
+        // Lens comes back with the answer, and the file opens in it.
+        const answer = await openPath(
+          efs,
+          l,
+          l.suggested
+            ? { signal, lens: acceptSuggestedLens(l.suggested) }
+            : { signal, ...(reader ? { reader: reader as never } : {}), base: efs.lens.default },
+        );
         if (signal.aborted) return;
         if (answer.status === 'PRESENT') {
           arrive(l, answer, root);

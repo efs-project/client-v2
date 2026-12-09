@@ -2,7 +2,15 @@
 // (parseLink; object `~efs/o/<id>`, path `~efs/o/<folder>/<name>…`, revision `~efs/v/…`);
 // nothing here parses it by hand.
 
-import type { Address, Lens, LinkRule, LinkTarget, PathLink, WordDetail } from '@efs/sdk';
+import type {
+  Address,
+  Lens,
+  LinkRule,
+  LinkTarget,
+  PathLink,
+  SuggestedLens,
+  WordDetail,
+} from '@efs/sdk';
 import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
 import type { PreviewTarget } from './preview-model.ts';
@@ -53,6 +61,8 @@ export type LinkState =
       readonly address: Address;
       readonly names: readonly string[];
       readonly lens?: Lens;
+      /** The link's suggestion as the SDK parsed it (`lens` is it accepted), for a path below it. */
+      readonly suggested?: SuggestedLens;
       readonly canonical: string;
     };
 
@@ -78,7 +88,9 @@ export function linkState(location: AppLocation): LinkState {
       status: 'home',
       address: target.address,
       names: target.names,
-      ...(target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {}),
+      ...(target.suggested
+        ? { lens: acceptSuggestedLens(target.suggested), suggested: target.suggested }
+        : {}),
       canonical,
     };
   }
