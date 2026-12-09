@@ -84,15 +84,32 @@ export function linkedKey(directory: string): string {
 }
 
 /**
+ * An address's own node (a home the person opened in this tab), beside the root: keyed by the
+ * address, so its folders never share a key with the root's or a linked folder's.
+ */
+export function homeKey(address: string): string {
+  return `@${address.toLowerCase()}`;
+}
+
+/**
  * The keys to open along the trail (the root, each folder on it, the folder on screen). A trail
  * that starts at a folder opened by its link starts at that folder's own node (linkedKey), since
- * its place under the root isn't known. Undefined for a name missing in the middle.
+ * its place under the root isn't known; one that starts at an address (`base`) at that address's
+ * node (homeKey). Undefined for a name missing in the middle.
  */
-export function trailKeys(path: readonly NavStep[]): readonly string[] | undefined {
+export function trailKeys(
+  path: readonly NavStep[],
+  base?: { readonly address: string },
+): readonly string[] | undefined {
   const first = path[0];
   const linked = first?.name === '';
   if (path.slice(linked ? 1 : 0).some((step) => step.name === '')) return undefined;
-  const start = linked && first ? linkedKey(first.folder.directory) : treeKey([]);
+  const start =
+    linked && first
+      ? linkedKey(first.folder.directory)
+      : base
+        ? homeKey(base.address)
+        : treeKey([]);
   const keys = [start];
   const names = path.slice(linked ? 1 : 0).map((s) => s.name);
   for (let i = 1; i <= names.length; i++) keys.push(start + treeKey(names.slice(0, i)));

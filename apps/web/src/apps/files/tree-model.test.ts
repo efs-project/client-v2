@@ -1,7 +1,7 @@
 import type { FolderRef } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
 import type { ListingState } from './folder-model.ts';
-import { linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
+import { homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
 
 const folder = (n: string): FolderRef => ({
   kind: 'folder',
@@ -84,6 +84,20 @@ describe('treeKey and trailKeys', () => {
       { folder: folder('b'), name: 'notes' },
     ];
     expect(trailKeys(steps)).toEqual([treeKey([]), treeKey(['docs']), treeKey(['docs', 'notes'])]);
+  });
+  it("a trail from an address starts at the address's own node, beside the root's", () => {
+    const address = `0x${'ab'.repeat(20)}`;
+    const own = homeKey(address);
+    const steps = [{ folder: folder('a'), name: 'docs' }];
+    expect(trailKeys([], { address })).toEqual([own]);
+    expect(trailKeys(steps, { address })).toEqual([own, own + treeKey(['docs'])]);
+    expect(homeKey(address.toUpperCase())).toBe(own);
+    expect(own.startsWith('/')).toBe(false);
+    expect(own).not.toBe(linkedKey(address));
+    // A folder opened by its own link starts at its own node, whatever the address before it.
+    expect(trailKeys([{ folder: folder('a'), name: '' }], { address })).toEqual([
+      linkedKey(folder('a').directory),
+    ]);
   });
   it('a trail from a folder opened by its link starts at its own node, never at a root key', () => {
     const a = folder('a');

@@ -93,6 +93,27 @@ describe('base: a trail that starts at an address', () => {
     expect(nav.path.get()).toEqual([{ folder: folder('c'), name: '' }]);
   });
 
+  it('every address opened or walked to stays in homes for the tab, leaving it or not', () => {
+    const nav = createFolderNav();
+    const other = { kind: 'home' as const, address: `0x${'cd'.repeat(20)}` as `0x${string}` };
+    nav.arriveHome(home);
+    nav.arrive(undefined);
+    nav.goTo([{ folder: folder('b'), name: 'photos' }], other);
+    nav.resetTo({ folder: folder('c'), name: '' });
+    expect(nav.base.get()).toBeUndefined();
+    expect(nav.homes.get().map((h) => h.address)).toEqual([home.address, other.address]);
+    // Once each, whatever the case; a later read's owner replaces none or an older one, and an
+    // address known only by its id never drops an owner a read saw.
+    const owned = { ...home, owner: '0x01' as never };
+    nav.rememberHome({ ...home, address: home.address.toUpperCase() as `0x${string}` });
+    nav.rememberHome(owned);
+    nav.rememberHome(home);
+    expect(nav.homes.get()).toEqual([owned, other]);
+    const moved = { ...home, owner: '0x02' as never };
+    nav.rememberHome(moved);
+    expect(nav.homes.get()[0]).toBe(moved);
+  });
+
   it('the same place, by kind and id, whatever the case', () => {
     expect(sameParent(folder('a'), { ...folder('A') })).toBe(true);
     expect(sameParent(folder('a'), home)).toBe(false);

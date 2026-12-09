@@ -15,6 +15,7 @@ const X = id('a');
 const sdk = vi.hoisted(() => ({
   folderNames: vi.fn(),
   lookupEntry: vi.fn(),
+  openHome: vi.fn(),
 }));
 vi.mock('@efs/sdk/files', () => sdk);
 
@@ -82,6 +83,7 @@ describe('trailState: a link-opened folder walks once, and a BEHIND walk once mo
     scope = createScope();
     sdk.folderNames.mockReset();
     sdk.lookupEntry.mockReset();
+    sdk.openHome.mockReset();
   });
   afterEach(() => scope.dispose());
 
@@ -94,6 +96,46 @@ describe('trailState: a link-opened folder walks once, and a BEHIND walk once mo
     nav.resetTo({ folder, name: '' });
     await vi.waitFor(() => expect(nav.path.get()[0]?.name).toBe('Guides'));
     expect(nav.path.get()[0]?.named).toEqual({ text: 'Guides', by: id('5'), settled: true });
+  });
+
+  it('a walk that reaches an address opens it and, the names leading back, becomes the trail from it', async () => {
+    const address = `0x${'ab'.repeat(20)}`;
+    const atHome = structuredClone(named);
+    (atHome.rows[0] as { name: { parent: unknown } }).name.parent = { kind: 'home', address };
+    const home = { kind: 'home', address, owner: id('7') };
+    sdk.folderNames.mockResolvedValue(atHome);
+    sdk.openHome.mockResolvedValue({ kind: 'efs.home', status: 'PRESENT', home });
+    sdk.lookupEntry.mockResolvedValue(selected);
+    const { efs } = fakeEfs();
+    const nav = createFolderNav();
+    trailState(fakeHost(efs), nav, scope);
+    nav.resetTo({ folder, name: '' });
+    await vi.waitFor(() => expect(nav.path.get()[0]?.name).toBe('Guides'));
+    // The trail starts at the address (with the owner the open read), which stays in homes.
+    expect(nav.base.get()).toEqual(home);
+    expect(nav.homes.get()).toEqual([home]);
+    // The name is looked up in the address itself, not the root.
+    expect(sdk.lookupEntry.mock.calls[0]?.[1]).toMatchObject({ folder: home, name: 'Guides' });
+  });
+
+  it("an address the walk can't open is still remembered; the walk shows as it ended", async () => {
+    const address = `0x${'ab'.repeat(20)}`;
+    const atHome = structuredClone(named);
+    (atHome.rows[0] as { name: { parent: unknown } }).name.parent = { kind: 'home', address };
+    sdk.folderNames.mockResolvedValue(atHome);
+    sdk.openHome.mockResolvedValue({
+      kind: 'efs.home',
+      status: 'UNKNOWN',
+      reason: { code: 'BEHIND', retry: 'transient' },
+    });
+    const { efs } = fakeEfs();
+    const nav = createFolderNav();
+    const trail = trailState(fakeHost(efs), nav, scope);
+    nav.resetTo({ folder, name: '' });
+    await vi.waitFor(() => expect(trail.shown.get()?.walk.top).toEqual({ kind: 'home', address }));
+    expect(nav.path.get()).toEqual([{ folder, name: '' }]);
+    expect(nav.homes.get()).toEqual([{ kind: 'home', address }]);
+    expect(sdk.lookupEntry).not.toHaveBeenCalled();
   });
 
   it('BEHIND: waits for the catch-up, walks once more by itself, and never twice on its own', async () => {

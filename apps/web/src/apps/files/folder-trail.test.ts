@@ -5,6 +5,7 @@ import {
   type FolderNamesResult,
   type FolderRef,
   lookupEntry,
+  type ParentRef,
 } from '@efs/sdk/files';
 import { type RpcTranscript, replayFetch } from '@efs/sdk/testing';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import {
   rootSteps,
   type TrailReads,
   type TrailWalk,
+  topSteps,
   walkTrail,
 } from './folder-trail.ts';
 
@@ -238,7 +240,8 @@ describe('rootSteps and followsDown: a root trail only when the names lead back 
       },
     };
   }
-  const lensFor = (f: FolderRef) => ({ tag: f.directory.slice(2, 4) }) as unknown as Lens;
+  const lensFor = (f: ParentRef) =>
+    ({ tag: (f as FolderRef).directory.slice(2, 4) }) as unknown as Lens;
   const signal = new AbortController().signal;
 
   it('rootSteps: the names from the root, only for a walk that reached it named at each level', () => {
@@ -264,6 +267,41 @@ describe('rootSteps and followsDown: a root trail only when the names lead back 
     expect(
       await followsDown(down({ [`${ROOT}/Docs`]: 'absent' }), efs, root, steps, lensFor, signal),
     ).toBe('elsewhere');
+  });
+
+  it('topSteps: a walk that ended at an address follows down from it, never as a root trail', async () => {
+    const address = `0x${'ab'.repeat(20)}`;
+    const atHome: TrailWalk = { ...walk, top: { kind: 'home', address } };
+    expect(rootSteps(atHome)).toBeUndefined();
+    const steps = topSteps(atHome) ?? [];
+    expect(steps.map((s) => s.name)).toEqual(['Docs', 'Guides']);
+    expect(topSteps({ ...walk, top: { kind: 'loop' } })).toBeUndefined();
+    const home = { kind: 'home' as const, address: address as never, owner: ME as never };
+    const lookups: string[] = [];
+    const d: DownReads = {
+      async lookupEntry(_efs, entry, o) {
+        const p = entry.folder;
+        const at = p.kind === 'home' ? `home:${p.address}` : (p as FolderRef).directory;
+        lookups.push(`${at}/${entry.name}|${(o.lens as unknown as { tag: string }).tag}`);
+        const next = { [`home:${address}/Docs`]: id('a'), [`${id('a')}/Guides`]: id('x') }[
+          `${at}/${entry.name}`
+        ];
+        return (next
+          ? {
+              kind: 'efs.entry',
+              status: 'PRESENT',
+              selected: { target: { kind: 'folder', directory: next } },
+            }
+          : { kind: 'efs.entry', status: 'ABSENT_PROVEN' }) as unknown as EntryLookup;
+      },
+    };
+    const homeLens = (p: unknown) =>
+      ((p as { kind: string }).kind === 'home'
+        ? { tag: 'home' }
+        : { tag: (p as FolderRef).directory.slice(2, 4) }) as unknown as Lens;
+    expect(await followsDown(d, efs, home, steps, homeLens, signal)).toBe('follows');
+    // The first name is looked up in the address, in its own place Lens.
+    expect(lookups).toEqual([`home:${address}/Docs|home`, `${id('a')}/Guides|aa`]);
   });
 
   it("a lookup that couldn't be made is failed, not elsewhere", async () => {

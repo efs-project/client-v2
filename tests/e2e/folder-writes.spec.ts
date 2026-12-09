@@ -1530,6 +1530,87 @@ test("a folder opened by its link, two levels down: the breadcrumb names the pat
   }
 });
 
+test("a folder named at an address: the tree keeps the address beside Root for the tab, leaving it or not, and selects it when it's on screen", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-trail-home',
+    "anvil #6 (the wallet) makes projects/ at its own address and projects/themes/. projects/ is opened by its object link: the walk up reaches the address and the names lead back down, so the trail is the one from the address (James, 2026-12-08: Root or docs lost the address, and the address's own node dropped him at Root).",
+  );
+  try {
+    await chain.actAs?.(6, async ({ account, files, lens, writer, efs, save: done }) => {
+      const made = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
+        (
+          (await done(
+            await files.planCreateFolder(efs, writer, { folder: parent, name, lens }),
+          )) as { created: import('@efs/sdk/files').FolderRef }
+        ).created;
+      const projects = await made({ kind: 'home', address: account as `0x${string}` }, 'projects');
+      await made(projects, 'themes');
+      return { account6: account, projects: projects.directory as string };
+    });
+    const six = (chain.ids.account6 as string).toLowerCase();
+    const home = page.locator(`efs-files-tree wa-tree-item.efs-tree-folder[data-key="@${six}"]`);
+    const projects = page.locator(
+      `efs-files-tree wa-tree-item.efs-tree-folder[data-key="@${six}/projects"]`,
+    );
+    chain.step('#6 makes projects/ at its own address, and projects/themes/');
+    await openRoot(page, chain);
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).not.toHaveAttribute('open');
+
+    await openByLink(page, chain.ids.projects as string);
+    await expect(crumbs(page)).toHaveCount(2);
+    await expect(crumbs(page).nth(1)).toContainText('projects');
+    // The tree opens along the path from the address, beside Root, and selects projects/.
+    await expect(projects).toHaveAttribute('selected', '');
+    await expect(home.locator('.efs-tree-label').first()).toHaveText(
+      /^0x[0-9a-f]{4}…[0-9a-f]{4}$/i,
+    );
+    await expect(page.locator('efs-files-tree .efs-tree-above')).toHaveCount(0);
+    await expect(row(page, 'themes')).toBeVisible();
+    // Icons: a folder's tile shows its name (it was drawn 0 px tall under its icon).
+    await press(entries(page).locator('wa-radio-group.efs-entries-layout wa-radio[value="icons"]'));
+    await expect(entries(page).locator('ul.efs-entries')).toHaveAttribute('data-layout', 'icons');
+    const name = row(page, 'themes').locator('.efs-entry-name');
+    await expect(name).toBeVisible();
+    expect((await name.boundingBox())?.height ?? 0).toBeGreaterThan(8);
+    await chain.idle(300);
+    chain.step("projects/ by its link: 0x… > projects; the tree's address node holds it, selected");
+
+    // Root: the address stays in the tree.
+    await press(treeFolder(page, 'Root').locator('span.efs-tree-label').first());
+    await expect(page).toHaveURL(/#\/$/);
+    await expect(treeFolder(page, 'Root')).toHaveAttribute('selected', '');
+    await expect(home).toBeVisible();
+    await expect(projects).toBeVisible();
+    await chain.idle(300);
+    chain.step('Root: the address and its folders stay in the tree');
+
+    // The address's own node opens the address, and is the node selected there.
+    await press(home.locator('span.efs-tree-label').first());
+    await expect(page).toHaveURL(new RegExp(`#/${six}$`, 'i'));
+    await expect(home).toHaveAttribute('selected', '');
+    await expect(row(page, 'projects')).toBeVisible();
+    await chain.idle(300);
+    chain.step("The address's node: the address opens, its node selected, never Root");
+
+    // A folder under it opens with the trail from the address.
+    await press(projects.locator('span.efs-tree-label').first());
+    await expect(projects).toHaveAttribute('selected', '');
+    await expect(crumbs(page)).toHaveCount(2);
+    await expect(row(page, 'themes')).toBeVisible();
+    const axe = await new AxeBuilder({ page })
+      .include('efs-files-tree')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    await chain.idle(300);
+    chain.step('projects/ in the tree: opened from the address, its trail kept');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test("a folder opened by its link whose names loop: the path above is shown as a loop, never as one from the root, and a folder can't be restored there", async ({
   page,
 }) => {

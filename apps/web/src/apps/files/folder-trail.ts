@@ -20,6 +20,7 @@ import type {
   FolderNamesOpts,
   FolderNamesResult,
   FolderRef,
+  ParentRef,
   ReadOpts,
 } from '@efs/sdk/files';
 import { NO_RECORD } from '../../ui/outcome.ts';
@@ -178,7 +179,15 @@ export interface RootStep {
 
 /** The walked path as steps from the realm's root, when the walk reached it with a name at each level. */
 export function rootSteps(walk: TrailWalk): readonly RootStep[] | undefined {
-  if (walk.top?.kind !== 'root') return undefined;
+  return walk.top?.kind === 'root' ? topSteps(walk) : undefined;
+}
+
+/**
+ * The walked path as steps from where it ended, the realm's root or an address (a home), when the
+ * walk reached it with a name at each level.
+ */
+export function topSteps(walk: TrailWalk): readonly RootStep[] | undefined {
+  if (walk.top?.kind !== 'root' && walk.top?.kind !== 'home') return undefined;
   const steps: RootStep[] = [];
   for (const f of walk.folders) {
     if (!f.name) return undefined;
@@ -193,7 +202,7 @@ export interface DownReads {
 }
 
 /**
- * Whether following `steps`' names down from the realm's root, each in its folder's place Lens (as
+ * Whether following `steps`' names down from the realm's root (or an address), each in its folder's place Lens (as
  * the tree lists it), lands on each step's folder in turn (PM, 2026-11-27). The walk up chose each
  * name by the name rule, but another author's entry at that name can win the Lens's choice on the
  * way down: then "Root > A > B" would claim a path the tree won't follow. `elsewhere`: some name
@@ -202,12 +211,12 @@ export interface DownReads {
 export async function followsDown(
   reads: DownReads,
   efs: Efs,
-  root: FolderRef,
+  root: ParentRef,
   steps: readonly RootStep[],
-  lensFor: (folder: FolderRef) => Lens,
+  lensFor: (folder: ParentRef) => Lens,
   signal: AbortSignal,
 ): Promise<'follows' | 'elsewhere' | { readonly failed: Reason } | undefined> {
-  let parent = root;
+  let parent: ParentRef = root;
   for (const step of steps) {
     let answer: EntryLookup;
     try {

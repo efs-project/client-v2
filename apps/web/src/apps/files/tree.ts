@@ -17,7 +17,7 @@
 //   only the file's reads): the root opens then, or when the person opens it themselves.
 
 import type { Efs } from '@efs/sdk';
-import type { FolderRef } from '@efs/sdk/files';
+import type { HomeRef, ParentRef } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -39,20 +39,24 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
-import { linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
+import { homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
 import { shortId } from './who.ts';
 
+const loadFiles = async () => import('@efs/sdk/files');
 const loadReads = async (): Promise<FolderReads> => {
-  const { listFolder } = await import('@efs/sdk/files');
+  const { listFolder } = await loadFiles();
   return { listFolder };
 };
 
 const ROOT = treeKey([]);
 
 interface Placed {
-  readonly folder: FolderRef;
-  /** The trail to it from the root (empty for the root). */
+  /** The folder, or for an address's own node the address. */
+  readonly folder: ParentRef;
+  /** The trail to it from its start, the root or `base` (empty for the start itself). */
   readonly path: readonly NavStep[];
+  /** The address the trail starts at, for a node at or below one; undefined below the root. */
+  readonly base?: HomeRef;
 }
 
 export class EfsFilesTree extends EfsElement {
@@ -93,7 +97,7 @@ export class EfsFilesTree extends EfsElement {
     // The trail: every folder on it opens (and is read), so the folder on screen shows selected.
     // Only once the person browses: until then the tree reads nothing.
     effect(scope, () => {
-      const keys = trailKeys(this.nav.path.get());
+      const keys = trailKeys(this.nav.path.get(), this.nav.base.get());
       if (!keys || !this.nav.browsing.get()) return;
       queueMicrotask(() => {
         const open = new Set(this.#expanded.get());
@@ -114,7 +118,16 @@ export class EfsFilesTree extends EfsElement {
         if (p.state !== 'COMPLETE' || this.#synced.has(p.sequenceId)) continue;
         this.#synced.add(p.sequenceId);
         const touched = [...this.#placed].filter(
-          ([key, at]) => this.#nodes.get().has(key) && touchesFolder(p.effect, at.folder.directory),
+          ([key, at]) =>
+            this.#nodes.get().has(key) &&
+            touchesFolder(
+              p.effect,
+              at.folder.kind === 'folder'
+                ? at.folder.directory
+                : at.folder.kind === 'home'
+                  ? at.folder.address
+                  : '',
+            ),
         );
         if (touched.length > 0)
           queueMicrotask(() => {
@@ -159,9 +172,13 @@ export class EfsFilesTree extends EfsElement {
     const run = new AbortController();
     this.#runs.set(key, run);
     this.#setNode(key, { phase: 'loading' });
-    const o = { lens: placeLens(efs, at.folder, readerOf(this.host)), kinds: ['folder'] as const };
-    loadReads()
-      .then((reads) => startListing(reads, efs, at.folder, o, run.signal))
+    const reader = readerOf(this.host);
+    this.#owned(efs, key, at, reader, run.signal)
+      .then(async (place) => {
+        if (!place) return undefined;
+        const o = { lens: placeLens(efs, place.folder, reader), kinds: ['folder'] as const };
+        return startListing(await loadReads(), efs, place.folder, o, run.signal);
+      })
       .then((s) => {
         if (s && !run.signal.aborted) this.#setNode(key, s);
       })
@@ -173,6 +190,35 @@ export class EfsFilesTree extends EfsElement {
           reason: { code: 'CLIENT_ERROR', retry: 'transient' } as never,
         });
       });
+  }
+
+  /**
+   * The node's place with its owner: an address known only by its id (remembered from a walk that
+   * couldn't open it) is opened first, so its own folders are in the Lens it's listed in.
+   */
+  async #owned(
+    efs: Efs,
+    key: string,
+    at: Placed,
+    reader: string | undefined,
+    signal: AbortSignal,
+  ): Promise<Placed | undefined> {
+    if (at.folder.kind !== 'home' || at.folder.owner) return at;
+    const { openHome } = await loadFiles();
+    const opened = await openHome(efs, at.folder.address, {
+      signal,
+      ...(reader ? { reader: reader as never } : {}),
+      base: efs.lens.default,
+    });
+    if (signal.aborted) return undefined;
+    if (opened.status !== 'PRESENT') {
+      this.#setNode(key, { phase: 'unknown', reason: opened.reason });
+      return undefined;
+    }
+    this.nav.rememberHome(opened.home);
+    const placed: Placed = { ...at, folder: opened.home, base: opened.home };
+    this.#placed.set(key, placed);
+    return placed;
   }
 
   /** "More folders…": the node's next page. */
@@ -217,7 +263,7 @@ export class EfsFilesTree extends EfsElement {
   /** The node of the folder on screen, if it sits in the tree (not one opened by its link). */
   #currentKey(): string | undefined {
     const location = this.host.location.get();
-    const keys = trailKeys(this.nav.path.get());
+    const keys = trailKeys(this.nav.path.get(), this.nav.base.get());
     if (!keys) return undefined;
     if (location.kind === 'realm' && location.link === '') return ROOT;
     return keys.at(-1);
@@ -245,15 +291,26 @@ export class EfsFilesTree extends EfsElement {
     if (!at) return;
     const last = at.path.at(-1);
     if (!last) {
+      // An address's own node opens the address; the root's, the root.
+      if (at.base) {
+        this.host.openLink(link({ kind: 'home', address: at.base.address, names: [] }));
+        return;
+      }
       this.nav.back(0);
       this.host.openLink('');
       return;
     }
-    this.nav.goTo(at.path);
+    this.nav.goTo(at.path, at.base);
     this.host.openLink(link({ kind: 'object', subject: last.folder.directory as never }));
   };
 
-  #item(key: string, at: Placed, label: string, current: string | undefined): unknown {
+  #item(
+    key: string,
+    at: Placed,
+    label: string,
+    current: string | undefined,
+    icon: 'folder' | 'house' = 'folder',
+  ): unknown {
     const t = this.host.translator.t.bind(this.host.translator);
     this.#placed.set(key, at);
     const view = treeView(this.#nodes.get().get(key));
@@ -315,12 +372,18 @@ export class EfsFilesTree extends EfsElement {
         if (own(e)) this.#setExpanded(key, false);
       }}
     >
-      ${appIcon('folder')} <span class="efs-tree-label" translate="no" dir="auto">${label}</span>
+      ${appIcon(icon)}
+      <span class="efs-tree-label" translate="no" dir=${icon === 'house' ? 'ltr' : 'auto'}>${label}</span>
       ${reading}
       ${view.folders.map((f) => {
         const path = [...at.path, { folder: f.folder, name: f.name }];
         // Below its parent's own key (the root's is "", so a root key is the names from the root).
-        return this.#item(key + treeKey([f.name]), { folder: f.folder, path }, f.name, current);
+        return this.#item(
+          key + treeKey([f.name]),
+          { folder: f.folder, path, ...(at.base ? { base: at.base } : {}) },
+          f.name,
+          current,
+        );
       })}
       ${tail}
     </wa-tree-item>`;
@@ -406,6 +469,17 @@ export class EfsFilesTree extends EfsElement {
       @wa-selection-change=${this.#onSelect}
     >
       ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, t('files.location.root'), current)}
+      ${this.nav.homes
+        .get()
+        .map((home) =>
+          this.#item(
+            homeKey(home.address),
+            { folder: home, path: [], base: home },
+            shortId(home.address),
+            current,
+            'house',
+          ),
+        )}
       ${walked ? this.#above(walked, current) : nothing}
     </wa-tree>`;
   }

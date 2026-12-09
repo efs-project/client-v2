@@ -35,6 +35,13 @@ export interface FolderNav {
   /** The URL arrived at an address: its entries are listed, and the trail starts there. */
   arriveHome(home: HomeRef): void;
   /**
+   * Every address the person opened or came through in this tab, in that order (tab memory only):
+   * the tree keeps each beside the root, so leaving one never loses the way back.
+   */
+  readonly homes: ReadonlySignal<readonly HomeRef[]>;
+  /** Keeps an address in `homes` (once, whatever its case; with the owner a read saw, when one did). */
+  rememberHome(home: HomeRef): void;
+  /**
    * Whether the person has been browsing folders in this tab (they opened the realm's root). Until
    * then a file link opened fresh lists nothing: no reads it doesn't need.
    */
@@ -146,6 +153,20 @@ export function ownerOf(p: ParentRef): PrincipalId | undefined {
 export function createFolderNav(): FolderNav {
   const path = state<readonly NavStep[]>([]);
   const base = state<HomeRef | undefined>(undefined);
+  const homes = state<readonly HomeRef[]>([]);
+  const rememberHome = (home: HomeRef) => {
+    const id = home.address.toLowerCase();
+    const now = homes.get();
+    const at = now.findIndex((h) => h.address.toLowerCase() === id);
+    if (at < 0) {
+      homes.set([...now, home]);
+      return;
+    }
+    // The newest read's owner wins (it can change: a Safe deployed, a delegation set); a home
+    // known only by its address never replaces one a read saw.
+    if (!home.owner || now[at]?.owner === home.owner) return;
+    homes.set(now.map((h, i) => (i === at ? home : h)));
+  };
   const browsing = state(false);
   const lenses = new Map<string, Lens>();
   const names = state<ReadonlyMap<string, string>>(new Map());
@@ -209,8 +230,11 @@ export function createFolderNav(): FolderNav {
     },
     path,
     base,
+    homes,
+    rememberHome,
     arriveHome(home) {
       browsing.set(true);
+      rememberHome(home);
       const now = base.get();
       if (
         !now ||
@@ -237,6 +261,7 @@ export function createFolderNav(): FolderNav {
     },
     goTo(steps, home) {
       browsing.set(true);
+      if (home) rememberHome(home);
       if (base.get() !== home) base.set(home);
       path.set([...steps]);
     },

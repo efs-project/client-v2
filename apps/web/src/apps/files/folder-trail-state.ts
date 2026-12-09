@@ -3,15 +3,16 @@
 // time, for the folder the trail starts at, only when that folder came in by its link (a trail the
 // person clicked through is never rewritten).
 //
-// - The walk shows as it grows. When it reaches the realm's root and the names lead back down to
-//   the folder in this view's Lens, the trail becomes the trail from the root (the tree opens along
-//   it, as for one clicked through); otherwise it stays this walk, shown with what's above it.
+// - The walk shows as it grows. When it reaches the realm's root (or an address) and the names
+//   lead back down to the folder in this view's Lens, the trail becomes the trail from there (the
+//   tree opens along it, as for one clicked through); otherwise it stays this walk, shown with
+//   what's above it. An address it reaches stays in the tree for the tab (FolderNav.homes).
 // - Levels already read are kept for the tab, per reader, so walking from a folder on the path is
 //   instant; a save that lands forgets them (a rename or a move may have changed them).
 // - Reads nothing it doesn't need: no walk for a trail that has names, and no polling.
 
-import type { PrincipalId } from '@efs/sdk';
-import type { FolderNameRow, FolderNamesResult, FolderRef } from '@efs/sdk/files';
+import type { Address, PrincipalId } from '@efs/sdk';
+import type { FolderNameRow, FolderNamesResult, HomeRef, ParentRef } from '@efs/sdk/files';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { CatchUpRetry } from '../../shell/catch-up.ts';
@@ -22,9 +23,9 @@ import { placeLens, rootFolder } from './folder-model.ts';
 import {
   type DownReads,
   followsDown,
-  rootSteps,
   type TrailReads,
   type TrailWalk,
+  topSteps,
   walkTrail,
 } from './folder-trail.ts';
 import type { FolderNav } from './navigation.ts';
@@ -132,13 +133,13 @@ export function trailState(host: AppHost, nav: FolderNav, scope: OwnerScope): Tr
       }
     };
     const reader = account ? (efs.lens.principalOf(account as never) as PrincipalId) : undefined;
-    const lensFor = (folder: FolderRef) => placeLens(efs, folder, account);
+    const lensFor = (folder: ParentRef) => placeLens(efs, folder, account);
     const root = rootFolder(efs);
     queueMicrotask(() => {
       if (!mine.signal.aborted) shown.set({ start: id, walk: { folders: [], top: undefined } });
     });
     void (async () => {
-      const { folderNames, lookupEntry } = await loadFiles();
+      const { folderNames, lookupEntry, openHome } = await loadFiles();
       if (mine.signal.aborted) return;
       const reads: TrailReads = { folderNames: keptReads(folderNames as never, kept) };
       const walk = await walkTrail(reads, efs, start, {
@@ -151,14 +152,34 @@ export function trailState(host: AppHost, nav: FolderNav, scope: OwnerScope): Tr
         },
       });
       if (!walk || mine.signal.aborted) return;
-      const steps = rootSteps(walk);
+      // An address the walk reached stays in the tree for the tab, whatever the names below do;
+      // opened first, so its own entries (its owner's) are in the Lens the names are followed in.
+      let home: HomeRef | undefined;
+      if (walk.top?.kind === 'home') {
+        const address = walk.top.address as Address;
+        const opened = await openHome(efs, address, {
+          signal: mine.signal,
+          ...(account ? { reader: account as never } : {}),
+          base: efs.lens.default,
+        });
+        if (mine.signal.aborted) return;
+        home = opened.status === 'PRESENT' ? opened.home : { kind: 'home', address };
+        nav.rememberHome(home);
+        // Not opened: the walk is shown as it ended, at the address (never as a root trail).
+        if (opened.status !== 'PRESENT') {
+          finish(walk);
+          return;
+        }
+      }
+      const steps = topSteps(walk);
       if (!steps) {
         finish(walk);
         return;
       }
-      // Reached the root: only a path the names follow back down is shown as one from the root.
+      // Reached the root (or an address): only a path the names follow back down is shown as one
+      // from there.
       const down: DownReads = { lookupEntry: lookupEntry as never };
-      const follows = await followsDown(down, efs, root, steps, lensFor, mine.signal);
+      const follows = await followsDown(down, efs, home ?? root, steps, lensFor, mine.signal);
       if (follows === undefined || mine.signal.aborted) return;
       if (follows === 'follows') {
         const now = nav.path.get();
@@ -168,7 +189,10 @@ export function trailState(host: AppHost, nav: FolderNav, scope: OwnerScope): Tr
           now[0]?.name === '' &&
           now[0].folder.directory.toLowerCase() === id
         ) {
-          nav.goTo(steps.map((s) => ({ folder: s.folder, name: s.name, named: s.named })));
+          nav.goTo(
+            steps.map((s) => ({ folder: s.folder, name: s.name, named: s.named })),
+            home,
+          );
         }
         shown.set({ start: id, walk });
         return;
