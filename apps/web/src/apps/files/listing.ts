@@ -71,7 +71,7 @@ import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navi
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
-import { fileLink, linkState, waitsForName } from './target.ts';
+import { addressLinkLine, fileLink, linkState, waitsForName } from './target.ts';
 
 const loadReads = async (): Promise<FolderReads> => {
   const { listFolder } = await import('@efs/sdk/files');
@@ -1014,9 +1014,17 @@ export class EfsFilesListing extends EfsElement {
         </div>
       </div>`;
     }
-    if (namesBelowAddress(location)) {
+    const below = addressLinkLine(linkState(location), this.object.kind.get());
+    if (below === 'looking') {
+      return html`<div class="efs-listing">
+        <p class="efs-quiet" role="status"><wa-spinner></wa-spinner> ${t('files.list.loading')}</p>
+      </div>`;
+    }
+    if (below) {
       return html`<div class="wa-stack wa-gap-s efs-listing">
-        <p class="efs-quiet efs-entries-no-place" role="status">${t('files.list.linkNotPlace')}</p>
+        <p class="efs-quiet efs-entries-no-place" role="status">
+          ${t(below === 'nowhere' ? 'files.list.linkNotPlace' : 'files.list.linkUnread')}
+        </p>
         <div>
           <wa-button size="s" class="efs-entries-browse" @click=${() => this.host.openLink('')}
             ><span slot="start">${appIcon('folder')}</span>${t('files.list.browse')}</wa-button

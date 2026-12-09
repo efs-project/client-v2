@@ -1,6 +1,7 @@
 import { link } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
 import {
+  addressLinkLine,
   linkState,
   placeLink,
   readableLink,
@@ -230,5 +231,28 @@ describe('place links (PM 2026-12-09)', () => {
     });
     // Anything else is shown as parsed.
     expect(shownLink(named, { status: 'pending' })).toBe(named);
+  });
+});
+
+describe('addressLinkLine: what Entries says under an address with names below it (PM 2026-12-09)', () => {
+  const home = at(`0x${'ab'.repeat(20)}/Docs/a.txt`);
+  it('is the loading line while the names are looked up, never "leads nowhere" before the answer', () => {
+    expect(home.status).toBe('home');
+    expect(addressLinkLine(home, { status: 'pending' })).toBe('looking');
+    expect(addressLinkLine(home, { status: 'none' })).toBe('looking');
+  });
+  it('says the link leads nowhere only once the lookup answered so, and unread when it could not answer', () => {
+    expect(addressLinkLine(home, { status: 'noPath', why: 'absent', name: 'Docs' })).toBe(
+      'nowhere',
+    );
+    expect(addressLinkLine(home, { status: 'absent' })).toBe('nowhere');
+    expect(addressLinkLine(home, { status: 'invalid', reason: {} as never })).toBe('nowhere');
+    expect(addressLinkLine(home, { status: 'unknown', reason: {} as never })).toBe('unread');
+  });
+  it('is nothing for an address with no names, or any other link', () => {
+    const list = at(`0x${'ab'.repeat(20)}/`);
+    expect(addressLinkLine(list, { status: 'pending' })).toBeUndefined();
+    const place = at('guide/');
+    expect(addressLinkLine(place, { status: 'pending' })).toBeUndefined();
   });
 });

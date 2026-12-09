@@ -203,6 +203,30 @@ export function shownLink(l: LinkState, kind: ObjectKind): LinkState {
  * (a file beside its path, a folder, or the path below) decides what is listed, so a read of the
  * place left behind would be thrown away (PM 2026-12-09).
  */
+/**
+ * What Entries says under an address link with names below it (`#/0x…/Docs/a.txt`), which lists
+ * no place: `looking` while the names are looked up (the loading line: a link that leads to a
+ * folder opens it by its own link once the read answers), `nowhere` once the lookup has answered
+ * that they lead nowhere or the link is invalid, `unread` when the read couldn't answer (the
+ * Preview has Try again). Undefined for any other link (PM 2026-12-09).
+ */
+export function addressLinkLine(
+  l: LinkState,
+  kind: ObjectKind,
+): 'looking' | 'nowhere' | 'unread' | undefined {
+  if (l.status !== 'home' || l.names.length === 0) return undefined;
+  switch (kind.status) {
+    case 'noPath':
+    case 'absent':
+    case 'invalid':
+      return 'nowhere';
+    case 'unknown':
+      return 'unread';
+    default:
+      return 'looking';
+  }
+}
+
 export function waitsForName(l: LinkState, kind: ObjectKind): boolean {
   return l.status === 'named' && kind.status === 'pending';
 }
