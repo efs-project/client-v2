@@ -2,7 +2,6 @@
 // (overview / entries / preview) as plain data, so a configurable layout later is a settings
 // change. Loaded lazily by the shell; everything it starts belongs to the scope it is given.
 
-import { link as linkOf } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppEntry, AppHost, AppMount, PaneLayout, ViewDescriptor } from '../../shell/apps.ts';
 import { effect } from '../../state/effect.ts';
@@ -19,7 +18,7 @@ import type { EfsFilesOverview } from './overview.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
-import { type LinkState, linkState, sameLink } from './target.ts';
+import { type LinkState, linkState, placeLink, sameLink, shownLink } from './target.ts';
 import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
 import type { EfsFilesTree } from './tree.ts';
@@ -206,12 +205,13 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   effect(scope, () => {
     const now = link.get();
     const location = host.location.get();
-    if (
-      (now.status === 'target' || now.status === 'topic') &&
-      location.kind === 'realm' &&
-      now.canonical !== location.link
-    ) {
-      queueMicrotask(() => host.openLink(now.canonical, { replace: true }));
+    if (location.kind !== 'realm') return;
+    // A file opened by its readable link keeps that link (its object link is only inside).
+    const shown = now.status === 'target' ? (now.readable ?? now.canonical) : undefined;
+    const canonical =
+      shown ?? (now.status === 'topic' || now.status === 'named' ? now.canonical : undefined);
+    if (canonical !== undefined && canonical !== location.link) {
+      queueMicrotask(() => host.openLink(canonical, { replace: true }));
     }
   });
   element.start(scope);
@@ -226,7 +226,11 @@ export const entry: AppEntry = {
     const nav = createFolderNav();
     // The path above a folder opened by its link, for the location bar and the tree.
     const trail = trailState(host, nav, scope);
-    const link = computed(() => linkState(host.location.get()));
+    // The route's link as parsed, and as shown: a name link that found a file is that file
+    // (target.ts shownLink). Only the object resolver reads the parsed one.
+    const parsedLink = computed(() => linkState(host.location.get()));
+    const object = objectKindState(host, parsedLink, nav, scope);
+    const link = computed(() => shownLink(parsedLink.get(), object.kind.get()));
     const opened = state<PlaceOpened | undefined>(undefined);
     const place = computed<PlaceLink | undefined>(() => {
       const l = link.get();
@@ -242,7 +246,7 @@ export const entry: AppEntry = {
     const openTag = (words: readonly string[]) => {
       wantPlain = words.length === 1 ? words[0] : undefined;
       try {
-        host.openLink(linkOf({ kind: 'topic', segments: words, words }));
+        host.openLink(placeLink(words));
       } catch (error) {
         console.error(error);
       }
@@ -259,7 +263,7 @@ export const entry: AppEntry = {
       nav,
       trail,
       link,
-      object: objectKindState(host, link, nav, scope),
+      object,
       composer,
       shown: state<ShownListing | undefined>(undefined),
       place,

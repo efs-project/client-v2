@@ -6,7 +6,6 @@
 
 import type { Efs } from '@efs/sdk';
 import type { PathRef } from '@efs/sdk/files';
-import { link as linkOf } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
@@ -16,6 +15,7 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
+import { placeLink } from './target.ts';
 import {
   aboutCount,
   fromPlacesPage,
@@ -130,7 +130,7 @@ export class EfsFilesSubpaths extends EfsElement {
     const open = (word: string) => {
       const words = [...path.words, word];
       try {
-        this.host.openLink(linkOf({ kind: 'topic', segments: words, words }));
+        this.host.openLink(placeLink(words));
       } catch (error) {
         console.error(error);
       }

@@ -173,8 +173,9 @@ test('the retired old forms are plain paths: never redirected', async ({ page })
       ...words,
     ]);
     await expect(page.locator('efs-files-listing')).toBeVisible();
-    // Only the address bar's canonical form (no trailing slash), never another network or app.
-    await expect.poll(() => hash(page)).toBe(given.replace(/\/$/, ''));
+    // Only the address bar's canonical form (a place keeps its trailing slash), never another
+    // network or app.
+    await expect.poll(() => hash(page)).toBe(given);
   }
 });
 
@@ -186,14 +187,14 @@ test('the start link at a shared path: the bare address opens it on its Overview
   await rpcDown(page);
   await page.goto('./');
   await booted(page);
-  // The address bar's canonical form drops the slash; it is still the start link (PM 2026-12-09).
-  await expect.poll(() => hash(page)).toBe('#/humanode');
+  // A place is written with its trailing slash (PM 2026-12-09): the start link as configured.
+  await expect.poll(() => hash(page)).toBe('#/humanode/');
   await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   // Any other path opens on its Entries, as before.
-  await page.goto('./#/humanode/themes');
+  await page.goto('./#/humanode/themes/');
   await booted(page);
   await expect(page.getByRole('tab', { name: 'Entries' })).toHaveAttribute('aria-selected', 'true');
 });

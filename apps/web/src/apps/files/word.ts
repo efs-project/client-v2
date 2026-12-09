@@ -12,7 +12,6 @@
 // - Reads run one after another (one group at a time), so a replay sees them in one order.
 
 import type { Efs } from '@efs/sdk';
-import { link as linkOf } from '@efs/sdk/links';
 import type { PlaceCountRow, TopicRow, TopicView } from '@efs/sdk/tags';
 import { markOnce } from '../../platform/marks.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
@@ -31,6 +30,7 @@ import { type NameRead, nameOf, readFileNames } from './names.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import { placeLink } from './target.ts';
 import {
   kindControl,
   openThing,
@@ -284,7 +284,7 @@ export class EfsFilesWord extends EfsElement {
       return;
     }
     try {
-      this.host.openLink(linkOf({ kind: 'topic', segments: words, words }));
+      this.host.openLink(placeLink(words));
     } catch (error) {
       console.error(error);
     }

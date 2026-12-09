@@ -504,7 +504,7 @@ test('a first file at a shared path nobody registered: New text file and Write a
   try {
     await openRoot(page, chain);
     await page.evaluate(() => {
-      location.hash = '#/fresh/place';
+      location.hash = '#/fresh/place/';
     });
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     const registers =

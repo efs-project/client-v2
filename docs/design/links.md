@@ -20,8 +20,8 @@ redirects (`apps/web/src/shell/shell.ts`).
 | `#` alone, no fragment, or an in-page anchor (no `/`) | the default network's root | `#efs-main` |
 
 - **`<link>`** is the SDK's: an object link `~efs/o/<id>`, a revision `~efs/v/<record>`, a path from
-  a folder's id, an address and the names below it, or a topic (bare words, `cars/tesla`). Bare
-  words stay topics until the "folders are tags" talk (C1).
+  a folder's id, an address and the names below it, or bare words: a shared path or a name at one
+  (below).
 - **The head** is a network's `shortName` in `efs.config.json` (lowercase, starting with a letter,
   as ethereum-lists/chains spells it: `sep`, `arb1`), else its chain number. Each network's head is
   unique in a config: a second network with the same head is refused with a settings issue, never
@@ -36,6 +36,30 @@ redirects (`apps/web/src/shell/shell.ts`).
   after it and `?params`; the client keeps them in the link but acts on none of them yet (every
   link opens in the File Browser).
 - `~efs` is reserved: no name can take it, so an app route never collides with a link.
+
+## Links at a shared path
+
+Bare words are read with the SDK's shared-path grammar (`parseLink(…, { paths: true })`, its
+default fold; PM 2026-12-09):
+
+| Link | What it opens |
+|---|---|
+| `#/humanode/` | the shared path `humanode/` (a tag that is also a path): its named entries, its look, its sub-paths |
+| `#/humanode/README.md` | the file named `README.md` at `humanode/`, case kept; the address bar keeps this link |
+| `#/humanode/getting-started` | a name first: when nothing at `humanode/` is named that, the sub-path `humanode/getting-started/` |
+| `#/notes` | the same at the realm's root: a name there first (a folder opens by its own link), else the path `notes/` |
+
+- **A place is written with its trailing `/`**: the address bar, Copy link, the location bar's
+  words, the tree, sub-path rows and every tag link the app writes (`placeLink`, the SDK's
+  `link({ kind: 'place' })`). Both forms are read.
+- **A file listed at a path links by its readable name** (`readableLink`); a name the SDK can't
+  write as a link falls back to the file's object link. Opened that way, the Preview shows the file
+  with its object link inside (drafts and the save banner key on it) and the address bar keeps the
+  readable link; Entries lists the path beside it.
+- **A name looked up and not found** (or hidden there) opens the sub-path, by its link with the
+  slash. A read that can't answer says so with Try again; it never falls through to the sub-path.
+- **Address links** (`#/0x…/…`) keep the home grammar: the names below an address, case kept. The
+  SDK also reads them as an address's paths of words, which the client has no reader for yet.
 
 ## The address bar and copies
 
@@ -69,8 +93,8 @@ never add a head for them. A link that doesn't parse says so in the view, as any
 
 ## Not yet
 
-- Readable folder paths in the address bar, and paths from the shared root, wait for the tag talk.
-- "Copy permanent link" beside a readable path waits for readable paths: today every link the
-  app opens is already the permanent object link.
+- Readable links for folders under the root, and an address's paths of words, wait for the tag talk.
+- "Copy permanent link" beside a readable link at a path (the file's object link): a name can be
+  moved, its object link can't.
 - A link names the chain, not the ledger: the head names only the chain, so a link follows
   whichever ledger the site sets up for that chain. On the tag-talk agenda (PM, 2026-12-08).

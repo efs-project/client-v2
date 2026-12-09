@@ -23,7 +23,7 @@
 // never an earlier answer. So nothing acting on it (the listing following the URL with its trail)
 // can mistake the folder just left for the one arrived at, or "no reader yet" for an answer.
 
-import type { Efs, HomeLink, Lens, PathLink, Reason } from '@efs/sdk';
+import type { Efs, HomeLink, Lens, PathLink, Reason, SubjectId } from '@efs/sdk';
 import type { FolderRef, HomeRef, OpenResult, PathOpen, PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link as linkOf } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
@@ -32,9 +32,9 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
 import { LENS_TOO_WIDE } from '../../ui/outcome.ts';
-import { rootFolder } from './folder-model.ts';
+import { placeLens, rootFolder } from './folder-model.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
-import type { LinkState } from './target.ts';
+import { type LinkState, placeLink } from './target.ts';
 
 export type ObjectKind =
   /** Not an object link (a revision link, the realm root, an app route): nothing to resolve. */
@@ -48,8 +48,17 @@ export type ObjectKind =
   | { readonly status: 'path'; readonly path: PathRef }
   /** An address (a home): its owner as of the read, and the Lens to list it in (openHome's). */
   | { readonly status: 'home'; readonly home: HomeRef; readonly lens: Lens }
-  /** A file, opened under `lens` (its HEAD may still be absent under it). */
-  | { readonly status: 'file'; readonly open: OpenResult; readonly lens: Lens | undefined }
+  /**
+   * A file, opened under `lens` (its HEAD may still be absent under it). `named`: it was found by a
+   * name link (`#/humanode/README.md`): its subject, and the shared path it is named at (none at
+   * the realm's root).
+   */
+  | {
+      readonly status: 'file';
+      readonly open: OpenResult;
+      readonly lens: Lens | undefined;
+      readonly named?: { readonly subject: SubjectId; readonly at?: PathRef };
+    }
   /** Nothing has this id (no folder record, no created subject), as of the read. */
   | { readonly status: 'absent' }
   | { readonly status: 'invalid'; readonly reason: Reason }
@@ -168,18 +177,19 @@ export function objectKindState(
   const readerFor = (l: LinkState) =>
     (l.status === 'target' && !l.lens) ||
     (l.status === 'path' && !l.link.suggested) ||
-    (l.status === 'home' && !l.lens)
+    (l.status === 'home' && !l.lens) ||
+    (l.status === 'named' && !l.lens)
       ? readerOf(host)
       : undefined;
   const keyOf = (l: LinkState, reader: string | undefined) =>
-    l.status === 'target' || l.status === 'path' || l.status === 'home'
+    l.status === 'target' || l.status === 'path' || l.status === 'home' || l.status === 'named'
       ? `${l.canonical}|${reader ?? ''}`
       : l.status;
   const kind = computed<ObjectKind>(() => {
     const l = link.get();
     const efs = verifiedEfs(host.reader.get());
     const a = answer.get();
-    if (l.status === 'path' || l.status === 'home') {
+    if (l.status === 'path' || l.status === 'home' || l.status === 'named') {
       return a.key === keyOf(l, readerFor(l)) && a.efs === efs ? a.kind : { status: 'pending' };
     }
     if (l.status === 'topic')
@@ -203,6 +213,10 @@ export function objectKindState(
     const set = (k: ObjectKind) => answer.set({ key, efs, kind: k });
     if (efs && l.status === 'path') {
       followPath(efs, l.link, reader, set);
+      return;
+    }
+    if (efs && l.status === 'named') {
+      followName(efs, l, reader, set);
       return;
     }
     if (efs && l.status === 'home') {
@@ -355,6 +369,78 @@ export function objectKindState(
           return;
         }
         set(pathKind(answer, l.names));
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error(error);
+        set({ status: 'unknown', reason: { code: 'CLIENT_ERROR', retry: 'transient' } as Reason });
+      }
+    })();
+  };
+  /**
+   * A name link (`#/humanode/README.md`, `#/notes`): the name is looked up first at its parent (a
+   * shared path, else the realm's root), case kept, in that place's Lens. A file opens here and the
+   * readable link stays in the address bar; a folder opens by its own link. Nothing named that (or
+   * hidden there): the same words as a sub-path, by its link with the trailing `/`. A read that
+   * can't answer says so (Try again), never falls through to the sub-path.
+   */
+  const followName = (
+    efs: Efs,
+    l: Extract<LinkState, { status: 'named' }>,
+    reader: string | undefined,
+    set: (k: ObjectKind) => void,
+  ) => {
+    const mine = scope.child();
+    run = mine;
+    set({ status: 'pending' });
+    const { signal } = mine;
+    const from = l.parent ?? rootFolder(efs);
+    void (async () => {
+      try {
+        const { openFile, resolvePath } = await loadFiles();
+        if (signal.aborted) return;
+        const lens = l.lens ?? placeLens(efs, from, reader);
+        const answer = await resolvePath(efs, { from, segments: [l.name] }, { signal, lens });
+        if (signal.aborted) return;
+        if (answer.status === 'PRESENT') {
+          const target = answer.target;
+          if (target.kind === 'file') {
+            const open = await openFile(efs, target, { signal, lens });
+            if (signal.aborted) return;
+            if (!l.lens) nav.rememberLens(target.subject, lens);
+            nav.rememberName(target.subject, l.name);
+            set({
+              status: 'file',
+              open,
+              lens,
+              named: { subject: target.subject, ...(l.parent ? { at: l.parent } : {}) },
+            });
+            return;
+          }
+          // A folder by name: opened by its own link, its trail the place it was named at.
+          folders.set(target.directory.toLowerCase(), target);
+          const step = { folder: target, name: l.name };
+          if (l.parent) nav.resetTo(step);
+          else nav.goTo([step], undefined);
+          host.openLink(linkOf({ kind: 'object', subject: target.directory as never }), {
+            replace: true,
+          });
+          return;
+        }
+        if ((answer.status === 'ABSENT_PROVEN' || answer.status === 'MASKED') && l.sub) {
+          host.openLink(placeLink(l.sub), { replace: true });
+          return;
+        }
+        if (answer.status === 'ABSENT_PROVEN' || answer.status === 'MASKED') {
+          set({
+            status: 'noPath',
+            why: answer.status === 'MASKED' ? 'masked' : 'absent',
+            name: l.name,
+          });
+          return;
+        }
+        if (answer.status === 'INVALID') set({ status: 'invalid', reason: answer.reason });
+        else if (answer.status === 'UNKNOWN') set({ status: 'unknown', reason: answer.reason });
+        else set({ status: 'noPath', why: 'notFolder', name: l.name });
       } catch (error) {
         if (signal.aborted) return;
         console.error(error);

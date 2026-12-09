@@ -42,7 +42,6 @@ import { type Composer, newFileKey } from './compose.ts';
 import {
   continueListing,
   type FolderReads,
-  type ListingState,
   listingNotice,
   placeLens,
   rootFolder,
@@ -72,6 +71,7 @@ import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navi
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
+import { readableLink } from './target.ts';
 
 const loadReads = async (): Promise<FolderReads> => {
   const { listFolder } = await import('@efs/sdk/files');
@@ -282,7 +282,11 @@ export class EfsFilesListing extends EfsElement {
         if (named.status === 'home') queueMicrotask(() => this.nav.arriveHome(named.home));
         // A shared path: its named entries are listed, and the trail starts there.
         else if (named.status === 'path') queueMicrotask(() => this.nav.arrivePath(named.path));
-        else if (atRoot || arrivedAt) queueMicrotask(() => this.nav.arrive(arrivedAt));
+        // A file by its readable link at a path: that path is listed beside it.
+        else if (named.status === 'file' && named.named?.at) {
+          const at = named.named.at;
+          queueMicrotask(() => this.nav.arrivePath(at));
+        } else if (atRoot || arrivedAt) queueMicrotask(() => this.nav.arrive(arrivedAt));
       }
       if (atRoot && !this.nav.browsing.get()) queueMicrotask(() => this.nav.startBrowsing());
       const browsing =
@@ -290,6 +294,7 @@ export class EfsFilesListing extends EfsElement {
         named.status === 'folder' ||
         named.status === 'home' ||
         named.status === 'path' ||
+        (named.status === 'file' && named.named?.at !== undefined) ||
         this.nav.browsing.get();
       const folder = browsing ? this.#folder(efs) : undefined;
       const kind = this.#kind.get();
@@ -780,9 +785,15 @@ export class EfsFilesListing extends EfsElement {
       </button>`;
     } else if (row.kind === 'file' && target?.kind === 'file') {
       const location = this.host.location.get();
-      // A clean object link: the Lens this row was shown in travels in the tab's memory, not the
-      // URL, so a copied link never carries the person's trust list.
-      const objectLink = link({ kind: 'object', subject: target.subject });
+      // A clean link: the Lens this row was shown in travels in the tab's memory, not the URL, so a
+      // copied link never carries the person's trust list. At a shared path, the file's readable
+      // link (`humanode/README.md`, PM 2026-12-09); else, or for a name it can't be written with,
+      // its object link.
+      const place = this.#state.get();
+      const objectLink =
+        (place?.phase === 'page' && place.folder.kind === 'path'
+          ? readableLink(place.folder, row.name)
+          : undefined) ?? link({ kind: 'object', subject: target.subject });
       const href =
         location.kind === 'realm' ? formatRealmRoute(location.realm, objectLink) : undefined;
       open = html`<a

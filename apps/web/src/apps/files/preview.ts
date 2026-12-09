@@ -57,7 +57,7 @@ import {
   type PreviewState,
   runPreview,
 } from './preview-model.ts';
-import type { LinkState } from './target.ts';
+import { type LinkState, placeLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel, chosenWords, shortId } from './who.ts';
@@ -886,7 +886,7 @@ export class EfsFilesPreview extends EfsElement {
             class="efs-tagged-word"
             @click=${() => {
               try {
-                this.host.openLink(link({ kind: 'topic', segments: [word], words: [word] }));
+                this.host.openLink(placeLink([word]));
               } catch (error) {
                 console.error(error);
               }
@@ -1773,8 +1773,9 @@ export class EfsFilesPreview extends EfsElement {
     const notice = readerNotice(this, this.host, t);
     if (notice) return notice;
     // A path link: looked up, then replaced by the link of what it leads to; until then (or when
-    // it leads nowhere) this pane says so.
-    if (link.status === 'path' || link.status === 'home') {
+    // it leads nowhere) this pane says so. A name link the same, until it is a file (then shown
+    // as one: target.ts shownLink).
+    if (link.status === 'path' || link.status === 'home' || link.status === 'named') {
       return html`<div class="wa-stack wa-gap-m efs-preview" tabindex="-1">
         ${this.#object(this.object?.kind.get() ?? { status: 'pending' }, t)}
       </div>`;

@@ -51,7 +51,7 @@ import {
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
-import type { LinkState } from './target.ts';
+import { type LinkState, placeLink } from './target.ts';
 import {
   aboutCount,
   type BroaderState,
@@ -598,7 +598,7 @@ export class EfsFilesTopic extends EfsElement {
     const open = (word: string) => {
       const words = [...place.segments, word];
       try {
-        this.host.openLink(linkOf({ kind: 'topic', segments: words, words }));
+        this.host.openLink(placeLink(words));
       } catch (error) {
         console.error(error);
       }
@@ -750,7 +750,7 @@ export class EfsFilesTopic extends EfsElement {
       class="efs-entry-open"
       @click=${() => {
         try {
-          this.host.openLink(linkOf({ kind: 'topic', segments: words, words }));
+          this.host.openLink(placeLink(words));
         } catch (error) {
           console.error(error);
         }

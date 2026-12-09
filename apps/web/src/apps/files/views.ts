@@ -14,7 +14,7 @@ import type { CopyState } from './fingerprint.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import type { FolderNav } from './navigation.ts';
-import { withoutLens } from './target.ts';
+import { placeLink, withoutLens } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { wordShown } from './topic-model.ts';
 import { authorLabel } from './who.ts';
@@ -93,7 +93,7 @@ export class EfsFilesView extends EfsElement {
           // The words as typed are the words (no fold until one is ruled): the SDK builds the link.
           const words = place.segments.slice(0, i + 1);
           try {
-            this.host.openLink(link({ kind: 'topic', segments: words, words }));
+            this.host.openLink(placeLink(words));
           } catch (error) {
             console.error(error);
           }
@@ -169,7 +169,7 @@ export class EfsFilesView extends EfsElement {
           data: true,
           go: () => {
             this.nav.back(0);
-            this.host.openLink(link({ kind: 'topic', segments: words, words }));
+            this.host.openLink(placeLink(words));
           },
         });
       });

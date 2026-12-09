@@ -39,6 +39,7 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import { placeLink } from './target.ts';
 import {
   chainKey,
   homeKey,
@@ -294,7 +295,7 @@ export class EfsFilesTree extends EfsElement {
     if (action === 'path' && open) {
       if (key === this.#currentKey()) return;
       const words = open.split('/');
-      this.host.openLink(link({ kind: 'topic', segments: words, words }));
+      this.host.openLink(placeLink(words));
       return;
     }
     if (action || open) {

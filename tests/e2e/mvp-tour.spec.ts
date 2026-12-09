@@ -163,7 +163,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
 
     // The notice's "Open the tag": the tag's own list (one word, so not its word's page).
     await press(tagged.locator('wa-button.efs-tagged-open'));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/my_notes');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/my_notes/');
     await settled();
     const mine = topic.locator('[data-section="lens"]');
     await expect(mine.locator('.efs-entry-name')).toHaveText('todo.txt');
@@ -212,7 +212,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await expect(entries(page)).toContainText(/\d+\W+other entries hidden by the filter/);
     chain.step('Notes/ filtered to Folders: drafts; the files are counted as hidden');
 
-    await go(`#/${ids['demo.tag']}`);
+    await go(`#/${ids['demo.tag']}/`);
     await expect(topic.locator('.efs-topic-row').first()).toBeVisible();
     await settled();
     await choose(

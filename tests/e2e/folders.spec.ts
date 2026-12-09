@@ -113,6 +113,79 @@ test.skip(
   'the live chain runs in Chromium only',
 );
 
+test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file opens by its readable name, case kept, and a name not there opens the sub-path', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-path-links',
+    'Intro.txt named at the shared path guide/, and the folder manual/ at the root, by anvil #0.',
+  );
+  try {
+    await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save }) => {
+      await save(await files.planCreateFolder(efs, writer, { folder: root, name: 'manual', lens }));
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: { kind: 'path', words: ['guide'] },
+          name: 'Intro.txt',
+          content: new TextEncoder().encode('Hello from the guide.\n'),
+          lens,
+        }),
+      );
+      return {};
+    });
+    chain.step(
+      'anvil #0 names Intro.txt at the shared path guide/ (registering it), and creates manual/ at the root',
+    );
+    const hash = () => new URL(page.url()).hash;
+    const go = (to: string) =>
+      page.evaluate((h) => {
+        location.hash = h;
+      }, to);
+    const text = preview(page).locator('.efs-preview-text');
+
+    // Without its slash, guide is a name first: nothing at the root has it, so the sub-path
+    // opens, written with its slash.
+    await open(page, chain, './#/guide');
+    await expect.poll(hash).toBe('#/guide/');
+    const intro = row(page, 'Intro.txt').locator('a.efs-entry-open');
+    await expect(intro).toBeVisible();
+    // Its row links by its readable name at the path, never by an id.
+    await expect(intro).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
+    chain.step(
+      '#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt',
+    );
+
+    await press(intro);
+    await expect(text).toHaveText('Hello from the guide.\n');
+    await expect.poll(hash).toBe('#/guide/Intro.txt');
+    chain.step('The row opens the file; the address bar keeps its readable link');
+
+    // Loaded fresh: the file again, by its name, with its path listed beside it.
+    await page.reload();
+    await booted(page);
+    await expect(text).toHaveText('Hello from the guide.\n');
+    await expect(row(page, 'Intro.txt')).toBeVisible();
+    await expect.poll(hash).toBe('#/guide/Intro.txt');
+    chain.step('The readable link loaded fresh: the file, and guide/ beside it');
+
+    // A name keeps its case: intro.txt is not its name, so the sub-path guide/intro.txt/ opens.
+    await go('#/guide/intro.txt');
+    await expect.poll(hash).toBe('#/guide/intro.txt/');
+    await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
+    await chain.idle(500);
+    chain.step('#/guide/intro.txt: no file by that name (case kept), so its sub-path opens');
+
+    // A name at the root that is a folder: that folder, by its own link.
+    await go('#/manual');
+    await expect.poll(hash).toMatch(/^#\/~efs\/o\/0x[0-9a-f]{64}$/);
+    await expect(crumbs(page).last()).toContainText('manual');
+    await chain.idle(500);
+    chain.step('#/manual: the root names a folder manual, so it opens by its own link');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('the bare root becomes the realm root and lists its shared folder; folders open from rows, files by their link', async ({
   page,
 }) => {

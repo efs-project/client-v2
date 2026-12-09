@@ -137,7 +137,7 @@ test('whose names, synonyms and hidden tags apply: the default curator for a gue
     await chain.attach(page);
     await serveConfig(page, DEV_CONFIG);
     await serveDeployment(page, chain.deployment);
-    await page.goto('./#/notes/todo');
+    await page.goto('./#/notes/todo/');
     await booted(page);
     await expect(tagLine).toHaveText(
       /Names, synonyms and hidden tags from:\s+Satoshi Nakamoto\s*$/,
@@ -175,7 +175,7 @@ test('whose names, synonyms and hidden tags apply: the default curator for a gue
     // The tag page reads again for the narrow view first; the word page opens once that's done.
     await chain.idle(500);
     await page.evaluate(() => {
-      location.hash = '#/notes';
+      location.hash = '#/notes/';
     });
     const wordLine = page.locator('efs-files-word .efs-lens-curators');
     await expect(wordLine).toHaveText(

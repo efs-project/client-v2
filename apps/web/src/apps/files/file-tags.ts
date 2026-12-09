@@ -9,7 +9,6 @@
 // - Closed by default, so a Preview reads nothing for it until asked.
 
 import type { Efs, Lens, Reason } from '@efs/sdk';
-import { link as linkOf } from '@efs/sdk/links';
 import type { ThingTagRow, ThingTagsPage, TopicCursor } from '@efs/sdk/tags';
 import type { AppHost } from '../../shell/apps.ts';
 import { CatchUpRetry } from '../../shell/catch-up.ts';
@@ -20,6 +19,7 @@ import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { readerOf } from './object-kind.ts';
+import { placeLink } from './target.ts';
 import { whoLine } from './topic.ts';
 import { pathParts } from './topic-model.ts';
 import { shortId } from './who.ts';
@@ -191,7 +191,7 @@ export class EfsFileTags extends EfsElement {
     const open = () => {
       if (!words) return;
       try {
-        this.host.openLink(linkOf({ kind: 'topic', segments: words, words }));
+        this.host.openLink(placeLink(words));
       } catch (error) {
         console.error(error);
       }

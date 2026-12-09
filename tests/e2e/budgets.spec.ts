@@ -111,8 +111,8 @@ test('a tag, a word page and an address view stay within their budgets @chromium
     await serveConfig(page);
     await serveDeployment(page, chain.deployment);
     const views = [
-      { view: 'tag', route: '#/photos/sunsets', mark: 'efs:topic-listed' },
-      { view: 'word', route: '#/sunsets', mark: 'efs:word-listed' },
+      { view: 'tag', route: '#/photos/sunsets/', mark: 'efs:topic-listed' },
+      { view: 'word', route: '#/sunsets/', mark: 'efs:word-listed' },
       { view: 'address', route: `#/${zero}`, mark: 'efs:listing-listed' },
     ];
     const measured: Record<string, { booted: number; listed: number }> = {};

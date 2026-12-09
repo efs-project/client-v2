@@ -87,7 +87,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
   try {
     await taggedFile(chain, 0, 'a.txt', [['cars', 'tesla']]);
     await taggedFile(chain, 5, 'b.txt', [['cars', 'tesla', 'model_y']]);
-    await open(page, chain, './#/cars/tesla');
+    await open(page, chain, './#/cars/tesla/');
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/cars\/tesla/,
     );
@@ -175,11 +175,11 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
 
     // A child opens its own tag.
     await settled(page);
-    await go(page, '#/cars/tesla');
+    await go(page, '#/cars/tesla/');
     await expect(child).toHaveCount(1);
     await settled(page);
     await press(child.locator('button.efs-entry-open'));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/tesla/model_y');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/tesla/model_y/');
     // Its own list (the parent's also had one public row): the title says which tag is shown.
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/cars\/tesla\/model_y/,
@@ -190,7 +190,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     // The bar's first word opens its word's page; the plain tag opens from there, and back.
     await settled(page);
     await press(crumbs(page).nth(0));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/');
     const word = page.locator('efs-files-word');
     await expect(word.locator('.efs-topic-title')).toHaveText(
       /Everything tagged with the word\W+cars/,
@@ -219,8 +219,8 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
   const chain = await testChain('client-tags-words', 'No tags.');
   try {
     // The SDK's interim fold (e229ea3): an all-ASCII word is lowercased, and the link canonical.
-    await open(page, chain, './#/Cars/Tesla');
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/tesla');
+    await open(page, chain, './#/Cars/Tesla/');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/tesla/');
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/cars\/tesla/,
     );
@@ -229,7 +229,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     chain.step('Cars/Tesla: folded to cars/tesla, and the address bar shows the canonical link');
 
     // A word the grammar refuses even after the fold (a capital in a word with other letters).
-    await go(page, '#/Straße');
+    await go(page, '#/Straße/');
     const invalid = preview(page).locator('.efs-preview-invalid');
     await expect(invalid).toHaveAttribute('data-rule', 'bad-word');
     await expect(invalid.locator('p')).toHaveText(
@@ -242,7 +242,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     // override and a zero-width joiner is refused for the characters themselves (sdk-v2 754f6d2:
     // parseLink runs the chain's word grammar): they are shown, never applied, and the sentence
     // reads in order.
-    await go(page, '#/a%E2%80%AEb%E2%80%8Dc');
+    await go(page, '#/a%E2%80%AEb%E2%80%8Dc/');
     // Each hidden code point is its own pill element (read as "hidden character U+202E").
     const pills = invalid.locator('bdi.efs-bad-word .efs-hidden-char');
     await expect(pills).toHaveCount(2);
@@ -266,7 +266,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
       ['inc.', 'inc.', 'it ends with a dot'],
       ['-x', '-x', 'it starts with a hyphen'],
     ] as const) {
-      await go(page, `#/${path}`);
+      await go(page, `#/${path}/`);
       await expect(invalid.locator('bdi.efs-bad-word')).toHaveText(shown);
       const reasonSaid = (await invalid.locator('p').textContent()) ?? '';
       expect(reasonSaid.replace(/\s+/g, ' ').trim()).toBe(
@@ -278,7 +278,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
       'c++, inc. and -x: refused by the list release word rules, each reason named; nothing read',
     );
 
-    await go(page, '#/vitalik.eth');
+    await go(page, '#/vitalik.eth/');
     const word = page.locator('efs-files-word');
     await expect(word.locator('.efs-topic-not-address')).toContainText(
       /This is the tag\W+vitalik\.eth\W+, not an address\./,
@@ -308,7 +308,7 @@ test('a word page groups every place that uses the word, the plain tag first, ne
     await taggedFile(chain, 0, 'p.txt', [['tesla']]);
     await taggedFile(chain, 0, 'c.txt', [['cars', 'tesla']]);
     await taggedFile(chain, 0, 'k.txt', [['companies', 'tesla']]);
-    await open(page, chain, './#/tesla');
+    await open(page, chain, './#/tesla/');
     const word = page.locator('efs-files-word');
     await expect(word.locator('.efs-topic-title')).toHaveText(
       /Everything tagged with the word\W+tesla/,
@@ -338,7 +338,7 @@ test('a word page groups every place that uses the word, the plain tag first, ne
 
     await settled(page);
     await press(groups.filter({ hasText: '/companies/tesla' }).locator('wa-button.efs-word-open'));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/companies/tesla');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/companies/tesla/');
     await expect(section(page, 'lens')).toHaveCount(1);
     await chain.idle(500);
     chain.step('Open /companies/tesla: its own tag');
@@ -583,7 +583,7 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
     chain.step('Review: creates /notes and /notes/todo, public and permanent; Send');
 
     // The tag lists it as yours; Remove my tag takes it back.
-    await go(page, '#/notes/todo');
+    await go(page, '#/notes/todo/');
     const mine = section(page, 'lens');
     await expect(mine).toHaveCount(1);
     await expect(mine).toContainText('tagged by you');
@@ -659,7 +659,7 @@ test('Name this tag: your name in your language, said public in the review; the 
   try {
     await taggedFile(chain, 0, 'c.txt', [['photos', 'sunsets']]);
     await openRoot(page, chain);
-    await go(page, '#/photos/sunsets');
+    await go(page, '#/photos/sunsets/');
     await expect(section(page, 'lens')).toHaveCount(1);
     await settled(page);
     await expect(title).toContainText('/photos/sunsets');
@@ -765,14 +765,14 @@ test('320 px: a tag, a word page, an address view and a file with Versions open 
     const zero = chain.ids.account0 as string;
     await page.setViewportSize({ width: 320, height: 640 });
 
-    await open(page, chain, './#/photos/sunsets');
+    await open(page, chain, './#/photos/sunsets/');
     await press(page.getByRole('tab', { name: 'Entries' }));
     await expect(section(page, 'public').or(section(page, 'lens'))).toHaveCount(1);
     await settled(page);
     expect(await sideways(page)).toEqual({ scroll: 0, past: [] });
     chain.step('The tag /photos/sunsets at 320 px: nothing runs past the edge');
 
-    await go(page, '#/sunsets');
+    await go(page, '#/sunsets/');
     await expect(page.locator('efs-files-word .efs-word-group').first()).toBeVisible();
     await settled(page);
     expect(await sideways(page)).toEqual({ scroll: 0, past: [] });
@@ -816,7 +816,7 @@ test('Synonyms: "Same as…" lists the other tag as yours (a link, never merged)
       await save(await tags.planSame(efs, writer, { topic: ['tesla'], other: ['tsla'] }));
     });
     await openRoot(page, chain);
-    await go(page, '#/cars/tesla');
+    await go(page, '#/cars/tesla/');
     await expect(section(page, 'lens')).toHaveCount(1);
     await settled(page);
     // The word level, from the default view's author: tesla is the same as tsla, a link of its own.
@@ -945,7 +945,7 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
         }),
       );
     });
-    await open(page, chain, './#/cars/models');
+    await open(page, chain, './#/cars/models/');
     await expect(topic(page).locator('.efs-topic-row')).toHaveCount(3);
     await settled(page);
     chain.step('/cars/models: a file, a folder and an address, all shown');
@@ -975,7 +975,7 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
     chain.step('Other: nothing of another app here; said as filtered, never as "nothing tagged"');
 
     // The word page's groups take the same filter.
-    await go(page, '#/models');
+    await go(page, '#/models/');
     const group = page.locator('efs-files-word .efs-word-group', { hasText: '/cars/models' });
     await expect(group.locator('.efs-entry')).toHaveCount(3);
     await settled(page);
@@ -1037,7 +1037,7 @@ test('Include tags that mean the same: off by default; on, rows from related tag
         await tags.planDeny(efs, writer, { topic: ['cars', 'tesla'], targets: [as(stray)] }),
       );
     });
-    await open(page, chain, './#/cars/tesla');
+    await open(page, chain, './#/cars/tesla/');
     await expect(rows()).toHaveCount(1);
     await expect(rowFor('a.txt')).toHaveCount(1);
     await expect(topic(page).locator('wa-switch.efs-topic-merged')).not.toHaveAttribute('checked');

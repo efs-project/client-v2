@@ -1,6 +1,6 @@
 import { link } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
-import { linkState, withoutLens } from './target.ts';
+import { linkState, placeLink, readableLink, sameLink, shownLink, withoutLens } from './target.ts';
 
 const SUBJECT = `0x${'ab'.repeat(32)}` as const;
 const RECORD = `0x${'cd'.repeat(32)}` as const;
@@ -36,25 +36,41 @@ describe('linkState', () => {
     expect(state.canonical).toContain(SUBJECT);
   });
 
-  it('reports invalid links, and address and topic links, instead of guessing', () => {
+  it('reports invalid links, and address, place and name links, instead of guessing', () => {
     expect(at('~efs/o/0x1234')).toMatchObject({ status: 'invalid' });
     expect(at('~efs/o/0x1?lens=alice.eth')).toMatchObject({ status: 'invalid' });
-    // A bare path is a topic, and also a shared path (its folded words); a first segment of
-    // 0x + 40 hex is an address (home).
-    expect(at('cars/tesla')).toEqual({
+    // The shared-path grammar (PM 2026-12-09): with its trailing `/`, a place (a tag that is also
+    // a shared path, its words folded); without, a name at its parent first, case kept, with the
+    // sub-path reading beside it. A first segment of 0x + 40 hex is an address (home), its names
+    // case kept.
+    expect(at('Cars/Tesla/')).toEqual({
       status: 'topic',
       segments: ['cars', 'tesla'],
       words: ['cars', 'tesla'],
-      canonical: 'cars/tesla',
+      canonical: 'cars/tesla/',
     });
-    expect(at(`0x${'ab'.repeat(20)}/photos/cat.jpg`)).toEqual({
+    expect(at('humanode/README.md')).toEqual({
+      status: 'named',
+      parent: { kind: 'path', words: ['humanode'] },
+      name: 'README.md',
+      sub: ['humanode', 'readme.md'],
+      canonical: 'humanode/README.md',
+    });
+    // At the root: a name with no parent; a name that is no word has no sub-path.
+    expect(at('cars')).toEqual({
+      status: 'named',
+      parent: undefined,
+      name: 'cars',
+      sub: ['cars'],
+      canonical: 'cars',
+    });
+    expect(at('humanode/-x')).not.toHaveProperty('sub');
+    expect(at(`0x${'ab'.repeat(20)}/Photos/cat.jpg`)).toEqual({
       status: 'home',
       address: `0x${'ab'.repeat(20)}`,
-      names: ['photos', 'cat.jpg'],
-      canonical: `0x${'ab'.repeat(20)}/photos/cat.jpg`,
+      names: ['Photos', 'cat.jpg'],
+      canonical: `0x${'ab'.repeat(20)}/Photos/cat.jpg`,
     });
-    // Words go to the SDK as typed (no fold yet): the read checks them against the grammar.
-    expect(at('Cars')).toMatchObject({ status: 'topic', segments: ['Cars'] });
     // A bare address is a home with no names; the sharer's Lens travels with it.
     const home = at(`0x${'AB'.repeat(20)}?lens=0x${'12'.repeat(20)}`);
     if (home.status !== 'home') throw new Error('expected a home');
@@ -62,8 +78,9 @@ describe('linkState', () => {
     expect(home.names).toEqual([]);
     expect(home.lens?.principals).toHaveLength(1);
     // Any other ~<id> names an app (sdk-v2 4891ae0). The client opens every link in the File
-    // Browser for now, so the place is still the tag x; ~efs itself is a link's own prefix.
-    expect(at('~other/x')).toMatchObject({ status: 'topic', segments: ['x'] });
+    // Browser for now, so the place is still x; ~efs itself is a link's own prefix.
+    expect(at('~other/x/')).toMatchObject({ status: 'topic', segments: ['x'] });
+    expect(at('~other/x')).toMatchObject({ status: 'named', name: 'x' });
     // ~root and ~home are reserved names, never a link of their own.
     expect(at('~root')).toEqual({ status: 'invalid', rule: 'reserved-name' });
     expect(at('~root/docs')).toEqual({ status: 'invalid', rule: 'reserved-name' });
@@ -109,5 +126,42 @@ describe('withoutLens', () => {
     expect(withoutLens(link({ kind: 'revision', recordId: RECORD }))).toBeUndefined();
     expect(withoutLens('~efs/o/0x1234?lenses=0x1')).toBeUndefined();
     expect(withoutLens(`${object}?lens=${account}&lenses=${account}`)).toBeUndefined();
+  });
+});
+
+describe('place links (PM 2026-12-09)', () => {
+  it('writes a place with its trailing slash, and a file at a path by its name', () => {
+    expect(placeLink(['humanode', 'themes'])).toBe('humanode/themes/');
+    expect(readableLink({ kind: 'path', words: ['humanode'] }, 'README.md')).toBe(
+      'humanode/README.md',
+    );
+    // A name the SDK can't write as a link: none, so the caller uses the object link.
+    expect(readableLink({ kind: 'path', words: ['humanode'] }, '~efs')).toBeUndefined();
+  });
+
+  it('takes a name link and its place as one start link, and nothing else', () => {
+    expect(sameLink('humanode', 'humanode/')).toBe(true);
+    expect(sameLink('Humanode/', 'humanode/')).toBe(true);
+    expect(sameLink('humanode/themes/', 'humanode/')).toBe(false);
+    expect(sameLink('humanode/README.md', 'humanode/')).toBe(false);
+  });
+
+  it('shows a name that found a file as that file: its object link inside, the readable one kept', () => {
+    const named = at('humanode/README.md');
+    const subject = SUBJECT as never;
+    const shown = shownLink(named, {
+      status: 'file',
+      open: {} as never,
+      lens: undefined,
+      named: { subject, at: { kind: 'path', words: ['humanode'] } },
+    });
+    expect(shown).toEqual({
+      status: 'target',
+      target: { kind: 'file', subject },
+      canonical: link({ kind: 'object', subject }),
+      readable: 'humanode/README.md',
+    });
+    // Anything else is shown as parsed.
+    expect(shownLink(named, { status: 'pending' })).toBe(named);
   });
 });

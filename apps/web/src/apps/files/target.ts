@@ -1,18 +1,29 @@
 // What the route's link asks the File Browser to show. The link grammar is the SDK's
 // (parseLink; object `~efs/o/<id>`, path `~efs/o/<folder>/<name>…`, revision `~efs/v/…`);
 // nothing here parses it by hand.
+//
+// Shared paths (PM 2026-12-09): links are read with the SDK's shared-path grammar
+// (`parseLink(…, { paths: true })`, its default fold). A place is written with its trailing `/`
+// (`#/humanode/`); a link without one names something at its parent first (`#/humanode/README.md`,
+// case kept) and, when nothing is named that, the sub-path. Address links (`#/0x…/…`) keep the
+// home grammar (names under an address, case kept): the client has no reader for an address's
+// paths of words yet.
 
 import type {
   Address,
   Lens,
+  LinkParse,
   LinkRule,
   LinkTarget,
   PathLink,
+  PlaceLinkParse,
   SuggestedLens,
   WordDetail,
 } from '@efs/sdk';
+import type { PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
+import type { ObjectKind } from './object-kind.ts';
 import type { PreviewTarget } from './preview-model.ts';
 
 export type LinkState =
@@ -24,6 +35,24 @@ export type LinkState =
       /** The sharer's Lens, when the link carries one; reads use it instead of the default. */
       readonly lens?: Lens;
       /** The canonical link; the app replaces the URL with it when it differs. */
+      readonly canonical: string;
+      /**
+       * A file opened by its readable link at a path (`#/humanode/README.md`): that link, which
+       * the address bar keeps. `canonical` stays the file's object link (drafts and reads key on it).
+       */
+      readonly readable?: string;
+    }
+  /**
+   * A name at a shared path, or at the realm's root (`parent` undefined): a link without a trailing
+   * `/`. Looked up first, case kept (object-kind.ts); when nothing is named that, `sub` (the same
+   * words as a sub-path, when they fold to one) opens instead.
+   */
+  | {
+      readonly status: 'named';
+      readonly parent: PathRef | undefined;
+      readonly name: string;
+      readonly sub?: readonly string[];
+      readonly lens?: Lens;
       readonly canonical: string;
     }
   /**
@@ -77,20 +106,95 @@ export type LinkState =
  */
 export function sameLink(a: string, b: string): boolean {
   if (a === b) return true;
-  const pa = parseLink(a);
-  const pb = parseLink(b);
-  return pa.status !== 'INVALID' && pb.status !== 'INVALID' && pa.canonical === pb.canonical;
+  const pa = parse(a);
+  const pb = parse(b);
+  if (pa.status === 'INVALID' || pb.status === 'INVALID') return false;
+  if (pa.canonical === pb.canonical) return true;
+  // `humanode` (a name first) and `humanode/` (the place) are one start link.
+  const placeOf = (p: typeof pa) =>
+    p.target.kind === 'place' && p.target.place?.kind === 'path'
+      ? p.target.place.words.join('/')
+      : undefined;
+  const wa = placeOf(pa);
+  return wa !== undefined && wa === placeOf(pb);
+}
+
+/** A shared path's link: its words with the trailing `/` (the SDK writes it). */
+export function placeLink(words: readonly string[]): string {
+  return link({ kind: 'place', place: { kind: 'path', words } });
+}
+
+/**
+ * A file's readable link at a shared path (`humanode/README.md`), or undefined when its name can't
+ * be written as one (the SDK refuses it): the caller uses the file's object link then.
+ */
+export function readableLink(parent: PathRef, name: string): string | undefined {
+  try {
+    return link({ kind: 'place', name: { parent: { kind: 'path', words: parent.words }, name } });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The SDK's shared-path reading of a link, except an address link (`0x…/…`): that keeps the home
+ * grammar, its names case kept, until there is a reader for an address's paths of words.
+ */
+function parse(text: string): LinkParse | PlaceLinkParse {
+  const parsed = parseLink(text, { paths: true });
+  if (parsed.status !== 'OK' || parsed.target.kind !== 'place') return parsed;
+  const t = parsed.target;
+  const address = t.place?.kind === 'address' || t.name?.parent?.kind === 'address';
+  return address ? parseLink(text) : parsed;
+}
+
+/**
+ * What the Preview and the panes show for the route's link: a name at a path that turned out to be
+ * a file is that file (its object link inside, its readable link in the address bar).
+ */
+export function shownLink(l: LinkState, kind: ObjectKind): LinkState {
+  if (l.status !== 'named' || kind.status !== 'file' || !kind.named) return l;
+  return {
+    status: 'target',
+    target: { kind: 'file', subject: kind.named.subject },
+    ...(l.lens ? { lens: l.lens } : {}),
+    canonical: link({ kind: 'object', subject: kind.named.subject }),
+    readable: l.canonical,
+  };
 }
 
 export function linkState(location: AppLocation): LinkState {
   if (location.kind !== 'realm' || location.link === '') return { status: 'none' };
-  const parsed = parseLink(location.link);
+  const parsed = parse(location.link);
   if (parsed.status === 'INVALID') {
     return parsed.rule === 'bad-word'
       ? { status: 'invalid', rule: 'bad-word', word: parsed.word, detail: parsed.detail }
       : { status: 'invalid', rule: parsed.rule };
   }
   const { target, canonical } = parsed;
+  if (target.kind === 'place') {
+    const lens = target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {};
+    const sub = target.place?.kind === 'path' ? target.place.words : undefined;
+    if (target.name) {
+      const parent = target.name.parent;
+      return {
+        status: 'named',
+        parent: parent?.kind === 'path' ? { kind: 'path', words: parent.words } : undefined,
+        name: target.name.name,
+        ...(sub ? { sub } : {}),
+        ...lens,
+        canonical,
+      };
+    }
+    // A place (its trailing `/`): a tag that is also a shared path, as before.
+    return {
+      status: 'topic',
+      segments: sub ?? [],
+      ...(sub ? { words: sub } : {}),
+      ...lens,
+      canonical,
+    };
+  }
   if (target.kind === 'topic') {
     return {
       status: 'topic',
@@ -129,7 +233,7 @@ export function linkState(location: AppLocation): LinkState {
  * when the link carries none (or isn't a link).
  */
 export function withoutLens(text: string): string | undefined {
-  const parsed = parseLink(text);
+  const parsed = parse(text);
   if (parsed.status === 'INVALID' || !('suggested' in parsed.target) || !parsed.target.suggested)
     return undefined;
   const { suggested: _sender, ...mine } = parsed.target;
