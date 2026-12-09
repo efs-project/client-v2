@@ -6,6 +6,7 @@ import {
   LEGACY_FIRST_WORDS,
   MAX_ROUTE_CHARS,
   parseRoute,
+  sameRoute,
 } from './route.ts';
 
 const at = (hash: string) => parseRoute(new URL(`https://x.test/${hash}`));
@@ -115,5 +116,29 @@ describe('formatRoute / formatRealmRoute / formatSharedRoute', () => {
   it('always writes the head into a shared link', () => {
     expect(formatSharedRoute(home, '~efs/o/0x1')).toBe('#sep/~efs/o/0x1');
     expect(formatSharedRoute({ head: '31337', isDefault: true })).toBe('#31337/');
+  });
+});
+
+describe('sameRoute', () => {
+  it('is the same route only when every field is', () => {
+    for (const hash of [
+      '#/a',
+      '#sec/a',
+      '#/~efs/app/files/x',
+      '#/files/x',
+      '#/r/mainnet/a',
+      `#/r/eip155:1/${LEDGER}/a`,
+      '#!bad/a',
+      '#a',
+    ])
+      expect(sameRoute(at(hash), at(hash))).toBe(true);
+    expect(sameRoute(at('#/a'), at('#/b'))).toBe(false);
+    expect(sameRoute(at('#/a'), at('#sec/a'))).toBe(false);
+    expect(sameRoute(at('#sec/a'), at('#xyz/a'))).toBe(false);
+    expect(sameRoute(at('#/~efs/app/files/x'), at('#/~efs/app/files/y'))).toBe(false);
+    expect(sameRoute(at('#/r/mainnet/a'), at('#/r/sepolia/a'))).toBe(false);
+    expect(sameRoute(at(`#/r/eip155:1/${LEDGER}/a`), at(`#/r/eip155:2/${LEDGER}/a`))).toBe(false);
+    // An in-page anchor is the root, never the link it was on.
+    expect(sameRoute(at('#/a'), at('#an-anchor'))).toBe(false);
   });
 });

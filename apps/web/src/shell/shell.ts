@@ -8,6 +8,7 @@ import {
   type OsRoute,
   parseRoute,
   type RealmRef,
+  sameRoute,
 } from '../boot/route.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
@@ -210,11 +211,14 @@ export class EfsShell extends EfsElement {
     // `#/<app>/` forms redirected to the new ones (docs/design/links.md). A link to a chain this
     // site doesn't set up stays as it is, and the view says so: never a silent change of chain.
     effect(this.#shellScope, () => {
-      // Run again on a route change, but read the route from the address itself: between a hash
-      // change and its hashchange event the signal still holds the old one, and a settings change
-      // landing there would otherwise write the old link back over the new.
-      this.os.route.get();
-      const route = parseRoute(new URL(location.href));
+      const route = this.os.route.get();
+      // Only when the address and the route (and the network it chose) agree. Between a hash
+      // change and its hashchange event the signal still holds the old route, and a settings
+      // change landing there would act on an old route or an old network: the old link written
+      // back over the new, or a new headed link put on the default chain. The hashchange to come
+      // sets the signal and this runs again. An in-page anchor leaves the signal alone, so the two
+      // stay apart and nothing is redirected, as before.
+      if (!sameRoute(route, parseRoute(new URL(location.href)))) return;
       const realm = this.#realm.get();
       const hash = location.hash;
       let target: string | undefined;

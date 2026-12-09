@@ -61,6 +61,30 @@ const APP_PREFIX = '~efs/app/';
 export const LEGACY_FIRST_WORDS: readonly string[] = ['files', 'r'];
 const LEGACY_APP_IDS: ReadonlySet<string> = new Set(['files']);
 
+/** The same route, field by field (a legacy realm's too). */
+export function sameRoute(a: OsRoute, b: OsRoute): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'realm':
+      return a.head === (b as typeof a).head && a.link === (b as typeof a).link;
+    case 'app':
+    case 'legacy-app':
+      return a.app === (b as typeof a).app && a.rest === (b as typeof a).rest;
+    case 'legacy-realm': {
+      const o = b as typeof a;
+      if (a.link !== o.link || a.realm.kind !== o.realm.kind) return false;
+      return a.realm.kind === 'alias'
+        ? a.realm.id === (o.realm as typeof a.realm).id
+        : a.realm.chainId === (o.realm as typeof a.realm).chainId &&
+            a.realm.ledger === (o.realm as typeof a.realm).ledger;
+    }
+    case 'malformed':
+      return a.raw === (b as typeof a).raw;
+    case 'too-long':
+      return a.length === (b as typeof a).length;
+  }
+}
+
 export function parseRoute(url: URL): OsRoute {
   const hash = url.hash;
   if (hash.length - 1 > MAX_ROUTE_CHARS) return { kind: 'too-long', length: hash.length - 1 };
