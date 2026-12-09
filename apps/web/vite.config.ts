@@ -78,7 +78,15 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     assetsInlineLimit: 0,
-    modulePreload: { polyfill: false },
+    // No preload links for lazy chunks: a dynamic import fetches its own graph. Measured in WebKit
+    // (2026-12-08): when Vite's runtime helper preloads a lazy chunk (<link rel="modulepreload">)
+    // and that load fails, WebKit keeps the failed response in its memory cache, and the next
+    // page's import() reuses it with no request, so "Try again" (a reload) never recovers the
+    // app. A failed import() alone is not kept. index.html keeps its preloads for startup chunks.
+    modulePreload: {
+      polyfill: false,
+      resolveDependencies: (_file, deps, { hostType }) => (hostType === 'js' ? [] : deps),
+    },
     sourcemap: 'hidden',
     target: TARGET,
   },
