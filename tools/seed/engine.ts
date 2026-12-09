@@ -63,6 +63,17 @@ export interface RunOptions {
    * their listed addresses. Never on a real network.
    */
   readonly localChain?: boolean;
+  /**
+   * Polls counted on another chain (James 2026-12-08: the library on one chain, its votes counted
+   * on Humanode mainnet), rehearsed on two local chains: every poll step is counted on this chain
+   * (its contracts go there) and every vote is sent there, by each curator's wallet on it. A
+   * Biomapper gate is refused here: its generation is read on the chain that counts, not yet done.
+   */
+  readonly countChain?: {
+    readonly rpcUrl: string;
+    readonly chainId: number;
+    readonly wallets: Readonly<Record<CuratorKey, Eip1193Like>>;
+  };
 }
 
 /** A TEST-gate poll's scope: any 32 bytes; the TestGate lets accounts in per scope. */
@@ -109,6 +120,13 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   type ParentRef = import('@efs/sdk/files').ParentRef;
   const efs = createEfs({ rpcs: [o.rpcUrl], deployment: o.deployment as never });
   const rpc = rpcTo(o.rpcUrl);
+  // Where polls are counted and votes are sent: the files chain, or the count chain if given.
+  const countRpc = o.countChain ? rpcTo(o.countChain.rpcUrl) : rpc;
+  const countReader = o.countChain
+    ? bio.createCountReader({ chainId: o.countChain.chainId, rpcs: [o.countChain.rpcUrl] })
+    : undefined;
+  const countWallet = (k: CuratorKey): Eip1193Like =>
+    o.countChain ? o.countChain.wallets[k] : o.curators[k].wallet;
 
   const writers = {} as Record<CuratorKey, Awaited<ReturnType<typeof createWriter>>>;
   const capture = {} as Record<CuratorKey, TxRecord[]>;
@@ -201,12 +219,16 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         }) as Promise<Planned>;
       }
       case 'poll': {
-        const chainId = efs.deployment.chainId;
+        const chainId = o.countChain?.chainId ?? efs.deployment.chainId;
+        if (o.countChain && step.gate === 'biomapper')
+          throw new SeedStop(
+            `step ${step.id}: a Biomapper-gated poll counted on another chain isn't seeded yet (its generation is read where it is counted). Nothing was sent.`,
+          );
         const where = await ensurePollContracts(
-          rpc,
+          countRpc,
           step.gate,
           chainId,
-          o.localChain ? { wallet: o.curators[step.by].wallet, from: me } : undefined,
+          o.localChain ? { wallet: countWallet(step.by), from: me } : undefined,
           log,
         );
         let scope = TEST_SCOPE;
@@ -272,11 +294,12 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
    */
   const vote = async (step: Extract<Step, { do: 'vote' }>, label: string, digest: string) => {
     const me = account(step.by);
-    const c = o.curators[step.by];
+    const wallet = countWallet(step.by);
     const pollStep = stepOf.get(step.poll);
     const author = account(pollStep?.by ?? step.by);
     const opened = await bio.openPoll(efs, fileRef(step.poll), {
       lens: efs.lens.from([author as never]),
+      ...(countReader ? { counts: [countReader] } : {}),
     });
     if (opened.status !== 'PRESENT')
       throw new SeedStop(
@@ -285,13 +308,18 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     const poll = opened.poll;
     const allow: TxRecord[] = [];
     if (poll.gate.label === 'TEST' && poll.poll.count.kind === 'counter') {
-      const sentAllow = await allowInTestGate(rpc, c.wallet, me, poll.poll.count.scope, me);
+      const sentAllow = await allowInTestGate(countRpc, wallet, me, poll.poll.count.scope, me);
       if (sentAllow) {
         allow.push(sentAllow);
         log(`  let ${me} vote through the TEST gate`);
       }
     }
-    const planned = await bio.planVote(efs, { account: me as never, poll, choice: step.choice });
+    const counted = countReader ? { count: countReader } : {};
+    const planned = await bio.planVote(
+      efs,
+      { account: me as never, poll, choice: step.choice },
+      counted,
+    );
     if (planned.status === 'UNCHANGED') {
       const v: StepOut = { kind: 'vote' };
       o.progress.put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
@@ -310,15 +338,15 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       txs: allow,
     });
     log(`${label}: ${planned.review.text}`);
-    const sent = await bio.sendVote(efs, c.wallet as never, planned.plan);
+    const sent = await bio.sendVote(efs, wallet as never, planned.plan, counted);
     if (sent.status !== 'COMMITTED')
       throw new SeedStop(
         `${label}: the vote answered ${sent.status}${'reason' in sent ? why(sent.reason) : ''}${'txHash' in sent ? ` (${sent.txHash})` : ''}. Run again: it reads the vote first and sends nothing if it landed.`,
       );
-    const txs = await measure([
-      ...allow,
-      { hash: sent.txHash, gasLimit: planned.plan.gas.toString() },
-    ]);
+    const txs = await measure(
+      [...allow, { hash: sent.txHash, gasLimit: planned.plan.gas.toString() }],
+      countRpc,
+    );
     o.progress.put(step.id, {
       state: 'done',
       digest,
@@ -370,10 +398,10 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   };
 
   /** The step's transactions with their receipts (gas used), where the node has them. */
-  const measure = async (txs: readonly TxRecord[]): Promise<TxRecord[]> =>
+  const measure = async (txs: readonly TxRecord[], on: Rpc = rpc): Promise<TxRecord[]> =>
     Promise.all(
       txs.map(async (tx) => {
-        const r = (await rpc('eth_getTransactionReceipt', [tx.hash]).catch(() => null)) as {
+        const r = (await on('eth_getTransactionReceipt', [tx.hash]).catch(() => null)) as {
           gasUsed?: string;
           effectiveGasPrice?: string;
           status?: string;

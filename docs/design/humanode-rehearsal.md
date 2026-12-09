@@ -33,6 +33,37 @@ vote from the app; the
 poll's badge says "Test". The chain is fresh at each start, and nothing leaves this machine.
 `pnpm dev:stop` (or Ctrl-C) stops the app and the chain together.
 
+## Two chains: `pnpm demo:humanode:two-chains`
+
+The HumanodeCon setup James ruled on 2026-12-08: the library on one chain and its poll counted on
+Humanode mainnet (chain id 5234), rehearsed with two local chains. It is the same demo with a
+second anvil, started with chain id 5234 on a free port, as the SDK's own two-chain test does it
+(`packages/sdk/test/integration/biomapper-count-chain.test.ts`). It uses nothing from a contracts
+branch.
+
+```bash
+pnpm demo:humanode:two-chains
+```
+
+- **Where things go.** The library is written on the files chain. The poll contracts (GatedPoll and
+  the TEST gate, from the client's own `tools/seed/poll/poll-artifacts.json`, through the CREATE2
+  factory) and both editors' votes go on the second chain. The Visitor is let in there too
+  (`tools/dev/count-chain.ts`; the seed engine's `countChain` option).
+- **The config.** The generated `efs.config.json` lists the second chain under `countNetworks`,
+  with its RPC and HMND as the currency. Settings shows it under "Where polls are counted", where
+  the person can add, order and turn off its RPCs. That list is never browsable as a network.
+- **What the poll shows.** It says "Counted on Humanode" (the SDK's name for 5234). It stays marked
+  Test, because the node is local and the gate is the TEST gate: never "Verified unique humans".
+  With every RPC for it turned off, the poll says to turn one on, and nothing is guessed.
+- **Voting.** The review prices the vote in HMND and says the wallet asks twice: once to switch to
+  Humanode, then to vote. The dev wallet switches between the two local chains. After the vote it
+  stays on Humanode, and the outcome says that saving a file asks to switch back.
+- **Limits.** A Biomapper-gated poll counted on another chain is refused by the seed for now,
+  because its generation is read on the chain that counts. The live e2e
+  `tests/e2e/count-chain.spec.ts` reads such a poll with no wallet. A full rehearsal against the
+  real contracts layout waits for the contracts release (~Dec 11) and the SDK re-vendor after it.
+  The two mainnet pins come in a later SDK pack.
+
 The rest of this page is the Humanode-shaped rehearsal: the fee James pays, and a static site.
 
 ## 1. Build

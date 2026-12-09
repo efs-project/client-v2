@@ -12,7 +12,7 @@
 
 import { resolve } from 'node:path';
 
-import { DEFAULT_NAMES, seedPack } from './arcade.ts';
+import { DEFAULT_NAMES, type LocalCountChain, seedPack } from './arcade.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
 import type { Persona } from './personas.ts';
 
@@ -71,8 +71,9 @@ export interface HumanodeLinks {
 export async function seedHumanode(
   chain: Chain,
   uiRoute: (link: string) => string,
+  countChain?: LocalCountChain,
 ): Promise<HumanodeLinks> {
-  const ids = await seedPack(chain, HUMANODE_CONTENT);
+  const ids = await seedPack(chain, HUMANODE_CONTENT, countChain);
   const [{ createEfs, link }, bio, { allowInTestGate }] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/integrations/biomapper'),
@@ -90,14 +91,19 @@ export async function seedHumanode(
   const visitor = chain.accounts.unlocked[VISITOR]?.toLowerCase();
   if (!editorA || !visitor) throw new Error('humanode: no anvil accounts #1 and #2');
   const efs = createEfs({ rpcs: [chain.rpcUrl], deployment: chain.deployment as never });
+  const counts = countChain
+    ? [bio.createCountReader({ chainId: countChain.chainId, rpcs: [countChain.rpcUrl] })]
+    : [];
   const opened = await bio.openPoll(efs, { kind: 'file', subject: id('view-poll') } as never, {
     lens: efs.lens.from([editorA as never]),
+    ...(counts.length > 0 ? { counts } : {}),
   });
   if (opened.status !== 'PRESENT') throw new Error(`humanode: the poll reads ${opened.status}`);
   const count = opened.poll.poll.count;
   if (opened.poll.gate.label !== 'TEST' || count.kind !== 'counter')
     throw new Error(`humanode: the poll's gate is ${opened.poll.gate.label}, not TEST`);
-  const rpc = rpcTo(chain.rpcUrl);
+  // The gate is on the chain that counts: the second chain, when there is one.
+  const rpc = rpcTo(countChain?.rpcUrl ?? chain.rpcUrl);
   await allowInTestGate(rpc, anvilWallet(rpc, visitor), visitor, count.scope, visitor);
 
   return {

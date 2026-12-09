@@ -143,20 +143,41 @@ export async function seedArcade(
 const CREATE2_FACTORY_CODE =
   '0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3';
 
+/** A second local chain a pack's polls are counted on (engine.ts RunOptions.countChain). */
+export interface LocalCountChain {
+  readonly rpcUrl: string;
+  readonly chainId: number;
+}
+
 /**
  * Seeds a small content pack (tools/seed/content.ts format) on a local test chain, as the two
- * editors, deploying the poll contracts if it has a poll. Returns each step's object id: a
- * folder's directory or a file's subject.
+ * editors, deploying the poll contracts if it has a poll. With `countChain`, its polls are counted
+ * on that second local chain (their contracts and votes go there; anvil's same unlocked accounts).
+ * Returns each step's object id: a folder's directory or a file's subject.
  */
-export async function seedPack(chain: Chain, dir: string): Promise<Record<string, string>> {
+export async function seedPack(
+  chain: Chain,
+  dir: string,
+  countChain?: LocalCountChain,
+): Promise<Record<string, string>> {
   const [{ POLL_ARTIFACTS }, { memoryJournal }] = await Promise.all([
     import('../seed/poll/contracts.ts'),
     import('@efs/sdk/actions'),
   ]);
   const rpc = rpcTo(chain.rpcUrl);
+  const countRpc = countChain ? rpcTo(countChain.rpcUrl) : undefined;
   const factory = POLL_ARTIFACTS.factory.address;
-  if (((await rpc('eth_getCode', [factory, 'latest'])) as string) === '0x')
-    await rpc('anvil_setCode', [factory, CREATE2_FACTORY_CODE]);
+  for (const on of countRpc ? [rpc, countRpc] : [rpc])
+    if (((await on('eth_getCode', [factory, 'latest'])) as string) === '0x')
+      await on('anvil_setCode', [factory, CREATE2_FACTORY_CODE]);
+  // The editors vote and deploy on the count chain too: unlocked and funded there, whatever its
+  // mnemonic.
+  for (const index of countRpc ? [EDITOR_A, EDITOR_B] : []) {
+    const a = chain.accounts.unlocked[index]?.toLowerCase();
+    if (!a || !countRpc) continue;
+    await countRpc('anvil_impersonateAccount', [a]);
+    await countRpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);
+  }
   const curator = (index: number): CuratorSetup => {
     const account = chain.accounts.unlocked[index]?.toLowerCase();
     if (!account) throw new Error(`no anvil account #${index}`);
@@ -181,6 +202,17 @@ export async function seedPack(chain: Chain, dir: string): Promise<Record<string
     curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
     progress: memoryProgress(),
     localChain: true,
+    ...(countChain && countRpc
+      ? {
+          countChain: {
+            ...countChain,
+            wallets: {
+              a: anvilWallet(countRpc, chain.accounts.unlocked[EDITOR_A]?.toLowerCase() ?? ''),
+              b: anvilWallet(countRpc, chain.accounts.unlocked[EDITOR_B]?.toLowerCase() ?? ''),
+            },
+          },
+        }
+      : {}),
   });
   const ids: Record<string, string> = {};
   for (const [id, o] of outputs) {
