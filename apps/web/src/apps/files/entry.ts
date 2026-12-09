@@ -11,6 +11,7 @@ import { type Composer, createComposer } from './compose.ts';
 import { registerFilesElements } from './define.ts';
 import type { ListingState } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
+import { openingView } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav } from './navigation.ts';
 import { type ObjectKindState, objectKindState } from './object-kind.ts';
@@ -306,15 +307,23 @@ export const entry: AppEntry = {
       ),
       location: view(host, 'location', nav, place, trail),
       navigation: tree(host, nav, trail, scope),
-      // A link opens on what it names, also on a phone: a folder on its Entries, a file on its
-      // Preview; undefined until openObject has said which.
+      // A link opens on what it names, also on a phone (link-view.ts): a folder on its Entries, a
+      // file on its Preview, the operator's start folder on its Overview.
       linkView: computed(() => {
-        if (composer.current.get()) return 'preview';
         const l = link.get();
-        if (l.status === 'topic' || l.status === 'home') return 'entries';
-        const kind = shared.object.kind.get().status;
-        if (kind === 'folder') return 'entries';
-        return kind === 'pending' ? undefined : 'preview';
+        const where = host.location.get();
+        const start = host.startLink?.get();
+        return openingView({
+          composing: Boolean(composer.current.get()),
+          link:
+            l.status === 'topic' || l.status === 'home' || l.status === 'none'
+              ? l.status
+              : l.status === 'target'
+                ? 'target'
+                : 'other',
+          kind: shared.object.kind.get().status,
+          atStart: start !== undefined && where.kind === 'realm' && where.link === start,
+        });
       }),
       frontAgain: nav.fronts,
       // Nothing to preview: no new file being written, and no link, a tag's or an address's

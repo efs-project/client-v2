@@ -10,7 +10,7 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment } from './support.ts';
+import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const PACK = new URL('./theme-pack/', import.meta.url).pathname;
 // Recording only (never in CI, which replays or runs live): a loaded machine's anvil can take
@@ -188,6 +188,24 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     expect(chain.rpcSends.length).toBe(sends);
     expect(chain.walletCalls).toEqual([]);
     chain.step('Turning Plain view off themes it again; no wallet call, nothing sent');
+
+    // The operator's start link (efs.config.json `home`): a fresh load of the bare address opens
+    // that folder on its Overview, the poll in view, still at 1024 px where the panes are tabs
+    // (PM, 2026-12-08). Every other folder link keeps opening on Entries (above, Overview pressed).
+    await serveConfig(page, {
+      ...TEST_CONFIG,
+      home: `#/${objectLink(chain.ids['pack.gallery'] as string)}`,
+    });
+    await page.goto('./');
+    await booted(page);
+    await expect(page).toHaveURL(/#\/~efs\/o\/0x[0-9a-f]{64}$/);
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.getByRole('region', { name: 'Poll' })).toBeVisible();
+    expect(chain.walletCalls).toEqual([]);
+    chain.step('The start link, loaded fresh: the folder opens on its Overview, the poll in view');
   } finally {
     await chain.finish();
   }

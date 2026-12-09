@@ -114,6 +114,11 @@ export interface AppHost {
   /** The gateway requests the session's reads have made (what the Preview says while reading). */
   readonly gateways?: GatewayActivity;
   readonly location: ReadonlySignal<AppLocation>;
+  /**
+   * The operator's start link (efs.config.json `home`, which the bare address and the logo open),
+   * as a realm route's link; undefined when none is set or it isn't a realm link.
+   */
+  readonly startLink?: ReadonlySignal<string | undefined>;
   /** Goes to an app route `#/<app>/<rest>`. */
   navigate(rest: string, options?: { readonly replace?: boolean }): void;
   /** Goes to a link (from the SDK's link()) in the current realm, or the default realm. */

@@ -394,6 +394,14 @@ export class EfsShell extends EfsElement {
       },
       { equals: sameLocation },
     );
+    const startLink = computed(() => {
+      const config = this.os.config.get();
+      const home = config.status === 'OK' ? config.config.home : undefined;
+      if (!home) return undefined;
+      // window.location: `location` here is the app's own (above).
+      const r = parseRoute(new URL(home, window.location.href));
+      return r.kind === 'realm' || r.kind === 'legacy-realm' ? r.link : undefined;
+    });
     return {
       translator: this.translator,
       network: this.os.network,
@@ -401,6 +409,7 @@ export class EfsShell extends EfsElement {
       retryReader: () => this.reader.retry(),
       gateways: this.reader.gateways,
       location,
+      startLink,
       navigate: (rest, options) => this.#go(formatRoute(app.id, rest), options?.replace),
       openLink: (link, options) => {
         const realm = this.#realm.get();
