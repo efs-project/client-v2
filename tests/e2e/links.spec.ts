@@ -113,13 +113,23 @@ const TWO = {
   ],
 };
 
-/** The details choice as the settings record holds it (undefined before any save). */
+/**
+ * The details choice as the settings record holds it (undefined before any save). Read only: it
+ * never creates the database, which would leave the app an empty one with no settings store.
+ */
 const savedDetails = (page: Page) =>
   page.evaluate(
     () =>
       new Promise<unknown>((resolve) => {
         const open = indexedDB.open('efs-client');
+        open.onupgradeneeded = () => open.transaction?.abort();
+        open.onerror = () => resolve(undefined);
         open.onsuccess = () => {
+          if (!open.result.objectStoreNames.contains('settings')) {
+            open.result.close();
+            resolve(undefined);
+            return;
+          }
           const get = open.result.transaction('settings').objectStore('settings').get('user');
           get.onsuccess = () => {
             resolve(
