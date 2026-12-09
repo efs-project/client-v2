@@ -89,11 +89,15 @@ export interface SavingHost {
    */
   walletOn(chainId: number): CallWallet | undefined;
   /**
-   * From a click only: asks the wallet to switch to `chainId` (one prompt), or, when the wallet
-   * doesn't know that chain and `add` is given, to add it (EIP-3085; the operator's https RPCs
-   * only). The switch itself arrives through `wallet`; nothing is assumed.
+   * From a click only: asks the wallet to switch to `chainId` (one prompt). The switch itself
+   * arrives through `wallet`; nothing is assumed.
    */
-  switchWallet(chainId: number, add?: WalletChain): Promise<SwitchOutcome>;
+  switchWallet(chainId: number): Promise<SwitchOutcome>;
+  /**
+   * From a click only, after a switch answered UNKNOWN_CHAIN: asks the wallet to add `chain`
+   * (EIP-3085; one more prompt). Wallets then offer to switch; that, too, arrives through `wallet`.
+   */
+  addWalletChain(chain: WalletChain): Promise<SwitchOutcome>;
   /** The saves the banner shows (open, confirming, just saved), newest first. */
   readonly saves: ReadonlySignal<readonly SequenceProgress[]>;
   /**

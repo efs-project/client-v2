@@ -1064,6 +1064,15 @@ describe('countNetworks: where a poll may be counted besides the networks above'
     expect(http.status === 'OK' && http.config.countNetworks?.[0]?.rpcs).toEqual([]);
   });
 
+  it('refuses a coin with decimals other than 18 (said, never silently used as 18)', () => {
+    const r = read([{ ...HUMANODE, nativeCurrency: { ...HUMANODE.nativeCurrency, decimals: 6 } }]);
+    if (r.status !== 'OK') throw new Error(r.status);
+    expect(r.config.countNetworks?.[0]?.nativeCurrency).toBeUndefined();
+    expect(r.issues).toEqual([
+      { at: ['countNetworks', 0, 'nativeCurrency'], kind: 'invalidValue' },
+    ]);
+  });
+
   it("uses the person's RPC list for it, by its id, and leaves out the chain in view", () => {
     const r = read([HUMANODE, { ...HUMANODE, id: 'local-count', chainId: 31337 }]);
     if (r.status !== 'OK') throw new Error(r.status);
@@ -1081,8 +1090,8 @@ describe('countNetworks: where a poll may be counted besides the networks above'
       },
     };
     const effective = effectiveCountNetworks(r.config, settings, 31337);
-    expect(effective.map((n) => [n.definition.id, n.rpcs.map((e) => e.url)])).toEqual([
-      ['humanode', ['https://mine.example/']],
+    expect(effective.map((n) => [n.definition.id, n.rpcs.map((e) => e.url), n.listed])).toEqual([
+      ['humanode', ['https://mine.example/'], 2],
     ]);
     expect(effectiveCountNetworks(r.config, DEFAULT_SETTINGS)).toHaveLength(2);
     // The dev wallet may switch only to one whose RPCs are all on this computer.

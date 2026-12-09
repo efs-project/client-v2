@@ -534,10 +534,8 @@ export class EfsShell extends EfsElement {
           ? { provider: s.option.provider, account: s.account }
           : undefined;
       },
-      switchWallet: async (chainId, add) => {
-        const r = await this.wallet.switchChain(chainId);
-        return r === 'UNKNOWN_CHAIN' && add ? this.wallet.addChain(add) : r;
-      },
+      switchWallet: (chainId) => this.wallet.switchChain(chainId),
+      addWalletChain: (chain) => this.wallet.addChain(chain),
       batch: () => (this.os.settings.get().saving.bundle ? 'auto' : 'never'),
       saves: computed(() => {
         const s = saves.state.get();

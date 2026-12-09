@@ -20,7 +20,7 @@ import type {
   VotePlanResult,
   VoteSendResult,
 } from '@efs/sdk/integrations/biomapper';
-import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
+import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settings/model.ts';
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
@@ -50,9 +50,14 @@ export type PollView =
   | { readonly phase: 'invalid' }
   /**
    * Counted on a network this site has no reader for: `network` names it; `noRpc` when the site
-   * lists it but the person turned every RPC for it off (Settings).
+   * lists it but no RPC for it is on: 'off' when the person turned them all off (Settings), 'none'
+   * when its list has none at all (the operator's were all refused, or the person removed them).
    */
-  | { readonly phase: 'other-chain'; readonly network: string; readonly noRpc: boolean }
+  | {
+      readonly phase: 'other-chain';
+      readonly network: string;
+      readonly noRpc: false | 'off' | 'none';
+    }
   /** Not opened: absent, hidden, conflicting or unreadable now. */
   | { readonly phase: 'unavailable'; readonly status: string };
 
@@ -83,7 +88,12 @@ export function viewOfOpen(
       return {
         phase: 'other-chain',
         network: countNetworkName(open.countChain, networks),
-        noRpc: listed !== undefined && listed.rpcs.length === 0,
+        noRpc:
+          listed === undefined || listed.rpcs.length > 0
+            ? false
+            : listed.listed > 0
+              ? 'off'
+              : 'none',
       };
     }
     default:
@@ -170,20 +180,70 @@ export function readerConfigs(networks: readonly EffectiveCountNetwork[]): {
 }
 
 /**
- * The line saying where a poll's votes are counted: on another network always (by its name, else
- * its number); on the network in view only when the SDK names it (a local chain has no name).
+ * The line saying where a poll's votes are counted, by the one name the panel uses for that chain
+ * (countNetworkName): on another network always (by its name, else its number); on the network in
+ * view only when the SDK names it (a local chain has no name).
  */
 export function countedOn(
   chain: CountChain,
   filesChain: number | undefined,
+  networks: readonly EffectiveCountNetwork[] = [],
 ):
   | { readonly id: 'files.poll.countedOn'; readonly values: { readonly network: string } }
   | { readonly id: 'files.poll.countedOnChain'; readonly values: { readonly chain: string } }
   | undefined {
-  if (chain.name) return { id: 'files.poll.countedOn', values: { network: chain.name } };
-  return chain.chainId === filesChain
-    ? undefined
-    : { id: 'files.poll.countedOnChain', values: { chain: String(chain.chainId) } };
+  if (chain.chainId === filesChain && !chain.name) return undefined;
+  const name = countNetworkName(chain, networks);
+  return name === String(chain.chainId)
+    ? { id: 'files.poll.countedOnChain', values: { chain: name } }
+    : { id: 'files.poll.countedOn', values: { network: name } };
+}
+
+/**
+ * Where `poll` is counted, when that's a count network with a reader here: the reader, the name,
+ * the coin, and what a wallet that doesn't know the chain is asked to add. The add offers only the
+ * operator's https RPCs the person has kept on, and the SDK's name for the chain where it lists one.
+ */
+export function elsewhereOf(
+  countChain: CountChain,
+  readers: readonly CountReader[],
+  networks: readonly EffectiveCountNetwork[],
+): Elsewhere | undefined {
+  const chainId = countChain.chainId;
+  const reader = readers.find((r) => r.chainId === chainId);
+  if (!reader) return undefined;
+  const listed = networks.find((n) => n.definition.chainId === chainId);
+  const network = countNetworkName(countChain, networks);
+  const symbol = listed?.definition.nativeCurrency?.symbol;
+  const on = new Set(listed?.rpcs.map((e) => e.url));
+  const add = listed
+    ? walletChainOf({
+        ...listed.definition,
+        label: countChain.name ?? listed.definition.label,
+        rpcs: listed.definition.rpcs.filter((e) => on.has(e.url)),
+      })
+    : undefined;
+  return {
+    reader,
+    chainId,
+    network,
+    ...(symbol ? { symbol } : {}),
+    ...(add ? { add } : {}),
+  };
+}
+
+/**
+ * Whether a reviewed plan still goes where it was reviewed to: counted elsewhere, its count network
+ * and that network's reader are on the plan's chain; here, the files chain is. A plan made before a
+ * Settings edit re-read the poll is sent with what it was planned with, never what is shown now.
+ */
+export function sendsWherePlanned(
+  planChain: number,
+  elsewhere: Pick<Elsewhere, 'chainId' | 'reader'> | undefined,
+  filesChain: number | undefined,
+): boolean {
+  if (!elsewhere) return planChain === filesChain;
+  return elsewhere.chainId === planChain && elsewhere.reader.chainId === planChain;
 }
 
 /** Why the winner is the one shown. */

@@ -1,60 +1,155 @@
 // A folder's poll counted on another chain (James 2026-12-08: the library on one chain, its votes
 // counted on Humanode mainnet), on two local chains: the files chain (@efs/fixture) and a second
-// anvil with Humanode mainnet's id, 5234, where the poll contracts and the votes are. The page reads
-// the tally there with no wallet, through the config's `countNetworks` RPC only, says where it is
-// counted, and keeps the TEST mark (a local node and stand-in contracts are never "Verified unique
-// humans"). With that RPC turned off in Settings it says so instead of guessing.
+// anvil where the poll contracts and the votes are. The second chain's id is a dev one, never a
+// real network's (PM 2026-12-09: a wallet asked to switch to 5234 would go to the real Humanode),
+// so its name is the config's label. The page reads the tally there with no wallet, through the
+// config's `countNetworks` RPC only, says where it is counted, and keeps the TEST mark (a local node
+// and stand-in contracts are never "Verified unique humans"). A dev account votes there: the wallet
+// is asked to switch, the vote is sent on the second chain (never the files chain), the tally moves,
+// and the wallet stays there, as the outcome says.
 //
 // Live only: replay has no transcript of the second chain (the page reaches it directly).
 
-import { test } from '@playwright/test';
+import { type Page, test } from '@playwright/test';
 import { type LocalCountChainRun, startLocalCountChain } from '../../tools/dev/count-chain.ts';
-import { CHAIN_MODE, testChain } from './chain.ts';
+import { anvilWallet, rpcTo } from '../../tools/dev/demo.ts';
+import { CHAIN_IDS } from '../../tools/dev/identity.ts';
+import { TEST_SCOPE } from '../../tools/seed/engine.ts';
+import { allowInTestGate } from '../../tools/seed/poll/contracts.ts';
+import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
+import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const PACK = new URL('./theme-pack/', import.meta.url).pathname;
+const LABEL = 'Humanode (local stand-in)';
+/** Anvil #0 on both chains (the same mnemonic): a dev account here. */
+const SATOSHI = { name: 'Satoshi Nakamoto', address: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266' };
 
 test.skip(CHAIN_MODE !== 'live', 'live only: the second chain is not recorded');
 test.skip(({ browserName }) => browserName !== 'chromium', 'the live chain runs in Chromium only');
 
-test('a poll counted on another chain is read there, says where, and stays TEST', async ({
+/** The test network as `pnpm dev` serves it (a local RPC, a dev account) and the count network. */
+const configFor = (counts: LocalCountChainRun) => ({
+  ...TEST_CONFIG,
+  networks: TEST_CONFIG.networks.map((n) => ({
+    ...n,
+    rpcs: [{ url: 'http://127.0.0.1:8545/', label: 'Local test chain' }],
+    devAccounts: [{ ...SATOSHI, deployer: true }],
+  })),
+  countNetworks: [
+    {
+      id: 'humanode-local',
+      label: LABEL,
+      chainId: counts.chainId,
+      rpcs: [{ url: `${counts.rpcUrl}/`, label: 'Second anvil' }],
+      nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
+    },
+  ],
+});
+
+async function open(page: Page, chain: TestChain, counts: LocalCountChainRun): Promise<void> {
+  await chain.attach(page);
+  await serveConfig(page, configFor(counts));
+  await serveDeployment(page, chain.deployment);
+  await page.goto(`./#/${objectLink(chain.ids['pack.gallery'] as string)}`);
+  await booted(page);
+}
+
+const poll = (page: Page) => page.locator('efs-files-poll');
+
+test('a poll counted on another chain is read there, says where by its one name, and stays TEST', async ({
   page,
 }) => {
   test.setTimeout(Math.max(150_000, test.info().timeout));
   const chain = await testChain(
     'client-count-chain',
-    'A folder whose view poll is counted on a second local chain (chain id 5234).',
+    'A folder whose view poll is counted on a second local chain (a dev chain id).',
   );
   let counts: LocalCountChainRun | undefined;
   try {
-    counts = await startLocalCountChain({ ttlSeconds: 600 });
+    counts = await startLocalCountChain({ chainId: CHAIN_IDS.first, ttlSeconds: 600 });
     await chain.seedPack(PACK, counts);
-    await chain.attach(page);
-    await serveConfig(page, {
-      ...TEST_CONFIG,
-      countNetworks: [
-        {
-          id: 'humanode',
-          label: 'Humanode (local stand-in)',
-          chainId: counts.chainId,
-          rpcs: [{ url: `${counts.rpcUrl}/`, label: 'Second anvil' }],
-          nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
-        },
-      ],
-    });
-    await serveDeployment(page, chain.deployment);
-    await page.goto(`./#/${objectLink(chain.ids['pack.gallery'] as string)}`);
-    await booted(page);
+    await open(page, chain, counts);
 
-    const poll = page.locator('efs-files-poll');
-    // The SDK names 5234 "Humanode"; the poll is read there, with no wallet.
-    await expect(poll.locator('.efs-poll-counted')).toHaveText(/Counted on\s*.?Humanode.?\./);
-    await expect(poll.locator('.efs-poll-mark-result')).toHaveText('Test');
-    await expect(poll).not.toContainText(/Verified unique humans/);
+    // Read there with no wallet; named by the config's label (the SDK names no dev chain).
+    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(
+      /Counted on\s*.?Humanode \(local stand-in\).?\./,
+    );
+    await expect(poll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
+    await expect(poll(page)).not.toContainText(/Verified unique humans/);
     await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
     expect(chain.walletCalls).toEqual([]);
-    chain.step('The poll is read on the count chain: "Counted on Humanode", TEST, Bold applies');
+    chain.step('The poll is read on the count chain: "Counted on" its label, TEST, Bold applies');
+  } finally {
+    counts?.stop();
+    await chain.finish();
+  }
+});
+
+test('a dev account votes on the count chain: switch, vote there, tally, the wallet stays', async ({
+  page,
+}) => {
+  test.setTimeout(Math.max(150_000, test.info().timeout));
+  const chain = await testChain(
+    'client-count-chain-vote',
+    'Satoshi (a dev account) votes Quiet in a poll counted on a second local chain.',
+  );
+  let counts: LocalCountChainRun | undefined;
+  try {
+    counts = await startLocalCountChain({ chainId: CHAIN_IDS.first, ttlSeconds: 600 });
+    await chain.seedPack(PACK, counts);
+    // Satoshi through the TEST gate on the chain that counts (anyone may let anyone in).
+    const countRpc = rpcTo(counts.rpcUrl);
+    await allowInTestGate(
+      countRpc,
+      anvilWallet(countRpc, SATOSHI.address),
+      SATOSHI.address,
+      TEST_SCOPE,
+      SATOSHI.address,
+    );
+    const countBlock = Number(await countRpc('eth_blockNumber'));
+    await open(page, chain, counts);
+    await expect(poll(page).locator('.efs-poll-counted')).toBeVisible();
+
+    // Connect as Satoshi: the dev wallet is on the files chain.
+    const walletButton = page.locator('efs-wallet wa-button.efs-wallet-button');
+    await press(walletButton);
+    const devSection = page.locator('wa-dialog.efs-wallet-dialog section.efs-wallet-dev');
+    await press(devSection.locator('button.efs-entry-open', { hasText: SATOSHI.name }));
+    await expect(walletButton).toContainText(SATOSHI.name);
+    await page.keyboard.press('Escape');
+    // Said before any click: the wallet is elsewhere, and voting asks it to switch.
+    await expect(poll(page).locator('.efs-poll-elsewhere')).toContainText(
+      /not on the network your wallet is on now/,
+    );
+    chain.step('Satoshi connects (the files chain); the poll says voting asks to switch');
+
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    await expect(review.locator('.efs-poll-cost')).toContainText('HMND');
+    await expect(review.locator('.efs-poll-review-switch')).toContainText(LABEL);
+    // An http RPC is never handed to a wallet to add: no add, so two prompts, said as two.
+    await expect(review.locator('.efs-poll-review-asks')).toContainText('Your wallet asks twice');
+    chain.step('The review: the cost in HMND, the switch first, two prompts');
+    const sendsBefore = chain.rpcSends.length;
+    await press(review.locator('wa-button.efs-poll-send'));
+
+    const outcome = poll(page).locator('.efs-poll-outcome');
+    await expect(outcome).toContainText(/Your vote is counted on\s*.?Humanode \(local stand-in\)/);
+    await expect(outcome).toContainText(/still on/);
+    await expect(poll(page).locator('.efs-poll-choice[data-index="1"]')).toContainText('1 vote');
+    await expect(
+      poll(page).locator('.efs-poll-choice[data-index="1"] .efs-poll-yours'),
+    ).toBeVisible();
+    // Sent on the count chain, never on the files chain.
+    expect(chain.rpcSends.length).toBe(sendsBefore);
+    expect(Number(await countRpc('eth_blockNumber'))).toBeGreaterThan(countBlock);
+    // The wallet stayed on the count chain: no longer elsewhere, and saving here says so.
+    await expect(poll(page).locator('.efs-poll-elsewhere')).toHaveCount(0);
+    await expect(walletButton).toContainText(SATOSHI.name);
+    chain.step('Voted on the count chain: Quiet 1, yours; the wallet stays there, as said');
   } finally {
     counts?.stop();
     await chain.finish();

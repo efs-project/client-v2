@@ -290,7 +290,10 @@ export interface CountNetwork {
 /** A count network with the person's RPC list in effect (only the enabled ones). */
 export interface EffectiveCountNetwork {
   readonly definition: CountNetwork;
+  /** The RPCs in effect that are on, in order. */
   readonly rpcs: readonly Endpoint[];
+  /** How many RPCs the list in effect has, turned off ones included (0: none to turn on). */
+  readonly listed: number;
 }
 
 export interface OperatorConfig {
@@ -1073,12 +1076,10 @@ export function effectiveCountNetworks(
 ): EffectiveCountNetwork[] {
   return (config.countNetworks ?? [])
     .filter((n) => n.chainId !== filesChain)
-    .map((definition) => ({
-      definition,
-      rpcs: (settings.network.overrides[definition.id]?.rpcs ?? definition.rpcs).filter(
-        (e) => e.enabled,
-      ),
-    }));
+    .map((definition) => {
+      const list = settings.network.overrides[definition.id]?.rpcs ?? definition.rpcs;
+      return { definition, rpcs: list.filter((e) => e.enabled), listed: list.length };
+    });
 }
 
 /**

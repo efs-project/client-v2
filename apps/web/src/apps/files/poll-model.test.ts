@@ -7,11 +7,13 @@ import {
   countedOn,
   countNetworkName,
   decidedCopy,
+  elsewhereOf,
   gateCopy,
   pollRow,
   readerConfigs,
   reviewWhat,
   sendOutcome,
+  sendsWherePlanned,
   shownCoins,
   viewOfOpen,
 } from './poll-model.ts';
@@ -219,11 +221,16 @@ describe('sendOutcome: a vote is never sent again by itself', () => {
   });
 });
 
-const net = (chainId: number, urls: readonly string[], label = 'Humanode mainnet') =>
-  ({
-    definition: { id: `n${chainId}`, label, chainId, rpcs: [] },
-    rpcs: urls.map((url) => ({ url, enabled: true })),
-  }) as EffectiveCountNetwork;
+const net = (
+  chainId: number,
+  urls: readonly string[],
+  label = 'Humanode mainnet',
+  listed = urls.length,
+): EffectiveCountNetwork => ({
+  definition: { id: `n${chainId}`, label, chainId, rpcs: [] },
+  rpcs: urls.map((url) => ({ url, enabled: true })),
+  listed,
+});
 
 describe('count networks: a poll counted on another chain (James 2026-12-08)', () => {
   it('names the network by the SDK, else the site, else its number', () => {
@@ -248,13 +255,78 @@ describe('count networks: a poll counted on another chain (James 2026-12-08)', (
     expect(readerConfigs([net(5234, ['https://b.example/'])]).key).not.toBe(one.key);
   });
 
-  it('an OTHER_CHAIN poll whose network the site lists with every RPC off says to turn one on', () => {
+  it('an OTHER_CHAIN poll with no RPC on: "turn one on" when some are off, "add one" when none are listed', () => {
     const open = { status: 'OTHER_CHAIN', chainId: 5234, countChain: { chainId: 5234 } };
-    expect(viewOfOpen(open as never, [net(5234, [])])).toEqual({
+    expect(viewOfOpen(open as never, [net(5234, [], 'Humanode mainnet', 2)])).toEqual({
       phase: 'other-chain',
       network: 'Humanode mainnet',
-      noRpc: true,
+      noRpc: 'off',
     });
+    // Every operator RPC refused at config time (or the person removed them all): none to turn on.
+    expect(viewOfOpen(open as never, [net(5234, [], 'Humanode mainnet', 0)])).toMatchObject({
+      noRpc: 'none',
+    });
+    // Not a count network of this site at all: neither.
+    expect(viewOfOpen(open as never, [])).toMatchObject({ noRpc: false, network: '5234' });
+  });
+
+  it('builds what a wallet that lacks the chain is asked to add: kept operator https RPCs, the SDK name', () => {
+    const reader = { kind: 'biomapper.countReader', chainId: 5234 } as const;
+    const network: EffectiveCountNetwork = {
+      definition: {
+        id: 'humanode',
+        label: 'Humanode (site label)',
+        chainId: 5234,
+        rpcs: [
+          { url: 'https://op-a.example/', enabled: true },
+          { url: 'https://op-b.example/', enabled: true },
+          { url: 'http://127.0.0.1:8545/', enabled: true },
+        ],
+        nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
+      },
+      // The person turned op-b off and added their own: neither goes to the wallet.
+      rpcs: [
+        { url: 'https://op-a.example/', enabled: true },
+        { url: 'https://mine.example/', enabled: true },
+        { url: 'http://127.0.0.1:8545/', enabled: true },
+      ],
+      listed: 4,
+    };
+    const e = elsewhereOf({ chainId: 5234, name: 'Humanode' }, [reader], [network]);
+    expect(e).toMatchObject({ chainId: 5234, network: 'Humanode', symbol: 'HMND' });
+    expect(e?.add).toEqual({
+      chainId: '0x1472',
+      chainName: 'Humanode',
+      nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
+      rpcUrls: ['https://op-a.example/'],
+    });
+    // Unnamed by the SDK: the site's label, for the add and on screen alike.
+    expect(elsewhereOf({ chainId: 5234 }, [reader], [network])?.add?.chainName).toBe(
+      'Humanode (site label)',
+    );
+    // No currency in the config: nothing to add, and no symbol (the review names the network).
+    const { nativeCurrency: _coin, ...noCoin } = network.definition;
+    const bare: EffectiveCountNetwork = { ...network, definition: noCoin };
+    const plain = elsewhereOf({ chainId: 5234 }, [reader], [bare]);
+    expect(plain?.add).toBeUndefined();
+    expect(plain?.symbol).toBeUndefined();
+    // No reader for the chain: not counted elsewhere from here.
+    expect(elsewhereOf({ chainId: 77 }, [reader], [network])).toBeUndefined();
+  });
+
+  it('sends a reviewed plan only where it was planned: its count network and reader, else the files chain', () => {
+    const at = (chainId: number, readerChain = chainId) => ({
+      chainId,
+      reader: { kind: 'biomapper.countReader' as const, chainId: readerChain },
+    });
+    expect(sendsWherePlanned(5234, at(5234), 14853)).toBe(true);
+    expect(sendsWherePlanned(14853, undefined, 14853)).toBe(true);
+    // A reader for another chain (a Settings edit re-read the poll): MISUSE in the SDK, refused here.
+    expect(sendsWherePlanned(5234, at(5234, 77), 14853)).toBe(false);
+    expect(sendsWherePlanned(5234, at(77), 14853)).toBe(false);
+    // Planned on the files chain, the network in view has changed since.
+    expect(sendsWherePlanned(14853, undefined, 1)).toBe(false);
+    expect(sendsWherePlanned(14853, undefined, undefined)).toBe(false);
   });
 
   it('says where votes are counted: always elsewhere; here only when the SDK names the chain', () => {
@@ -268,5 +340,12 @@ describe('count networks: a poll counted on another chain (James 2026-12-08)', (
     });
     // A local chain counting its own poll: nothing to say (and never a made-up name).
     expect(countedOn({ chainId: 31337 }, 31337)).toBeUndefined();
+    // One name per chain in a panel: the site's label when the SDK has none, as countNetworkName.
+    const nets = [net(3133702, ['http://127.0.0.1:9/'], 'Humanode (local stand-in)')];
+    expect(countedOn({ chainId: 3133702 }, 3133701, nets)).toEqual({
+      id: 'files.poll.countedOn',
+      values: { network: countNetworkName({ chainId: 3133702 }, nets) },
+    });
+    expect(countNetworkName({ chainId: 3133702 }, nets)).toBe('Humanode (local stand-in)');
   });
 });
