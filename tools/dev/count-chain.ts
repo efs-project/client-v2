@@ -1,14 +1,22 @@
 // A second local chain a poll is counted on (James 2026-12-08: the HumanodeCon library on one
-// chain, its votes counted on Humanode mainnet), as the SDK's own two-chain test runs it: a plain
-// anvil with the count chain's id. The poll contracts go there through the CREATE2 factory anvil
-// installs by default (seedPack). Local only: `pnpm demo:humanode:two-chains` and the live e2e.
+// chain, its votes counted on Humanode mainnet), rehearsed as the SDK's own two-chain test does it:
+// a plain anvil. The poll contracts go there through the CREATE2 factory (seedPack). Local only:
+// `pnpm demo:humanode:two-chains` and the live e2e.
+//
+// Its chain id is never a real network's (PM 2026-12-09): a browser app reaches real wallets, and a
+// wallet asked to switch to a real id (5234) goes to that real network, where the vote would be
+// sent for real coin. So the id is in the dev range checked against chainlist (identity.ts
+// CHAIN_IDS), never one the SDK lists. A local chain dressed as a real network is for tools and
+// node tests only.
 //
 // It stops when `stop()` is called, and by itself after `ttlSeconds` if the process that started
 // it is killed outright (perl's alarm, as the fixture's watchdog).
 
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import { biomapperChain } from '@efs/sdk/integrations/biomapper';
 import { rpcTo } from './demo.ts';
+import { CHAIN_IDS } from './identity.ts';
 
 export interface LocalCountChainRun {
   readonly rpcUrl: string;
@@ -16,8 +24,33 @@ export interface LocalCountChainRun {
   readonly stop: () => void;
 }
 
-/** Humanode mainnet's chain id: the SDK names it "Humanode". */
-export const HUMANODE_MAINNET = 5234;
+/**
+ * The count chain's id beside a dev chain's: the next id in the checked dev range (wrapping), so
+ * never the files chain's and never a real network's.
+ */
+export function localCountChainId(filesChainId: number): number {
+  const at = filesChainId - CHAIN_IDS.first;
+  if (at < 0 || at >= CHAIN_IDS.count)
+    throw new Error(`chain ${filesChainId} is not a dev chain id (${describeRange()})`);
+  return CHAIN_IDS.first + ((at + 1) % CHAIN_IDS.count);
+}
+
+const describeRange = () => `${CHAIN_IDS.first} to ${CHAIN_IDS.first + CHAIN_IDS.count - 1}`;
+
+/**
+ * Refuses an id a browser wallet could take to a real network: one the SDK lists (Humanode mainnet
+ * 5234, Testnet 5 14853), or any outside the dev range checked against chainlist.
+ */
+export function assertLocalOnlyChainId(chainId: number): void {
+  if (biomapperChain(chainId))
+    throw new Error(
+      `chain ${chainId} is a real network (${biomapperChain(chainId)?.name}): a local count chain never carries a real network's id`,
+    );
+  if (chainId < CHAIN_IDS.first || chainId >= CHAIN_IDS.first + CHAIN_IDS.count)
+    throw new Error(
+      `chain ${chainId} is outside the dev range ${describeRange()}: a local count chain uses an id no real network has`,
+    );
+}
 
 const freePort = () =>
   new Promise<number>((done, fail) => {
@@ -33,14 +66,13 @@ const freePort = () =>
  * Starts the second chain on a free port. `accounts` are unlocked and funded there whatever the
  * mnemonic (anvil_impersonateAccount, anvil_setBalance), so the same people can vote.
  */
-export async function startLocalCountChain(
-  o: {
-    readonly chainId?: number;
-    readonly accounts?: readonly string[];
-    readonly ttlSeconds?: number;
-  } = {},
-): Promise<LocalCountChainRun> {
-  const chainId = o.chainId ?? HUMANODE_MAINNET;
+export async function startLocalCountChain(o: {
+  readonly chainId: number;
+  readonly accounts?: readonly string[];
+  readonly ttlSeconds?: number;
+}): Promise<LocalCountChainRun> {
+  const chainId = o.chainId;
+  assertLocalOnlyChainId(chainId);
   const port = await freePort();
   const anvil = process.env.ANVIL_PATH ?? 'anvil';
   const child = spawn(

@@ -6,8 +6,8 @@
 //   pnpm demo          the same, with a small demo dataset seeded on the chain (demo.ts)
 //   pnpm demo:arcade   the same, with the HumanodeCon rehearsal: two editors' collections (arcade.ts)
 //   pnpm demo:humanode the same, with the Humanode library, its themes and its view poll (humanode.ts)
-//   pnpm demo:humanode:two-chains  the same, with the poll counted on a second local chain dressed
-//                      as Humanode mainnet (chain id 5234): the HumanodeCon setup, rehearsed locally
+//   pnpm demo:humanode:two-chains  the same, with the poll counted on a second local chain (the
+//                      HumanodeCon setup, rehearsed locally; its id is a dev one, never 5234's)
 //   pnpm dev:status    this worktree's instance, if any
 //   pnpm dev:stop      stop this worktree's instance
 //   pnpm dev:reset     stop it and forget its state (the next start is a fresh chain anyway)
@@ -31,7 +31,7 @@ import {
   editorName,
   seedArcade,
 } from './arcade.ts';
-import { startLocalCountChain } from './count-chain.ts';
+import { localCountChainId, startLocalCountChain } from './count-chain.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
 import { type HumanodeLinks, humanodePersonas, seedHumanode } from './humanode.ts';
 import { devIdentity } from './identity.ts';
@@ -45,8 +45,6 @@ const STATE_FILE = join(STATE_DIR, 'state.json');
 /** The fixture's lease registry and state for this worktree's chain. */
 const FIXTURE_HOME = join(STATE_DIR, 'fixture');
 const NETWORK_ID = 'dev';
-/** The second local chain's id with --count-chain: Humanode mainnet's, as the SDK names it. */
-const COUNT_CHAIN_ID = 5234;
 /** The fixture's watchdog stops anvil after this, even if this process dies without cleanup. */
 const CHAIN_TTL_SECONDS = 24 * 3600;
 
@@ -153,15 +151,16 @@ function devConfig(
     config: {
       schema: 'efs-config/1',
       defaultNetwork: NETWORK_ID,
-      // --count-chain: where the poll is counted, a second local chain dressed as Humanode
-      // mainnet. Its id is 5234's, but anvil's node and the stand-in contracts keep its label TEST.
+      // --count-chain: where the poll is counted, a second local chain standing in for Humanode
+      // mainnet. Its id is a dev one (count-chain.ts), never 5234: a browser wallet asked to switch
+      // to 5234 would go to the real Humanode. Its name comes from this label.
       ...(countRpcUrl
         ? {
             countNetworks: [
               {
                 id: 'humanode-local',
                 label: 'Humanode (local stand-in)',
-                chainId: COUNT_CHAIN_ID,
+                chainId: localCountChainId(chainId),
                 rpcs: [{ url: countRpcUrl, label: 'This worktree’s second anvil' }],
                 nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
               },
@@ -251,7 +250,7 @@ async function start(
   const countChain =
     twoChains && demo === 'humanode'
       ? await startLocalCountChain({
-          chainId: COUNT_CHAIN_ID,
+          chainId: localCountChainId(chain.chainId),
           accounts: personas.map((p) => p.address),
           ttlSeconds: CHAIN_TTL_SECONDS,
         }).catch(async (error: unknown) => {
@@ -426,11 +425,12 @@ pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (humanode) console.log(humanodeText(humanode, uiUrl));
   if (humanode && countChain)
     console.log(`
-Two chains: the poll is counted on a second local anvil dressed as Humanode mainnet
-(chain id ${countChain.chainId}, ${countChain.rpcUrl}), listed in Settings under "Where polls are
-counted". The poll says "Counted on Humanode" and stays marked Test (a local node, stand-in
-contracts: never "Verified unique humans"). Voting asks the dev wallet to switch to it first;
-it stays there afterwards, and a save asks to switch back.`);
+Two chains: the poll is counted on a second local anvil standing in for Humanode mainnet
+(chain id ${countChain.chainId}, a dev id, never 5234's; ${countChain.rpcUrl}), listed in Settings
+under "Where polls are counted". The poll says "Counted on Humanode (local stand-in)" and stays
+marked Test (never "Verified unique humans"). Voting asks the dev wallet to switch to it first;
+it stays there afterwards, and a save asks to switch back. Use the dev accounts here: a browser
+wallet is asked to switch to this local id, and adds it only if you say so.`);
 }
 
 /** What the Humanode library seeded, and what to try. */

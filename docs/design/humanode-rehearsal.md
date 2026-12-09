@@ -37,9 +37,16 @@ poll's badge says "Test". The chain is fresh at each start, and nothing leaves t
 
 The HumanodeCon setup James ruled on 2026-12-08: the library on one chain and its poll counted on
 Humanode mainnet (chain id 5234), rehearsed with two local chains. It is the same demo with a
-second anvil, started with chain id 5234 on a free port, as the SDK's own two-chain test does it
+second anvil on a free port, as the SDK's own two-chain test does it
 (`packages/sdk/test/integration/biomapper-count-chain.test.ts`). It uses nothing from a contracts
 branch.
+
+**The second chain never has 5234's id** (PM 2026-12-09). The Connect dialog lists browser wallets
+beside the dev accounts, and a wallet asked to switch to 5234 goes to the real Humanode, where the
+vote would be sent for real HMND. So its id is the next one in the dev range checked against
+chainlist (`tools/dev/identity.ts`), and `tools/dev/count-chain.ts` refuses any id the SDK lists as
+a real chain, or any outside that range. A local chain that uses a real network's id is for tools
+and node tests only, never for a browser app that can reach a real wallet.
 
 ```bash
 pnpm demo:humanode:two-chains
@@ -52,15 +59,19 @@ pnpm demo:humanode:two-chains
 - **The config.** The generated `efs.config.json` lists the second chain under `countNetworks`,
   with its RPC and HMND as the currency. Settings shows it under "Where polls are counted", where
   the person can add, order and turn off its RPCs. That list is never browsable as a network.
-- **What the poll shows.** It says "Counted on Humanode" (the SDK's name for 5234). It stays marked
+- **What the poll shows.** It says "Counted on Humanode (local stand-in)": the config's label, as
+  the SDK names no dev chain. On the real 5234 it would be the SDK's "Humanode". It stays marked
   Test, because the node is local and the gate is the TEST gate: never "Verified unique humans".
-  With every RPC for it turned off, the poll says to turn one on, and nothing is guessed.
-- **Voting.** The review prices the vote in HMND and says the wallet asks twice: once to switch to
-  Humanode, then to vote. The dev wallet switches between the two local chains. After the vote it
-  stays on Humanode, and the outcome says that saving a file asks to switch back.
+  With every RPC for it turned off, the poll says to turn one on; with none listed, to add one.
+- **Voting.** The review prices the vote in HMND and says the wallet asks twice: once to switch,
+  then to vote (three times when the wallet may have to add the chain first). The dev wallet
+  switches between the two local chains. After the vote it stays on the count chain, and the
+  outcome says that saving a file asks to switch back. Use the dev accounts: a browser wallet would
+  be asked to add a local chain.
 - **Limits.** A Biomapper-gated poll counted on another chain is refused by the seed for now,
   because its generation is read on the chain that counts. The live e2e
-  `tests/e2e/count-chain.spec.ts` reads such a poll with no wallet. A full rehearsal against the
+  `tests/e2e/count-chain.spec.ts` reads such a poll with no wallet, and votes in it with a dev
+  account across the two chains. A full rehearsal against the
   real contracts layout waits for the contracts release (~Dec 11) and the SDK re-vendor after it.
   The two mainnet pins come in a later SDK pack.
 
