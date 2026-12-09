@@ -23,7 +23,6 @@ import { appIcon } from '../../ui/icons.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import {
   type BiomapperModule,
-  coins,
   decidedCopy,
   gateCopy,
   loadBiomapper,
@@ -31,6 +30,7 @@ import {
   reviewWhat,
   type SendOutcome,
   sendOutcome,
+  shownCoins,
   viewOfOpen,
 } from './poll-model.ts';
 
@@ -514,7 +514,7 @@ export class EfsFilesPoll extends EfsElement {
     const n = this.host.network.get();
     const symbol = 'network' in n ? n.network.definition.nativeCurrency?.symbol : undefined;
     const { fee } = planned.review;
-    const cost = { expected: coins(fee.expected), max: coins(fee.max) };
+    const cost = { expected: shownCoins(fee.expected, 'nearest'), max: shownCoins(fee.max, 'up') };
     return html`<wa-dialog
       class="efs-poll-review"
       label=${t('files.poll.review.title')}
