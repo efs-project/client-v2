@@ -55,7 +55,9 @@ describe('Other locations (otherLocations)', () => {
       { id: 'files.locations.noneSoFar' },
       { id: 'files.locations.partialIndex' },
     ]);
-    expect(coverageLines([ipfs], { state: 'PARTIAL', why: 'LIMIT' }, 32)).toEqual([
+    // sdk-v2 675d4eb: LIMIT carries what was read (the default scan of 32: 16 oldest, 16 newest).
+    const limit = { state: 'PARTIAL', why: 'LIMIT', listed: 32, oldest: 16, newest: 16 } as const;
+    expect(coverageLines([ipfs], limit, 32)).toEqual([
       { id: 'files.locations.partialLimit', values: { half: 16 } },
     ]);
     expect(
