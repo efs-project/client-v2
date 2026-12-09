@@ -11,11 +11,17 @@
 //   sent again by itself.
 // - "Verify with Humanode" is a plain link to the app the SDK lists for this chain, opened only by
 //   the person's click; this page never contacts it.
+// - A poll counted on another network (James 2026-12-08: the library on Testnet 5, its votes on
+//   Humanode mainnet) is read there with a count reader made from the person's RPC list for it
+//   (efs.config.json `countNetworks`, Settings), with no wallet. Voting there asks the wallet to
+//   switch to that network first (a second prompt, said in the review); the wallet is left there.
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FileRef } from '@efs/sdk/files';
-import type { OpenedPoll, VotePlanResult } from '@efs/sdk/integrations/biomapper';
+import type { CountReader, OpenedPoll, VotePlanResult } from '@efs/sdk/integrations/biomapper';
+import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
+import type { CallWallet } from '../../shell/writer-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
@@ -23,10 +29,14 @@ import { appIcon } from '../../ui/icons.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import {
   type BiomapperModule,
+  countedOn,
+  countNetworkName,
   decidedCopy,
+  type Elsewhere,
   gateCopy,
   loadBiomapper,
   type PollView,
+  readerConfigs,
   reviewWhat,
   type SendOutcome,
   sendOutcome,
@@ -46,12 +56,18 @@ type Action =
   | { readonly phase: 'idle' }
   | { readonly phase: 'planning' }
   | { readonly phase: 'review'; readonly planned: Planned }
+  /** Asking the wallet to switch to the poll's count network, before the vote is sent. */
+  | { readonly phase: 'switching'; readonly network: string }
   | { readonly phase: 'sending' }
   | {
       readonly phase: 'said';
       readonly message: MessageId;
+      readonly values?: Readonly<Record<string, string>>;
       readonly variant: SendOutcome['variant'];
     };
+
+/** How long a switched wallet has to say it is on the new chain (chainChanged). */
+const SWITCH_WAIT_MS = 10_000;
 
 export class EfsFilesPoll extends EfsElement {
   static override properties = {
@@ -81,6 +97,9 @@ export class EfsFilesPoll extends EfsElement {
   #confirmed: Planned | undefined;
   /** The button that opened the review: focus goes back to it when the dialog closes. */
   #trigger: HTMLElement | undefined;
+  /** The count readers, made once per RPC list in effect (readerConfigs' key). */
+  #readers: readonly CountReader[] = [];
+  #readersKey = '[]';
 
   protected override createRenderRoot() {
     return this;
@@ -94,15 +113,59 @@ export class EfsFilesPoll extends EfsElement {
     this.#setWinner(undefined);
   }
 
-  /** The connected account when it can vote here (READY), lowercase. */
+  /**
+   * Whose vote to read, lowercase: the account that can save here (READY), else the connected
+   * account on whatever chain (a poll counted elsewhere is voted on there); none where saving is
+   * off altogether.
+   */
   #voter(): string | undefined {
     const a = this.host.saving.availability.get();
-    return a.status === 'READY' ? a.account.toLowerCase() : undefined;
+    if (a.status === 'READY') return a.account.toLowerCase();
+    if (a.status === 'SHARED_GATEWAY' || a.status === 'NO_SESSION') return undefined;
+    return this.host.saving.wallet.get()?.account.toLowerCase();
+  }
+
+  #networks(): readonly EffectiveCountNetwork[] {
+    return this.host.countNetworks?.get() ?? [];
+  }
+
+  /** The count readers for the RPC lists in effect, made again only when those change. */
+  #readersFor(mod: BiomapperModule, networks: readonly EffectiveCountNetwork[]) {
+    const { key, configs } = readerConfigs(networks);
+    if (key !== this.#readersKey) {
+      this.#readers = configs.map((c) =>
+        mod.createCountReader({ chainId: c.chainId, rpcs: [...c.rpcs] }),
+      );
+      this.#readersKey = key;
+    }
+    return this.#readers;
+  }
+
+  /** Where `poll` is counted, when that's a count network with a reader here. */
+  #elsewhere(
+    poll: OpenedPoll,
+    readers: readonly CountReader[],
+    networks: readonly EffectiveCountNetwork[],
+  ): Elsewhere | undefined {
+    const chainId = poll.countChain.chainId;
+    const reader = readers.find((r) => r.chainId === chainId);
+    if (!reader) return undefined;
+    const listed = networks.find((n) => n.definition.chainId === chainId)?.definition;
+    const symbol = listed?.nativeCurrency?.symbol;
+    const add = listed ? walletChainOf(listed) : undefined;
+    return {
+      reader,
+      chainId,
+      network: countNetworkName(poll.countChain, networks),
+      ...(symbol ? { symbol } : {}),
+      ...(add ? { add } : {}),
+    };
   }
 
   override updated(): void {
     const voter = this.#voter();
-    const key = this.efs && this.file ? `${this.file.subject}|${voter ?? ''}` : undefined;
+    const counts = readerConfigs(this.#networks()).key;
+    const key = this.efs && this.file ? `${this.file.subject}|${voter ?? ''}|${counts}` : undefined;
     if (key === this.#readKey) return;
     // Another poll: the last action and its lock belong to the poll they were for.
     if (this.#readKey?.split('|')[0] !== this.file?.subject) {
@@ -129,23 +192,33 @@ export class EfsFilesPoll extends EfsElement {
     try {
       this.#mod ??= await loadBiomapper();
       const mod = this.#mod;
+      const networks = this.#networks();
+      const readers = this.#readersFor(mod, networks);
       const open = await mod.openPoll(efs, file, {
         signal: run.signal,
         ...(lens ? { lens } : {}),
+        ...(readers.length > 0 ? { counts: readers } : {}),
       });
       if (run.signal.aborted) return;
-      const other = viewOfOpen(open);
+      const other = viewOfOpen(open, networks);
       if (other || open.status !== 'PRESENT') {
         this.#view.set(other ?? { phase: 'unavailable', status: open.status });
         this.#setWinner(undefined);
         return;
       }
+      const elsewhere = this.#elsewhere(open.poll, readers, networks);
       const result = await mod.pollResult(efs, open.poll, {
         signal: run.signal,
         ...(voter ? { voter: voter as never } : {}),
+        ...(elsewhere ? { count: elsewhere.reader } : {}),
       });
       if (run.signal.aborted) return;
-      this.#view.set({ phase: 'shown', poll: open.poll, result });
+      this.#view.set({
+        phase: 'shown',
+        poll: open.poll,
+        result,
+        ...(elsewhere ? { elsewhere } : {}),
+      });
       if (o.unlock && this.#locked.get() === file.subject) this.#locked.set(undefined);
       if (result.status === 'PRESENT')
         this.#setWinner({ target: result.winner.target, label: result.winner.label });
@@ -171,20 +244,26 @@ export class EfsFilesPoll extends EfsElement {
     trigger?: EventTarget | null,
   ): Promise<void> {
     this.#trigger = trigger instanceof HTMLElement ? trigger : undefined;
-    const wallet = this.host.saving.callWallet();
+    const elsewhere = this.#shownElsewhere();
+    // Counted elsewhere: planned for the connected account on whatever chain the wallet is on now
+    // (the send switches it); here, only for the account that can save.
+    const from = elsewhere
+      ? this.host.saving.wallet.get()?.account
+      : this.host.saving.callWallet()?.account;
     const efs = this.efs;
-    if (!wallet || !efs) {
+    if (!from || !efs) {
       this.host.saving.requestWallet();
       return;
     }
     this.#action.set({ phase: 'planning' });
     try {
       this.#mod ??= await loadBiomapper();
-      const account = wallet.account as never;
+      const account = from as never;
+      const o = elsewhere ? { count: elsewhere.reader } : {};
       const r =
         choice === 'retract'
-          ? await this.#mod.planRetract(efs, { account, poll })
-          : await this.#mod.planVote(efs, { account, poll, choice });
+          ? await this.#mod.planRetract(efs, { account, poll }, o)
+          : await this.#mod.planVote(efs, { account, poll, choice }, o);
       switch (r.status) {
         case 'PLANNED':
           this.#action.set(
@@ -208,6 +287,15 @@ export class EfsFilesPoll extends EfsElement {
             variant: 'warning',
           });
           return;
+        case 'REFUSED':
+          // The gate's own words (the SDK can't vouch for them): said as its word, never as a fact.
+          this.#action.set({
+            phase: 'said',
+            message: 'files.poll.refused',
+            values: { said: r.said },
+            variant: 'warning',
+          });
+          return;
         default:
           this.#action.set({
             phase: 'said',
@@ -221,21 +309,62 @@ export class EfsFilesPoll extends EfsElement {
     }
   }
 
+  /** The poll shown now is counted elsewhere: where. */
+  #shownElsewhere(): Elsewhere | undefined {
+    const v = this.#view.get();
+    return v.phase === 'shown' ? v.elsewhere : undefined;
+  }
+
+  /**
+   * The wallet on the poll's count network: as it is, or after asking it to switch (from the
+   * person's Vote click; one prompt). Undefined, with the reason said, when it didn't switch.
+   */
+  async #walletFor(elsewhere: Elsewhere): Promise<CallWallet | undefined> {
+    const now = this.host.saving.walletOn(elsewhere.chainId);
+    if (now) return now;
+    this.#action.set({ phase: 'switching', network: elsewhere.network });
+    const r = await this.host.saving.switchWallet(elsewhere.chainId, elsewhere.add);
+    // A switch is told through chainChanged: wait a moment for it, never assume it.
+    for (let waited = 0; r === 'SWITCHED' && waited < SWITCH_WAIT_MS; waited += 100) {
+      const on = this.host.saving.walletOn(elsewhere.chainId);
+      if (on) return on;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    this.#action.set({
+      phase: 'said',
+      message: r === 'UNKNOWN_CHAIN' ? 'files.poll.unknownNetwork' : 'files.poll.notSwitched',
+      values: { network: elsewhere.network },
+      variant: 'warning',
+    });
+    return undefined;
+  }
+
   /** Sends the reviewed vote through the wallet (one prompt), then says how it went. */
   async #send(planned: Planned): Promise<void> {
-    const wallet = this.host.saving.callWallet();
+    const elsewhere = this.#shownElsewhere();
+    const subject = this.file?.subject;
+    const wallet = elsewhere ? await this.#walletFor(elsewhere) : this.host.saving.callWallet();
+    if (elsewhere && !wallet) {
+      await this.updateComplete;
+      this.#refocus();
+      return;
+    }
     const efs = this.efs;
     if (!wallet || !efs || wallet.account.toLowerCase() !== planned.plan.account.toLowerCase()) {
       this.#action.set({ phase: 'said', message: 'files.poll.walletChanged', variant: 'warning' });
       return;
     }
-    const subject = this.file?.subject;
     this.#action.set({ phase: 'sending' });
     let outcome: SendOutcome;
     try {
       this.#mod ??= await loadBiomapper();
-      const r = await this.#mod.sendVote(efs, wallet.provider, planned.plan);
-      outcome = sendOutcome(r, planned.plan.action);
+      const r = await this.#mod.sendVote(
+        efs,
+        wallet.provider,
+        planned.plan,
+        elsewhere ? { count: elsewhere.reader } : {},
+      );
+      outcome = sendOutcome(r, planned.plan.action, elsewhere?.network);
     } catch (error) {
       // Thrown after the wallet may have been asked: treat it as AMBIGUOUS, never as not sent.
       console.error(error);
@@ -249,7 +378,12 @@ export class EfsFilesPoll extends EfsElement {
     if (outcome.locked) this.#locked.set(subject);
     // The person moved to another poll meanwhile: this outcome isn't about the one shown.
     if (this.file?.subject !== subject) return;
-    this.#action.set({ phase: 'said', message: outcome.message, variant: outcome.variant });
+    this.#action.set({
+      phase: 'said',
+      message: outcome.message,
+      ...(outcome.values ? { values: outcome.values } : {}),
+      variant: outcome.variant,
+    });
     if (outcome.reread) await this.#read();
     await this.updateComplete;
     this.#refocus();
@@ -268,7 +402,9 @@ export class EfsFilesPoll extends EfsElement {
       case 'invalid':
         return html`<p class="efs-quiet efs-poll-invalid">${t('files.poll.invalid')}</p>`;
       case 'other-chain':
-        return html`<p class="efs-quiet efs-poll-other">${t('files.poll.otherChain')}</p>`;
+        return html`<p class="efs-quiet efs-poll-other">
+          ${t(v.noRpc ? 'files.poll.otherChainNoRpc' : 'files.poll.otherChain', { network: v.network })}
+        </p>`;
       case 'unavailable':
         return html`<p class="efs-quiet efs-poll-unavailable">
           ${t('files.poll.unavailable')}
@@ -277,7 +413,7 @@ export class EfsFilesPoll extends EfsElement {
           >
         </p>`;
       case 'shown':
-        return this.#shown(v.poll, v.result, t);
+        return this.#shown(v.poll, v.result, t, v.elsewhere);
     }
   }
 
@@ -290,10 +426,31 @@ export class EfsFilesPoll extends EfsElement {
       : nothing;
   }
 
+  /**
+   * Whether a vote button shows: here, for the account that can save (READY); for a poll counted
+   * elsewhere, for any connected wallet, wherever saving isn't off altogether.
+   */
+  #canVote(elsewhere: Elsewhere | undefined): boolean {
+    const a = this.host.saving.availability.get();
+    if (!elsewhere) return a.status === 'READY';
+    return (
+      a.status !== 'SHARED_GATEWAY' &&
+      a.status !== 'NO_SESSION' &&
+      this.host.saving.wallet.get() !== undefined
+    );
+  }
+
+  /** The chain the files are read on now (the network in view). */
+  #filesChain(): number | undefined {
+    const n = this.host.network.get();
+    return 'network' in n ? n.network.definition.chainId : undefined;
+  }
+
   #shown(
     poll: OpenedPoll,
     result: Extract<PollView, { phase: 'shown' }>['result'],
     t: Translator['t'],
+    elsewhere: Elsewhere | undefined,
   ) {
     const copy = gateCopy(poll.gate);
     const action = this.#action.get();
@@ -302,8 +459,10 @@ export class EfsFilesPoll extends EfsElement {
       locked ||
       action.phase === 'planning' ||
       action.phase === 'review' ||
+      action.phase === 'switching' ||
       action.phase === 'sending';
-    const availability = this.host.saving.availability.get();
+    const canVote = this.#canVote(elsewhere);
+    const counted = countedOn(poll.countChain, this.#filesChain());
     const mine = result.status === 'PRESENT' ? result.voter : undefined;
     const myChoice = mine?.vote.voted ? mine.vote.choice : undefined;
     const label = (text: string) => html`<span translate="no" dir="auto"
@@ -337,7 +496,7 @@ export class EfsFilesPoll extends EfsElement {
                   ${winner ? html`<span class="efs-poll-shown">${t('files.poll.shown')}</span>` : nothing}
                   ${yours ? html`<span class="efs-poll-yours">${appIcon('circle-check')} ${t('files.poll.yours')}</span>` : nothing}
                   ${
-                    availability.status === 'READY' && !yours
+                    canVote && !yours
                       ? html`<wa-button
                           size="s"
                           class="efs-poll-vote"
@@ -372,6 +531,7 @@ export class EfsFilesPoll extends EfsElement {
       <p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>
         ${t(copy.line)} ${copy.oldGeneration ? t('files.poll.gate.oldGeneration') : nothing}
       </p>
+      ${counted ? html`<p class="efs-quiet efs-poll-counted">${t(counted.id, counted.values)}</p>` : nothing}
       ${
         copy.reason
           ? html`<p class="efs-quiet efs-poll-gate-reason">
@@ -383,8 +543,8 @@ export class EfsFilesPoll extends EfsElement {
             </p>`
           : nothing
       }
-      ${choices} ${this.#you(poll, result, copy, busy, t)} ${this.#status(t)}
-      ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
+      ${choices} ${this.#you(poll, result, copy, busy, t, elsewhere)} ${this.#status(t)}
+      ${action.phase === 'review' ? this.#review(action.planned, copy, t, elsewhere) : nothing}
     </section>`;
   }
 
@@ -395,11 +555,19 @@ export class EfsFilesPoll extends EfsElement {
     copy: ReturnType<typeof gateCopy>,
     busy: boolean,
     t: Translator['t'],
+    elsewhere: Elsewhere | undefined,
   ) {
     const a = this.host.saving.availability.get();
     if (a.status === 'SHARED_GATEWAY' || a.status === 'NO_SESSION')
       return html`<p class="efs-quiet efs-poll-off">${t('files.poll.off')}</p>`;
-    if (a.status !== 'READY')
+    const connected = this.host.saving.wallet.get();
+    if (elsewhere && !connected)
+      return html`<div class="wa-cluster wa-gap-xs">
+        <wa-button size="s" class="efs-poll-connect" @click=${() => this.host.saving.requestWallet()}
+          >${t('files.poll.connect')}</wa-button
+        >
+      </div>`;
+    if (!elsewhere && a.status !== 'READY')
       return html`<div class="wa-cluster wa-gap-xs">
         <wa-button size="s" class="efs-poll-connect" @click=${() => this.host.saving.requestWallet()}
           >${t(a.status === 'WRONG_CHAIN' ? 'files.poll.switch' : 'files.poll.connect')}</wa-button
@@ -411,7 +579,13 @@ export class EfsFilesPoll extends EfsElement {
       eligibility === 'NOT_ELIGIBLE' && poll.gate.label !== 'TEST'
         ? this.#mod?.biomapperChain(poll.poll.count.chainId)?.app
         : undefined;
+    // Plainly, before any click: the wallet is on another network than the one this poll counts on.
+    const away =
+      elsewhere && connected && connected.chainId !== elsewhere.chainId
+        ? html`<p class="efs-poll-elsewhere">${t('files.poll.elsewhere', { network: elsewhere.network })}</p>`
+        : nothing;
     return html`<div class="wa-stack wa-gap-xs efs-poll-you">
+      ${away}
       <p class="efs-poll-yours-line">
         ${vote.voted ? t('files.poll.you.voted', { label: vote.label }) : t('files.poll.you.none')}
         ${
@@ -457,6 +631,10 @@ export class EfsFilesPoll extends EfsElement {
         <wa-spinner></wa-spinner>
         ${t(action.phase === 'planning' ? 'files.poll.planning' : 'files.poll.sending')}
       </p>`;
+    if (action.phase === 'switching')
+      return html`<p class="efs-quiet efs-poll-busy" role="status">
+        <wa-spinner></wa-spinner> ${t('files.poll.switching', { network: action.network })}
+      </p>`;
     if (action.phase !== 'said' && !locked) return nothing;
     return html`<wa-callout
       size="small"
@@ -464,7 +642,9 @@ export class EfsFilesPoll extends EfsElement {
       variant=${action.phase === 'said' ? action.variant : 'warning'}
     >
       <div class="wa-stack wa-gap-2xs">
-        <p role="status">${action.phase === 'said' ? t(action.message) : t('files.poll.ambiguous')}</p>
+        <p role="status">
+          ${action.phase === 'said' ? t(action.message, action.values) : t('files.poll.ambiguous')}
+        </p>
         ${
           locked
             ? html`<div class="wa-cluster wa-gap-xs">
@@ -509,10 +689,23 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   /** The review: what the vote does, the gate, and its cost before the wallet is asked. */
-  #review(planned: Planned, copy: ReturnType<typeof gateCopy>, t: Translator['t']) {
+  #review(
+    planned: Planned,
+    copy: ReturnType<typeof gateCopy>,
+    t: Translator['t'],
+    elsewhere: Elsewhere | undefined,
+  ) {
     const what = reviewWhat(planned);
     const n = this.host.network.get();
-    const symbol = 'network' in n ? n.network.definition.nativeCurrency?.symbol : undefined;
+    // The cost is in the coin of the chain the vote is sent on: the count network's when elsewhere.
+    const symbol = elsewhere
+      ? elsewhere.symbol
+      : 'network' in n
+        ? n.network.definition.nativeCurrency?.symbol
+        : undefined;
+    // Said in the review, before the wallet is asked: it switches first, so it asks twice.
+    const switchFirst =
+      elsewhere !== undefined && this.host.saving.walletOn(elsewhere.chainId) === undefined;
     const { fee } = planned.review;
     const cost = { expected: shownCoins(fee.expected, 'nearest'), max: shownCoins(fee.max, 'up') };
     return html`<wa-dialog
@@ -537,7 +730,16 @@ export class EfsFilesPoll extends EfsElement {
         <p class="efs-poll-cost">
           ${t(symbol ? 'files.poll.review.cost' : 'files.poll.review.costNoSymbol', symbol ? { ...cost, symbol } : cost)}
         </p>
-        <p class="efs-quiet">${t('files.poll.review.once')}</p>
+        ${
+          switchFirst && elsewhere
+            ? html`<p class="efs-poll-review-switch">
+                ${t('files.poll.review.switchFirst', { network: elsewhere.network })}
+              </p>`
+            : nothing
+        }
+        <p class="efs-quiet">
+          ${t(switchFirst ? 'files.poll.review.twice' : 'files.poll.review.once')}
+        </p>
       </div>
       <wa-button slot="footer" class="efs-poll-cancel" @click=${(event: Event) => this.#close(event)}
         >${t('files.poll.review.cancel')}</wa-button

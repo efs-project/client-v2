@@ -16,6 +16,7 @@ import {
   checkEndpoint,
   devAccountsOf,
   EMPTY_CONFIG,
+  effectiveCountNetworks,
   type FolderViewOptions,
   readPlainViews,
   realmOf,
@@ -410,6 +411,7 @@ export class EfsShell extends EfsElement {
       gateways: this.reader.gateways,
       location,
       startLink,
+      countNetworks: this.#countNetworks,
       navigate: (rest, options) => this.#go(formatRoute(app.id, rest), options?.replace),
       openLink: (link, options) => {
         const realm = this.#realm.get();
@@ -497,6 +499,27 @@ export class EfsShell extends EfsElement {
     };
   }
 
+  /** The connected account and its chain, whatever chain (SavingHost.wallet). */
+  #connected = computed(
+    () => {
+      const s = this.wallet.state.get();
+      return s.status === 'CONNECTED' ? { account: s.account, chainId: s.chainId } : undefined;
+    },
+    { equals: (a, b) => a?.account === b?.account && a?.chainId === b?.chainId },
+  );
+
+  /** The count networks in effect, leaving out the chain in view (AppHost.countNetworks). */
+  #countNetworks = computed(
+    () => {
+      const config = this.os.config.get();
+      if (config.status !== 'OK') return [];
+      const n = this.os.network.get();
+      const filesChain = 'network' in n ? n.network.definition.chainId : undefined;
+      return effectiveCountNetworks(config.config, this.os.settings.get(), filesChain);
+    },
+    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
+
   #saving(): AppHost['saving'] {
     const saves = this.saves;
     return {
@@ -504,6 +527,17 @@ export class EfsShell extends EfsElement {
       requestWallet: () => this.#requestWallet(),
       writer: () => this.writer.writer(),
       callWallet: () => this.writer.callWallet(),
+      wallet: this.#connected,
+      walletOn: (chainId) => {
+        const s = this.wallet.state.get();
+        return s.status === 'CONNECTED' && s.chainId === chainId
+          ? { provider: s.option.provider, account: s.account }
+          : undefined;
+      },
+      switchWallet: async (chainId, add) => {
+        const r = await this.wallet.switchChain(chainId);
+        return r === 'UNKNOWN_CHAIN' && add ? this.wallet.addChain(add) : r;
+      },
       batch: () => (this.os.settings.get().saving.bundle ? 'auto' : 'never'),
       saves: computed(() => {
         const s = saves.state.get();

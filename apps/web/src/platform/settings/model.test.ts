@@ -4,11 +4,13 @@ import {
   checkEndpoint,
   DEFAULT_SETTINGS,
   devAccountsOf,
+  effectiveCountNetworks,
   effectiveNetwork,
   endpointLabel,
   findNetwork,
   headOf,
   isTrialUpload,
+  localCountChains,
   MAX_ENDPOINTS,
   MAX_PLAIN_VIEWS,
   type NetworkDefinition,
@@ -1000,5 +1002,98 @@ describe('a test network: its faucet', () => {
     const { network: n, issues } = first({ testnet: true, faucet });
     expect(n).not.toHaveProperty('faucet');
     expect(issues).toContainEqual({ at: ['networks', 0, 'faucet'], kind: 'invalidValue' });
+  });
+});
+
+describe('countNetworks: where a poll may be counted besides the networks above', () => {
+  const HUMANODE = {
+    id: 'humanode',
+    label: 'Humanode',
+    chainId: 5234,
+    rpcs: [{ url: 'https://explorer-rpc-http.mainnet.stages.humanode.io/' }],
+    nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
+  };
+  const read = (countNetworks: unknown) =>
+    readConfig({ schema: 'efs-config/1', networks: [config.networks[0]], countNetworks });
+
+  it('reads one: its RPC list checked as any, its coin, never a browsable network', () => {
+    const r = read([HUMANODE]);
+    if (r.status !== 'OK') throw new Error(r.status);
+    expect(r.issues).toEqual([]);
+    expect(r.config.countNetworks).toEqual([
+      {
+        id: 'humanode',
+        label: 'Humanode',
+        chainId: 5234,
+        rpcs: [{ url: 'https://explorer-rpc-http.mainnet.stages.humanode.io/', enabled: true }],
+        nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
+      },
+    ]);
+    expect(r.config.networks.map((n) => n.id)).toEqual(['local']);
+    // A wallet that doesn't know it is offered the operator's https RPCs and its coin.
+    expect(walletChainOf((r.config.countNetworks ?? [])[0] as never)).toMatchObject({
+      chainId: '0x1472',
+      chainName: 'Humanode',
+      nativeCurrency: { symbol: 'HMND' },
+    });
+  });
+
+  it('refuses an id another network has, a chain listed twice, and a bad entry; keeps the rest', () => {
+    const r = read([
+      { ...HUMANODE, id: 'local' },
+      HUMANODE,
+      { ...HUMANODE, id: 'again' },
+      { id: 'bad' },
+      'nope',
+    ]);
+    if (r.status !== 'OK') throw new Error(r.status);
+    expect(r.config.countNetworks?.map((n) => n.id)).toEqual(['humanode']);
+    expect(r.issues.map((i) => pathText(i.at))).toEqual([
+      'countNetworks[0]',
+      'countNetworks[2]',
+      'countNetworks[3]',
+      'countNetworks[4]',
+    ]);
+    // Not a list: said, and none.
+    const notList = read({ humanode: HUMANODE });
+    if (notList.status !== 'OK') throw new Error(notList.status);
+    expect(notList.config.countNetworks).toBeUndefined();
+    expect(notList.issues.map((i) => pathText(i.at))).toEqual(['countNetworks']);
+    // An http RPC off this computer is refused, as for any network.
+    const http = read([{ ...HUMANODE, rpcs: [{ url: 'http://rpc.example.net/' }] }]);
+    expect(http.status === 'OK' && http.config.countNetworks?.[0]?.rpcs).toEqual([]);
+  });
+
+  it("uses the person's RPC list for it, by its id, and leaves out the chain in view", () => {
+    const r = read([HUMANODE, { ...HUMANODE, id: 'local-count', chainId: 31337 }]);
+    if (r.status !== 'OK') throw new Error(r.status);
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      network: {
+        overrides: {
+          humanode: {
+            rpcs: [
+              { url: 'https://mine.example/', enabled: true },
+              { url: 'https://off.example/', enabled: false },
+            ],
+          },
+        },
+      },
+    };
+    const effective = effectiveCountNetworks(r.config, settings, 31337);
+    expect(effective.map((n) => [n.definition.id, n.rpcs.map((e) => e.url)])).toEqual([
+      ['humanode', ['https://mine.example/']],
+    ]);
+    expect(effectiveCountNetworks(r.config, DEFAULT_SETTINGS)).toHaveLength(2);
+    // The dev wallet may switch only to one whose RPCs are all on this computer.
+    expect(localCountChains(effective)).toEqual([]);
+    const local = effectiveCountNetworks(
+      {
+        ...r.config,
+        countNetworks: [{ ...HUMANODE, rpcs: [{ url: 'http://127.0.0.1:8590/', enabled: true }] }],
+      },
+      DEFAULT_SETTINGS,
+    );
+    expect(localCountChains(local)).toEqual([{ chainId: 5234, rpcUrl: 'http://127.0.0.1:8590/' }]);
   });
 });

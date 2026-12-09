@@ -174,7 +174,11 @@ export class EfsSettingsPanel extends EfsElement {
     return 'network' in network ? network.network.definition : undefined;
   }
 
-  #editList(definition: NetworkDefinition, key: ListKey, next: readonly Endpoint[] | undefined) {
+  #editList(
+    definition: Pick<NetworkDefinition, 'id'>,
+    key: ListKey,
+    next: readonly Endpoint[] | undefined,
+  ) {
     void this.#save((s) => {
       const current: NetworkOverrides = s.network.overrides[definition.id] ?? {};
       const { [key]: _removed, ...others } = current;
@@ -378,7 +382,7 @@ export class EfsSettingsPanel extends EfsElement {
         >
         <p class="efs-quiet">${t('settings.saving.bundleHint')}</p>
       </div>
-      ${list('rpcs', 'settings.network.rpcs', 'rpc')}
+      ${list('rpcs', 'settings.network.rpcs', 'rpc')} ${this.#countNetworks(readOnly)}
       ${definition ? html`<p class="efs-quiet efs-gateway-privacy">${t('settings.network.gatewayPrivacy')}</p>` : nothing}
       ${CARRIERS.map((c) => list(GATEWAY_LIST[c], GATEWAYS_HEADING[c], 'gateway'))}
       ${
@@ -393,6 +397,37 @@ export class EfsSettingsPanel extends EfsElement {
           : nothing
       }
     </section>`;
+  }
+
+  /**
+   * The networks a folder's poll may be counted on (efs.config.json `countNetworks`): each one's
+   * RPC list, the person's to replace as for the network in view. A poll's tally is read there
+   * with no wallet, through these endpoints only.
+   */
+  #countNetworks(readOnly: boolean) {
+    const config = this.os.config.get();
+    const counts = config.status === 'OK' ? (config.config.countNetworks ?? []) : [];
+    if (counts.length === 0) return nothing;
+    const t = this.translator.t.bind(this.translator);
+    const overrides = this.os.settings.get().network.overrides;
+    return html`<div class="wa-stack wa-gap-s efs-count-networks">
+      <h4>${t('settings.network.countHeading')}</h4>
+      <p class="efs-quiet">${t('settings.network.countHint')}</p>
+      ${counts.map(
+        (n) => html`<efs-endpoint-list
+          class="efs-count-network"
+          data-chain=${n.chainId}
+          .endpoints=${overrides[n.id]?.rpcs ?? n.rpcs}
+          .kind=${'rpc'}
+          .heading=${t('settings.network.countRpcs', { network: n.label, chain: String(n.chainId) })}
+          .customized=${overrides[n.id]?.rpcs !== undefined}
+          .disabled=${readOnly}
+          .translator=${this.translator}
+          @efs-endpoints-change=${(event: CustomEvent<{ endpoints?: readonly Endpoint[] }>) =>
+            this.#editList(n, 'rpcs', event.detail.endpoints)}
+        ></efs-endpoint-list>`,
+      )}
+    </div>`;
   }
 
   /** What the reader session found: the pin's outcome, and the evidence behind it. */

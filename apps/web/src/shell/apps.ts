@@ -7,8 +7,13 @@ import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import type { RealmRef } from '../boot/route.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import type { OwnerScope } from '../platform/scope.ts';
-import type { FolderViewOptions, SwarmUploadSetting } from '../platform/settings/model.ts';
+import type {
+  EffectiveCountNetwork,
+  FolderViewOptions,
+  SwarmUploadSetting,
+} from '../platform/settings/model.ts';
 import type { GatewayKind } from '../platform/settings/public-gateways.ts';
+import type { WalletChain } from '../platform/wallet/connect.ts';
 import type { ReadonlySignal } from '../state/signals.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import type { DraftStore } from './drafts.ts';
@@ -16,6 +21,7 @@ import type { GatewayActivity } from './gateway-activity.ts';
 import type { NetworkState } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
 import type { CheckResult, Draft, Unconfirmed } from './saves-state.ts';
+import type { SwitchOutcome } from './wallet-state.ts';
 import type { CallWallet, WriterAvailability } from './writer-state.ts';
 
 /** One pane in a layout: which view, and optionally its share of the width (0–1). */
@@ -70,6 +76,24 @@ export interface SavingHost {
    * Never for anything sent without that click; never kept.
    */
   callWallet(): CallWallet | undefined;
+  /**
+   * The connected account and the chain the wallet is on now, whatever chain that is (a poll
+   * counted on another network is voted on there); undefined when no wallet is connected.
+   */
+  readonly wallet: ReadonlySignal<
+    { readonly account: string; readonly chainId: number } | undefined
+  >;
+  /**
+   * As callWallet, for a call on `chainId` (a vote on a poll's count network): the wallet when it
+   * is connected and on that chain now, else undefined. The same rules: reviewed, clicked, once.
+   */
+  walletOn(chainId: number): CallWallet | undefined;
+  /**
+   * From a click only: asks the wallet to switch to `chainId` (one prompt), or, when the wallet
+   * doesn't know that chain and `add` is given, to add it (EIP-3085; the operator's https RPCs
+   * only). The switch itself arrives through `wallet`; nothing is assumed.
+   */
+  switchWallet(chainId: number, add?: WalletChain): Promise<SwitchOutcome>;
   /** The saves the banner shows (open, confirming, just saved), newest first. */
   readonly saves: ReadonlySignal<readonly SequenceProgress[]>;
   /**
@@ -119,6 +143,11 @@ export interface AppHost {
    * as a realm route's link; undefined when none is set or it isn't a realm link.
    */
   readonly startLink?: ReadonlySignal<string | undefined>;
+  /**
+   * Where a folder's poll may be counted besides the network in view (efs.config.json
+   * `countNetworks`), each with the person's RPC list in effect (Settings).
+   */
+  readonly countNetworks?: ReadonlySignal<readonly EffectiveCountNetwork[]>;
   /** Goes to an app route `#/<app>/<rest>`. */
   navigate(rest: string, options?: { readonly replace?: boolean }): void;
   /** Goes to a link (from the SDK's link()) in the current realm, or the default realm. */

@@ -12,10 +12,10 @@ const HAL: DevAccount = {
 };
 
 function wallet(choices: (DevAccount | undefined)[], kept?: { value: string | undefined }) {
-  const sent: { method: string; params: unknown }[] = [];
-  const fetchImpl = vi.fn(async (_url: string, init: { body: string }) => {
+  const sent: { method: string; params: unknown; url?: string }[] = [];
+  const fetchImpl = vi.fn(async (url: string, init: { body: string }) => {
     const { method, params } = JSON.parse(init.body) as { method: string; params: unknown };
-    sent.push({ method, params });
+    sent.push({ method, params, url });
     return new Response(
       JSON.stringify({
         jsonrpc: '2.0',
@@ -30,6 +30,7 @@ function wallet(choices: (DevAccount | undefined)[], kept?: { value: string | un
     accounts: [SATOSHI, HAL],
     rpcUrl: 'http://127.0.0.1:8588/',
     chainId: 3133779,
+    otherChains: [{ chainId: 5234, rpcUrl: 'http://127.0.0.1:8590/' }],
     choose,
     fetch: fetchImpl as unknown as typeof fetch,
     ...(kept
@@ -114,5 +115,46 @@ describe('the dev wallet: personas on the local test chain, signed by the chain'
       SATOSHI.address,
     ]);
     expect(stale.choose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the dev wallet on a local count chain (a poll counted on another chain, rehearsed)', () => {
+  it('switches to a local count chain it knows, says so, and sends there from then on', async () => {
+    const { w, sent } = wallet([SATOSHI]);
+    const changed: unknown[] = [];
+    w.provider.on?.('chainChanged', (id: unknown) => changed.push(id));
+    await w.provider.request({ method: 'eth_requestAccounts' });
+    await w.provider.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: '0x1472' }],
+    });
+    expect(changed).toEqual(['0x1472']);
+    expect(await w.provider.request({ method: 'eth_chainId' })).toBe('0x1472');
+    await w.provider.request({
+      method: 'eth_sendTransaction',
+      params: [{ from: SATOSHI.address }],
+    });
+    expect(sent.at(-1)).toMatchObject({
+      method: 'eth_sendTransaction',
+      url: 'http://127.0.0.1:8590/',
+    });
+    // Back to the dev chain, and the same chain again says nothing.
+    await w.provider.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: `0x${(3133779).toString(16)}` }],
+    });
+    await w.provider.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: `0x${(3133779).toString(16)}` }],
+    });
+    expect(changed).toEqual(['0x1472', `0x${(3133779).toString(16)}`]);
+  });
+
+  it('refuses any chain it does not know (4902), staying where it is', async () => {
+    const { w } = wallet([SATOSHI]);
+    await expect(
+      w.provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x1' }] }),
+    ).rejects.toMatchObject({ code: 4902 });
+    expect(await w.provider.request({ method: 'eth_chainId' })).toBe(`0x${(3133779).toString(16)}`);
   });
 });

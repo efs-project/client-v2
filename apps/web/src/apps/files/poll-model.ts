@@ -11,6 +11,8 @@
 
 import type { FolderRow } from '@efs/sdk/files';
 import type {
+  CountChain,
+  CountReader,
   GateLabel,
   OpenedPoll,
   PollOpenResult,
@@ -18,6 +20,8 @@ import type {
   VotePlanResult,
   VoteSendResult,
 } from '@efs/sdk/integrations/biomapper';
+import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
+import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
 import { VIEW_POLL } from './view-model.ts';
@@ -35,24 +39,53 @@ export type PollView =
   | { readonly phase: 'none' }
   | { readonly phase: 'reading' }
   /** Opened and counted (the result may still be UNKNOWN: the counts couldn't be read). */
-  | { readonly phase: 'shown'; readonly poll: OpenedPoll; readonly result: PollResult }
+  | {
+      readonly phase: 'shown';
+      readonly poll: OpenedPoll;
+      readonly result: PollResult;
+      /** Counted on another network than the one in view: read and voted on there. */
+      readonly elsewhere?: Elsewhere;
+    }
   /** The entry is there but isn't a poll the SDK counts. */
   | { readonly phase: 'invalid' }
-  | { readonly phase: 'other-chain' }
+  /**
+   * Counted on a network this site has no reader for: `network` names it; `noRpc` when the site
+   * lists it but the person turned every RPC for it off (Settings).
+   */
+  | { readonly phase: 'other-chain'; readonly network: string; readonly noRpc: boolean }
   /** Not opened: absent, hidden, conflicting or unreadable now. */
   | { readonly phase: 'unavailable'; readonly status: string };
+
+/** A poll counted on another network (a count network in the site's config). */
+export interface Elsewhere {
+  readonly reader: CountReader;
+  readonly chainId: number;
+  /** As the page names it (countNetworkName). */
+  readonly network: string;
+  /** Its coin's symbol, from the site's config ("HMND"), if it gives one. */
+  readonly symbol?: string;
+  /** What a wallet that doesn't know the chain is asked to add (walletChainOf), if it can be. */
+  readonly add?: WalletChain;
+}
 
 /** The view for an open's result (a PRESENT one still needs its count: see `shown`). */
 export function viewOfOpen(
   open: PollOpenResult,
+  networks: readonly EffectiveCountNetwork[] = [],
 ): Exclude<PollView, { phase: 'shown' }> | undefined {
   switch (open.status) {
     case 'PRESENT':
       return undefined;
     case 'INVALID':
       return { phase: 'invalid' };
-    case 'OTHER_CHAIN':
-      return { phase: 'other-chain' };
+    case 'OTHER_CHAIN': {
+      const listed = networks.find((n) => n.definition.chainId === open.chainId);
+      return {
+        phase: 'other-chain',
+        network: countNetworkName(open.countChain, networks),
+        noRpc: listed !== undefined && listed.rpcs.length === 0,
+      };
+    }
     default:
       return { phase: 'unavailable', status: open.status };
   }
@@ -105,6 +138,52 @@ export function gateCopy(label: GateLabel): GateCopy {
         reason: label.reason.code,
       };
   }
+}
+
+/**
+ * A count network as the page names it: the SDK's name for the chain ("Humanode"), else the
+ * site's label for it, else its chain number.
+ */
+export function countNetworkName(
+  chain: CountChain,
+  networks: readonly EffectiveCountNetwork[],
+): string {
+  return (
+    chain.name ??
+    networks.find((n) => n.definition.chainId === chain.chainId)?.definition.label ??
+    String(chain.chainId)
+  );
+}
+
+/**
+ * The SDK count readers to make: one per count network with at least one RPC on, from the
+ * person's list in effect (URLs only, in their order). `key` changes exactly when they do.
+ */
+export function readerConfigs(networks: readonly EffectiveCountNetwork[]): {
+  readonly key: string;
+  readonly configs: readonly { readonly chainId: number; readonly rpcs: readonly string[] }[];
+} {
+  const configs = networks
+    .filter((n) => n.rpcs.length > 0)
+    .map((n) => ({ chainId: n.definition.chainId, rpcs: n.rpcs.map((e) => e.url) }));
+  return { key: JSON.stringify(configs), configs };
+}
+
+/**
+ * The line saying where a poll's votes are counted: on another network always (by its name, else
+ * its number); on the network in view only when the SDK names it (a local chain has no name).
+ */
+export function countedOn(
+  chain: CountChain,
+  filesChain: number | undefined,
+):
+  | { readonly id: 'files.poll.countedOn'; readonly values: { readonly network: string } }
+  | { readonly id: 'files.poll.countedOnChain'; readonly values: { readonly chain: string } }
+  | undefined {
+  if (chain.name) return { id: 'files.poll.countedOn', values: { network: chain.name } };
+  return chain.chainId === filesChain
+    ? undefined
+    : { id: 'files.poll.countedOnChain', values: { chain: String(chain.chainId) } };
 }
 
 /** Why the winner is the one shown. */
@@ -175,26 +254,57 @@ export function reviewWhat(
  */
 export interface SendOutcome {
   readonly message: MessageId;
+  /** The message's values: the count network's name for a wrong-network refusal. */
+  readonly values?: { readonly network: string };
   readonly variant: 'success' | 'warning' | 'danger' | 'neutral';
   readonly reread: boolean;
   readonly locked: boolean;
 }
 
-export function sendOutcome(r: VoteSendResult, action: 'vote' | 'retract'): SendOutcome {
+/**
+ * `elsewhere`: the count network's name, for a poll counted on another network (its outcomes say
+ * where the wallet is left, and a wrong network names the right one).
+ */
+export function sendOutcome(
+  r: VoteSendResult,
+  action: 'vote' | 'retract',
+  elsewhere?: string,
+): SendOutcome {
+  const network = elsewhere ?? '';
   switch (r.status) {
     case 'COMMITTED':
-      return {
-        message: action === 'vote' ? 'files.poll.done.vote' : 'files.poll.done.retract',
-        variant: 'success',
-        reread: true,
-        locked: false,
-      };
+      return elsewhere !== undefined
+        ? {
+            message:
+              action === 'vote'
+                ? 'files.poll.done.voteElsewhere'
+                : 'files.poll.done.retractElsewhere',
+            values: { network },
+            variant: 'success',
+            reread: true,
+            locked: false,
+          }
+        : {
+            message: action === 'vote' ? 'files.poll.done.vote' : 'files.poll.done.retract',
+            variant: 'success',
+            reread: true,
+            locked: false,
+          };
     case 'REVERTED':
       return { message: 'files.poll.reverted', variant: 'danger', reread: true, locked: false };
     case 'SUBMITTED':
       return { message: 'files.poll.submitted', variant: 'warning', reread: false, locked: true };
     case 'NOT_SENT':
-      return { message: 'files.poll.notSent', variant: 'neutral', reread: false, locked: false };
+      // The wallet moved off the poll's network between the review and the send: say so plainly.
+      return r.reason.code === 'WALLET_MISMATCH' && elsewhere !== undefined
+        ? {
+            message: 'files.poll.wrongNetwork',
+            values: { network },
+            variant: 'warning',
+            reread: false,
+            locked: false,
+          }
+        : { message: 'files.poll.notSent', variant: 'neutral', reread: false, locked: false };
     case 'AMBIGUOUS':
       return { message: 'files.poll.ambiguous', variant: 'warning', reread: false, locked: true };
   }

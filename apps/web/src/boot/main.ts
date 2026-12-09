@@ -10,7 +10,12 @@ import { hostingOf } from '../platform/hosting.ts';
 import { negotiateLocale } from '../platform/locale.ts';
 import { createScope } from '../platform/scope.ts';
 import { loadOperatorConfig } from '../platform/settings/config.ts';
-import { DEFAULT_SETTINGS, devAccountsOf } from '../platform/settings/model.ts';
+import {
+  DEFAULT_SETTINGS,
+  devAccountsOf,
+  effectiveCountNetworks,
+  localCountChains,
+} from '../platform/settings/model.ts';
 import { memorySettingsStore, openSettingsStore } from '../platform/settings/store.ts';
 import { registerShellElements } from '../shell/define.ts';
 import { chooseDevAccount, defaultCurators } from '../shell/dev-accounts-ui.ts';
@@ -138,7 +143,14 @@ async function boot(): Promise<void> {
       const now = os.network.get();
       if (!('network' in now)) return undefined;
       const dev = devAccountsOf(now.network);
-      return dev ? { ...dev, chainId: now.network.definition.chainId } : undefined;
+      if (!dev) return undefined;
+      const chainId = now.network.definition.chainId;
+      const config = os.config.get();
+      const others =
+        config.status === 'OK'
+          ? localCountChains(effectiveCountNetworks(config.config, os.settings.get(), chainId))
+          : [];
+      return { ...dev, chainId, ...(others.length > 0 ? { otherChains: others } : {}) };
     },
     // The chooser is inert markup (startup): a lazy chunk of its own would split startup's shared
     // modules into a second chunk, and WebKit then can't recover a failed app chunk by reloading.

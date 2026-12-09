@@ -1,11 +1,15 @@
 import type { FolderRow } from '@efs/sdk/files';
 import type { VotePlanResult, VoteSendResult } from '@efs/sdk/integrations/biomapper';
 import { describe, expect, it } from 'vitest';
+import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import {
   coins,
+  countedOn,
+  countNetworkName,
   decidedCopy,
   gateCopy,
   pollRow,
+  readerConfigs,
   reviewWhat,
   sendOutcome,
   shownCoins,
@@ -74,7 +78,16 @@ describe('viewOfOpen', () => {
   it('leaves PRESENT to be counted, and names every other state', () => {
     expect(viewOfOpen({ status: 'PRESENT' } as never)).toBeUndefined();
     expect(viewOfOpen({ status: 'INVALID', why: 'x' } as never)).toEqual({ phase: 'invalid' });
-    expect(viewOfOpen({ status: 'OTHER_CHAIN' } as never)).toEqual({ phase: 'other-chain' });
+    const other = {
+      status: 'OTHER_CHAIN',
+      chainId: 5234,
+      countChain: { chainId: 5234, name: 'Humanode' },
+    };
+    expect(viewOfOpen(other as never)).toEqual({
+      phase: 'other-chain',
+      network: 'Humanode',
+      noRpc: false,
+    });
     expect(viewOfOpen({ status: 'MASKED' } as never)).toEqual({
       phase: 'unavailable',
       status: 'MASKED',
@@ -174,7 +187,86 @@ describe('sendOutcome: a vote is never sent again by itself', () => {
       reread: false,
     });
   });
+  const notSent = (code: string) =>
+    ({ status: 'NOT_SENT', reason: { code, retry: 'never' } }) as VoteSendResult;
   it('NOT_SENT leaves voting open', () => {
-    expect(sendOutcome(r('NOT_SENT'), 'vote')).toMatchObject({ locked: false, reread: false });
+    expect(sendOutcome(notSent('USER_REJECTED'), 'vote')).toMatchObject({
+      message: 'files.poll.notSent',
+      locked: false,
+      reread: false,
+    });
+  });
+  it('counted elsewhere: a wrong network names the right one; a done vote says where the wallet is', () => {
+    expect(sendOutcome(notSent('WALLET_MISMATCH'), 'vote', 'Humanode')).toEqual({
+      message: 'files.poll.wrongNetwork',
+      values: { network: 'Humanode' },
+      variant: 'warning',
+      reread: false,
+      locked: false,
+    });
+    // Here (no count network): a mismatch is the plain "not sent", never a network named blank.
+    expect(sendOutcome(notSent('WALLET_MISMATCH'), 'vote').message).toBe('files.poll.notSent');
+    expect(sendOutcome(r('COMMITTED'), 'vote', 'Humanode')).toMatchObject({
+      message: 'files.poll.done.voteElsewhere',
+      values: { network: 'Humanode' },
+      reread: true,
+    });
+    expect(sendOutcome(r('COMMITTED'), 'retract', 'Humanode').message).toBe(
+      'files.poll.done.retractElsewhere',
+    );
+    // Still never sent again by itself.
+    expect(sendOutcome(r('AMBIGUOUS'), 'vote', 'Humanode')).toMatchObject({ locked: true });
+  });
+});
+
+const net = (chainId: number, urls: readonly string[], label = 'Humanode mainnet') =>
+  ({
+    definition: { id: `n${chainId}`, label, chainId, rpcs: [] },
+    rpcs: urls.map((url) => ({ url, enabled: true })),
+  }) as EffectiveCountNetwork;
+
+describe('count networks: a poll counted on another chain (James 2026-12-08)', () => {
+  it('names the network by the SDK, else the site, else its number', () => {
+    const nets = [net(5234, ['https://rpc.example/'])];
+    expect(countNetworkName({ chainId: 5234, name: 'Humanode' }, nets)).toBe('Humanode');
+    expect(countNetworkName({ chainId: 5234 }, nets)).toBe('Humanode mainnet');
+    expect(countNetworkName({ chainId: 77 }, nets)).toBe('77');
+  });
+
+  it('makes a reader from the RPC list in effect, URLs only, none for a network with no RPC on', () => {
+    const one = readerConfigs([
+      net(5234, ['https://a.example/', 'https://b.example/']),
+      net(9, []),
+    ]);
+    expect(one.configs).toEqual([
+      { chainId: 5234, rpcs: ['https://a.example/', 'https://b.example/'] },
+    ]);
+    // The key moves exactly when the readers would: a changed list, never a same one.
+    expect(readerConfigs([net(5234, ['https://a.example/', 'https://b.example/'])]).key).toBe(
+      one.key,
+    );
+    expect(readerConfigs([net(5234, ['https://b.example/'])]).key).not.toBe(one.key);
+  });
+
+  it('an OTHER_CHAIN poll whose network the site lists with every RPC off says to turn one on', () => {
+    const open = { status: 'OTHER_CHAIN', chainId: 5234, countChain: { chainId: 5234 } };
+    expect(viewOfOpen(open as never, [net(5234, [])])).toEqual({
+      phase: 'other-chain',
+      network: 'Humanode mainnet',
+      noRpc: true,
+    });
+  });
+
+  it('says where votes are counted: always elsewhere; here only when the SDK names the chain', () => {
+    expect(countedOn({ chainId: 5234, name: 'Humanode' }, 14853)).toEqual({
+      id: 'files.poll.countedOn',
+      values: { network: 'Humanode' },
+    });
+    expect(countedOn({ chainId: 77 }, 31337)).toEqual({
+      id: 'files.poll.countedOnChain',
+      values: { chain: '77' },
+    });
+    // A local chain counting its own poll: nothing to say (and never a made-up name).
+    expect(countedOn({ chainId: 31337 }, 31337)).toBeUndefined();
   });
 });

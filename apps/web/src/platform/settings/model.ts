@@ -270,10 +270,35 @@ export interface FolderViewOptions {
 
 export const DEFAULT_FOLDER_VIEW: FolderViewOptions = { layout: 'list', details: false };
 
+/**
+ * A network a folder's poll may be counted on that this site doesn't browse (James, 2026-12-08:
+ * the HumanodeCon library stays on Testnet 5, its votes are counted on Humanode mainnet, 5234).
+ * The app reads a poll's tally there and sends votes there, nothing else: it has no EFS
+ * deployment here and is never chosen as the network in view. Its RPC list is the person's to
+ * replace in Settings, by its id, as an EFS network's is.
+ */
+export interface CountNetwork {
+  readonly id: string;
+  readonly label: string;
+  readonly chainId: number;
+  readonly rpcs: readonly Endpoint[];
+  /** With it, a wallet that doesn't know the chain is offered to add it (as walletChainOf). */
+  readonly nativeCurrency?: NativeCurrency;
+  readonly testnet?: true;
+}
+
+/** A count network with the person's RPC list in effect (only the enabled ones). */
+export interface EffectiveCountNetwork {
+  readonly definition: CountNetwork;
+  readonly rpcs: readonly Endpoint[];
+}
+
 export interface OperatorConfig {
   readonly schema: typeof CONFIG_SCHEMA;
   readonly defaultNetwork?: string;
   readonly networks: readonly NetworkDefinition[];
+  /** Where polls may be counted besides the networks above; none when absent. */
+  readonly countNetworks?: readonly CountNetwork[];
   /** How this deployment is delivered (docs/design/offline-brief.md). */
   readonly delivery?: DeliveryConfig;
   /**
@@ -365,7 +390,9 @@ function readWebLink(raw: unknown): WebLink | undefined {
  * can't be offered: no native currency configured, or no operator https RPC endpoint (a wallet
  * refuses others, and the person's own endpoints, which may carry a key, are never handed on).
  */
-export function walletChainOf(definition: NetworkDefinition):
+export function walletChainOf(
+  definition: Pick<NetworkDefinition, 'chainId' | 'label' | 'nativeCurrency' | 'rpcs'>,
+):
   | {
       readonly chainId: string;
       readonly chainName: string;
@@ -970,17 +997,101 @@ export function readConfig(raw: unknown): ConfigRead {
       : undefined;
   const delivery = readDelivery(raw.delivery, issues);
   const home = readHome(raw.home, networks, issues);
+  const countNetworks = readCountNetworks(raw.countNetworks, seen, issues);
   return {
     status: 'OK',
     config: {
       schema: CONFIG_SCHEMA,
       networks,
+      ...(countNetworks.length > 0 ? { countNetworks } : {}),
       ...(defaultNetwork ? { defaultNetwork } : {}),
       ...(delivery ? { delivery } : {}),
       ...(home ? { home } : {}),
     },
     issues,
   };
+}
+
+/**
+ * The operator's count networks. Each id is unique among every network's (the person's RPC list
+ * for it is kept by id), and each chain is listed once. A bad entry is said and left out; the
+ * rest of the config stands.
+ */
+function readCountNetworks(
+  raw: unknown,
+  ids: Set<string>,
+  issues: SettingsIssue[],
+): CountNetwork[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.push({ at: ['countNetworks'], kind: 'malformed' });
+    return [];
+  }
+  const out: CountNetwork[] = [];
+  const chains = new Set<number>();
+  for (const [index, item] of raw.entries()) {
+    const at = ['countNetworks', index];
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      !NETWORK_ID.test(item.id) ||
+      ids.has(item.id) ||
+      typeof item.label !== 'string' ||
+      item.label.trim() === '' ||
+      typeof item.chainId !== 'number' ||
+      !Number.isSafeInteger(item.chainId) ||
+      item.chainId <= 0 ||
+      chains.has(item.chainId) ||
+      (item.testnet !== undefined && typeof item.testnet !== 'boolean')
+    ) {
+      issues.push({ at, kind: 'malformed' });
+      continue;
+    }
+    ids.add(item.id);
+    chains.add(item.chainId);
+    const currency = readNativeCurrency(item.nativeCurrency, issues, at);
+    out.push({
+      id: item.id,
+      label: item.label.trim().slice(0, MAX_LABEL_LENGTH),
+      chainId: item.chainId,
+      rpcs: readEndpoints(item.rpcs, 'rpc', issues, [...at, 'rpcs']),
+      ...(currency ? { nativeCurrency: currency } : {}),
+      ...(item.testnet === true ? { testnet: true as const } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * The count networks with the person's RPC lists in effect (Settings), leaving out the chain the
+ * site reads files on now (`filesChain`): the SDK reads a poll counted there itself.
+ */
+export function effectiveCountNetworks(
+  config: OperatorConfig,
+  settings: UserSettings,
+  filesChain?: number,
+): EffectiveCountNetwork[] {
+  return (config.countNetworks ?? [])
+    .filter((n) => n.chainId !== filesChain)
+    .map((definition) => ({
+      definition,
+      rpcs: (settings.network.overrides[definition.id]?.rpcs ?? definition.rpcs).filter(
+        (e) => e.enabled,
+      ),
+    }));
+}
+
+/**
+ * The count networks on this computer (every RPC in effect local): where the dev wallet may also
+ * switch, for a local rehearsal of a poll counted on another chain. Each by its first RPC on.
+ */
+export function localCountChains(
+  counts: readonly EffectiveCountNetwork[],
+): { readonly chainId: number; readonly rpcUrl: string }[] {
+  return counts.flatMap((n) => {
+    const first = n.rpcs[0];
+    return first && allLocal(n.rpcs) ? [{ chainId: n.definition.chainId, rpcUrl: first.url }] : [];
+  });
 }
 
 export interface EffectiveNetwork {

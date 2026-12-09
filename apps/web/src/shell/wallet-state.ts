@@ -61,6 +61,8 @@ export interface DevSetup {
   readonly accounts: readonly DevAccount[];
   readonly rpcUrl: string;
   readonly chainId: number;
+  /** Local count chains the dev wallet may also switch to (localCountChains). */
+  readonly otherChains?: readonly { readonly chainId: number; readonly rpcUrl: string }[];
 }
 
 /** Asks which dev account; undefined when the person closes it without choosing. */
@@ -126,7 +128,7 @@ export function createWalletSession(
   const devOption = async (): Promise<DevOption | undefined> => {
     const setup = devSetup?.();
     if (!setup || !chooseDevAccount) return undefined;
-    const key = JSON.stringify([setup.rpcUrl, setup.chainId, setup.accounts]);
+    const key = JSON.stringify([setup.rpcUrl, setup.chainId, setup.accounts, setup.otherChains]);
     if (dev?.key !== key) {
       const { devWallet } = await import('../platform/wallet/dev-accounts.ts');
       dev = {

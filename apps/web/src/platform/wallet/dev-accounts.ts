@@ -6,6 +6,9 @@
 //
 // - eth_requestAccounts asks which persona (the chooser, the app's own dialog); switching later is
 //   wallet_requestPermissions, as in other wallets, and says so with accountsChanged.
+// - It also knows the local count chains (a poll counted on another chain, rehearsed on a second
+//   local anvil): wallet_switchEthereumChain moves it there, says so with chainChanged, and its
+//   sends and reads go to that chain's RPC from then on. Any other chain is refused (4902).
 // - wallet_sendCalls is refused (4200), so the SDK sends part by part.
 // - Everything else reads through to the dev chain.
 
@@ -26,6 +29,8 @@ export interface DevWalletOptions {
   /** The dev chain's RPC (on this computer). */
   readonly rpcUrl: string;
   readonly chainId: number;
+  /** Other local chains it may switch to (a local count chain), each with its RPC on this computer. */
+  readonly otherChains?: readonly { readonly chainId: number; readonly rpcUrl: string }[];
   /** Asks the person which persona; undefined when they close it without choosing. */
   readonly choose: (
     accounts: readonly DevAccount[],
@@ -59,12 +64,16 @@ export function devWallet(o: DevWalletOptions): WalletOption & {
   const fetchImpl = o.fetch ?? globalThis.fetch.bind(globalThis);
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
   let current: string | undefined;
+  const chains = [{ chainId: o.chainId, rpcUrl: o.rpcUrl }, ...(o.otherChains ?? [])];
+  /** The chain it is on now: the dev chain until a switch. */
+  let on = chains[0] as { readonly chainId: number; readonly rpcUrl: string };
+  const hex = (id: number) => `0x${id.toString(16)}`;
   let id = 0;
   const emit = (event: string, value: unknown) => {
     for (const listener of listeners.get(event) ?? []) listener(value);
   };
   const rpc = async (method: string, params: unknown): Promise<unknown> => {
-    const response = await fetchImpl(o.rpcUrl, {
+    const response = await fetchImpl(on.rpcUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params: params ?? [] }),
@@ -98,7 +107,7 @@ export function devWallet(o: DevWalletOptions): WalletOption & {
         case 'eth_accounts':
           return current ? [current] : [];
         case 'eth_chainId':
-          return `0x${o.chainId.toString(16)}`;
+          return hex(on.chainId);
         case 'wallet_requestPermissions': {
           const next = await pick();
           if (next !== current) {
@@ -108,9 +117,16 @@ export function devWallet(o: DevWalletOptions): WalletOption & {
           return [{ parentCapability: 'eth_accounts' }];
         }
         case 'wallet_switchEthereumChain': {
-          const wanted = (params as { chainId?: string }[] | undefined)?.[0]?.chainId;
-          if (wanted?.toLowerCase() === `0x${o.chainId.toString(16)}`) return null;
-          throw fault('The dev accounts are on the local test chain only.', 4902);
+          const wanted = (
+            params as { chainId?: string }[] | undefined
+          )?.[0]?.chainId?.toLowerCase();
+          const next = chains.find((c) => hex(c.chainId) === wanted);
+          if (!next) throw fault('The dev accounts are on the local test chains only.', 4902);
+          if (next.chainId !== on.chainId) {
+            on = next;
+            emit('chainChanged', hex(on.chainId));
+          }
+          return null;
         }
         case 'wallet_sendCalls':
         case 'wallet_getCapabilities':
