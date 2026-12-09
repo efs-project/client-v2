@@ -47,6 +47,12 @@ export interface FolderNav {
   /** Keeps an address in `homes` (once, whatever its case; with the owner a read saw, when one did). */
   rememberHome(home: HomeRef): void;
   /**
+   * Every shared path the person opened in this tab, in that order (tab memory only): the tree
+   * keeps each beside the root, nested under the opened paths above it. Their own navigation, not
+   * a list a view chose (the raw sub-paths stay in Entries' own group).
+   */
+  readonly paths: ReadonlySignal<readonly PathRef[]>;
+  /**
    * Whether the person has been browsing folders in this tab (they opened the realm's root). Until
    * then a file link opened fresh lists nothing: no reads it doesn't need.
    */
@@ -159,6 +165,7 @@ export function createFolderNav(): FolderNav {
   const path = state<readonly NavStep[]>([]);
   const base = state<HomeRef | PathRef | undefined>(undefined);
   const homes = state<readonly HomeRef[]>([]);
+  const paths = state<readonly PathRef[]>([]);
   const rememberHome = (home: HomeRef) => {
     const id = home.address.toLowerCase();
     const now = homes.get();
@@ -237,6 +244,7 @@ export function createFolderNav(): FolderNav {
     base,
     homes,
     rememberHome,
+    paths,
     arriveHome(home) {
       browsing.set(true);
       rememberHome(home);
@@ -252,6 +260,8 @@ export function createFolderNav(): FolderNav {
     },
     arrivePath(at) {
       browsing.set(true);
+      const key = parentKey(at);
+      if (!paths.get().some((p) => parentKey(p) === key)) paths.set([...paths.get(), at]);
       const now = base.get();
       if (now?.kind !== 'path' || parentKey(now) !== parentKey(at)) base.set(at);
       if (path.get().length > 0) path.set([]);

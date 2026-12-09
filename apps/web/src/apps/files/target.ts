@@ -71,6 +71,17 @@ export type LinkState =
       readonly canonical: string;
     };
 
+/**
+ * Whether two links name the same thing: their canonical forms as the SDK parses them (`humanode/`
+ * and `humanode` are one place), else the text itself.
+ */
+export function sameLink(a: string, b: string): boolean {
+  if (a === b) return true;
+  const pa = parseLink(a);
+  const pb = parseLink(b);
+  return pa.status !== 'INVALID' && pb.status !== 'INVALID' && pa.canonical === pb.canonical;
+}
+
 export function linkState(location: AppLocation): LinkState {
   if (location.kind !== 'realm' || location.link === '') return { status: 'none' };
   const parsed = parseLink(location.link);

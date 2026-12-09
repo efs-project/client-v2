@@ -898,7 +898,7 @@ describe('a public test network: testnet and nativeCurrency', () => {
     }
   });
 
-  it('keeps a lens list (lowercase, each once) and refuses a malformed or too long one', () => {
+  it('keeps a lens list (lowercase, each once) and refuses the config for a malformed or too long one', () => {
     const a = `0x${'Ab'.repeat(20)}`;
     const b = `0x${'cd'.repeat(20)}`;
     expect(first({ lensList: [a, b, a.toLowerCase()] }).network.lensList).toEqual([
@@ -910,10 +910,17 @@ describe('a public test network: testnet and nativeCurrency', () => {
       { length: MAX_LENS_LIST + 1 },
       (_, i) => `0x${i.toString(16).padStart(40, '0')}`,
     );
+    // Refused loudly: the whole config, never a site quietly read without its lens list.
     for (const lensList of [[a, 'nope'], 'x', many]) {
-      const { network, issues } = first({ lensList });
-      expect(network).not.toHaveProperty('lensList');
-      expect(issues).toContainEqual({ at: ['networks', 0, 'lensList'], kind: 'invalidValue' });
+      const read = readConfig({
+        schema: 'efs-config/1',
+        networks: [sepolia({ lensList })],
+      });
+      expect(read.status).toBe('INVALID');
+      expect(read.status !== 'ABSENT' && read.issues).toContainEqual({
+        at: ['networks', 0, 'lensList'],
+        kind: 'invalidValue',
+      });
     }
   });
 
@@ -925,10 +932,17 @@ describe('a public test network: testnet and nativeCurrency', () => {
     const mine = `0x${'12'.repeat(20)}`;
     expect(maintainerOf(network, mine)).toEqual({ address: mine, from: 'device' });
     expect(maintainerOf(network, null)).toBeUndefined();
+    expect(maintainerOf(network, 'nope')).toEqual({ address: m.toLowerCase(), from: 'site' });
     expect(maintainerOf(first({}).network)).toBeUndefined();
-    const { network: bad, issues } = first({ osMaintainer: 'nope' });
-    expect(bad).not.toHaveProperty('osMaintainer');
-    expect(issues).toContainEqual({ at: ['networks', 0, 'osMaintainer'], kind: 'invalidValue' });
+    const bad = readConfig({
+      schema: 'efs-config/1',
+      networks: [sepolia({ osMaintainer: 'nope' })],
+    });
+    expect(bad.status).toBe('INVALID');
+    expect(bad.status !== 'ABSENT' && bad.issues).toContainEqual({
+      at: ['networks', 0, 'osMaintainer'],
+      kind: 'invalidValue',
+    });
   });
 
   it('keeps a well-formed native currency', () => {

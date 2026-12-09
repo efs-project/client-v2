@@ -339,9 +339,9 @@ export interface OperatorConfig {
   readonly delivery?: DeliveryConfig;
   /**
    * Where the app opens when its address has no fragment at all: a link on one of these networks,
-   * `#<head>/<link>` or `#/<link>` (the default network), or the old `#/r/<network id>/<link>`,
-   * which the shell redirects. The link is the SDK's, passed through untouched; `#/` (the EFS
-   * logo's link) still opens the root.
+   * `#<head>/<link>` or `#/<link>` (the default network). The old `#/r/…` form is retired: it is a
+   * plain path now (docs/design/links.md). The link is the SDK's, passed through untouched; `#/`
+   * (the EFS logo's link) still opens the root.
    */
   readonly home?: string;
 }
@@ -453,8 +453,8 @@ export function walletChainOf(
 const MAX_HOME_CHARS = 8192;
 
 /**
- * A link on a configured network, one line, no spaces: `#/<link>` (the default network),
- * `#<head>/<link>`, or the old `#/r/<network id>/<link>`, which the shell redirects.
+ * A link on a configured network, one line, no spaces: `#/<link>` (the default network) or
+ * `#<head>/<link>`. A retired `#/r/…` reads as a plain path on the default network.
  */
 function readHome(
   raw: unknown,
@@ -503,7 +503,9 @@ export function maintainerOf(
   chosen?: string | null,
 ): { readonly address: string; readonly from: 'device' | 'site' } | undefined {
   if (chosen === null) return undefined;
-  if (chosen !== undefined) return { address: chosen.toLowerCase(), from: 'device' };
+  // A device value that isn't an address is no choice at all: the site's default applies.
+  if (chosen !== undefined && ADDRESS_TEXT.test(chosen))
+    return { address: chosen.toLowerCase(), from: 'device' };
   return network.osMaintainer ? { address: network.osMaintainer, from: 'site' } : undefined;
 }
 
@@ -932,6 +934,11 @@ export function readConfig(raw: unknown): ConfigRead {
     return { status: 'INVALID', issues: [{ at: [], kind: 'malformed' }] };
   }
   const issues: SettingsIssue[] = [];
+  /**
+   * Issues that refuse the whole config: a bad lensList or osMaintainer would otherwise be dropped
+   * and quietly change whose entries a reader sees (one typo empties a shared place). PM 2026-12-09.
+   */
+  let refused = false;
   const networks: NetworkDefinition[] = [];
   const seen = new Set<string>();
   const heads = new Set<string>();
@@ -1057,7 +1064,9 @@ export function readConfig(raw: unknown): ConfigRead {
         ...(networks.at(-1) as NetworkDefinition),
         nativeCurrency: currency,
       };
+    const before = issues.length;
     const lensList = readLensList(item.lensList, issues, ['networks', index, 'lensList']);
+    if (issues.length > before) refused = true;
     if (lensList)
       networks[networks.length - 1] = { ...(networks.at(-1) as NetworkDefinition), lensList };
     if (item.osMaintainer !== undefined) {
@@ -1067,9 +1076,13 @@ export function readConfig(raw: unknown): ConfigRead {
           ...(networks.at(-1) as NetworkDefinition),
           osMaintainer: m.toLowerCase(),
         };
-      else issues.push({ at: ['networks', index, 'osMaintainer'], kind: 'invalidValue' });
+      else {
+        issues.push({ at: ['networks', index, 'osMaintainer'], kind: 'invalidValue' });
+        refused = true;
+      }
     }
   }
+  if (refused) return { status: 'INVALID', issues };
   const defaultNetwork =
     typeof raw.defaultNetwork === 'string' && seen.has(raw.defaultNetwork)
       ? raw.defaultNetwork

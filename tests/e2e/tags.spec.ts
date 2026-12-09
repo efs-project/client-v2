@@ -109,7 +109,8 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
       'From everyone else · not checked by anyone you trust · recently added',
     );
     await expect(topic(page).locator('.efs-topic-count')).toHaveText(/About\W+2\W+tagged things/);
-    await expect(crumbs(page)).toHaveCount(3);
+    // A tag with words is a shared path: its crumbs are its words, never "Tag" (PM 2026-12-09).
+    await expect(crumbs(page)).toHaveText(['cars', 'tesla']);
     // Paths under this one (raw, every author's): model_y, with its count.
     const child = page.locator('efs-files-subpaths [data-section="subpaths"] .efs-subpath');
     await expect(child).toHaveCount(1);
@@ -188,7 +189,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
 
     // The bar's first word opens its word's page; the plain tag opens from there, and back.
     await settled(page);
-    await press(crumbs(page).nth(1));
+    await press(crumbs(page).nth(0));
     await expect.poll(() => new URL(page.url()).hash).toBe('#/cars');
     const word = page.locator('efs-files-word');
     await expect(word.locator('.efs-topic-title')).toHaveText(

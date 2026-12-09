@@ -46,6 +46,7 @@ import {
   listingNotice,
   placeLens,
   rootFolder,
+  type ShownListing,
   startListing,
 } from './folder-model.ts';
 import type {
@@ -105,7 +106,7 @@ const KIND_LABEL: Readonly<Record<EntryKind, MessageId>> = {
   invalid: 'files.kind.invalid',
 };
 
-type PaneState = ListingState | { readonly phase: 'load-failed' };
+type PaneState = ShownListing;
 
 /** The places unsettled saves touch (`placeKey`), each with those saves, newest first. */
 type Pending = ReadonlyMap<string, readonly SequenceProgress[]>;
@@ -141,7 +142,7 @@ export class EfsFilesListing extends EfsElement {
   /** "New text file": the file being written (the Preview shows its editor). */
   declare composer: Composer | undefined;
   /** Where this pane publishes what it lists (the Overview reads the folder's README from it). */
-  declare shown: { set(s: ListingState | undefined): void } | undefined;
+  declare shown: { set(s: ShownListing | undefined): void } | undefined;
   /** True while the Entries pane shows a tag or an address instead: nothing is read here. */
   declare suspended: { get(): boolean } | undefined;
 
@@ -164,6 +165,8 @@ export class EfsFilesListing extends EfsElement {
   #pendingRemoval: Removal | undefined;
   /** Addresses' chain keys (padded words), by address, once read. */
   #homeKeys = state<ReadonlyMap<string, string>>(new Map());
+  /** Places whose chain key couldn't be worked out (the SDK threw): writes there say why they're off. */
+  #keyFailed = state<ReadonlySet<string>>(new Set());
   /**
    * The entry the person removed here, offered back with Restore (this tab only): shown only once
    * the removal's save is complete, and cleared if it fails or the network undoes it.
@@ -216,7 +219,7 @@ export class EfsFilesListing extends EfsElement {
     );
     effect(scope, () => {
       const s = this.#state.get();
-      queueMicrotask(() => this.shown?.set(s?.phase === 'load-failed' ? undefined : s));
+      queueMicrotask(() => this.shown?.set(s));
     });
     // A file renamed since it was opened: the Preview, its "Save a copy" and the tab title follow
     // the name this listing shows now (FolderNav.relist).
@@ -249,6 +252,9 @@ export class EfsFilesListing extends EfsElement {
       if (realm !== this.#realm) {
         this.#realm = realm;
         queueMicrotask(() => {
+          // A path's key is its topic id in this deployment: never carried to another.
+          this.#homeKeys.set(new Map());
+          this.#keyFailed.set(new Set());
           this.nav.back(0);
           this.querySelector<EfsFolderSave>('efs-files-folder-save')?.dismiss();
         });
@@ -530,7 +536,10 @@ export class EfsFilesListing extends EfsElement {
         next.set(id, key.toLowerCase());
         this.#homeKeys.set(next);
       })
-      .catch((error: unknown) => console.error(error));
+      .catch((error: unknown) => {
+        console.error(error);
+        this.#keyFailed.set(new Set([...this.#keyFailed.get(), id]));
+      });
   }
 
   #load(efs: Efs | undefined, folder: ParentRef | undefined, kind: KindFilter): Promise<void> {
@@ -958,10 +967,6 @@ export class EfsFilesListing extends EfsElement {
       body = html`<wa-callout variant="danger">
         <p>${t('files.preview.failed')}</p>
       </wa-callout>`;
-    } else if (s.phase === 'absent' && this.nav.base.get()?.kind === 'path') {
-      // A shared path nobody has put anything at: not registered on chain (proven), so nothing is
-      // named here for anyone. A quiet line: its tags and sub-paths may still follow below.
-      body = html`<p class="efs-quiet efs-path-new">${t('files.path.new')}</p>`;
     } else if (s.phase !== 'page') {
       const code =
         s.phase === 'absent' ? 'ABSENT_PROVEN' : s.phase === 'invalid' ? 'INVALID' : 'UNKNOWN';
@@ -1025,7 +1030,13 @@ export class EfsFilesListing extends EfsElement {
           : nothing
       }
       ${
-        line && !(line.id === 'files.list.empty' && creating.length + unsaved.length > 0)
+        line &&
+        !(
+          (line.id === 'files.list.empty' ||
+            line.id === 'files.path.empty' ||
+            line.id === 'files.path.new') &&
+          creating.length + unsaved.length > 0
+        )
           ? html`<p class="efs-entries-notice" role="status">
               ${t(line.id, 'count' in line ? { count: line.count } : {})}
             </p>`
@@ -1107,14 +1118,9 @@ export class EfsFilesListing extends EfsElement {
         }`;
     }
     const efs = this.#efs;
-    const base = this.nav.base.get();
-    // A shared path nobody has put anything at yet takes writes too: the first one registers it.
-    const place =
-      s?.phase === 'page'
-        ? s.folder
-        : s?.phase === 'absent' && base?.kind === 'path'
-          ? base
-          : undefined;
+    // A shared path nobody has put anything at yet is an empty page (`unregistered`): it takes
+    // writes too, and the first one registers it.
+    const place = s?.phase === 'page' ? s.folder : undefined;
     // Writes need the place's chain key (an address's is read lazily): until then, read-only.
     const folder = place && this.#keyOf(place) !== undefined ? place : undefined;
     const ready = this.host.saving.availability.get().status !== 'SHARED_GATEWAY';
@@ -1123,11 +1129,16 @@ export class EfsFilesListing extends EfsElement {
     const author = efs && reader ? efs.lens.principalOf(reader as never) : undefined;
     const showRemoved = this.#showRemoved.get() && folder !== undefined && author !== undefined;
     const pending = this.#pending();
-    // At a shared path with nothing named yet, there is nothing to filter, sort or lay out: only
-    // the writes that would put the first entry there (a tag's own filters follow below).
+    // A shared path with nothing named at all (no filter chose that, nothing hidden): nothing to
+    // filter, sort or lay out, only the writes that would put the first entry there. With a filter
+    // on, the controls stay, so the person can always take it off (PM 2026-12-09).
     const empty =
-      base?.kind === 'path' &&
-      (s?.phase === 'absent' || (s?.phase === 'page' && s.rows.length === 0 && !s.next));
+      s?.phase === 'page' &&
+      s.folder.kind === 'path' &&
+      s.rows.length === 0 &&
+      !s.next &&
+      s.hidden + s.filtered === 0 &&
+      this.#kind.get() === 'all';
     const toolbar = html`<div class="wa-cluster wa-gap-s efs-listing-toolbar">
       ${empty ? nothing : html`${this.#filter()} ${this.#sorter()} ${this.#layoutSwitch()}`}
       ${
@@ -1149,7 +1160,12 @@ export class EfsFilesListing extends EfsElement {
               size="s"
               class="efs-new-file"
               @click=${() =>
-                this.#ask({ kind: 'createFile', folder, folderName: this.#folderName() })}
+                this.#ask({
+                  kind: 'createFile',
+                  folder,
+                  folderName: this.#folderName(),
+                  ...(s?.phase === 'page' && s.unregistered ? { newPath: true } : {}),
+                })}
               ><span slot="start">${appIcon('file')}</span>${t('files.new.textFile')}</wa-button
             >
             <wa-button
@@ -1168,7 +1184,11 @@ export class EfsFilesListing extends EfsElement {
                 input.value = '';
               }}
             />`
-          : nothing
+          : place && ready && this.#keyFailed.get().has(parentKey(place))
+            ? html`<span class="efs-quiet efs-writes-off" role="status"
+                >${t('files.list.writesOff')}</span
+              >`
+            : nothing
       }
       ${
         folder && author
@@ -1232,14 +1252,8 @@ export class EfsFilesListing extends EfsElement {
     // as the session opens again (a gateway added from inside it), never the old one.
     const efs = verifiedEfs(this.host.reader.get());
     const s = this.#state.get();
-    const base = this.nav.base.get();
-    // A shared path nobody has put anything at yet takes writes too: the first one registers it.
-    const place =
-      s?.phase === 'page'
-        ? s.folder
-        : s?.phase === 'absent' && base?.kind === 'path'
-          ? base
-          : undefined;
+    // A shared path nobody has put anything at yet is an empty page: the first write registers it.
+    const place = s?.phase === 'page' ? s.folder : undefined;
     return html`${this.#content()}<efs-files-folder-save
         @efs-folder-saved=${this.#onSaved}
         @efs-compose=${this.#onCompose}
@@ -1297,6 +1311,7 @@ export class EfsFilesListing extends EfsElement {
       kind: 'upload',
       folder: s.folder,
       folderName: this.#folderName(),
+      ...(s.unregistered ? { newPath: true } : {}),
       name: file.name,
       file,
     } as const;

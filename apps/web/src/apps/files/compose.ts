@@ -19,6 +19,11 @@ export interface NewFile {
   readonly name: string;
   /** The route's link where it was started: the composer shows only there. */
   readonly route: string;
+  /**
+   * A shared path nobody has named anything at yet (the listing's `unregistered`): this write also
+   * registers the path, for everyone and for good, and its review says so.
+   */
+  readonly newPath?: boolean;
 }
 
 export interface Composer {

@@ -87,6 +87,7 @@ export function readerNotice(from: Element, host: AppHost, t: Translator['t']) {
     case 'DEPLOYMENT_UNAVAILABLE':
     case 'DEPLOYMENT_INVALID':
     case 'DEPLOYMENT_MISMATCH':
+    case 'LENS_LIST_TOO_LONG':
     case 'LOAD_FAILED':
       return callout('danger', 'files.reader.problem', name, settingsButton);
     default:

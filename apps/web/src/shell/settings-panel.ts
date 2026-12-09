@@ -462,6 +462,8 @@ export class EfsSettingsPanel extends EfsElement {
         return problem('settings.network.status.deploymentUnavailable');
       case 'DEPLOYMENT_INVALID':
         return problem('settings.network.status.deploymentInvalid');
+      case 'LENS_LIST_TOO_LONG':
+        return problem('settings.network.status.lensListTooLong', { count: reader.listed });
       case 'DEPLOYMENT_MISMATCH':
         // Identifiers, passed as strings so they are never digit-grouped.
         return problem(

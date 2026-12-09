@@ -115,6 +115,14 @@ describe('network site', () => {
     expect(siteFiles(sepolia(doc, { osMaintainer: 'nope' }))).toMatchObject({
       error: expect.stringContaining('--os-maintainer'),
     });
+    expect(siteFiles(sepolia(doc, { lensList: [] }))).toMatchObject({
+      error: expect.stringContaining('--lens-list is empty'),
+    });
+    // Past the client's cap: refused here, as the client would refuse the config.
+    const many = Array.from({ length: 65 }, (_, i) => `0x${i.toString(16).padStart(40, '0')}`);
+    expect(siteFiles(sepolia(doc, { lensList: many }))).toMatchObject({
+      error: expect.stringContaining('networks.0.lensList'),
+    });
   });
 
   it('refuses a document for another chain, one that is not JSON, and one with no core', () => {

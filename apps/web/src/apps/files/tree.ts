@@ -39,7 +39,17 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
-import { chainKey, homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
+import {
+  chainKey,
+  homeKey,
+  linkedKey,
+  type PathNode,
+  pathForest,
+  pathKey,
+  trailKeys,
+  treeKey,
+  treeView,
+} from './tree-model.ts';
 import { shortId } from './who.ts';
 
 const loadFiles = async () => import('@efs/sdk/files');
@@ -266,6 +276,8 @@ export class EfsFilesTree extends EfsElement {
   /** The node of the folder on screen, if it sits in the tree (not one opened by its link). */
   #currentKey(): string | undefined {
     const location = this.host.location.get();
+    const base = this.nav.base.get();
+    if (base?.kind === 'path' && this.nav.path.get().length === 0) return pathKey(base.words);
     const keys = trailKeys(this.nav.path.get(), this.nav.base.get());
     if (!keys) return undefined;
     if (location.kind === 'realm' && location.link === '') return ROOT;
@@ -278,6 +290,13 @@ export class EfsFilesTree extends EfsElement {
     if (!item || key === undefined) return;
     const action = item.dataset.action;
     const open = item.dataset.open;
+    // A shared path's node is a place: it stays selected while its path is on screen.
+    if (action === 'path' && open) {
+      if (key === this.#currentKey()) return;
+      const words = open.split('/');
+      this.host.openLink(link({ kind: 'topic', segments: words, words }));
+      return;
+    }
     if (action || open) {
       // An action, not a place: do it, and keep the folder on screen selected.
       (item as HTMLElement & { selected: boolean }).selected = false;
@@ -392,6 +411,27 @@ export class EfsFilesTree extends EfsElement {
     </wa-tree-item>`;
   }
 
+  /**
+   * A shared path the person opened, beside the root: it opens the path, and holds the opened paths
+   * below it. Always shown open: it lists only what was opened here, never a read.
+   */
+  #pathItem(node: PathNode, current: string | undefined): unknown {
+    const key = pathKey(node.path.words);
+    const label = node.words.join('/');
+    return html`<wa-tree-item
+      class="efs-tree-folder efs-tree-path"
+      data-key=${key}
+      data-action="path"
+      data-open=${node.path.words.join('/')}
+      ?expanded=${node.children.length > 0}
+      ?selected=${key === current}
+    >
+      ${appIcon('folder')}
+      <span class="efs-tree-label" translate="no" dir="auto">${`/${label}/`}</span>
+      ${node.children.map((c) => this.#pathItem(c, current))}
+    </wa-tree-item>`;
+  }
+
   /** The "above" node's own label: what's above the walked path, in words. */
   #aboveLabel(top: TrailTop | undefined): unknown {
     const t = this.host.translator.t.bind(this.host.translator);
@@ -483,6 +523,7 @@ export class EfsFilesTree extends EfsElement {
             'house',
           ),
         )}
+      ${pathForest(this.nav.paths.get()).map((node) => this.#pathItem(node, current))}
       ${walked ? this.#above(walked, current) : nothing}
     </wa-tree>`;
   }

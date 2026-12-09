@@ -9,7 +9,7 @@ import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { type Composer, createComposer } from './compose.ts';
 import { registerFilesElements } from './define.ts';
-import type { ListingState } from './folder-model.ts';
+import type { ShownListing } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import { openingView } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
@@ -19,7 +19,7 @@ import type { EfsFilesOverview } from './overview.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
-import { type LinkState, linkState } from './target.ts';
+import { type LinkState, linkState, sameLink } from './target.ts';
 import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
 import type { EfsFilesTree } from './tree.ts';
@@ -59,7 +59,7 @@ interface Shared {
   readonly object: ObjectKindState;
   readonly composer: Composer;
   /** What the Entries pane lists now: the Overview finds the folder's README in it. */
-  readonly shown: Signal.State<ListingState | undefined>;
+  readonly shown: Signal.State<ShownListing | undefined>;
   /**
    * The tag or address the Entries pane lists instead of a folder: the route's, or the one a row
    * was opened from while that row's link is open (the list stays beside its Preview).
@@ -261,7 +261,7 @@ export const entry: AppEntry = {
       link,
       object: objectKindState(host, link, nav, scope),
       composer,
-      shown: state<ListingState | undefined>(undefined),
+      shown: state<ShownListing | undefined>(undefined),
       place,
       opened,
       plain,
@@ -336,7 +336,7 @@ export const entry: AppEntry = {
                 ? 'target'
                 : 'other',
           kind: shared.object.kind.get().status,
-          atStart: start !== undefined && where.kind === 'realm' && where.link === start,
+          atStart: start !== undefined && where.kind === 'realm' && sameLink(where.link, start),
         });
       }),
       frontAgain: nav.fronts,

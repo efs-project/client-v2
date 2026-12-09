@@ -9,7 +9,8 @@
 //     folder  { name }                         a folder in the curator's own home
 //     path    { words: [word…] }               a shared path (`/humanode/themes/`): nobody owns it,
 //               nothing is sent for it; files, links and polls `in` it are named there, and the
-//               first one registers its words. Words are already folded: a-z, 0-9, `_` and `-`
+//               first one registers its words. Words are already folded (the SDK's foldWord) and
+//               taken by the chain's grammar (checkWord)
 //     file    { in: <folder or path step>, name, text } a Markdown file in that folder
 //     link    { in: <folder step>, name, target: <file step> }   another curator's file, linked in
 //     tag     { topic: [segments], targets: [<file step>…] }
@@ -30,6 +31,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, normalize, sep } from 'node:path';
+import { foldWord } from '@efs/sdk';
+import { checkWord } from '@efs/sdk/tags';
 
 export const SEED_SCHEMA = 'efs-seed/1';
 export const CURATORS = ['a', 'b'] as const;
@@ -318,12 +321,18 @@ export function parseSeed(
           fail(`${where}.in`, "a folder goes in its own curator's folder");
         break;
       case 'path': {
+        // Words as the SDK folds them, and as the chain's grammar takes them: a seed never writes
+        // a word the client would fold or the chain would refuse.
         if (
           !Array.isArray(s.words) ||
           s.words.length === 0 ||
-          !s.words.every((w) => typeof w === 'string' && /^[a-z0-9][a-z0-9_-]*$/.test(w))
+          !s.words.every((w) => {
+            if (typeof w !== 'string') return false;
+            const folded = foldWord(w);
+            return folded.ok && folded.word === w && checkWord(w).ok;
+          })
         )
-          fail(`${where}.words`, 'expected a list of folded words (a-z, 0-9, _ and -)');
+          fail(`${where}.words`, 'expected a list of folded words the chain accepts');
         step = { id, by, do: 'path', words: s.words as string[] };
         break;
       }

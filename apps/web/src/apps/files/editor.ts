@@ -81,6 +81,11 @@ export interface NewFileTarget {
   readonly key: string;
   readonly folderName: string;
   readonly name: string;
+  /**
+   * A shared path nobody has named anything at yet (the listing's `unregistered`): this write also
+   * registers the path, for everyone and for good, and its review says so.
+   */
+  readonly newPath?: boolean;
 }
 
 /** A send that came back NOT_STARTED: what the SDK said, and the sequence to continue. */
@@ -946,6 +951,13 @@ export class EfsFileEditor extends EfsElement {
           r.kind === 'efs.createFileReview'
             ? html`<p class="efs-new-review">
                 ${t('files.new.review', { name: r.name, folder: this.create?.folderName ?? '' })}
+                ${
+                  this.create?.newPath
+                    ? html`<span class="efs-review-new-path">
+                        ${t('files.path.registers', { path: this.create.folderName })}
+                      </span>`
+                    : nothing
+                }
               </p>`
             : nothing
         }

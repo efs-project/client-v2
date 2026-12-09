@@ -2,7 +2,17 @@ import type { FolderRef } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
 import type { ListingState } from './folder-model.ts';
 import { touchesFolder } from './listing-sync.ts';
-import { chainKey, homeKey, linkedKey, trailKeys, treeKey, treeView } from './tree-model.ts';
+import {
+  chainKey,
+  homeKey,
+  linkedKey,
+  type PathNode,
+  pathForest,
+  pathKey,
+  trailKeys,
+  treeKey,
+  treeView,
+} from './tree-model.ts';
 
 const folder = (n: string): FolderRef => ({
   kind: 'folder',
@@ -149,5 +159,33 @@ describe('chainKey: a node is matched to a save by the id the effect names', () 
       `0x${'a'.repeat(64)}`,
     );
     expect(chainKey({ kind: 'path' }, new Map())).toBeUndefined();
+  });
+});
+
+describe('pathForest: the shared paths opened in this tab', () => {
+  const p = (...words: string[]) => ({ kind: 'path', words }) as const;
+  it('nests each under the nearest opened path above it, in the order opened', () => {
+    const forest = pathForest([
+      p('humanode'),
+      p('cars', 'tesla'),
+      p('humanode', 'themes', 'dark'),
+      p('humanode', 'getting-started'),
+      p('humanode', 'themes'),
+    ]);
+    const shape = (nodes: readonly PathNode[]): unknown =>
+      nodes.map((n) => [n.words.join('/'), shape(n.children)]);
+    expect(shape(forest)).toEqual([
+      [
+        'humanode',
+        [
+          ['getting-started', []],
+          ['themes', [['dark', []]]],
+        ],
+      ],
+      ['cars/tesla', []],
+    ]);
+  });
+  it('keys a path apart from every folder key', () => {
+    expect(pathKey(['humanode', 'themes'])).toBe('path:humanode/themes');
   });
 });

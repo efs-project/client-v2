@@ -18,4 +18,8 @@ describe('where a view reads a relative path from', () => {
     });
     expect(at.words).toEqual(['humanode']);
   });
+  it("refuses a sub-path name the chain's grammar refuses", async () => {
+    expect(await from({ kind: 'path', words: ['humanode'] }, ['a/b', 'x.css'])).toBeUndefined();
+    expect(await from({ kind: 'path', words: ['humanode'] }, ['-x', 'x.css'])).toBeUndefined();
+  });
 });

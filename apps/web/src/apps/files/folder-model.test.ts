@@ -144,6 +144,19 @@ describe('startListing', () => {
     ).toBe('invalid');
   });
 
+  it('a shared path nobody registered is an empty page that takes writes, said as new (PM 2026-12-09)', async () => {
+    const path = { kind: 'path', words: ['humanode', 'new'] } as const;
+    const r = reason('NOT_YET_DECIDABLE', 'never');
+    const s = await startListing(readsOf(refused('ABSENT_PROVEN', r)), efs, path, {}, signal());
+    expect(s).toMatchObject({ phase: 'page', folder: path, rows: [], unregistered: true });
+    expect(listingNotice(s as ListingState)).toEqual({ id: 'files.path.new' });
+    // Only ABSENT_PROVEN: a read the network can't vouch for stays unknown.
+    const u = reason('RPC_UNAVAILABLE', 'transient');
+    expect(
+      (await startListing(readsOf(refused('UNKNOWN', u)), efs, path, {}, signal()))?.phase,
+    ).toBe('unknown');
+  });
+
   it('asks for sizes, passes the lens and kinds, and keeps the folder the SDK read (owner, subject)', async () => {
     const reads = readsOf(present([row('a.txt')], { state: 'COMPLETE' }));
     const lens = { principals: [] } as never;

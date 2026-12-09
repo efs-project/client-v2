@@ -8,6 +8,7 @@
 //     [--currency "Name:SYMBOL"] [--testnet] [--finality-minutes N] --deployment path/to/efs-deployment.json
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { readConfig } from '../../apps/web/src/platform/settings/model.ts';
 import { serveStatic } from './static-serve.ts';
 
 /** A known network's fields, as SiteOptions takes them. */
@@ -148,6 +149,8 @@ export function siteFiles(
   if (options.osMaintainer !== undefined && !ADDRESS.test(options.osMaintainer))
     return { error: '--os-maintainer must be an address (0x and 40 hex digits).' };
   const lensList = [...new Set(options.lensList?.map((a) => a.toLowerCase()))];
+  if (options.lensList !== undefined && options.lensList.length === 0)
+    return { error: '--lens-list is empty: leave it out for no site lens list.' };
   const deploymentPath = `deployments/${options.id}.json`;
   const config = {
     schema: 'efs-config/1',
@@ -173,6 +176,15 @@ export function siteFiles(
     ],
     ...(home ? { home } : {}),
   };
+  // The client's own reading of what is baked (the lens list's cap, the home link, every field):
+  // anything it would refuse or drop is refused here, before a site goes out with it.
+  const read = readConfig(config);
+  if (read.status !== 'OK' || read.issues.length > 0) {
+    const issues = read.status === 'ABSENT' ? [] : read.issues;
+    return {
+      error: `The client would not take this config: ${issues.map((i) => `${i.at.join('.') || 'config'} (${i.kind})`).join(', ')}.`,
+    };
+  }
   return {
     files: new Map([
       ['efs.config.json', `${JSON.stringify(config, null, 2)}\n`],
@@ -258,7 +270,9 @@ export function siteFilesFromArgs(values: SiteArgs): {
     ...(values.home ? { home: values.home } : {}),
     ...(values['lens-list']
       ? { lensList: values['lens-list'].split(',').map((a) => a.trim()) }
-      : {}),
+      : values['lens-list'] === ''
+        ? { lensList: [] }
+        : {}),
     ...(values['os-maintainer'] ? { osMaintainer: values['os-maintainer'] } : {}),
   });
   if ('error' in result) throw new Error(result.error);

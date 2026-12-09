@@ -24,7 +24,7 @@ import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import type { Composer } from './compose.ts';
 import { shortId } from './editor.ts';
-import { type ListingState, placeLens, rootFolder } from './folder-model.ts';
+import { type ListingState, placeLens, rootFolder, type ShownListing } from './folder-model.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
@@ -100,13 +100,15 @@ export class EfsFilesOverview extends EfsElement {
   /** The path above a folder opened by its link (folder-trail-state.ts): its name, for the title. */
   declare trail: TrailState | undefined;
   /** What the Entries pane shows now (published by the listing). */
-  declare shown: ReadonlySignal<ListingState | undefined>;
+  declare shown: ReadonlySignal<ShownListing | undefined>;
   /** A tag or an address shown in Entries instead of a folder: no folder's README then. */
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
   /** Set while the folder on screen shows its theme (the app widens the Overview then). */
   declare themed: Signal.State<boolean> | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
+  /** Write a README couldn't start: the path's key couldn't be worked out (said beside it). */
+  #readmeFailed = state(false);
   #loaded: string | undefined;
   #run: AbortController | undefined;
   /** Bumped when a save of the README lands, so it is read again. */
@@ -196,13 +198,7 @@ export class EfsFilesOverview extends EfsElement {
       const run = new AbortController();
       this.#viewRun = run;
       const folder = s.folder;
-      // At a shared path anyone may name a `themes/paper.css`: everything the poll names is read
-      // from the poll's own author only (PM 2026-12-09), never through the wider view.
-      const author = pollRow(s.rows)?.author;
-      const lens =
-        folder.kind === 'path' && author
-          ? efs.lens.from([author])
-          : placeLens(efs, folder, readerOf(this.host));
+      const lens = this.#lookLens(efs, s);
       queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
       loadView({
         efs,
@@ -326,18 +322,20 @@ export class EfsFilesOverview extends EfsElement {
         ${
           root
             ? t('files.overview.root')
-            : mine
-              ? t('files.overview.byYou')
-              : owner
-                ? t('files.overview.by', {
-                    author: authorLabel(
-                      verifiedEfs(this.host.reader.get()),
-                      owner,
-                      undefined,
-                      this.host.names.get(),
-                    ),
-                  })
-                : nothing
+            : s.folder.kind === 'path'
+              ? t(s.unregistered ? 'files.path.new' : 'files.overview.path')
+              : mine
+                ? t('files.overview.byYou')
+                : owner
+                  ? t('files.overview.by', {
+                      author: authorLabel(
+                        verifiedEfs(this.host.reader.get()),
+                        owner,
+                        undefined,
+                        this.host.names.get(),
+                      ),
+                    })
+                  : nothing
         }
       </p>
       <p>${counts}</p>
@@ -345,15 +343,37 @@ export class EfsFilesOverview extends EfsElement {
   }
 
   /** "Write a README": README.md, written in the Preview's editor, as "New text file" names it. */
-  #writeReadme(s: Extract<ListingState, { phase: 'page' }>, route: string): void {
-    if (s.folder.kind !== 'folder') return;
-    this.composer?.start({
-      folder: s.folder,
-      key: s.folder.directory.toLowerCase(),
-      folderName: this.#folderName(s),
-      name: 'README.md',
-      route,
-    });
+  async #writeReadme(s: Extract<ListingState, { phase: 'page' }>, route: string): Promise<void> {
+    const folder = s.folder;
+    if (folder.kind === 'folder') {
+      this.composer?.start({
+        folder,
+        key: folder.directory.toLowerCase(),
+        folderName: this.#folderName(s),
+        name: 'README.md',
+        route,
+      });
+      return;
+    }
+    if (folder.kind !== 'path') return;
+    this.#readmeFailed.set(false);
+    // A shared path's key is its topic id (what saves' effects name), from the SDK's tags code.
+    const efs = verifiedEfs(this.host.reader.get());
+    if (!efs) return;
+    try {
+      const { placeRefId } = await import('@efs/sdk/tags');
+      this.composer?.start({
+        folder,
+        key: placeRefId(efs, folder).toLowerCase(),
+        folderName: this.#folderName(s),
+        name: 'README.md',
+        route,
+        ...(s.unregistered ? { newPath: true } : {}),
+      });
+    } catch (error) {
+      console.error(error);
+      this.#readmeFailed.set(true);
+    }
   }
 
   /** "Edit README": opens it as its row would, and asks the Preview to open its editor on it. */
@@ -381,6 +401,19 @@ export class EfsFilesOverview extends EfsElement {
     return place?.status === 'topic' && place.words ? undefined : place;
   }
 
+  /**
+   * The Lens the look is read in: the poll file itself, its choices and the theme they name. At a
+   * shared path anyone may name a `view.poll.json` or a `themes/paper.css`, so all of it is read
+   * from the one author whose poll entry the view shows (PM 2026-12-09): the poll's content and
+   * what it names can never come from two authors. In a folder or a home, the place's Lens.
+   */
+  #lookLens(efs: Efs, s: Extract<ListingState, { phase: 'page' }>): Lens {
+    const author = pollRow(s.rows)?.author;
+    return s.folder.kind === 'path' && author
+      ? efs.lens.from([author])
+      : placeLens(efs, s.folder, readerOf(this.host));
+  }
+
   /** The folder's poll, in the chrome above its own area: it chooses the folder's view. */
   #poll(s: Extract<ListingState, { phase: 'page' }>) {
     const row = pollRow(s.rows);
@@ -390,7 +423,7 @@ export class EfsFilesOverview extends EfsElement {
       .host=${this.host}
       .efs=${efs}
       .file=${row.target}
-      .lens=${placeLens(efs, s.folder, readerOf(this.host))}
+      .lens=${this.#lookLens(efs, s)}
       .onWinner=${(winner: PollWinner | undefined) => {
         const folder = parentKey(s.folder);
         const was = this.#winner.get();
@@ -489,10 +522,10 @@ export class EfsFilesOverview extends EfsElement {
       row?.target?.kind === 'file' && location.kind === 'realm'
         ? link({ kind: 'object', subject: row.target.subject })
         : undefined;
-    // Where this person can write: a folder (an
+    // Where this person can write: a folder or a shared path (a file named README.md there; an
     // address's README is its owner's business), never on a shared gateway.
     const writable =
-      s.folder.kind === 'folder' &&
+      (s.folder.kind === 'folder' || s.folder.kind === 'path') &&
       location.kind === 'realm' &&
       this.composer !== undefined &&
       !this.host.saving.hosting.shared;
@@ -515,9 +548,14 @@ export class EfsFilesOverview extends EfsElement {
             <wa-button
               size="s"
               class="efs-readme-write"
-              @click=${() => this.#writeReadme(s, location.link)}
+              @click=${() => void this.#writeReadme(s, location.link)}
               ><span slot="start">${appIcon('file')}</span>${t('files.overview.readmeWrite')}</wa-button
             >
+            ${
+              this.#readmeFailed.get()
+                ? html`<span class="efs-quiet" role="status">${t('files.overview.readmeWriteFailed')}</span>`
+                : nothing
+            }
           </div>`
         : nothing;
     return html`${edit}${write}`;
@@ -607,7 +645,18 @@ export class EfsFilesOverview extends EfsElement {
     }
     const s = this.shown.get();
     if (!s) return html`<p class="efs-quiet">${t('files.overview.empty')}</p>`;
-    if (s.phase !== 'page') return nothing;
+    // Never a blank pane: what the read said, in a line (Entries has the details and Retry).
+    if (s.phase === 'loading') return nothing;
+    if (s.phase !== 'page')
+      return html`<p class="efs-quiet efs-overview-unread" data-phase=${s.phase}>
+        ${t(
+          s.phase === 'absent'
+            ? 'files.overview.absent'
+            : s.phase === 'invalid'
+              ? 'files.overview.invalid'
+              : 'files.overview.unread',
+        )}
+      </p>`;
     const readme = this.#readme.get();
     const row = readmeRow(s.rows);
     const location = this.host.location.get();

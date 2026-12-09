@@ -7,7 +7,7 @@
 //   can't vouch for ("There may be more"), or a node that couldn't be listed (Try again).
 // - Nodes are keyed by the names from the realm's root, as the trail is (navigation.ts).
 
-import type { FolderRef } from '@efs/sdk/files';
+import type { FolderRef, PathRef } from '@efs/sdk/files';
 import type { ListingState } from './folder-model.ts';
 import type { NavStep } from './navigation.ts';
 
@@ -131,4 +131,45 @@ export function chainKey(
   if (place.kind === 'folder') return place.directory?.toLowerCase();
   if (place.kind === 'home') return homeIds.get(place.address?.toLowerCase() ?? '');
   return undefined;
+}
+
+/** A shared path the person opened, with the opened paths below it (pathForest). */
+export interface PathNode {
+  readonly path: PathRef;
+  /** Its words below its parent node's (all of them at the top): what the node is labelled. */
+  readonly words: readonly string[];
+  readonly children: readonly PathNode[];
+}
+
+const startsWith = (words: readonly string[], prefix: readonly string[]) =>
+  prefix.length < words.length && prefix.every((w, i) => words[i] === w);
+
+/**
+ * The opened shared paths as a forest: each under the longest opened path above it, else at the
+ * top; in the order they were opened. Only what was opened: never a sub-path nobody opened here.
+ */
+export function pathForest(paths: readonly PathRef[]): readonly PathNode[] {
+  const build = (parent: readonly string[] | undefined): PathNode[] =>
+    paths
+      .filter((p) => {
+        const above = paths.filter((q) => startsWith(p.words, q.words));
+        const nearest = above.reduce<readonly string[] | undefined>(
+          (best, q) => (best === undefined || q.words.length > best.length ? q.words : best),
+          undefined,
+        );
+        return parent === undefined
+          ? nearest === undefined
+          : nearest !== undefined && nearest.join('/') === parent.join('/');
+      })
+      .map((p) => ({
+        path: p,
+        words: parent ? p.words.slice(parent.length) : p.words,
+        children: build(p.words),
+      }));
+  return build(undefined);
+}
+
+/** A shared path's tree key: never a folder's (those are names from the root, or an id). */
+export function pathKey(words: readonly string[]): string {
+  return `path:${words.join('/')}`;
 }

@@ -78,8 +78,13 @@ export class EfsFilesView extends EfsElement {
         { name: shortId(place.address), depth: 1, data: true, go: undefined },
       ];
     }
+    // A tag that is also a shared path (its folded words) is a place: its crumbs are the path's
+    // words, each prefix opening its own path, never "Tag" (PM 2026-12-09).
+    const mark = place.words
+      ? []
+      : [{ name: t('files.topic.mark'), depth: 0, data: false, go: undefined }];
     return [
-      { name: t('files.topic.mark'), depth: 0, data: false, go: undefined },
+      ...mark,
       ...place.segments.map((word, i) => ({
         name: visible(wordShown(word), t),
         depth: i + 1,
@@ -157,7 +162,6 @@ export class EfsFilesView extends EfsElement {
     const top = walked?.top;
     if (base?.kind === 'path') {
       // A shared path: its words, each opening its own path (the SDK builds the link).
-      crumbs.push({ name: t('files.topic.mark'), data: false, go: undefined });
       base.words.forEach((_, i) => {
         const words = base.words.slice(0, i + 1);
         crumbs.push({

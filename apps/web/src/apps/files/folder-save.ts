@@ -122,6 +122,11 @@ export interface ComposeDetail {
   readonly key: string;
   readonly folderName: string;
   readonly name: string;
+  /**
+   * A shared path nobody has named anything at yet (the listing's `unregistered`): this write also
+   * registers the path, for everyone and for good, and its review says so.
+   */
+  readonly newPath?: boolean;
 }
 /** The event's detail: the save the banner now owns, and what it was asked to do. */
 export interface FolderSavedDetail {
@@ -286,12 +291,19 @@ export type FolderAsk =
       readonly back: boolean;
     }
   /** Named here, then written in the editor (no plan in this dialog). */
-  | { readonly kind: 'createFile'; readonly folder: ParentRef; readonly folderName: string }
+  | {
+      readonly kind: 'createFile';
+      readonly folder: ParentRef;
+      readonly folderName: string;
+      readonly newPath?: boolean;
+    }
   /** Upload: a file's bytes, named here (its own name first), planned and sent from here. */
   | {
       readonly kind: 'upload';
       readonly folder: ParentRef;
       readonly folderName: string;
+      /** The place is a shared path not yet registered: the upload registers it (said in review). */
+      readonly newPath?: boolean;
       /** The file's own name, offered first. */
       readonly name: string;
       /** The file picked: fingerprinted here when it's linked instead of stored. */
@@ -2669,7 +2681,13 @@ export class EfsFolderSave extends EfsElement {
         // Named: the editor writes it (no wallet needed to type), once this dialog has closed.
         const key = (this.keyOf ?? folderKey)(ask.folder);
         if (!key) return;
-        this.#composing = { folder: ask.folder, key, folderName: ask.folderName, name: check.text };
+        this.#composing = {
+          folder: ask.folder,
+          key,
+          folderName: ask.folderName,
+          name: check.text,
+          ...(ask.newPath ? { newPath: true } : {}),
+        };
         this.#phase.set({ phase: 'closed' });
         return;
       }
@@ -3056,6 +3074,13 @@ export class EfsFolderSave extends EfsElement {
         return html`<p>
             ${t('files.upload.review', { name: r.name, folder: ask.kind === 'upload' ? ask.folderName : '' })}
           </p>
+          ${
+            ask.kind === 'upload' && ask.newPath
+              ? html`<p class="efs-review-new-path">
+                  ${t('files.path.registers', { path: ask.folderName })}
+                </p>`
+              : nothing
+          }
           <p class="efs-upload-type">
             ${
               r.mediaType

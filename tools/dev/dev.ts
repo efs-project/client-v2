@@ -351,10 +351,10 @@ async function start(
           {
             ...site,
             home: `#/${new URL(humanode.projects).hash.replace(/^#[^/]*\//, '')}`,
-            networks: site.networks.map((n) => ({
-              ...n,
-              ...humanodeNetwork(chain.accounts.unlocked),
-            })),
+            // Only the files network (the dev chain): a count network has no Lens.
+            networks: site.networks.map((n) =>
+              n.id === NETWORK_ID ? { ...n, ...humanodeNetwork(chain.accounts.unlocked) } : n,
+            ),
           },
           null,
           2,

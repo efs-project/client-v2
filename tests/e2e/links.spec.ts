@@ -161,13 +161,41 @@ test("a setting saved before a new link's hashchange arrives never rewrites the 
 test('the retired old forms are plain paths: never redirected', async ({ page }) => {
   await serveConfig(page);
   await rpcDown(page);
-  for (const given of ['#/files/some/folder/', '#/r/sepolia/notes/']) {
+  for (const [given, words] of [
+    ['#/files/some/folder/', ['files', 'some', 'folder']],
+    ['#/r/sepolia/notes/', ['r', 'sepolia', 'notes']],
+  ] as const) {
     await page.goto(`./${given}`);
     await booted(page);
-    await expect(page.locator('efs-files-topic, efs-files-listing').first()).toBeAttached();
+    // The place on screen is that path: its own words, in order, as the location's crumbs (no
+    // Files app, no Sepolia), with the path's listing (unreadable here: the RPC is down).
+    await expect(page.locator('efs-files-view wa-breadcrumb > wa-breadcrumb-item')).toHaveText([
+      ...words,
+    ]);
+    await expect(page.locator('efs-files-listing')).toBeVisible();
     // Only the address bar's canonical form (no trailing slash), never another network or app.
     await expect.poll(() => hash(page)).toBe(given.replace(/\/$/, ''));
   }
+});
+
+test('the start link at a shared path: the bare address opens it on its Overview, trailing slash or not', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await serveConfig(page, { ...TEST_CONFIG, home: '#/humanode/' });
+  await rpcDown(page);
+  await page.goto('./');
+  await booted(page);
+  // The address bar's canonical form drops the slash; it is still the start link (PM 2026-12-09).
+  await expect.poll(() => hash(page)).toBe('#/humanode');
+  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // Any other path opens on its Entries, as before.
+  await page.goto('./#/humanode/themes');
+  await booted(page);
+  await expect(page.getByRole('tab', { name: 'Entries' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test("a link's Lens is the sender's suggested view, with the way back to the reader's own", async ({

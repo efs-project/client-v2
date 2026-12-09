@@ -126,6 +126,7 @@ function statusView(network: NetworkState, reader: ReaderState): IndicatorView {
     case 'DEPLOYMENT_UNAVAILABLE':
     case 'DEPLOYMENT_INVALID':
     case 'DEPLOYMENT_MISMATCH':
+    case 'LENS_LIST_TOO_LONG':
       return {
         variant: 'danger',
         icon: 'circle-exclamation',

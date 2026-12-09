@@ -46,11 +46,15 @@ export async function from(
   names: readonly string[],
 ): Promise<{ readonly from: ParentRef; readonly names: readonly string[] } | undefined> {
   if (folder.kind !== 'path' || names.length < 2) return { from: folder, names };
-  const { foldWord } = await import('@efs/sdk');
+  const [{ foldWord }, { checkWord }] = await Promise.all([
+    import('@efs/sdk'),
+    import('@efs/sdk/tags'),
+  ]);
   const words = [...folder.words];
   for (const name of names.slice(0, -1)) {
+    // Folded as a link's words are, then the chain's grammar: a name it refuses is no sub-path.
     const folded = foldWord(name);
-    if (!folded.ok) return undefined;
+    if (!folded.ok || !checkWord(folded.word).ok) return undefined;
     words.push(folded.word);
   }
   return { from: { kind: 'path', words }, names: names.slice(-1) };

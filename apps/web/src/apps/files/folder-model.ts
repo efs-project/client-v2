@@ -79,12 +79,20 @@ export type ListingState =
         | { readonly status: 'idle' }
         | { readonly status: 'loading' }
         | { readonly status: 'failed'; readonly reason: Reason };
+      /**
+       * A shared path nobody has named anything at yet (listFolder: ABSENT_PROVEN, not registered
+       * on chain): listed as an empty page, so the first write there shows like any other.
+       */
+      readonly unregistered?: true;
     }
   | { readonly phase: 'absent'; readonly reason: Reason }
   | { readonly phase: 'unknown'; readonly reason: Reason }
   | { readonly phase: 'invalid'; readonly reason: Reason };
 
 type Page = Extract<ListingState, { phase: 'page' }>;
+
+/** The listing as the panes see it: also when its read failed outright (not an SDK answer). */
+export type ShownListing = ListingState | { readonly phase: 'load-failed' };
 
 /** How little a coverage vouches for: an unvouched or index-partial page taints the whole listing. */
 const weakness = (c: FolderCoverage): number =>
@@ -134,7 +142,23 @@ export async function startListing(
   signal: AbortSignal,
 ): Promise<ListingState | undefined> {
   const page = await reads.listFolder(efs, folder, opts(o, signal));
-  return signal.aborted ? undefined : fromPage(page);
+  if (signal.aborted) return undefined;
+  if (folder.kind === 'path' && page.status === 'ABSENT_PROVEN') return unregisteredPath(folder);
+  return fromPage(page);
+}
+
+/** A shared path not registered on chain: proven empty for everyone, and open to a first write. */
+export function unregisteredPath(path: Extract<ParentRef, { kind: 'path' }>): Page {
+  return {
+    phase: 'page',
+    folder: path,
+    rows: [],
+    hidden: 0,
+    filtered: 0,
+    coverage: { state: 'COMPLETE' },
+    more: { status: 'idle' },
+    unregistered: true,
+  };
 }
 
 /**
@@ -166,6 +190,7 @@ export type ListingNotice =
   | { readonly id: 'files.list.empty' }
   | { readonly id: 'files.home.empty' }
   | { readonly id: 'files.path.empty' }
+  | { readonly id: 'files.path.new' }
   | { readonly id: 'files.list.nothingShown' }
   | { readonly id: 'files.list.noneFound' }
   | { readonly id: 'files.list.partialEmpty'; readonly count: number }
@@ -174,6 +199,7 @@ export type ListingNotice =
 
 export function listingNotice(state: ListingState): ListingNotice | undefined {
   if (state.phase !== 'page') return undefined;
+  if (state.unregistered && state.rows.length === 0) return { id: 'files.path.new' };
   const { coverage, rows } = state;
   if (coverage.state === 'UNKNOWN') return { id: 'files.list.coverageUnknown' };
   if (coverage.state === 'PARTIAL' && coverage.why === 'INDEX_PARTIAL') {

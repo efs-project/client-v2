@@ -52,6 +52,11 @@ export type ReaderOpen =
   | { readonly status: 'DEPLOYMENT_UNAVAILABLE' }
   /** The SDK rejected the document (not efs-deployment/1, or inconsistent). */
   | { readonly status: 'DEPLOYMENT_INVALID' }
+  /**
+   * The site's lens list (efs.config.json) and the deployment's default Lens together are more
+   * principals than a Lens holds: the config's fault, said as such, never as a broken deployment.
+   */
+  | { readonly status: 'LENS_LIST_TOO_LONG'; readonly listed: number }
   /** The document is for a different chain or ledger than the network it is configured as. */
   | {
       readonly status: 'DEPLOYMENT_MISMATCH';
@@ -140,9 +145,12 @@ export async function openReader(
       },
     });
   } catch (error) {
-    // LIMIT: the site's lens list and the document's default together pass the deployment's Lens size.
-    if (error instanceof EfsFault && (error.code === 'MISUSE' || error.code === 'LIMIT'))
+    if (error instanceof EfsFault && error.code === 'MISUSE')
       return { status: 'DEPLOYMENT_INVALID' };
+    // LIMIT at creation is the default Lens's size: only the site's lens list can push it over.
+    const listed = network.definition.lensList?.length ?? 0;
+    if (error instanceof EfsFault && error.code === 'LIMIT' && listed > 0)
+      return { status: 'LENS_LIST_TOO_LONG', listed };
     throw error;
   }
   const { chainId, core } = network.definition;
