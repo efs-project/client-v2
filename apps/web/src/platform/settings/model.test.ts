@@ -244,6 +244,57 @@ describe('readSettings content', () => {
   });
 });
 
+describe('readSettings views', () => {
+  it('the Folder view is a list with details closed unless the record says otherwise', () => {
+    for (const raw of [undefined, { schema: 'efs-settings/1' }]) {
+      const read = readSettings(raw);
+      expect(read.status === 'OK' && read.settings.views.folder).toEqual({
+        layout: 'list',
+        details: false,
+      });
+      expect(read.status === 'OK' && read.issues).toEqual([]);
+    }
+    const icons = readSettings({
+      schema: 'efs-settings/1',
+      views: { folder: { layout: 'icons', details: true } },
+    });
+    expect(icons.status === 'OK' && icons.settings.views.folder).toEqual({
+      layout: 'icons',
+      details: true,
+    });
+  });
+
+  it('a value this client does not know is its default, and said', () => {
+    const wrong = readSettings({
+      schema: 'efs-settings/1',
+      views: { folder: { layout: 'mosaic', details: 'yes' } },
+    });
+    expect(wrong.status === 'OK' && wrong.settings.views.folder).toMatchObject({
+      layout: 'list',
+      details: false,
+    });
+    expect(wrong.status === 'OK' && wrong.issues).toEqual([
+      { at: ['views', 'folder', 'layout'], kind: 'invalidValue' },
+      { at: ['views', 'folder', 'details'], kind: 'invalidValue' },
+    ]);
+    const malformed = readSettings({ schema: 'efs-settings/1', views: { folder: 'icons' } });
+    expect(malformed.status === 'OK' && malformed.issues).toEqual([
+      { at: ['views', 'folder'], kind: 'malformed' },
+    ]);
+  });
+
+  it('keeps what a newer client wrote, in the options and beside them', () => {
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      views: { folder: { layout: 'icons', panes: ['entries'] }, media: { size: 'l' } },
+    });
+    expect(read.status === 'OK' && read.settings.views).toEqual({
+      folder: { layout: 'icons', details: false, panes: ['entries'] },
+      media: { size: 'l' },
+    });
+  });
+});
+
 describe('readSettings saving', () => {
   it('bundling steps into one approval is on unless explicitly false; a wrong type is said', () => {
     for (const value of [undefined, true, 'no', 0]) {
@@ -321,8 +372,9 @@ describe('short names and link heads', () => {
     });
     expect(read.status === 'OK' && read.config.networks.map((n) => n.id)).toEqual(['a', 'c']);
     expect(read.status === 'OK' && read.issues).toEqual([
-      { at: ['networks', 1, 'shortName'], kind: 'invalidValue' },
-      { at: ['networks', 3, 'shortName'], kind: 'invalidValue' },
+      // No short name on a chain another network is on: the fix is to add one, and it says so.
+      { at: ['networks', 1, 'shortName'], kind: 'needsShortName', head: '31337' },
+      { at: ['networks', 3, 'shortName'], kind: 'headTaken', head: 'eth' },
     ]);
     // Two networks on one chain, each with its own short name, are fine.
     const both = readConfig({ ...config, networks: [net('a', 31337, 'x'), net('b', 31337, 'y')] });

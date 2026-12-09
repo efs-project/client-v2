@@ -19,6 +19,7 @@ import {
   withInbox,
 } from './folder-support.ts';
 import { press } from './press.ts';
+import { showDetails } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
 
 test.skip(
@@ -478,6 +479,7 @@ test('a long tag review at 320 px scrolls by keyboard: its words are a named reg
       'true',
     );
     await expect(preview(page).locator('.efs-preview-text')).toContainText('note');
+    await showDetails(page);
     await activate(page, preview(page).locator('wa-button.efs-preview-tag'));
     await expect(d).toHaveAttribute('open', '');
     await fillTagPath(

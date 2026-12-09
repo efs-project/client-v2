@@ -9,6 +9,7 @@ import { type Page, test } from '@playwright/test';
 import { testChain } from './chain.ts';
 import { expect, preview, SEEDED, start } from './edit-support.ts';
 import { press } from './press.ts';
+import { showDetails } from './support.ts';
 
 const section = (page: Page) => preview(page).locator('efs-files-file-history');
 const rows = (page: Page) => section(page).locator('li.efs-history-row');
@@ -40,6 +41,7 @@ test('Earlier revisions: the revisions this version was edited from, newest firs
     await chain.editAs?.(0, 'Second.\n');
     await chain.editAs?.(0, 'Third.\n');
     await start(page, chain, 'Third.\n');
+    await showDetails(page);
     await expect(section(page).locator('summary')).toHaveText('Earlier revisions');
     await expect(section(page).locator('.efs-file-history-body')).toBeEmpty();
     chain.step('Open readme.txt as a guest: Earlier revisions is closed and has read nothing');

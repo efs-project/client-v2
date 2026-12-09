@@ -23,7 +23,7 @@ import {
 import type { SaveResult } from '../platform/settings/store.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
-import type { MessageId, Translator } from '../ui/i18n.ts';
+import type { MessageId, MessageValues, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { tRich } from '../ui/rich.ts';
 import { labelParts } from '../ui/visible-text.ts';
@@ -72,7 +72,7 @@ type Pending =
   | { kind: 'reset' };
 
 /** Why part of an imported file isn't kept, in the person's language (SettingsIssue). */
-function issueMessage(issue: SettingsIssue): { id: MessageId; values?: Record<string, number> } {
+function issueMessage(issue: SettingsIssue): { id: MessageId; values?: MessageValues } {
   switch (issue.kind) {
     case 'refused':
       return { id: RULE_MESSAGES[issue.rule] ?? 'settings.endpoint.error.url' };
@@ -88,6 +88,10 @@ function issueMessage(issue: SettingsIssue): { id: MessageId; values?: Record<st
       return { id: 'settings.issue.trial' };
     case 'unreadable':
       return { id: 'settings.issue.unreadable' };
+    case 'needsShortName':
+      return { id: 'settings.issue.needsShortName', values: { head: issue.head } };
+    case 'headTaken':
+      return { id: 'settings.issue.headTaken', values: { head: issue.head } };
   }
 }
 

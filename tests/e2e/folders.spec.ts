@@ -176,7 +176,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await press(row(page, 'todo.txt').getByRole('link'));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
-    await expect(preview(page).locator('.efs-preview-name')).toHaveText('todo.txt');
+    await expect(preview(page).locator('.efs-preview-title')).toHaveText('todo.txt');
     await expect(page).toHaveTitle(/^\W*todo\.txt\W*· EFS$/);
     await expect(row(page, 'todo.txt')).toBeVisible();
     await sideBySide(page, true);
@@ -198,6 +198,101 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(crumbs(page)).toHaveCount(1);
     await expect(page).toHaveTitle('EFS');
     expect(unfilled).toEqual([]);
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("Entries as a list or as icons, the Preview simple with its details folded away: both the person's choice, remembered on this device across a reload", async ({
+  page,
+}) => {
+  const chain = await testChain('client-folders-views', 'notes/todo.txt under the realm root.');
+  try {
+    await withNotes(chain);
+    await open(page, chain, './');
+    await press(row(page, 'notes').locator('button.efs-entry-open'));
+    await expect(row(page, 'todo.txt')).toContainText('File');
+
+    // A list by default; Icons makes each entry a tile, its icon over its name (feedback 1).
+    const list = entries(page).locator('ul.efs-entries');
+    const layout = entries(page).locator('wa-radio-group.efs-entries-layout');
+    await expect(list).toHaveAttribute('data-layout', 'list');
+    await expect(layout).toHaveJSProperty('value', 'list');
+    await press(layout.locator('wa-radio[value="icons"]'));
+    await expect(list).toHaveAttribute('data-layout', 'icons');
+    const tile = row(page, 'todo.txt');
+    const icon = await tile.locator('.efs-entry-open > wa-icon').boundingBox();
+    const name = await tile.locator('.efs-entry-name').boundingBox();
+    expect(icon && name && icon.y + icon.height <= name.y + 1, 'the icon above the name').toBe(
+      true,
+    );
+    const grid = await new AxeBuilder({ page })
+      .include('efs-files-listing')
+      .withTags(TAGS)
+      .analyze();
+    expect(grid.violations).toEqual([]);
+    chain.step("Icons: the folder's entries as tiles, each its icon over its name");
+
+    // The Preview: the name and small badges, then the file; the rest in a closed Show details
+    // (feedback 2). The badge says it in words; its codes are under Show details.
+    await press(tile.getByRole('link'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
+    await expect(preview(page).locator('.efs-preview-title')).toHaveText('todo.txt');
+    const badge = preview(page).locator('.efs-preview-head efs-outcome');
+    await expect(badge).toContainText('Contents verified against the published fingerprint.');
+    await expect(badge.locator('code')).toHaveCount(0);
+    const details = preview(page).locator('details.efs-preview-more');
+    await expect(details).not.toHaveAttribute('open');
+    for (const hidden of [
+      '.efs-fingerprint',
+      'dl.efs-preview-facts',
+      '.efs-preview-tag',
+      'efs-files-file-versions',
+    ]) {
+      await expect(preview(page).locator(hidden), `${hidden}: folded away`).toHaveCount(0);
+    }
+    await press(details.locator(':scope > summary'));
+    await expect(preview(page).locator('.efs-fingerprint')).toBeVisible();
+    await expect(preview(page).locator('dl.efs-preview-facts')).toContainText('SHA-256');
+    await expect(preview(page).locator('.efs-preview-result .efs-outcome-code')).toHaveText(
+      'VERIFIED',
+    );
+    await expect(preview(page).locator('.efs-preview-tag')).toBeVisible();
+    await expect(preview(page).locator('efs-files-file-versions')).toBeAttached();
+    const opened = await new AxeBuilder({ page })
+      .include('efs-files-preview')
+      .withTags(TAGS)
+      .analyze();
+    expect(opened.violations).toEqual([]);
+    chain.step('The Preview: name, badge, file; Show details opened');
+
+    // Both remembered on this device: after a reload the details are open and, once browsing
+    // again, the entries are tiles.
+    await page.reload();
+    await booted(page);
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
+    await expect(details).toHaveAttribute('open', '');
+    // Closed again: the default, and nothing under it stays rendered.
+    await press(details.locator(':scope > summary'));
+    await expect(details).not.toHaveAttribute('open');
+    await expect(preview(page).locator('dl.efs-preview-facts')).toHaveCount(0);
+    await press(entries(page).locator('wa-button.efs-entries-browse'));
+    await expect(row(page, 'notes')).toBeVisible();
+    await expect(list).toHaveAttribute('data-layout', 'icons');
+    await expect(layout).toHaveJSProperty('value', 'icons');
+
+    // Back to a list: the default again.
+    await press(layout.locator('wa-radio[value="list"]'));
+    await expect(list).toHaveAttribute('data-layout', 'list');
+
+    // At 320 px the icons fit: nothing scrolls sideways.
+    await press(layout.locator('wa-radio[value="icons"]'));
+    await page.setViewportSize({ width: 320, height: 640 });
+    await press(page.getByRole('tab', { name: 'Entries' }));
+    await expect(list).toHaveAttribute('data-layout', 'icons');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(0);
   } finally {
     await chain.finish();
   }

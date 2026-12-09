@@ -32,6 +32,7 @@ import {
   withInbox,
 } from './folder-support.ts';
 import { choose, press } from './press.ts';
+import { showDetails } from './support.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -800,6 +801,7 @@ test('Upload a new version (v1 parity F1): from the Preview, the picked file bec
     await openRoot(page, chain);
     await press(row(page, 'note.txt').locator('a.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('first\n');
+    await showDetails(page);
     await preview(page)
       .locator('input.efs-version-input')
       .setInputFiles({
@@ -853,6 +855,7 @@ test("Upload a new version of another person's file (v1-eyes F1): the review say
     await press(row(page, 'docs').locator('button.efs-entry-open'));
     await press(row(page, 'readme.txt').locator('a.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
+    await showDetails(page);
     await preview(page)
       .locator('input.efs-version-input')
       .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });
@@ -899,6 +902,7 @@ test('Upload a new version over a newer one than shown: the review says to look 
       );
     });
     chain.step('Elsewhere: anvil #6 saves another version of note.txt');
+    await showDetails(page);
     await preview(page)
       .locator('input.efs-version-input')
       .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });
@@ -916,6 +920,7 @@ test('Upload a new version over a newer one than shown: the review says to look 
     // Closed and picked again: planned over the version now shown, and saved.
     await page.keyboard.press('Escape');
     await expect(d).not.toHaveAttribute('open');
+    await showDetails(page);
     await preview(page)
       .locator('input.efs-version-input')
       .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });
@@ -952,6 +957,7 @@ test('Upload a new version, linked, where this view shows another version first:
       `#/${fileLink(chain, true)}`,
     );
     await expect(preview(page).locator('.efs-preview-text')).toBeVisible();
+    await showDetails(page);
     await preview(page)
       .locator('input.efs-version-input')
       .setInputFiles({ name: 'mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine\n') });

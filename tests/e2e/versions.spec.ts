@@ -18,7 +18,7 @@ import { type Page, test } from '@playwright/test';
 import { type TestChain, testChain } from './chain.ts';
 import { expect, preview, SEEDED, start } from './edit-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -77,6 +77,7 @@ test("Versions: the view's decision first, the Lens tier, then everyone else (pu
     const p2 = await principalOf(chain, 2);
     const p3 = await principalOf(chain, 3);
     await start(page, chain);
+    await showDetails(page);
     await expect(versions(page).locator('summary')).toHaveText('Versions');
     // Closed: nothing read for it.
     await expect(versions(page).locator('li.efs-version')).toHaveCount(0);
@@ -170,6 +171,7 @@ test("Versions in a Lens without the creator: the creator's row comes after the 
     const p2 = await principalOf(chain, 2);
     const p3 = await principalOf(chain, 3);
     await start(page, chain);
+    await showDetails(page);
     const shared = link({
       kind: 'object',
       subject: chain.ids.file as never,
@@ -239,6 +241,7 @@ test('Versions one entry per read: the 3-read budget, Load more keeping focus, t
     await page.goto(`./#/${shared}`);
     await booted(page);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Version by #3.\n');
+    await showDetails(page);
     chain.step('The link with a Lens of six version authors and #0: #3 shows');
 
     await toggle(page);
@@ -323,6 +326,7 @@ test("Versions: a Lens author's lone no hides the file; another Lens author's ve
     });
     await page.goto(`./#/${shared}`);
     await booted(page);
+    await showDetails(page);
     // Hidden in this Lens: no contents.
     await expect(preview(page).locator('efs-outcome')).toBeVisible();
     await expect(preview(page).locator('.efs-preview-text')).toHaveCount(0);

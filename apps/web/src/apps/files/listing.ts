@@ -23,6 +23,7 @@ import type {
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
+import { FOLDER_LAYOUTS } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { draftKey } from '../../shell/drafts.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
@@ -852,6 +853,33 @@ export class EfsFilesListing extends EfsElement {
     </div>`;
   }
 
+  /** List or icons: the Folder view's layout, the person's own on this device (feedback 1). */
+  #layoutSwitch() {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const layout = this.host.folderView.get().layout;
+    return html`<wa-radio-group
+      class="efs-entries-layout"
+      size="s"
+      orientation="horizontal"
+      label=${t('files.layout.label')}
+      .value=${layout}
+      @change=${(event: Event) => {
+        const value = (event.target as HTMLElement & { value: string }).value;
+        const next = FOLDER_LAYOUTS.find((l) => l === value);
+        if (next && next !== this.host.folderView.get().layout) {
+          void this.host.setFolderView({ layout: next });
+        }
+      }}
+    >
+      <wa-radio appearance="button" value="list" class="efs-entries-layout-list"
+        >${appIcon('list')} ${t('files.layout.list')}</wa-radio
+      >
+      <wa-radio appearance="button" value="icons" class="efs-entries-layout-icons"
+        >${appIcon('table-cells-large')} ${t('files.layout.icons')}</wa-radio
+      >
+    </wa-radio-group>`;
+  }
+
   #filter() {
     const t = this.host.translator.t.bind(this.host.translator);
     return html`<wa-select
@@ -993,7 +1021,11 @@ export class EfsFilesListing extends EfsElement {
         }
         ${
           s.rows.length > 0 || creating.length > 0 || unsaved.length > 0
-            ? html`<ul class="efs-entries" aria-label=${t('files.entries.title')}>
+            ? html`<ul
+              class="efs-entries"
+              data-layout=${this.host.folderView.get().layout}
+              aria-label=${t('files.entries.title')}
+            >
               ${repeat(
                 sortRows(s.rows, this.#sort.get(), nameCollator(this.host.translator.locale)),
                 // Keyed by entry: a re-read that reorders the rows (a sort, a save's refresh)
@@ -1066,7 +1098,7 @@ export class EfsFilesListing extends EfsElement {
     const showRemoved = this.#showRemoved.get() && folder !== undefined && author !== undefined;
     const pending = this.#pending();
     const toolbar = html`<div class="wa-cluster wa-gap-s efs-listing-toolbar">
-      ${this.#filter()} ${this.#sorter()}
+      ${this.#filter()} ${this.#sorter()} ${this.#layoutSwitch()}
       ${
         folder && ready
           ? html`<wa-button

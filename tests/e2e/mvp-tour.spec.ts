@@ -8,7 +8,7 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, save } from './edit-support.ts';
 import { dialog, entries, row, seededRandom, send } from './folder-support.ts';
 import { choose, press } from './press.ts';
-import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
 
 test.skip(
@@ -136,6 +136,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await press(row(page, 'todo.txt').getByRole('link'));
     await expect(preview(page).locator('.efs-preview-text')).toContainText('Try the demo');
     // The file's Tags, open before tagging: they read again once the tag is saved (no reload).
+    await showDetails(page);
     const fileTags = preview(page).locator('efs-files-file-tags');
     const fileTag = (path: string) => fileTags.locator('.efs-file-tag', { hasText: path });
     await press(fileTags.locator('summary'));

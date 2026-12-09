@@ -110,10 +110,10 @@ const paneTabs = (page: import('@playwright/test').Page) =>
 
 for (const width of [320, 1280] as const) {
   test(`${width} px: ${
-    width === 320
-      ? 'every pane tab fits in view; a file shows its badge, then its contents, then its facts in a closed Details'
-      : 'the facts stay beside the verified badge, never folded away'
-  }`, async ({ page }) => {
+    width === 320 ? 'every pane tab fits in view; ' : ''
+  }a file shows its badge, then its contents, then its facts in a closed Show details`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 720 });
     await serveConfig(page);
     await serveDeployment(page);
@@ -125,7 +125,7 @@ for (const width of [320, 1280] as const) {
     await expect(preview.locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
     const badge = preview.locator('efs-outcome').first();
     const facts = preview.locator('dl.efs-preview-facts');
-    const details = preview.locator('details.efs-preview-details');
+    const details = preview.locator('details.efs-preview-more');
     if (width === 320) {
       const tabs = await paneTabs(page);
       expect(tabs?.scrollButtons, 'the three tabs fit: no scroll buttons').toBe(0);
@@ -139,24 +139,21 @@ for (const width of [320, 1280] as const) {
           24,
         );
       }
-      // The badge, then the contents, then the facts, in a closed Details.
-      await expect(details).toHaveCount(1);
-      await expect(details).not.toHaveAttribute('open');
-      await expect(details.locator('summary')).toHaveText('Details');
-      await expect(facts).toBeHidden();
-      const top = async (l: import('@playwright/test').Locator) =>
-        (await l.boundingBox())?.y ?? Number.NaN;
-      const text = preview.locator('.efs-preview-text');
-      expect(await top(badge)).toBeLessThan(await top(text));
-      expect(await top(text)).toBeLessThan(await top(details));
-      await press(details.locator('summary'));
-      await expect(facts).toBeVisible();
-      await expect(facts).toContainText('SHA-256');
-    } else {
-      // Wide: unchanged, the facts beside the badge and nothing folded away.
-      await expect(details).toHaveCount(0);
-      await expect(facts).toBeVisible();
     }
+    // The badge, then the contents, then the facts, in a closed Show details (feedback 2), at
+    // every width.
+    await expect(details).toHaveCount(1);
+    await expect(details).not.toHaveAttribute('open');
+    await expect(details.locator(':scope > summary')).toHaveText('Show details');
+    await expect(facts).toHaveCount(0);
+    const top = async (l: import('@playwright/test').Locator) =>
+      (await l.boundingBox())?.y ?? Number.NaN;
+    const text = preview.locator('.efs-preview-text');
+    expect(await top(badge)).toBeLessThan(await top(text));
+    expect(await top(text)).toBeLessThan(await top(details));
+    await press(details.locator(':scope > summary'));
+    await expect(facts).toBeVisible();
+    await expect(facts).toContainText('SHA-256');
     expect(replay.misses).toEqual([]);
   });
 }
@@ -214,7 +211,12 @@ test('styles use dynamic viewport units and safe-area insets', () => {
 async function focusAgainstStack(page: Page) {
   return page.evaluate(() => {
     let focused = document.activeElement;
-    const host = focused?.localName === 'wa-select' ? [...focused.classList].join(' ') : '';
+    // A wa-select names itself; a wa-radio (the List/Icons switch) by its group.
+    const named = focused?.localName === 'wa-radio' ? focused.closest('wa-radio-group') : focused;
+    const host =
+      named && /^wa-(select|radio-group)$/.test(named.localName)
+        ? [...named.classList].join(' ')
+        : '';
     while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
     const strip = document
       .querySelector('efs-pane-host wa-tab-group.efs-pane-tabs')
@@ -232,7 +234,7 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
 }) => {
   // The realm root's listing (replayed) scrolls at 320 × 568, and the stack covers its top
   // 214 px. Sort and Kind took focus just under the stack's edge, where every engine counted them
-  // as in view and left them hidden.
+  // as in view and left them hidden. The List/Icons switch (one tab stop) comes first, going up.
   const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
   await page.setViewportSize({ width: 320, height: 568 });
   await chain.attach(page);
@@ -246,7 +248,7 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(150);
   await listing.locator('wa-button.efs-new-folder button').focus();
-  for (const select of ['efs-entries-sort', 'efs-entries-filter']) {
+  for (const select of ['efs-entries-layout', 'efs-entries-sort', 'efs-entries-filter']) {
     await page.keyboard.press('Shift+Tab');
     await expect.poll(async () => (await focusAgainstStack(page)).host).toContain(select);
     await expect

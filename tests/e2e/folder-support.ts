@@ -20,6 +20,10 @@ export const send = (page: Page) => dialog(page).locator('wa-button.efs-folder-s
  * transaction: a replay can only match a recording if the page draws the same bytes. So this spec
  * seeds the page's crypto.getRandomValues with a fixed sequence (record and replay alike). The
  * app is unchanged; nothing here is a protocol stand-in.
+ *
+ * Only the SDK's draws come from the sequence: its 32-byte salts and 16-byte ids. Everything else
+ * (Web Awesome's 21-byte element ids) comes from the real generator, so a component added to the
+ * page never shifts the next salt (a List/Icons switch once broke every create replay).
  */
 export async function seededRandom(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -27,8 +31,13 @@ export async function seededRandom(page: Page): Promise<void> {
     // and a reload-then-create can never reuse a salt.
     const KEY = 'efs-test-rng';
     let x = Number(sessionStorage.getItem(KEY) ?? 0x2545f491) | 0 || 0x2545f491;
+    const real = crypto.getRandomValues.bind(crypto);
     crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
       if (!array) return array;
+      if (array.byteLength !== 16 && array.byteLength !== 32) {
+        real(new Uint8Array(array.buffer as ArrayBuffer, array.byteOffset, array.byteLength));
+        return array;
+      }
       const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
       for (let i = 0; i < bytes.length; i++) {
         x ^= x << 13;

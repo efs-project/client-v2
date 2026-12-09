@@ -237,9 +237,38 @@ export interface UserSettings {
      */
     readonly bundle: boolean;
   };
+  /** How each view shows a place, the person's own choice on this device (`views.folder`). */
+  readonly views: {
+    readonly folder: FolderViewOptions;
+    readonly [unknownView: string]: unknown;
+  };
   /** Fields this version doesn't understand, kept verbatim. */
   readonly [unknownField: string]: unknown;
 }
+
+/** The Folder view's Entries, as rows or as tiles. */
+export const FOLDER_LAYOUTS = ['list', 'icons'] as const;
+export type FolderLayout = (typeof FOLDER_LAYOUTS)[number];
+
+/**
+ * How the Folder view shows a place: its plain "view options". James, 2026-12-08 ("One place,
+ * many views"): a place's config will pick the view and its options. Until the SDK reads that
+ * config, these are the person's own, saved on this device only, never on chain. So nothing in
+ * here may be about the device: the same object is what a place's config will carry.
+ */
+export interface FolderViewOptions {
+  /** Entries as a list (the default) or as an icon grid. */
+  readonly layout: FolderLayout;
+  /**
+   * The Preview's "Show details" open: fingerprint, revisions, tags, versions, locations and the
+   * extra actions. Closed by default; the file itself always shows first.
+   */
+  readonly details: boolean;
+  /** Fields this version doesn't understand, kept verbatim. */
+  readonly [unknownField: string]: unknown;
+}
+
+export const DEFAULT_FOLDER_VIEW: FolderViewOptions = { layout: 'list', details: false };
 
 export interface OperatorConfig {
   readonly schema: typeof CONFIG_SCHEMA;
@@ -412,6 +441,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   network: { overrides: {} },
   content: { publisherLocations: false },
   saving: { bundle: true },
+  views: { folder: DEFAULT_FOLDER_VIEW },
 };
 
 export const EMPTY_CONFIG: OperatorConfig = { schema: CONFIG_SCHEMA, networks: [] };
@@ -485,7 +515,17 @@ export type SettingsIssue =
   /** An endpoint the URL rules refuse (checkEndpoint's rule). */
   | { readonly at: SettingsPath; readonly kind: 'refused'; readonly rule: string }
   /** A list past its limit: the rest left out. */
-  | { readonly at: SettingsPath; readonly kind: 'tooMany'; readonly limit: number };
+  | { readonly at: SettingsPath; readonly kind: 'tooMany'; readonly limit: number }
+  /**
+   * A network whose link head (`head`) another network already has, so links couldn't tell them
+   * apart: `needsShortName` when it has no short name (another network is on the same chain: the
+   * fix is to give it one), `headTaken` when its short name is already another's.
+   */
+  | {
+      readonly at: SettingsPath;
+      readonly kind: 'needsShortName' | 'headTaken';
+      readonly head: string;
+    };
 
 /** A path as text, for logs and tests: network.overrides.testnet.rpcs[0]. */
 export function pathText(at: SettingsPath): string {
@@ -686,13 +726,35 @@ export type SettingsRead =
   | { readonly status: 'NEWER'; readonly settings: UserSettings; readonly schema: string }
   | { readonly status: 'INVALID'; readonly issues: readonly SettingsIssue[] };
 
+/** The Folder view's options as stored: a value this client doesn't know is its default, and said. */
+function readFolderView(raw: unknown, issues: SettingsIssue[]): FolderViewOptions {
+  if (raw === undefined) return DEFAULT_FOLDER_VIEW;
+  if (!isRecord(raw)) {
+    issues.push({ at: ['views', 'folder'], kind: 'malformed' });
+    return DEFAULT_FOLDER_VIEW;
+  }
+  const layout = FOLDER_LAYOUTS.find((l) => l === raw.layout);
+  if (layout === undefined && raw.layout !== undefined) {
+    issues.push({ at: ['views', 'folder', 'layout'], kind: 'invalidValue' });
+  }
+  if (raw.details !== undefined && typeof raw.details !== 'boolean') {
+    issues.push({ at: ['views', 'folder', 'details'], kind: 'invalidValue' });
+  }
+  return {
+    ...raw,
+    layout: layout ?? DEFAULT_FOLDER_VIEW.layout,
+    // Only an explicit true opens it.
+    details: raw.details === true,
+  };
+}
+
 /** Validate stored settings. Unknown top-level fields are carried through untouched. */
 export function readSettings(raw: unknown): SettingsRead {
   if (raw === undefined) return { status: 'OK', settings: DEFAULT_SETTINGS, issues: [] };
   if (!isRecord(raw)) return { status: 'INVALID', issues: [{ at: [], kind: 'malformed' }] };
   const issues: SettingsIssue[] = [];
   const section = (
-    key: 'appearance' | 'network' | 'content' | 'saving',
+    key: 'appearance' | 'network' | 'content' | 'saving' | 'views',
   ): Record<string, unknown> => {
     const value = raw[key];
     if (isRecord(value)) return value;
@@ -703,6 +765,7 @@ export function readSettings(raw: unknown): SettingsRead {
   const network = section('network');
   const content = section('content');
   const saving = section('saving');
+  const views = section('views');
   // A value this client doesn't know is replaced by its default, and said.
   const known = <T>(at: SettingsPath, value: unknown, values: readonly T[], fallback: T): T => {
     const found = values.find((v) => v === value);
@@ -732,6 +795,7 @@ export function readSettings(raw: unknown): SettingsRead {
   }
   const settings: UserSettings = {
     ...raw,
+    views: { ...views, folder: readFolderView(views.folder, issues) },
     schema: SETTINGS_SCHEMA,
     revision:
       typeof raw.revision === 'number' && Number.isSafeInteger(raw.revision) && raw.revision >= 0
@@ -804,7 +868,11 @@ export function readConfig(raw: unknown): ConfigRead {
     }
     const head = shortName ?? String(item.chainId);
     if (heads.has(head)) {
-      issues.push({ at: ['networks', index, 'shortName'], kind: 'invalidValue' });
+      issues.push({
+        at: ['networks', index, 'shortName'],
+        kind: shortName === undefined ? 'needsShortName' : 'headTaken',
+        head,
+      });
       continue;
     }
     heads.add(head);

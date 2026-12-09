@@ -222,7 +222,6 @@ export class EfsFilesPreview extends EfsElement {
    * verified badge, and the facts move below them, in a closed "Details" (PM, 2026-11-27). The
    * pane host moves this element between layouts, so each move reconnects it.
    */
-  #narrow = state(false);
   /** The last Copy of a fingerprint: which one, and whether the clipboard took it. */
   #copied = state<{ readonly sha256: string; readonly state: CopyState } | undefined>(undefined);
 
@@ -270,7 +269,6 @@ export class EfsFilesPreview extends EfsElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    this.#narrow.set(this.closest('wa-tab-panel') !== null);
   }
 
   /** Starts following the session and the target. Everything stops when `scope` is disposed. */
@@ -959,6 +957,7 @@ export class EfsFilesPreview extends EfsElement {
     open: Extract<PreviewState, { open: unknown }>['open'],
     t: Translator['t'],
     served?: Location,
+    result?: { readonly grade: string; readonly reason?: string | undefined },
   ) {
     if (open.status !== 'PRESENT') return nothing;
     const { file, basis } = open;
@@ -1023,6 +1022,19 @@ export class EfsFilesPreview extends EfsElement {
       <dd><code translate="no" dir="ltr" class="efs-hash">${file.revision}</code></dd>
       <dt>${t('files.preview.meta.basis')}</dt>
       <dd translate="no" dir="ltr">${basis.blockNumber.toString()} · ${basis.endpoint}</dd>
+      ${
+        // The read's raw result, beside the plain words at the top (James, feedback row 5).
+        result
+          ? html`<dt>${t('files.preview.meta.result')}</dt>
+              <dd class="efs-preview-result" translate="no" dir="ltr">
+                <code class="efs-outcome-code">${result.grade}</code>${
+                  result.reason && result.reason !== result.grade
+                    ? html` <code class="efs-outcome-reason">${result.reason}</code>`
+                    : nothing
+                }
+              </dd>`
+          : nothing
+      }
     </dl></div>`;
   }
 
@@ -1366,32 +1378,9 @@ export class EfsFilesPreview extends EfsElement {
       case 'read': {
         const { bytes, content, open } = s;
         const verified = bytes.grade === 'VERIFIED' && bytes.bytes ? bytes.bytes : undefined;
-        // Narrow: the badge (the trust signal) stays first, the contents follow it, and the facts
-        // wait in a closed "Details" after them. Wide: the facts stay beside the badge.
-        const narrow = this.#narrow.get();
-        return html`<efs-outcome
-            compact
-            .kind=${'bytes'}
-            .code=${bytes.grade}
-            .reason=${'reason' in bytes ? bytes.reason?.code : undefined}
-            .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
-            .translator=${this.host.translator}
-            retryable
-            @efs-retry=${retry}
-          ></efs-outcome>
-          ${
-            verified && open.status === 'PRESENT'
-              ? fingerprintLine(
-                  open.file.sha256,
-                  this.#copied.get()?.sha256 === open.file.sha256
-                    ? (this.#copied.get()?.state ?? 'idle')
-                    : 'idle',
-                  () => this.#copyFingerprint(open.file.sha256),
-                  t,
-                )
-              : nothing
-          }
-          ${narrow ? nothing : this.#facts(open, t, bytes.location)}
+        // Simple first (James, feedback 2): the name and small badges, then the file itself and
+        // only its critical actions. The rest waits under "Show details" (#details).
+        return html`${this.#head(s, t)}
           ${this.#viewNotices(t)}
           ${verified ? nothing : this.#gatewayOffer(open.file, t)}
           ${
@@ -1447,7 +1436,6 @@ export class EfsFilesPreview extends EfsElement {
                           >`
                         : nothing
                     }
-                    ${this.#versionButton(open.file, t)}
                     ${
                       this.#adoptable(open.file)
                         ? html`<wa-button
@@ -1463,16 +1451,6 @@ export class EfsFilesPreview extends EfsElement {
                       @click=${() => this.#save(verified, open.file, content)}
                       ><span slot="start">${appIcon('download')}</span>${t('files.preview.save')}</wa-button
                     >
-                    ${
-                      this.host.saving.hosting.shared
-                        ? nothing
-                        : html`<wa-button
-                            size="s"
-                            class="efs-preview-tag"
-                            @click=${() => this.#tag(open.file.file)}
-                            ><span slot="start">${appIcon('tag')}</span>${t('files.tag.button')}</wa-button
-                          >`
-                    }
                   </div>
                   ${
                     this.#editable(content) && this.host.saving.hosting.shared
@@ -1508,32 +1486,184 @@ export class EfsFilesPreview extends EfsElement {
                     </div>
                   </div>`
                 : bytes.attempts.length > 0
-                  ? html`${this.#gatewayFailure(open.file.mediaType, bytes.attempts, t)}
-                    <details class="efs-preview-technical">
-                      <summary>${t('files.preview.technical')}</summary>
-                      <div class="wa-stack wa-gap-3xs">
-                        <p class="efs-quiet">${t('files.preview.attempts')}</p>
-                        <ul class="efs-attempts">
-                          ${bytes.attempts.map(
-                            (a) => html`<li translate="no" dir="ltr">
-                              <code>${a.location}</code> · ${a.outcome}${a.detail ? ` (${a.detail})` : ''}
-                            </li>`,
-                          )}
-                        </ul>
-                      </div>
-                    </details>`
+                  ? this.#gatewayFailure(open.file.mediaType, bytes.attempts, t)
                   : nothing
           }
-          ${
-            narrow
-              ? html`<details class="efs-preview-details">
-                  <summary>${t('files.preview.details')}</summary>
-                  ${this.#facts(open, t, bytes.location)}
-                </details>`
-              : nothing
-          }`;
+`;
       }
     }
+  }
+
+  /**
+   * The top of a file read (feedback 2): its name, then small badges: whether its bytes checked
+   * out (the trust signal, with its retry), its declared type and its size.
+   */
+  #head(s: Extract<PaneState, { phase: 'read' }>, t: Translator['t']) {
+    const { bytes, open } = s;
+    const file = open.status === 'PRESENT' ? open.file : undefined;
+    const name = file ? this.nav?.nameFor(file.file) : undefined;
+    return html`<div class="wa-stack wa-gap-2xs efs-preview-head">
+      ${
+        name
+          ? html`<h3 class="efs-preview-title" translate="no" dir="auto">
+              ${visible(labelParts(name), t)}
+            </h3>`
+          : nothing
+      }
+      <div class="wa-cluster wa-gap-xs efs-preview-badges">
+        <efs-outcome
+          compact
+          no-codes
+          .kind=${'bytes'}
+          .code=${bytes.grade}
+          .reason=${'reason' in bytes ? bytes.reason?.code : undefined}
+          .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
+          .translator=${this.host.translator}
+          retryable
+          @efs-retry=${() => this.#reload()}
+        ></efs-outcome>
+        ${
+          file?.mediaType
+            ? html`<span class="efs-preview-badge efs-preview-type" translate="no" dir="ltr"
+                >${visible(labelParts(file.mediaType), t)}</span
+              >`
+            : nothing
+        }
+        ${
+          file
+            ? html`<span class="efs-preview-badge efs-preview-size"
+                >${t('files.preview.sizeValue', { size: Number(file.size) })}</span
+              >`
+            : nothing
+        }
+      </div>
+    </div>`;
+  }
+
+  /**
+   * Everything past the file itself (feedback 2): its fingerprint and facts, the extra actions
+   * (a new version, Tag), where it is tagged, its versions, its history and where else its bytes
+   * are stored. Closed by default; open or closed is the Folder view's option, kept on this
+   * device. Nothing in it is read until it is opened.
+   */
+  #details(
+    s: PaneState | undefined,
+    link: Extract<LinkState, { status: 'target' }>,
+    efs: Efs,
+    t: Translator['t'],
+  ) {
+    const target = link.target;
+    if (target.kind !== 'file') return nothing;
+    const open = this.host.folderView.get().details;
+    const present = s && 'open' in s && s.open.status === 'PRESENT' ? s.open : undefined;
+    const read = s?.phase === 'read' ? s : undefined;
+    const verified = read?.bytes.grade === 'VERIFIED' && read.bytes.bytes !== undefined;
+    const body = () => html`<div class="wa-stack wa-gap-m efs-preview-more-body">
+      ${
+        present && verified
+          ? fingerprintLine(
+              present.file.sha256,
+              this.#copied.get()?.sha256 === present.file.sha256
+                ? (this.#copied.get()?.state ?? 'idle')
+                : 'idle',
+              () => this.#copyFingerprint(present.file.sha256),
+              t,
+            )
+          : nothing
+      }
+      ${
+        // The gated and too-large views show the facts already, in place of the file.
+        read && present
+          ? this.#facts(present, t, read.bytes.location, {
+              grade: read.bytes.grade,
+              reason: 'reason' in read.bytes ? read.bytes.reason?.code : undefined,
+            })
+          : nothing
+      }
+      ${
+        // Every source tried, when none gave the bytes: what each said, as the SDK said it.
+        read && !verified && read.bytes.attempts.length > 0
+          ? html`<div class="wa-stack wa-gap-3xs efs-preview-technical">
+              <p class="efs-quiet">${t('files.preview.attempts')}</p>
+              <ul class="efs-attempts">
+                ${read.bytes.attempts.map(
+                  (a) => html`<li translate="no" dir="ltr">
+                    <code>${a.location}</code> · ${a.outcome}${a.detail ? ` (${a.detail})` : ''}
+                  </li>`,
+                )}
+              </ul>
+            </div>`
+          : nothing
+      }
+      ${
+        present && verified
+          ? html`<div class="wa-cluster wa-gap-xs efs-preview-more-actions">
+              ${this.#versionButton(present.file, t)}
+              ${
+                this.host.saving.hosting.shared
+                  ? nothing
+                  : html`<wa-button
+                      size="s"
+                      class="efs-preview-tag"
+                      @click=${() => this.#tag(present.file.file)}
+                      ><span slot="start">${appIcon('tag')}</span>${t('files.tag.button')}</wa-button
+                    >`
+              }
+            </div>`
+          : nothing
+      }
+      <efs-files-file-tags
+        .host=${this.host}
+        .efs=${efs}
+        .subject=${target.subject}
+        .lens=${this.#viewLens(efs, link)}
+        .edits=${this.tagEdits}
+      ></efs-files-file-tags>
+      <efs-files-file-versions
+        .host=${this.host}
+        .efs=${efs}
+        .subject=${target.subject}
+        .lens=${readLens(efs, link, this.nav, readerOf(this.host))}
+        .shown=${shownAuthor(s)}
+        .stamp=${this.#versionsStamp(efs, link)}
+        @efs-version-show=${(event: Event) => this.#onVersionShow(event, efs)}
+      ></efs-files-file-versions>
+      ${
+        // Where else these bytes are stored (v1 parity F2), for the revision shown.
+        present
+          ? html`<efs-files-file-history
+                .host=${this.host}
+                .efs=${efs}
+                .file=${present.file}
+                .stamp=${String(this.#fileSaves.get())}
+                @efs-adopt=${(event: Event) => {
+                  const { file, revision } = (event as CustomEvent<AdoptDetail>).detail;
+                  this.#adopt(file, revision, true);
+                }}
+              ></efs-files-file-history>
+              <efs-files-file-locations
+                .host=${this.host}
+                .efs=${efs}
+                .file=${present.file}
+                .stamp=${String(this.#fileSaves.get())}
+                .canAdd=${!this.host.saving.hosting.shared}
+                @efs-location-add=${() => this.#addLocation(present)}
+              ></efs-files-file-locations>`
+          : nothing
+      }
+    </div>`;
+    return html`<details
+      class="efs-preview-more"
+      ?open=${open}
+      @toggle=${(event: Event) => {
+        const now = (event.target as HTMLDetailsElement).open;
+        if (now !== this.host.folderView.get().details)
+          void this.host.setFolderView({ details: now });
+      }}
+    >
+      <summary>${t('files.preview.showDetails')}</summary>
+      ${open ? body() : nothing}
+    </details>`;
   }
 
   /**
@@ -1677,50 +1807,7 @@ export class EfsFilesPreview extends EfsElement {
       }
       ${this.#unreachableDraft(s, t)}
       ${s ? this.#body(s, t) : html`<p class="wa-cluster wa-gap-xs" role="status"><wa-spinner></wa-spinner>${t('files.preview.opening')}</p>`}
-      ${
-        // Where this file is tagged, in the same Lens (read only when the section is opened).
-        link.target.kind === 'file' && efs
-          ? html`<efs-files-file-tags
-              .host=${this.host}
-              .efs=${efs}
-              .subject=${link.target.subject}
-              .lens=${this.#viewLens(efs, link)}
-              .edits=${this.tagEdits}
-            ></efs-files-file-tags>
-            <efs-files-file-versions
-              .host=${this.host}
-              .efs=${efs}
-              .subject=${link.target.subject}
-              .lens=${readLens(efs, link, this.nav, readerOf(this.host))}
-              .shown=${shownAuthor(s)}
-              .stamp=${this.#versionsStamp(efs, link)}
-              @efs-version-show=${(event: Event) => this.#onVersionShow(event, efs)}
-            ></efs-files-file-versions>
-            ${
-              // Where else these bytes are stored (v1 parity F2), for the revision shown.
-              s && 'open' in s && s.open.status === 'PRESENT'
-                ? html`<efs-files-file-history
-                      .host=${this.host}
-                      .efs=${efs}
-                      .file=${s.open.file}
-                      .stamp=${String(this.#fileSaves.get())}
-                      @efs-adopt=${(event: Event) => {
-                        const { file, revision } = (event as CustomEvent<AdoptDetail>).detail;
-                        this.#adopt(file, revision, true);
-                      }}
-                    ></efs-files-file-history>
-                    <efs-files-file-locations
-                    .host=${this.host}
-                    .efs=${efs}
-                    .file=${s.open.file}
-                    .stamp=${String(this.#fileSaves.get())}
-                    .canAdd=${!this.host.saving.hosting.shared}
-                    @efs-location-add=${() => this.#addLocation(s.open)}
-                  ></efs-files-file-locations>`
-                : nothing
-            }`
-          : nothing
-      }
+      ${efs ? this.#details(s, link, efs, t) : nothing}
     </div>`;
   }
 }

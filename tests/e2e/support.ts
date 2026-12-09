@@ -120,6 +120,20 @@ export const registrations = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as { __efsRegistrations: string[] }).__efsRegistrations);
 
 /** Boot completed and the active app's panes are on screen. */
+/**
+ * Opens the Preview's "Show details" (feedback 2) if it is closed: the fingerprint and facts, the
+ * extra actions (a new version, Tag), and the Tags, Versions, history and locations sections are
+ * there. Open or closed is a setting on the device, so once opened it stays open for the rest of
+ * the test, across reloads.
+ */
+export async function showDetails(page: Page): Promise<void> {
+  const details = page.locator('efs-files-preview details.efs-preview-more');
+  await expect(details).toBeVisible();
+  if ((await details.getAttribute('open')) === null)
+    await press(details.locator(':scope > summary'));
+  await expect(details).toHaveAttribute('open', '');
+}
+
 export async function booted(page: Page): Promise<void> {
   await page.locator('html[data-efs-booted]').waitFor({ state: 'attached' });
   await page.locator('efs-pane-host').waitFor();

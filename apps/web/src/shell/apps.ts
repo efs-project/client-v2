@@ -7,7 +7,7 @@ import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import type { RealmRef } from '../boot/route.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import type { OwnerScope } from '../platform/scope.ts';
-import type { SwarmUploadSetting } from '../platform/settings/model.ts';
+import type { FolderViewOptions, SwarmUploadSetting } from '../platform/settings/model.ts';
 import type { GatewayKind } from '../platform/settings/public-gateways.ts';
 import type { ReadonlySignal } from '../state/signals.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
@@ -146,6 +146,15 @@ export interface AppHost {
    * record), never on chain, no wallet.
    */
   setPlainView(folder: string, plain: boolean): Promise<'SAVED' | 'FAILED'>;
+  /**
+   * How the Folder view shows places (list or icons, the Preview's details open): the person's
+   * own, on this device (the Settings record's `views.folder`), the same on every network.
+   */
+  readonly folderView: ReadonlySignal<FolderViewOptions>;
+  /** Changes some of the Folder view's options, saved on this device only, never on chain. */
+  setFolderView(
+    change: Partial<Pick<FolderViewOptions, 'layout' | 'details'>>,
+  ): Promise<'SAVED' | 'FAILED'>;
 }
 
 export interface AppMount {

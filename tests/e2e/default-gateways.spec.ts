@@ -230,9 +230,8 @@ test('default public gateways: Swarm, IPFS and Arweave files read with no setup;
     ]);
     await expect(tries).not.toContainText('403');
     await expect(tries).not.toContainText('404');
-    await expect(preview(page).locator('details.efs-preview-technical')).not.toHaveAttribute(
-      'open',
-    );
+    // The SDK's own attempt list waits under the closed Show details.
+    await expect(preview(page).locator('.efs-preview-technical')).toHaveCount(0);
     chain.step("page.html: Filebase doesn't have it; Pinata doesn't serve web pages");
 
     // Arweave, with no setup.

@@ -19,6 +19,7 @@ import {
   start,
 } from './edit-support.ts';
 import { press } from './press.ts';
+import { showDetails } from './support.ts';
 
 const dialog = (page: Page) =>
   page.locator('efs-files-folder-save.efs-preview-tag-dialog wa-dialog');
@@ -90,6 +91,7 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
   try {
     const p6 = await principalOf(chain, 6);
     await start(page, chain);
+    await showDetails(page);
     await expect(useButton(page)).toHaveCount(0);
     await expect(chosen(page)).toHaveCount(0);
     chain.step('Open readme.txt as a guest: no Use this version, no "chosen by"');
@@ -156,6 +158,7 @@ test('Go back to this version: on an earlier revision of your own only; one bind
     await start(page, chain);
     await connect(page, chain);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Mine two.\n');
+    await showDetails(page);
     await expect(useButton(page)).toHaveCount(0);
     await press(history(page).locator('summary'));
     await expect(history(page).locator('[data-reading]')).toHaveCount(0);
@@ -218,6 +221,7 @@ test('Use this version on the version you already show: nothing to save, said, a
     });
     const p0 = await principalOf(chain, 0);
     await start(page, chain);
+    await showDetails(page);
     await connect(page, chain);
     await expect(chosen(page)).toHaveText(/^\s*.+'s version, chosen by you\s*$/);
     await expect(useButton(page)).toHaveCount(0);

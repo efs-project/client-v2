@@ -15,6 +15,7 @@ import {
   checkEndpoint,
   devAccountsOf,
   EMPTY_CONFIG,
+  type FolderViewOptions,
   readPlainViews,
   realmOf,
 } from '../platform/settings/model.ts';
@@ -341,6 +342,17 @@ export class EfsShell extends EfsElement {
     return new Map(dev?.accounts.map((a) => [a.address, a.name]) ?? []);
   });
 
+  /**
+   * How the Folder view shows places: the Settings record's (local only), with this tab's own
+   * choices on top until they are saved. A record this client may not write (a newer client's)
+   * still lets the person switch, for this tab.
+   */
+  #folderViewTab = state<Partial<Pick<FolderViewOptions, 'layout' | 'details'>>>({});
+  #folderView = computed<FolderViewOptions>(() => ({
+    ...this.os.settings.get().views.folder,
+    ...this.#folderViewTab.get(),
+  }));
+
   /** The folders this person views plain on the network in view (Settings record, local only). */
   #plainViews = computed<ReadonlySet<string>>(() => {
     const now = this.os.network.get();
@@ -408,6 +420,22 @@ export class EfsShell extends EfsElement {
           };
         });
         return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
+      },
+      folderView: this.#folderView,
+      setFolderView: async (change) => {
+        this.#folderViewTab.set({ ...this.#folderViewTab.get(), ...change });
+        const result = await this.os.updateSettings((s) => ({
+          ...s,
+          views: { ...s.views, folder: { ...s.views.folder, ...change } },
+        }));
+        if (result.status !== 'SAVED') return 'FAILED';
+        // Saved: the record says it now, so a later import is not hidden by the tab's choice. A
+        // key changed again while this one saved stays the tab's until its own save.
+        const tab = { ...this.#folderViewTab.get() };
+        if (tab.layout === change.layout) delete tab.layout;
+        if (tab.details === change.details) delete tab.details;
+        this.#folderViewTab.set(tab);
+        return 'SAVED';
       },
       // Both start from the list as stored (the person's switched-off gateways and labels kept),
       // never from the list in effect, which has only the ones that are on.

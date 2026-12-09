@@ -25,7 +25,8 @@ redirects (`apps/web/src/shell/shell.ts`).
 - **The head** is a network's `shortName` in `efs.config.json` (lowercase, starting with a letter,
   as ethereum-lists/chains spells it: `sep`, `arb1`), else its chain number. Each network's head is
   unique in a config: a second network with the same head is refused with a settings issue, never
-  silently shadowed. A chain number also reaches a network that has a short name, when it is the
+  silently shadowed. With no short name that issue says to add one (`needsShortName`: another
+  network is on the same chain); with one, that it is already another's (`headTaken`). A chain number also reaches a network that has a short name, when it is the
   only network on that chain; two networks on one chain are reached only by their short names.
 - **A head the site doesn't set up** shows "This link is for a network this site doesn't set up"
   with the head as written. It is never swapped for another network.
@@ -86,3 +87,7 @@ outside the local alpha, so retiring both redirects is on the tag-talk agenda wi
 - Readable folder paths in the address bar, and paths from the shared root, wait for the tag talk.
 - "Copy permanent link" beside a readable path waits for readable paths: today every link the
   app opens is already the permanent object link.
+- A link names the chain, not the ledger. The old full form (`#/r/eip155:<chain>:<ledger>/…`)
+  named both; the new head names only the chain, so a link follows whichever ledger the site
+  sets up for that chain. An old full link still opens only on its own ledger, and says so when
+  the site sets up another. On the tag-talk agenda (PM, 2026-12-08).

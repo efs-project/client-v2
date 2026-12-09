@@ -37,6 +37,7 @@ export class EfsOutcome extends EfsElement {
     translator: { attribute: false },
     retryable: { type: Boolean },
     compact: { type: Boolean },
+    noCodes: { type: Boolean, attribute: 'no-codes' },
   };
   declare kind: OutcomeKind;
   declare code: string;
@@ -54,6 +55,11 @@ export class EfsOutcome extends EfsElement {
   declare retryable: boolean;
   /** One line, no callout box: for status lines inside other surfaces. */
   declare compact: boolean;
+  /**
+   * The plain words only, no raw codes: where the codes are shown elsewhere (the Preview's head,
+   * its codes under "Show details", James's feedback row 5).
+   */
+  declare noCodes: boolean;
 
   protected override createRenderRoot() {
     return this;
@@ -87,11 +93,11 @@ export class EfsOutcome extends EfsElement {
     const retry = buttons.length > 0 ? buttons : nothing;
     const body = html`<span class="efs-outcome-message">${t(shownMessage(view, this.unknownMessage))}</span>
       ${
-        view.reasonOnly && view.reason
+        this.noCodes || (view.reasonOnly && view.reason)
           ? nothing
           : html`<code class="efs-outcome-code" translate="no" dir="ltr">${view.code}</code>`
       }${
-        view.reason
+        view.reason && !this.noCodes
           ? html` <code class="efs-outcome-reason" translate="no" dir="ltr">${view.reason}</code>`
           : nothing
       }`;

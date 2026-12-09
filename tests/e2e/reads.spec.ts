@@ -11,6 +11,7 @@ import {
   rpcDown,
   serveConfig,
   serveDeployment,
+  showDetails,
   TEST_CONFIG,
   transcript,
 } from './support.ts';
@@ -170,6 +171,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     const file = transcript('open-inline').ids.file as string;
     await page.goto(`./#/${objectLink(file)}`);
     await booted(page);
+    await showDetails(page);
     const line = preview(page).locator('.efs-fingerprint');
     await expect(line).toContainText('Fingerprint (SHA-256)');
     const short = (await line.locator('code').textContent()) ?? '';

@@ -13,7 +13,7 @@ import { type ActAs, testChain } from './chain.ts';
 import { expect, preview, SEEDED, save, sendRequests, start } from './edit-support.ts';
 import { openRoot, row } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted } from './support.ts';
+import { booted, showDetails } from './support.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -50,6 +50,7 @@ test("Other locations: none at first; then the author's mirror, and a stranger's
   );
   try {
     await start(page, chain);
+    await showDetails(page);
     await expect(section(page).locator('summary')).toHaveText('Other locations');
     await expect(section(page).locator('.efs-file-locations-body')).toBeEmpty();
     chain.step('Open readme.txt as a guest: Other locations is closed and has read nothing');
@@ -150,6 +151,7 @@ test('Add a location: the bytes shown, an address read back (or linked unchecked
     await press(row(page, 'docs').locator('button.efs-entry-open'));
     await press(row(page, 'readme.txt').locator('a.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
+    await showDetails(page);
     await press(section(page).locator('summary'));
     await settled(page);
     await expect(section(page).locator('.efs-locations-coverage')).toHaveText(

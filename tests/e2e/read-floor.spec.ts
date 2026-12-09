@@ -20,7 +20,7 @@ import {
   start,
 } from './edit-support.ts';
 import { press } from './press.ts';
-import { serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
 
 test.skip(
   CHAIN_MODE !== 'live',
@@ -103,7 +103,11 @@ test('on a local test chain, BEHIND offers Start over, which forgets the floor a
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     // Its bytes line (VERIFIED) is the only outcome now: no BEHIND.
     await expect(preview(page).locator('efs-outcome', { hasText: BEHIND })).toHaveCount(0);
-    await expect(preview(page).locator('efs-outcome .efs-outcome-code')).toHaveText('VERIFIED');
+    // Its raw result is under Show details (the badge says it in words).
+    await showDetails(page);
+    await expect(preview(page).locator('.efs-preview-result .efs-outcome-code')).toHaveText(
+      'VERIFIED',
+    );
   } finally {
     chain.control?.catchUp();
     await chain.finish();
@@ -199,6 +203,7 @@ test("the Preview's Versions and Tags sections, BEHIND after a save, read themse
   const tags = preview(page).locator('efs-files-file-tags');
   try {
     await start(page, chain, undefined, true);
+    await showDetails(page);
     await saveThenLag(page, chain, 'Read by the sections.\n');
     // Opened while the endpoint is behind the save: each section says so (BEHIND's own words).
     await press(versions.locator('summary'));

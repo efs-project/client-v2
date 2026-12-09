@@ -9,7 +9,7 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview, SEEDED, save } from './edit-support.ts';
 import { fileAtRoot, openRoot, row } from './folder-support.ts';
 import { choose, press } from './press.ts';
-import { booted, serveConfig, serveDeployment } from './support.ts';
+import { booted, serveConfig, serveDeployment, showDetails } from './support.ts';
 import { fillTagPath, tagPathField } from './tag-path.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -164,6 +164,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     await expect(preview(page).locator('.efs-preview-text')).toContainText('a.txt');
     await expect(preview(page).locator('.efs-preview-gated')).toHaveCount(0);
     // Its tags (lensTagsOf), read when the section opens: /cars/tesla, from the Lens.
+    await showDetails(page);
     await press(preview(page).locator('details.efs-file-tags summary'));
     const fileTag = preview(page).locator('[data-section="lens"] .efs-file-tag');
     await expect(fileTag).toHaveCount(1);
@@ -498,6 +499,7 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
     await openRoot(page, chain);
     await press(row(page, 'note.txt').locator('.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toContainText('note');
+    await showDetails(page);
     await press(preview(page).locator('wa-button.efs-preview-tag'));
     const d = tagDialog(page);
     await expect(d).toHaveAttribute('open', '');
@@ -617,6 +619,7 @@ test("a tag saved in another tab shows in the file's open Tags once this tab is 
     await openRoot(page, chain);
     await press(row(page, 'note.txt').locator('.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toContainText('note');
+    await showDetails(page);
     const fileTags = preview(page).locator('efs-files-file-tags');
     await press(fileTags.locator('summary'));
     await expect(fileTags.locator('.efs-file-tags-empty')).toBeVisible();
@@ -784,6 +787,7 @@ test('320 px: a tag, a word page, an address view and a file with Versions open 
     // Versions (PM, 2026-11-26): each row's label, marks and button fit at 320 px.
     await go(page, `#/${objectLink(chain.ids.file as string)}`);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
+    await showDetails(page);
     await press(preview(page).locator('efs-files-file-versions summary'));
     await expect(preview(page).locator('efs-files-file-versions li.efs-version')).toHaveCount(2);
     await settled(page);

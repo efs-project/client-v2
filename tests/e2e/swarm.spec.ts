@@ -12,7 +12,14 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, sendRequests } from './edit-support.ts';
 import { dialog, entries, openRoot, row, send } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, openSettings, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import {
+  booted,
+  openSettings,
+  serveConfig,
+  serveDeployment,
+  showDetails,
+  TEST_CONFIG,
+} from './support.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -178,6 +185,7 @@ test('Upload to Swarm: public said first; nothing asked until pressed; your Bee 
 
     await press(row(page, 'kite.txt').locator('a.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(TALK, { timeout: 20_000 });
+    await showDetails(page);
     await expect(preview(page).locator('.efs-preview-locations')).toContainText(
       `bzz://${bee.uploads[0]?.reference}/`,
     );
@@ -416,6 +424,7 @@ test("a bzz:// file with no Swarm gateway: the Preview names Swarm's public gate
     await press(offer.locator('wa-button.efs-gateway-public'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(TALK, { timeout: 20_000 });
     expect(asked).toContain('GET bzz.limo');
+    await showDetails(page);
     await expect(preview(page).locator('.efs-preview-locations')).toContainText(
       `bzz://${reference}/`,
     );
@@ -466,7 +475,8 @@ test("your own Bee as a Swarm gateway never lets a record's own address reach yo
     await page.keyboard.press('Escape');
     await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
     await press(row(page, 'lan.txt').locator('a.efs-entry-open'));
-    await expect(preview(page).locator('efs-outcome .efs-outcome-code')).toHaveText(
+    await showDetails(page);
+    await expect(preview(page).locator('.efs-preview-result .efs-outcome-code')).toHaveText(
       'POLICY_BLOCKED',
       { timeout: 20_000 },
     );
