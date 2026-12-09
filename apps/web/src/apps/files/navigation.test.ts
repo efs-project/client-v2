@@ -1,6 +1,6 @@
 import type { FolderRef } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
-import { createFolderNav, parentKey, sameParent, viewPath } from './navigation.ts';
+import { createFolderNav, landedFromStart, parentKey, sameParent, viewPath } from './navigation.ts';
 
 const folder = (n: string): FolderRef => ({
   kind: 'folder',
@@ -190,5 +190,19 @@ describe('a file this tab just saved (PM review 3)', () => {
     expect(nav.savedAt('guide/new.txt')).toBe(S);
     nav.leftFor('guide/');
     expect(nav.savedAt('guide/new.txt')).toBeUndefined();
+  });
+});
+
+describe('where a start link that is a name landed (PM 2026-12-09)', () => {
+  it('counts only for the start link it came from, and is forgotten with the realm', () => {
+    const nav = createFolderNav();
+    nav.reachedStart({ from: '#/Guide', link: 'guide/' });
+    expect(landedFromStart(nav.startAt.get(), '#/Guide', 'guide/')).toBe(true);
+    expect(landedFromStart(nav.startAt.get(), '#/Guide', 'notes/')).toBe(false);
+    // The operator's start link changed: where the old one landed is no start page.
+    expect(landedFromStart(nav.startAt.get(), '#/humanode/', 'guide/')).toBe(false);
+    expect(landedFromStart(nav.startAt.get(), undefined, 'guide/')).toBe(false);
+    nav.reachedStart(undefined);
+    expect(landedFromStart(nav.startAt.get(), '#/Guide', 'guide/')).toBe(false);
   });
 });

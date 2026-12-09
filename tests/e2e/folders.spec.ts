@@ -919,6 +919,56 @@ test('a path link opens what its names lead to by its own link; a path leading n
   }
 });
 
+test('an address link whose names lead nowhere says so on the pane it opens, and lists no other place (PM 2026-12-09)', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-home-link-nowhere',
+    'notes/ and mine/ under the realm root; nothing at anvil #0 named Docs.',
+  );
+  try {
+    await withNotes(chain);
+    const go = (hash: string) =>
+      page.evaluate((h) => {
+        location.hash = h;
+      }, hash);
+    // One pane at a time, as on a narrow screen: the pane a link opens on is the one seen.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await open(page, chain, './');
+    await press(page.getByRole('tab', { name: 'Entries' }));
+    await expect(row(page, 'notes')).toBeVisible();
+    chain.step('The realm root, browsed: notes/ and mine/ listed');
+
+    // anvil #0's address, with names below it that lead nowhere.
+    await go('#/0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266/Docs/a.txt');
+    await expect(preview(page).locator('.efs-preview-no-path')).toContainText(
+      /Nothing named\W+Docs\W+is on this path/,
+    );
+    await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    // Entries lists no other place under this link: it says why, with the way back.
+    await press(page.getByRole('tab', { name: 'Entries' }));
+    await expect(entries(page).locator('.efs-entries-no-place')).toHaveText(
+      "This link doesn't open a folder here, so nothing is listed. The Preview says why.",
+    );
+    await expect(entries(page).locator('.efs-entry')).toHaveCount(0);
+    chain.step(
+      '#/<anvil #0>/Docs/a.txt: no Docs there; the Preview says so and is the pane shown; Entries lists nothing',
+    );
+
+    await press(entries(page).locator('.efs-entries-browse'));
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/');
+    await press(page.getByRole('tab', { name: 'Entries' }));
+    await expect(row(page, 'notes')).toBeVisible();
+    await chain.idle(500);
+    chain.step('Browse the shared folder: the root listed again');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test("a path link carrying the sender's Lens reads its names in that Lens: an entry only the sender shows opens, said to be their view; without it, not there", async ({
   page,
 }) => {

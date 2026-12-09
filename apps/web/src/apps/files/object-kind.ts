@@ -387,7 +387,8 @@ export function objectKindState(
   // A start link that is a name: where it landed is the start page too.
   const landed = (l: Extract<LinkState, { status: 'named' }>, to: string) => {
     const start = host.startLink?.get();
-    if (start !== undefined && sameLink(l.canonical, start)) nav.reachedStart(to);
+    if (start !== undefined && sameLink(l.canonical, start))
+      nav.reachedStart({ from: start, link: to });
   };
   const followName = (
     efs: Efs,

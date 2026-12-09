@@ -12,7 +12,7 @@ import type { ShownListing } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import { openingView } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
-import { createFolderNav, type FolderNav } from './navigation.ts';
+import { createFolderNav, type FolderNav, landedFromStart } from './navigation.ts';
 import { type ObjectKindState, objectKindState } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
 import type { EfsFilesPreview } from './preview.ts';
@@ -333,8 +333,12 @@ export const entry: AppEntry = {
         const start = host.startLink?.get();
         return openingView({
           composing: Boolean(composer.current.get()),
+          // An address with names below it (`#/0x…/Docs/a.txt`) is not that address's list: it
+          // opens what the names lead to by its own link, or stays to say why not, on the Preview.
           link:
-            l.status === 'topic' || l.status === 'home' || l.status === 'none'
+            l.status === 'topic' ||
+            (l.status === 'home' && l.names.length === 0) ||
+            l.status === 'none'
               ? l.status
               : l.status === 'target'
                 ? 'target'
@@ -344,7 +348,7 @@ export const entry: AppEntry = {
           atStart:
             start !== undefined &&
             where.kind === 'realm' &&
-            (sameLink(where.link, start) || where.link === nav.startAt.get()),
+            (sameLink(where.link, start) || landedFromStart(nav.startAt.get(), start, where.link)),
         });
       }),
       frontAgain: nav.fronts,

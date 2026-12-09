@@ -69,10 +69,12 @@ export interface FolderNav {
   leftFor(link: string | undefined): void;
   /**
    * Where the operator's start link landed when it is a name (`#/Guide` falls to `guide/`, or
-   * names a folder): that place is the start page too, on its Overview (PM 2026-12-09).
+   * names a folder): that place is the start page too, on its Overview (PM 2026-12-09). Kept with
+   * the start link it came from (`from`): it counts only while that is still the start link, and
+   * is forgotten with the realm (`reachedStart(undefined)`).
    */
-  readonly startAt: ReadonlySignal<string | undefined>;
-  reachedStart(link: string): void;
+  readonly startAt: ReadonlySignal<StartAt | undefined>;
+  reachedStart(at: StartAt | undefined): void;
   notNamedAt(n: NotNamed | undefined): void;
   /**
    * Whether the person has been browsing folders in this tab (they opened the realm's root). Until
@@ -202,6 +204,21 @@ export interface NotNamed {
   readonly parent: readonly string[] | undefined;
 }
 
+/** Where a start link that is a name landed (`link`), and that start link (`from`). */
+export interface StartAt {
+  readonly from: string;
+  readonly link: string;
+}
+
+/** Whether `link` is where the start link `start` landed when it is a name. */
+export function landedFromStart(
+  at: StartAt | undefined,
+  start: string | undefined,
+  link: string,
+): boolean {
+  return at !== undefined && start !== undefined && at.from === start && at.link === link;
+}
+
 export function createFolderNav(): FolderNav {
   const path = state<readonly NavStep[]>([]);
   const base = state<HomeRef | PathRef | undefined>(undefined);
@@ -209,7 +226,7 @@ export function createFolderNav(): FolderNav {
   const paths = state<readonly PathRef[]>([]);
   const notNamed = state<NotNamed | undefined>(undefined);
   const saved = new Map<string, string>();
-  const startAt = state<string | undefined>(undefined);
+  const startAt = state<StartAt | undefined>(undefined);
   const rememberHome = (home: HomeRef) => {
     const id = home.address.toLowerCase();
     const now = homes.get();
@@ -291,8 +308,9 @@ export function createFolderNav(): FolderNav {
     paths,
     notNamed,
     startAt,
-    reachedStart(link) {
-      if (startAt.get() !== link) startAt.set(link);
+    reachedStart(at) {
+      const now = startAt.get();
+      if (now?.from !== at?.from || now?.link !== at?.link) startAt.set(at);
     },
     rememberSaved(readable, subject) {
       saved.set(readable, subject);

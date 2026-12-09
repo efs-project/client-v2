@@ -85,7 +85,11 @@ default fold; PM 2026-12-09):
   SDK's home parse decides first (so `Notes (old)` and `Q&A`, names that aren't words, stay names).
   An address link the home grammar refuses (`0x…/%20Notes/a.txt`) gets its refusal: it is never
   read as an address's paths of words (the client has no reader for those yet), nor ever as a name
-  at the top level.
+  at the top level. Names below an address open what they lead to by its own link; while they are
+  looked up, or when they lead nowhere, the link opens on the Preview, which says why, and Entries
+  lists no place under it (never the last one browsed): it says so, with Browse the shared folder.
+- **Where a start link that is a name landed** is the start page only while that is still the
+  operator's start link, and is forgotten with the realm (another network or deployment).
 - **A name link and its place** count as one link (the start page, the location bar) only when the
   name as written is the place's last word: `humanode` is `humanode/`, `docs/Guide` is not
   `docs/guide/`.

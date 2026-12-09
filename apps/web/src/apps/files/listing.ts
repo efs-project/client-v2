@@ -130,6 +130,16 @@ interface Removal {
  * What the listing on screen was read for: the place, its owner, the kinds shown and the reader.
  * One builder for the load effect and for Try again, so a retry never reads twice (PM 2026-12-09).
  */
+/**
+ * The route is an address with names below it (`#/0x…/Docs/a.txt`). Such a link never stays once
+ * it opens something (a file or folder opens by its own link): while it is the route, it is
+ * being looked up or leads nowhere, and no place's entries belong under it.
+ */
+function namesBelowAddress(location: ReturnType<AppHost['location']['get']>): boolean {
+  const l = linkState(location);
+  return l.status === 'home' && l.names.length > 0;
+}
+
 function listingKey(
   efs: Efs | undefined,
   folder: ParentRef | undefined,
@@ -271,6 +281,7 @@ export class EfsFilesListing extends EfsElement {
           this.#homeKeys.set(new Map());
           this.#keyFailed.set(new Set());
           this.nav.back(0);
+          this.nav.reachedStart(undefined);
           this.querySelector<EfsFolderSave>('efs-files-folder-save')?.dismiss();
         });
       }
@@ -315,7 +326,9 @@ export class EfsFilesListing extends EfsElement {
         named.status === 'path' ||
         (named.status === 'file' && named.named?.at !== undefined) ||
         this.nav.browsing.get();
-      const folder = browsing ? this.#folder(efs) : undefined;
+      // An address with names below it that hasn't opened (still looking, or the names lead
+      // nowhere): no place is listed, the last one browsed included (the Preview says why).
+      const folder = browsing && !namesBelowAddress(location) ? this.#folder(efs) : undefined;
       const kind = this.#kind.get();
       const reader = this.#reader();
       const key = listingKey(efs, folder, kind, reader);
@@ -994,6 +1007,16 @@ export class EfsFilesListing extends EfsElement {
       const opened = location.kind === 'realm' && location.link !== '';
       return html`<div class="wa-stack wa-gap-s efs-listing">
         <p class="efs-quiet">${t(opened ? 'files.list.notBrowsing' : 'files.list.nothingOpen')}</p>
+        <div>
+          <wa-button size="s" class="efs-entries-browse" @click=${() => this.host.openLink('')}
+            ><span slot="start">${appIcon('folder')}</span>${t('files.list.browse')}</wa-button
+          >
+        </div>
+      </div>`;
+    }
+    if (namesBelowAddress(location)) {
+      return html`<div class="wa-stack wa-gap-s efs-listing">
+        <p class="efs-quiet efs-entries-no-place" role="status">${t('files.list.linkNotPlace')}</p>
         <div>
           <wa-button size="s" class="efs-entries-browse" @click=${() => this.host.openLink('')}
             ><span slot="start">${appIcon('folder')}</span>${t('files.list.browse')}</wa-button

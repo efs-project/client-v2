@@ -93,6 +93,7 @@
   "files.tree.invalid": "This folder's data doesn't follow its format's rules.",
   "files.navigation.label": "Locations",
   "files.list.loading": "Reading this folder…",
+  "files.list.linkNotPlace": "This link doesn't open a folder here, so nothing is listed. The Preview says why.",
   "files.list.notBrowsing": "This file was opened by its link. Browse this network's shared folder to see what's next to it.",
   "files.list.nothingOpen": "Nothing is open yet. Browse this network's shared folder to start.",
   "files.list.browse": "Browse the shared folder",
