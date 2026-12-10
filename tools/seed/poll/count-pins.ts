@@ -173,6 +173,22 @@ export function countedOnRefusal(
   return undefined;
 }
 
+/**
+ * A count RPC that is the files chain itself: always refused. Leaving it out counts there, unless a
+ * poll step names another count chain, which then needs that chain's RPC (PM 2026-12-10).
+ */
+export function filesChainCountRefusal(
+  steps: readonly CountedPollStep[],
+  filesChainId: number,
+): string {
+  const named = steps.find(
+    (s) => s.do === 'poll' && s.countedOn !== undefined && s.countedOn !== filesChainId,
+  );
+  return named
+    ? `--count-rpc is chain ${filesChainId}, the files chain itself, but poll step ${named.id} is counted on chain ${named.countedOn}: --count-rpc must be chain ${named.countedOn}'s RPC (read-only)`
+    : `--count-rpc is chain ${filesChainId}, the files chain itself: leave it out to count there`;
+}
+
 /** The step itself, on a read-only count chain: a Biomapper gate, and the SDK's pins for that chain. */
 export function countedPollRefusal(
   step: CountedPollStep,

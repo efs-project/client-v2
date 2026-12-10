@@ -133,8 +133,21 @@ pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count
 - **What a visitor sees** (`tests/e2e/count-chain-verified.spec.ts`, a mocked 5234 RPC in the
   spec only, read-only): with the counter, the gate and the real log in place, the poll says
   "Verified unique humans (Humanode Biomapper)" and "Counted on Humanode."; before the deploy (no
-  counter code), "Custom gate", that this app doesn't know its gate, and "Couldn't read the votes
-  right now. Try again".
+  counter code), "Custom gate", that this app doesn't know its gate, "Counted on Humanode." and
+  "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.", with
+  no button. With the counter deployed but a tally that can't be read, it says "Couldn't read the
+  votes right now." with Try again.
+- **If Biomapper starts a new generation after the seed.** The poll stays scoped to the generation
+  read when its step ran: the scope is in the poll file and never moves. People verified in that
+  generation can still vote, for as long as the poll is up; people verified only in the new one
+  can't, since the gate checks the poll's own generation. The page still says "Verified unique
+  humans" (the counter, gate and log are the pinned ones), and says the poll counts an earlier
+  generation. A poll the new generation can vote in is a new poll step: a new step id (a saved step
+  is never sent again, and a changed one is refused), and a file name not yet used in that folder (a
+  poll step creates its file and never edits one, so `view.poll.json` is taken). The folder's view
+  poll is the one in `view.poll.json`, so the seed can't move it to the new generation; that would
+  be a new version of that file, which the seed doesn't write. Read the generation (`--plan` prints
+  it) on the morning of the talk.
 
 The rest of this page is the Humanode-shaped rehearsal: the fee James pays, and a static site.
 
@@ -255,14 +268,26 @@ curator's row. Two figures per curator, and they mean different things:
 James funds the two curators by a transfer from his own funded account; their keys are the demo
 keys above, which nobody else holds.
 
-At Humanode's 715,000 gwei a gas, from the re-recorded gas reference (2026-12-08):
+At Humanode's 715,000 gwei a gas, from the gas references re-recorded on the contracts dev's
+Testnet 5-shaped chain (`EFS/shots/2026-12-10-testnet5-rehearsal/`: shanghai, chain 14853, each pack
+from a fresh copy, 2026-12-10):
 
 | Pack | Curator A writes | A with 25% margin | Curator B writes | B with 25% margin | Votes (A, B) |
 |---|---|---|---|---|---|
-| `humanode-library-rehearsal` | 42,882.4690 eHMND | 53,603.0862 eHMND | 18,146.6214 eHMND | 22,683.2767 eHMND | 89.9034, 77.6769 eHMND |
-| `humanode-library` | 40,767.0771 eHMND | 50,958.8464 eHMND | 18,146.6042 eHMND | 22,683.2553 eHMND | none |
+| `humanode-library-rehearsal` | 41,536.2255 eHMND | 51,920.2819 eHMND | 17,729.1779 eHMND | 22,161.4724 eHMND | 89.9034, 77.6684 eHMND |
+| `humanode-library` | 39,457.7455 eHMND | 49,322.1819 eHMND | 17,729.2123 eHMND | 22,161.5153 eHMND | none |
+| `humanode-library-live` | 39,457.7455 eHMND + the poll step | 49,322.1819 eHMND + the poll step | 17,729.2123 eHMND | 22,161.5153 eHMND | none (people vote from the page) |
 
-So for the rehearsal pack, Curator A spends 42,972.3723 eHMND in all, writes and vote together.
+So for the rehearsal pack, Curator A spends 41,626.1289 eHMND in all, writes and vote together.
+
+**The live pack** extends `humanode-library` and has no reference of its own: `--plan` prices its 36
+library steps from the library's reference (a step a pack inherits takes the figure of the pack it
+comes from, when the step is the same in both), and says "No figure for: view-poll", its own poll
+step, which can't be measured off Humanode mainnet. The closest measured write is the rehearsal's
+own poll file, also one transaction by Curator A: 2,906,869 gas, 2,078.4113 eHMND (gas limit
+3,918,745, 2,801.9027 eHMND). With it, Curator A writes about 41,536 eHMND, about 51,920 with the
+margin, and must hold about 42,260 eHMND when the poll step is sent; Curator B's figures are the
+library's. Fund A for the rehearsal pack's row and the live run is covered.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.

@@ -10,6 +10,7 @@ import {
   countedPollRefusal,
   countPins,
   describePinCheck,
+  filesChainCountRefusal,
   generationRefusal,
   pinCheckRefusal,
 } from './count-pins.ts';
@@ -84,6 +85,14 @@ describe("a count chain's pins (PM 2026-12-09)", () => {
     it('is refused with a count RPC that answers another chain id', () => {
       expect(countedOnRefusal(steps, 14853, 1)).toBe(
         'poll step view-poll must be counted on chain 5234, but --count-rpc is chain 1',
+      );
+    });
+    it("names the count chain's RPC when --count-rpc is the files chain (leaving it out is refused too)", () => {
+      expect(filesChainCountRefusal(steps, 14853)).toBe(
+        "--count-rpc is chain 14853, the files chain itself, but poll step view-poll is counted on chain 5234: --count-rpc must be chain 5234's RPC (read-only)",
+      );
+      expect(filesChainCountRefusal([{ id: 'p', do: 'poll', gate: 'test' }], 14853)).toBe(
+        '--count-rpc is chain 14853, the files chain itself: leave it out to count there',
       );
     });
     it('passes on exactly that chain, and names nothing for steps without countedOn', () => {

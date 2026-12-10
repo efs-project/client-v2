@@ -187,6 +187,12 @@ const readDoc = (dir: string): Record<string, unknown> => {
   return doc as Record<string, unknown>;
 };
 
+/** The content folder a pack extends (beside it), or undefined. Checked again by loadSeed. */
+export function baseFolderOf(dir: string): string | undefined {
+  const base = readDoc(dir).extends;
+  return typeof base === 'string' ? join(dir, '..', base) : undefined;
+}
+
 /** Where a step's text files are read from: its own content folder, or the one it extends. */
 const ORIGIN = Symbol('origin');
 

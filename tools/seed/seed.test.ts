@@ -8,6 +8,7 @@ import {
   fundingTable,
   type GasReference,
   isLoopback,
+  packReference,
 } from './seed.ts';
 
 const seed = parseSeed(
@@ -74,6 +75,75 @@ describe('the cost plan', () => {
     expect(p.rows.map((r) => r.state)).toEqual(['saved', 'to send', 'to send']);
     expect(p.total).toEqual({ a: 500n, b: 0n });
     expect(p.unknown).toEqual(['g']);
+  });
+});
+
+describe('a pack that extends another (PM 2026-12-10)', () => {
+  const extended = parseSeed(
+    {
+      schema: 'efs-seed/1',
+      curators: { a: { name: 'One' }, b: { name: 'Two' } },
+      steps: [
+        { id: 'f', by: 'a', do: 'folder', name: 'F' },
+        { id: 'x', by: 'a', do: 'file', in: 'f', name: 'x.md', text: 't' },
+        { id: 'g', by: 'b', do: 'folder', name: 'G' },
+        { id: 'own', by: 'a', do: 'folder', name: 'Own' },
+      ],
+    },
+    () => 'text',
+  );
+
+  it("prices inherited steps from the base pack's reference; its own unmeasured step has no figure", () => {
+    const { reference: r, fromBase } = packReference({
+      seed: extended,
+      own: undefined,
+      base: { seed, reference },
+    });
+    expect(fromBase).toEqual(['f', 'x', 'g']);
+    const p = costPlan(extended, {}, r, 2n);
+    expect(p.total).toEqual({ a: 1200n, b: 100n });
+    expect(p.hold).toEqual({ a: 2600n, b: 120n });
+    expect(p.unknown).toEqual(['own']);
+    const f = fundingTable(extended, r, 2n);
+    expect(f.writes).toEqual({ a: 1200n, b: 100n });
+    expect(f.withMargin).toEqual({ a: 1500n, b: 125n });
+    expect(f.unknown).toEqual(['own']);
+  });
+
+  it("takes the pack's own figure first, and never the base's for a step that differs", () => {
+    const changed = parseSeed(
+      {
+        schema: 'efs-seed/1',
+        curators: { a: { name: 'One' }, b: { name: 'Two' } },
+        steps: [
+          { id: 'f', by: 'a', do: 'folder', name: 'F' },
+          { id: 'x', by: 'a', do: 'file', in: 'f', name: 'x.md', text: 't' },
+          { id: 'g', by: 'b', do: 'folder', name: 'G, renamed' },
+        ],
+      },
+      () => 'text',
+    );
+    const own = {
+      ...reference,
+      content: changed.digest,
+      steps: { f: { by: 'a', parts: 1, txs: [{ gasUsed: '7', gasLimit: '8' }] } },
+    } as GasReference;
+    const { reference: r, fromBase } = packReference({
+      seed: changed,
+      own,
+      base: { seed, reference },
+    });
+    expect(fromBase).toEqual(['x']);
+    expect(r?.steps.f?.txs[0]?.gasUsed).toBe('7');
+    expect(r?.steps.g).toBeUndefined();
+  });
+
+  it('with no base reference, keeps its own (or none)', () => {
+    expect(packReference({ seed, own: undefined, base: { seed, reference: undefined } })).toEqual({
+      reference: undefined,
+      fromBase: [],
+    });
+    expect(packReference({ seed, own: reference }).reference).toBe(reference);
   });
 });
 

@@ -41,7 +41,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PRESETS } from '../serve/network-site.ts';
-import { CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
+import { baseFolderOf, CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
 import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
 import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
 import {
@@ -50,6 +50,7 @@ import {
   countedPollRefusal,
   countPins,
   describePinCheck,
+  filesChainCountRefusal,
   generationRefusal,
   pinCheckRefusal,
   readCountGeneration,
@@ -89,6 +90,35 @@ export interface GasReference {
       }
     >
   >;
+}
+
+/**
+ * The gas reference a plan prices with (PM 2026-12-10): the pack's own, and for a step it inherits
+ * through `extends`, the base pack's figure, when that step is the same in both (as rendered: same
+ * text, same names). The pack's own figure wins where both have one; a step with neither has none.
+ */
+export function packReference(o: {
+  readonly seed: Seed;
+  readonly own: GasReference | undefined;
+  readonly base?: { readonly seed: Seed; readonly reference: GasReference | undefined } | undefined;
+}): { readonly reference: GasReference | undefined; readonly fromBase: readonly string[] } {
+  const baseRef = o.base?.reference;
+  if (!o.base || !baseRef) return { reference: o.own, fromBase: [] };
+  const baseSteps = new Map(o.base.seed.steps.map((s) => [s.id, JSON.stringify(s)]));
+  const steps: Record<string, GasReference['steps'][string]> = {};
+  const fromBase: string[] = [];
+  for (const s of o.seed.steps) {
+    const own = o.own?.steps[s.id];
+    if (own) steps[s.id] = own;
+    else if (baseRef.steps[s.id] && baseSteps.get(s.id) === JSON.stringify(s)) {
+      steps[s.id] = baseRef.steps[s.id] as GasReference['steps'][string];
+      fromBase.push(s.id);
+    }
+  }
+  return {
+    reference: { ...(o.own ?? baseRef), steps },
+    fromBase,
+  };
 }
 
 /** True for an RPC on this machine. */
@@ -322,9 +352,7 @@ async function main(): Promise<void> {
     const local = countRpcRefusal({ filesLoopback: loopback, countUrl: cu, clientVersion, from });
     if (local) stop(local);
     if (countId === chainId)
-      stop(
-        `--count-rpc is chain ${countId}, the files chain itself: leave it out to count there. Nothing was sent.`,
-      );
+      stop(`${filesChainCountRefusal(seed.steps, chainId)}. Nothing was sent.`);
     count = { url: cu, chainId: countId };
   }
   // A poll step that names its count chain refuses any other (or none), before anything is sent;
@@ -399,13 +427,24 @@ async function main(): Promise<void> {
     );
   const progressPath = join(state, 'progress.json');
   const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
-  const reference = existsSync(referencePath)
-    ? (JSON.parse(readFileSync(referencePath, 'utf8')) as GasReference)
-    : undefined;
-  if (reference && reference.content !== seed.digest)
+  const readReference = (path: string) =>
+    existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as GasReference) : undefined;
+  const ownReference = readReference(referencePath);
+  if (ownReference && ownReference.content !== seed.digest)
     console.warn(
       `The gas reference ${referencePath} was measured on other content (or other names): its figures are a guide only. Re-record it with a rehearsal (--write-gas-reference).`,
     );
+  // A step the pack inherits takes its figure from the reference of the pack it comes from.
+  const baseFolder = baseFolderOf(values.content);
+  const baseReferencePath = baseFolder && join(baseFolder, 'gas-reference.json');
+  const base = baseFolder
+    ? { seed: loadSeed(baseFolder), reference: readReference(baseReferencePath as string) }
+    : undefined;
+  if (base?.reference && base.reference.content !== base.seed.digest)
+    console.warn(
+      `The gas reference ${baseReferencePath} was measured on other content (or other names): its figures are a guide only. Re-record it with a rehearsal (--write-gas-reference).`,
+    );
+  const { reference, fromBase } = packReference({ seed, own: ownReference, base });
   if (reference && reference.measuredOn.feeSchedule !== deployment.chain?.feeSchedule)
     console.warn(
       `The gas reference was measured on a ${reference.measuredOn.feeSchedule} chain; this deployment is ${deployment.chain?.feeSchedule}.`,
@@ -457,7 +496,18 @@ async function main(): Promise<void> {
       `Network: chain ${chainId} at ${shownRpc(url)}; price ${(Number(price) / 1e9).toLocaleString('en-US')} gwei a gas`,
     );
     console.log(
-      `Gas: ${reference ? `measured in a rehearsal (${referencePath})` : 'no gas reference: run a rehearsal on a local chain with --write-gas-reference first'}`,
+      `Gas: ${
+        !reference
+          ? 'no gas reference: run a rehearsal on a local chain with --write-gas-reference first'
+          : [
+              ownReference ? `measured in a rehearsal (${referencePath})` : undefined,
+              fromBase.length
+                ? `${fromBase.length} inherited step${fromBase.length === 1 ? '' : 's'} from ${baseReferencePath}`
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join('; ')
+      }`,
     );
     console.log('');
     for (const r of cost.rows) {
