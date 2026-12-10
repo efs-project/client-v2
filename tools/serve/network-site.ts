@@ -104,7 +104,22 @@ export interface SiteOptions {
   readonly osMaintainer?: string;
 }
 
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+/** The flag each field the bake writes from comes from, to name it beside the client's reason. */
+const FLAGS: Readonly<Record<string, string>> = {
+  home: '--home',
+  'networks.0.lensList': '--lens-list',
+  'networks.0.osMaintainer': '--os-maintainer',
+};
+
+/** One issue the client found: the flag (where there is one), the field and the client's reason. */
+export function issueText(issue: {
+  readonly at: readonly (string | number)[];
+  readonly kind: string;
+}) {
+  const at = issue.at.join('.') || 'config';
+  const flag = FLAGS[at];
+  return `${flag ? `${flag}: ` : ''}${at} (${issue.kind})`;
+}
 
 /**
  * The files the site serves from memory, or the reason it can't: the deployment document must be
@@ -130,27 +145,17 @@ export function siteFiles(
   if (typeof core !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(core))
     return { error: 'No core address: the document has no ledger; pass --core.' };
   if (options.rpcs.length === 0) return { error: 'No RPC endpoint: pass --rpc.' };
-  const head = options.shortName ?? String(options.chainId);
   const home =
     options.home === undefined
       ? undefined
       : options.home.startsWith('#')
         ? options.home
         : `#${options.home}`;
-  if (
-    home !== undefined &&
-    !((home.startsWith(`#${head}/`) || home.startsWith('#/')) && !/\s/.test(home))
-  )
-    return {
-      error: `--home must be a link on this network, #${head}/<link> (as the seed prints it) or #/<link>.`,
-    };
-  if (options.lensList?.some((a) => !ADDRESS.test(a)))
-    return { error: '--lens-list must be addresses (0x and 40 hex digits), comma-separated.' };
-  if (options.osMaintainer !== undefined && !ADDRESS.test(options.osMaintainer))
-    return { error: '--os-maintainer must be an address (0x and 40 hex digits).' };
-  const lensList = [...new Set(options.lensList?.map((a) => a.toLowerCase()))];
+  // The bake's one rule of its own: the client reads an empty list as none, so `--lens-list ""`
+  // is refused here rather than baked as nothing. Every other rule is the client's (below).
   if (options.lensList !== undefined && options.lensList.length === 0)
     return { error: '--lens-list is empty: leave it out for no site lens list.' };
+  const lensList = [...new Set(options.lensList?.map((a) => a.toLowerCase()))];
   const deploymentPath = `deployments/${options.id}.json`;
   const config = {
     schema: 'efs-config/1',
@@ -171,19 +176,20 @@ export function siteFiles(
         ...(options.finalityMinutes ? { finalityMinutes: options.finalityMinutes } : {}),
         ...(options.testnet && options.faucet ? { faucet: options.faucet } : {}),
         ...(lensList.length > 0 ? { lensList } : {}),
-        ...(options.osMaintainer ? { osMaintainer: options.osMaintainer.toLowerCase() } : {}),
+        ...(options.osMaintainer !== undefined
+          ? { osMaintainer: options.osMaintainer.toLowerCase() }
+          : {}),
       },
     ],
     ...(home ? { home } : {}),
   };
-  // The client's own reading of what is baked (the lens list's cap, the home link, every field):
-  // anything it would refuse or drop is refused here, before a site goes out with it.
+  // The client's own reading of what is baked (its readHome, its lens list reader with the cap,
+  // every field): the bake copies none of its rules, so the two can't drift. Anything the client
+  // would refuse or drop is refused here, with the client's reason and the flag it came from.
   const read = readConfig(config);
   if (read.status !== 'OK' || read.issues.length > 0) {
     const issues = read.status === 'ABSENT' ? [] : read.issues;
-    return {
-      error: `The client would not take this config: ${issues.map((i) => `${i.at.join('.') || 'config'} (${i.kind})`).join(', ')}.`,
-    };
+    return { error: `The client would not take this config: ${issues.map(issueText).join(', ')}.` };
   }
   return {
     files: new Map([

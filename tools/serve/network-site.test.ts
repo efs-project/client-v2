@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readConfig } from '../../apps/web/src/platform/settings/model.ts';
-import { PRESETS, type SiteOptions, siteFiles } from './network-site.ts';
+import { issueText, PRESETS, type SiteOptions, siteFiles } from './network-site.ts';
 import { serveStatic } from './static-serve.ts';
 
 const LEDGER = `0x${'Ab'.repeat(20)}`;
@@ -123,6 +123,59 @@ describe('network site', () => {
     expect(siteFiles(sepolia(doc, { lensList: many }))).toMatchObject({
       error: expect.stringContaining('networks.0.lensList'),
     });
+  });
+
+  it("refuses every value the client's reader refuses, with the client's own reason (PM 2026-12-10)", () => {
+    const doc = { chainId: 11155111, ledger: LEDGER };
+    const good = siteFiles(sepolia(doc));
+    if ('error' in good) throw new Error(good.error);
+    const base = JSON.parse(good.files.get('efs.config.json') ?? '');
+    const address = (i: number) => `0x${i.toString(16).padStart(40, '0')}`;
+    const many = Array.from({ length: 65 }, (_, i) => address(i + 1));
+    /** The client's reading of the baked config with one field set to `value`. */
+    const client = (field: 'home' | 'lensList' | 'osMaintainer', value: unknown) => {
+      const config = structuredClone(base);
+      if (field === 'home') config.home = value;
+      else config.networks[0][field] = value;
+      return readConfig(config);
+    };
+    const table: readonly [Partial<SiteOptions>, 'home' | 'lensList' | 'osMaintainer', unknown][] =
+      [
+        [{ home: '#14853/~efs/o/0xabc' }, 'home', '#14853/~efs/o/0xabc'],
+        [{ home: '#sep/a b' }, 'home', '#sep/a b'],
+        [{ home: 'humanode/' }, 'home', '#humanode/'],
+        [{ home: '#sep' }, 'home', '#sep'],
+        [{ home: `#/${'a'.repeat(8200)}` }, 'home', `#/${'a'.repeat(8200)}`],
+        [{ lensList: ['nope'] }, 'lensList', ['nope']],
+        [{ lensList: [`${LEDGER}ff`] }, 'lensList', [`${LEDGER}ff`]],
+        [{ lensList: [LEDGER, '0x12'] }, 'lensList', [LEDGER.toLowerCase(), '0x12']],
+        [{ lensList: many }, 'lensList', many],
+        [{ osMaintainer: 'nope' }, 'osMaintainer', 'nope'],
+        [{ osMaintainer: '0x12' }, 'osMaintainer', '0x12'],
+        [{ osMaintainer: '' }, 'osMaintainer', ''],
+      ];
+    for (const [given, field, value] of table) {
+      const read = client(field, value);
+      const issues = read.status === 'ABSENT' ? [] : read.issues;
+      expect(
+        issues.length,
+        `the client refuses ${field} ${String(value).slice(0, 40)}`,
+      ).toBeGreaterThan(0);
+      expect(siteFiles(sepolia(doc, given))).toEqual({
+        error: `The client would not take this config: ${issues.map(issueText).join(', ')}.`,
+      });
+    }
+    // The flag is named beside the client's reason.
+    expect(siteFiles(sepolia(doc, { lensList: many }))).toMatchObject({
+      error: expect.stringContaining('--lens-list: networks.0.lensList (invalidValue)'),
+    });
+    // What the client takes, the bake takes: a chain number for the head, any case of an address.
+    for (const given of [
+      { home: '#11155111/~efs/o/0xabc' },
+      { lensList: [LEDGER, LEDGER.toLowerCase()] },
+      { osMaintainer: LEDGER },
+    ] satisfies Partial<SiteOptions>[])
+      expect(siteFiles(sepolia(doc, given))).not.toHaveProperty('error');
   });
 
   it('refuses a document for another chain, one that is not JSON, and one with no core', () => {
