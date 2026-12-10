@@ -1,9 +1,11 @@
 // A folder's poll counted on Humanode mainnet (5234), read from a mocked count RPC (PM 2026-12-09):
-// what a visitor sees once James's deploy is there, and before it.
+// what a visitor sees once James's deploy is there, and before it; and what a connected account the
+// gate refuses is offered (PM 2026-12-10: no Vote, the verify link only where it helps, eligibility
+// read again by "Check again" and on coming back to the page, never under a vote's review).
 //
 // The mock lives only in this spec's route handler: no dev command, generated config or content
-// pack can produce it. It only reads (no Connect, no wallet, no vote; the mock is asked no eth_send*
-// or wallet_* method, checked). It answers as Humanode would:
+// pack can produce it. It is a read-only node: it answers no eth_send* or wallet_* method, and no
+// test here sends a vote (one opens a review and cancels it). It answers as Humanode would:
 // chain 5234, a client that is not anvil or Hardhat, and at the SDK's pinned addresses the pinned
 // code: GatedPoll and the BiomapperGate from tools/seed/poll/poll-artifacts.json, and Humanode's
 // real BiomapperLog runtime (tests/e2e/fixtures, from sdk-v2 06aaa7d). With all three, the SDK's
@@ -14,7 +16,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Page, type Route, test } from '@playwright/test';
-import { decodeFunctionData, encodeFunctionResult, type Hex, keccak256, stringToHex } from 'viem';
+import {
+  decodeFunctionData,
+  encodeErrorResult,
+  encodeFunctionResult,
+  type Hex,
+  keccak256,
+  stringToHex,
+} from 'viem';
 import { POLL_ARTIFACTS } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
@@ -81,10 +90,16 @@ async function mockCount(
   code: Record<string, string>,
   o: {
     failTally?: boolean;
-    /** The gate's eligible() for any account, read each call (a test flips it). */
-    eligible?: { value: boolean };
+    /** The gate's eligible() for any account, read each call (a test flips it); 'fail' errors. */
+    eligible?: { value: boolean | 'fail' };
     /** Biomapper's current generation, when a newer one than the poll's has begun. */
     head?: bigint;
+    /** The connected account's vote (a choice's index), counted in the tally; none if absent. */
+    voted?: number;
+    /** While set, every request that asks the gate waits for it (a re-read caught in flight). */
+    hold?: { until?: Promise<void> | undefined };
+    /** While true, every request fails (a count RPC that has gone away). */
+    fail?: { value: boolean };
   } = {},
 ): Promise<string[]> {
   const head = o.head ?? GENERATION;
@@ -105,6 +120,22 @@ async function mockCount(
         return { ...BLOCK, transactions: [] };
       case 'eth_getCode':
         return code[String(p[0]).toLowerCase()] ?? '0x';
+      // Pricing a vote for its review (never sent: this node takes no transaction).
+      case 'eth_estimateGas':
+        // The counter asks the gate: a refused account's vote reverts NotEligible, as on chain.
+        if (o.eligible?.value === false) {
+          const tx = p[0] as { from: Hex };
+          throw Object.assign(new Error('execution reverted'), {
+            revert: encodeErrorResult({
+              abi: bio.gatedPollAbi,
+              errorName: 'NotEligible',
+              args: [tx.from, pins.gate as Hex, `0x${'0'.repeat(64)}`],
+            }),
+          });
+        }
+        return '0x186a0';
+      case 'eth_maxPriorityFeePerGas':
+        return '0x0';
       case 'eth_call': {
         const { to, data } = p[0] as { to: string; data: Hex };
         const at = to.toLowerCase();
@@ -139,6 +170,8 @@ async function mockCount(
         }
         if (at === pins.gate && code[pins.gate] && o.eligible) {
           decodeFunctionData({ abi: bio.eligibilityAbi, data });
+          seen.push('gate.eligible');
+          if (o.eligible.value === 'fail') throw new Error('the mocked gate fails (this case)');
           return encodeFunctionResult({
             abi: bio.eligibilityAbi,
             functionName: 'eligible',
@@ -160,20 +193,25 @@ async function mockCount(
             return encodeFunctionResult({
               abi: bio.gatedPollAbi,
               functionName: 'tally',
-              result: [bio.pollIdOf(key), Array.from({ length: key.choices }, () => 0n), 0n],
+              result: [
+                bio.pollIdOf(key),
+                Array.from({ length: key.choices }, (_, i) => (i === o.voted ? 1n : 0n)),
+                o.voted === undefined ? 0n : 1n,
+              ],
             });
           }
-          // The connected account's own vote: none.
+          // The connected account's own vote (`voted`), else none.
           if (call.functionName === 'choiceOf')
             return encodeFunctionResult({
               abi: bio.gatedPollAbi,
               functionName: 'choiceOf',
-              result: [false, 0],
+              result: o.voted === undefined ? [false, 0] : [true, o.voted],
             });
         }
         return '0x';
       }
       default:
+        seen.push(`unanswered:${m.method}`);
         throw new Error(`the mocked count RPC does not answer ${m.method}`);
     }
   };
@@ -181,17 +219,38 @@ async function mockCount(
     const body = route.request().postDataJSON() as
       | { id: number; method: string; params?: unknown[] }
       | { id: number; method: string; params?: unknown[] }[];
+    const asked = Array.isArray(body) ? body : [body];
+    const asksGate = asked.some(
+      (m) =>
+        m.method === 'eth_call' &&
+        String((m.params?.[0] as { to?: string } | undefined)?.to).toLowerCase() === pins.gate,
+    );
+    // Counted as it arrives (a held request is answered later).
+    if (asksGate) seen.push('gate.asked');
+    if (asksGate && o.hold?.until) await o.hold.until;
     const one = (m: { id: number; method: string; params?: unknown[] }) => {
+      if (o.fail?.value)
+        return { jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'mock: gone away' } };
       try {
         return { jsonrpc: '2.0', id: m.id, result: answer(m) };
       } catch (e) {
-        return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: (e as Error).message } };
+        const revert = (e as { revert?: Hex }).revert;
+        return {
+          jsonrpc: '2.0',
+          id: m.id,
+          error: revert
+            ? { code: 3, message: (e as Error).message, data: revert }
+            : { code: -32601, message: (e as Error).message },
+        };
       }
     };
-    await route.fulfill({
-      contentType: 'application/json',
-      body: JSON.stringify(Array.isArray(body) ? body.map(one) : one(body)),
-    });
+    // A request held until after the page gave up on it (aborted) can't be answered: fine.
+    await route
+      .fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify(Array.isArray(body) ? body.map(one) : one(body)),
+      })
+      .catch(() => undefined);
   });
   return seen;
 }
@@ -429,15 +488,32 @@ test('an account the Biomapper gate refuses gets no Vote, the verify link and Ch
     await expect(poll(page).locator('.efs-poll-earlier')).toHaveCount(0);
     chain.step('Connected and not biomapped: no Vote, the verify link and Check again');
 
-    // Verified in another tab: Check again reads the gate again, with no reload.
+    // Nothing changed yet: Check again says so (a polite status), and the page stays as it was.
+    const check = poll(page).locator('wa-button.efs-poll-eligibility-check');
+    const status = poll(page).locator('.efs-poll-recheck-status');
+    await press(check);
+    await expect(status).toHaveText('Checked again: no change.');
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
+    chain.step('Check again with nothing changed: "Checked again: no change."');
+
+    // Verified in another tab: Check again reads the gate again, with no reload; focus, which was
+    // on Check again (now gone), goes to the first Vote button.
     eligible.value = true;
-    await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
+    await press(check);
     await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    await expect(status).toHaveText('Checked again: your account can vote in this poll now.');
     await expect(poll(page).locator('.efs-poll-verify')).toHaveCount(0);
     await expect(poll(page).locator('.efs-poll-yours-line')).not.toContainText(/doesn't let/);
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.activeElement?.matches('wa-button.efs-poll-vote') ?? false),
+      )
+      .toBe(true);
+    await expect(poll(page).locator('wa-button.efs-poll-vote').first()).toBeFocused();
+    // The count RPC was sent nothing (it only reads); the wallet is never asked here.
     expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     await chain.idle(500);
-    chain.step('Biomapped meanwhile; Check again: the Vote buttons, no verify link');
+    chain.step('Biomapped meanwhile; Check again: the Vote buttons, no verify link, focus on Vote');
   } finally {
     await chain.finish();
   }
@@ -454,7 +530,12 @@ test('a poll counting an earlier Biomapper generation keeps its label, says so, 
     const pins = await pinsOf();
     await withCountedPoll(chain, pins);
     const eligible = { value: false };
-    await mockCount(page, pins, allPins(pins), { eligible, head: GENERATION + 1n });
+    const hold: { until?: Promise<void> | undefined } = {};
+    const seen = await mockCount(page, pins, allPins(pins), {
+      eligible,
+      head: GENERATION + 1n,
+      hold,
+    });
     await open(page, chain);
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
     await expect(poll(page).locator('.efs-poll-gate')).toContainText(
@@ -477,12 +558,185 @@ test('a poll counting an earlier Biomapper generation keeps its label, says so, 
 
     // An account that was verified in that generation (the gate now says so): back on the page,
     // its eligibility is read again and it can vote.
+    // One read per return: the tab shown again while the read for focus is still out (held at
+    // the gate) starts no second one.
     eligible.value = true;
+    const asked = () => seen.filter((m) => m === 'gate.asked').length;
+    const before = asked();
+    let release = () => {};
+    hold.until = new Promise<void>((r) => {
+      release = r;
+    });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(asked).toBe(before + 1);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await chain.idle(300);
+    release();
+    hold.until = undefined;
     await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
     await expect(poll(page).locator('.efs-poll-earlier')).toHaveCount(0);
     await chain.idle(500);
+    expect(asked()).toBe(before + 1);
+    await chain.idle(500);
     chain.step('Back on the page: read again; an account verified in that generation votes');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("a re-read that fails keeps the poll, its choice and the person's line; Check again says it couldn't", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-reread-fails',
+    'The verified poll on the mocked 5234, a refused account, and the count RPC going away.',
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible = { value: false };
+    const fail = { value: false };
+    await mockCount(page, pins, allPins(pins), { eligible, fail });
+    await open(page, chain);
+    await connect(page);
+    const caption = page.locator('.efs-view-caption');
+    await expect(caption).toContainText('The README');
+    await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(/doesn't let/);
+    chain.step('Connected, refused; the poll chose The README');
+
+    // The count RPC goes away; the person comes back to the page: the re-read fails, silently,
+    // and nothing shown is taken away.
+    fail.value = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await chain.idle(500);
+    await expect(poll(page).locator('.efs-poll-unavailable')).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-choice')).toHaveCount(2);
+    await expect(caption).toContainText('The README');
+    await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText('');
+    // Check again says it couldn't, and still keeps everything.
+    await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
+    await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText(
+      "Couldn't check right now.",
+    );
+    await expect(poll(page).locator('.efs-poll-choice')).toHaveCount(2);
+    await expect(caption).toContainText('The README');
+    await expect(poll(page).locator('.efs-poll-verify-link')).toBeVisible();
+    chain.step(
+      'The count RPC gone: the poll, its choice and the verify line stay; "Couldn\'t check"',
+    );
+
+    // Back, and verified meanwhile: Check again brings Vote.
+    fail.value = false;
+    eligible.value = true;
+    await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    await chain.idle(500);
+    chain.step('The RPC back, verified: Check again brings Vote');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a refused account that voted keeps Take back (no Vote or Change); a re-read never lands under the review, and runs once it is cancelled', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-refused-voted',
+    'The verified poll on the mocked 5234; the connected account voted About, and the gate refuses it now.',
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible = { value: false };
+    const hold: { until?: Promise<void> | undefined } = {};
+    const seen = await mockCount(page, pins, allPins(pins), { eligible, voted: 1, hold });
+    await open(page, chain);
+    await connect(page);
+    const you = poll(page).locator('.efs-poll-yours-line');
+    await expect(you).toContainText(/You voted for\s*.?About/);
+    await expect(you).toContainText("This poll's gate doesn't let your account vote.");
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
+    const retract = poll(page).locator('wa-button.efs-poll-retract');
+    await expect(retract).toBeVisible();
+    chain.step('Voted About, refused now: Take back, and no Vote or Change');
+
+    // Back on the page while the gate is slow: the re-read is in flight when Take back is pressed.
+    let release = () => {};
+    hold.until = new Promise<void>((r) => {
+      release = r;
+    });
+    const asked = seen.filter((m) => m === 'gate.eligible').length;
+    eligible.value = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await press(retract);
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    chain.step('A re-read in flight, then Take back: the review opens');
+
+    // The held read comes back: it never changes what is under the review.
+    release();
+    hold.until = undefined;
+    // And a return during the review starts no read.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await chain.idle(500);
+    await expect(review).toHaveAttribute('open', '');
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
+    await expect(you).toContainText("This poll's gate doesn't let your account vote.");
+    expect(seen.filter((m) => m === 'gate.eligible').length).toBeLessThanOrEqual(asked + 1);
+    chain.step('During the review: nothing read lands, and the page is as it was');
+
+    // Cancelled, nothing sent: the dropped re-read runs, and the gate now lets the account in.
+    await press(review.locator('wa-button.efs-poll-cancel'));
+    await expect(review).toHaveCount(0);
+    await expect(
+      poll(page).locator('.efs-poll-choice[data-index="0"] wa-button.efs-poll-vote'),
+    ).toContainText('Change');
+    await expect(you).not.toContainText(/doesn't let/);
+    expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
+    await chain.idle(500);
+    chain.step('Cancelled: read again, the account can vote: Change, and Take back');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("a refusal said by a vote's plan goes once a re-read finds the account may vote", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-refusal-cleared',
+    "The verified poll on the mocked 5234; the gate can't be read at first, then refuses the vote, then lets the account in.",
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible: { value: boolean | 'fail' } = { value: 'fail' };
+    const seen = await mockCount(page, pins, allPins(pins), { eligible });
+    await open(page, chain);
+    await connect(page);
+    const you = poll(page).locator('.efs-poll-yours-line');
+    await expect(you).toContainText("Couldn't check whether your account may vote.");
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    chain.step("The gate can't be read: Vote stays (the plan decides), with Check again");
+
+    // The gate answers now, and refuses: the plan says so and sends nothing.
+    eligible.value = false;
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    const outcome = poll(page).locator('.efs-poll-outcome');
+    await expect(outcome).toContainText("This poll's gate doesn't let your account vote.");
+    chain.step('Vote: the plan reads the gate, which refuses: said, nothing sent');
+
+    // Let in meanwhile: Check again reads it, and the refusal goes with the change.
+    eligible.value = true;
+    await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
+    await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText(
+      'Checked again: your account can vote in this poll now.',
+    );
+    await expect(outcome).toHaveCount(0);
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
+    await chain.idle(500);
+    chain.step('Check again: may vote now; the refusal is gone');
   } finally {
     await chain.finish();
   }

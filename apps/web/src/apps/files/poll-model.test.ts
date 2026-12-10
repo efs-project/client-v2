@@ -50,14 +50,12 @@ describe('gateCopy: the SDK’s label only (PM rules, 2026-12-08)', () => {
       mark: 'files.poll.mark.verified',
       line: 'files.poll.gate.verified',
       variant: 'success',
-      oldGeneration: false,
     });
     // An ended generation keeps the label and mark; its line says which generation counts.
     expect(gateCopy({ ...base, currentGeneration: false })).toEqual({
       mark: 'files.poll.mark.verified',
       line: 'files.poll.gate.verifiedEarlier',
       variant: 'success',
-      oldGeneration: true,
     });
   });
   it('TEST is marked', () => {
@@ -400,7 +398,7 @@ describe('voterOffer: what the connected account is offered (PM 2026-12-10)', ()
       checkAgain: true,
     });
   });
-  it('TEST and CUSTOM gates: refused means no Vote, and never a Biomapper link', () => {
+  it('TEST and CUSTOM gates: refused means no Vote, never a Biomapper link, and Check again (a TEST gate can let anyone in)', () => {
     for (const gate of [
       { label: 'TEST', kind: 'eligibility', name: 'x' },
       { label: 'CUSTOM' },
@@ -409,7 +407,27 @@ describe('voterOffer: what the connected account is offered (PM 2026-12-10)', ()
         vote: false,
         verify: false,
         earlier: false,
-        checkAgain: false,
+        checkAgain: true,
+      });
+  });
+  it('eligibility unknown on an earlier generation: Vote and Check again, no verify, no "earlier" line', () => {
+    expect(voterOffer(verified(false), 'UNKNOWN')).toEqual({
+      vote: true,
+      verify: false,
+      earlier: false,
+      checkAgain: true,
+    });
+  });
+  it('eligibility unknown on a TEST or CUSTOM gate: Vote and Check again, nothing else', () => {
+    for (const gate of [
+      { label: 'TEST', kind: 'eligibility', name: 'x' },
+      { label: 'CUSTOM' },
+    ] as const)
+      expect(voterOffer(gate, 'UNKNOWN')).toEqual({
+        vote: true,
+        verify: false,
+        earlier: false,
+        checkAgain: true,
       });
   });
 });

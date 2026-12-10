@@ -11,6 +11,10 @@
 //   sent again by itself.
 // - "Verify with Humanode" is a plain link to the app the SDK lists for this chain, opened only by
 //   the person's click; this page never contacts it.
+// - A refused or unknown eligibility is read again by "Check again" and when the person comes back
+//   to the page (PM 2026-12-10). Such a re-read only ever replaces the poll shown with a newer one
+//   it read in full: a failed one keeps what is shown (the winner and its theme too); one finishing
+//   while a vote is planned, reviewed or sent is dropped and done again once that ends unsent.
 // - A poll counted on another network (James 2026-12-08: the library on Testnet 5, its votes on
 //   Humanode mainnet) is read there with a count reader made from the person's RPC list for it
 //   (efs.config.json `countNetworks`, Settings), with no wallet. Voting there asks the wallet to
@@ -66,6 +70,12 @@ interface Planned {
   readonly elsewhere: Elsewhere | undefined;
 }
 
+/** "Check again" for the eligibility: what its line says (role=status, polite). */
+type Recheck = 'idle' | 'checking' | 'same' | 'canVote' | 'cannotVote' | 'failed';
+
+/** A refusal said by the last plan: cleared when a re-read finds the eligibility changed. */
+const REFUSALS: readonly MessageId[] = ['files.poll.you.notEligible', 'files.poll.refused'];
+
 type Action =
   | { readonly phase: 'idle' }
   | { readonly phase: 'planning' }
@@ -101,7 +111,13 @@ export class EfsFilesPoll extends EfsElement {
   /** After SUBMITTED or AMBIGUOUS: that poll's subject, with no vote there until a fresh read. */
   #locked = state<string | undefined>(undefined);
   #mod: BiomapperModule | undefined;
+  /** The full read in flight (first read, Try again, after a vote, another poll or voter). */
   #run: AbortController | undefined;
+  /** The eligibility re-read in flight ("Check again", or back on the page): one at a time. */
+  #soft: AbortController | undefined;
+  /** A re-read was dropped for a vote in progress: done once that ends with nothing sent. */
+  #rereadAfter = false;
+  #recheck = state<Recheck>('idle');
   /** What the last read was for: the poll, the Lens and the voter. */
   #readKey: string | undefined;
   /** "Vote" pressed in the review: sent once the dialog has closed (never while it is open). */
@@ -128,6 +144,9 @@ export class EfsFilesPoll extends EfsElement {
     document.removeEventListener('visibilitychange', this.#onReturn);
     this.#run?.abort();
     this.#run = undefined;
+    this.#soft?.abort();
+    this.#soft = undefined;
+    this.#rereadAfter = false;
     this.#readKey = undefined;
     this.#setWinner(undefined);
   }
@@ -167,9 +186,10 @@ export class EfsFilesPoll extends EfsElement {
     if (key === this.#readKey) return;
     // Another poll: the last action and its lock belong to the poll they were for.
     if (this.#readKey?.split('|')[0] !== this.file?.subject) {
-      this.#action.set({ phase: 'idle' });
+      this.#setAction({ phase: 'idle' });
       this.#confirmed = undefined;
     }
+    this.#recheck.set('idle');
     this.#readKey = key;
     void this.#read();
   }
@@ -177,7 +197,7 @@ export class EfsFilesPoll extends EfsElement {
   /**
    * Back on the page (another tab, another window): an account the gate refused, or whose
    * eligibility couldn't be read, is read again, so one that verified meanwhile gets its Vote
-   * buttons without a reload. Never while a vote is being planned, reviewed or sent.
+   * buttons without a reload. Focus and visibilitychange often fire together: one read.
    */
   #onReturn = (): void => {
     if (document.visibilityState !== 'visible') return;
@@ -185,61 +205,154 @@ export class EfsFilesPoll extends EfsElement {
     if (v.phase !== 'shown' || v.result.status !== 'PRESENT') return;
     const e = v.result.voter?.eligibility;
     if (e === undefined || e === 'ELIGIBLE') return;
-    const phase = this.#action.get().phase;
-    if ((phase !== 'idle' && phase !== 'said') || this.#isLocked()) return;
-    void this.#read();
+    void this.#reread('return');
   };
 
-  /** Reads the poll and its count again (after a vote, or "Check again"). */
+  /** Planning, reviewing, switching or sending a vote: no re-read may change the view then. */
+  #acting(): boolean {
+    const phase = this.#action.get().phase;
+    return phase !== 'idle' && phase !== 'said';
+  }
+
+  /**
+   * Every change of the action goes through here: one that ends a vote with nothing sent does
+   * the re-read that was dropped while it was on.
+   */
+  #setAction(next: Action): void {
+    this.#action.set(next);
+    if ((next.phase === 'idle' || next.phase === 'said') && this.#rereadAfter) {
+      this.#rereadAfter = false;
+      queueMicrotask(() => void this.#reread('return'));
+    }
+  }
+
+  /** The poll and its count, read in full: what to show. Throws as the SDK does. */
+  async #fetch(efs: Efs, file: FileRef, signal: AbortSignal): Promise<PollView> {
+    const voter = this.#voter();
+    this.#mod ??= await loadBiomapper();
+    const mod = this.#mod;
+    const networks = this.#networks();
+    const readers = this.#readersFor(mod, networks);
+    const lens = this.lens;
+    const open = await mod.openPoll(efs, file, {
+      signal,
+      ...(lens ? { lens } : {}),
+      ...(readers.length > 0 ? { counts: readers } : {}),
+    });
+    const other = viewOfOpen(open, networks);
+    if (other || open.status !== 'PRESENT')
+      return other ?? { phase: 'unavailable', status: open.status };
+    const elsewhere = elsewhereOf(open.poll.countChain, readers, networks);
+    const result = await mod.pollResult(efs, open.poll, {
+      signal,
+      ...(voter ? { voter: voter as never } : {}),
+      ...(elsewhere ? { count: elsewhere.reader } : {}),
+    });
+    return { phase: 'shown', poll: open.poll, result, ...(elsewhere ? { elsewhere } : {}) };
+  }
+
+  /** Reads the poll and its count again (the first read, Try again, after a vote). */
   async #read(o: { unlock?: boolean } = {}): Promise<void> {
     this.#run?.abort();
+    this.#soft?.abort();
+    this.#soft = undefined;
+    this.#rereadAfter = false;
+    if (this.#recheck.get() === 'checking') this.#recheck.set('idle');
     const run = new AbortController();
     this.#run = run;
-    const { efs, file, lens } = this;
+    const { efs, file } = this;
     if (!efs || !file) {
+      this.#run = undefined;
       this.#view.set({ phase: 'none' });
       this.#setWinner(undefined);
       return;
     }
-    const voter = this.#voter();
     if (this.#view.get().phase !== 'shown') this.#view.set({ phase: 'reading' });
     try {
-      this.#mod ??= await loadBiomapper();
-      const mod = this.#mod;
-      const networks = this.#networks();
-      const readers = this.#readersFor(mod, networks);
-      const open = await mod.openPoll(efs, file, {
-        signal: run.signal,
-        ...(lens ? { lens } : {}),
-        ...(readers.length > 0 ? { counts: readers } : {}),
-      });
+      const view = await this.#fetch(efs, file, run.signal);
       if (run.signal.aborted) return;
-      const other = viewOfOpen(open, networks);
-      if (other || open.status !== 'PRESENT') {
-        this.#view.set(other ?? { phase: 'unavailable', status: open.status });
+      this.#view.set(view);
+      if (view.phase !== 'shown') {
         this.#setWinner(undefined);
         return;
       }
-      const elsewhere = elsewhereOf(open.poll.countChain, readers, networks);
-      const result = await mod.pollResult(efs, open.poll, {
-        signal: run.signal,
-        ...(voter ? { voter: voter as never } : {}),
-        ...(elsewhere ? { count: elsewhere.reader } : {}),
-      });
-      if (run.signal.aborted) return;
-      this.#view.set({
-        phase: 'shown',
-        poll: open.poll,
-        result,
-        ...(elsewhere ? { elsewhere } : {}),
-      });
       if (o.unlock && this.#locked.get() === file.subject) this.#locked.set(undefined);
-      if (result.status === 'PRESENT')
-        this.#setWinner({ target: result.winner.target, label: result.winner.label });
+      if (view.result.status === 'PRESENT')
+        this.#setWinner({ target: view.result.winner.target, label: view.result.winner.label });
     } catch (error) {
       if (run.signal.aborted) return;
       console.error(error);
       this.#view.set({ phase: 'unavailable', status: 'UNKNOWN' });
+    } finally {
+      if (this.#run === run) this.#run = undefined;
+    }
+  }
+
+  /**
+   * Reads the connected account's eligibility again, with the whole poll (PM 2026-12-10):
+   * "Check again" (`check`: always says how it went) or back on the page (`return`: says only a
+   * change). It only replaces a shown poll with a newer one read in full: a failure keeps what is
+   * shown. Never during a vote: dropped if one starts or is on when it finishes, and done again
+   * once that ends with nothing sent.
+   */
+  async #reread(why: 'check' | 'return'): Promise<void> {
+    const { efs, file } = this;
+    const v = this.#view.get();
+    if (!efs || !file || v.phase !== 'shown' || v.result.status !== 'PRESENT') return;
+    // A full read is on its way, or this re-read already is (one per return).
+    if (this.#run || (this.#soft && why === 'return')) return;
+    if (this.#isLocked()) return;
+    if (this.#acting()) {
+      this.#rereadAfter = true;
+      return;
+    }
+    this.#soft?.abort();
+    const soft = new AbortController();
+    this.#soft = soft;
+    const key = this.#readKey;
+    const before = v.result.voter?.eligibility;
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.contains(active) ? active : undefined;
+    if (why === 'check') this.#recheck.set('checking');
+    let next: PollView | undefined;
+    try {
+      next = await this.#fetch(efs, file, soft.signal);
+    } catch (error) {
+      if (!soft.signal.aborted) console.error(error);
+    } finally {
+      if (this.#soft === soft) this.#soft = undefined;
+    }
+    // Aborted (a full read, a vote, another poll): whoever aborted it owns what is shown now.
+    if (soft.signal.aborted || key !== this.#readKey) return;
+    if (this.#acting()) {
+      // A vote started meanwhile (#plan aborts this read; belt and braces): never under it.
+      this.#rereadAfter = true;
+      if (why === 'check') this.#recheck.set('idle');
+      return;
+    }
+    if (next?.phase !== 'shown' || next.result.status !== 'PRESENT') {
+      // Keep the poll, its winner and any message shown; only the first read says "unavailable".
+      if (why === 'check') this.#recheck.set('failed');
+      return;
+    }
+    const after = next.result.voter?.eligibility;
+    const changed = after !== before;
+    this.#view.set(next);
+    this.#setWinner({ target: next.result.winner.target, label: next.result.winner.label });
+    const action = this.#action.get();
+    if (changed && action.phase === 'said' && REFUSALS.includes(action.message))
+      this.#setAction({ phase: 'idle' });
+    const said: Recheck =
+      after === 'ELIGIBLE' ? 'canVote' : after === 'NOT_ELIGIBLE' ? 'cannotVote' : 'failed';
+    if (why === 'check')
+      this.#recheck.set(changed ? said : after === 'UNKNOWN' ? 'failed' : 'same');
+    else if (changed && after !== 'UNKNOWN') this.#recheck.set(said);
+    await this.updateComplete;
+    // Focus was in what the re-read took away (the verify link, Check again): to the first Vote
+    // button, else the poll's title (2.4.3).
+    if (focused && !focused.isConnected) {
+      const vote = this.querySelector<HTMLElement>('wa-button.efs-poll-vote:not([disabled])');
+      (vote ?? this.querySelector<HTMLElement>('.efs-poll-title'))?.focus();
     }
   }
 
@@ -270,7 +383,14 @@ export class EfsFilesPoll extends EfsElement {
       this.host.saving.requestWallet();
       return;
     }
-    this.#action.set({ phase: 'planning' });
+    // A re-read in flight never lands under the review: dropped, and done again if this ends unsent.
+    if (this.#soft) {
+      this.#soft.abort();
+      this.#soft = undefined;
+      this.#rereadAfter = true;
+    }
+    this.#recheck.set('idle');
+    this.#setAction({ phase: 'planning' });
     try {
       this.#mod ??= await loadBiomapper();
       const account = from as never;
@@ -283,14 +403,14 @@ export class EfsFilesPoll extends EfsElement {
       if (!this.#still(subject)) return;
       switch (r.status) {
         case 'PLANNED':
-          this.#action.set(
+          this.#setAction(
             reviewWhat(r)
               ? { phase: 'review', planned: { result: r, subject, elsewhere } }
               : { phase: 'said', message: 'files.poll.planUnknown', variant: 'neutral' },
           );
           return;
         case 'UNCHANGED':
-          this.#action.set({
+          this.#setAction({
             phase: 'said',
             message:
               choice === 'retract' ? 'files.poll.unchanged.retract' : 'files.poll.unchanged.vote',
@@ -298,7 +418,7 @@ export class EfsFilesPoll extends EfsElement {
           });
           return;
         case 'NOT_ELIGIBLE':
-          this.#action.set({
+          this.#setAction({
             phase: 'said',
             message: 'files.poll.you.notEligible',
             variant: 'warning',
@@ -306,7 +426,7 @@ export class EfsFilesPoll extends EfsElement {
           return;
         case 'REFUSED':
           // The gate's own words (the SDK can't vouch for them): said as its word, never as a fact.
-          this.#action.set({
+          this.#setAction({
             phase: 'said',
             message: 'files.poll.refused',
             values: { said: r.said },
@@ -314,7 +434,7 @@ export class EfsFilesPoll extends EfsElement {
           });
           return;
         default:
-          this.#action.set({
+          this.#setAction({
             phase: 'said',
             message: 'files.poll.planUnknown',
             variant: 'neutral',
@@ -323,7 +443,7 @@ export class EfsFilesPoll extends EfsElement {
     } catch (error) {
       console.error(error);
       if (this.#still(subject))
-        this.#action.set({ phase: 'said', message: 'files.poll.planUnknown', variant: 'neutral' });
+        this.#setAction({ phase: 'said', message: 'files.poll.planUnknown', variant: 'neutral' });
     }
   }
 
@@ -345,20 +465,20 @@ export class EfsFilesPoll extends EfsElement {
     if (!this.#still(subject)) return;
     // The vote goes where it was planned to be counted, by the reader it was planned with.
     if (!sendsWherePlanned(plan.chainId, elsewhere, this.#filesChain())) {
-      this.#action.set({ phase: 'said', message: 'files.poll.planStale', variant: 'warning' });
+      this.#setAction({ phase: 'said', message: 'files.poll.planStale', variant: 'warning' });
       return;
     }
     let wallet: CallWallet | undefined;
     if (elsewhere) {
       const got = await walletOnCountChain(this.host.saving, elsewhere, {
         still: () => this.#still(subject),
-        onSwitching: () => this.#action.set({ phase: 'switching', network: elsewhere.network }),
+        onSwitching: () => this.#setAction({ phase: 'switching', network: elsewhere.network }),
       });
       // The person moved to another poll or closed this one while their wallet was asked: nothing
       // more is done for it, and nothing is written over the poll shown now.
       if (got.status === 'GONE' || !this.#still(subject)) return;
       if (got.status === 'SAID') {
-        this.#action.set({
+        this.#setAction({
           phase: 'said',
           message: got.message,
           values: got.values,
@@ -374,10 +494,10 @@ export class EfsFilesPoll extends EfsElement {
     }
     const efs = this.efs;
     if (!wallet || !efs || wallet.account.toLowerCase() !== plan.account.toLowerCase()) {
-      this.#action.set({ phase: 'said', message: 'files.poll.walletChanged', variant: 'warning' });
+      this.#setAction({ phase: 'said', message: 'files.poll.walletChanged', variant: 'warning' });
       return;
     }
-    this.#action.set({ phase: 'sending' });
+    this.#setAction({ phase: 'sending' });
     let outcome: SendOutcome;
     try {
       this.#mod ??= await loadBiomapper();
@@ -401,7 +521,7 @@ export class EfsFilesPoll extends EfsElement {
     if (outcome.locked) this.#locked.set(subject);
     // The person moved to another poll meanwhile: this outcome isn't about the one shown.
     if (!this.#still(subject)) return;
-    this.#action.set({
+    this.#setAction({
       phase: 'said',
       message: outcome.message,
       ...(outcome.values ? { values: outcome.values } : {}),
@@ -626,16 +746,21 @@ export class EfsFilesPoll extends EfsElement {
     const { vote, eligibility } = result.voter;
     const offer = voterOffer(poll.gate, eligibility);
     const app = offer.verify ? this.#mod?.biomapperChain(poll.poll.count.chainId)?.app : undefined;
-    const checkAgain = offer.checkAgain
-      ? html`<wa-button
-          size="s"
-          appearance="plain"
-          class="efs-poll-eligibility-check"
-          ?disabled=${busy}
-          @click=${() => void this.#read()}
-          >${t('files.poll.checkAgain')}</wa-button
-        >`
-      : nothing;
+    const recheck = this.#recheck.get();
+    // Not beside the lock's own "Check again" (one name, another job). Loading while it reads: the
+    // click is ignored and focus stays on it.
+    const checkAgain =
+      offer.checkAgain && !this.#isLocked()
+        ? html`<wa-button
+            size="s"
+            appearance="plain"
+            class="efs-poll-eligibility-check"
+            ?disabled=${busy}
+            ?loading=${recheck === 'checking'}
+            @click=${() => void this.#reread('check')}
+            >${t('files.poll.checkAgain')}</wa-button
+          >`
+        : nothing;
     // Plainly, before any click: the wallet is on another network than the one this poll counts on.
     const away =
       elsewhere && connected && connected.chainId !== elsewhere.chainId
@@ -652,6 +777,9 @@ export class EfsFilesPoll extends EfsElement {
               ? t('files.poll.you.eligibilityUnknown')
               : nothing
         }
+        <span class="efs-poll-recheck-status" role="status"
+          >${recheck === 'idle' ? nothing : t(`files.poll.recheck.${recheck}`)}</span
+        >
       </p>
       ${
         app
@@ -664,7 +792,7 @@ export class EfsFilesPoll extends EfsElement {
             </p>`
           : offer.earlier
             ? html`<p class="efs-poll-earlier">${t('files.poll.you.earlierGeneration')}</p>`
-            : offer.checkAgain
+            : checkAgain !== nothing
               ? html`<p class="efs-poll-recheck">${checkAgain}</p>`
               : nothing
       }
@@ -714,7 +842,7 @@ export class EfsFilesPoll extends EfsElement {
                   size="s"
                   class="efs-poll-check"
                   @click=${() => {
-                    this.#action.set({ phase: 'idle' });
+                    this.#setAction({ phase: 'idle' });
                     void this.#read({ unlock: true });
                   }}
                   >${t('files.poll.checkAgain')}</wa-button
@@ -789,7 +917,7 @@ export class EfsFilesPoll extends EfsElement {
           void this.#send(confirmed);
           return;
         }
-        this.#action.set({ phase: 'idle' });
+        this.#setAction({ phase: 'idle' });
         void this.updateComplete.then(() => this.#refocus());
       }}
     >

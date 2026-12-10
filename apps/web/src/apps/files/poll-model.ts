@@ -112,8 +112,6 @@ export interface GateCopy {
   readonly mark?: MessageId;
   readonly line: MessageId;
   readonly variant: 'success' | 'warning' | 'neutral';
-  /** A Biomapper poll counting a generation that has ended. */
-  readonly oldGeneration: boolean;
   /** UNKNOWN only: the SDK's reason code for the read that failed. */
   readonly reason?: string;
 }
@@ -128,27 +126,23 @@ export function gateCopy(label: GateLabel): GateCopy {
           ? 'files.poll.gate.verified'
           : 'files.poll.gate.verifiedEarlier',
         variant: 'success',
-        oldGeneration: !label.currentGeneration,
       };
     case 'TEST':
       return {
         mark: 'files.poll.mark.test',
         line: 'files.poll.gate.test',
         variant: 'warning',
-        oldGeneration: false,
       };
     case 'CUSTOM':
       return {
         mark: 'files.poll.mark.custom',
         line: 'files.poll.gate.custom',
         variant: 'neutral',
-        oldGeneration: false,
       };
     case 'UNKNOWN':
       return {
         line: 'files.poll.gate.unknown',
         variant: 'neutral',
-        oldGeneration: false,
         reason: label.reason.code,
       };
   }
@@ -162,24 +156,29 @@ export interface VoterOffer {
   readonly verify: boolean;
   /** Refused by a Biomapper poll counting an earlier generation: verifying now can't help. */
   readonly earlier: boolean;
-  /** "Check again": read the eligibility again (after verifying in another tab, or a failed read). */
+  /**
+   * "Check again": read the eligibility again (after verifying in another tab, being let through a
+   * TEST gate, or a failed read). For every refused account but the earlier-generation one, and
+   * for an eligibility that couldn't be read.
+   */
   readonly checkAgain: boolean;
 }
 
 /**
  * Per the PM (2026-12-10): no vote controls for NOT_ELIGIBLE (UNKNOWN keeps them; the plan
  * decides); the verify link only for a VERIFIED_HUMANS poll in the current generation; for an
- * earlier generation, say so instead.
+ * earlier generation, say so instead, with no Check again (nothing done now can change it).
  */
 export function voterOffer(gate: GateLabel, eligibility: Eligibility): VoterOffer {
   const refused = eligibility === 'NOT_ELIGIBLE';
   const biomapper = gate.label === 'VERIFIED_HUMANS';
   const current = biomapper && gate.currentGeneration;
+  const earlier = refused && biomapper && !gate.currentGeneration;
   return {
     vote: !refused,
     verify: refused && current,
-    earlier: refused && biomapper && !gate.currentGeneration,
-    checkAgain: (refused && current) || eligibility === 'UNKNOWN',
+    earlier,
+    checkAgain: (refused && !earlier) || eligibility === 'UNKNOWN',
   };
 }
 
