@@ -346,11 +346,15 @@ export class EfsFilesPoll extends EfsElement {
       after === 'ELIGIBLE' ? 'canVote' : after === 'NOT_ELIGIBLE' ? 'cannotVote' : 'failed';
     if (why === 'check')
       this.#recheck.set(changed ? said : after === 'UNKNOWN' ? 'failed' : 'same');
-    else if (changed && after !== 'UNKNOWN') this.#recheck.set(said);
+    // A return re-read that lands says its own change, else clears an older line (one that no
+    // longer holds); a failed one, above, leaves the line alone.
+    else this.#recheck.set(changed && after !== 'UNKNOWN' ? said : 'idle');
     await this.updateComplete;
-    // Focus was in what the re-read took away (the verify link, Check again): to the first Vote
-    // button, else the poll's title (2.4.3).
-    if (focused && !focused.isConnected) {
+    // Focus was in what the re-read took away (the verify link, Check again) and nothing has it
+    // now: to the first Vote button, else the poll's title (2.4.3). Focus the person has put
+    // elsewhere meanwhile stays there.
+    const now = document.activeElement;
+    if (focused && !focused.isConnected && (now === null || now === document.body)) {
       const vote = this.querySelector<HTMLElement>('wa-button.efs-poll-vote:not([disabled])');
       (vote ?? this.querySelector<HTMLElement>('.efs-poll-title'))?.focus();
     }

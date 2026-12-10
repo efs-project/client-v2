@@ -596,7 +596,8 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
     await withCountedPoll(chain, pins);
     const eligible = { value: false };
     const fail = { value: false };
-    await mockCount(page, pins, allPins(pins), { eligible, fail });
+    const hold: { until?: Promise<void> | undefined } = {};
+    const seen = await mockCount(page, pins, allPins(pins), { eligible, fail, hold });
     await open(page, chain);
     await connect(page);
     const caption = page.locator('.efs-view-caption');
@@ -625,13 +626,40 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
       'The count RPC gone: the poll, its choice and the verify line stay; "Couldn\'t check"',
     );
 
-    // Back, and verified meanwhile: Check again brings Vote.
+    // The RPC back, nothing changed: a return re-read that lands clears the old "Couldn't check".
     fail.value = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText('');
+    await expect(poll(page).locator('.efs-poll-verify-link')).toBeVisible();
+    chain.step('The RPC back, back on the page: the old "Couldn\'t check" line goes');
+
+    // Verified meanwhile, back on the page with a slow gate: the person puts focus elsewhere
+    // before the read lands, and it stays there (the Check again it was on is gone).
     eligible.value = true;
-    await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
+    const asked = () => seen.filter((m) => m === 'gate.asked').length;
+    const before = asked();
+    let release = () => {};
+    hold.until = new Promise<void>((r) => {
+      release = r;
+    });
+    await poll(page).locator('wa-button.efs-poll-eligibility-check').focus();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(asked).toBe(before + 1);
+    const wallet = page.locator('efs-wallet wa-button.efs-wallet-button');
+    await wallet.focus();
+    release();
+    hold.until = undefined;
     await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
-    await chain.idle(500);
-    chain.step('The RPC back, verified: Check again brings Vote');
+    await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText(
+      'Checked again: your account can vote in this poll now.',
+    );
+    await chain.idle(300);
+    expect(
+      await page.evaluate(
+        () => document.activeElement?.matches('efs-wallet wa-button.efs-wallet-button') ?? false,
+      ),
+    ).toBe(true);
+    chain.step('Verified meanwhile; back with focus moved on: Vote, and focus stays put');
   } finally {
     await chain.finish();
   }
