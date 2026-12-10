@@ -263,6 +263,12 @@ opens what it names). That is `/humanode/`: its poll's
 badge says "Test", and after a few seconds of "Reading the theme…" the folder shows the Dawn
 gradient theme in its box, below the line that says the folder's own look starts there.
 
+**Open this site with no wallet connected.** It reads this machine's chain, but a wallet on Humanode
+Testnet 5 has the same chain id (14853), so the page takes it as on this network and saving is on:
+a save or a vote would be sent to the real Testnet 5, for real eHMND (715,000 gwei a gas: about
+2,000 to 3,000 eHMND for a file), while the page reads only this machine and never sees it confirm.
+Nothing but the wallet's own prompt stops it.
+
 ## The funding table
 
 `--plan` ends with what to fund, for the whole pack (steps already sent included):
