@@ -715,6 +715,31 @@ efs-files-listing .efs-entry-name {
   margin-block: 0;
 }
 
+/* The whole card picks the account (James, 2026-12-10): the card takes the click (the button
+   inside, named by the account alone, is the control for the keyboard and screen readers). Hover
+   and focus mark the whole card. */
+.efs-dev-account {
+  padding-inline: var(--wa-space-xs);
+  border-radius: var(--wa-border-radius-s);
+  cursor: pointer;
+}
+
+.efs-dev-account:hover {
+  background: var(--wa-color-neutral-fill-quiet);
+}
+
+/* The focus ring moves from the name to the card only where :has() can draw it there. */
+@supports selector(:has(*)) {
+  .efs-dev-account > .efs-entry-open:focus-visible {
+    outline: none;
+  }
+
+  .efs-dev-account:has(> .efs-entry-open:focus-visible) {
+    outline: var(--wa-focus-ring);
+    outline-offset: var(--wa-focus-ring-offset);
+  }
+}
+
 .efs-wallet-option img {
   inline-size: 1.5rem;
   block-size: 1.5rem;

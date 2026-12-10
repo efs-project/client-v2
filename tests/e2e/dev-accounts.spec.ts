@@ -68,7 +68,15 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
         hasText: 'EFS dev accounts',
       }),
     ).toHaveCount(0);
-    await press(devSection.locator('button.efs-entry-open', { hasText: SATOSHI.name }));
+    // The whole card picks (James, 2026-12-10): a click on its note, not its name, picks Satoshi.
+    // The name stays a button of its own, for the keyboard (the switch below presses it).
+    await expect(
+      devSection.locator('li.efs-dev-account', { hasText: SATOSHI.name }).getByRole('button'),
+    ).toHaveAccessibleName(SATOSHI.name);
+    await devSection
+      .locator('li.efs-dev-account', { hasText: SATOSHI.name })
+      .locator('.efs-dev-deployer')
+      .click();
     await expect(walletButton).toContainText(SATOSHI.name);
     await expect(page.locator('wa-dialog.efs-dev-accounts')).toHaveCount(0);
     await page.keyboard.press('Escape');

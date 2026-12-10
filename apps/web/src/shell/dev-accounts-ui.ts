@@ -37,12 +37,14 @@ export function devAccountList(
 ) {
   return html`<ul class="efs-entries efs-dev-account-list" role="list">
     ${accounts.map(
-      (a) => html`<li class="efs-entry efs-dev-account">
+      // The whole card picks the account (James, 2026-12-10): its click handler is the card's, so
+      // the address and notes are part of the target. The button inside stays the one control
+      // (named by the account alone) for the keyboard and screen readers; its click bubbles here.
+      (a) => html`<li class="efs-entry efs-dev-account" @click=${() => pick(a)}>
         <button
           type="button"
           class="efs-entry-open"
           aria-current=${a.address === current ? 'true' : 'false'}
-          @click=${() => pick(a)}
         >
           ${appIcon('wallet')}
           <span class="efs-entry-name" translate="no">${a.name}</span>
