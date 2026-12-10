@@ -76,7 +76,7 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     await devSection
       .locator('li.efs-dev-account', { hasText: SATOSHI.name })
       .locator('.efs-dev-deployer')
-      .click();
+      .click(); // press-raw: a paragraph in the card, not a button: the card takes the click
     await expect(walletButton).toContainText(SATOSHI.name);
     await expect(page.locator('wa-dialog.efs-dev-accounts')).toHaveCount(0);
     await page.keyboard.press('Escape');

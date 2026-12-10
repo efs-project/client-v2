@@ -30,6 +30,8 @@ import { paneWidths, STRIP_REM } from './pane-widths.ts';
 
 /** A view's minimum width side by side when it names none. */
 const MIN_PANE_REM = 18;
+/** Web Awesome's divider (`--divider-width`, 4px): each one takes its width from the panes. */
+const DIVIDER_PX = 4;
 export class EfsPaneHost extends EfsElement {
   static override properties = {
     panes: { attribute: false },
@@ -95,8 +97,10 @@ export class EfsPaneHost extends EfsElement {
     // changes because a view rests or wakes, only with the width.
     const measure = (width: number) => {
       const rem = this.#rem();
-      const needed = (this.panes ?? []).reduce((sum, pane) => sum + this.#min(pane), 0);
-      this.#wide.set(width >= Math.max(needed, MIN_PANE_REM) * rem);
+      const panes = this.panes ?? [];
+      const needed = panes.reduce((sum, pane) => sum + this.#min(pane), 0);
+      const dividers = Math.max(0, panes.length - 1) * DIVIDER_PX;
+      this.#wide.set(width >= Math.max(needed, MIN_PANE_REM) * rem + dividers);
       this.#width.set(width / rem);
     };
     // Decide before the first render when the width is already known (it usually is).
@@ -211,7 +215,10 @@ export class EfsPaneHost extends EfsElement {
     }));
     const startRests = this.#resting(first);
     const endRests = rest.length === 1 && this.#resting(rest[0] as PaneSpec);
-    const floorRest = rest.reduce((sum, pane) => sum + this.#floor(pane), 0);
+    // Each divider takes its width from the panes: they are laid out in what the dividers leave.
+    const divider = DIVIDER_PX / this.#rem();
+    const floorRest =
+      rest.reduce((sum, pane) => sum + this.#floor(pane), 0) + (rest.length - 1) * divider;
     const moved = this.#moved.get(depth);
     const firstWidth = startRests
       ? STRIP_REM
@@ -219,10 +226,12 @@ export class EfsPaneHost extends EfsElement {
         ? width - STRIP_REM
         : Math.min(
             Math.max(
-              moved === undefined ? (paneWidths(fits, width)[0] ?? 0) : moved / this.#rem(),
+              moved === undefined
+                ? (paneWidths(fits, width - divider * rest.length)[0] ?? 0)
+                : moved / this.#rem(),
               this.#floor(first),
             ),
-            width - floorRest,
+            width - divider - floorRest,
           );
     const position = width > 0 ? Math.min(100, Math.max(0, (firstWidth / width) * 100)) : 50;
     this.#rendered.set(depth, position);
@@ -236,10 +245,13 @@ export class EfsPaneHost extends EfsElement {
     // Web Awesome clamps its primary panel (the start one when there is none).
     const clamp =
       primary === 'end' && lone
-        ? { min: `${this.#floor(lone)}rem`, max: `calc(100% - ${this.#floor(first)}rem)` }
+        ? {
+            min: `${this.#floor(lone)}rem`,
+            max: `calc(100% - ${this.#floor(first)}rem - ${DIVIDER_PX}px)`,
+          }
         : {
             min: `${this.#floor(first)}rem`,
-            max: startRests ? `${STRIP_REM}rem` : `calc(100% - ${floorRest}rem)`,
+            max: startRests ? `${STRIP_REM}rem` : `calc(100% - ${floorRest}rem - ${DIVIDER_PX}px)`,
           };
     this.#clamps.set(depth, clamp);
     return html`<wa-split-panel
@@ -251,7 +263,7 @@ export class EfsPaneHost extends EfsElement {
       @wa-reposition=${(event: Event) => this.#onReposition(event, depth)}
     >
       <div slot="start" class="efs-split-slot">${this.#pane(first, startRests)}</div>
-      <div slot="end" class="efs-split-slot">${this.#split(rest, width - firstWidth, depth + 1)}</div>
+      <div slot="end" class="efs-split-slot">${this.#split(rest, width - firstWidth - divider, depth + 1)}</div>
     </wa-split-panel>`;
   }
 
@@ -266,9 +278,9 @@ export class EfsPaneHost extends EfsElement {
     const position = split.position;
     const rendered = this.#rendered.get(depth);
     if (rendered === undefined || Math.abs(position - rendered) < 0.5) return;
-    // The pane before the divider, as wide as the person made it (whichever side is primary).
-    const start = split.shadowRoot?.querySelector<HTMLElement>('[part~="start"]');
-    const px = start?.getBoundingClientRect().width ?? (position / 100) * split.clientWidth;
+    // The pane before the divider, as wide as the person made it, from the position itself: the
+    // panel's own box isn't laid out at its new width yet when this fires.
+    const px = (position / 100) * split.getBoundingClientRect().width;
     this.#moved.set(depth, px);
     this.#rendered.set(depth, position);
   }

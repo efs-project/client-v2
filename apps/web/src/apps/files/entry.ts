@@ -31,14 +31,14 @@ const DEFAULT_LAYOUT: PaneLayout = {
 
 /**
  * Minimum widths side by side, in rem. Entries: a file name of about 24 characters on one line with
- * its kind and size beside it. 16 + 26 + 18 = 60 rem fits beside the navigation at 1280 px, not at
- * 1024 px, where the panes are tabs. Entries is the list (it keeps its own width); the Overview and
+ * its kind and size beside it. 15 + 26 + 18 = 59 rem and two 4px dividers fit beside the navigation
+ * at 1280 px, not at 1024 px, where the panes are tabs. Entries is the list (it keeps its own width); the Overview and
  * the Preview read, and share what is left (pane-host.ts, Material 3's fixed and flexible panes).
  */
 const PREVIEW_RESTS: ReadonlySet<string> = new Set(['preview']);
 const NOTHING_RESTS: ReadonlySet<string> = new Set();
 
-const MIN_REM = { overview: 16, entries: 26, preview: 18 } as const;
+const MIN_REM = { overview: 15, entries: 26, preview: 18 } as const;
 
 /**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
