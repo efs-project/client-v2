@@ -233,6 +233,44 @@ export function placesOf(
   }
 }
 
+/**
+ * How a request gets its Lens. `folder`: through that folder's own place Lens, never the one on
+ * screen (the listing may already be reading another folder). `shown`: the request's own Lens, or
+ * else the one the person sees the file through (a version of the file shown). `none`: no Lens
+ * decides it (a tag, a label, another location: the writer's own statement).
+ */
+export function lensSource(
+  r: FolderRequest,
+): { readonly from: 'folder'; readonly folder: ParentRef } | { readonly from: 'shown' | 'none' } {
+  switch (r.kind) {
+    case 'createFolder':
+    case 'createFile':
+      return { from: 'folder', folder: r.folder };
+    case 'rename':
+      return { from: 'folder', folder: r.from.folder };
+    case 'move': {
+      const first = r.moves[0];
+      return first ? { from: 'folder', folder: first.from.folder } : { from: 'none' };
+    }
+    case 'remove':
+    case 'restore':
+    case 'unhide':
+    case 'hide': {
+      const first = r.entries[0];
+      return first ? { from: 'folder', folder: first.folder } : { from: 'none' };
+    }
+    case 'newVersion':
+    case 'adopt':
+      return { from: 'shown' };
+    case 'addLocation':
+    case 'tag':
+    case 'label':
+    case 'same':
+    case 'broader':
+      return { from: 'none' };
+  }
+}
+
 /** The file a request saves a version of (held by the file, as an edit is); else undefined. */
 export function fileOf(r: FolderRequest): string | undefined {
   return r.kind === 'newVersion' || r.kind === 'adopt' ? r.file.subject.toLowerCase() : undefined;

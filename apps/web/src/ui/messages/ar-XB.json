@@ -418,6 +418,7 @@
   "files.save.planning": "\u202EPreparing…\u202C",
   "files.save.close": "\u202EClose\u202C",
   "files.save.planFailed": "\u202ECouldn't prepare this (\u202C{$code}\u202E). Nothing was sent.\u202C",
+  "files.save.notReady": "\u202EThis page is still reading what it needs to prepare this. Nothing was sent. Try again in a moment.\u202C",
   "files.save.hiddenBy": "{$author}\u202E blocked the name \u202C{$name}\u202E here, so this view shows nothing at it.\u202C",
   "files.save.createsFolder": "\u202ECreates the folder \u202C{$name}\u202E in \u202C{$folder}\u202E.\u202C",
   "files.rename.review": "\u202ERename \u202C{$from}\u202E to \u202C{$to}\u202E. Links to it keep working. Links that use its old path won't find it there.\u202C",

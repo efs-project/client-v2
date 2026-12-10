@@ -436,3 +436,15 @@ Each operation is recorded once against the SDK's fixture chain (`pnpm transcrip
 - **Filter by kind:** a PARTIAL filtered page shows "Keep looking", never "No folders".
 - **Name rules:** each `checkName` rule maps to its message. A mutation check confirms a rule's message is the one shown.
 - **Accessibility and layout:** keyboard-only rename (F2, Enter, Escape) and remove; axe in light and dark; 320 px with no sideways scroll.
+
+## Known and accepted
+
+The PM accepted these as they are in the review of the 032f237 re-pin (2026-12-10). No code is planned for them now.
+
+- **The tree checks a node's leaf state when Web Awesome's `wa-collapse` arrives, not when the node was drawn.** A node read as a leaf loses its expander, and that collapse isn't the person's, so the node stays open. A forced re-read landing between the draw and the event could still read as the person closing it.
+- **A listing keeps its rows on screen while the same folder is read again.** That includes a Lens change (connecting) and a kind filter change, until the new read answers. Only the rows stay: every write plans through a fresh Lens, built from its own folder (`lensSource` in `folder-requests.ts`).
+- **Every move to another folder shows "Reading this folder…" first, Back and Forward included.** A themed folder's Overview clears for that moment too. Before, the folder left behind showed its rows, README and theme under the new folder's name, and the create dialogs targeted it. A per-folder cache is a speed lever for after the demo.
+
+Two rules keep the wrong-folder write from coming back:
+- The create controls (New folder, New text file, Upload, and a drop) are offered only while the folder on screen is the one navigation is on.
+- Every row dialog plans through its own entry's folder. With nothing ready to plan through, the dialog says so ("This page is still reading…") and never stays silent.

@@ -7,6 +7,7 @@ import {
   type FolderPlanners,
   fileOf,
   folderHold,
+  lensSource,
   nameRuleMessage,
   placesOf,
   planRequest,
@@ -20,6 +21,55 @@ const efs = {} as Efs;
 const writer = {} as EfsWriter;
 const lens = { principals: [] } as unknown as Lens;
 const signal = new AbortController().signal;
+
+describe('lensSource: a request is planned through its own folder, never the one on screen', () => {
+  const other = { kind: 'folder', directory: `0x${'E2'.repeat(32)}` } as FolderRef;
+  const entry = { folder: other, name: 'a.txt' };
+  it('a new entry, and every row operation, take the Lens of the folder they act in', () => {
+    expect(lensSource({ kind: 'createFolder', folder, name: 'x' })).toEqual({
+      from: 'folder',
+      folder,
+    });
+    expect(
+      lensSource({
+        kind: 'createFile',
+        folder,
+        name: 'x',
+        content: new Uint8Array(),
+        mediaType: '',
+      }),
+    ).toEqual({ from: 'folder', folder });
+    expect(lensSource({ kind: 'rename', from: entry, to: 'b.txt' })).toEqual({
+      from: 'folder',
+      folder: other,
+    });
+    expect(
+      lensSource({ kind: 'move', moves: [{ from: entry, isFolder: false }], to: folder }),
+    ).toEqual({ from: 'folder', folder: other });
+    for (const kind of ['restore', 'unhide', 'hide'] as const)
+      expect(lensSource({ kind, entries: [entry] })).toEqual({ from: 'folder', folder: other });
+    expect(lensSource({ kind: 'remove', entries: [entry], hide: false })).toEqual({
+      from: 'folder',
+      folder: other,
+    });
+  });
+  it("a version of the file shown uses its own Lens or the one it's seen through; a tag needs none", () => {
+    expect(
+      lensSource({
+        kind: 'adopt',
+        file: { subject: DIR } as never,
+        revision: DIR as never,
+        name: 'a.txt',
+      }),
+    ).toEqual({ from: 'shown' });
+    expect(lensSource({ kind: 'tag', place: {} as never, targets: [], stance: 'tag' })).toEqual({
+      from: 'none',
+    });
+    expect(lensSource({ kind: 'label', place: ['a'], lang: 'en', text: 'A' })).toEqual({
+      from: 'none',
+    });
+  });
+});
 
 describe('placesOf', () => {
   it('lower-cases the folder id and keeps the name exactly', () => {

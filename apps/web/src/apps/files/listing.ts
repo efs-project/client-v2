@@ -528,6 +528,11 @@ export class EfsFilesListing extends EfsElement {
   }
 
   /** The place listed: the last folder opened, else the trail's start (an address, or the root). */
+  /** Whether `folder` (the one read) is the one navigation is on now. */
+  #onScreen(folder: ParentRef): boolean {
+    return sameParent(folder, this.#folder(this.#efs));
+  }
+
   #folder(efs: Efs | undefined): ParentRef | undefined {
     if (!efs) return undefined;
     return this.nav.path.get().at(-1)?.folder ?? this.nav.base.get() ?? rootFolder(efs);
@@ -1199,7 +1204,9 @@ export class EfsFilesListing extends EfsElement {
     const efs = this.#efs;
     // A shared path nobody has put anything at yet is an empty page (`unregistered`): it takes
     // writes too, and the first one registers it.
-    const place = s?.phase === 'page' ? s.folder : undefined;
+    // Only while it is the folder navigation is on: the create dialogs take their target from
+    // here and their name from navigation, so one named for a folder never writes in another.
+    const place = s?.phase === 'page' && this.#onScreen(s.folder) ? s.folder : undefined;
     // Writes need the place's chain key (an address's is read lazily): until then, read-only.
     const folder = place && this.#keyOf(place) !== undefined ? place : undefined;
     const ready = this.host.saving.availability.get().status !== 'SHARED_GATEWAY';
@@ -1384,7 +1391,8 @@ export class EfsFilesListing extends EfsElement {
       return;
     }
     this.#uploadNote.set(undefined);
-    if (this.#keyOf(s.folder) === undefined) return;
+    // A drop lands here from the page too: never into a folder navigation has already left.
+    if (!this.#onScreen(s.folder) || this.#keyOf(s.folder) === undefined) return;
     const { normalizeMediaType } = await import('@efs/sdk/files');
     const base = {
       kind: 'upload',

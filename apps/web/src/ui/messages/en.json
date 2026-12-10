@@ -418,6 +418,7 @@
   "files.save.planning": "Preparing…",
   "files.save.close": "Close",
   "files.save.planFailed": "Couldn't prepare this ({$code}). Nothing was sent.",
+  "files.save.notReady": "This page is still reading what it needs to prepare this. Nothing was sent. Try again in a moment.",
   "files.save.hiddenBy": "{$author} blocked the name {$name} here, so this view shows nothing at it.",
   "files.save.createsFolder": "Creates the folder {$name} in {$folder}.",
   "files.rename.review": "Rename {$from} to {$to}. Links to it keep working. Links that use its old path won't find it there.",

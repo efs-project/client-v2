@@ -51,7 +51,8 @@ export async function seededRandom(page: Page): Promise<void> {
   });
 }
 
-export async function openRoot(page: Page, chain: TestChain): Promise<void> {
+/** The realm root, as a guest: nothing connected. */
+export async function openRootAsGuest(page: Page, chain: TestChain): Promise<void> {
   await seededRandom(page);
   await chain.attach(page);
   await serveConfig(page);
@@ -60,6 +61,10 @@ export async function openRoot(page: Page, chain: TestChain): Promise<void> {
   await booted(page);
   // The fixture seed's files sit at the Realm root (efs-fixture-seed/6; before it, in docs/).
   await expect(row(page, 'readme.txt')).toBeVisible();
+}
+
+export async function openRoot(page: Page, chain: TestChain): Promise<void> {
+  await openRootAsGuest(page, chain);
   await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
   await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
     /Your wallet is on .*Testnet/,

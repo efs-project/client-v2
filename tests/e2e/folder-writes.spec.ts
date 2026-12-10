@@ -25,6 +25,7 @@ import {
   fileAtRoot,
   moveHere,
   openRoot,
+  openRootAsGuest,
   picker,
   pickerRow,
   row,
@@ -167,6 +168,55 @@ test('storage lost right after a send: "couldn\'t confirm", never "nothing was s
   }
 });
 
+test('Rename opened in one folder, then Back into another whose reads are held: Review plans the rename where it was opened', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-rename-after-back',
+    "draft.txt by anvil #6 at the root, docs/ by #0. Into docs/ and back; Rename draft.txt, then the browser's Back into docs/ with docs/'s reads held, and Review: the rename is planned at the root, through the root's Lens (never the listing's, which is between folders). Not sent.",
+  );
+  try {
+    await withDocs(chain);
+    await fileAtRoot(chain, 6, 'draft.txt', 'first words\n');
+    await openRoot(page, chain);
+    await press(row(page, 'docs').locator('button.efs-entry-open'));
+    await expect(entries(page)).toContainText('This folder is empty.');
+    await press(page.locator('efs-files-view wa-breadcrumb-item').first());
+    await expect(row(page, 'draft.txt')).toBeVisible();
+    chain.step('Into docs/ and back to the root');
+
+    await press(row(page, 'draft.txt').locator('wa-button.efs-entry-rename'));
+    await dialog(page).locator('wa-input.efs-folder-name input').fill('final.txt');
+    // Back into docs/, its reads held: the listing on screen is between folders.
+    const docs = (chain.ids.docs as string).slice(2).toLowerCase();
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const hold = async (route: import('@playwright/test').Route) => {
+      if (route.request().postData()?.toLowerCase().includes(docs)) await answered;
+      await route.fallback();
+    };
+    await page.route('**/*', hold);
+    await page.goBack();
+    await expect
+      .poll(() => new URL(page.url()).hash)
+      .toBe(`#/${objectLink(chain.ids.docs as string)}`);
+    await expect(entries(page)).toContainText('Reading this folder\u2026');
+    await press(dialog(page).locator('wa-button.efs-folder-review'));
+    await expect(dialog(page)).toContainText(/Rename\W+draft\.txt\W+to\W+final\.txt/);
+    expect(sendRequests(chain)).toHaveLength(0);
+    answer();
+    await page.unroute('**/*', hold);
+    await chain.idle(500);
+    chain.step(
+      'Rename draft.txt, Back into docs/ (held), Review: the rename is planned at the root',
+    );
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('Rename: the review says links keep working and what the old name shows after; the file link still opens it', async ({
   page,
 }) => {
@@ -175,8 +225,9 @@ test('Rename: the review says links keep working and what the old name shows aft
     await fileAtRoot(chain, 6, 'draft.txt', 'first words\n');
     await openRoot(page, chain);
     await expect(row(page, 'draft.txt').locator('.efs-entry-whose')).toHaveText('yours');
-    // Another author's entries have no Rename or Remove.
-    await expect(row(page, 'docs').locator('wa-button.efs-entry-rename')).toHaveCount(0);
+    // Another author's entries have no Rename or Remove (the seed's readme.txt, by #0).
+    await expect(row(page, 'readme.txt')).toBeVisible();
+    await expect(row(page, 'readme.txt').locator('wa-button.efs-entry-rename')).toHaveCount(0);
     await press(row(page, 'draft.txt').locator('wa-button.efs-entry-rename'));
     const name = dialog(page).locator('wa-input.efs-folder-name input');
     await expect(name).toHaveValue('draft.txt');
@@ -485,6 +536,12 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
     await page.route('**/*', hold);
     await press(row(page, 'docs').locator('button.efs-entry-open'));
     await expect(page.locator('efs-files-view wa-breadcrumb-item').last()).toContainText('docs');
+    // Nothing that writes in the folder is offered for the root's rows under docs/'s name.
+    await expect(
+      entries(page).locator(
+        'wa-button.efs-new-folder, wa-button.efs-new-file, wa-button.efs-upload',
+      ),
+    ).toHaveCount(0, { timeout: 2_000 });
     await expect(entries(page).locator('.efs-entry')).toHaveCount(0, { timeout: 2_000 });
     await expect(entries(page)).toContainText('Reading this folder\u2026');
     answer();
@@ -1453,6 +1510,40 @@ test('the folder tree: read as it opens, follows the trail both ways, leaves onl
     await expect(entries(page)).toContainText('This folder is empty.');
     await chain.idle(500);
     chain.step('Keyboard: Enter on archive/ in the tree opens it');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("the tree's root, read as a leaf for a guest, opens with the person's own folders once they connect", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-tree-leaf-connect',
+    "inbox/ and archive/ by anvil #6 at the root. A guest's Lens has no folder at the root, so the tree reads the root as a leaf (no expander); connecting as #6 lists #6's folders under it, open.",
+  );
+  try {
+    await withInbox(chain);
+    await openRootAsGuest(page, chain);
+    const root = treeFolder(page, 'Root');
+    // Read, and a leaf: no folder below it, and nothing still reading.
+    await expect(root).toBeVisible();
+    await expect(root.locator('wa-tree-item')).toHaveCount(0);
+    await expect(root).not.toHaveAttribute('expanded');
+    await chain.idle(500);
+    await expect(root.locator('wa-tree-item')).toHaveCount(0);
+    chain.step("As a guest: the tree's root is a leaf");
+
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
+      /Your wallet is on .*Testnet/,
+    );
+    await page.keyboard.press('Escape');
+    await expect(treeFolder(page, 'inbox')).toBeVisible();
+    await expect(treeFolder(page, 'archive')).toBeVisible();
+    await expect(root).toHaveAttribute('expanded', '');
+    await chain.idle(500);
+    chain.step("Connected as #6: the root is open, with #6's inbox/ and archive/");
   } finally {
     await chain.finish();
   }

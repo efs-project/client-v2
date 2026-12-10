@@ -118,6 +118,36 @@ describe('openReader', () => {
     expect(open.efs.gateways.allowInsecureHttp ?? false).toBe(false);
   });
 
+  it("refuses a deployment whose ledger isn't the network's core (and one on another chain)", async () => {
+    const deployment = readFileSync(
+      `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/deployment.json`,
+      'utf8',
+    );
+    const signal = new AbortController().signal;
+    const other = `0x${'ab'.repeat(20)}`;
+    const net = network();
+    const wrongCore = {
+      ...net,
+      definition: { ...net.definition, core: other },
+    } as EffectiveNetwork;
+    expect(await openReader(wrongCore, BASE, signal, respond(deployment))).toEqual({
+      status: 'DEPLOYMENT_MISMATCH',
+      field: 'core',
+      expected: other,
+      actual: FIXTURE_CORE,
+    });
+    const wrongChain = {
+      ...net,
+      definition: { ...net.definition, chainId: 1 },
+    } as EffectiveNetwork;
+    expect(await openReader(wrongChain, BASE, signal, respond(deployment))).toEqual({
+      status: 'DEPLOYMENT_MISMATCH',
+      field: 'chainId',
+      expected: '1',
+      actual: '31337',
+    });
+  });
+
   it('reports a document the SDK rejects as invalid', async () => {
     const result = await openReader(
       network(),

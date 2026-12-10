@@ -72,6 +72,7 @@ import {
   fileOf,
   folderHold,
   folderKey,
+  lensSource,
   nameRuleMessage,
   type ParentKeyOf,
   placesOf,
@@ -827,15 +828,28 @@ export class EfsFolderSave extends EfsElement {
 
   async #plan(request: FolderRequest): Promise<void> {
     const efs = this.efs;
-    // A request into a folder is planned through that folder's own Lens, made for this SDK
-    // instance: the listing's may be for another folder or a reader session being rebuilt (a
-    // gateway added from inside the dialog), and a save must never land where it wasn't asked.
-    const lens =
-      efs && (request.kind === 'createFile' || request.kind === 'createFolder')
-        ? placeLens(efs, request.folder, readerOf(this.host))
-        : this.lens;
     const signal = this.#controller?.signal;
-    if (!efs || !lens || !signal) return;
+    if (!signal) return;
+    // A request in a folder (a new entry, or entries of its own) is planned through that folder's
+    // own Lens, made for this SDK instance: the one on screen may be for another folder already
+    // (a move while the dialog is open) or a reader session being rebuilt (a gateway added from
+    // inside the dialog), and a save must never land where it wasn't asked.
+    const source = lensSource(request);
+    const lens: Lens | undefined = !efs
+      ? undefined
+      : source.from === 'folder'
+        ? placeLens(efs, source.folder, readerOf(this.host))
+        : source.from === 'shown'
+          ? ((request.kind === 'newVersion' || request.kind === 'adopt'
+              ? request.lens
+              : undefined) ?? this.lens)
+          : efs.lens.default;
+    if (!efs || !lens) {
+      // Never nothing: the reads this needs aren't ready (the page is between folders, or the
+      // network's session is being rebuilt), so nothing was planned, and the dialog says so.
+      this.#phase.set({ phase: 'plan-failed', request, code: 'NOT_READY' });
+      return;
+    }
     // How many plans this opening made, on the element (data-plans): a second plan racing the
     // first could overwrite a review that's already being sent, so the tests count them.
     this.#plans++;
@@ -3416,30 +3430,33 @@ export class EfsFolderSave extends EfsElement {
           const badLocator = s.code === 'BAD_LOCATOR' || privateHost;
           const message = noWallet
             ? t('files.save.connect')
-            : intoItself
-              ? t('files.move.intoSelf')
-              : baseChanged
-                ? t('files.version.baseChanged')
-                : unchanged
-                  ? t(
-                      s.request.kind === 'adopt'
-                        ? 'files.adopt.unchanged'
-                        : 'files.version.unchanged',
-                    )
-                  : s.code === 'NOT_A_REVISION'
-                    ? t('files.adopt.notARevision')
-                    : tooLarge
-                      ? t('files.upload.tooLarge')
-                      : privateHost
-                        ? t('files.link.privateHost')
-                        : badLocator
-                          ? t('files.link.invalid')
-                          : s.feeSchedule
-                            ? t(
-                                feeScheduleCopy(s.feeSchedule, this.host.translator.locale).id,
-                                feeScheduleCopy(s.feeSchedule, this.host.translator.locale).values,
-                              )
-                            : t('files.save.planFailed', { code: s.code });
+            : s.code === 'NOT_READY'
+              ? t('files.save.notReady')
+              : intoItself
+                ? t('files.move.intoSelf')
+                : baseChanged
+                  ? t('files.version.baseChanged')
+                  : unchanged
+                    ? t(
+                        s.request.kind === 'adopt'
+                          ? 'files.adopt.unchanged'
+                          : 'files.version.unchanged',
+                      )
+                    : s.code === 'NOT_A_REVISION'
+                      ? t('files.adopt.notARevision')
+                      : tooLarge
+                        ? t('files.upload.tooLarge')
+                        : privateHost
+                          ? t('files.link.privateHost')
+                          : badLocator
+                            ? t('files.link.invalid')
+                            : s.feeSchedule
+                              ? t(
+                                  feeScheduleCopy(s.feeSchedule, this.host.translator.locale).id,
+                                  feeScheduleCopy(s.feeSchedule, this.host.translator.locale)
+                                    .values,
+                                )
+                              : t('files.save.planFailed', { code: s.code });
           // Too large for the chain, or an address the SDK refused: link it instead, or fix it.
           const relink =
             isUpload(ask) &&
