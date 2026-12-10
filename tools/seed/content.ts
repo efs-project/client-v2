@@ -17,9 +17,12 @@
 //     edit    { file: <file step>, text }      a new revision of the curator's own file
 //     adopt   { revision: <file or edit step> } use that revision as the curator's version
 //     poll    { in: <folder step>, name, question, choices: [{ label, target: <file or edit step> }…],
-//               gate: "test" | "biomapper" }   a one-person-one-vote poll file (efs-poll/1, the SDK's
-//               Biomapper integration) counted by contracts-v2's GatedPoll; its bytes are made when
-//               it is planned (the counter, the gate and the scope are read from the chain then)
+//               gate: "test" | "biomapper", countedOn?: <chain id> }   a one-person-one-vote poll
+//               file (efs-poll/1, the SDK's Biomapper integration) counted by contracts-v2's
+//               GatedPoll; its bytes are made when it is planned (the counter, the gate and the
+//               scope are read from the chain then). `countedOn` (a chain id, never an address)
+//               says which chain must count it: the seed refuses to run, before any step is sent,
+//               unless its count chain is exactly that one (--count-rpc, or the files chain)
 //     vote    { poll: <poll step>, choice: <index> }   the curator's vote, one plain call (not journaled:
 //               a re-run reads the vote first and sends nothing when it is already this one)
 //   extends   optional: another content folder beside this one (its name only); its curators and
@@ -128,6 +131,8 @@ export type Step =
       readonly question: string;
       readonly choices: readonly { readonly label: string; readonly target: string }[];
       readonly gate: PollGate;
+      /** The chain that must count this poll (PM 2026-12-09): the run refuses any other. */
+      readonly countedOn?: number;
     }
   | {
       readonly id: string;
@@ -398,6 +403,11 @@ export function parseSeed(
         });
         if (s.gate !== 'test' && s.gate !== 'biomapper')
           fail(`${where}.gate`, 'expected "test" or "biomapper"');
+        if (
+          s.countedOn !== undefined &&
+          !(Number.isSafeInteger(s.countedOn) && (s.countedOn as number) > 0)
+        )
+          fail(`${where}.countedOn`, 'expected a chain id (a positive whole number)');
         step = {
           id,
           by,
@@ -407,6 +417,7 @@ export function parseSeed(
           question: str(s.question, `${where}.question`),
           choices,
           gate: s.gate as PollGate,
+          ...(s.countedOn === undefined ? {} : { countedOn: s.countedOn as number }),
         };
         polls.set(id, choices.length);
         break;

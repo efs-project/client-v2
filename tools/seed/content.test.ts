@@ -181,7 +181,33 @@ describe('the live demo pack (PM 2026-12-09)', () => {
     );
     const added = live.steps.slice(library.steps.length);
     expect(added.map((s) => [s.id, s.do])).toEqual([['view-poll', 'poll']]);
-    expect(added[0]).toMatchObject({ gate: 'biomapper' });
+    expect(added[0]).toMatchObject({ gate: 'biomapper', countedOn: 5234 });
     expect(live.steps.some((s) => s.do === 'vote')).toBe(false);
+  });
+
+  it("a poll step's countedOn is a chain id, and enters the step (so its digest)", () => {
+    const x2 = { ...file, id: 'y', name: 'y.md' };
+    const poll = {
+      id: 'p',
+      by: 'a',
+      do: 'poll',
+      in: 'f',
+      name: 'view.poll.json',
+      question: 'Which?',
+      choices: [
+        { label: 'X', target: 'x' },
+        { label: 'Y', target: 'y' },
+      ],
+      gate: 'biomapper',
+    };
+    const plain = parseSeed(doc([folder, file, x2, poll]), read);
+    expect(plain.steps[3]).not.toHaveProperty('countedOn');
+    const counted = parseSeed(doc([folder, file, x2, { ...poll, countedOn: 5234 }]), read);
+    expect(counted.steps[3]).toMatchObject({ countedOn: 5234 });
+    expect(counted.digest).not.toBe(plain.digest);
+    for (const bad of [0, -1, 1.5, '5234', '0x877bb6c2d22918563c4688e68b62c2f678cc0bfd'])
+      expect(() => parseSeed(doc([folder, file, x2, { ...poll, countedOn: bad }]), read)).toThrow(
+        /countedOn.*expected a chain id/,
+      );
   });
 });

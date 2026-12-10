@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { parseSeed } from './content.ts';
 import type { StepRecord } from './progress.ts';
-import { coins, costPlan, fundingTable, type GasReference, isLoopback } from './seed.ts';
+import {
+  coins,
+  costPlan,
+  countRpcRefusal,
+  fundingTable,
+  type GasReference,
+  isLoopback,
+} from './seed.ts';
 
 const seed = parseSeed(
   {
@@ -160,5 +167,34 @@ describe('demo keys stay on test networks', () => {
     expect(TEST_CHAIN_IDS.has(14853)).toBe(true);
     expect(TEST_CHAIN_IDS.has(11155111)).toBe(true);
     expect(TEST_CHAIN_IDS.has(1)).toBe(false);
+  });
+});
+
+describe('a count RPC while the files chain is live (PM 2026-12-09)', () => {
+  const at = (u: string, clientVersion?: string, filesLoopback = false) =>
+    countRpcRefusal({
+      filesLoopback,
+      countUrl: new URL(u),
+      clientVersion,
+      from: 'EFS_SEED_COUNT_RPC',
+    });
+  it('refuses one on this machine, naming where it came from', () => {
+    expect(at('http://127.0.0.1:8545/')).toMatch(
+      /^EFS_SEED_COUNT_RPC http:\/\/127\.0\.0\.1:8545\/ is this machine, but the files chain is a live network/,
+    );
+    expect(at('http://localhost:9545/', 'Geth/v1')).toMatch(/is this machine/);
+  });
+  it('refuses an anvil or Hardhat node anywhere', () => {
+    expect(at('https://rpc.example.net/', 'anvil/v1.8.3')).toMatch(
+      /answers as a local node \(anvil\/v1\.8\.3\)/,
+    );
+    expect(at('https://rpc.example.net/', 'HardhatNetwork/2.22.0/@ethereumjs/vm/7')).toMatch(
+      /local node/,
+    );
+  });
+  it('allows a remote real node, and anything while the files chain is this machine (a rehearsal)', () => {
+    expect(at('https://rpc.example.net/', 'humanode-peer/0.1')).toBeUndefined();
+    expect(at('https://rpc.example.net/', undefined)).toBeUndefined();
+    expect(at('http://127.0.0.1:8545/', 'anvil/v1.8.3', true)).toBeUndefined();
   });
 });

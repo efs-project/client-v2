@@ -22,8 +22,12 @@ import { allowInTestGate, type Eip1193Like, ensurePollContracts } from './poll/c
 import {
   type CountPins,
   checkCountPins,
+  countedOnRefusal,
+  countedPollRefusal,
   countPins,
   describePinCheck,
+  generationRefusal,
+  pinCheckRefusal,
   readCountGeneration,
 } from './poll/count-pins.ts';
 import type { Progress, StepOut, StepRecord, TxRecord } from './progress.ts';
@@ -149,11 +153,29 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     if (!w) throw new SeedStop(`no wallet on chain ${o.countChain.chainId}: nothing is sent there`);
     return w;
   };
+  // Whether a step of this run has started sending: a stop after that can't say "Nothing was sent".
+  let sentThisRun = false;
+  const put = (id: string, r: StepRecord) => {
+    if (r.state === 'started') sentThisRun = true;
+    o.progress.put(id, r);
+  };
+  const nothingSent = () =>
+    sentThisRun
+      ? 'This step sent nothing; the steps before it in this run are saved.'
+      : 'Nothing was sent.';
+
+  // A poll step that names its count chain refuses any other, before anything is sent.
+  const wrongChain = countedOnRefusal(o.seed.steps, efs.deployment.chainId, o.countChain?.chainId);
+  if (wrongChain) throw new SeedStop(`${wrongChain}. ${nothingSent()}`);
+  if (o.countChain && o.countPins && o.countPins.chainId !== o.countChain.chainId)
+    throw new SeedStop(
+      `the pins given are for chain ${o.countPins.chainId}, not the count chain ${o.countChain.chainId}. ${nothingSent()}`,
+    );
   if (readOnlyCount) {
     const votes = o.seed.steps.filter((s) => s.do === 'vote').map((s) => s.id);
     if (votes.length)
       throw new SeedStop(
-        `the count chain ${o.countChain?.chainId} is read-only here: the seed holds no wallet for it, so it sends no votes (${votes.join(', ')}). Nothing was sent.`,
+        `the count chain ${o.countChain?.chainId} is read-only here: the seed holds no wallet for it, so it sends no votes (${votes.join(', ')}). ${nothingSent()}`,
       );
   }
 
@@ -196,25 +218,30 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     w: (typeof writers)[CuratorKey],
     lens: import('@efs/sdk').Lens,
   ): Promise<Planned> => {
-    if (step.gate !== 'biomapper')
-      throw new SeedStop(
-        `step ${step.id}: chain ${chainId} is read-only here, so only a Biomapper poll is counted there (its contracts are already deployed; a TEST gate would need a send). Nothing was sent.`,
-      );
+    const refuse = (r: string | undefined) => {
+      if (r) throw new SeedStop(`${r}. ${nothingSent()}`);
+    };
+    // A count chain that can't be reached, or answers nonsense, stops plainly.
+    const reading = async <T>(what: string, read: () => Promise<T>): Promise<T> => {
+      try {
+        return await read();
+      } catch (e) {
+        if (e instanceof SeedStop) throw e;
+        throw new SeedStop(
+          `step ${step.id}: couldn't read ${what} on chain ${chainId} at --count-rpc (${(e as Error).message}). ${nothingSent()}`,
+        );
+      }
+    };
     const pins = o.countPins ?? (await countPins(chainId));
-    if (!pins)
-      throw new SeedStop(
-        `step ${step.id}: the SDK pins no Biomapper counter and gate on chain ${chainId}. Nothing was sent.`,
-      );
-    const check = await checkCountPins(countRpc, pins);
+    refuse(countedPollRefusal(step, chainId, pins));
+    if (!pins) throw new Error('unreachable');
+    const check = await reading('the pinned contracts', () => checkCountPins(countRpc, pins));
     for (const line of describePinCheck(pins, check)) log(line);
-    if (!check.ok)
-      throw new SeedStop(
-        `step ${step.id}: the contracts on ${pins.chain} are not the pinned ones (${check.rows
-          .filter((r) => !r.ok)
-          .map((r) => (r.found === undefined ? `no ${r.name} code` : `other ${r.name} code`))
-          .join(', ')}). Nothing was sent.`,
-      );
-    const g = await countGeneration(chainId);
+    refuse(pinCheckRefusal(step, pins, check));
+    if (!countReader) throw new SeedStop(`no reader for chain ${chainId}. ${nothingSent()}`);
+    const g = await reading("Biomapper's generation", () => readCountGeneration(efs, countReader));
+    refuse(generationRefusal(step, pins, g));
+    if (!g.ok) throw new Error('unreachable');
     const scope = g.scope;
     log(`  generation ${g.generation} (read at block ${g.block}), scope ${scope}`);
     const bytes = bio.encodePoll({
@@ -239,20 +266,6 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       mediaType: 'application/json',
       lens,
     }) as Promise<Planned>;
-  };
-  /**
-   * Biomapper's current generation on the count chain, through the SDK's read on that chain
-   * (sdk-v2 156f9d2). No generation, or one the SDK can't read, stops the step before anything is
-   * sent.
-   */
-  const countGeneration = async (
-    chainId: number,
-  ): Promise<{ generation: bigint; block: bigint; scope: string }> => {
-    if (!countReader) throw new SeedStop(`no reader for chain ${chainId}. Nothing was sent.`);
-    const g = await readCountGeneration(efs, countReader);
-    if (!g.ok)
-      throw new SeedStop(`Biomapper's generation on chain ${chainId}: ${g.why}. Nothing was sent.`);
-    return g;
   };
 
   const plan = async (step: Step): Promise<Planned> => {
@@ -322,7 +335,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         if (readOnlyCount) return planCountedPoll(step, chainId, w, lens);
         if (o.countChain && step.gate === 'biomapper')
           throw new SeedStop(
-            `step ${step.id}: a Biomapper-gated poll counted on another chain isn't seeded yet (its generation is read where it is counted). Nothing was sent.`,
+            `step ${step.id}: a Biomapper-gated poll counted on another chain isn't seeded yet (its generation is read where it is counted). ${nothingSent()}`,
           );
         const where = await ensurePollContracts(
           countRpc,
@@ -336,7 +349,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           const g = await bio.currentGeneration(efs);
           if (g.status !== 'PRESENT')
             throw new SeedStop(
-              `step ${step.id}: Biomapper's current generation could not be read (${g.status}). Nothing was sent.`,
+              `step ${step.id}: Biomapper's current generation could not be read (${g.status}). ${nothingSent()}`,
             );
           scope = bio.scopeOfGeneration(g.generation);
         }
@@ -406,7 +419,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     });
     if (opened.status !== 'PRESENT')
       throw new SeedStop(
-        `${label}: the poll could not be opened (${opened.status}${'why' in opened ? `: ${opened.why}` : ''}). Nothing was sent.`,
+        `${label}: the poll could not be opened (${opened.status}${'why' in opened ? `: ${opened.why}` : ''}). ${nothingSent()}`,
       );
     const poll = opened.poll;
     const allow: TxRecord[] = [];
@@ -425,15 +438,15 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     );
     if (planned.status === 'UNCHANGED') {
       const v: StepOut = { kind: 'vote' };
-      o.progress.put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
+      put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
       log(`${label}: already this curator's vote (nothing to send)`);
       return;
     }
     if (planned.status !== 'PLANNED')
       throw new SeedStop(
-        `${label}: could not be planned (${planned.status}${'reason' in planned ? why(planned.reason) : ''}). Nothing was sent.`,
+        `${label}: could not be planned (${planned.status}${'reason' in planned ? why(planned.reason) : ''}). ${nothingSent()}`,
       );
-    o.progress.put(step.id, {
+    put(step.id, {
       state: 'started',
       digest,
       out: { kind: 'vote' },
@@ -450,7 +463,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       [...allow, { hash: sent.txHash, gasLimit: planned.plan.gas.toString() }],
       countRpc,
     );
-    o.progress.put(step.id, {
+    put(step.id, {
       state: 'done',
       digest,
       out: { kind: 'vote' },
@@ -540,7 +553,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     if (step.do === 'path') {
       // A shared path is a place, not a record: nothing to send. Its first entry registers it.
       const v: StepOut = { kind: 'folder', ref: { kind: 'path', words: step.words } };
-      o.progress.put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
+      put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
       remember(step, v);
       log(`${label}: the shared path /${step.words.join('/')}/ (nothing to send)`);
       continue;
@@ -561,13 +574,13 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         );
         if (open.length > 1)
           throw new SeedStop(
-            `${label}: curator ${step.by}'s journal holds ${open.length} open saves; expected at most one. Nothing was sent.`,
+            `${label}: curator ${step.by}'s journal holds ${open.length} open saves; expected at most one. ${nothingSent()}`,
           );
         sequenceId = open[0]?.sequenceId;
       }
       if (sequenceId && rec.out) {
         log(`${label}: settling the save started earlier`);
-        o.progress.put(step.id, { ...rec, sequenceId });
+        put(step.id, { ...rec, sequenceId });
         await settle(step.by, sequenceId);
         const done: StepRecord = {
           state: 'done',
@@ -578,7 +591,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           txs: rec.txs ?? [],
           measured: false,
         };
-        o.progress.put(step.id, done);
+        put(step.id, done);
         remember(step, rec.out);
         log(`${label}: saved (settled)`);
         continue;
@@ -589,7 +602,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     const planned = await plan(step);
     if (planned.status === 'UNCHANGED' && step.do === 'adopt') {
       const v: StepOut = { kind: 'adopt' };
-      o.progress.put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
+      put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
       remember(step, v);
       log(`${label}: already this curator's version (nothing to send)`);
       continue;
@@ -599,21 +612,21 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       const landed = rec?.state === 'started' && codes.some((c) => ALREADY_THERE.has(c));
       throw new SeedStop(
         landed
-          ? `${label}: was started earlier and the chain says it is already there (${codes.join(', ')}), but its record was lost. Nothing was sent. Check it on chain before marking it done.`
+          ? `${label}: was started earlier and the chain says it is already there (${codes.join(', ')}), but its record was lost. ${nothingSent()} Check it on chain before marking it done.`
           : `${label}: could not be planned (${planned.status}${codes.length ? `: ${codes.join(', ')}` : ''}${planned.reason ? `: ${JSON.stringify(planned.reason)}` : ''}). Nothing was sent for it.`,
       );
     }
     const v = outOf(step, planned.review);
     const parts = Number(planned.review.parts ?? planned.parts.length);
     rec = { state: 'started', digest, out: v, parts, txs: [] };
-    o.progress.put(step.id, rec);
+    put(step.id, rec);
     capture[step.by].length = 0;
     log(`${label}: sending ${parts} part${parts === 1 ? '' : 's'}`);
     let sequenceId: string | undefined;
     const progressOf = (p: { sequenceId: string }) => {
       if (sequenceId) return;
       sequenceId = p.sequenceId;
-      o.progress.put(step.id, { ...(rec as StepRecord), sequenceId, txs: [...capture[step.by]] });
+      put(step.id, { ...(rec as StepRecord), sequenceId, txs: [...capture[step.by]] });
     };
     const result = await w.runSequence(planned.parts as never, {
       batch: 'never',
@@ -624,10 +637,10 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     if (result.state !== 'COMPLETE')
       log(`  the save answered ${result.state}${why(result.reason)}`);
     const txs = [...capture[step.by]];
-    o.progress.put(step.id, { ...(rec as StepRecord), sequenceId: result.sequenceId, txs });
+    put(step.id, { ...(rec as StepRecord), sequenceId: result.sequenceId, txs });
     if (result.state !== 'COMPLETE') await settle(step.by, result.sequenceId);
     const measured = await measure(txs);
-    o.progress.put(step.id, {
+    put(step.id, {
       state: 'done',
       digest,
       out: v,

@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "The live demo. The Humanode library (../humanode-library, every step) plus its view poll at the shared path /humanode/ (view.poll.json), choosing between the three themes at /humanode/themes/, counted on Humanode mainnet (5234) through the Biomapper gate: one vote per unique human. Run with --count-rpc (Humanode mainnet, read-only): the counter, gate and BiomapperLog are the SDK's pins for 5234, checked before the poll file is written, and nothing is sent there. No votes: people vote from the page. The order (docs/design/humanode-rehearsal.md): the library steps, then James's mainnet poll deploy, then this poll step.",
+  "about": "The live demo. The Humanode library (../humanode-library, every step) plus its view poll at the shared path /humanode/ (view.poll.json), choosing between the three themes at /humanode/themes/, counted on Humanode mainnet (5234) through the Biomapper gate: one vote per unique human. Every run, from the first, needs --count-rpc (Humanode mainnet, read-only; the poll step's countedOn: 5234 refuses any other count chain, or none, before a step is sent): the counter, gate and BiomapperLog are the SDK's pins for 5234, checked before the poll file is written, and nothing is sent there. No votes: people vote from the page. The order (docs/design/humanode-rehearsal.md): the library steps, then James's mainnet poll deploy, then this poll step.",
   "extends": "humanode-library",
   "steps": [
     {
@@ -24,7 +24,8 @@
           "target": "view-paper"
         }
       ],
-      "gate": "biomapper"
+      "gate": "biomapper",
+      "countedOn": 5234
     }
   ]
 }

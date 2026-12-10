@@ -2,7 +2,8 @@
 // what a visitor sees once James's deploy is there, and before it.
 //
 // The mock lives only in this spec's route handler: no dev command, generated config or content
-// pack can produce it. It only reads (no Connect, no wallet, no vote). It answers as Humanode would:
+// pack can produce it. It only reads (no Connect, no wallet, no vote; the mock is asked no eth_send*
+// or wallet_* method, checked). It answers as Humanode would:
 // chain 5234, a client that is not anvil or Hardhat, and at the SDK's pinned addresses the pinned
 // code: GatedPoll and the BiomapperGate from tools/seed/poll/poll-artifacts.json, and Humanode's
 // real BiomapperLog runtime (tests/e2e/fixtures, from sdk-v2 06aaa7d). With all three, the SDK's
@@ -253,8 +254,14 @@ test('a poll counted on 5234 with all three pins holding says "Verified unique h
     await open(page, chain);
     await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/Counted on\s*.?Humanode.?\./);
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
-    await expect(poll(page)).not.toContainText(/test/i);
+    // No test wording on the poll's own mark and lines (its gate, the reason, where it is counted).
+    const own = poll(page).locator(
+      '.efs-poll-mark, .efs-poll-gate, .efs-poll-gate-reason, .efs-poll-counted',
+    );
+    await expect(own.first()).toBeVisible();
+    for (const text of await own.allInnerTexts()) expect(text).not.toMatch(/test/i);
     expect(seen).toContain('web3_clientVersion');
+    expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     expect(chain.walletCalls).toEqual([]);
     await chain.idle(500);
     chain.step('The poll read on the mocked 5234: Verified unique humans, Counted on Humanode');
@@ -273,7 +280,7 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
   try {
     const pins = await pinsOf();
     await withCountedPoll(chain, pins);
-    await mockCount(page, pins, {
+    const seen = await mockCount(page, pins, {
       [pins.gate]: gateRuntime(pins.log),
       [pins.log]: realLog(),
     });
@@ -299,6 +306,8 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
           'Connect a wallet to vote',
         ].join('\n'),
       );
+    expect(seen).toContain('eth_getCode');
+    expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     expect(chain.walletCalls).toEqual([]);
     await chain.idle(500);
     chain.step('The poll read on the mocked 5234 with no counter code: not verified');

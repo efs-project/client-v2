@@ -14,8 +14,9 @@
 //
 // Live only (the chains are not recorded), Chromium's run only (no page: once is enough).
 
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { test } from '@playwright/test';
@@ -35,7 +36,7 @@ const HUMANODE = 5234;
 const PACK = resolve(import.meta.dirname, 'theme-pack');
 
 /** A folder, a file and a Biomapper poll over it: the smallest seed with a counted poll. */
-const pollSeed = (withVote = false) =>
+const pollSeed = (withVote = false, countedOn?: number) =>
   parseSeed(
     {
       schema: 'efs-seed/1',
@@ -73,6 +74,7 @@ const pollSeed = (withVote = false) =>
             { label: 'README', target: 'readme' },
           ],
           gate: 'biomapper',
+          ...(countedOn === undefined ? {} : { countedOn }),
         },
         ...(withVote ? [{ id: 'vote-a', by: 'a', do: 'vote', poll: 'poll', choice: 0 }] : []),
       ],
@@ -187,16 +189,20 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
       withVote?: boolean;
       pins?: CountPins;
       progress?: ReturnType<typeof memoryProgress>;
+      countedOn?: number;
+      count?: { rpcUrl: string; chainId: number } | null;
     }) =>
       runSeed({
         rpcUrl: files.rpcUrl,
         deployment: files.deployment,
-        seed: pollSeed(o.withVote),
+        seed: pollSeed(o.withVote, o.countedOn),
         curators,
         progress: o.progress ?? memoryProgress(),
         localChain: true,
         log: (l) => lines.push(l),
-        countChain: { rpcUrl: counts.rpcUrl, chainId: HUMANODE },
+        ...(o.count === null
+          ? {}
+          : { countChain: o.count ?? { rpcUrl: counts.rpcUrl, chainId: HUMANODE } }),
         ...(o.pins ? { countPins: o.pins } : {}),
       });
     const stopped = async (p: Promise<unknown>) => {
@@ -215,8 +221,31 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     );
     expect(await rpc('eth_blockNumber')).toBe(filesBlock);
 
-    // The SDK's pins: the log is not Humanode's, so the step stops before the poll file.
+    // A poll step that names its count chain: with none given it would be counted on the files
+    // chain, for good, so the run is refused before any step is sent; another chain id likewise.
+    expect(await stopped(run({ countedOn: HUMANODE, count: null }))).toBe(
+      `poll step poll must be counted on chain 5234, but no --count-rpc was given, so it would be counted on the files chain (${files.deployment.chainId}). Pass --count-rpc with chain 5234's RPC (read-only) on every run, the first included. Nothing was sent.`,
+    );
+    expect(await stopped(run({ countedOn: 9999 }))).toBe(
+      'poll step poll must be counted on chain 9999, but --count-rpc is chain 5234. Nothing was sent.',
+    );
+    // Test pins for another chain than the count chain: refused before anything is sent.
+    const sdkPins = pins;
+    expect(await stopped(run({ pins: { ...sdkPins, chainId: 14853 } }))).toBe(
+      'the pins given are for chain 14853, not the count chain 5234. Nothing was sent.',
+    );
+    expect(await rpc('eth_blockNumber')).toBe(filesBlock);
+
+    // A count chain that can't be reached stops plainly, before the poll file.
+    // The folder and files before it are sent in this run, so it says so.
     const progress = memoryProgress();
+    const dead = `http://127.0.0.1:${await freePort()}`;
+    expect(await stopped(run({ progress, count: { rpcUrl: dead, chainId: HUMANODE } }))).toMatch(
+      /^step poll: couldn't read the pinned contracts on chain 5234 at --count-rpc \(.+\)\. This step sent nothing; the steps before it in this run are saved\.$/,
+    );
+
+    // The SDK's pins: the log is not Humanode's, so the step stops before the poll file. The earlier
+    // steps are saved already, so this run sends nothing at all.
     expect(await stopped(run({ progress }))).toMatch(
       /the contracts on Humanode.* are not the pinned ones \(other log code\)\. Nothing was sent\./,
     );
@@ -269,6 +298,27 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     );
     expect(progress.get('poll')?.state).not.toBe('done');
 
+    // Pins whose log is another address (holding a stand-in that answers): their code check holds,
+    // but the SDK reads the generation from the gate's log, 0x877b…, so the step refuses it.
+    const elsewhere = `0x${'4e'.repeat(20)}`;
+    const answers = logAnswering(0x1a2b3cn);
+    await countRpc('anvil_setCode', [elsewhere, answers]);
+    await countRpc('anvil_setCode', [pins.log.address, answers]);
+    expect(
+      await stopped(
+        run({
+          progress,
+          pins: {
+            ...pins,
+            log: { address: elsewhere, codehash: keccak256(answers as `0x${string}`) },
+          },
+        }),
+      ),
+    ).toBe(
+      `step poll: Biomapper's generation was read from the log ${pins.log.address}, not the pinned gate's log ${elsewhere}. Nothing was sent.`,
+    );
+    expect(progress.get('poll')?.state).not.toBe('done');
+
     // A current generation: the poll file is written on the files chain, scoped to it, with the
     // SDK's counter and gate, and the seed says the generation, the block and the scope.
     const GENERATION = 0x1a2b3cn;
@@ -308,6 +358,91 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     const filesAfter = await rpc('eth_blockNumber');
     await run({ progress, pins: livePins });
     expect(await rpc('eth_blockNumber')).toBe(filesAfter);
+
+    // The command line (pnpm seed:network), on the same two chains. Its --plan says what the run
+    // would refuse, with the engine's own checks; a send refuses before reading any key.
+    const deploymentFile = test.info().outputPath('deployment.json');
+    writeFileSync(deploymentFile, JSON.stringify(files.deployment));
+    const content = (name: string) =>
+      resolve(import.meta.dirname, '../../tools/seed/content', name);
+    const cli = (args: string[]) =>
+      new Promise<{ code: number; out: string }>((done) => {
+        const env = { ...process.env };
+        delete env.EFS_SEED_COUNT_RPC;
+        execFile(
+          process.execPath,
+          [
+            'tools/seed/seed.ts',
+            '--deployment',
+            deploymentFile,
+            '--rpc',
+            files.rpcUrl,
+            '--state',
+            test.info().outputPath('state'),
+            '--address-a',
+            curators.a.account,
+            '--address-b',
+            curators.b.account,
+            ...args,
+          ],
+          { cwd: resolve(import.meta.dirname, '../..'), env, timeout: 120_000 },
+          (e, stdout, stderr) =>
+            done({ code: e ? Number(e.code ?? 1) : 0, out: `${stdout}\n${stderr}` }),
+        );
+      });
+    const live = ['--content', content('humanode-library-live')];
+    const filesBefore = await rpc('eth_blockNumber');
+
+    // The live pack without --count-rpc: --plan shows the refusal; a send stops before anything.
+    let r = await cli([...live, '--plan']);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      'REFUSED: poll step view-poll must be counted on chain 5234, but no --count-rpc was given',
+    );
+    expect(r.out).toContain('Plan only: nothing was sent.');
+    r = await cli(live);
+    expect(r.code).toBe(2);
+    expect(r.out).toMatch(
+      /poll step view-poll must be counted on chain 5234, but no --count-rpc was given.*\. Nothing was sent\./,
+    );
+
+    // A count RPC that can't be reached, or answers nonsense: a plain stop.
+    r = await cli([...live, '--plan', '--count-rpc', `${dead}/`]);
+    expect(r.code).toBe(2);
+    expect(r.out).toMatch(
+      /--count-rpc http:\/\/127\.0\.0\.1:\d+\/ could not be read \(.+\)\. Nothing was sent\./,
+    );
+    const nonsense = createHttpServer((_q, a) => {
+      a.setHeader('content-type', 'application/json');
+      a.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: 'nope' }));
+    });
+    await new Promise<void>((ok) => nonsense.listen(0, '127.0.0.1', ok));
+    const np = (nonsense.address() as { port: number }).port;
+    r = await cli([...live, '--plan', '--count-rpc', `http://127.0.0.1:${np}/`]);
+    nonsense.close();
+    expect(r.code).toBe(2);
+    expect(r.out).toContain('could not be read (eth_chainId answered "nope"). Nothing was sent.');
+
+    // --plan says what the engine says: the SDK's pins refuse this log (the stand-in answering a
+    // generation), and a TEST-gate poll counted on a read-only chain is refused, never "can write".
+    r = await cli([...live, '--plan', '--count-rpc', `${counts.rpcUrl}/`]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      'REFUSED: step view-poll: the contracts on Humanode are not the pinned ones (other log code). The poll step will stop there, and send nothing.',
+    );
+    r = await cli([
+      '--content',
+      content('humanode-library-rehearsal'),
+      '--plan',
+      '--count-rpc',
+      `${counts.rpcUrl}/`,
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(
+      /REFUSED: step view-poll: chain 5234 is read-only here, so only a Biomapper poll is counted there/,
+    );
+    expect(r.out).not.toContain('can write its poll file');
+    expect(await rpc('eth_blockNumber')).toBe(filesBefore);
 
     // Nothing was ever sent to the count chain.
     expect(await countRpc('eth_blockNumber')).toBe(countBlock);

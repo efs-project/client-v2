@@ -108,6 +108,8 @@ export type CountGeneration =
       readonly generation: bigint;
       readonly block: bigint;
       readonly scope: string;
+      /** The BiomapperLog the SDK read it from (lower case). */
+      readonly log: string;
     }
   | { readonly ok: false; readonly why: string };
 
@@ -128,6 +130,7 @@ export async function readCountGeneration(
       generation: g.generation,
       block: g.basis.blockNumber,
       scope: bio.scopeOfGeneration(g.generation),
+      log: g.log.toLowerCase(),
     };
   return {
     ok: false,
@@ -138,4 +141,74 @@ export async function readCountGeneration(
           ? `it couldn't be read (${g.reason.code}${g.reason.detail ? `: ${g.reason.detail}` : ''})`
           : `it was read on chain ${g.chainId}, not ${reader.chainId}`,
   };
+}
+
+// The checks a poll step counted on a read-only chain goes through, in order. The engine stops on
+// the first refusal; the seed's --plan prints the same ones (one function for both, PM 2026-12-09).
+
+/** A poll step as these checks need it. */
+export interface CountedPollStep {
+  readonly id: string;
+  readonly do: string;
+  readonly gate?: string;
+  readonly countedOn?: number;
+}
+
+/**
+ * Each poll step that names the chain it must be counted on, against the run's count chain: the
+ * one --count-rpc names, or, without it, the files chain. Checked before any step is sent.
+ */
+export function countedOnRefusal(
+  steps: readonly CountedPollStep[],
+  filesChainId: number,
+  countChainId: number | undefined,
+): string | undefined {
+  const runs = countChainId ?? filesChainId;
+  for (const s of steps) {
+    if (s.do !== 'poll' || s.countedOn === undefined || s.countedOn === runs) continue;
+    return countChainId === undefined
+      ? `poll step ${s.id} must be counted on chain ${s.countedOn}, but no --count-rpc was given, so it would be counted on the files chain (${filesChainId}). Pass --count-rpc with chain ${s.countedOn}'s RPC (read-only) on every run, the first included`
+      : `poll step ${s.id} must be counted on chain ${s.countedOn}, but --count-rpc is chain ${countChainId}`;
+  }
+  return undefined;
+}
+
+/** The step itself, on a read-only count chain: a Biomapper gate, and the SDK's pins for that chain. */
+export function countedPollRefusal(
+  step: CountedPollStep,
+  chainId: number,
+  pins: CountPins | undefined,
+): string | undefined {
+  if (step.gate !== 'biomapper')
+    return `step ${step.id}: chain ${chainId} is read-only here, so only a Biomapper poll is counted there (its contracts are already deployed; a ${String(step.gate).toUpperCase()} gate would need a send)`;
+  if (!pins)
+    return `step ${step.id}: the SDK pins no Biomapper counter and gate on chain ${chainId}`;
+  if (pins.chainId !== chainId)
+    return `step ${step.id}: the pins given are for chain ${pins.chainId}, not the count chain ${chainId}`;
+  return undefined;
+}
+
+/** The three contracts hold their pinned code, or which do not. */
+export function pinCheckRefusal(
+  step: CountedPollStep,
+  pins: CountPins,
+  check: PinCheck,
+): string | undefined {
+  if (check.ok) return undefined;
+  return `step ${step.id}: the contracts on ${pins.chain} are not the pinned ones (${check.rows
+    .filter((r) => !r.ok)
+    .map((r) => (r.found === undefined ? `no ${r.name} code` : `other ${r.name} code`))
+    .join(', ')})`;
+}
+
+/** The generation was read, from the pinned gate's own log. */
+export function generationRefusal(
+  step: CountedPollStep,
+  pins: CountPins,
+  g: CountGeneration,
+): string | undefined {
+  if (!g.ok) return `step ${step.id}: Biomapper's generation on chain ${pins.chainId}: ${g.why}`;
+  if (g.log !== pins.log.address)
+    return `step ${step.id}: Biomapper's generation was read from the log ${g.log}, not the pinned gate's log ${pins.log.address}`;
+  return undefined;
 }

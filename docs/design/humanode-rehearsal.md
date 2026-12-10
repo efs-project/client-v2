@@ -88,22 +88,29 @@ The content pack `tools/seed/content/humanode-library-live` is the library plus 
 poll, counted on Humanode mainnet (5234) through the Biomapper gate (one vote per unique human). It
 has no votes: people vote from the page.
 
-The order for the real run:
-
-1. **The library steps** on the files chain (Testnet 5), with `--content
-   tools/seed/content/humanode-library-live`. The poll step comes last and stops there until step 2
-   is done; everything before it is saved. Re-running resumes and never sends a step twice.
-2. **James's mainnet deploy** of GatedPoll and the BiomapperGate (contracts-v2
-   `docs/HUMANODE-MAINNET-POLL-RUNBOOK.md`). Nothing in this repo deploys them.
-3. **The poll step**: the same command again. It resumes at the poll.
+The order for the real run. It is one command, the same for both runs, and `--count-rpc` is
+required from the first: the poll step says `countedOn: 5234`, so without it (or with an RPC of
+another chain) the seed refuses before any step is sent. Left out, the poll would be counted on
+Testnet 5's own test contracts, for good.
 
 ```bash
 pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count-rpc <Humanode mainnet RPC> --content tools/seed/content/humanode-library-live --key-file-a … --key-file-b … --i-understand-this-is-a-live-network
 ```
 
+1. **The library steps**: the command above, before the deploy. The library is saved; the poll
+   step comes last and stops there (no counter code yet): that step sends nothing, and the steps
+   before it are saved. Re-running resumes and never sends a step twice.
+2. **James's mainnet deploy** of GatedPoll and the BiomapperGate (contracts-v2
+   `docs/HUMANODE-MAINNET-POLL-RUNBOOK.md`). Nothing in this repo deploys them.
+3. **The poll step**: the same command again. It resumes at the poll.
+
+`--plan` with the same flags prints every check below and sends nothing.
+
 - **The count chain is read-only.** `--count-rpc` (or `EFS_SEED_COUNT_RPC`) is only read: the seed
   holds no wallet for it, sends nothing there, and refuses a pack with a vote step before sending
-  anything.
+  anything. When the files chain is a live network, a count RPC on this machine, or one whose node
+  says it is anvil or Hardhat, is refused (a local chain's generation must never scope the real
+  poll). One that can't be reached, or answers no chain id, stops with a plain message.
 - **The pins are the SDK's, checked first.** The counter, the gate and the BiomapperLog the gate
   asks come from the SDK's pins for that chain (`KNOWN_COUNTERS`, `KNOWN_GATES`), never from the
   pack. Before the poll file is written the seed reads each one's code at one block there and
@@ -113,14 +120,15 @@ pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count
 - **The generation.** The step reads Biomapper's current generation on the count chain through
   the SDK (`currentGeneration` with a count reader, sdk-v2 `156f9d2`), at one block there, and
   prints it, that block, and the poll's scope (the generation, as the SDK encodes it). The poll is
-  scoped to it. If the log has no generation yet, or it can't be read, the step says why and
-  stops, and nothing is sent. `--plan` prints the same line.
+  scoped to it. If the log has no generation yet, it can't be read, or the SDK read it from a log
+  other than the pinned gate's, the step says why and stops before the poll file. `--plan` runs the
+  same checks (the same functions as the step) and prints the same refusals.
 - **Tested** from Node against an anvil with 5234's id (`tests/e2e/seed-count-poll.spec.ts`, live
   only, no page): a vote is refused; a log with other code, or no counter code, is refused; with
   Humanode's real log runtime the pins hold, but the proxy's implementation isn't on that anvil, so
   the generation can't be read and the step stops; with a log stand-in that answers a generation
   (and pins the test passes in), the poll file is written, scoped to it, and read back through the
-  SDK. Nothing ever reaches the count chain. The command line has no option for pins
+  SDK. It also checks: `countedOn` with no count chain, or another one, refused before any send; test pins for another chain refused; a generation read from a log other than the pinned one refused; an unreachable count RPC stopped plainly; and the command line's `--plan` and send giving the same refusals as the engine. Nothing ever reaches the count chain. The command line has no option for pins
   (`tools/seed/poll/count-pins.test.ts`).
 - **What a visitor sees** (`tests/e2e/count-chain-verified.spec.ts`, a mocked 5234 RPC in the
   spec only, read-only): with the counter, the gate and the real log in place, the poll says

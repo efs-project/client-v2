@@ -27,8 +27,12 @@
 //     --count-rpc URL           or EFS_SEED_COUNT_RPC: the chain a Biomapper poll step is counted on
 //                               (Humanode mainnet, 5234), read-only: nothing is ever sent there, a
 //                               vote step is refused, and the counter, gate and BiomapperLog are the
-//                               SDK's pins for that chain, checked to hold their pinned code before
-//                               the poll file is written (--plan prints the same check)
+//                               SDK's pins for that chain, checked to hold their pinned code (and the
+//                               generation read from the pinned log) before the poll file is written
+//                               (--plan prints the same checks). A poll step with `countedOn` needs
+//                               exactly that chain here, on every run from the first. With a live
+//                               files chain, a count RPC on this machine or an anvil/Hardhat node is
+//                               refused.
 //
 // Re-running is always safe: what is done is skipped, a save that may have been sent is settled
 // from the journal first, and nothing is sent twice (engine.ts).
@@ -42,8 +46,12 @@ import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
 import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
 import {
   checkCountPins,
+  countedOnRefusal,
+  countedPollRefusal,
   countPins,
   describePinCheck,
+  generationRefusal,
+  pinCheckRefusal,
   readCountGeneration,
 } from './poll/count-pins.ts';
 import { fileProgress, PROGRESS_SCHEMA, type StepRecord } from './progress.ts';
@@ -92,6 +100,27 @@ export function isLoopback(url: URL): boolean {
 /** The RPC as safe to print: origin only off loopback (a provider's path usually carries a key). */
 export const shownRpc = (url: URL) =>
   isLoopback(url) ? `${url.origin}${url.pathname}` : url.origin;
+
+/**
+ * A count RPC on this machine, or a local node anywhere, while the files chain is a live network
+ * (PM 2026-12-09): refused, since a local chain's made-up generation would become the real poll's
+ * scope. On a local files chain (a rehearsal, a test) a local count chain is what's wanted.
+ */
+export function countRpcRefusal(o: {
+  readonly filesLoopback: boolean;
+  readonly countUrl: URL;
+  /** The count node's web3_clientVersion, if it answered. */
+  readonly clientVersion: string | undefined;
+  /** Where the count RPC came from, for the message. */
+  readonly from: string;
+}): string | undefined {
+  if (o.filesLoopback) return undefined;
+  if (isLoopback(o.countUrl))
+    return `${o.from} ${shownRpc(o.countUrl)} is this machine, but the files chain is a live network: the poll would be scoped to a local chain's generation. Nothing was sent.`;
+  if (o.clientVersion && /anvil|hardhat/i.test(o.clientVersion))
+    return `${o.from} ${shownRpc(o.countUrl)} answers as a local node (${o.clientVersion}), but the files chain is a live network: the poll would be scoped to its made-up generation. Nothing was sent.`;
+  return undefined;
+}
 
 /** wei → "1,234.5678 SYM" (four decimals, rounded up so a shown need is never short). */
 export function coins(wei: bigint, symbol: string): string {
@@ -273,13 +302,35 @@ async function main(): Promise<void> {
       stop(
         '--count-rpc carries credentials before the host: not supported. Nothing was fetched or sent.',
       );
-    const countId = Number(BigInt((await rpcTo(cu.href)('eth_chainId')) as string));
+    const from = values['count-rpc'] ? '--count-rpc' : 'EFS_SEED_COUNT_RPC';
+    const countRpc = rpcTo(cu.href);
+    let countId: number;
+    try {
+      const answer = await countRpc('eth_chainId');
+      if (typeof answer !== 'string' || !/^0x[0-9a-f]+$/i.test(answer))
+        throw new Error(`eth_chainId answered ${JSON.stringify(answer)}`);
+      countId = Number(BigInt(answer));
+    } catch (e) {
+      return stop(
+        `${from} ${shownRpc(cu)} could not be read (${(e as Error).message}). Nothing was sent.`,
+      );
+    }
+    const clientVersion = await countRpc('web3_clientVersion').then(
+      (v) => (typeof v === 'string' ? v : undefined),
+      () => undefined,
+    );
+    const local = countRpcRefusal({ filesLoopback: loopback, countUrl: cu, clientVersion, from });
+    if (local) stop(local);
     if (countId === chainId)
       stop(
         `--count-rpc is chain ${countId}, the files chain itself: leave it out to count there. Nothing was sent.`,
       );
     count = { url: cu, chainId: countId };
   }
+  // A poll step that names its count chain refuses any other (or none), before anything is sent;
+  // --plan prints the same refusal.
+  const wrongCountChain = countedOnRefusal(seed.steps, chainId, count?.chainId);
+  if (wrongCountChain && !values.plan) stop(`${wrongCountChain}. Nothing was sent.`);
 
   // Throwaway demo keys: test networks only, created when missing, never printed.
   const testnet = loopback || TEST_CHAIN_IDS.has(chainId);
@@ -446,8 +497,13 @@ async function main(): Promise<void> {
     if (fund.unknown.length) console.log(`  No figure for: ${fund.unknown.join(', ')}`);
   };
 
-  // The count chain's pins, checked as the poll step will check them, before anything is sent.
+  // The count chain, checked as the poll step will check it (the same functions), before anything
+  // is sent.
   const printCountCheck = async () => {
+    if (wrongCountChain) {
+      console.log('');
+      console.log(`REFUSED: ${wrongCountChain}. No step would be sent.`);
+    }
     if (!count) return;
     const counted = seed.steps.filter((s) => s.do === 'poll');
     console.log('');
@@ -457,33 +513,43 @@ async function main(): Promise<void> {
     const votes = seed.steps.filter((s) => s.do === 'vote').map((s) => s.id);
     if (votes.length)
       console.log(
-        `  REFUSED: vote steps (${votes.join(', ')}): nothing is sent to the count chain`,
+        `  REFUSED: vote steps (${votes.join(', ')}): nothing is sent to the count chain, so no step would be sent`,
       );
+    if (counted.length === 0) return;
     const pins = await countPins(count.chainId);
-    if (!pins) {
-      console.log(
-        `  REFUSED: the SDK pins no Biomapper counter and gate on chain ${count.chainId}`,
-      );
-      return;
+    const crpc = rpcTo(count.url.href);
+    const check = pins ? await checkCountPins(crpc, pins).catch((e: Error) => e) : undefined;
+    if (pins && check && !(check instanceof Error))
+      for (const line of describePinCheck(pins, check)) console.log(`  ${line}`);
+    let g: Awaited<ReturnType<typeof readCountGeneration>> | undefined;
+    if (pins && check && !(check instanceof Error) && check.ok) {
+      const { createEfs } = await import('@efs/sdk');
+      const bio = await import('@efs/sdk/integrations/biomapper');
+      g = await readCountGeneration(
+        createEfs({ rpcs: [url.href], deployment: deployment as never }),
+        bio.createCountReader({ chainId: count.chainId, rpcs: [count.url.href] }),
+      ).catch((e: Error) => ({ ok: false as const, why: `it couldn't be read (${e.message})` }));
+      if (g.ok)
+        console.log(
+          `  Generation ${g.generation} (read at block ${g.block}) from the log ${g.log}: the poll's scope is ${g.scope}. The poll step reads it again when it runs.`,
+        );
     }
-    const check = await checkCountPins(rpcTo(count.url.href), pins);
-    for (const line of describePinCheck(pins, check)) console.log(`  ${line}`);
-    console.log(
-      check.ok
-        ? '  The pins hold: the poll step can write its poll file.'
-        : '  The pins do not hold: the poll step will stop, and send nothing.',
-    );
-    const { createEfs } = await import('@efs/sdk');
-    const bio = await import('@efs/sdk/integrations/biomapper');
-    const g = await readCountGeneration(
-      createEfs({ rpcs: [url.href], deployment: deployment as never }),
-      bio.createCountReader({ chainId: count.chainId, rpcs: [count.url.href] }),
-    );
-    console.log(
-      g.ok
-        ? `  Generation ${g.generation} (read at block ${g.block}): the poll's scope is ${g.scope}. The poll step reads it again when it runs.`
-        : `  REFUSED: Biomapper's generation: ${g.why}. The poll step will stop, and send nothing.`,
-    );
+    for (const step of counted) {
+      const refusal =
+        countedPollRefusal(step, count.chainId, pins) ??
+        (check instanceof Error
+          ? `step ${step.id}: couldn't read the pinned contracts on chain ${count.chainId} at --count-rpc (${check.message})`
+          : undefined) ??
+        (pins && check && !(check instanceof Error)
+          ? pinCheckRefusal(step, pins, check)
+          : undefined) ??
+        (pins && g ? generationRefusal(step, pins, g) : undefined);
+      console.log(
+        refusal
+          ? `  REFUSED: ${refusal}. The poll step will stop there, and send nothing.`
+          : `  ${step.id}: the pins hold and the generation was read: the poll step can write its poll file.`,
+      );
+    }
   };
 
   if (values.plan) {

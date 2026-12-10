@@ -3,7 +3,16 @@ import { resolve } from 'node:path';
 import { keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { SEED_OPTIONS } from '../seed.ts';
-import { type CountPins, checkCountPins, countPins, describePinCheck } from './count-pins.ts';
+import {
+  type CountPins,
+  checkCountPins,
+  countedOnRefusal,
+  countedPollRefusal,
+  countPins,
+  describePinCheck,
+  generationRefusal,
+  pinCheckRefusal,
+} from './count-pins.ts';
 
 describe("a count chain's pins (PM 2026-12-09)", () => {
   it("are the SDK's for Humanode mainnet: GatedPoll, the BiomapperGate, and the log it asks", async () => {
@@ -60,5 +69,68 @@ describe("a count chain's pins (PM 2026-12-09)", () => {
     expect(text).toContain('read at block 16');
     expect(text).toMatch(/REFUSED counter 0xa2e2.*no code here/);
     expect(text).toMatch(/REFUSED gate\s+0xb16a.*pinned 0x33e4/);
+  });
+
+  describe('a poll step that names its count chain (countedOn)', () => {
+    const steps = [
+      { id: 'place', do: 'folder' },
+      { id: 'view-poll', do: 'poll', gate: 'biomapper', countedOn: 5234 },
+    ];
+    it('is refused with no count RPC: it would be counted on the files chain, and the flag is named', () => {
+      expect(countedOnRefusal(steps, 14853, undefined)).toBe(
+        "poll step view-poll must be counted on chain 5234, but no --count-rpc was given, so it would be counted on the files chain (14853). Pass --count-rpc with chain 5234's RPC (read-only) on every run, the first included",
+      );
+    });
+    it('is refused with a count RPC that answers another chain id', () => {
+      expect(countedOnRefusal(steps, 14853, 1)).toBe(
+        'poll step view-poll must be counted on chain 5234, but --count-rpc is chain 1',
+      );
+    });
+    it('passes on exactly that chain, and names nothing for steps without countedOn', () => {
+      expect(countedOnRefusal(steps, 14853, 5234)).toBeUndefined();
+      expect(
+        countedOnRefusal([{ id: 'p', do: 'poll', gate: 'test' }], 14853, undefined),
+      ).toBeUndefined();
+      // countedOn the files chain itself: no count RPC is right, one is wrong.
+      const own = [{ id: 'p', do: 'poll', gate: 'test', countedOn: 31337 }];
+      expect(countedOnRefusal(own, 31337, undefined)).toBeUndefined();
+      expect(countedOnRefusal(own, 31337, 5234)).toMatch(/--count-rpc is chain 5234/);
+    });
+  });
+
+  describe('the checks the engine and --plan share, in order', () => {
+    const poll = { id: 'view-poll', do: 'poll', gate: 'biomapper' };
+    it('refuse a TEST gate, no pins, and pins for another chain', async () => {
+      const pins = (await countPins(5234)) as CountPins;
+      expect(countedPollRefusal({ ...poll, gate: 'test' }, 5234, pins)).toMatch(
+        /only a Biomapper poll is counted there .*a TEST gate would need a send/,
+      );
+      expect(countedPollRefusal(poll, 14853, undefined)).toMatch(/pins no Biomapper counter/);
+      expect(countedPollRefusal(poll, 14853, pins)).toBe(
+        'step view-poll: the pins given are for chain 5234, not the count chain 14853',
+      );
+      expect(countedPollRefusal(poll, 5234, pins)).toBeUndefined();
+    });
+    it('refuse other code, and a generation read from a log other than the pinned one', async () => {
+      const pins = (await countPins(5234)) as CountPins;
+      const rows = (['counter', 'gate', 'log'] as const).map((name) => ({
+        name,
+        address: pins[name].address,
+        expected: pins[name].codehash,
+        found: name === 'counter' ? undefined : pins[name].codehash,
+        ok: name !== 'counter',
+      }));
+      expect(pinCheckRefusal(poll, pins, { ok: false, block: 1n, rows })).toMatch(
+        /are not the pinned ones \(no counter code\)/,
+      );
+      const read = { ok: true as const, generation: 7n, block: 9n, scope: '0x07' };
+      expect(generationRefusal(poll, pins, { ...read, log: pins.log.address })).toBeUndefined();
+      expect(generationRefusal(poll, pins, { ...read, log: `0x${'1'.repeat(40)}` })).toBe(
+        `step view-poll: Biomapper's generation was read from the log 0x${'1'.repeat(40)}, not the pinned gate's log ${pins.log.address}`,
+      );
+      expect(
+        generationRefusal(poll, pins, { ok: false, why: 'its log has no generation yet' }),
+      ).toMatch(/on chain 5234: its log has no generation yet/);
+    });
   });
 });
