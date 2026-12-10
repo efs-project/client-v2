@@ -748,6 +748,8 @@
   "files.poll.unavailable": "\u202ECouldn't read this folder's poll right now.\u202C",
   "files.poll.tryAgain": "\u202ETry again\u202C",
   "files.poll.resultUnknown": "\u202ECouldn't read the votes right now.\u202C",
+  "files.poll.notDeployed": "\u202EThis poll's counter isn't deployed on \u202C{$network}\u202E yet, so there are no votes to show or cast.\u202C",
+  "files.poll.notDeployedHere": "\u202EThis poll's counter isn't deployed on this network yet, so there are no votes to show or cast.\u202C",
   "files.poll.mark.verified": "\u202EVerified unique humans (Humanode Biomapper)\u202C",
   "files.poll.mark.test": "\u202ETest\u202C",
   "files.poll.mark.custom": "\u202ECustom gate\u202C",

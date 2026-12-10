@@ -748,6 +748,8 @@
   "files.poll.unavailable": "Couldn't read this folder's poll right now.",
   "files.poll.tryAgain": "Try again",
   "files.poll.resultUnknown": "Couldn't read the votes right now.",
+  "files.poll.notDeployed": "This poll's counter isn't deployed on {$network} yet, so there are no votes to show or cast.",
+  "files.poll.notDeployedHere": "This poll's counter isn't deployed on this network yet, so there are no votes to show or cast.",
   "files.poll.mark.verified": "Verified unique humans (Humanode Biomapper)",
   "files.poll.mark.test": "Test",
   "files.poll.mark.custom": "Custom gate",

@@ -74,7 +74,12 @@ interface Pins {
  * Humanode mainnet as this spec needs it, read-only: the code at each address (`code`), the log's
  * generations, and a tally with no votes. Anything else is an error, so a read the SDK adds shows.
  */
-async function mockCount(page: Page, pins: Pins, code: Record<string, string>): Promise<string[]> {
+async function mockCount(
+  page: Page,
+  pins: Pins,
+  code: Record<string, string>,
+  o: { failTally?: boolean } = {},
+): Promise<string[]> {
   const bio = await import('@efs/sdk/integrations/biomapper');
   const seen: string[] = [];
   const answer = (m: { method: string; params?: unknown[] }): unknown => {
@@ -120,6 +125,7 @@ async function mockCount(page: Page, pins: Pins, code: Record<string, string>): 
           const call = decodeFunctionData({ abi: bio.gatedPollAbi, data });
           // GatedPoll answers with the poll's own id (which the SDK checks), and no votes yet.
           if (call.functionName === 'tally') {
+            if (o.failTally) throw new Error('the mocked count RPC fails the tally (this case)');
             const key = call.args[0] as {
               author: Hex;
               gate: Hex;
@@ -301,16 +307,54 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
           '',
           'Counted on Humanode.',
           '',
-          "Couldn't read the votes right now. Try again",
-          '',
-          'Connect a wallet to vote',
+          "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.",
         ].join('\n'),
       );
+    // Nothing to retry or connect for until the counter is there.
+    await expect(poll(page).getByRole('button')).toHaveCount(0);
     expect(seen).toContain('eth_getCode');
     expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     expect(chain.walletCalls).toEqual([]);
     await chain.idle(500);
     chain.step('The poll read on the mocked 5234 with no counter code: not verified');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("with the counter deployed, a tally that can't be read still says so, with Try again", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-tally-unread',
+    'The same poll, its counter deployed on the mocked 5234, the tally read failing.',
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const seen = await mockCount(
+      page,
+      pins,
+      {
+        [pins.counter]: POLL_ARTIFACTS.contracts.GatedPoll.runtime as string,
+        [pins.gate]: gateRuntime(pins.log),
+        [pins.log]: realLog(),
+      },
+      { failTally: true },
+    );
+    await open(page, chain);
+    await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
+    await expect(poll(page).locator('.efs-poll-result-unknown')).toContainText(
+      "Couldn't read the votes right now.",
+    );
+    await expect(
+      poll(page).locator('.efs-poll-result-unknown').getByRole('button', { name: 'Try again' }),
+    ).toBeVisible();
+    await expect(poll(page).locator('.efs-poll-not-deployed')).toHaveCount(0);
+    expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
+    expect(chain.walletCalls).toEqual([]);
+    await chain.idle(500);
+    chain.step('The poll read on the mocked 5234 with the tally failing: Try again');
   } finally {
     await chain.finish();
   }

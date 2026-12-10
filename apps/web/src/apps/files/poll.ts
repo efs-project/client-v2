@@ -468,6 +468,9 @@ export class EfsFilesPoll extends EfsElement {
       action.phase === 'sending';
     const canVote = this.#canVote(elsewhere);
     const counted = countedOn(poll.countChain, this.#filesChain(), this.#networks());
+    // No code at the poll's counter (the SDK read it: null), so no votes yet and none to cast: say
+    // so, with no Try again and no Connect, rather than "couldn't read the votes".
+    const notDeployed = result.status !== 'PRESENT' && poll.counter?.codehash === null;
     const mine = result.status === 'PRESENT' ? result.voter : undefined;
     const myChoice = mine?.vote.voted ? mine.vote.choice : undefined;
     const label = (text: string) => html`<span translate="no" dir="auto"
@@ -521,7 +524,18 @@ export class EfsFilesPoll extends EfsElement {
           <p class="efs-quiet efs-poll-decided">
             ${t('files.poll.total', { count: Number(result.total) })} ${t(decidedCopy(result.winner.decidedBy))}
           </p>`
-        : html`<p class="efs-quiet efs-poll-result-unknown">
+        : notDeployed
+          ? html`<p class="efs-quiet efs-poll-not-deployed">
+              ${
+                counted
+                  ? t('files.poll.notDeployed', {
+                      network:
+                        'network' in counted.values ? counted.values.network : counted.values.chain,
+                    })
+                  : t('files.poll.notDeployedHere')
+              }
+            </p>`
+          : html`<p class="efs-quiet efs-poll-result-unknown">
             ${t('files.poll.resultUnknown')}
             <wa-button size="s" appearance="plain" @click=${() => void this.#read()}
               >${t('files.poll.tryAgain')}</wa-button
@@ -548,7 +562,8 @@ export class EfsFilesPoll extends EfsElement {
             </p>`
           : nothing
       }
-      ${choices} ${this.#you(poll, result, copy, busy, t, elsewhere)} ${this.#status(t)}
+      ${choices} ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere)}
+      ${this.#status(t)}
       ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
     </section>`;
   }
