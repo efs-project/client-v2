@@ -282,12 +282,16 @@ So for the rehearsal pack, Curator A spends 41,626.1289 eHMND in all, writes and
 
 **The live pack** extends `humanode-library` and has no reference of its own: `--plan` prices its 36
 library steps from the library's reference (a step a pack inherits takes the figure of the pack it
-comes from, when the step is the same in both), and says "No figure for: view-poll", its own poll
-step, which can't be measured off Humanode mainnet. The closest measured write is the rehearsal's
-own poll file, also one transaction by Curator A: 2,906,869 gas, 2,078.4113 eHMND (gas limit
-3,918,745, 2,801.9027 eHMND). With it, Curator A writes about 41,536 eHMND, about 51,920 with the
-margin, and must hold about 42,260 eHMND when the poll step is sent; Curator B's figures are the
-library's. Fund A for the rehearsal pack's row and the live run is covered.
+comes from, when the step is the same in both). Its own poll step can't be measured off Humanode
+mainnet, so Curator A's figures say "not counting view-poll (no figure)" on their own lines, and the
+real run refuses a curator holding less than the priced must-hold, saying it leaves that step out.
+The closest measured write is the rehearsal's own poll file, also one transaction by Curator A:
+2,906,869 gas, 2,078.4114 eHMND (gas limit 3,918,745, 2,801.9027 eHMND). With it, Curator A writes
+about 41,536 eHMND and must hold about 42,260 eHMND when the poll step is sent.
+
+**What to send for the live run:** Curator A **51,920.2819 eHMND** (the rehearsal row's figure with
+the 25% margin) and Curator B **22,161.5153 eHMND** (the library row's with the margin). A's writes
+figure alone (41,536) is not enough: at the poll step A must hold about 42,260.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.

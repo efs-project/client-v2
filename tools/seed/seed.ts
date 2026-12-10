@@ -115,6 +115,7 @@ export function packReference(o: {
       fromBase.push(s.id);
     }
   }
+  if (!o.own && fromBase.length === 0) return { reference: undefined, fromBase };
   return {
     reference: { ...(o.own ?? baseRef), steps },
     fromBase,
@@ -183,16 +184,20 @@ export function costPlan(
   readonly total: Readonly<Record<CuratorKey, bigint>>;
   readonly hold: Readonly<Record<CuratorKey, bigint>>;
   readonly unknown: readonly string[];
+  /** Each curator's steps to send with no figure: its spends and must-hold leave them out. */
+  readonly unknownBy: Readonly<Record<CuratorKey, readonly string[]>>;
 } {
   const total = { a: 0n, b: 0n };
   const hold = { a: 0n, b: 0n };
   const unknown: string[] = [];
+  const unknownBy: Record<CuratorKey, string[]> = { a: [], b: [] };
   const rows = seed.steps.map((s) => {
     const r = done[s.id];
     if (r?.state === 'done') return { id: s.id, do: s.do, by: s.by, state: 'saved' as const };
     const ref = reference?.steps[s.id];
     if (!ref) {
       unknown.push(s.id);
+      unknownBy[s.by].push(s.id);
       return {
         id: s.id,
         do: s.do,
@@ -219,7 +224,7 @@ export function costPlan(
     };
   });
   for (const k of CURATORS) if (total[k] > hold[k]) hold[k] = total[k];
-  return { rows, total, hold, unknown };
+  return { rows, total, hold, unknown, unknownBy };
 }
 
 /**
@@ -237,14 +242,17 @@ export function fundingTable(
   readonly withMargin: Readonly<Record<CuratorKey, bigint>>;
   readonly votes: readonly { id: string; by: CuratorKey; txs: number; gas: bigint; cost: bigint }[];
   readonly unknown: readonly string[];
+  readonly unknownBy: Readonly<Record<CuratorKey, readonly string[]>>;
 } {
   const writes = { a: 0n, b: 0n };
+  const unknownBy: Record<CuratorKey, string[]> = { a: [], b: [] };
   const votes: { id: string; by: CuratorKey; txs: number; gas: bigint; cost: bigint }[] = [];
   const unknown: string[] = [];
   for (const s of seed.steps) {
     const ref = reference?.steps[s.id];
     if (!ref) {
       unknown.push(s.id);
+      unknownBy[s.by].push(s.id);
       continue;
     }
     const gas = ref.txs.reduce((n, t) => n + BigInt(t.gasUsed), 0n);
@@ -254,7 +262,70 @@ export function fundingTable(
   }
   // Rounded up, so a shown need is never short.
   const margin = (wei: bigint) => (wei * 5n + 3n) / 4n;
-  return { writes, withMargin: { a: margin(writes.a), b: margin(writes.b) }, votes, unknown };
+  return {
+    writes,
+    withMargin: { a: margin(writes.a), b: margin(writes.b) },
+    votes,
+    unknown,
+    unknownBy,
+  };
+}
+
+/** ", not counting x, y (no figure)" for figures that leave steps out; "" when none do. */
+export const notCounting = (ids: readonly string[]) =>
+  ids.length ? `, not counting ${ids.join(', ')} (no figure)` : '';
+
+/**
+ * The plan's summary lines (PM 2026-12-10): each curator's spends and must-hold, the total, and
+ * what to fund. A figure that leaves out unpriced steps says so on its own line.
+ */
+export function summaryLines(o: {
+  readonly names: Readonly<Record<CuratorKey, string>>;
+  readonly accounts: Readonly<Record<CuratorKey, string>>;
+  readonly balances: Readonly<Record<CuratorKey, bigint>>;
+  readonly cost: ReturnType<typeof costPlan>;
+  readonly fund: ReturnType<typeof fundingTable>;
+  readonly symbol: string;
+}): { readonly curators: readonly string[]; readonly fund: readonly string[] } {
+  const { cost, fund, symbol } = o;
+  const c = (wei: bigint) => coins(wei, symbol);
+  const curators = CURATORS.map((k) => {
+    const left = notCounting(cost.unknownBy[k]);
+    const short =
+      cost.hold[k] > o.balances[k]
+        ? `  SHORT by ${cost.unknownBy[k].length ? 'at least ' : ''}${c(cost.hold[k] - o.balances[k])}`
+        : '';
+    return `  Curator ${k.toUpperCase()} (${o.names[k]}) ${o.accounts[k]}: spends ${c(cost.total[k])}; must hold ${c(cost.hold[k])}${left}; has ${c(o.balances[k])}${short}`;
+  });
+  curators.push(`  Total: ${c(cost.total.a + cost.total.b)}${notCounting(cost.unknown)}`);
+  const lines = CURATORS.map(
+    (k) =>
+      `  Curator ${k.toUpperCase()} (${o.names[k]}): writes ${c(fund.writes[k])}; with a 25% margin ${c(fund.withMargin[k])}${notCounting(fund.unknownBy[k])}`,
+  );
+  for (const v of fund.votes)
+    lines.push(
+      `  Voter ${v.by.toUpperCase()} (${v.id}): ${v.txs === 2 ? 'TEST-gate allow (sent by the voter) + first vote' : `${v.txs} tx`}, ${v.gas.toLocaleString('en-US')} gas  ${c(v.cost)}`,
+    );
+  return { curators, fund: lines };
+}
+
+/**
+ * Before sending (PM 2026-12-10): a curator holding less than its priced must-hold is refused.
+ * With unpriced steps that figure is a lower bound, and the refusal says so.
+ */
+export function fundingRefusal(o: {
+  readonly curator: CuratorKey;
+  readonly account: string;
+  readonly balance: bigint;
+  readonly hold: bigint;
+  readonly unpriced: readonly string[];
+  readonly symbol: string;
+}): string | undefined {
+  if (o.balance >= o.hold) return undefined;
+  const least = o.unpriced.length
+    ? ` at least ${coins(o.hold, o.symbol)} (that leaves out ${o.unpriced.join(', ')}, which ${o.unpriced.length === 1 ? 'has' : 'have'} no figure)`
+    : ` ${coins(o.hold, o.symbol)}`;
+  return `Curator ${o.curator} (${o.account}) holds ${coins(o.balance, o.symbol)} but needs${least}. Nothing was sent. (--plan shows every figure.)`;
 }
 
 /**
@@ -521,30 +592,21 @@ async function main(): Promise<void> {
         `  ${r.state.padEnd(8)} ${r.by.toUpperCase()}  ${`${r.do} ${r.id}`.padEnd(34)} ${r.parts ? `${r.parts} tx  ` : ''}${fig}`,
       );
     }
+    const summary = summaryLines({
+      names: seed.names,
+      accounts,
+      balances,
+      cost,
+      fund: fundingTable(seed, reference, price),
+      symbol,
+    });
     console.log('');
-    for (const k of CURATORS) {
-      const short =
-        cost.hold[k] > balances[k] ? `  SHORT by ${coins(cost.hold[k] - balances[k], symbol)}` : '';
-      console.log(
-        `  Curator ${k.toUpperCase()} (${seed.names[k]}) ${accounts[k]}: spends ${coins(cost.total[k], symbol)}; must hold ${coins(cost.hold[k], symbol)}; has ${coins(balances[k], symbol)}${short}`,
-      );
-    }
-    console.log(`  Total: ${coins(cost.total.a + cost.total.b, symbol)}`);
-    if (cost.unknown.length) console.log(`  No figure for: ${cost.unknown.join(', ')}`);
-    const fund = fundingTable(seed, reference, price);
+    for (const line of summary.curators) console.log(line);
     console.log('');
     console.log(
       'To fund (the whole pack, saved steps included; the poll contracts are deployed apart and are not in it):',
     );
-    for (const k of CURATORS)
-      console.log(
-        `  Curator ${k.toUpperCase()} (${seed.names[k]}): writes ${coins(fund.writes[k], symbol)}; with a 25% margin ${coins(fund.withMargin[k], symbol)}`,
-      );
-    for (const v of fund.votes)
-      console.log(
-        `  Voter ${v.by.toUpperCase()} (${v.id}): ${v.txs === 2 ? 'TEST-gate allow (sent by the voter) + first vote' : `${v.txs} tx`}, ${v.gas.toLocaleString('en-US')} gas  ${coins(v.cost, symbol)}`,
-      );
-    if (fund.unknown.length) console.log(`  No figure for: ${fund.unknown.join(', ')}`);
+    for (const line of summary.fund) console.log(line);
   };
 
   // The count chain, checked as the poll step will check it (the same functions), before anything
@@ -613,11 +675,17 @@ async function main(): Promise<void> {
     stop(
       `${shownRpc(url)} is not this machine: sending would write to a live network. Nothing was sent. Rehearse on a local chain first; --plan shows the cost; to send for real, pass --${LIVE_FLAG}.`,
     );
-  for (const k of CURATORS)
-    if (cost.unknown.length === 0 && cost.hold[k] > balances[k])
-      stop(
-        `Curator ${k} (${accounts[k]}) holds ${coins(balances[k], symbol)} but needs ${coins(cost.hold[k], symbol)}. Nothing was sent. (--plan shows every figure.)`,
-      );
+  for (const k of CURATORS) {
+    const refused = fundingRefusal({
+      curator: k,
+      account: accounts[k],
+      balance: balances[k],
+      hold: cost.hold[k],
+      unpriced: cost.unknownBy[k],
+      symbol,
+    });
+    if (refused) stop(refused);
+  }
 
   printPlan();
   await printCountCheck();

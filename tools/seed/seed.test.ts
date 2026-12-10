@@ -5,10 +5,12 @@ import {
   coins,
   costPlan,
   countRpcRefusal,
+  fundingRefusal,
   fundingTable,
   type GasReference,
   isLoopback,
   packReference,
+  summaryLines,
 } from './seed.ts';
 
 const seed = parseSeed(
@@ -136,6 +138,48 @@ describe('a pack that extends another (PM 2026-12-10)', () => {
     expect(fromBase).toEqual(['x']);
     expect(r?.steps.f?.txs[0]?.gasUsed).toBe('7');
     expect(r?.steps.g).toBeUndefined();
+  });
+
+  it('figures that leave a step out say so on their own line, for that curator only', () => {
+    const { reference: r } = packReference({
+      seed: extended,
+      own: undefined,
+      base: { seed, reference },
+    });
+    const cost = costPlan(extended, {}, r, 2n);
+    const { curators, fund } = summaryLines({
+      names: extended.names,
+      accounts: { a: '0xaa', b: '0xbb' },
+      balances: { a: 2000n, b: 10_000n },
+      cost,
+      fund: fundingTable(extended, r, 2n),
+      symbol: 'T',
+    });
+    const c = (wei: bigint) => coins(wei, 'T');
+    expect(curators).toEqual([
+      `  Curator A (One) 0xaa: spends ${c(1200n)}; must hold ${c(2600n)}, not counting own (no figure); has ${c(2000n)}  SHORT by at least ${c(600n)}`,
+      `  Curator B (Two) 0xbb: spends ${c(100n)}; must hold ${c(120n)}; has ${c(10_000n)}`,
+      `  Total: ${c(1300n)}, not counting own (no figure)`,
+    ]);
+    expect(fund).toEqual([
+      `  Curator A (One): writes ${c(1200n)}; with a 25% margin ${c(1500n)}, not counting own (no figure)`,
+      `  Curator B (Two): writes ${c(100n)}; with a 25% margin ${c(125n)}`,
+    ]);
+  });
+
+  it('a base reference that prices none of its steps is no reference', () => {
+    const other = parseSeed(
+      {
+        schema: 'efs-seed/1',
+        curators: { a: { name: 'One' }, b: { name: 'Two' } },
+        steps: [{ id: 'z', by: 'a', do: 'folder', name: 'Z' }],
+      },
+      () => 'text',
+    );
+    expect(packReference({ seed: other, own: undefined, base: { seed, reference } })).toEqual({
+      reference: undefined,
+      fromBase: [],
+    });
   });
 
   it('with no base reference, keeps its own (or none)', () => {
@@ -266,5 +310,24 @@ describe('a count RPC while the files chain is live (PM 2026-12-09)', () => {
     expect(at('https://rpc.example.net/', 'humanode-peer/0.1')).toBeUndefined();
     expect(at('https://rpc.example.net/', undefined)).toBeUndefined();
     expect(at('http://127.0.0.1:8545/', 'anvil/v1.8.3', true)).toBeUndefined();
+  });
+});
+
+describe('the funding guard before sending (PM 2026-12-10)', () => {
+  const base = { curator: 'a', account: '0xaa', symbol: 'T' } as const;
+  it('refuses a curator below its must-hold', () => {
+    expect(fundingRefusal({ ...base, balance: 99n, hold: 100n, unpriced: [] })).toBe(
+      `Curator a (0xaa) holds ${coins(99n, 'T')} but needs ${coins(100n, 'T')}. Nothing was sent. (--plan shows every figure.)`,
+    );
+  });
+  it('still guards when some steps have no figure, and says the need is at least the priced one', () => {
+    expect(fundingRefusal({ ...base, balance: 99n, hold: 100n, unpriced: ['view-poll'] })).toBe(
+      `Curator a (0xaa) holds ${coins(99n, 'T')} but needs at least ${coins(100n, 'T')} (that leaves out view-poll, which has no figure). Nothing was sent. (--plan shows every figure.)`,
+    );
+  });
+  it('lets a curator holding enough through', () => {
+    expect(
+      fundingRefusal({ ...base, balance: 100n, hold: 100n, unpriced: ['view-poll'] }),
+    ).toBeUndefined();
   });
 });
