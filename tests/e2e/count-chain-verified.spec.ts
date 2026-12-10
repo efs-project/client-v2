@@ -12,6 +12,8 @@
 // label is VERIFIED_HUMANS and the page says so; with no code at the counter, it is not.
 //
 // The files chain (the poll file) is recorded as usual; the count RPC is never recorded.
+// The browser's own return event (window focus, visibilitychange) is exercised by no replayed test,
+// only dispatched ones: it can't be in a transcript. The rehearsal checks it for real once.
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -256,15 +258,47 @@ async function mockCount(
 }
 
 /** A folder with a README and its view poll counted on 5234 through the SDK's pins. */
-async function withCountedPoll(chain: TestChain, pins: Pins): Promise<void> {
+/**
+ * `own`: anvil #6 (the test wallet) then saves its own version of that same view.poll.json (the
+ * same file, so the same subject) with this question: a Lens with #6 first reads #6's version,
+ * one without reads #0's.
+ */
+async function withCountedPoll(
+  chain: TestChain,
+  pins: Pins,
+  o: { readonly own?: string } = {},
+): Promise<void> {
+  let made:
+    | { file: import('@efs/sdk/files').FileRef; revision: string; targets: [string, string] }
+    | undefined;
+  const pollFile = (
+    bio: typeof import('@efs/sdk/integrations/biomapper'),
+    question: string,
+    [readme, about]: readonly [string, string],
+  ) =>
+    bio.encodePoll({
+      format: bio.POLL_FORMAT,
+      question,
+      choices: [
+        { label: 'The README', target: readme as never },
+        { label: 'About', target: about as never },
+      ],
+      count: {
+        kind: 'counter',
+        chainId: HUMANODE,
+        counter: pins.counter as never,
+        gate: pins.gate as never,
+        scope: bio.scopeOfGeneration(GENERATION) as never,
+      },
+    });
   await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save }) => {
     const bio = await import('@efs/sdk/integrations/biomapper');
-    const made = (await save(
+    const folder = (await save(
       await files.planCreateFolder(efs, writer, { folder: root, name: 'Counted poll', lens }),
     )) as { created: import('@efs/sdk/files').FolderRef };
     const readme = (await save(
       await files.planCreateFile(efs, writer, {
-        folder: made.created,
+        folder: folder.created,
         name: 'README.md',
         content: new TextEncoder().encode('# Counted on Humanode\n'),
         mediaType: 'text/markdown',
@@ -273,40 +307,45 @@ async function withCountedPoll(chain: TestChain, pins: Pins): Promise<void> {
     )) as { revision: string };
     const about = (await save(
       await files.planCreateFile(efs, writer, {
-        folder: made.created,
+        folder: folder.created,
         name: 'about.txt',
         content: new TextEncoder().encode('About this poll.\n'),
         lens,
       }),
     )) as { revision: string };
-    await save(
+    const pollSaved = (await save(
       await files.planCreateFile(efs, writer, {
-        folder: made.created,
+        folder: folder.created,
         name: 'view.poll.json',
-        content: bio.encodePoll({
-          format: bio.POLL_FORMAT,
-          question: 'Which page first?',
-          choices: [
-            { label: 'The README', target: readme.revision as never },
-            { label: 'About', target: about.revision as never },
-          ],
-          count: {
-            kind: 'counter',
-            chainId: HUMANODE,
-            counter: pins.counter as never,
-            gate: pins.gate as never,
-            scope: bio.scopeOfGeneration(GENERATION) as never,
-          },
-        }),
+        content: pollFile(bio, 'Which page first?', [readme.revision, about.revision]),
         mediaType: 'application/json',
         lens,
       }),
-    );
-    return { place: made.created.directory as string };
+    )) as { file: import('@efs/sdk/files').FileRef; revision: string };
+    made = {
+      file: pollSaved.file,
+      revision: pollSaved.revision,
+      targets: [readme.revision, about.revision],
+    };
+    return { place: folder.created.directory as string };
   });
   chain.step(
     'anvil #0 creates Counted poll/ with a README, about.txt and its view poll, counted on 5234 through the SDK pins',
   );
+  const own = o.own;
+  if (own === undefined) return;
+  await chain.actAs?.(6, async ({ files, writer, efs, save }) => {
+    const bio = await import('@efs/sdk/integrations/biomapper');
+    if (!made) throw new Error('withCountedPoll: no poll file');
+    await save(
+      await files.planEditFile(efs, writer, {
+        file: made.file,
+        base: { kind: 'revision', recordId: made.revision as never },
+        content: pollFile(bio, own, made.targets),
+      }),
+    );
+  });
+  chain.step(`anvil #6 saves its own version of Counted poll/view.poll.json: "${own}"`);
 }
 
 async function pinsOf(): Promise<Pins> {
@@ -451,12 +490,29 @@ test("with the counter deployed, a tally that can't be read still says so, with 
 });
 
 /** Connects the page's wallet (anvil #6, chain.ts) on the files chain; the poll is counted on 5234. */
+/**
+ * Connects the test wallet, with no full read of the poll out before or after (the poll is
+ * aria-busy while one is). Before: CI run 48516352216 connected while the first read was still
+ * out; it started again under the connected reader's Lens, and its calls differed from the
+ * recording's. After: connecting changes two things the poll reads with, the voter and the Lens
+ * (the reader goes first), set by the same change that renders "on Testnet" in the wallet dialog;
+ * once that shows, the read for them has started. No test may act mid-read: a `return` re-read is
+ * skipped while a full read is out.
+ */
 async function connect(page: Page): Promise<void> {
+  await settled(page);
   await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
   await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
     /Your wallet is on .*Testnet/,
   );
   await page.keyboard.press('Escape');
+  await settled(page);
+}
+
+/** The poll has been read (it shows its question) and no full read is out. */
+async function settled(page: Page): Promise<void> {
+  await expect(poll(page).locator('.efs-poll-question')).toBeVisible();
+  await expect(poll(page)).not.toHaveAttribute('aria-busy', 'true');
 }
 
 const allPins = (pins: Pins) => ({
@@ -765,6 +821,42 @@ test("a refusal said by a vote's plan goes once a re-read finds the account may 
     expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     await chain.idle(500);
     chain.step('Check again: may vote now; the refusal is gone');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("only the reader's Lens changes (the wallet comes to this network): the poll is read again through it", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-lens-change',
+    "Counted poll/view.poll.json has two versions of the one file: anvil #0's (\"Which page first?\") and anvil #6's. The test wallet (#6) connects on chain 1: the account is known, so the voter is #6, but saving is off and the Lens is the guest's (#0 first). The wallet then comes to this network: the same voter, a Lens with #6 first.",
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins, { own: 'Which page first, for #6?' });
+    await mockCount(page, pins, allPins(pins), { eligible: { value: true } });
+    chain.walletChainId('0x1');
+    await open(page, chain);
+    await settled(page);
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
+      /your wallet is on chain .*1/,
+    );
+    await page.keyboard.press('Escape');
+    await settled(page);
+    const question = poll(page).locator('.efs-poll-question');
+    await expect(question).toHaveText('Which page first?');
+    chain.step("Connected on chain 1: #6 is the voter; the guest Lens reads #0's version");
+
+    // The same account, on this network now: only the Lens changes (#6 first).
+    chain.walletChainId(undefined);
+    await chain.walletEmits(page, 'chainChanged', '0x7a69');
+    await expect(question).toHaveText('Which page first, for #6?');
+    await settled(page);
+    await chain.idle(500);
+    chain.step("The wallet comes to this network: the Lens has #6 first; #6's version is read");
   } finally {
     await chain.finish();
   }

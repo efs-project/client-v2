@@ -118,7 +118,7 @@ export class EfsFilesPoll extends EfsElement {
   /** A re-read was dropped for a vote in progress: done once that ends with nothing sent. */
   #rereadAfter = false;
   #recheck = state<Recheck>('idle');
-  /** What the last read was for: the poll, the Lens and the voter. */
+  /** What the last read was for: the poll, the voter, the count RPCs and the Lens (its principals). */
   #readKey: string | undefined;
   /** "Vote" pressed in the review: sent once the dialog has closed (never while it is open). */
   #confirmed: Planned | undefined;
@@ -144,6 +144,7 @@ export class EfsFilesPoll extends EfsElement {
     document.removeEventListener('visibilitychange', this.#onReturn);
     this.#run?.abort();
     this.#run = undefined;
+    this.removeAttribute('aria-busy');
     this.#soft?.abort();
     this.#soft = undefined;
     this.#rereadAfter = false;
@@ -182,7 +183,12 @@ export class EfsFilesPoll extends EfsElement {
   override updated(): void {
     const voter = this.#voter();
     const counts = readerConfigs(this.#networks()).key;
-    const key = this.efs && this.file ? `${this.file.subject}|${voter ?? ''}|${counts}` : undefined;
+    // The Lens by content, its principals in order (never the object: a parent may hand over a new
+    // one each render). It picks which version of the poll file is read: on connect the reader's
+    // own principal goes first, and a lens change alone must read again.
+    const lens = this.lens?.principals.join(',') ?? '';
+    const key =
+      this.efs && this.file ? `${this.file.subject}|${voter ?? ''}|${counts}|${lens}` : undefined;
     if (key === this.#readKey) return;
     // Another poll: the last action and its lock belong to the poll they were for.
     if (this.#readKey?.split('|')[0] !== this.file?.subject) {
@@ -260,9 +266,11 @@ export class EfsFilesPoll extends EfsElement {
     if (this.#recheck.get() === 'checking') this.#recheck.set('idle');
     const run = new AbortController();
     this.#run = run;
+    this.setAttribute('aria-busy', 'true');
     const { efs, file } = this;
     if (!efs || !file) {
       this.#run = undefined;
+      this.removeAttribute('aria-busy');
       this.#view.set({ phase: 'none' });
       this.#setWinner(undefined);
       return;
@@ -284,7 +292,10 @@ export class EfsFilesPoll extends EfsElement {
       console.error(error);
       this.#view.set({ phase: 'unavailable', status: 'UNKNOWN' });
     } finally {
-      if (this.#run === run) this.#run = undefined;
+      if (this.#run === run) {
+        this.#run = undefined;
+        this.removeAttribute('aria-busy');
+      }
     }
   }
 

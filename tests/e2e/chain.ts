@@ -150,6 +150,8 @@ export interface TestChain {
   refuseSend(n: number): void;
   /** Live: the wallet reports this chain id (undefined: the chain's own again). */
   walletChainId(id: string | undefined): void;
+  /** All modes: the test wallet in `page` says `event` (chainChanged, accountsChanged) with `value`. */
+  walletEmits(page: Page, event: string, value: unknown): Promise<void>;
   /** All modes: the next eth_sendTransaction waits (in the wallet) until `release()`. */
   holdNextSend(): { readonly reached: Promise<void>; release(): void };
   /** All modes: break IndexedDB writes in `page` once the next send has been answered. */
@@ -682,6 +684,15 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
     walletChainId(id) {
       drop.chainId = id;
     },
+    async walletEmits(page, event, value) {
+      await page.evaluate(
+        ([e, v]) =>
+          (
+            window as unknown as { __efsTestWalletEmit(e: string, v: unknown): void }
+          ).__efsTestWalletEmit(e as string, v),
+        [event, value] as const,
+      );
+    },
     holdNextSend() {
       let reached: () => void = () => {};
       let release: () => void = () => {};
@@ -838,6 +849,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
       await page.addInitScript(() => {
         const call = (window as unknown as { __efsTestWallet(r: unknown): Promise<WalletAnswer> })
           .__efsTestWallet;
+        const listeners: Record<string, Set<(value: unknown) => void>> = {};
         const provider = {
           async request(r: { method: string; params?: unknown }) {
             const answer = await call(r);
@@ -849,8 +861,20 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
             }
             return answer.result;
           },
-          on() {},
-          removeListener() {},
+          on(event: string, listener: (value: unknown) => void) {
+            const set = listeners[event] ?? new Set();
+            listeners[event] = set;
+            set.add(listener);
+          },
+          removeListener(event: string, listener: (value: unknown) => void) {
+            listeners[event]?.delete(listener);
+          },
+        };
+        // A wallet's own events, sent by a test (walletEmits): never by the browser.
+        (
+          window as unknown as { __efsTestWalletEmit(e: string, v: unknown): void }
+        ).__efsTestWalletEmit = (event, value) => {
+          for (const listener of listeners[event] ?? []) listener(value);
         };
         const detail = Object.freeze({
           info: Object.freeze({
