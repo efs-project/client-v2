@@ -7,13 +7,23 @@ import { openReader, withLensList } from './reader.ts';
 
 const BASE = 'https://site.example/app/';
 
+/** The SDK's recorded deployment's ledger: the core a network names (it moves when the contracts do). */
+const FIXTURE_CORE = (
+  JSON.parse(
+    readFileSync(
+      `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/deployment.json`,
+      'utf8',
+    ),
+  ) as { ledger: string }
+).ledger.toLowerCase();
+
 function network(deployment = 'deployments/testnet.json'): EffectiveNetwork {
   return {
     definition: {
       id: 'testnet',
       label: 'Testnet',
       chainId: 31337,
-      core: '0xbfe0d63fe8bee7e225ed521756f9aa15f68e03c5',
+      core: FIXTURE_CORE,
       deployment,
       release: 'deployments/testnet-release.json',
       rpcs: [],

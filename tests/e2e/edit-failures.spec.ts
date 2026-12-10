@@ -504,15 +504,19 @@ test('a deployment priced for another fee schedule: nothing is planned or sent, 
     "The page is served the fixture's deployment document with its fee schedule changed to amsterdam; the fixture chain prices storage as prague. Review: the SDK's fee-schedule check (sdk-v2 1054c2c) measures the chain and refuses to plan (UNSUPPORTED_PROFILE, feeSchedule { document: amsterdam, chain: prague }). The editor names both and says nothing was sent. No wallet request to send.",
   );
   try {
-    const doc = JSON.parse(chain.deployment) as { chain: { feeSchedule: string } };
+    const doc = JSON.parse(chain.deployment) as {
+      chain: { feeSchedule: string; target: string; pair: string | null };
+    };
     expect(doc.chain.feeSchedule, "the fixture's own schedule").toBe('prague');
+    // efs-deployment/2: the pair is target/feeSchedule, so a document priced for amsterdam says so in both.
     doc.chain.feeSchedule = 'amsterdam';
+    doc.chain.pair = `${doc.chain.target}/amsterdam`;
     await chain.attach(page);
     await serveConfig(page);
     await serveDeployment(page, `${JSON.stringify(doc, null, 2)}\n`);
     await openFile(page, chain);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
-    chain.step('Open docs/readme.txt, served a document priced for amsterdam');
+    chain.step('Open readme.txt, served a document priced for amsterdam');
     await editAndConnect(page, chain, 'Priced for another chain.\n');
     const reviewButton = page.locator('wa-button.efs-edit-review-button');
     await press(reviewButton);

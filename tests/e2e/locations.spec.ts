@@ -143,12 +143,11 @@ test('Add a location: the bytes shown, an address read back (or linked unchecked
 }) => {
   const chain = await testChain(
     'client-add-location',
-    "Connected as anvil #6, docs/readme.txt (by #0) is opened; Other locations lists none. Add a location: the revision's fingerprint, an ipfs:// address; no gateway reads it here, so it is linked without checking; the review says where, not read back, and who tries it. One send; once Saved, Other locations lists it, published by #6.",
+    "Connected as anvil #6, readme.txt (by #0, at the realm root) is opened; Other locations lists none. Add a location: the revision's fingerprint, an ipfs:// address; no gateway reads it here, so it is linked without checking; the review says where, not read back, and who tries it. One send; once Saved, Other locations lists it, published by #6.",
   );
   const d = dialog(page);
   try {
     await openRoot(page, chain);
-    await press(row(page, 'docs').locator('button.efs-entry-open'));
     await press(row(page, 'readme.txt').locator('a.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await showDetails(page);
@@ -157,7 +156,7 @@ test('Add a location: the bytes shown, an address read back (or linked unchecked
     await expect(section(page).locator('.efs-locations-coverage')).toHaveText(
       'No other locations are listed for these bytes.',
     );
-    chain.step('Open docs/readme.txt as #6 and its Other locations: none');
+    chain.step('Open readme.txt as #6 and its Other locations: none');
 
     await press(section(page).locator('wa-button.efs-location-add'));
     await expect(d).toHaveAttribute('open', '');

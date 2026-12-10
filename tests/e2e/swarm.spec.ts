@@ -10,7 +10,7 @@ import { mockBee } from '@efs/sdk/testing';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, sendRequests } from './edit-support.ts';
-import { dialog, entries, openRoot, row, send } from './folder-support.ts';
+import { dialog, entries, openRoot, row, send, withDocs } from './folder-support.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -318,13 +318,16 @@ test('Upload to Swarm into a subfolder: linked in that folder, not the one above
 }) => {
   const chain = await testChain(
     'client-swarm-subfolder',
-    'anvil #6 opens docs/, uploads sky.txt to its own (mock) Bee, adds that Bee as a Swarm gateway to read it back, and links it in docs/.',
+    'anvil #6 opens docs/ (made by anvil #0), uploads sky.txt to its own (mock) Bee, adds that Bee as a Swarm gateway to read it back, and links it in docs/.',
   );
   try {
+    await withDocs(chain);
     const { bee } = await routeBee(page);
     await openRoot(page, chain);
     await press(row(page, 'docs').locator('button.efs-entry-open'));
-    await expect(row(page, 'readme.txt')).toBeVisible();
+    // docs/ is empty (the seed's files sit at the root): its crumb, then its own listing read.
+    await expect(page.locator('efs-files-view wa-breadcrumb-item').last()).toContainText('docs');
+    await expect(entries(page)).toContainText('This folder is empty.');
     await linkStep(page, 'sky.txt', TALK);
     await press(dialog(page).locator('wa-button.efs-swarm-start'));
     const swarm = dialog(page).locator('.efs-swarm');
@@ -346,12 +349,13 @@ test('Upload to Swarm into a subfolder: linked in that folder, not the one above
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(row(page, 'sky.txt')).toBeVisible();
-    await expect(row(page, 'readme.txt')).toBeVisible();
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Review: links sky.txt in docs/ at bzz://…; one send');
 
     await press(page.locator('efs-files-view wa-breadcrumb-item').first());
     await expect(row(page, 'docs')).toBeVisible();
+    // The seed's files sit at the root (efs-fixture-seed/6); sky.txt went only into docs/.
+    await expect(row(page, 'readme.txt')).toBeVisible();
     await expect(row(page, 'sky.txt')).toHaveCount(0);
     await press(row(page, 'docs').locator('button.efs-entry-open'));
     await press(row(page, 'sky.txt').locator('a.efs-entry-open'));

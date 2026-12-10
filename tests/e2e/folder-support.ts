@@ -58,7 +58,8 @@ export async function openRoot(page: Page, chain: TestChain): Promise<void> {
   await serveDeployment(page, chain.deployment);
   await page.goto('./#/');
   await booted(page);
-  await expect(row(page, 'docs')).toBeVisible();
+  // The fixture seed's files sit at the Realm root (efs-fixture-seed/6; before it, in docs/).
+  await expect(row(page, 'readme.txt')).toBeVisible();
   await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
   await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
     /Your wallet is on .*Testnet/,
@@ -80,6 +81,20 @@ export async function fileAtRoot(chain: TestChain, index: number, name: string, 
     )) as { file: { subject: string } };
     return { [`${name}@${index}`]: review.file.subject };
   });
+}
+
+/**
+ * docs/ by anvil #0 (the fixture seed's author) at the realm root, empty: the folder the seed made
+ * before efs-fixture-seed/6 put its files at the root, for tests that need a folder to go into.
+ */
+export async function withDocs(chain: TestChain): Promise<void> {
+  await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save: done }) => {
+    const made = (await done(
+      await files.planCreateFolder(efs, writer, { folder: root, name: 'docs', lens }),
+    )) as { created: import('@efs/sdk/files').FolderRef };
+    return { docs: made.created.directory as string };
+  });
+  chain.step('anvil #0 creates docs/ at the realm root');
 }
 
 /** inbox/ and archive/ by anvil #6 at the root; note.txt and sub/ inside inbox/. */

@@ -29,6 +29,7 @@ import {
   pickerRow,
   row,
   send,
+  withDocs,
   withInbox,
 } from './folder-support.ts';
 import { choose, press } from './press.ts';
@@ -449,8 +450,12 @@ const editorFor = (page: Page) => preview(page).locator('efs-file-editor');
 test('New text file: name it, write it, leave and come back to it, save it, and it opens by its link', async ({
   page,
 }) => {
-  const chain = await testChain('client-new-text-file', 'The realm root; a new hello.txt.');
+  const chain = await testChain(
+    'client-new-text-file',
+    'The realm root (with docs/ by anvil #0); a new hello.txt.',
+  );
   try {
+    await withDocs(chain);
     await openRoot(page, chain);
     await press(entries(page).locator('wa-button.efs-new-file'));
     await expect(dialog(page)).toContainText('New text file');
@@ -467,8 +472,24 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
     await editorFor(page).locator('textarea.efs-edit-text').fill('Hello, world.\n');
     chain.step('New text file: named hello.txt, then written in the editor');
 
-    // Leaving keeps it: the folder offers it back, unsaved, with its text.
+    // Leaving keeps it: the folder offers it back, unsaved, with its text. On the way, docs/'s
+    // reads are held: until they answer, the root's rows aren't shown (or acted on) as docs/'s.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const hold = async (route: import('@playwright/test').Route) => {
+      if (route.request().postData()?.includes('"eth_call"')) await answered;
+      await route.fallback();
+    };
+    await page.route('**/*', hold);
     await press(row(page, 'docs').locator('button.efs-entry-open'));
+    await expect(page.locator('efs-files-view wa-breadcrumb-item').last()).toContainText('docs');
+    await expect(entries(page).locator('.efs-entry')).toHaveCount(0, { timeout: 2_000 });
+    await expect(entries(page)).toContainText('Reading this folder\u2026');
+    answer();
+    await page.unroute('**/*', hold);
+    await expect(entries(page)).toContainText('This folder is empty.');
     await expect(editorFor(page)).toHaveCount(0);
     await press(page.locator('efs-files-view wa-breadcrumb-item').first());
     await expect(row(page, 'docs')).toBeVisible();
@@ -638,9 +659,10 @@ test('a new version of a listed file updates its row without a reload: its size,
 }) => {
   const chain = await testChain(
     'client-row-after-edit',
-    'small.txt and big.txt by anvil #6 at the root; small.txt edited to the larger.',
+    'small.txt and big.txt by anvil #6 at the root, beside docs/ by anvil #0; small.txt edited to the larger.',
   );
   try {
+    await withDocs(chain);
     await fileAtRoot(chain, 6, 'small.txt', 'short\n');
     await fileAtRoot(chain, 6, 'big.txt', 'a little longer\n');
     await openRoot(page, chain);
@@ -665,12 +687,16 @@ test('a new version of a listed file updates its row without a reload: its size,
       entries(page).locator('wa-select.efs-entries-sort'),
       page.locator('wa-option[value="size"]'),
     );
-    // The fixture's docs/ folder has no size: last.
-    await expect(entries(page).locator('.efs-entry-name')).toHaveText([
-      'small.txt',
-      'big.txt',
-      'docs',
-    ]);
+    // A folder has no size: last. The fixture seed's own files sit at the root too
+    // (efs-fixture-seed/6), so the order is read among these three names only.
+    const mine = ['small.txt', 'big.txt', 'docs'];
+    await expect
+      .poll(async () =>
+        (await entries(page).locator('.efs-entry-name').allTextContents())
+          .map((n) => n.trim())
+          .filter((n) => mine.includes(n)),
+      )
+      .toEqual(mine);
     await chain.idle(500);
     chain.step('The row says 27 bytes; Largest first puts small.txt on top');
   } finally {
@@ -905,12 +931,11 @@ test("Upload a new version of another person's file (v1-eyes F1): the review say
 }) => {
   const chain = await testChain(
     'client-new-version-others-file',
-    'docs/readme.txt (the fixture seed, by anvil #0) opened from the root while connected as anvil #6; a new version picked and reviewed, not sent.',
+    'readme.txt (the fixture seed, by anvil #0, at the realm root) opened from the root while connected as anvil #6; a new version picked and reviewed, not sent.',
   );
   const d = previewDialog(page);
   try {
     await openRoot(page, chain);
-    await press(row(page, 'docs').locator('button.efs-entry-open'));
     await press(row(page, 'readme.txt').locator('a.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await showDetails(page);
@@ -1192,9 +1217,10 @@ test('the same big file into two folders: the second waits until the first is fi
 }) => {
   const chain = await testChain(
     'client-upload-same-bytes',
-    'The realm root; upload big.txt (150 KiB: a content part, then the name), then the same bytes into docs/ while the first is confirming. Its content part is the same publication, so the SDK holds the save back (ALREADY_ATTEMPTED, its twin the first save): the review says an earlier save with the same contents is still confirming, and Send waits. After 64 blocks the first is final, and Send sends the second (its content part goes out again, then the name).',
+    'The realm root (with docs/ by anvil #0); upload big.txt (150 KiB: a content part, then the name), then the same bytes into docs/ while the first is confirming. Its content part is the same publication, so the SDK holds the save back (ALREADY_ATTEMPTED, its twin the first save): the review says an earlier save with the same contents is still confirming, and Send waits. After 64 blocks the first is final, and Send sends the second (its content part goes out again, then the name).',
   );
   try {
+    await withDocs(chain);
     await chain.startClock(page);
     await openRoot(page, chain);
     await entries(page)
@@ -1209,7 +1235,9 @@ test('the same big file into two folders: the second waits until the first is fi
     chain.step('Upload big.txt at the root: two parts, two sends; Saved · confirming');
 
     await press(row(page, 'docs').locator('button.efs-entry-open'));
-    await expect(row(page, 'readme.txt')).toBeVisible();
+    // docs/ is empty (the seed's files sit at the root): its crumb, then its own listing read.
+    await expect(page.locator('efs-files-view wa-breadcrumb-item').last()).toContainText('docs');
+    await expect(entries(page)).toContainText('This folder is empty.');
     await entries(page)
       .locator('input.efs-upload-input')
       .setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: TWO_PARTS });

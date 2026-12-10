@@ -2,13 +2,15 @@
 // from rows and stay in this tab's memory, files open by their permanent link, and nothing reads as
 // empty unless the SDK proved it. Anvil account #0 (the root's owner and the default Lens) creates
 // `notes/` with `todo.txt`, and #6 (the test wallet) creates `mine/`, from Node (live and record);
-// the replay carries the result. The fixture seed already has `docs/` at the root.
+// the replay carries the result. The fixture seed's files sit at the root (efs-fixture-seed/6);
+// a test that needs docs/ makes it (withDocs).
 
 import { AxeBuilder } from '@axe-core/playwright';
 import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
+import { withDocs } from './folder-support.ts';
 import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -182,11 +184,15 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     const readme = overview.locator('.efs-readme-caption a');
     await expect(card).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
     await expect(readme).toHaveAttribute('href', /\/guide\/README\.md$/);
+    // Each opens before the test goes back: a read still in flight when the page moves on is
+    // sent or not by timing alone, and the replay would see it only some of the time.
     await press(readme);
     await expect.poll(hash).toBe('#/guide/README.md');
+    await expect(preview(page)).toContainText('The guide');
     await go('#/guide/');
     await press(card);
     await expect.poll(hash).toBe('#/guide/Intro.txt');
+    await expect(text).toHaveText('Hello from the guide.\n');
     await go('#/guide/');
     chain.step(
       "#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt, in Entries and on the Overview; the Overview's README and card open by their readable links",
@@ -412,7 +418,10 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
 test('the bare root becomes the realm root and lists its shared folder; folders open from rows, files by their link', async ({
   page,
 }) => {
-  const chain = await testChain('client-folders-list', 'notes/todo.txt under the realm root.');
+  const chain = await testChain(
+    'client-folders-list',
+    'notes/todo.txt under the realm root, beside docs/ by anvil #0.',
+  );
   // A message rendered without its arguments logs MF2's "Variable not available" (a closed
   // dialog's title once did, on every folder page).
   const unfilled: string[] = [];
@@ -420,6 +429,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     if (m.text().includes('Variable not available')) unfilled.push(m.text().split('\n')[0] ?? '');
   });
   try {
+    await withDocs(chain);
     await withNotes(chain);
     await open(page, chain, './');
     // The bare address is the default network's root already (links.md): it stays as it is.

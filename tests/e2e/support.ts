@@ -139,6 +139,18 @@ export async function booted(page: Page): Promise<void> {
   await page.locator('efs-pane-host').waitFor();
 }
 
+/** The SDK's recorded fixtures: a real chain's deployment document and JSON-RPC transcripts. */
+const SDK_FIXTURES = `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/`;
+
+/** The deployment the SDK's transcripts were recorded against (chain 31337). */
+export const DEPLOYMENT = readFileSync(`${SDK_FIXTURES}deployment.json`, 'utf8');
+
+/**
+ * Its ledger: the core TEST_CONFIG names. The fixture chain deploys the same contracts at the same
+ * addresses, so a live chain's ledger is this one too; it moves when the vendored contracts do.
+ */
+export const FIXTURE_CORE = (JSON.parse(DEPLOYMENT) as { ledger: string }).ledger.toLowerCase();
+
 /** A one-network operator config (efs.config.json), served in place of the shipped empty one. */
 export const TEST_CONFIG = {
   schema: 'efs-config/1',
@@ -148,7 +160,7 @@ export const TEST_CONFIG = {
       id: 'testnet',
       label: 'Testnet',
       chainId: 31337,
-      core: '0xbfe0d63fe8bee7e225ed521756f9aa15f68e03c5',
+      core: FIXTURE_CORE,
       deployment: 'deployments/testnet.json',
       release: 'deployments/testnet-release.json',
       rpcs: [{ url: 'https://rpc.example.net/', label: 'Example RPC' }],
@@ -158,12 +170,6 @@ export const TEST_CONFIG = {
     },
   ],
 };
-
-/** The SDK's recorded fixtures: a real chain's deployment document and JSON-RPC transcripts. */
-const SDK_FIXTURES = `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/`;
-
-/** The deployment the SDK's transcripts were recorded against (chain 31337). */
-export const DEPLOYMENT = readFileSync(`${SDK_FIXTURES}deployment.json`, 'utf8');
 
 export type RpcCase =
   | 'pin-verified'
