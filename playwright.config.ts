@@ -26,7 +26,9 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${ROOT_PORT}/`,
-    trace: 'retain-on-failure',
+    // No trace screenshots: while the display sleeps, macOS's window server keeps every trace frame of a
+    // WebKit window until it wakes; long runs crashed this Mac that way twice on 2026-12-09 (PM).
+    trace: { mode: 'retain-on-failure', screenshots: false },
   },
   webServer: [serve(ROOT_PORT, '/'), serve(PREFIX_PORT, PREFIX), serve(SWARM_PORT, SWARM_PREFIX)],
   projects: [
