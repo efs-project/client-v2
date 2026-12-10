@@ -13,6 +13,7 @@ import type { FolderRow } from '@efs/sdk/files';
 import type {
   CountChain,
   CountReader,
+  Eligibility,
   GateLabel,
   OpenedPoll,
   PollOpenResult,
@@ -122,7 +123,10 @@ export function gateCopy(label: GateLabel): GateCopy {
     case 'VERIFIED_HUMANS':
       return {
         mark: 'files.poll.mark.verified',
-        line: 'files.poll.gate.verified',
+        // The label stays for the pinned counter, gate and log; the sentence says which generation.
+        line: label.currentGeneration
+          ? 'files.poll.gate.verified'
+          : 'files.poll.gate.verifiedEarlier',
         variant: 'success',
         oldGeneration: !label.currentGeneration,
       };
@@ -148,6 +152,35 @@ export function gateCopy(label: GateLabel): GateCopy {
         reason: label.reason.code,
       };
   }
+}
+
+/** What the page offers the connected account, from its eligibility as the SDK read it. */
+export interface VoterOffer {
+  /** Vote and Change: never for an account the gate refuses (the plan would refuse it too). */
+  readonly vote: boolean;
+  /** "Verify with Humanode": only where verifying can let it vote (Biomapper's current generation). */
+  readonly verify: boolean;
+  /** Refused by a Biomapper poll counting an earlier generation: verifying now can't help. */
+  readonly earlier: boolean;
+  /** "Check again": read the eligibility again (after verifying in another tab, or a failed read). */
+  readonly checkAgain: boolean;
+}
+
+/**
+ * Per the PM (2026-12-10): no vote controls for NOT_ELIGIBLE (UNKNOWN keeps them; the plan
+ * decides); the verify link only for a VERIFIED_HUMANS poll in the current generation; for an
+ * earlier generation, say so instead.
+ */
+export function voterOffer(gate: GateLabel, eligibility: Eligibility): VoterOffer {
+  const refused = eligibility === 'NOT_ELIGIBLE';
+  const biomapper = gate.label === 'VERIFIED_HUMANS';
+  const current = biomapper && gate.currentGeneration;
+  return {
+    vote: !refused,
+    verify: refused && current,
+    earlier: refused && biomapper && !gate.currentGeneration,
+    checkAgain: (refused && current) || eligibility === 'UNKNOWN',
+  };
 }
 
 /**

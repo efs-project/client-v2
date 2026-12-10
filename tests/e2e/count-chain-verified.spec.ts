@@ -18,6 +18,7 @@ import { decodeFunctionData, encodeFunctionResult, type Hex, keccak256, stringTo
 import { POLL_ARTIFACTS } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
+import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 test.skip(
@@ -78,8 +79,15 @@ async function mockCount(
   page: Page,
   pins: Pins,
   code: Record<string, string>,
-  o: { failTally?: boolean } = {},
+  o: {
+    failTally?: boolean;
+    /** The gate's eligible() for any account, read each call (a test flips it). */
+    eligible?: { value: boolean };
+    /** Biomapper's current generation, when a newer one than the poll's has begun. */
+    head?: bigint;
+  } = {},
 ): Promise<string[]> {
+  const head = o.head ?? GENERATION;
   const bio = await import('@efs/sdk/integrations/biomapper');
   const seen: string[] = [];
   const answer = (m: { method: string; params?: unknown[] }): unknown => {
@@ -106,20 +114,36 @@ async function mockCount(
             return encodeFunctionResult({
               abi: bio.biomapperLogAbi,
               functionName: 'generationsHead',
-              result: GENERATION,
+              result: head,
             });
           if (call.functionName === 'generationsListItem')
             return encodeFunctionResult({
               abi: bio.biomapperLogAbi,
               functionName: 'generationsListItem',
-              result: {
-                generation: (call.args?.[0] === GENERATION
-                  ? keccak256(stringToHex('mock generation'))
-                  : `0x${'0'.repeat(64)}`) as Hex,
-                prevPtr: 0n,
-                nextPtr: 0n,
-              },
+              // The poll's generation, and (with a newer head) the one after it: each real.
+              result:
+                call.args?.[0] === GENERATION
+                  ? {
+                      generation: keccak256(stringToHex('mock generation')),
+                      prevPtr: 0n,
+                      nextPtr: head === GENERATION ? 0n : head,
+                    }
+                  : call.args?.[0] === head
+                    ? {
+                        generation: keccak256(stringToHex('mock generation, newer')),
+                        prevPtr: GENERATION,
+                        nextPtr: 0n,
+                      }
+                    : { generation: `0x${'0'.repeat(64)}` as Hex, prevPtr: 0n, nextPtr: 0n },
             });
+        }
+        if (at === pins.gate && code[pins.gate] && o.eligible) {
+          decodeFunctionData({ abi: bio.eligibilityAbi, data });
+          return encodeFunctionResult({
+            abi: bio.eligibilityAbi,
+            functionName: 'eligible',
+            result: o.eligible.value,
+          });
         }
         if (at === pins.counter && code[pins.counter]) {
           const call = decodeFunctionData({ abi: bio.gatedPollAbi, data });
@@ -139,6 +163,13 @@ async function mockCount(
               result: [bio.pollIdOf(key), Array.from({ length: key.choices }, () => 0n), 0n],
             });
           }
+          // The connected account's own vote: none.
+          if (call.functionName === 'choiceOf')
+            return encodeFunctionResult({
+              abi: bio.gatedPollAbi,
+              functionName: 'choiceOf',
+              result: [false, 0],
+            });
         }
         return '0x';
       }
@@ -355,6 +386,103 @@ test("with the counter deployed, a tally that can't be read still says so, with 
     expect(chain.walletCalls).toEqual([]);
     await chain.idle(500);
     chain.step('The poll read on the mocked 5234 with the tally failing: Try again');
+  } finally {
+    await chain.finish();
+  }
+});
+
+/** Connects the page's wallet (anvil #6, chain.ts) on the files chain; the poll is counted on 5234. */
+async function connect(page: Page): Promise<void> {
+  await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+  await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
+    /Your wallet is on .*Testnet/,
+  );
+  await page.keyboard.press('Escape');
+}
+
+const allPins = (pins: Pins) => ({
+  [pins.counter]: POLL_ARTIFACTS.contracts.GatedPoll.runtime as string,
+  [pins.gate]: gateRuntime(pins.log),
+  [pins.log]: realLog(),
+});
+
+test('an account the Biomapper gate refuses gets no Vote, the verify link and Check again; once verified, Check again brings Vote', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-refused',
+    'The verified poll on the mocked 5234; the connected account is not biomapped until the test says so.',
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible = { value: false };
+    const seen = await mockCount(page, pins, allPins(pins), { eligible });
+    await open(page, chain);
+    await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
+    await connect(page);
+    await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(
+      "This poll's gate doesn't let your account vote.",
+    );
+    await expect(poll(page).locator('.efs-poll-verify-link')).toBeVisible();
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-earlier')).toHaveCount(0);
+    chain.step('Connected and not biomapped: no Vote, the verify link and Check again');
+
+    // Verified in another tab: Check again reads the gate again, with no reload.
+    eligible.value = true;
+    await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    await expect(poll(page).locator('.efs-poll-verify')).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-yours-line')).not.toContainText(/doesn't let/);
+    expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
+    await chain.idle(500);
+    chain.step('Biomapped meanwhile; Check again: the Vote buttons, no verify link');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a poll counting an earlier Biomapper generation keeps its label, says so, and never offers to verify; coming back to the page reads it again', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-earlier-generation',
+    'The verified poll on the mocked 5234, where Biomapper has since begun a newer generation.',
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible = { value: false };
+    await mockCount(page, pins, allPins(pins), { eligible, head: GENERATION + 1n });
+    await open(page, chain);
+    await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
+    await expect(poll(page).locator('.efs-poll-gate')).toContainText(
+      'This poll counts an earlier Biomapper generation: only accounts verified in that generation can vote in it.',
+    );
+    await expect(poll(page).locator('.efs-poll-gate')).not.toContainText(/current generation/);
+    await connect(page);
+    await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(
+      "This poll's gate doesn't let your account vote.",
+    );
+    await expect(poll(page).locator('.efs-poll-earlier')).toHaveText(
+      "Verifying with Biomapper now won't let this account vote here: this poll counts an earlier generation.",
+    );
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-verify')).toHaveCount(0);
+    await expect(poll(page).locator('wa-button.efs-poll-eligibility-check')).toHaveCount(0);
+    chain.step(
+      'An earlier generation: said plainly; a refused account is offered neither Vote nor verify',
+    );
+
+    // An account that was verified in that generation (the gate now says so): back on the page,
+    // its eligibility is read again and it can vote.
+    eligible.value = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    await expect(poll(page).locator('.efs-poll-earlier')).toHaveCount(0);
+    await chain.idle(500);
+    chain.step('Back on the page: read again; an account verified in that generation votes');
   } finally {
     await chain.finish();
   }

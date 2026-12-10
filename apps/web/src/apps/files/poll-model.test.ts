@@ -16,6 +16,7 @@ import {
   sendsWherePlanned,
   shownCoins,
   viewOfOpen,
+  voterOffer,
 } from './poll-model.ts';
 import { VIEW_POLL } from './view-model.ts';
 
@@ -51,7 +52,13 @@ describe('gateCopy: the SDK’s label only (PM rules, 2026-12-08)', () => {
       variant: 'success',
       oldGeneration: false,
     });
-    expect(gateCopy({ ...base, currentGeneration: false }).oldGeneration).toBe(true);
+    // An ended generation keeps the label and mark; its line says which generation counts.
+    expect(gateCopy({ ...base, currentGeneration: false })).toEqual({
+      mark: 'files.poll.mark.verified',
+      line: 'files.poll.gate.verifiedEarlier',
+      variant: 'success',
+      oldGeneration: true,
+    });
   });
   it('TEST is marked', () => {
     expect(gateCopy({ label: 'TEST', kind: 'eligibility', name: 'x' }).mark).toBe(
@@ -347,5 +354,62 @@ describe('count networks: a poll counted on another chain (James 2026-12-08)', (
       values: { network: countNetworkName({ chainId: 3133702 }, nets) },
     });
     expect(countNetworkName({ chainId: 3133702 }, nets)).toBe('Humanode (local stand-in)');
+  });
+});
+
+describe('voterOffer: what the connected account is offered (PM 2026-12-10)', () => {
+  const verified = (currentGeneration: boolean) =>
+    ({
+      label: 'VERIFIED_HUMANS',
+      kind: 'eligibility',
+      name: 'x',
+      generation: 5n,
+      currentGeneration,
+    }) as const;
+  it('an eligible account votes, with nothing else', () => {
+    expect(voterOffer(verified(true), 'ELIGIBLE')).toEqual({
+      vote: true,
+      verify: false,
+      earlier: false,
+      checkAgain: false,
+    });
+  });
+  it('refused in the current generation: no Vote, the verify link and Check again', () => {
+    expect(voterOffer(verified(true), 'NOT_ELIGIBLE')).toEqual({
+      vote: false,
+      verify: true,
+      earlier: false,
+      checkAgain: true,
+    });
+  });
+  it('refused by a poll counting an earlier generation: no Vote, no verify link, said why', () => {
+    expect(voterOffer(verified(false), 'NOT_ELIGIBLE')).toEqual({
+      vote: false,
+      verify: false,
+      earlier: true,
+      checkAgain: false,
+    });
+    // Someone verified in that generation still votes.
+    expect(voterOffer(verified(false), 'ELIGIBLE').vote).toBe(true);
+  });
+  it('eligibility unknown keeps Vote (the plan decides) and offers Check again', () => {
+    expect(voterOffer(verified(true), 'UNKNOWN')).toEqual({
+      vote: true,
+      verify: false,
+      earlier: false,
+      checkAgain: true,
+    });
+  });
+  it('TEST and CUSTOM gates: refused means no Vote, and never a Biomapper link', () => {
+    for (const gate of [
+      { label: 'TEST', kind: 'eligibility', name: 'x' },
+      { label: 'CUSTOM' },
+    ] as const)
+      expect(voterOffer(gate, 'NOT_ELIGIBLE')).toEqual({
+        vote: false,
+        verify: false,
+        earlier: false,
+        checkAgain: false,
+      });
   });
 });

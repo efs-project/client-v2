@@ -45,6 +45,7 @@ import {
   sendsWherePlanned,
   shownCoins,
   viewOfOpen,
+  voterOffer,
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
 
@@ -115,8 +116,16 @@ export class EfsFilesPoll extends EfsElement {
     return this;
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener('focus', this.#onReturn);
+    document.addEventListener('visibilitychange', this.#onReturn);
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener('focus', this.#onReturn);
+    document.removeEventListener('visibilitychange', this.#onReturn);
     this.#run?.abort();
     this.#run = undefined;
     this.#readKey = undefined;
@@ -164,6 +173,22 @@ export class EfsFilesPoll extends EfsElement {
     this.#readKey = key;
     void this.#read();
   }
+
+  /**
+   * Back on the page (another tab, another window): an account the gate refused, or whose
+   * eligibility couldn't be read, is read again, so one that verified meanwhile gets its Vote
+   * buttons without a reload. Never while a vote is being planned, reviewed or sent.
+   */
+  #onReturn = (): void => {
+    if (document.visibilityState !== 'visible') return;
+    const v = this.#view.get();
+    if (v.phase !== 'shown' || v.result.status !== 'PRESENT') return;
+    const e = v.result.voter?.eligibility;
+    if (e === undefined || e === 'ELIGIBLE') return;
+    const phase = this.#action.get().phase;
+    if ((phase !== 'idle' && phase !== 'said') || this.#isLocked()) return;
+    void this.#read();
+  };
 
   /** Reads the poll and its count again (after a vote, or "Check again"). */
   async #read(o: { unlock?: boolean } = {}): Promise<void> {
@@ -466,7 +491,11 @@ export class EfsFilesPoll extends EfsElement {
       action.phase === 'review' ||
       action.phase === 'switching' ||
       action.phase === 'sending';
-    const canVote = this.#canVote(elsewhere);
+    const offer =
+      result.status === 'PRESENT' && result.voter
+        ? voterOffer(poll.gate, result.voter.eligibility)
+        : undefined;
+    const canVote = this.#canVote(elsewhere) && offer?.vote !== false;
     const counted = countedOn(poll.countChain, this.#filesChain(), this.#networks());
     // No code at the poll's counter (the SDK read it: null), so no votes yet and none to cast: say
     // so, with no Try again and no Connect, rather than "couldn't read the votes".
@@ -548,7 +577,7 @@ export class EfsFilesPoll extends EfsElement {
       </div>
       <p class="efs-poll-question">${label(poll.poll.question)}</p>
       <p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>
-        ${t(copy.line)} ${copy.oldGeneration ? t('files.poll.gate.oldGeneration') : nothing}
+        ${t(copy.line)}
       </p>
       ${counted ? html`<p class="efs-quiet efs-poll-counted">${t(counted.id, counted.values)}</p>` : nothing}
       ${
@@ -595,10 +624,18 @@ export class EfsFilesPoll extends EfsElement {
       </div>`;
     if (result.status !== 'PRESENT' || !result.voter) return nothing;
     const { vote, eligibility } = result.voter;
-    const app =
-      eligibility === 'NOT_ELIGIBLE' && poll.gate.label !== 'TEST'
-        ? this.#mod?.biomapperChain(poll.poll.count.chainId)?.app
-        : undefined;
+    const offer = voterOffer(poll.gate, eligibility);
+    const app = offer.verify ? this.#mod?.biomapperChain(poll.poll.count.chainId)?.app : undefined;
+    const checkAgain = offer.checkAgain
+      ? html`<wa-button
+          size="s"
+          appearance="plain"
+          class="efs-poll-eligibility-check"
+          ?disabled=${busy}
+          @click=${() => void this.#read()}
+          >${t('files.poll.checkAgain')}</wa-button
+        >`
+      : nothing;
     // Plainly, before any click: the wallet is on another network than the one this poll counts on.
     const away =
       elsewhere && connected && connected.chainId !== elsewhere.chainId
@@ -623,8 +660,13 @@ export class EfsFilesPoll extends EfsElement {
               <a href=${app} target="_blank" rel="noopener noreferrer" class="efs-poll-verify-link"
                 >${t('files.poll.verify')}</a
               >
+              ${checkAgain}
             </p>`
-          : nothing
+          : offer.earlier
+            ? html`<p class="efs-poll-earlier">${t('files.poll.you.earlierGeneration')}</p>`
+            : offer.checkAgain
+              ? html`<p class="efs-poll-recheck">${checkAgain}</p>`
+              : nothing
       }
       ${
         vote.voted
