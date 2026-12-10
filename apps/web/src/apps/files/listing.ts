@@ -608,8 +608,12 @@ export class EfsFilesListing extends EfsElement {
     }
     const run = this.#scope.child();
     this.#run = run;
-    // A re-read keeps the rows on screen until it answers (no flash of "Reading…").
-    if (this.#state.get()?.phase !== 'page') this.#state.set({ phase: 'loading' });
+    // A re-read of the same folder keeps its rows on screen until it answers (no flash of
+    // "Reading…"). Another folder's never stay: they'd be shown, and acted on (an upload went to
+    // the folder before), under this folder's name.
+    const shown = this.#state.get();
+    if (shown?.phase !== 'page' || !sameParent(shown.folder, folder))
+      this.#state.set({ phase: 'loading' });
     const kinds = KINDS[kind];
     return loadReads()
       .then((reads) =>

@@ -392,7 +392,10 @@ export class EfsFilesTree extends EfsElement {
         this.#read(key);
       }}
       @wa-collapse=${(e: Event) => {
-        if (own(e)) this.#setExpanded(key, false);
+        // A node read as a leaf loses its expander, and Web Awesome reports that as a collapse:
+        // the person didn't close it, so it stays open. Otherwise a root with no folders in a
+        // guest's Lens stays shut, and never read again, once connecting shows the person's own.
+        if (own(e) && !treeView(this.#nodes.get().get(key)).leaf) this.#setExpanded(key, false);
       }}
     >
       ${appIcon(icon)}
