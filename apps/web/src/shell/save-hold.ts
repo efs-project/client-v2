@@ -131,6 +131,13 @@ export function touchesOf(effect: SequenceProgress['effect']): Touches {
       return typeof e.other === 'string'
         ? statementsOf(e.subject, [`${e.kind}:${e.other}`])
         : { kind: 'unknown' };
+    // A setting or view at a place (planSetting, sdk-v2 4ba6358): one statement per (place, key),
+    // whichever action (publish, release, block). It can't share a key with a label: planSetting
+    // refuses names starting `label:`.
+    case 'settings.setting':
+      return typeof e.place === 'string' && typeof e.key === 'string'
+        ? statementsOf(e.place, [`setting:${e.key.toLowerCase()}`])
+        : { kind: 'unknown' };
     // Another location for some bytes (planAddLocation): one files-external/1 record. It places
     // no name and moves no HEAD, so it holds only a save publishing that same record.
     case 'files.addLocation':

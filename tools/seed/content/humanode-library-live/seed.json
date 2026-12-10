@@ -1,0 +1,30 @@
+{
+  "schema": "efs-seed/1",
+  "about": "The live demo. The Humanode library (../humanode-library, every step) plus its view poll at the shared path /humanode/ (view.poll.json), choosing between the three themes at /humanode/themes/, counted on Humanode mainnet (5234) through the Biomapper gate: one vote per unique human. Run with --count-rpc (Humanode mainnet, read-only): the counter, gate and BiomapperLog are the SDK's pins for 5234, checked before the poll file is written, and nothing is sent there. No votes: people vote from the page. The order (docs/design/humanode-rehearsal.md): the library steps, then James's mainnet poll deploy, then this poll step.",
+  "extends": "humanode-library",
+  "steps": [
+    {
+      "id": "view-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "projects",
+      "name": "view.poll.json",
+      "question": "Which theme should the Humanode library use?",
+      "choices": [
+        {
+          "label": "Night grid",
+          "target": "view-night-grid"
+        },
+        {
+          "label": "Dawn gradient",
+          "target": "view-dawn-gradient"
+        },
+        {
+          "label": "Paper",
+          "target": "view-paper"
+        }
+      ],
+      "gate": "biomapper"
+    }
+  ]
+}

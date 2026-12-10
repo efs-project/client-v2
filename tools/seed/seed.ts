@@ -24,6 +24,11 @@
 //     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
 //     --head NAME               the chain's head in the printed links (default: its short name in
 //                               serve:network's presets, else the chain number)
+//     --count-rpc URL           or EFS_SEED_COUNT_RPC: the chain a Biomapper poll step is counted on
+//                               (Humanode mainnet, 5234), read-only: nothing is ever sent there, a
+//                               vote step is refused, and the counter, gate and BiomapperLog are the
+//                               SDK's pins for that chain, checked to hold their pinned code before
+//                               the poll file is written (--plan prints the same check)
 //
 // Re-running is always safe: what is done is skipped, a save that may have been sent is settled
 // from the journal first, and nothing is sent twice (engine.ts).
@@ -35,6 +40,12 @@ import { PRESETS } from '../serve/network-site.ts';
 import { CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
 import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
 import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
+import {
+  checkCountPins,
+  countPins,
+  describePinCheck,
+  readCountGeneration,
+} from './poll/count-pins.ts';
 import { fileProgress, PROGRESS_SCHEMA, type StepRecord } from './progress.ts';
 import { localWallet } from './wallet.ts';
 
@@ -187,32 +198,37 @@ export function fundingTable(
   return { writes, withMargin: { a: margin(writes.a), b: margin(writes.b) }, votes, unknown };
 }
 
+/**
+ * The command line's options. There is none for a count chain's pins: the counter, gate and
+ * BiomapperLog always come from the SDK (countPins), or from a test calling the engine directly.
+ */
+export const SEED_OPTIONS = {
+  deployment: { type: 'string' },
+  rpc: { type: 'string' },
+  content: { type: 'string', default: DEFAULT_CONTENT },
+  state: { type: 'string' },
+  plan: { type: 'boolean', default: false },
+  'gas-reference': { type: 'string' },
+  'write-gas-reference': { type: 'string' },
+  'key-file-a': { type: 'string' },
+  'key-file-b': { type: 'string' },
+  'address-a': { type: 'string' },
+  'address-b': { type: 'string' },
+  'demo-keys': { type: 'boolean', default: false },
+  'demo-key-dir': { type: 'string' },
+  symbol: { type: 'string' },
+  head: { type: 'string' },
+  'count-rpc': { type: 'string' },
+  [LIVE_FLAG]: { type: 'boolean', default: false },
+} as const;
+
 const stop = (message: string, code = 2): never => {
   console.error(message);
   process.exit(code);
 };
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({
-    options: {
-      deployment: { type: 'string' },
-      rpc: { type: 'string' },
-      content: { type: 'string', default: DEFAULT_CONTENT },
-      state: { type: 'string' },
-      plan: { type: 'boolean', default: false },
-      'gas-reference': { type: 'string' },
-      'write-gas-reference': { type: 'string' },
-      'key-file-a': { type: 'string' },
-      'key-file-b': { type: 'string' },
-      'address-a': { type: 'string' },
-      'address-b': { type: 'string' },
-      'demo-keys': { type: 'boolean', default: false },
-      'demo-key-dir': { type: 'string' },
-      symbol: { type: 'string' },
-      head: { type: 'string' },
-      [LIVE_FLAG]: { type: 'boolean', default: false },
-    },
-  });
+  const { values } = parseArgs({ options: SEED_OPTIONS });
   if (!values.deployment) stop('--deployment <efs-deployment.json> is required');
   const deploymentText = readFileSync(values.deployment as string, 'utf8');
   const deployment = JSON.parse(deploymentText) as Record<string, unknown> & {
@@ -241,6 +257,29 @@ async function main(): Promise<void> {
     );
   const chain = CHAINS[chainId];
   const symbol = values.symbol ?? chain?.symbol ?? 'ETH';
+
+  // The count chain, read-only (a Biomapper poll counted on Humanode mainnet): its id from the node.
+  const countText = values['count-rpc'] ?? process.env.EFS_SEED_COUNT_RPC;
+  let count: { url: URL; chainId: number } | undefined;
+  if (countText) {
+    let cu: URL;
+    try {
+      cu = new URL(countText);
+    } catch {
+      return stop('--count-rpc is not a URL');
+    }
+    if (!['http:', 'https:'].includes(cu.protocol)) stop('--count-rpc must be http or https');
+    if (cu.username || cu.password)
+      stop(
+        '--count-rpc carries credentials before the host: not supported. Nothing was fetched or sent.',
+      );
+    const countId = Number(BigInt((await rpcTo(cu.href)('eth_chainId')) as string));
+    if (countId === chainId)
+      stop(
+        `--count-rpc is chain ${countId}, the files chain itself: leave it out to count there. Nothing was sent.`,
+      );
+    count = { url: cu, chainId: countId };
+  }
 
   // Throwaway demo keys: test networks only, created when missing, never printed.
   const testnet = loopback || TEST_CHAIN_IDS.has(chainId);
@@ -407,8 +446,49 @@ async function main(): Promise<void> {
     if (fund.unknown.length) console.log(`  No figure for: ${fund.unknown.join(', ')}`);
   };
 
+  // The count chain's pins, checked as the poll step will check them, before anything is sent.
+  const printCountCheck = async () => {
+    if (!count) return;
+    const counted = seed.steps.filter((s) => s.do === 'poll');
+    console.log('');
+    console.log(
+      `Polls counted on chain ${count.chainId} (read-only, ${shownRpc(count.url)}): ${counted.map((s) => s.id).join(', ') || 'none in this seed'}`,
+    );
+    const votes = seed.steps.filter((s) => s.do === 'vote').map((s) => s.id);
+    if (votes.length)
+      console.log(
+        `  REFUSED: vote steps (${votes.join(', ')}): nothing is sent to the count chain`,
+      );
+    const pins = await countPins(count.chainId);
+    if (!pins) {
+      console.log(
+        `  REFUSED: the SDK pins no Biomapper counter and gate on chain ${count.chainId}`,
+      );
+      return;
+    }
+    const check = await checkCountPins(rpcTo(count.url.href), pins);
+    for (const line of describePinCheck(pins, check)) console.log(`  ${line}`);
+    console.log(
+      check.ok
+        ? '  The pins hold: the poll step can write its poll file.'
+        : '  The pins do not hold: the poll step will stop, and send nothing.',
+    );
+    const { createEfs } = await import('@efs/sdk');
+    const bio = await import('@efs/sdk/integrations/biomapper');
+    const g = await readCountGeneration(
+      createEfs({ rpcs: [url.href], deployment: deployment as never }),
+      bio.createCountReader({ chainId: count.chainId, rpcs: [count.url.href] }),
+    );
+    console.log(
+      g.ok
+        ? `  Generation ${g.generation} (read at block ${g.block}): the poll's scope is ${g.scope}. The poll step reads it again when it runs.`
+        : `  REFUSED: Biomapper's generation: ${g.why}. The poll step will stop, and send nothing.`,
+    );
+  };
+
   if (values.plan) {
     printPlan();
+    await printCountCheck();
     console.log('\nPlan only: nothing was sent.');
     return;
   }
@@ -424,6 +504,7 @@ async function main(): Promise<void> {
       );
 
   printPlan();
+  await printCountCheck();
   console.log(`\nSending. State: ${state}`);
   const { fileJournal } = await import('@efs/sdk/node');
   const { keccak256 } = await import('viem');
@@ -465,6 +546,7 @@ async function main(): Promise<void> {
       progress,
       log: (l) => console.log(l),
       localChain: loopback,
+      ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
     });
   } catch (e) {
     if (e instanceof SeedStop) stop(`Stopped: ${e.message}`, 1);

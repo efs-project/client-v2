@@ -19,6 +19,13 @@
 import type { Authorizer } from '@efs/sdk/actions';
 import type { CuratorKey, Seed, Step } from './content.ts';
 import { allowInTestGate, type Eip1193Like, ensurePollContracts } from './poll/contracts.ts';
+import {
+  type CountPins,
+  checkCountPins,
+  countPins,
+  describePinCheck,
+  readCountGeneration,
+} from './poll/count-pins.ts';
 import type { Progress, StepOut, StepRecord, TxRecord } from './progress.ts';
 
 /** One JSON-RPC call. */
@@ -65,15 +72,24 @@ export interface RunOptions {
   readonly localChain?: boolean;
   /**
    * Polls counted on another chain (James 2026-12-08: the library on one chain, its votes counted
-   * on Humanode mainnet), rehearsed on two local chains: every poll step is counted on this chain
-   * (its contracts go there) and every vote is sent there, by each curator's wallet on it. A
-   * Biomapper gate is refused here: its generation is read on the chain that counts, not yet done.
+   * on Humanode mainnet): every poll step is counted on this chain.
+   * - With `wallets` (the rehearsal on two local chains): its contracts go there and every vote is
+   *   sent there, by each curator's wallet on it. A Biomapper gate is refused in this mode.
+   * - Without (read-only, the real count chain; PM 2026-12-09): nothing is ever sent to it. A poll
+   *   step must use the Biomapper gate, counts through the SDK's pins for this chain (checked
+   *   before the poll file is written), and reads the generation there; a vote step is refused
+   *   before anything is sent.
    */
   readonly countChain?: {
     readonly rpcUrl: string;
     readonly chainId: number;
-    readonly wallets: Readonly<Record<CuratorKey, Eip1193Like>>;
+    readonly wallets?: Readonly<Record<CuratorKey, Eip1193Like>>;
   };
+  /**
+   * The pins a read-only count chain is checked against: the SDK's for its chain (countPins),
+   * unless a test passes its own. Never from a content pack or the command line.
+   */
+  readonly countPins?: CountPins;
 }
 
 /** A TEST-gate poll's scope: any 32 bytes; the TestGate lets accounts in per scope. */
@@ -125,8 +141,21 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   const countReader = o.countChain
     ? bio.createCountReader({ chainId: o.countChain.chainId, rpcs: [o.countChain.rpcUrl] })
     : undefined;
-  const countWallet = (k: CuratorKey): Eip1193Like =>
-    o.countChain ? o.countChain.wallets[k] : o.curators[k].wallet;
+  // A count chain with no wallets is read-only: nothing is sent to it, ever.
+  const readOnlyCount = o.countChain !== undefined && o.countChain.wallets === undefined;
+  const countWallet = (k: CuratorKey): Eip1193Like => {
+    if (!o.countChain) return o.curators[k].wallet;
+    const w = o.countChain.wallets?.[k];
+    if (!w) throw new SeedStop(`no wallet on chain ${o.countChain.chainId}: nothing is sent there`);
+    return w;
+  };
+  if (readOnlyCount) {
+    const votes = o.seed.steps.filter((s) => s.do === 'vote').map((s) => s.id);
+    if (votes.length)
+      throw new SeedStop(
+        `the count chain ${o.countChain?.chainId} is read-only here: the seed holds no wallet for it, so it sends no votes (${votes.join(', ')}). Nothing was sent.`,
+      );
+  }
 
   const writers = {} as Record<CuratorKey, Awaited<ReturnType<typeof createWriter>>>;
   const capture = {} as Record<CuratorKey, TxRecord[]>;
@@ -154,6 +183,76 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     const v = outputs.get(id);
     if (v?.kind === 'file' || v?.kind === 'edit') return { file: v.subject, revision: v.revision };
     throw new Error(`seed: step ${id} has no revision`);
+  };
+
+  /**
+   * A Biomapper poll counted on a read-only count chain (PM 2026-12-09): the SDK's pins for that
+   * chain, each holding its pinned code (checked at one block there; else nothing is sent), and the
+   * generation read there, then the poll file, like any other.
+   */
+  const planCountedPoll = async (
+    step: Extract<Step, { do: 'poll' }>,
+    chainId: number,
+    w: (typeof writers)[CuratorKey],
+    lens: import('@efs/sdk').Lens,
+  ): Promise<Planned> => {
+    if (step.gate !== 'biomapper')
+      throw new SeedStop(
+        `step ${step.id}: chain ${chainId} is read-only here, so only a Biomapper poll is counted there (its contracts are already deployed; a TEST gate would need a send). Nothing was sent.`,
+      );
+    const pins = o.countPins ?? (await countPins(chainId));
+    if (!pins)
+      throw new SeedStop(
+        `step ${step.id}: the SDK pins no Biomapper counter and gate on chain ${chainId}. Nothing was sent.`,
+      );
+    const check = await checkCountPins(countRpc, pins);
+    for (const line of describePinCheck(pins, check)) log(line);
+    if (!check.ok)
+      throw new SeedStop(
+        `step ${step.id}: the contracts on ${pins.chain} are not the pinned ones (${check.rows
+          .filter((r) => !r.ok)
+          .map((r) => (r.found === undefined ? `no ${r.name} code` : `other ${r.name} code`))
+          .join(', ')}). Nothing was sent.`,
+      );
+    const g = await countGeneration(chainId);
+    const scope = g.scope;
+    log(`  generation ${g.generation} (read at block ${g.block}), scope ${scope}`);
+    const bytes = bio.encodePoll({
+      format: bio.POLL_FORMAT,
+      question: step.question,
+      choices: step.choices.map((c) => ({
+        label: c.label,
+        target: revisionOf(c.target).revision as never,
+      })),
+      count: {
+        kind: 'counter',
+        chainId,
+        counter: pins.counter.address as never,
+        gate: pins.gate.address as never,
+        scope: scope as never,
+      },
+    });
+    return files.planCreateFile(efs, w, {
+      folder: out(step.in, 'folder').ref as ParentRef,
+      name: step.name,
+      content: bytes,
+      mediaType: 'application/json',
+      lens,
+    }) as Promise<Planned>;
+  };
+  /**
+   * Biomapper's current generation on the count chain, through the SDK's read on that chain
+   * (sdk-v2 156f9d2). No generation, or one the SDK can't read, stops the step before anything is
+   * sent.
+   */
+  const countGeneration = async (
+    chainId: number,
+  ): Promise<{ generation: bigint; block: bigint; scope: string }> => {
+    if (!countReader) throw new SeedStop(`no reader for chain ${chainId}. Nothing was sent.`);
+    const g = await readCountGeneration(efs, countReader);
+    if (!g.ok)
+      throw new SeedStop(`Biomapper's generation on chain ${chainId}: ${g.why}. Nothing was sent.`);
+    return g;
   };
 
   const plan = async (step: Step): Promise<Planned> => {
@@ -220,6 +319,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       }
       case 'poll': {
         const chainId = o.countChain?.chainId ?? efs.deployment.chainId;
+        if (readOnlyCount) return planCountedPoll(step, chainId, w, lens);
         if (o.countChain && step.gate === 'biomapper')
           throw new SeedStop(
             `step ${step.id}: a Biomapper-gated poll counted on another chain isn't seeded yet (its generation is read where it is counted). Nothing was sent.`,

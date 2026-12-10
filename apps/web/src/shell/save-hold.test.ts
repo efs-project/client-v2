@@ -292,6 +292,46 @@ describe('saveHold for tag saves: per (topic, thing) statement (sdk-v2 983d70b e
   });
 });
 
+describe('saveHold for a setting at a place (planSetting, sdk-v2 4ba6358)', () => {
+  const PLACE = `0x${'7c'.repeat(32)}`;
+  const KEY = `0x${'4e'.repeat(32)}`;
+  const setting = (action: string, key = KEY, place = PLACE) =>
+    p({
+      state: 'PARTIAL',
+      total: 2,
+      committed: 1,
+      effect: { kind: 'settings.setting', place, key, name: 'efs/view', action } as never,
+    });
+  const hold = (saves: SequenceProgress[], key = KEY) =>
+    saveHold(saves, { account: ME, statements: [statementKey(PLACE, `setting:${key}`)] });
+
+  it('a publish, release or block of the same (place, key) holds; case does not matter', () => {
+    for (const action of ['publish', 'release', 'block']) {
+      expect(hold([setting(action, KEY.toUpperCase().replace('0X', '0x'))]).hold).toEqual({
+        kind: 'unsettled',
+      });
+    }
+  });
+
+  it('another key or another place does not wait, and never a label at the same place', () => {
+    expect(hold([setting('publish', `0x${'4f'.repeat(32)}`)]).hold).toBeUndefined();
+    expect(hold([setting('publish', KEY, `0x${'7d'.repeat(32)}`)]).hold).toBeUndefined();
+    const label = p({
+      state: 'PARTIAL',
+      total: 2,
+      committed: 1,
+      effect: { kind: 'tags.label', subject: PLACE, lang: 'en' } as never,
+    });
+    expect(hold([label]).hold).toBeUndefined();
+  });
+
+  it('a malformed setting effect holds every statement (fail-closed)', () => {
+    expect(touchesOf({ kind: 'settings.setting', place: PLACE } as never)).toEqual({
+      kind: 'unknown',
+    });
+  });
+});
+
 describe('twinStanding (a save the SDK held back for an earlier attempt)', () => {
   const TWIN = `0x${'02'.repeat(32)}` as const;
   const twin = { sequenceId: TWIN };

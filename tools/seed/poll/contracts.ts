@@ -11,6 +11,8 @@ import type { Rpc } from '../engine.ts';
 interface Artifact {
   readonly address?: string;
   readonly creation: string;
+  /** The deployed code, where it takes no constructor argument (GatedPoll, TestGate). */
+  readonly runtime?: string;
   readonly runtimeCodeHash?: string;
   readonly selectors: Readonly<Record<string, string>>;
   readonly byChain?: Readonly<

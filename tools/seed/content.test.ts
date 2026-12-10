@@ -1,5 +1,6 @@
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fileOfStep, parseSeed, svgProblem } from './content.ts';
+import { fileOfStep, loadSeed, parseSeed, svgProblem } from './content.ts';
 
 const TEXTS: Record<string, string> = {
   'bg.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(#g)"/><!-- {{a}} --></svg>',
@@ -167,5 +168,20 @@ describe('media types', () => {
     );
     expect(svgProblem('<svg><foreignObject/></svg>')).toMatch(/foreignObject/);
     expect(svgProblem('<svg><style>@import "x.css";</style></svg>')).toMatch(/imports/);
+  });
+});
+
+describe('the live demo pack (PM 2026-12-09)', () => {
+  const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
+  it('is the Humanode library plus one Biomapper poll step, and no votes', () => {
+    const library = loadSeed(dir('humanode-library'));
+    const live = loadSeed(dir('humanode-library-live'));
+    expect(live.steps.slice(0, library.steps.length).map((s) => s.id)).toEqual(
+      library.steps.map((s) => s.id),
+    );
+    const added = live.steps.slice(library.steps.length);
+    expect(added.map((s) => [s.id, s.do])).toEqual([['view-poll', 'poll']]);
+    expect(added[0]).toMatchObject({ gate: 'biomapper' });
+    expect(live.steps.some((s) => s.do === 'vote')).toBe(false);
   });
 });

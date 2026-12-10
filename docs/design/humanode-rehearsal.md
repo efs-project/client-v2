@@ -75,12 +75,58 @@ pnpm demo:humanode:two-chains
   switches between the two local chains. After the vote it stays on the count chain, and the
   outcome says that saving a file asks to switch back. Use the dev accounts: a browser wallet would
   be asked to add a local chain.
-- **Limits.** A Biomapper-gated poll counted on another chain is refused by the seed for now,
-  because its generation is read on the chain that counts. The live e2e
+- **Limits.** In this two-chain rehearsal a Biomapper-gated poll is refused by the seed: the
+  second chain is a dev chain with no Biomapper. The real poll is the live demo's (below). The live e2e
   `tests/e2e/count-chain.spec.ts` reads such a poll with no wallet, and votes in it with a dev
   account across the two chains. A full rehearsal against the
   real contracts layout waits for the contracts release (~Dec 11) and the SDK re-vendor after it.
-  The two mainnet pins come in a later SDK pack.
+  The two mainnet pins are in the SDK since sdk-v2 06aaa7d (predicted until James's deploy).
+
+## The live demo: the real poll, counted on Humanode mainnet
+
+The content pack `tools/seed/content/humanode-library-live` is the library plus one step: its view
+poll, counted on Humanode mainnet (5234) through the Biomapper gate (one vote per unique human). It
+has no votes: people vote from the page.
+
+The order for the real run:
+
+1. **The library steps** on the files chain (Testnet 5), with `--content
+   tools/seed/content/humanode-library-live`. The poll step comes last and stops there until step 2
+   is done; everything before it is saved. Re-running resumes and never sends a step twice.
+2. **James's mainnet deploy** of GatedPoll and the BiomapperGate (contracts-v2
+   `docs/HUMANODE-MAINNET-POLL-RUNBOOK.md`). Nothing in this repo deploys them.
+3. **The poll step**: the same command again. It resumes at the poll.
+
+```bash
+pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count-rpc <Humanode mainnet RPC> --content tools/seed/content/humanode-library-live --key-file-a … --key-file-b … --i-understand-this-is-a-live-network
+```
+
+- **The count chain is read-only.** `--count-rpc` (or `EFS_SEED_COUNT_RPC`) is only read: the seed
+  holds no wallet for it, sends nothing there, and refuses a pack with a vote step before sending
+  anything.
+- **The pins are the SDK's, checked first.** The counter, the gate and the BiomapperLog the gate
+  asks come from the SDK's pins for that chain (`KNOWN_COUNTERS`, `KNOWN_GATES`), never from the
+  pack. Before the poll file is written the seed reads each one's code at one block there and
+  compares its hash with the pin. If one has no code or other code, it says which and stops, and
+  nothing is sent. `--plan` prints the same check (and the vote refusal) without stopping the rest
+  of the plan.
+- **The generation.** The step reads Biomapper's current generation on the count chain through
+  the SDK (`currentGeneration` with a count reader, sdk-v2 `156f9d2`), at one block there, and
+  prints it, that block, and the poll's scope (the generation, as the SDK encodes it). The poll is
+  scoped to it. If the log has no generation yet, or it can't be read, the step says why and
+  stops, and nothing is sent. `--plan` prints the same line.
+- **Tested** from Node against an anvil with 5234's id (`tests/e2e/seed-count-poll.spec.ts`, live
+  only, no page): a vote is refused; a log with other code, or no counter code, is refused; with
+  Humanode's real log runtime the pins hold, but the proxy's implementation isn't on that anvil, so
+  the generation can't be read and the step stops; with a log stand-in that answers a generation
+  (and pins the test passes in), the poll file is written, scoped to it, and read back through the
+  SDK. Nothing ever reaches the count chain. The command line has no option for pins
+  (`tools/seed/poll/count-pins.test.ts`).
+- **What a visitor sees** (`tests/e2e/count-chain-verified.spec.ts`, a mocked 5234 RPC in the
+  spec only, read-only): with the counter, the gate and the real log in place, the poll says
+  "Verified unique humans (Humanode Biomapper)" and "Counted on Humanode."; before the deploy (no
+  counter code), "Custom gate", that this app doesn't know its gate, and "Couldn't read the votes
+  right now. Try again".
 
 The rest of this page is the Humanode-shaped rehearsal: the fee James pays, and a static site.
 
