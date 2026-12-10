@@ -75,3 +75,19 @@ export class PlaceKeys {
       });
   }
 }
+
+/**
+ * What the listing's toolbar offers at `place`: its write buttons (the key is read and saving is
+ * possible here), the line saying writes are off (the key couldn't be worked out on this network:
+ * said where the buttons were, never only in the console), or nothing (no place, a shared gateway,
+ * or the key still being read).
+ */
+export function writesAt(
+  keys: PlaceKeys,
+  place: ParentRef | undefined,
+  ready: boolean,
+): 'writes' | 'off' | 'none' {
+  if (!place || !ready) return 'none';
+  if (keys.keyOf(place) !== undefined) return 'writes';
+  return keys.failed(place) ? 'off' : 'none';
+}
