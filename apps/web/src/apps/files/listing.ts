@@ -70,6 +70,7 @@ import { readFloorReset } from '../../shell/read-floor.ts';
 import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
+import { PlaceKeys, realmOf } from './place-keys.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
 import { addressLinkLine, fileLink, linkState, waitsForName } from './target.ts';
 
@@ -188,10 +189,8 @@ export class EfsFilesListing extends EfsElement {
   #synced = new Map<string, 'committed' | 'final'>();
   /** A removal sent from here, until its save is complete (or fails). */
   #pendingRemoval: Removal | undefined;
-  /** Addresses' chain keys (padded words), by address, once read. */
-  #homeKeys = state<ReadonlyMap<string, string>>(new Map());
-  /** Places whose chain key couldn't be worked out (the SDK threw): writes there say why they're off. */
-  #keyFailed = state<ReadonlySet<string>>(new Set());
+  /** Places' chain keys, kept per network (place-keys.ts); a failed one says why writes are off. */
+  #placeKeys = new PlaceKeys(() => realmOf(this.host.network.get()));
   /**
    * The entry the person removed here, offered back with Restore (this tab only): shown only once
    * the removal's save is complete, and cleared if it fails or the network undoes it.
@@ -265,21 +264,10 @@ export class EfsFilesListing extends EfsElement {
       // A different realm (network, chain, deployment): back to its root, and an open save dialog
       // closes (what it planned was for the old one). The same realm's reader session opening
       // again (a gateway added from Settings or the dialog) keeps the folder and the dialog.
-      const network = this.host.network.get();
-      const realm =
-        'network' in network
-          ? JSON.stringify([
-              network.network.definition.id,
-              network.network.definition.chainId,
-              network.network.definition.deployment,
-            ])
-          : undefined;
+      const realm = realmOf(this.host.network.get());
       if (realm !== this.#realm) {
         this.#realm = realm;
         queueMicrotask(() => {
-          // A path's key is its topic id in this deployment: never carried to another.
-          this.#homeKeys.set(new Map());
-          this.#keyFailed.set(new Set());
           this.nav.back(0);
           this.nav.reachedStart(undefined);
           this.querySelector<EfsFolderSave>('efs-files-folder-save')?.dismiss();
@@ -567,40 +555,13 @@ export class EfsFilesListing extends EfsElement {
   }
 
   /**
-   * A place's chain key, as saves' effects name it: a folder's record, or an address's padded word
-   * (the SDK's homeId, read once per address). Undefined until an address's is read, and for a
-   * shared path, which this listing doesn't open yet.
+   * A place's chain key on the network in view, as saves' effects name it: a folder's record, an
+   * address's padded word, a shared path's topic id. Undefined until an address's or path's is read.
    */
-  #keyOf = (p: ParentRef): string | undefined => {
-    if (p.kind === 'folder') return p.directory.toLowerCase();
-    // An address's padded word, a shared path's topic id: read once each (#readPlaceKey).
-    return this.#homeKeys.get().get(parentKey(p));
-  };
-
-  /**
-   * Reads an address's or a shared path's chain key, as saves' effects name it (lazily: the SDK's id
-   * code stays out of startup): homeId, or placeRefId for a path (its topic id).
-   */
-  #readPlaceKey(efs: Efs, p: ParentRef): void {
-    if (p.kind === 'folder') return;
-    const id = parentKey(p);
-    if (this.#homeKeys.get().has(id)) return;
-    void import('@efs/sdk/tags')
-      .then(({ homeId, placeRefId }) => {
-        const key =
-          p.kind === 'home' ? homeId(p.address.toLowerCase() as never) : placeRefId(efs, p);
-        const next = new Map(this.#homeKeys.get());
-        next.set(id, key.toLowerCase());
-        this.#homeKeys.set(next);
-      })
-      .catch((error: unknown) => {
-        console.error(error);
-        this.#keyFailed.set(new Set([...this.#keyFailed.get(), id]));
-      });
-  }
+  #keyOf = (p: ParentRef): string | undefined => this.#placeKeys.keyOf(p);
 
   #load(efs: Efs | undefined, folder: ParentRef | undefined, kind: KindFilter): Promise<void> {
-    if (efs && folder) this.#readPlaceKey(efs, folder);
+    if (efs && folder) void this.#placeKeys.read(efs, folder);
     // Another folder: what was selected there isn't here.
     const selected = this.#selected.get();
     const parent = selected.values().next().value?.entry.folder;
@@ -1270,7 +1231,7 @@ export class EfsFilesListing extends EfsElement {
                 input.value = '';
               }}
             />`
-          : place && ready && this.#keyFailed.get().has(parentKey(place))
+          : place && ready && this.#placeKeys.failed(place)
             ? html`<span class="efs-quiet efs-writes-off" role="status"
                 >${t('files.list.writesOff')}</span
               >`
