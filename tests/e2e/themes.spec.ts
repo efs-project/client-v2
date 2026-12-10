@@ -140,8 +140,8 @@ test.describe('folder themes', () => {
     await harnessScript();
   });
 
-  // Also at 1440 px, where the app gives a themed folder most of the width (pane-host.ts shares):
-  // a bigger box is still confined.
+  // Also at 1440 px, where the folder's area is wider (the Overview reads beside Entries): a
+  // bigger box is still confined.
   for (const size of [undefined, { width: 1440, height: 900 }] as const) {
     test(`confined${size ? ` at ${size.width} px` : ''}: a theme cannot cover, hide or restyle the TEST badge, the cost or the vote button`, async ({
       page,

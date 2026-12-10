@@ -502,6 +502,9 @@ audio.efs-preview-media {
 
 .efs-readme-body {
   overflow-wrap: anywhere;
+  /* Prose keeps a readable line length however wide its pane is: at most 70 characters, inside
+     typography's 45–75 and WCAG 1.4.8's 80. In ch, so it follows the person's text size. */
+  max-inline-size: 70ch;
 }
 
 .efs-attempts {
@@ -833,6 +836,8 @@ wa-dialog.efs-folder-save wa-button::part(base) {
 /* A folder's poll and what it chose sit in the Overview's chrome, outside the folder's own area. */
 efs-files-poll {
   display: block;
+  /* The poll reads as text does: its choices and bars stop at a readable line length. */
+  max-inline-size: 70ch;
 }
 
 efs-files-overview > * + * {

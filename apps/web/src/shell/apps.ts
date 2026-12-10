@@ -24,6 +24,9 @@ import type { CheckResult, Draft, Unconfirmed } from './saves-state.ts';
 import type { SwitchOutcome } from './wallet-state.ts';
 import type { CallWallet, WriterAvailability } from './writer-state.ts';
 
+/** How a view takes width side by side (ViewDescriptor.role). */
+export type PaneRole = 'list' | 'reading';
+
 /** One pane in a layout: which view, and optionally its share of the width (0–1). */
 export interface PaneSpec {
   readonly view: string;
@@ -43,6 +46,13 @@ export interface ViewDescriptor {
    * at their minimums, they are tabs instead: never squeezed below them.
    */
   readonly minRem?: number;
+  /**
+   * How the view takes width side by side, as Material 3's panes do: a `list` keeps a width of its
+   * own (the fixed pane, 412 px at large widths, or its minimum if that is wider; the person can
+   * drag it) and a `reading` view takes what is left, shared with the other reading views. A
+   * reading view keeps its own text to a readable line length (app.css). Default `reading`.
+   */
+  readonly role?: PaneRole;
   /** Creates the view's element. Called once per pane; the element lives in `scope`. */
   create(scope: OwnerScope): HTMLElement;
 }
@@ -215,15 +225,12 @@ export interface AppMount {
    */
   readonly frontAgain?: ReadonlySignal<number>;
   /**
-   * The share of the width (0–1) each view should have now, side by side, when the app wants other
-   * than the layout's (the File Browser's Overview takes most of it while a themed folder shows);
-   * undefined: the layout's. A share of 0 says the view has nothing to show now (the File
-   * Browser's Preview while a folder or nothing is open): side by side it rests as a narrow strip
-   * with its title, and its width goes to the others. The same panes are resized, never moved, and
-   * a divider the person has moved stays where they put it (except beside a resting view, which
-   * stays a strip until it has something to show). As tabs, every view keeps its tab.
+   * The views with nothing to show now (the File Browser's Preview while a folder or nothing is
+   * open): side by side each rests as a narrow strip with its title, and its width goes to the
+   * reading views. As tabs, every view keeps its tab. A divider the person has moved stays where
+   * they put it (except beside a resting view, which stays a strip until it has something again).
    */
-  readonly shares?: ReadonlySignal<Readonly<Record<string, number>> | undefined>;
+  readonly resting?: ReadonlySignal<ReadonlySet<string>>;
   /**
    * What the app shows now, by the name it gives it on screen (a folder's, a file's, a tag's):
    * the shell titles the tab "<name> · EFS". Undefined: just "EFS". Plain text the app has already

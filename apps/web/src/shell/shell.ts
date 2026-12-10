@@ -603,7 +603,7 @@ export class EfsShell extends EfsElement {
       .translator=${this.translator}
       .frontView=${view}
       .frontKey=${link === undefined ? undefined : `${link}|${view ?? ''}|${again}`}
-      .shares=${slot.mount.shares?.get()}
+      .resting=${slot.mount.resting?.get()}
     ></efs-pane-host>`;
   }
 

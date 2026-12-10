@@ -462,8 +462,8 @@ Other places:
 
 What to try:
   1. The poll above the folder: the Test badge, 2 votes, Dawn gradient shown, and the line
-     that says the poll chose it. The folder below it wears the theme, and with nothing open in
-     Preview it takes most of the width. Plain view turns the theme off on this device.
+     that says the poll chose it. The folder below it wears the theme. Plain view turns the
+     theme off on this device.
   2. Open botkiller.md: Earlier revisions has A's first version (the correction is the latest).
   3. /humanode/getting-started/: A's BotKiller, Biomapper and Vortex cards, linked in by B,
      open as files. Back at /humanode/, Entries ends with "Paths under this one" (raw: anyone

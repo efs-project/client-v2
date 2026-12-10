@@ -50,10 +50,19 @@ const overflows = (page: Page) =>
     locator pierces shadow roots and finds both). */
 const divider = (page: Page) =>
   page.locator('efs-pane-host > wa-split-panel[data-depth="0"] > [part~="divider"]');
-/** At 1440 px a themed folder's Overview takes all Entries' minimum leaves it (about 0.6); plain,
-    the two share evenly (0.5), and the Preview rests as a strip either way. */
-const WIDE = 0.57;
-const EQUAL = 0.52;
+/** The Entries pane's width in CSS px, side by side (0 when panes are tabs). */
+const entriesWidth = (page: Page) =>
+  page.evaluate(() => {
+    const pane = document.querySelector(
+      'efs-pane-host wa-split-panel .efs-pane[data-view="entries"]',
+    );
+    return pane ? pane.getBoundingClientRect().width : 0;
+  });
+/** Entries is the list pane: Material 3's fixed pane at large widths, 412 px (25.75rem), or its
+    26rem minimum; the pane's border adds a pixel. Themed or plain, the same. */
+const LIST_PX = [412, 420] as const;
+/** At 1440 px the Overview reads in what Entries and the resting Preview leave (about 0.6). */
+const READING = 0.55;
 
 async function open(page: Page, chain: TestChain): Promise<void> {
   await chain.attach(page);
@@ -117,10 +126,12 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     ).toBe(true);
     chain.step('Bold themes the folder area; the poll (TEST) and the switch are in chrome');
 
-    // Wide: a themed folder with nothing previewed (the link is the folder's) gives the Overview,
-    // where the folder's area is, most of the width; the poll stays outside the box.
+    // Wide: with nothing previewed (the link is the folder's), Entries keeps its list width and
+    // the Overview, where the folder's area is, reads in the rest; the poll stays outside the box.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect.poll(() => overviewShare(page)).toBeGreaterThan(WIDE);
+    await expect.poll(() => overviewShare(page)).toBeGreaterThan(READING);
+    expect(await entriesWidth(page)).toBeGreaterThanOrEqual(LIST_PX[0]);
+    expect(await entriesWidth(page)).toBeLessThanOrEqual(LIST_PX[1]);
     expect(await overflows(page)).toBe(false);
     await expect(host(page)).toHaveAttribute('data-themed', '');
     expect(
@@ -131,7 +142,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
             ?.contains(document.querySelector('efs-files-poll')),
       ),
     ).toBe(true);
-    chain.step('At 1440 px the themed folder takes most of the width');
+    chain.step('At 1440 px Entries keeps its list width and the themed folder reads in the rest');
 
     // Plain view: off for this folder, at once, with nothing sent and no wallet asked.
     const wallet = chain.walletCalls.length;
@@ -140,8 +151,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(host(page)).not.toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).not.toBe(BOLD);
     await expect(page.locator('.efs-view-caption')).toContainText(/Plain view/);
-    // Not themed: Overview and Entries share evenly.
-    await expect.poll(() => overviewShare(page)).toBeLessThan(EQUAL);
+    // Not themed: the same widths (a theme never changes the layout).
+    await expect.poll(() => overviewShare(page)).toBeGreaterThan(READING);
+    expect(await entriesWidth(page)).toBeLessThanOrEqual(LIST_PX[1]);
     chain.step('Plain view turns the theme off');
 
     // Remembered on this device: still plain after a reload.
@@ -156,12 +168,11 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await plainSwitch(page).uncheck();
     await expect(host(page)).toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).toBe(BOLD);
-    await expect.poll(() => overviewShare(page)).toBeGreaterThan(WIDE);
+    await expect.poll(() => overviewShare(page)).toBeGreaterThan(READING);
 
-    // The person's own divider wins: moved by the keyboard (10% a press, from the share's 70%,
-    // shown clamped at Entries' minimum), it stays put when the theme goes off and on again.
+    // The person's own divider wins: moved by the keyboard (10% a press, from about 60%), it
+    // stays put when the theme goes off and on again.
     await divider(page).focus();
-    await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(() => overviewShare(page)).toBeLessThan(0.45);

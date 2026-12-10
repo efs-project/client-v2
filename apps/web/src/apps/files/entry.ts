@@ -30,20 +30,14 @@ const DEFAULT_LAYOUT: PaneLayout = {
 };
 
 /**
- * The panes' shares side by side (pane-host.ts clamps each to its view's minimum). With nothing to
- * preview (no link, a tag's or an address's, or a folder's: the Preview would only say so) the
- * Preview rests as a strip and gives its width away: to the Overview, where a themed folder's own
- * area is, or evenly. With something to preview, the Preview takes the most and the Overview gives
- * way (PM, 2026-12-08).
- */
-const RESTING_THEMED = { overview: 0.7, entries: 0.3, preview: 0 } as const;
-const RESTING_PLAIN = { overview: 0.5, entries: 0.5, preview: 0 } as const;
-const PREVIEWING = { overview: 0.2, entries: 0.3, preview: 0.5 } as const;
-/**
  * Minimum widths side by side, in rem. Entries: a file name of about 24 characters on one line with
  * its kind and size beside it. 16 + 26 + 18 = 60 rem fits beside the navigation at 1280 px, not at
- * 1024 px, where the panes are tabs.
+ * 1024 px, where the panes are tabs. Entries is the list (it keeps its own width); the Overview and
+ * the Preview read, and share what is left (pane-host.ts, Material 3's fixed and flexible panes).
  */
+const PREVIEW_RESTS: ReadonlySet<string> = new Set(['preview']);
+const NOTHING_RESTS: ReadonlySet<string> = new Set();
+
 const MIN_REM = { overview: 16, entries: 26, preview: 18 } as const;
 
 /**
@@ -298,6 +292,7 @@ export const entry: AppEntry = {
           id: 'entries',
           title: 'files.entries.title',
           minRem: MIN_REM.entries,
+          role: 'list',
           create: (s) => entries(host, shared, s),
         },
       ],
@@ -354,17 +349,17 @@ export const entry: AppEntry = {
       frontAgain: nav.fronts,
       // Nothing to preview: no new file being written, and no link, a tag's or an address's
       // (listed in Entries), or a folder's (the Preview would only say it is a folder). The
-      // same cases as the Preview's own "Select an entry" and "This link is a folder".
-      shares: computed(() => {
-        if (composer.current.get()) return PREVIEWING;
+      // same cases as the Preview's own "Select an entry" and "This link is a folder". The
+      // Preview then rests as a strip and the Overview reads in its width.
+      resting: computed(() => {
+        if (composer.current.get()) return NOTHING_RESTS;
         const l = link.get();
         const resting =
           l.status === 'none' ||
           l.status === 'topic' ||
           (l.status === 'home' && l.names.length === 0) ||
           (l.status === 'target' && shared.object.kind.get().status === 'folder');
-        if (!resting) return PREVIEWING;
-        return shared.themed.get() ? RESTING_THEMED : RESTING_PLAIN;
+        return resting ? PREVIEW_RESTS : NOTHING_RESTS;
       }),
     };
   },
