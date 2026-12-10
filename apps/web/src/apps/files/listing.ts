@@ -70,7 +70,7 @@ import { readFloorReset } from '../../shell/read-floor.ts';
 import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
-import { PlaceKeys, realmOf } from './place-keys.ts';
+import { PlaceKeys, realmOf, writesAt } from './place-keys.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
 import { addressLinkLine, fileLink, linkState, waitsForName } from './target.ts';
 
@@ -1171,6 +1171,7 @@ export class EfsFilesListing extends EfsElement {
     // Writes need the place's chain key (an address's is read lazily): until then, read-only.
     const folder = place && this.#keyOf(place) !== undefined ? place : undefined;
     const ready = this.host.saving.availability.get().status !== 'SHARED_GATEWAY';
+    const writes = writesAt(this.#placeKeys, place, ready);
     // Whose removed entries: the connected account's, so only with one (READY).
     const reader = this.#reader();
     const author = efs && reader ? efs.lens.principalOf(reader as never) : undefined;
@@ -1189,7 +1190,7 @@ export class EfsFilesListing extends EfsElement {
     const toolbar = html`<div class="wa-cluster wa-gap-s efs-listing-toolbar">
       ${empty ? nothing : html`${this.#filter()} ${this.#sorter()} ${this.#layoutSwitch()}`}
       ${
-        folder && ready
+        folder && writes === 'writes'
           ? html`${
               // No New folder at a shared path: a sub-folder shows in a view only once a lens
               // author can mark it (contracts step 2, held). Its sub-paths are listed below.
@@ -1231,7 +1232,7 @@ export class EfsFilesListing extends EfsElement {
                 input.value = '';
               }}
             />`
-          : place && ready && this.#placeKeys.failed(place)
+          : writes === 'off'
             ? html`<span class="efs-quiet efs-writes-off" role="status"
                 >${t('files.list.writesOff')}</span
               >`

@@ -1139,7 +1139,7 @@
   "files.path.new": "Nothing has been put at this path yet.",
   "files.path.notNamed": "Nothing is named {$name} at {$parent}, so this is the path below it.",
   "files.path.notNamedRoot": "Nothing is named {$name} at the top level, so this is the path of that name.",
-  "files.list.writesOff": "You can't write here right now: this place's network key couldn't be worked out. Reload to try again.",
+  "files.list.writesOff": "Nothing can be saved here until this is fixed: this place's network key couldn't be worked out. Reloading the page may fix it.",
   "files.path.registers": "It also creates the shared path {$path} on the network, for everyone and for good: anyone can then name things there, and it can't be removed.",
   "files.path.subpaths": "Paths under this one",
   "files.path.subpathsRaw": "Anyone can add a path here. Your view doesn't filter this list.",
