@@ -8,7 +8,7 @@
 //
 //   pnpm build
 //   pnpm site:bake --network humanode-testnet5 --deployment path/to/efs-deployment.json --out DIR
-//   (any serve:network option: --rpc, --label, --chain-id, --currency, --id, --core, …)
+//   (any serve:network option: --rpc, --label, --chain-id, --currency, --id, --core, --count-network, …)
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';

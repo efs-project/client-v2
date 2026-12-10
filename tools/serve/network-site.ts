@@ -6,9 +6,12 @@
 //   pnpm serve:sepolia --deployment path/to/efs-deployment.json
 //   node tools/serve/network-site.ts --id <id> --chain-id <n> --label <name> --rpc <https url> \
 //     [--currency "Name:SYMBOL"] [--testnet] [--finality-minutes N] --deployment path/to/efs-deployment.json
+//     [--count-network humanode-mainnet | --count-id <id> --count-chain-id <n> --count-label <name> --count-rpc <url>…]
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { readConfig } from '../../apps/web/src/platform/settings/model.ts';
+import { biomapperChain } from '@efs/sdk/integrations/biomapper';
+import { isLoopbackHost, readConfig } from '../../apps/web/src/platform/settings/model.ts';
+import { assertLocalOnlyChainId } from '../dev/count-chain.ts';
 import { serveStatic } from './static-serve.ts';
 
 /** A known network's fields, as SiteOptions takes them. */
@@ -66,6 +69,37 @@ export const PRESETS = {
   },
 } as const satisfies Record<string, Preset>;
 
+/** A network a folder's poll may be counted on, besides the files network (`countNetworks`). */
+export interface CountNetworkOptions {
+  readonly id: string;
+  readonly label: string;
+  readonly chainId: number;
+  readonly rpcs: readonly { readonly url: string; readonly label?: string }[];
+  readonly nativeCurrency?: {
+    readonly name: string;
+    readonly symbol: string;
+    readonly decimals: 18;
+  };
+  readonly testnet?: boolean;
+}
+
+/**
+ * Known count networks. Humanode mainnet (5234), where the real demo's poll is counted (James
+ * 2026-12-08): its name is the SDK's (biomapperChain), its RPC Humanode's own public endpoint
+ * (https://gitbook.humanode.io/docs/chains, "RPC URL (HTTP)", read 2026-12-10; CORS *, answers
+ * chain 0x1472), its currency the chain list's (ethereum-lists eip155-5234: eHMND), so a wallet
+ * asked to switch there shows no mismatch.
+ */
+export const COUNT_PRESETS = {
+  'humanode-mainnet': {
+    id: 'humanode-mainnet',
+    label: biomapperChain(5234)?.name ?? 'Humanode',
+    chainId: 5234,
+    rpcs: [{ url: 'https://explorer-rpc-http.mainnet.stages.humanode.io/', label: 'Humanode' }],
+    nativeCurrency: { name: 'eHMND', symbol: 'eHMND', decimals: 18 },
+  },
+} as const satisfies Record<string, CountNetworkOptions>;
+
 export interface SiteOptions {
   readonly id: string;
   readonly label: string;
@@ -102,6 +136,11 @@ export interface SiteOptions {
   readonly lensList?: readonly string[];
   /** This site's default OS maintainer: the reader's own choice comes first. */
   readonly osMaintainer?: string;
+  /**
+   * Where this site's polls may be counted besides its own chain (the real demo: Humanode mainnet,
+   * 5234): read with no wallet, and where a wallet is asked to switch to vote.
+   */
+  readonly countNetwork?: CountNetworkOptions;
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -130,6 +169,25 @@ export function siteFiles(
   if (typeof core !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(core))
     return { error: 'No core address: the document has no ledger; pass --core.' };
   if (options.rpcs.length === 0) return { error: 'No RPC endpoint: pass --rpc.' };
+  const count = options.countNetwork;
+  if (count) {
+    if (count.chainId === options.chainId)
+      return {
+        error: `The count network is this site's own chain (${count.chainId}): a poll counted here is read with the files. Leave the count network out.`,
+      };
+    if (count.rpcs.length === 0)
+      return { error: 'The count network has no RPC: pass --count-rpc.' };
+    // A wallet is asked to switch to the count chain to vote: a chain on this machine must never
+    // carry a real network's id (count-chain.ts, PM 2026-12-09), or the vote goes to the real one.
+    if (count.rpcs.some((r) => URL.canParse(r.url) && isLoopbackHost(new URL(r.url).hostname)))
+      try {
+        assertLocalOnlyChainId(count.chainId);
+      } catch (error) {
+        return {
+          error: `--count-rpc is on this machine: ${error instanceof Error ? error.message : String(error)}.`,
+        };
+      }
+  }
   const head = options.shortName ?? String(options.chainId);
   const home =
     options.home === undefined
@@ -174,6 +232,20 @@ export function siteFiles(
         ...(options.osMaintainer ? { osMaintainer: options.osMaintainer.toLowerCase() } : {}),
       },
     ],
+    ...(count
+      ? {
+          countNetworks: [
+            {
+              id: count.id,
+              label: count.label,
+              chainId: count.chainId,
+              rpcs: count.rpcs,
+              ...(count.nativeCurrency ? { nativeCurrency: count.nativeCurrency } : {}),
+              ...(count.testnet ? { testnet: true } : {}),
+            },
+          ],
+        }
+      : {}),
     ...(home ? { home } : {}),
   };
   // The client's own reading of what is baked (the lens list's cap, the home link, every field):
@@ -215,6 +287,12 @@ export const SITE_ARGS = {
   home: { type: 'string' },
   'lens-list': { type: 'string' },
   'os-maintainer': { type: 'string' },
+  'count-network': { type: 'string' },
+  'count-id': { type: 'string' },
+  'count-chain-id': { type: 'string' },
+  'count-label': { type: 'string' },
+  'count-rpc': { type: 'string', multiple: true },
+  'count-currency': { type: 'string' },
 } as const;
 
 type SiteArgs = {
@@ -231,7 +309,51 @@ type SiteArgs = {
   home?: string;
   'lens-list'?: string;
   'os-maintainer'?: string;
+  'count-network'?: string;
+  'count-id'?: string;
+  'count-chain-id'?: string;
+  'count-label'?: string;
+  'count-rpc'?: string[];
+  'count-currency'?: string;
 };
+
+/**
+ * The count network the options name: a preset (`--count-network humanode-mainnet`), each field
+ * overridable, or every field given (`--count-id`, `--count-chain-id`, `--count-label`,
+ * `--count-rpc`, more than once for several). Undefined when none is named; throws when half is.
+ */
+export function countNetworkFromArgs(values: SiteArgs): CountNetworkOptions | undefined {
+  const named = values['count-network'];
+  const explicit =
+    values['count-id'] ??
+    values['count-chain-id'] ??
+    values['count-label'] ??
+    values['count-rpc']?.[0] ??
+    values['count-currency'];
+  if (named === undefined && explicit === undefined) return undefined;
+  const preset =
+    named === undefined
+      ? undefined
+      : (COUNT_PRESETS as Readonly<Record<string, CountNetworkOptions>>)[named];
+  if (named !== undefined && !preset)
+    throw new Error(
+      `Unknown --count-network ${named}; known: ${Object.keys(COUNT_PRESETS).join(', ')}`,
+    );
+  const id = values['count-id'] ?? preset?.id;
+  const chainId = values['count-chain-id'] ? Number(values['count-chain-id']) : preset?.chainId;
+  const label = values['count-label'] ?? preset?.label;
+  const rpcs = values['count-rpc']?.length
+    ? values['count-rpc'].map((url) => ({ url }))
+    : (preset?.rpcs ?? []);
+  if (!id || !chainId || !Number.isSafeInteger(chainId) || !label || rpcs.length === 0)
+    throw new Error(
+      'Give --count-network, or every one of --count-id, --count-chain-id, --count-label and --count-rpc',
+    );
+  const currency = values['count-currency']
+    ? parseCurrency(values['count-currency'])
+    : preset?.nativeCurrency;
+  return { id, label, chainId, rpcs, ...(currency ? { nativeCurrency: currency } : {}) };
+}
 
 /** The files a site for these options serves (efs.config.json and the deployment), or throws why not. */
 export function siteFilesFromArgs(values: SiteArgs): {
@@ -253,6 +375,7 @@ export function siteFilesFromArgs(values: SiteArgs): {
   if (!chainId || !Number.isSafeInteger(chainId) || !label)
     throw new Error('Give --network, or --chain-id and --label');
   const currency = values.currency ? parseCurrency(values.currency) : preset?.nativeCurrency;
+  const countNetwork = countNetworkFromArgs(values);
   const result = siteFiles({
     id: values.id ?? values.network ?? 'network',
     label,
@@ -274,6 +397,7 @@ export function siteFilesFromArgs(values: SiteArgs): {
         ? { lensList: [] }
         : {}),
     ...(values['os-maintainer'] ? { osMaintainer: values['os-maintainer'] } : {}),
+    ...(countNetwork ? { countNetwork } : {}),
   });
   if ('error' in result) throw new Error(result.error);
   return { files: result.files, label, chainId };

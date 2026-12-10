@@ -1,9 +1,22 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { readConfig } from '../../apps/web/src/platform/settings/model.ts';
-import { PRESETS, type SiteOptions, siteFiles } from './network-site.ts';
+import {
+  DEFAULT_SETTINGS,
+  effectiveCountNetworks,
+  readConfig,
+} from '../../apps/web/src/platform/settings/model.ts';
+import {
+  COUNT_PRESETS,
+  countNetworkFromArgs,
+  PRESETS,
+  SITE_ARGS,
+  type SiteOptions,
+  siteFiles,
+  siteFilesFromArgs,
+} from './network-site.ts';
 import { serveStatic } from './static-serve.ts';
 
 const LEDGER = `0x${'Ab'.repeat(20)}`;
@@ -136,6 +149,162 @@ describe('network site', () => {
       error: expect.stringMatching(/No core address/),
     });
     expect(siteFiles(sepolia({ chainId: 11155111 }, { core: LEDGER }))).not.toHaveProperty('error');
+  });
+
+  describe('the count network (PM 2026-12-10: the real demo counts on Humanode mainnet)', () => {
+    const doc = { chainId: 14853, ledger: LEDGER };
+    const testnet5 = (extra: Partial<SiteOptions> = {}): SiteOptions => ({
+      id: 'humanode-testnet5',
+      ...PRESETS['humanode-testnet5'],
+      deployment: JSON.stringify(doc),
+      ...extra,
+    });
+    const configOf = (result: ReturnType<typeof siteFiles>) => {
+      if ('error' in result) throw new Error(result.error);
+      const read = readConfig(JSON.parse(result.files.get('efs.config.json') ?? ''));
+      if (read.status !== 'OK') throw new Error(read.status);
+      return read;
+    };
+
+    it("bakes Humanode mainnet as countNetworks, the SDK's name, Humanode's RPC; the client takes it", () => {
+      expect(COUNT_PRESETS['humanode-mainnet']).toMatchObject({ chainId: 5234, label: 'Humanode' });
+      const read = configOf(
+        siteFiles(testnet5({ countNetwork: COUNT_PRESETS['humanode-mainnet'] })),
+      );
+      expect(read.issues).toEqual([]);
+      expect(read.config.countNetworks).toEqual([
+        {
+          id: 'humanode-mainnet',
+          label: 'Humanode',
+          chainId: 5234,
+          rpcs: [
+            {
+              url: 'https://explorer-rpc-http.mainnet.stages.humanode.io/',
+              label: 'Humanode',
+              enabled: true,
+            },
+          ],
+          nativeCurrency: { name: 'eHMND', symbol: 'eHMND', decimals: 18 },
+        },
+      ]);
+      // Without one, no countNetworks at all.
+      expect(configOf(siteFiles(testnet5())).config.countNetworks).toBeUndefined();
+    });
+
+    it("refuses a count network on the site's own chain", () => {
+      const own = { ...COUNT_PRESETS['humanode-mainnet'], chainId: 14853 };
+      expect(siteFiles(testnet5({ countNetwork: own }))).toEqual({
+        error: expect.stringContaining("The count network is this site's own chain (14853)"),
+      });
+    });
+
+    it("refuses a real network's id with an RPC on this machine (count-chain.ts's rule)", () => {
+      for (const url of ['http://127.0.0.1:8545/', 'http://localhost:8545/', 'http://a.localhost/'])
+        expect(
+          siteFiles(
+            testnet5({ countNetwork: { ...COUNT_PRESETS['humanode-mainnet'], rpcs: [{ url }] } }),
+          ),
+        ).toEqual({
+          error: expect.stringMatching(
+            /^--count-rpc is on this machine: chain 5234 is a real network/,
+          ),
+        });
+      // One local RPC among public ones is still on this machine.
+      const mixed = {
+        ...COUNT_PRESETS['humanode-mainnet'],
+        rpcs: [...COUNT_PRESETS['humanode-mainnet'].rpcs, { url: 'http://127.0.0.1:8545/' }],
+      };
+      expect(siteFiles(testnet5({ countNetwork: mixed }))).toHaveProperty('error');
+      // A local stand-in with a dev id (demo:humanode:two-chains) is baked.
+      const standIn = {
+        id: 'humanode-local',
+        label: 'Humanode (local stand-in)',
+        chainId: 3_133_702,
+        rpcs: [{ url: 'http://127.0.0.1:8547/' }],
+      };
+      expect(configOf(siteFiles(testnet5({ countNetwork: standIn }))).issues).toEqual([]);
+    });
+
+    it('refuses a count network with no RPC, and one the client would refuse', () => {
+      const none = { ...COUNT_PRESETS['humanode-mainnet'], rpcs: [] };
+      expect(siteFiles(testnet5({ countNetwork: none }))).toEqual({
+        error: 'The count network has no RPC: pass --count-rpc.',
+      });
+      // The client's reader: an id the files network already has.
+      const same = { ...COUNT_PRESETS['humanode-mainnet'], id: 'humanode-testnet5' };
+      expect(siteFiles(testnet5({ countNetwork: same }))).toEqual({
+        error: expect.stringContaining('countNetworks.0 (malformed)'),
+      });
+    });
+
+    it('reads the count network from the command line: a preset, each field, or every field', () => {
+      expect(countNetworkFromArgs({})).toBeUndefined();
+      expect(countNetworkFromArgs({ 'count-network': 'humanode-mainnet' })).toEqual(
+        COUNT_PRESETS['humanode-mainnet'],
+      );
+      expect(
+        countNetworkFromArgs({
+          'count-network': 'humanode-mainnet',
+          'count-rpc': ['https://a/', 'https://b/'],
+        })?.rpcs,
+      ).toEqual([{ url: 'https://a/' }, { url: 'https://b/' }]);
+      expect(
+        countNetworkFromArgs({
+          'count-id': 'other',
+          'count-chain-id': '7',
+          'count-label': 'Other',
+          'count-rpc': ['https://rpc.example/'],
+          'count-currency': 'Other Coin:OC',
+        }),
+      ).toEqual({
+        id: 'other',
+        label: 'Other',
+        chainId: 7,
+        rpcs: [{ url: 'https://rpc.example/' }],
+        nativeCurrency: { name: 'Other Coin', symbol: 'OC', decimals: 18 },
+      });
+      expect(() => countNetworkFromArgs({ 'count-chain-id': '7' })).toThrow(/every one of/);
+      expect(() => countNetworkFromArgs({ 'count-network': 'nope' })).toThrow(
+        /Unknown --count-network nope; known: humanode-mainnet/,
+      );
+    });
+
+    it("bakes the guide's live command into a config that gives the page a reader for 5234", () => {
+      const guide = readFileSync(
+        new URL('../../docs/design/humanode-rehearsal.md', import.meta.url),
+        'utf8',
+      );
+      const line = guide
+        .split('\n')
+        .find((l) => l.startsWith('pnpm site:bake') && l.includes('--count-network'));
+      if (!line) throw new Error("the guide's live bake command is missing");
+      const dir = mkdtempSync(join(tmpdir(), 'efs-live-bake-'));
+      writeFileSync(join(dir, 'efs-deployment.json'), JSON.stringify(doc));
+      const editorA = `0x${'a1'.repeat(20)}`;
+      const editorB = `0x${'b2'.repeat(20)}`;
+      // The command's own words, its placeholders filled; quotes are the shell's.
+      const args = line
+        .replace('0x<editor A>', editorA)
+        .replace('0x<editor B>', editorB)
+        .replaceAll("'", '')
+        .split(' ')
+        .slice(2)
+        .map((a) => (a === 'efs-deployment.json' ? join(dir, a) : a));
+      const { values } = parseArgs({ args, options: { ...SITE_ARGS, out: { type: 'string' } } });
+      const { files } = siteFilesFromArgs(values);
+      const read = readConfig(JSON.parse(files.get('efs.config.json') ?? ''));
+      if (read.status !== 'OK') throw new Error(read.status);
+      expect(read.issues).toEqual([]);
+      expect(read.config.networks.map((n) => n.chainId)).toEqual([14853]);
+      expect(read.config.home).toBe('#/humanode/');
+      expect(read.config.networks[0]?.lensList).toEqual([editorA, editorB]);
+      const counts = effectiveCountNetworks(read.config, DEFAULT_SETTINGS, 14853);
+      expect(counts).toHaveLength(1);
+      expect(counts[0]?.definition.chainId).toBe(5234);
+      expect(counts[0]?.rpcs.map((r) => r.url)).toEqual([
+        'https://explorer-rpc-http.mainnet.stages.humanode.io/',
+      ]);
+    });
   });
 
   it('serves the overlay from memory and the build from disk, under a prefix', async () => {

@@ -103,6 +103,22 @@ pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count
 2. **James's mainnet deploy** of GatedPoll and the BiomapperGate (contracts-v2
    `docs/HUMANODE-MAINNET-POLL-RUNBOOK.md`). Nothing in this repo deploys them.
 3. **The poll step**: the same command again. It resumes at the poll.
+4. **The site**: the built client baked for Testnet 5, with Humanode mainnet as the network the
+   poll is counted on (`pnpm build` first; the editors' addresses are the two curators' above):
+
+```bash
+pnpm site:bake --network humanode-testnet5 --count-network humanode-mainnet --deployment efs-deployment.json --home '#/humanode/' --lens-list 0x<editor A>,0x<editor B> --out ../humanode-site
+```
+
+   `--count-network humanode-mainnet` puts Humanode mainnet (5234, Humanode's public RPC) in the
+   site's `countNetworks`. Without it the page reads no tally: "This folder's poll is counted on
+   Humanode, which this site doesn't read, so its result can't be shown here.", no result and no
+   theme from the poll. The bake refuses a count network on the site's own chain, and a real
+   network's id with an RPC on this machine (a wallet is asked to switch there to vote). Another
+   count network is named field by field: `--count-id`, `--count-chain-id`, `--count-label` and
+   `--count-rpc` (more than once for several; `--count-currency "Name:SYMBOL"` optional). The
+   same flags work for `serve:network`. A test bakes exactly this command and checks the client
+   reads it with a reader for 5234 (`tools/serve/network-site.test.ts`).
 
 `--plan` with the same flags prints every check below and sends nothing.
 
