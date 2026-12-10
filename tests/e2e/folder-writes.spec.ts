@@ -2152,7 +2152,16 @@ test('Restore unblocks a blocked name: listed as "Removed and blocked", the revi
     );
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
-    await expect(row(page, 'note.txt')).toBeVisible();
+    // The listing and the removed list are read again apart, in either order: for a moment both
+    // can show note.txt. The entry, never its removed row; then the removed list is empty.
+    await expect(
+      entries(page).locator('.efs-entry:not(.efs-entry-removed)', {
+        has: page.locator('.efs-entry-name', { hasText: 'note.txt' }),
+      }),
+    ).toBeVisible();
+    await expect(page.locator('efs-files-removed')).toContainText(
+      "You haven't removed anything here.",
+    );
     expect(sendRequests(chain)).toHaveLength(1);
     await chain.idle(500);
     chain.step('Show removed, Restore: it unblocks the name; note.txt is back');
