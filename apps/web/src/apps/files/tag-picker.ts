@@ -14,14 +14,13 @@
 
 import type { Efs } from '@efs/sdk';
 import { checkStableWord, foldWord } from '@efs/sdk/links';
-import type { TopicView } from '@efs/sdk/tags';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { visible } from '../../ui/visible-text.ts';
-import { aboutCount, badWord, pathParts, wordShown } from './topic-model.ts';
+import { aboutCount, badWord, pathParts, type TopicView, wordShown } from './topic-model.ts';
 
 const loadTags = async () => import('@efs/sdk/tags');
 

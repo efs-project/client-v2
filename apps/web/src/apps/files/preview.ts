@@ -1768,13 +1768,15 @@ export class EfsFilesPreview extends EfsElement {
       return html`<wa-callout variant="warning" class="efs-preview-invalid" data-rule=${link.rule}>
         <span slot="icon">${appIcon('triangle-exclamation')}</span>
         ${
-          link.rule === 'bad-word'
-            ? html`<p>
+          link.rule === 'fold-unavailable'
+            ? html`<p>${t('files.fold.unavailable')}</p>`
+            : link.rule === 'bad-word'
+              ? html`<p>
                 ${t('files.preview.badWordNamed')}
                 <bdi translate="no" class="efs-bad-word">${visible(wordParts(link.word), t)}</bdi>
                 ${badWordNote(link.detail, t)}
               </p>`
-            : html`<p>
+              : html`<p>
                 ${t('files.preview.invalidLink')}
                 <code translate="no" dir="ltr">${link.rule}</code>
               </p>`

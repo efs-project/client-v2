@@ -97,7 +97,11 @@ export function settingOutcome(view: PollView): SettingOutcome | undefined {
     case 'reading':
       return undefined;
     case 'shown':
-      return view.result.status === 'PRESENT'
+      // A choice may stand for nothing since sdk-v2 fcf5779 (`target` absent: its label alone, and
+      // a poll it wins has no effect). A setting poll's choices all stand for a file (this form
+      // writes them so), so one that doesn't is shown as a failed setting, never an empty one.
+      // REVENDOR(B): words of its own for a winner with no effect, if a setting poll can have one.
+      return view.result.status === 'PRESENT' && view.result.winner.target !== undefined
         ? {
             phase: 'won',
             winner: {

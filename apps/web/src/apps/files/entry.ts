@@ -5,7 +5,6 @@
 // later. A pane with nothing to show isn't shown (`hidden`). Loaded lazily by the shell;
 // everything it starts belongs to the scope it is given.
 
-import type { TopicView } from '@efs/sdk/tags';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type {
   AppEntry,
@@ -63,7 +62,7 @@ import {
 import { loadThreadSource } from './thread-source.ts';
 import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
-import { DEFAULT_TOPIC_VIEW } from './topic-model.ts';
+import { DEFAULT_TOPIC_VIEW, type TopicView } from './topic-model.ts';
 import type { EfsFilesTree } from './tree.ts';
 import type { EfsFilesView, FilesViewKind } from './views.ts';
 import type { EfsFilesWiki } from './wiki.ts';

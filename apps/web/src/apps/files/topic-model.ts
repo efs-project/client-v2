@@ -10,7 +10,7 @@
 // - Each row is placed by who decided it (`decider`): a Lens author's rows first, then the public
 //   tier's, labelled; Raw applies no rule.
 
-import type { Reason, WordDetail } from '@efs/sdk';
+import type { Lens, Reason, WordDetail } from '@efs/sdk';
 import type {
   BroaderResult,
   Joined,
@@ -25,8 +25,8 @@ import type {
   TopicItemsOpts,
   TopicPage,
   TopicRow,
-  TopicView,
 } from '@efs/sdk/tags';
+import { withEveryone, withoutEveryone } from '../../session/lens-everyone.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import {
   plainVisible,
@@ -36,9 +36,37 @@ import {
   wordParts,
 } from '../../ui/visible-text.ts';
 
+/**
+ * The views a tag's list offers: People I trust (`mine`), Everyone, Unfiltered (`raw`). The app's
+ * own words since S2 (sdk-v2 fcf5779): the SDK's only view is "raw", and the Lens decides the rest,
+ * Mine being the Lens alone and Everyone the Lens with EVERYONE last (topicReadLens).
+ */
+export type TopicView = 'mine' | 'everyone' | 'raw';
+
 /** The views, in the order the control offers them. Everyone is the default for tags (D11). */
 export const TOPIC_VIEWS: readonly TopicView[] = ['mine', 'everyone', 'raw'];
 export const DEFAULT_TOPIC_VIEW: TopicView = 'everyone';
+
+/**
+ * What a tag read takes for a view: Unfiltered is the SDK's raw view (no Lens); Mine the Lens
+ * alone; Everyone the Lens with EVERYONE last (its authors' rows, then everyone else's).
+ */
+export function topicReadOpts(
+  view: TopicView,
+  lens: Lens | undefined,
+): { readonly view: 'raw' } | { readonly lens?: Lens } {
+  return view === 'raw' ? { view: 'raw' } : topicLensOpts(view, lens);
+}
+
+/** The Lens a Mine or Everyone read takes (topicReadOpts; a merged listing has no raw view). */
+export function topicLensOpts(
+  view: Exclude<TopicView, 'raw'>,
+  lens: Lens | undefined,
+): { readonly lens?: Lens } {
+  if (!lens) return {};
+  if (view === 'everyone') return { lens: withEveryone(lens) };
+  return { lens: withoutEveryone(lens) ?? lens };
+}
 
 /** What a tag's row is (the SDK's ThingKind, through the options it's asked by). */
 type ThingKind = NonNullable<TopicItemsOpts['kinds']>[number];
@@ -518,6 +546,8 @@ const BAD_WORD_REASONS: Readonly<Record<WordDetail, MessageId>> = {
   'leading-dash': 'files.badWord.leadingDash',
   'address-shaped': 'files.badWord.addressShaped',
   'refused-character': 'files.badWord.refusedCharacter',
+  // sdk-v2 fcf5779: not its own NFC, judged at Unicode 18.0.0 from the chain's tables (code 14).
+  'not-nfc': 'files.badWord.notNfc',
   'fold-refused': 'files.badWord.foldRefused',
 };
 

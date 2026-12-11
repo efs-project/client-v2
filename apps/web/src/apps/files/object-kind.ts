@@ -288,7 +288,9 @@ export function objectKindState(
             ? { status: 'folder', folder: object.folder }
             : object.status === 'FILE'
               ? { status: 'file', open: object.open, lens }
-              : object.status === 'ABSENT_PROVEN'
+              : // A record of another Type (sdk-v2 fcf5779's RECORD: a text, a topic, a revision)
+                // has nothing to open as a folder or a file here: as before it was named, absent.
+                object.status === 'ABSENT_PROVEN' || object.status === 'RECORD'
                 ? { status: 'absent' }
                 : object.status === 'INVALID'
                   ? { status: 'invalid', reason: object.reason }

@@ -25,6 +25,7 @@ import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
 import type { ObjectKind } from './object-kind.ts';
 import type { PreviewTarget } from './preview-model.ts';
+import { isFoldNotLoaded } from './word-fold.ts';
 
 export type LinkState =
   /** No link (an app route, or a realm's root). */
@@ -79,6 +80,11 @@ export type LinkState =
   /** Not a link: `rule` says why. */
   | { readonly status: 'invalid'; readonly rule: Exclude<LinkRule, 'bad-word'> }
   /**
+   * A link with a non-ASCII word, and the word fold's data (efs/fold/1, its own chunk) couldn't be
+   * loaded, so the SDK can't read it yet: said so, never read as something else (word-fold.ts).
+   */
+  | { readonly status: 'invalid'; readonly rule: 'fold-unavailable' }
+  /**
    * A tag (a topic: a path of words, `cars/tesla`), folded by the SDK's interim fold (sdk-v2
    * e229ea3: an all-ASCII word is trimmed, spaces become `_`, A–Z become a–z; any other word stays
    * as typed), each word checked against the chain's grammar when it's read.
@@ -111,8 +117,15 @@ export type LinkState =
  */
 export function sameLink(a: string, b: string): boolean {
   if (a === b) return true;
-  const pa = parse(a);
-  const pb = parse(b);
+  let pa: LinkParse | PlaceLinkParse;
+  let pb: LinkParse | PlaceLinkParse;
+  try {
+    pa = parse(a);
+    pb = parse(b);
+  } catch (error) {
+    if (isFoldNotLoaded(error)) return false;
+    throw error;
+  }
   if (pa.status === 'INVALID' || pb.status === 'INVALID') return false;
   if (pa.canonical === pb.canonical) return true;
   // `humanode` (a name first) and `humanode/` (the place) are one start link: a name link counts
@@ -276,7 +289,15 @@ export function waitsForName(l: LinkState, kind: ObjectKind): boolean {
 
 export function linkState(location: AppLocation): LinkState {
   if (location.kind !== 'realm' || location.link === '') return { status: 'none' };
-  const parsed = parse(location.link);
+  let parsed: LinkParse | PlaceLinkParse;
+  try {
+    parsed = parse(location.link);
+  } catch (error) {
+    // The app loads the fold before it mounts (apps/registry.ts); only a failed load leaves a
+    // non-ASCII word unfoldable here.
+    if (isFoldNotLoaded(error)) return { status: 'invalid', rule: 'fold-unavailable' };
+    throw error;
+  }
   if (parsed.status === 'INVALID') {
     return parsed.rule === 'bad-word'
       ? { status: 'invalid', rule: 'bad-word', word: parsed.word, detail: parsed.detail }

@@ -55,7 +55,7 @@ const page = (
   ({
     kind: 'efs.topicPage',
     status: 'PRESENT',
-    view: 'everyone',
+    tier: 'lens',
     place: PLACE,
     rows,
     finished: o.finished ?? false,
@@ -394,7 +394,7 @@ describe('"Include tags that mean the same": a merged page, where each row came 
     ({
       kind: 'efs.mergedTopicPage',
       status: 'PRESENT',
-      view: 'everyone',
+      tier: 'lens',
       place: PLACE,
       rows: [],
       finished: true,
@@ -463,20 +463,22 @@ describe('tag words as shown (wordText, pathText)', () => {
 
 describe("a refused word's reason: parseLink's detail, in the person's words (sdk-v2 59bb9fb)", () => {
   it('names each reason the default fold can reach, and never calls a capital or a space a symbol', async () => {
-    const { parseLink } = await import('@efs/sdk/links');
+    const { loadWordFold, parseLink } = await import('@efs/sdk/links');
     const { loadTranslator } = await import('../../ui/i18n.ts');
     const { t } = await loadTranslator('en');
+    // The ruled fold (efs/fold/1, sdk-v2 fcf5779) needs its data before parseLink folds a word
+    // with a non-ASCII character.
+    await loadWordFold();
     const reason = (link: string) => {
       const parsed = parseLink(link);
       if (parsed.status !== 'INVALID' || parsed.rule !== 'bad-word') return parsed.status;
       return t(badWordReason(parsed.detail));
     };
-    // The fold changes only an all-ASCII word, so a capital or a space left beside other text
-    // is "unfolded", never forbidden-ascii.
-    const unfolded = "a capital letter or a space, in a word that isn't all plain letters";
-    expect(reason('École%20Normale')).toBe(unfolded);
-    expect(reason('école%20normale')).toBe(unfolded);
-    expect(reason('Straße')).toBe(unfolded);
+    // The ruled fold folds every word (NFKC_Casefold plus the white-space step): a capital or a
+    // space beside other text is folded, never "unfolded" and never a symbol.
+    expect(reason('École%20Normale')).toBe('OK');
+    expect(reason('école%20normale')).toBe('OK');
+    expect(reason('Straße')).toBe('OK');
     // Punctuation and symbols other than - _ and . (~ included), whatever else the word holds.
     const symbol = 'a symbol other than - _ or .';
     for (const link of ['c%2B%2B', 'q%26a', "don't", 'ab~c', 'caf%C3%A9+'])
@@ -490,7 +492,7 @@ describe("a refused word's reason: parseLink's detail, in the person's words (sd
     const { WORD_DETAILS } = await import('@efs/sdk/links');
     const { loadTranslator } = await import('../../ui/i18n.ts');
     const { t } = await loadTranslator('en');
-    expect(WORD_DETAILS).toHaveLength(11);
+    expect(WORD_DETAILS).toHaveLength(12);
     const said = WORD_DETAILS.map((detail) => t(badWordReason(detail)));
     expect(new Set(said).size, 'no two reasons share their words').toBe(WORD_DETAILS.length);
     // A caller's own fold refusing (this app passes none).

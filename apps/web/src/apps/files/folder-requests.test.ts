@@ -622,12 +622,11 @@ describe('copy', () => {
     expect(refusalMessage('toString')).toBe('files.refused.unknown');
   });
   it('each checkName rule maps to a message', () => {
-    expect(nameRuleMessage('trailing-whitespace')).toBe('files.name.rule.space');
+    expect(nameRuleMessage('dot-segment')).toBe('files.name.rule.dotSegment');
     expect(nameRuleMessage('too-long')).toBe('files.name.rule.tooLong');
     expect(nameRuleMessage('reserved-prefix')).toBe('files.name.rule.reserved');
-    // files-name/3 (sdk-v2 59bb9fb): the twelve reserved characters, and a name ending in a dot.
+    // files-name/3 (sdk-v2 59bb9fb): the twelve reserved characters.
     expect(nameRuleMessage('reserved-character')).toBe('files.name.rule.reservedCharacter');
-    expect(nameRuleMessage('trailing-dot')).toBe('files.name.rule.trailingDot');
   });
   it('the files-name/3 refusals say which characters, as the SDK checks them', async () => {
     const { checkName } = await import('@efs/sdk');
@@ -641,9 +640,22 @@ describe('copy', () => {
     for (const name of ['Q&A #3.pdf', '50%.txt', 'what?.md', 'a:b', 'a\\b', 'a;b', 'a/b']) {
       expect(refusal(name)).toBe(reserved);
     }
-    for (const name of ['inc.', '.', '..'])
-      expect(refusal(name)).toBe("A name can't end with a dot.");
-    for (const name of ['a b', "it's (1) [x] {y} ^~ @$!=+, &", '.env', '-x', 'con', 'nul.txt']) {
+    // files-name/3 as the chain has it (sdk-v2 fcf5779): "." and ".." alone are refused; a final
+    // dot, white space at either end, bidi and invisibles are part of a name.
+    for (const name of ['.', '..']) expect(refusal(name)).toBe('A name can\'t be "." or "..".');
+    for (const name of [
+      'a b',
+      "it's (1) [x] {y} ^~ @$!=+, &",
+      '.env',
+      '-x',
+      'con',
+      'nul.txt',
+      'inc.',
+      ' lead',
+      'trail ',
+      'a\u202Eb',
+      'a\u200Bb',
+    ]) {
       expect(refusal(name)).toBe('VALID');
     }
   });

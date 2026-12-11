@@ -6,6 +6,7 @@
 import type { Efs } from '@efs/sdk';
 import type { AccountNames } from '../platform/account-names.ts';
 import type { DevAccount, DevAccountRole } from '../platform/settings/model.ts';
+import { authorsOf } from '../session/lens-everyone.ts';
 import { html, nothing, render } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
@@ -18,7 +19,7 @@ import { shortAccount } from './wallet-state.ts';
 export function defaultCurators(efs: Efs | undefined): ReadonlySet<string> {
   const out = new Set<string>();
   if (!efs) return out;
-  for (const p of efs.lens.default.principals) {
+  for (const p of authorsOf(efs.lens.default)) {
     const d = efs.lens.displayOf(p);
     if (d.kind !== 'principal') out.add(d.address.toLowerCase());
   }

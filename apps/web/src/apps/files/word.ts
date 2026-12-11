@@ -12,7 +12,7 @@
 // - Reads run one after another (one group at a time), so a replay sees them in one order.
 
 import type { Efs } from '@efs/sdk';
-import type { PlaceCountRow, TopicRow, TopicView } from '@efs/sdk/tags';
+import type { PlaceCountRow, TopicRow } from '@efs/sdk/tags';
 import { markOnce } from '../../platform/marks.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -52,7 +52,9 @@ import {
   sections,
   type TopicKindFilter,
   type TopicListState,
+  type TopicView,
   topicKindOpts,
+  topicReadOpts,
   wordShown,
 } from './topic-model.ts';
 import { curatorsOf, listText } from './who.ts';
@@ -193,8 +195,8 @@ export class EfsFilesWord extends EfsElement {
           efs,
           { kind: 'topic', id: row.topic },
           {
-            view,
-            ...(lens ? { lens } : {}),
+            // S2: Mine is the Lens alone, Everyone the Lens with EVERYONE last, Unfiltered raw.
+            ...topicReadOpts(view, lens),
             below: true,
             rows: GROUP_ROWS,
             ...topicKindOpts(this.#kind.get()),

@@ -18,6 +18,7 @@
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { LookupCursor, TextRow, TextsPage, TopicCursor } from '@efs/sdk/tags';
+import { withEveryone } from '../../session/lens-everyone.ts';
 import type { ThreadReason, ThreadSource } from './thread-source.ts';
 
 export type ThreadState =
@@ -45,9 +46,10 @@ export interface ThreadQuery {
   readonly limit?: number;
 }
 
+// S2: `view` is gone (MISUSE); the Lens decides. EVERYONE last, always: the reader's authors' texts,
+// then everyone else's.
 const opts = (q: ThreadQuery, signal: AbortSignal, cursor?: TopicCursor) => ({
-  lens: q.lens,
-  view: 'everyone' as const,
+  lens: withEveryone(q.lens),
   ...(cursor ? { cursor } : {}),
   ...(q.limit !== undefined ? { limit: q.limit } : {}),
   signal,
