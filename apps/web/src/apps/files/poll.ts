@@ -202,15 +202,12 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   /**
-   * Whose vote to read, lowercase: the account that can save here (READY), else the connected
-   * account on whatever chain (a poll counted elsewhere is voted on there); none where saving is
-   * off altogether.
+   * Whose vote to read, lowercase: who is reading, the connected account on whatever chain the
+   * wallet is on (a poll counted elsewhere is voted on there); none with no wallet, or on a shared
+   * gateway (SavingHost.readingAccount).
    */
   #voter(): string | undefined {
-    const a = this.host.saving.availability.get();
-    if (a.status === 'READY') return a.account.toLowerCase();
-    if (a.status === 'SHARED_GATEWAY' || a.status === 'NO_SESSION') return undefined;
-    return this.host.saving.wallet.get()?.account.toLowerCase();
+    return this.host.saving.readingAccount.get()?.toLowerCase();
   }
 
   #networks(): readonly EffectiveCountNetwork[] {

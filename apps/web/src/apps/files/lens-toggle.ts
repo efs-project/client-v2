@@ -13,9 +13,8 @@ export function lensToggle(host: AppHost, efs: Efs | undefined, principal: strin
   const list = host.lens.list.get();
   if (!efs || !list) return nothing;
   const p = principal.toLowerCase();
-  const a = host.saving.availability.get();
-  if (a.status === 'READY' && efs.lens.principalOf(a.account as never).toLowerCase() === p)
-    return nothing;
+  const you = host.saving.readingAccount.get();
+  if (you && efs.lens.principalOf(you as never).toLowerCase() === p) return nothing;
   const inView = list.includes(p);
   const t = host.translator.t.bind(host.translator);
   const name = authorLabel(efs, principal, undefined, host.names.get());

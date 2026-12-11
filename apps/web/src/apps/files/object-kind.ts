@@ -150,10 +150,12 @@ function pathKind(
   }
 }
 
-/** The connected account, when there is one on this network. */
+/**
+ * Who is reading: the connected account, whatever network the wallet is on (only a save needs the
+ * files network; SavingHost.readingAccount). Undefined with no wallet, or on a shared gateway.
+ */
 export function readerOf(host: AppHost): string | undefined {
-  const a = host.saving.availability.get();
-  return a.status === 'READY' ? a.account : undefined;
+  return host.saving.readingAccount.get();
 }
 
 /**

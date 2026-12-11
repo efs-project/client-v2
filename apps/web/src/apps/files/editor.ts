@@ -385,11 +385,10 @@ export class EfsFileEditor extends EfsElement {
     }
     const moved = kept.base.recordId.toLowerCase() !== this.file.revision.toLowerCase();
     if (!moved && !this.resumed) return nothing;
-    const a = this.host.saving.availability.get();
+    const you = this.host.saving.readingAccount.get();
     const mine =
-      a.status === 'READY' &&
-      this.file.author?.toLowerCase() ===
-        this.efs.lens.principalOf(a.account as never).toLowerCase();
+      you !== undefined &&
+      this.file.author?.toLowerCase() === this.efs.lens.principalOf(you as never).toLowerCase();
     // The view now puts the person's own version first: Review tells a reorder from a change.
     if (moved && mine) {
       return html`<p class="efs-quiet efs-edit-kept">${t('files.edit.keptMine')}</p>`;
@@ -824,10 +823,10 @@ export class EfsFileEditor extends EfsElement {
 
   /** The connected account when the SDK says it is the author (it always is for a plan). */
   #authorLabel(author: string): string {
-    const a = this.host.saving.availability.get();
-    return a.status === 'READY' &&
-      this.efs.lens.principalOf(a.account as never).toLowerCase() === author.toLowerCase()
-      ? shortAccount(a.account)
+    const you = this.host.saving.readingAccount.get();
+    return you !== undefined &&
+      this.efs.lens.principalOf(you as never).toLowerCase() === author.toLowerCase()
+      ? shortAccount(you)
       : authorLabel(this.efs, author, undefined, this.host.names.get());
   }
 

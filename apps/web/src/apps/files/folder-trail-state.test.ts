@@ -71,7 +71,11 @@ function fakeEfs() {
 function fakeHost(efs: Efs): AppHost {
   return {
     reader: state({ status: 'PINNED', efs, pin: { status: 'VERIFIED' } }),
-    saving: { availability: state({ status: 'OFF' }), saves: state([]) },
+    saving: {
+      availability: state({ status: 'OFF' }),
+      readingAccount: state(undefined),
+      saves: state([]),
+    },
   } as unknown as AppHost;
 }
 

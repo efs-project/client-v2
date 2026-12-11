@@ -531,10 +531,9 @@ export class EfsFilesListing extends EfsElement {
     return this.nav.path.get().at(-1)?.folder ?? this.nav.base.get() ?? rootFolder(efs);
   }
 
-  /** The connected account, when there is one on this network. */
+  /** Who is reading: the connected account, whatever network the wallet is on. */
   #reader(): string | undefined {
-    const a = this.host.saving.availability.get();
-    return a.status === 'READY' ? a.account : undefined;
+    return this.host.saving.readingAccount.get();
   }
 
   /**
@@ -1299,7 +1298,7 @@ export class EfsFilesListing extends EfsElement {
     const folder = place && this.#keyOf(place) !== undefined ? place : undefined;
     const ready = this.host.saving.availability.get().status !== 'SHARED_GATEWAY';
     const writes = writesAt(this.#placeKeys, place, ready);
-    // Whose removed entries: the connected account's, so only with one (READY).
+    // Whose removed entries: the connected account's, so only with one (on any network).
     const reader = this.#reader();
     const author = efs && reader ? efs.lens.principalOf(reader as never) : undefined;
     const showRemoved = this.#showRemoved.get() && folder !== undefined && author !== undefined;
