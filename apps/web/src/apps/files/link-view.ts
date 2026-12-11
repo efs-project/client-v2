@@ -1,6 +1,8 @@
 // Which pane a link opens on (also on a phone, where one pane shows at a time). Pure, so the rule
 // is tested on its own.
 
+import type { TabDefault } from '../../shell/apps.ts';
+
 export type OpeningView = 'overview' | 'wiki' | 'governance' | 'files' | 'preview';
 
 /** What the folder on screen has a pane for: its poll, its README, neither, or not known yet. */
@@ -36,4 +38,25 @@ export function openingView(o: Opening): OpeningView | undefined {
     return o.parts === 'poll' ? 'governance' : o.parts === 'readme' ? 'wiki' : 'overview';
   }
   return o.kind === 'pending' ? undefined : 'preview';
+}
+
+/**
+ * Which tab shows first at a folder (`place`, its key) where its panes share one as tabs: the
+ * Wiki before the Overview when it has a README, the Wiki having something to show (PM
+ * 2026-12-10: at 1440 px the folder's themed README sat behind the Overview's tab); else the
+ * Overview, the first, as before. A tab the person chooses there stands while they stay.
+ */
+export function folderTabs(place: string, readme: boolean): TabDefault {
+  return readme ? { place, prefer: { view: 'wiki', over: 'overview' } } : { place };
+}
+
+/**
+ * Whether the folder's look changed: its poll chose another winner for the same place (after a
+ * vote, or a re-read that found others'). The first winner read at a place is no change.
+ */
+export function lookChanged(
+  was: { readonly place: string; readonly target: string } | undefined,
+  now: { readonly place: string; readonly target: string },
+): boolean {
+  return was !== undefined && was.place === now.place && was.target !== now.target;
 }

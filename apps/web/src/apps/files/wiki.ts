@@ -18,7 +18,7 @@ import type { FolderRow } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
-import type { AppHost } from '../../shell/apps.ts';
+import { type AppHost, PANE_REVEAL_EVENT } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
@@ -215,10 +215,36 @@ export class EfsFilesWiki extends EfsElement {
           this.#view.set({ phase: 'plain', label: won.label, why: 'theme-unreadable' });
         });
     });
+    // Brought into sight because the look changed (after a vote): the folder's area, if it is off
+    // screen in this pane, is scrolled into view.
+    this.addEventListener(PANE_REVEAL_EVENT, () => this.#showArea(), { signal: scope.signal });
     scope.signal.addEventListener('abort', () => {
       this.#run?.abort();
       this.#viewRun?.abort();
     });
+  }
+
+  /**
+   * Scrolls the folder's own area (where the theme applies) into view when less of it shows than
+   * a third of its pane (or all of it, when it is shorter): the browser's own clipping says how
+   * much shows (an IntersectionObserver, read once). No smooth scroll under prefers-reduced-motion.
+   */
+  #showArea(): void {
+    const area = this.querySelector('efs-files-folder-view');
+    if (!area) return;
+    const io = new IntersectionObserver(([entry]) => {
+      io.disconnect();
+      if (!entry) return;
+      const room = entry.rootBounds?.height ?? window.innerHeight;
+      const shows = entry.isIntersecting ? entry.intersectionRect.height : 0;
+      if (shows >= Math.min(entry.boundingClientRect.height, room / 3)) return;
+      area.scrollIntoView({
+        block: 'start',
+        inline: 'nearest',
+        behavior: this.#reduceMotion.get() ? 'auto' : 'smooth',
+      });
+    });
+    io.observe(area);
   }
 
   #read(efs: Efs | undefined, subject: string | undefined, lens: Lens | undefined): void {

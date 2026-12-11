@@ -109,8 +109,18 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
       SATOSHI.address,
     );
     const countBlock = Number(await countRpc('eth_blockNumber'));
+    // 1440 px (the owner's): the Overview and the Wiki share a pane as tabs, Governance and Files
+    // beside them. The folder has a README, so its Wiki is the tab in front (PM 2026-12-10).
+    await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, chain, counts);
     await expect(poll(page).locator('.efs-poll-counted')).toBeVisible();
+    const wikiTab = page.getByRole('tab', { name: 'Wiki' });
+    await expect(wikiTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
+    // The person looks at the Overview: that stands until the look changes.
+    await press(page.getByRole('tab', { name: 'Overview' }));
+    await expect(wikiTab).toHaveAttribute('aria-selected', 'false');
+    chain.step('At 1440 px the Wiki is the tab in front; the person switches to the Overview');
 
     // Connect as Satoshi: the dev wallet is on the files chain.
     const walletButton = page.locator('efs-wallet wa-button.efs-wallet-button');
@@ -153,7 +163,15 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     // The wallet stayed on the count chain: no longer elsewhere, and saving here says so.
     await expect(poll(page).locator('.efs-poll-elsewhere')).toHaveCount(0);
     await expect(walletButton).toContainText(SATOSHI.name);
+    // The vote changed the look (Quiet leads): the Wiki comes to the front, the folder's area in
+    // view, now Quiet's.
+    await expect(wikiTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.efs-view-caption')).toContainText(/Quiet/);
+    await expect(page.locator('efs-files-folder-view')).toBeInViewport();
     chain.step('Voted on the count chain: Quiet 1, yours; the wallet stays there, as said');
+    await page.screenshot({
+      path: test.info().outputPath('count-chain-1440-after-vote.png'),
+    });
   } finally {
     counts?.stop();
     await chain.finish();

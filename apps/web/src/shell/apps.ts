@@ -221,6 +221,24 @@ export interface AppHost {
   ): Promise<'SAVED' | 'FAILED'>;
 }
 
+/**
+ * Where the person is (`place`, a folder's key), and the view to show first in place of another
+ * where both are tabs of one pane: `view` instead of `over`, unless the person chose `over` here.
+ */
+export interface TabDefault {
+  readonly place: string;
+  readonly prefer?: { readonly view: string; readonly over: string };
+}
+
+/** A view to bring into sight, once per `seq`. */
+export interface RevealRequest {
+  readonly view: string;
+  readonly seq: number;
+}
+
+/** Sent (not bubbling) on a view's element once the shell has brought it into sight. */
+export const PANE_REVEAL_EVENT = 'efs-pane-reveal';
+
 export interface AppMount {
   readonly views: ReadonlyMap<string, ViewDescriptor>;
   readonly defaultLayout: PaneLayout;
@@ -247,6 +265,17 @@ export interface AppMount {
    * An app never hides how to make what a hidden view would show (the Overview's "Write a README").
    */
   readonly hidden?: ReadonlySignal<ReadonlySet<string>>;
+  /**
+   * Which tab a shared pane shows first, where the person is now (pane-tabs.ts): the File
+   * Browser's Wiki before its Overview at a folder with a README. Undefined: the first, as before.
+   */
+  readonly tabDefault?: ReadonlySignal<TabDefault | undefined>;
+  /**
+   * Bumped (a new `seq`) when a view should come into sight: its tab in front where it is one,
+   * and the view told so (the `efs-pane-reveal` event on its element), to scroll what changed
+   * into view. The File Browser's Wiki, when the folder's poll chose another look.
+   */
+  readonly reveal?: ReadonlySignal<RevealRequest | undefined>;
   /**
    * What the app shows now, by the name it gives it on screen (a folder's, a file's, a tag's):
    * the shell titles the tab "<name> · EFS". Undefined: just "EFS". Plain text the app has already

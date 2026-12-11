@@ -6,7 +6,15 @@
 // everything it starts belongs to the scope it is given.
 
 import type { OwnerScope } from '../../platform/scope.ts';
-import type { AppEntry, AppHost, AppMount, PaneLayout, ViewDescriptor } from '../../shell/apps.ts';
+import type {
+  AppEntry,
+  AppHost,
+  AppMount,
+  PaneLayout,
+  RevealRequest,
+  TabDefault,
+  ViewDescriptor,
+} from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
@@ -21,7 +29,7 @@ import {
 } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import type { EfsFilesGovernance, PlaceWinner, PollSource } from './governance.ts';
-import { type FolderParts, openingView } from './link-view.ts';
+import { type FolderParts, folderTabs, lookChanged, openingView } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
@@ -64,6 +72,7 @@ const MIN_REM = { overview: 15, wiki: 16, governance: 16, files: 26, preview: 18
  * the Preview keeps 412 px and the Preview takes the rest; without a Preview, Files does.
  */
 const PROSE_MAX_REM = 42;
+
 
 /**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
@@ -342,6 +351,23 @@ export const entry: AppEntry = {
       }),
     };
     canonicalLinks(host, link, scope);
+    // The folder's look changed (its poll chose another winner here, as after a vote): the Wiki,
+    // where the look is, comes into sight. Said by the winner itself, never polled.
+    const reveal = state<RevealRequest | undefined>(undefined);
+    let lastWinner: { readonly place: string; readonly target: string } | undefined;
+    let revealSeq = 0;
+    effect(scope, () => {
+      const w = shared.winner.get();
+      if (!w) return;
+      const now = { place: w.place, target: w.winner.target };
+      const changed = lookChanged(lastWinner, now);
+      lastWinner = now;
+      if (changed) {
+        revealSeq += 1;
+        const seq = revealSeq;
+        queueMicrotask(() => reveal.set({ view: 'wiki', seq }));
+      }
+    });
     // What the folder on screen has a pane for: its poll (Governance), its README (the Wiki).
     const parts = computed<FolderParts>(() => {
       const s = shown.get();
@@ -453,6 +479,12 @@ export const entry: AppEntry = {
         });
       }),
       frontAgain: nav.fronts,
+      // At a folder with a README, the Wiki shows before the Overview where they are tabs.
+      tabDefault: computed<TabDefault | undefined>(() => {
+        const s = shared.folderPage.get();
+        return s ? folderTabs(parentKey(s.folder), Boolean(readmeRow(s.rows))) : undefined;
+      }),
+      reveal,
       // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a README at
       // a folder, Governance without a poll (a tag's or an address's list has neither), and the
       // Preview with nothing to preview: no new file being written, and no link, a tag's or an

@@ -12,6 +12,9 @@
 // Every divider moves, by pointer or keyboard, between the floors and the cap of the panes on its
 // sides; a divider the person has moved keeps that width, in pixels, for the session.
 //
+// A pane of tabs shows the latest of its views chosen, else its first, or the app's `tabDefault`
+// (pane-tabs.ts); the app's `reveal` brings a view into sight (its tab in front, then told so).
+//
 // A view the app says has nothing to show (`hiddenViews`, the app's `hidden`) isn't shown at all:
 // no pane, no tab, and its element isn't created until it is first shown (James, 2026-12-10:
 // panes with nothing to show are not shown). No pane is ever narrower than its view's minimum
@@ -28,7 +31,15 @@ import { createScope, type OwnerScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
-import type { PaneRole, PaneSpec, ViewDescriptor } from './apps.ts';
+import {
+  PANE_REVEAL_EVENT,
+  type PaneRole,
+  type PaneSpec,
+  type RevealRequest,
+  type TabDefault,
+  type ViewDescriptor,
+} from './apps.ts';
+import { frontTab } from './pane-tabs.ts';
 import { arrangePanes, groupFit, type PaneFit, paneWidths } from './pane-widths.ts';
 
 /** A view's minimum width side by side when it names none. */
@@ -50,6 +61,8 @@ export class EfsPaneHost extends EfsElement {
     frontView: { attribute: false },
     frontKey: { attribute: false },
     hiddenViews: { attribute: false },
+    tabDefault: { attribute: false },
+    reveal: { attribute: false },
   };
   declare panes: readonly PaneSpec[];
   declare views: ReadonlyMap<string, ViewDescriptor>;
@@ -63,6 +76,10 @@ export class EfsPaneHost extends EfsElement {
   declare frontKey: string | undefined;
   /** The views with nothing to show now (the app's `hidden`): not shown at all. */
   declare hiddenViews: ReadonlySet<string> | undefined;
+  /** Where the person is, and which tab shows first there (the app's `tabDefault`). */
+  declare tabDefault: TabDefault | undefined;
+  /** A view to bring into sight, once per `seq` (the app's `reveal`). */
+  declare reveal: RevealRequest | undefined;
 
   #scope: OwnerScope | undefined;
   #elements = new Map<string, HTMLElement>();
@@ -78,6 +95,12 @@ export class EfsPaneHost extends EfsElement {
   #toFront: string | undefined;
   /** The link whose view was last brought to the front. */
   #fronted: string | undefined;
+  /** The place last said (`tabDefault`), and the views the person chose there themselves. */
+  #place: string | undefined;
+  #chosenHere = new Set<string>();
+  /** The last reveal taken, and the view it is waiting to bring into sight. */
+  #revealed: number | undefined;
+  #revealing: string | undefined;
   #observer: ResizeObserver | undefined;
   /** The arrangement last shown, and the view whose open dialog held it. */
   #shown: readonly Slot[] | undefined;
@@ -144,6 +167,18 @@ export class EfsPaneHost extends EfsElement {
   /** A new link: its view comes to the front (once; the person's tab choice stands after that). */
   override willUpdate(): void {
     this.#focused = this.contains(document.activeElement) ? document.activeElement : null;
+    // Another place: the person's tab choices there are no longer theirs here. (While the next
+    // one loads there is no place; the same one again is the same place.)
+    const place = this.tabDefault?.place;
+    if (place !== undefined && place !== this.#place) {
+      this.#place = place;
+      this.#chosenHere.clear();
+    }
+    const reveal = this.reveal;
+    if (reveal && reveal.seq !== this.#revealed) {
+      this.#revealed = reveal.seq;
+      this.#revealing = reveal.view;
+    }
     if (this.frontKey === this.#fronted) return;
     this.#fronted = this.frontKey;
     this.#toFront = this.frontKey === undefined ? undefined : this.frontView;
@@ -196,7 +231,13 @@ export class EfsPaneHost extends EfsElement {
   /** A slot: its one pane, or its panes as tabs (the latest chosen in front, else the first). */
   #slot(slot: Slot) {
     if (slot.length === 1) return this.#pane(slot[0] as string);
-    const activeOf = () => this.#chosen.find((view) => slot.includes(view)) ?? (slot[0] as string);
+    const activeOf = () =>
+      frontTab({
+        slot,
+        chosen: this.#chosen,
+        prefer: this.tabDefault?.prefer,
+        chosenHere: this.#chosenHere,
+      });
     return html`<wa-tab-group
       class="efs-pane-tabs"
       active=${`pane-${activeOf()}`}
@@ -207,6 +248,7 @@ export class EfsPaneHost extends EfsElement {
         const view = event.detail.name.replace(/^pane-/, '');
         if (view === activeOf()) return;
         this.#choose(view);
+        this.#chosenHere.add(view);
         this.requestUpdate();
       }}
     >
@@ -295,6 +337,30 @@ export class EfsPaneHost extends EfsElement {
     this.requestUpdate();
   }
 
+  /**
+   * Once the view's tab is in front: focus that was in a tab now hidden goes to the view's tab
+   * (never lost to the page), and the view is told it is in sight, to scroll what changed into
+   * view in its pane.
+   */
+  async #intoSight(view: string, focused: Element | null): Promise<void> {
+    await this.updateComplete;
+    const element = this.#elements.get(view);
+    if (!element?.isConnected) return;
+    const group = element.closest('wa-tab-group') as
+      | (HTMLElement & {
+          updateComplete?: Promise<unknown>;
+        })
+      | null;
+    await group?.updateComplete;
+    if (group && focused?.isConnected && focused.closest('wa-tab-panel:not([active])')) {
+      const tab = [...group.querySelectorAll<HTMLElement>(':scope > wa-tab')].find(
+        (t) => t.getAttribute('panel') === `pane-${view}`,
+      );
+      tab?.focus();
+    }
+    element.dispatchEvent(new CustomEvent(PANE_REVEAL_EVENT));
+  }
+
   /** After a switch, focus goes back to what had it if moving the panes dropped it. */
   override updated(): void {
     for (const split of this.querySelectorAll<HTMLElement>('wa-split-panel.efs-split')) {
@@ -344,6 +410,22 @@ export class EfsPaneHost extends EfsElement {
     if (front !== undefined && slots.some((slot) => slot.includes(front))) {
       this.#choose(front);
       this.#toFront = undefined;
+    }
+    // A view to bring into sight: in front of its tabs, unless an open dialog is in another tab of
+    // the same pane (hiding its panel would take the dialog off screen: it waits until that
+    // closes). A view not shown now has nothing to bring into sight: the request is dropped.
+    const reveal = this.#revealing;
+    if (reveal !== undefined) {
+      const slot = slots.find((s) => s.includes(reveal));
+      const dialog = this.#openDialogView();
+      const held = slot && dialog !== undefined && dialog !== reveal && slot.includes(dialog);
+      if (!held) {
+        this.#revealing = undefined;
+        if (slot) {
+          this.#choose(reveal);
+          void this.#intoSight(reveal, this.#focused);
+        }
+      }
     }
     return this.#split(slots, width);
   }

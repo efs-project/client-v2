@@ -697,6 +697,8 @@ export class EfsShell extends EfsElement {
       .frontView=${view}
       .frontKey=${link === undefined ? undefined : `${link}|${view ?? ''}|${again}`}
       .hiddenViews=${slot.mount.hidden?.get()}
+      .tabDefault=${slot.mount.tabDefault?.get()}
+      .reveal=${slot.mount.reveal?.get()}
     ></efs-pane-host>`;
   }
 
