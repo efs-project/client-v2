@@ -39,12 +39,16 @@ export type FrontPage =
   | { readonly show: 'readme'; readonly why: 'page-unreadable'; readonly winner: PollWinner }
   /** The poll, or the page it chose, is being read. */
   | { readonly show: 'waiting' }
-  /** The page the poll chose, in the README's place. */
+  /**
+   * The page the poll chose, in the README's place. `stale`: the poll's last read failed for now,
+   * so this is the winner the chain last told us (poll-model.ts keepsLastWinner), with Try again.
+   */
   | {
       readonly show: 'page';
       readonly winner: PollWinner;
       readonly blocks: readonly Block[];
       readonly truncated: boolean;
+      readonly stale?: { readonly retry: () => void };
     };
 
 export interface FrontPageInput {
@@ -60,10 +64,18 @@ export interface FrontPageInput {
   readonly page: PageRead | undefined;
 }
 
+/**
+ * A setting poll's winner for the folder on screen (the look's and the front page's): only the
+ * outcome decided at this place, and only a winner (a stale one too: the last read, kept).
+ */
+export function placeWinner(o: PlaceOutcome | undefined, place: string): PollWinner | undefined {
+  return o?.place === place && o.outcome.phase === 'won' ? o.outcome.winner : undefined;
+}
+
 /** The winner whose page must be read now, if any: none in Plain view, or without a poll here. */
 export function pageToRead(i: Omit<FrontPageInput, 'page'>): PollWinner | undefined {
-  if (!i.poll || i.plain || i.outcome?.place !== i.place) return undefined;
-  return i.outcome.outcome.phase === 'won' ? i.outcome.outcome.winner : undefined;
+  if (!i.poll || i.plain) return undefined;
+  return placeWinner(i.outcome, i.place);
 }
 
 /** What the Wiki shows in the README's place, and why. */
@@ -78,5 +90,6 @@ export function frontPage(i: FrontPageInput): FrontPage {
   const page = i.page?.target === winner.target ? i.page : undefined;
   if (!page || page.phase === 'reading') return { show: 'waiting' };
   if (page.phase === 'not-shown') return { show: 'readme', why: 'page-unreadable', winner };
-  return { show: 'page', winner, blocks: page.blocks, truncated: page.truncated };
+  const shown = { show: 'page', winner, blocks: page.blocks, truncated: page.truncated } as const;
+  return outcome.stale ? { ...shown, stale: outcome.stale } : shown;
 }
