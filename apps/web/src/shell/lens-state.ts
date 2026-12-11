@@ -15,6 +15,7 @@
 
 import type { Efs } from '@efs/sdk';
 import { authorLabel } from '../apps/files/who.ts';
+import type { AccountNames } from '../platform/account-names.ts';
 
 export type ViewSource = 'link' | 'yours' | 'site' | 'deployment';
 
@@ -92,7 +93,7 @@ export const ADDRESS_INPUT = /^0x[0-9a-fA-F]{40}$/;
 export function accountName(
   efs: Efs | undefined,
   principal: string,
-  names: ReadonlyMap<string, string> | undefined,
+  names: AccountNames | undefined,
 ): string {
   return authorLabel(efs, principal, undefined, names);
 }
