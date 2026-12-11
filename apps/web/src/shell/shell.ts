@@ -509,6 +509,7 @@ export class EfsShell extends EfsElement {
         const realm = this.#realm.get();
         if (realm) this.#go(formatRealmRoute(realm, link), options?.replace);
       },
+      openRoute: (route) => this.#openRoute(route),
       saving: this.#saving(),
       names: this.#names,
       plainViews: this.#plainViews,

@@ -208,6 +208,12 @@ export interface AppHost {
   navigate(rest: string, options?: { readonly replace?: boolean }): void;
   /** Goes to a link (from the SDK's link()) in the current realm, or the default realm. */
   openLink(link: string, options?: { readonly replace?: boolean }): void;
+  /**
+   * Goes to a route as a URL fragment holds it (`#<head>/<link>`, `#/<link>`, an app route), on
+   * whichever network its head names, unless it is the place already shown. The location bar's
+   * typed links come here, checked first (apps/files/path-bar.ts).
+   */
+  openRoute(route: string): void;
   readonly saving: SavingHost;
   /**
    * The one name lookup for the network in view (platform/account-names.ts: ENS, EFS name, the
