@@ -23,6 +23,7 @@ import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect as baseExpect, preview } from './edit-support.ts';
 import { press } from './press.ts';
+import { quiet } from './quiet.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const CASE = 'client-name-not-found';
@@ -90,15 +91,10 @@ test('a name nothing has in your view: the address stays the name link, the page
       value: { writeText: async (text: string) => void copied.push(text) },
     });
   });
-  // Each step ends once every view's reads have answered: the lists that mark themselves while
-  // reading, the polls, and the page's RPC gone quiet. A read still out when the test moves on, or
+  // Each step ends on the page gone quiet (quiet.ts): a read still out when the test moves on, or
   // ends, is made or not by timing alone (replay misses: the Preview shows a file before the
   // listing beside it, its rows and the place's README and look have been read).
-  const settled = async () => {
-    await expect(page.locator('[data-reading]')).toHaveCount(0);
-    await expect(page.locator('efs-files-poll[aria-busy="true"]')).toHaveCount(0);
-    await chain.idle(500);
-  };
+  const settled = () => quiet(page, chain, CHAIN_MODE === 'record' ? { timeout: 180_000 } : {});
   const go = (to: string) =>
     page.evaluate((h) => {
       location.hash = h;
