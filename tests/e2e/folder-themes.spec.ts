@@ -1,5 +1,5 @@
 // A folder's view poll in the real app (docs/design/themes.md): the poll's choice (no votes: the
-// curator's first, "Bold") themes the folder's own area only; the poll, its TEST mark and the
+// first listed, "Bold") themes the folder's own area only; the poll, its TEST mark and the
 // Plain view switch stay in chrome; Plain view turns the theme off for this folder, is remembered
 // on this device across a reload, and never touches the wallet or the chain.
 //
@@ -208,7 +208,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // Wiki is the tab in front (PM 2026-12-10), the folder's area in it.
     await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
 
-    // Themed: the curator's first choice, inside the folder's area only.
+    // Themed: the first choice listed, inside the folder's area only.
     await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
     // Nothing claims a verified person: the curators are made-up accounts, and the location never
     // calls one biomapped (only the SDK may decide that, and nothing here asks it).

@@ -4,8 +4,8 @@
 // (`decides`) has a winner that leaves it; a plain poll is called by its name and changes nothing.
 //
 // - Reads nothing until the folder has a poll entry; the integration loads only then.
-// - A setting poll's outcome (the SDK's winner: no votes or a tie is the curator's first choice;
-//   or that it failed) is handed to the Governance pane (`onOutcome`), which hands it to the
+// - A setting poll's outcome (the SDK's winner: with no votes the first choice listed, on a tie
+//   the earliest listed of those tied; or that it failed) is handed to the Governance pane (`onOutcome`), which hands it to the
 //   Wiki: the revision of its view settings file (the look) or of its front page, with its label.
 //   The Wiki reads the settings and applies the theme inside the folder's own area
 //   (folder-view.ts), and shows the front page in place of the README.

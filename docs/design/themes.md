@@ -15,7 +15,7 @@ A folder's look can be chosen by its poll (`view.poll.json`, `file-operations.md
 
 Which settings file applies:
 - **The poll's winner** (`pollResult`) applies.
-- **With no votes, or on a tie,** the curator's first listed candidate applies.
+- **With no votes, or on a tie,** the first candidate listed applies.
 - **The result and its gate badge show in chrome** next to the folder, never inside the themed area.
 
 ## The theme surface

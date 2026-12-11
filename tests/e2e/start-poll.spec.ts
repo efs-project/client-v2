@@ -265,6 +265,10 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await expect(page.locator('efs-files-wiki .efs-front-line')).toContainText(
       new RegExp(`Front page:.*${first}`),
     );
+    // Governance says why, in plain words (nothing says "curator"; PM 2026-12-11).
+    await expect(
+      page.locator('efs-files-poll').filter({ hasText: 'Which page should greet visitors?' }),
+    ).toContainText("No votes yet, so the first choice listed is this folder's front page.");
     // A second front-page poll isn't offered here.
     await startPoll(page);
     await expect(form(page).locator('wa-radio.efs-poll-start-decides-front')).toHaveAttribute(
