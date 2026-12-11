@@ -6,6 +6,7 @@ import type { ByteRangeResult, OpenResult } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
 import {
   classifyContent,
+  gateKey,
   isMarkdown,
   PREVIEW_MAX_BYTES,
   PREVIEW_MAX_CHARS,
@@ -247,5 +248,14 @@ describe('isMarkdown', () => {
     expect(isMarkdown(undefined, undefined)).toBe(false);
     expect(isMarkdown('text/plain', 'notes.md.txt')).toBe(false);
     expect(isMarkdown(undefined, 'md')).toBe(false);
+  });
+});
+
+describe('gateKey: the media gate by what a link opens', () => {
+  it('a file by its subject and a version by its record id, lowercase', () => {
+    const id = `0x${'AB'.repeat(32)}`;
+    expect(gateKey({ kind: 'file', subject: id as never })).toBe(id.toLowerCase());
+    // A public-tier version row opens by its revision link: gated by the same id its row named.
+    expect(gateKey({ kind: 'revision', recordId: id as never })).toBe(id.toLowerCase());
   });
 });

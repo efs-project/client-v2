@@ -141,8 +141,9 @@ export interface FolderNav {
   readonly fronts: ReadonlySignal<number>;
   frontAgain(): void;
   /**
-   * The media gate: `subject` was opened from a tag's public tier (nobody the person trusts
-   * vouched for it), so the Preview shows its Type, size and author before any content.
+   * The media gate: `subject` (a file's subject, or a version's record id: preview-model.ts
+   * gateKey) was opened from a tag's public tier (nobody the person trusts vouched for it), so the
+   * Preview shows its Type, size and author before any content.
    */
   gate(subject: string): void;
   /** "Show preview": the person lifted the gate for `subject` (this tab). */

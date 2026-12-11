@@ -19,6 +19,15 @@ import { agrees, type MediaKind, sniffMedia } from './media.ts';
 
 export type PreviewTarget = FileRef | RevisionRef;
 
+/**
+ * The media gate's key for what a link opens: a file by its subject, a version by its record id
+ * (lowercase). A thing opened from a tag's public tier is gated by the same id its row named
+ * (`row.thing`), whichever link it opens by, so a public-tier version is gated like a file.
+ */
+export function gateKey(target: PreviewTarget): string {
+  return (target.kind === 'file' ? target.subject : target.recordId).toLowerCase();
+}
+
 /** Largest file the pane reads by itself. Bigger files wait for an explicit "Load". */
 export const PREVIEW_MAX_BYTES = 1024n * 1024n;
 /** Text beyond this many characters is cut from the on-screen preview (never from a save). */

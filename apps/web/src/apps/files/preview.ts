@@ -52,6 +52,7 @@ import { readerNotice } from './notice.ts';
 import { type ObjectKind, type ObjectKindState, readerOf, readLens } from './object-kind.ts';
 import {
   type Content,
+  gateKey,
   isMarkdown,
   type PreviewReads,
   type PreviewState,
@@ -467,11 +468,11 @@ export class EfsFilesPreview extends EfsElement {
           if (!this.#first.get() && s.phase !== 'opening') this.#ownView.set(ownViewKey(s));
           if (isBehind(s) && !run.signal.aborted) this.#catchUp.behind(efs, () => this.#reload());
         };
-        // The media gate: a file opened from a tag's public tier fetches nothing until asked.
+        // The media gate: a file or a version opened from a tag's public tier fetches nothing
+        // until asked (gated by what the link opens: its subject or its record id).
         const gated =
-          link.target.kind === 'file' &&
-          ((this.nav?.gated.get().has(link.target.subject.toLowerCase()) ?? false) ||
-            this.#first.get()?.gated === true);
+          (this.nav?.gated.get().has(gateKey(link.target)) ?? false) ||
+          (link.target.kind === 'file' && this.#first.get()?.gated === true);
         return runPreview(reads, efs, link.target, run.signal, show, {
           force,
           ...(gated ? { gated } : {}),
@@ -1372,7 +1373,11 @@ export class EfsFilesPreview extends EfsElement {
                   // A public version shown from Versions: let it through for this view only.
                   const first = this.#first.get();
                   if (first?.gated) this.#first.set({ ...first, gated: false });
-                  else this.nav?.ungate(s.open.file.file);
+                  else {
+                    // Lifted for what the link opens: the file, or the one version.
+                    const l = this.target.get();
+                    this.nav?.ungate(l.status === 'target' ? gateKey(l.target) : s.open.file.file);
+                  }
                   this.#reload();
                 }}
                 >${t('files.preview.showPreview')}</wa-button
