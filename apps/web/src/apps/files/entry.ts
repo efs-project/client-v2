@@ -26,7 +26,7 @@ import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
-import { pollRow } from './poll-model.ts';
+import { pollsAt } from './polls.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
@@ -128,23 +128,23 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
 }
 
 /**
- * The Governance pane: the folder's poll, handed only what it shows (which poll, read where) and
- * where its winner goes, so a separate Vote app later is a move.
+ * The Governance pane: the folder's polls (pollsAt), handed only what it shows (which polls, read
+ * where) and where the view poll's winner goes, so a separate Vote app later is a move.
  */
 function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   const element = document.createElement('efs-files-governance') as EfsFilesGovernance;
   element.host = host;
-  element.source = computed<PollSource | undefined>(() => {
+  element.sources = computed<readonly PollSource[]>(() => {
     const s = shared.folderPage.get();
     const efs = verifiedEfs(host.reader.get());
-    const row = s ? pollRow(s.rows) : undefined;
-    if (!s || !efs || row?.target?.kind !== 'file') return undefined;
-    return {
+    if (!s || !efs) return [];
+    const place = parentKey(s.folder);
+    return pollsAt(s.rows).map((poll) => ({
       efs,
-      place: parentKey(s.folder),
-      file: row.target,
+      place,
+      poll,
       lens: lookLens(efs, s.folder, s.rows, readerOf(host)),
-    };
+    }));
   });
   element.winner = shared.winner;
   element.start(scope);
@@ -348,7 +348,7 @@ export const entry: AppEntry = {
       if (notFolder(place.get())) return 'plain';
       if (!s || s.phase === 'loading') return 'pending';
       if (s.phase !== 'page') return 'plain';
-      return pollRow(s.rows) ? 'poll' : readmeRow(s.rows) ? 'readme' : 'plain';
+      return pollsAt(s.rows).length > 0 ? 'poll' : readmeRow(s.rows) ? 'readme' : 'plain';
     });
     // A new file is written where it was started: leaving that place ends the composer (its text
     // stays kept, and the folder's listing offers it back).
@@ -465,7 +465,7 @@ export const entry: AppEntry = {
         const hidden = new Set<string>();
         const s = shared.folderPage.get();
         if (!s || !readmeRow(s.rows)) hidden.add('wiki');
-        if (!s || !pollRow(s.rows)) hidden.add('governance');
+        if (!s || pollsAt(s.rows).length === 0) hidden.add('governance');
         const l = link.get();
         const kind = shared.object.kind.get().status;
         const nothingToPreview =

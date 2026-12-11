@@ -43,6 +43,7 @@ import {
   gateCopy,
   loadBiomapper,
   type PollView,
+  pollFacts,
   readerConfigs,
   reviewWhat,
   type SendOutcome,
@@ -53,6 +54,7 @@ import {
   voterOffer,
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
+import type { PollDecides } from './polls.ts';
 
 /** The choice the poll's count picked: its target revision and its label. */
 export interface PollWinner {
@@ -97,6 +99,8 @@ export class EfsFilesPoll extends EfsElement {
     efs: { attribute: false },
     file: { attribute: false },
     lens: { attribute: false },
+    asked: { attribute: false },
+    decides: { attribute: false },
     onWinner: { attribute: false },
   };
   declare host: AppHost;
@@ -105,6 +109,10 @@ export class EfsFilesPoll extends EfsElement {
   declare file: FileRef | undefined;
   /** The folder's place Lens: the poll is read where its README is. */
   declare lens: Lens | undefined;
+  /** Who asked: the poll entry's author, as the Governance pane names them. */
+  declare asked: string | undefined;
+  /** What the poll's winner decides (the view poll: the folder's look); undefined: nothing. */
+  declare decides: PollDecides | undefined;
   declare onWinner: ((winner: PollWinner | undefined) => void) | undefined;
 
   #view = state<PollView>({ phase: 'none' });
@@ -712,6 +720,7 @@ export class EfsFilesPoll extends EfsElement {
         ${this.#mark(copy, t, 'efs-poll-mark-result')}
       </div>
       <p class="efs-poll-question">${label(poll.poll.question)}</p>
+      ${this.#facts(poll, t)}
       <p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>
         ${t(copy.line)}
       </p>
@@ -731,6 +740,34 @@ export class EfsFilesPoll extends EfsElement {
       ${this.#status(t)}
       ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
     </section>`;
+  }
+
+  /**
+   * The poll's plain facts (pollFacts), in chrome: who asked, who can vote, what it decides (the
+   * view poll only), and that it is a standing poll. Never an end time: polls have none.
+   */
+  #facts(poll: OpenedPoll, t: Translator['t']) {
+    const facts = pollFacts(poll.gate, this.decides);
+    return html`<div class="efs-poll-facts-box">
+      <dl class="efs-facts efs-poll-facts">
+        ${
+          this.asked
+            ? html`<dt>${t('files.poll.facts.asked')}</dt>
+                <dd class="efs-poll-asked" translate="no" dir="auto">${this.asked}</dd>`
+            : nothing
+        }
+        <dt>${t('files.poll.facts.who')}</dt>
+        <dd class="efs-poll-who" data-label=${poll.gate.label}>${t(facts.who)}</dd>
+        ${
+          facts.decides
+            ? html`<dt>${t('files.poll.facts.decides')}</dt>
+                <dd class="efs-poll-decides">${t(facts.decides)}</dd>`
+            : nothing
+        }
+        <dt>${t('files.poll.facts.standing')}</dt>
+        <dd class="efs-poll-standing">${t(facts.standing)}</dd>
+      </dl>
+    </div>`;
   }
 
   /** The person's own part: connect, their vote, whether they may vote, and taking it back. */
