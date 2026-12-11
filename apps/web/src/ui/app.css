@@ -186,7 +186,7 @@ efs-pane-host {
   max-inline-size: 100%;
 }
 
-/* The pane tabs (Overview, Entries, Preview) fit side by side at 320px, so none is half-hidden
+/* The pane tabs (Overview, Files, Preview) fit side by side at 320px, so none is half-hidden
    under a scroll button (Overview read "erview", PM 2026-11-27): Web Awesome pads a tab 1.5em a
    side, 324px for the three against a 272px strip; at 0.75em they take about 252px. Larger text
    still scrolls the strip, with the active tab kept in view. */
@@ -270,19 +270,6 @@ html {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* A pane with nothing to show, side by side (the File Browser's Preview while a folder is open):
-   a strip with its title written down it, never a column of one word per line (PM, 2026-12-08).
-   Its view stays in place and keeps working; only its body is hidden. */
-.efs-pane[data-resting] > .efs-pane-title {
-  writing-mode: vertical-rl;
-  border-block-end: 0;
-  white-space: nowrap;
-}
-
-.efs-pane[data-resting] > .efs-pane-body {
-  display: none;
 }
 
 /* ---------- shared bits ---------- */
@@ -867,14 +854,16 @@ wa-dialog.efs-folder-save wa-button::part(base) {
   list-style: none;
 }
 
-/* A folder's poll and what it chose sit in the Overview's chrome, outside the folder's own area. */
+/* A folder's poll, in the Governance pane; what it chose is said in the Wiki's chrome, outside the
+   folder's own area. */
 efs-files-poll {
   display: block;
   /* The poll reads as text does: its choices and bars stop at a readable line length. */
   max-inline-size: 70ch;
 }
 
-efs-files-overview > * + * {
+efs-files-overview > * + *,
+efs-files-wiki > * + * {
   margin-block-start: var(--wa-space-s);
 }
 
@@ -920,7 +909,7 @@ efs-files-folder-view[data-themed] {
   margin-block-start: var(--wa-space-m);
 }
 
-/* The folder's own area, plain: its parts spaced like the rest of the Overview. */
+/* The folder's own area, plain: its parts spaced like the rest of the Wiki. */
 .efs-view {
   display: grid;
   gap: var(--wa-space-m);

@@ -5,7 +5,7 @@
 // overflow: clip` (app.css), so nothing inside paints outside its box, a `position: fixed` inside
 // is fixed to the box, and its stacking stays inside. The theme can't reach the host (theme.ts
 // drops :host) or anything outside the shadow root. The poll, its label and costs, every dialog
-// and the plain-view switch are rendered outside, in the Overview's chrome.
+// and the plain-view switch are rendered outside, in the Governance pane and the Wiki's chrome.
 //
 // Base styles: the page's own stylesheets, linked again inside (same files, same CSP), plus the
 // page's adopted sheets; the theme comes last.
@@ -17,7 +17,7 @@ export class EfsFilesFolderView extends EfsElement {
     content: { attribute: false },
     theme: { attribute: false },
   };
-  /** What the folder shows (the Overview builds it). */
+  /** What the folder shows (the Wiki builds it). */
   declare content: unknown;
   /** The poll's theme, cleaned (theme.ts); undefined is the plain view. */
   declare theme: CSSStyleSheet | undefined;

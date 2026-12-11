@@ -280,7 +280,7 @@ export class EfsFilesPreview extends EfsElement {
     scope.signal.addEventListener('abort', () => this.#catchUp.reset());
     // Focus can be handed to the pane itself (after a new file is sent, before it opens).
     if (!this.hasAttribute('tabindex')) this.tabIndex = -1;
-    // The Overview's "Edit README" (FolderNav.editOnOpen): the editor opens once the link's own
+    // The Wiki's "Edit README" (FolderNav.editOnOpen): the editor opens once the link's own
     // file has settled as verified text this view can edit; the ask ends on any other settled
     // state, or as soon as the person goes elsewhere (edit-ask.ts).
     effect(scope, () => {
@@ -312,7 +312,7 @@ export class EfsFilesPreview extends EfsElement {
       queueMicrotask(() => {
         nav.endEditAsk(ask);
         if (step !== 'edit') return;
-        // On a phone the Overview may be in front (the file was already shown): bring the
+        // On a phone the Wiki may be in front (the file was already shown): bring the
         // editor to the front with it.
         nav.frontAgain();
         this.#notInView.set(undefined);

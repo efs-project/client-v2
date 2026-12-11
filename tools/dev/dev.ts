@@ -461,12 +461,12 @@ Other places:
   A's BotKiller card (its versions are in the Preview): ${links.botkiller}
 
 What to try:
-  1. The poll above the folder: the Test badge, 2 votes, Dawn gradient shown, and the line
-     that says the poll chose it. The folder below it wears the theme. Plain view turns the
-     theme off on this device.
+  1. The folder opens on its poll (the Governance pane): the Test badge, 2 votes, Dawn
+     gradient shown. Its README (the Wiki pane) wears the theme, with the line that says the
+     poll chose it; Plain view there turns the theme off on this device.
   2. Open botkiller.md: Earlier revisions has A's first version (the correction is the latest).
   3. /humanode/getting-started/: A's BotKiller, Biomapper and Vortex cards, linked in by B,
-     open as files. Back at /humanode/, Entries ends with "Paths under this one" (raw: anyone
+     open as files. Back at /humanode/, Files ends with "Paths under this one" (raw: anyone
      can add one; the view doesn't filter it).
   4. Connect (EFS dev accounts) as Editor A, Editor B or Visitor (${links.visitor}), and try:
      a new text file, an edit, an upload, a tag, "Use this version" on a card, and a vote.
@@ -515,7 +515,7 @@ most of it, Hal Finney (${links.hal}) has his own address, Wei Dai left a stray 
 
 Try it:
   1. The root, with Guides/, Photos/ and Notes/:   ${uiUrl}
-  2. A folder (its README in the Overview):        ${links.folder}
+  2. A folder (its README in the Wiki pane):       ${links.folder}
   3. A tag, photos/sunsets ("Sunset photos"):      ${links.tag}
      Satoshi's and Hal's photos; switch to Unfiltered to see Wei Dai's stray tag on
      getting-started.txt, which Satoshi said "not this" to ("1 of 2 say it applies")

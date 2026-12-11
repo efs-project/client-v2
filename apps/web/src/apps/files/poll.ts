@@ -1,10 +1,11 @@
-// A folder's view poll in the Overview's chrome (poll-model.ts): the question, the gate's label as
-// the SDK decided it, the counts and the winner, the person's own vote, and voting.
+// A folder's view poll (poll-model.ts), in the Governance pane (governance.ts): the question, the
+// gate's label as the SDK decided it, the counts and the winner, the person's own vote, and voting.
 //
 // - Reads nothing until the folder has a poll entry; the integration loads only then.
 // - The winner (the SDK's: no votes or a tie is the curator's first choice) is handed to the
-//   Overview (`onWinner`): the revision of its view settings file and its label. The Overview
-//   reads the settings and applies the theme inside the folder's own area (folder-view.ts).
+//   Governance pane (`onWinner`), which hands it to the Wiki: the revision of its view settings
+//   file and its label. The Wiki reads the settings and applies the theme inside the folder's own
+//   area (folder-view.ts).
 // - A vote is one plain call outside the save journal (the SDK's planVote, then sendVote with the
 //   wallet, once, after the person reviewed it with its cost). Voting is off while a vote is in
 //   flight, and after SUBMITTED or AMBIGUOUS until "Check again" has read the account's vote: never
