@@ -1,0 +1,82 @@
+// A folder's front page (polls.ts WIKI_POLL, `wiki.poll.json`): what the Wiki pane shows in its
+// README's place. Pure, so each rule is tested on its own (front-page.test.ts).
+//
+// - Only the place's own entry named `wiki.poll.json`, as its listing shows it (the place Lens:
+//   the reader, the owner, then the site's default list; never a Lens a link suggested), and only
+//   its outcome for this place: never another author's entry, a parent's, or another place's.
+// - Its winner (the SDK's: most votes; no votes or a tie, the first choice) is a revision of a
+//   Markdown file, read and formatted through the README's own path (VERIFIED text only, the EFS
+//   Markdown subset, sanitised links).
+// - A poll that is invalid, unreadable, or counted where this site has no reader shows the README,
+//   and says the front-page poll couldn't be read. So does a winning page that can't be shown (with
+//   its label). Nothing else ever stands in as the winner.
+// - Plain view shows the README.
+
+import type { PlaceOutcome } from './governance.ts';
+import type { Block } from './markdown.ts';
+import type { PollWinner } from './poll-model.ts';
+
+/** The winning page's read, for one target (its revision's record id). */
+export type PageRead =
+  | { readonly target: string; readonly phase: 'reading' }
+  | {
+      readonly target: string;
+      readonly phase: 'shown';
+      readonly blocks: readonly Block[];
+      readonly truncated: boolean;
+    }
+  /** Read, but not shown: not present, not verified text, too large, or unreadable now. */
+  | { readonly target: string; readonly phase: 'not-shown' };
+
+export type FrontPage =
+  /** No front-page poll at this place: the README, with no line. */
+  | { readonly show: 'readme'; readonly why?: undefined }
+  /** Plain view on: the README, and a line saying the voted page is off on this device. */
+  | { readonly show: 'readme'; readonly why: 'plain' }
+  /** The poll couldn't be read: the README, and a line saying so. */
+  | { readonly show: 'readme'; readonly why: 'poll-unreadable' }
+  /** The poll chose a page that can't be shown: the README, and a line naming the choice. */
+  | { readonly show: 'readme'; readonly why: 'page-unreadable'; readonly winner: PollWinner }
+  /** The poll, or the page it chose, is being read. */
+  | { readonly show: 'waiting' }
+  /** The page the poll chose, in the README's place. */
+  | {
+      readonly show: 'page';
+      readonly winner: PollWinner;
+      readonly blocks: readonly Block[];
+      readonly truncated: boolean;
+    };
+
+export interface FrontPageInput {
+  /** The folder on screen (navigation.ts parentKey). */
+  readonly place: string;
+  /** Whether its own listing shows a front-page poll entry (polls.ts settingRow). */
+  readonly poll: boolean;
+  /** What the Governance pane's front-page poll decided, for the place it decided it in. */
+  readonly outcome: PlaceOutcome | undefined;
+  /** Plain view is on for this folder (the person's local setting). */
+  readonly plain: boolean;
+  /** The last read of a winning page. */
+  readonly page: PageRead | undefined;
+}
+
+/** The winner whose page must be read now, if any: none in Plain view, or without a poll here. */
+export function pageToRead(i: Omit<FrontPageInput, 'page'>): PollWinner | undefined {
+  if (!i.poll || i.plain || i.outcome?.place !== i.place) return undefined;
+  return i.outcome.outcome.phase === 'won' ? i.outcome.outcome.winner : undefined;
+}
+
+/** What the Wiki shows in the README's place, and why. */
+export function frontPage(i: FrontPageInput): FrontPage {
+  if (!i.poll) return { show: 'readme' };
+  if (i.plain) return { show: 'readme', why: 'plain' };
+  const outcome = i.outcome?.place === i.place ? i.outcome.outcome : undefined;
+  if (!outcome) return { show: 'waiting' };
+  if (outcome.phase === 'failed') return { show: 'readme', why: 'poll-unreadable' };
+  const winner = outcome.winner;
+  // A read for an earlier winner is no read of this one.
+  const page = i.page?.target === winner.target ? i.page : undefined;
+  if (!page || page.phase === 'reading') return { show: 'waiting' };
+  if (page.phase === 'not-shown') return { show: 'readme', why: 'page-unreadable', winner };
+  return { show: 'page', winner, blocks: page.blocks, truncated: page.truncated };
+}

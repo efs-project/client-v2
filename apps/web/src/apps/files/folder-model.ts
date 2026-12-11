@@ -21,7 +21,7 @@ import type {
   ParentRef,
 } from '@efs/sdk/files';
 import { ownerOf } from './navigation.ts';
-import { pollRow } from './poll-model.ts';
+import { type PollDecides, settingRow } from './polls.ts';
 import type { PlaceLink } from './topic.ts';
 
 /** The realm's shared root folder, from the pinned deployment: the stand-in start. */
@@ -61,18 +61,22 @@ export function readmeRow(rows: readonly FolderRow[]): FolderRow | undefined {
 }
 
 /**
- * The Lens a folder's look is read in: the poll file itself, its choices and the theme they name.
- * At a shared path anyone may name a `view.poll.json` or a `themes/paper.css`, so all of it is read
- * from the one author whose poll entry the folder shows (PM 2026-12-09): the poll's content and
- * what it names can never come from two authors. In a folder or a home, the place's Lens.
+ * The Lens a folder's setting is read in (the look, the front page: polls.ts SETTING_POLLS): the
+ * poll file itself, its choices and what they name (a theme). At a shared path anyone may name a
+ * `view.poll.json` or a `themes/paper.css`, so all of it is read from the one author whose entry
+ * for that setting's poll the folder shows (PM 2026-12-09): the poll's content and what it names
+ * can never come from two authors. In a folder or a home, the place's Lens. Either way the poll is
+ * the entry the place's own listing shows (the reader, the owner, then the site's default list):
+ * never one a link's suggested Lens put there.
  */
-export function lookLens(
+export function settingLens(
   efs: Efs,
   folder: ParentRef,
   rows: readonly FolderRow[],
   reader: string | undefined,
+  decides: PollDecides,
 ): Lens {
-  return pollLens(efs, folder, pollRow(rows)?.author, reader);
+  return pollLens(efs, folder, settingRow(rows, decides)?.author, reader);
 }
 
 /**

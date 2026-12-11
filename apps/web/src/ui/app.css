@@ -1005,7 +1005,8 @@ efs-files-wiki > * + * {
 
 .efs-view-caption,
 .efs-view-why,
-.efs-view-dropped {
+.efs-view-dropped,
+.efs-front-line {
   margin: 0;
 }
 

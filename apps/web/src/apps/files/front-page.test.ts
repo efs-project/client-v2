@@ -1,0 +1,124 @@
+import type { Efs } from '@efs/sdk';
+import type { FolderRow, ParentRef } from '@efs/sdk/files';
+import { describe, expect, it } from 'vitest';
+import en from '../../ui/messages/en.json' with { type: 'json' };
+import { settingLens } from './folder-model.ts';
+import { type FrontPageInput, frontPage, type PageRead, pageToRead } from './front-page.ts';
+import type { PollWinner } from './poll-model.ts';
+import { WIKI_POLL } from './polls.ts';
+import { VIEW_POLL } from './view-model.ts';
+
+const HERE = 'path:humanode';
+const WIN: PollWinner = {
+  target: '0xaa',
+  label: 'Welcome',
+  question: 'Which page greets visitors?',
+};
+const blocks = [{ kind: 'paragraph', text: 'Hello' }] as never;
+const shownPage: PageRead = { target: '0xaa', phase: 'shown', blocks, truncated: false };
+
+const input = (over: Partial<FrontPageInput> = {}): FrontPageInput => ({
+  place: HERE,
+  poll: true,
+  outcome: { place: HERE, outcome: { phase: 'won', winner: WIN } },
+  plain: false,
+  page: shownPage,
+  ...over,
+});
+
+describe('frontPage: the winner replaces the README', () => {
+  it('the poll’s winner, read as text, is shown in the README’s place', () => {
+    expect(frontPage(input())).toEqual({
+      show: 'page',
+      winner: WIN,
+      blocks,
+      truncated: false,
+    });
+    expect(pageToRead(input())).toEqual(WIN);
+  });
+
+  it('waits for the poll, and for the winner’s own page (never an earlier winner’s read)', () => {
+    expect(frontPage(input({ outcome: undefined }))).toEqual({ show: 'waiting' });
+    expect(frontPage(input({ page: undefined }))).toEqual({ show: 'waiting' });
+    expect(frontPage(input({ page: { target: '0xaa', phase: 'reading' } }))).toEqual({
+      show: 'waiting',
+    });
+    expect(frontPage(input({ page: { ...shownPage, target: '0xbb' } }))).toEqual({
+      show: 'waiting',
+    });
+  });
+
+  it('no front-page poll at the place: the README, with no line', () => {
+    expect(frontPage(input({ poll: false }))).toEqual({ show: 'readme' });
+    expect(pageToRead(input({ poll: false }))).toBeUndefined();
+  });
+});
+
+describe('frontPage: every failure shows the README, says so, and never a fallback winner', () => {
+  it('a poll that is invalid, unreadable or counted elsewhere: the README and the line', () => {
+    const failed = input({ outcome: { place: HERE, outcome: { phase: 'failed' } } });
+    expect(frontPage(failed)).toEqual({ show: 'readme', why: 'poll-unreadable' });
+    expect(pageToRead(failed)).toBeUndefined();
+    expect(en['files.wiki.front.pollUnreadable']).toBe(
+      "This folder's front-page poll couldn't be read, so its README is shown.",
+    );
+  });
+
+  it('another place’s outcome (a parent’s, the last folder’s) is never this place’s winner', () => {
+    const parent = input({ outcome: { place: 'path:', outcome: { phase: 'won', winner: WIN } } });
+    expect(frontPage(parent)).toEqual({ show: 'waiting' });
+    expect(pageToRead(parent)).toBeUndefined();
+  });
+
+  it('an outcome with no poll entry at the place (its row gone) is not used', () => {
+    expect(frontPage(input({ poll: false }))).toEqual({ show: 'readme' });
+  });
+
+  it('a winning page that can’t be shown: the README, naming the choice', () => {
+    expect(frontPage(input({ page: { target: '0xaa', phase: 'not-shown' } }))).toEqual({
+      show: 'readme',
+      why: 'page-unreadable',
+      winner: WIN,
+    });
+  });
+});
+
+describe('frontPage: Plain view', () => {
+  it('shows the README and says why, and reads no page', () => {
+    expect(frontPage(input({ plain: true }))).toEqual({ show: 'readme', why: 'plain' });
+    expect(pageToRead(input({ plain: true }))).toBeUndefined();
+  });
+});
+
+describe('the Lens rule: the look’s, for the front page too (settingLens)', () => {
+  const efs = {
+    lens: {
+      default: 'site-default-list',
+      from: (principals: readonly string[]) => ({ from: principals }),
+      place: (o: unknown) => ({ place: o }),
+    },
+  } as unknown as Efs;
+  const row = (name: string, author: string) =>
+    ({ name, kind: 'file', author, target: { kind: 'file', subject: `0x${name}` } }) as never;
+  const rows: FolderRow[] = [row(VIEW_POLL, '0xlook'), row(WIKI_POLL, '0xfront')];
+
+  it('at a shared path: only the author whose front-page entry the place shows', () => {
+    const path: ParentRef = { kind: 'path', words: ['humanode'] };
+    expect(settingLens(efs, path, rows, '0xreader', 'front-page')).toEqual({ from: ['0xfront'] });
+    expect(settingLens(efs, path, rows, '0xreader', 'look')).toEqual({ from: ['0xlook'] });
+  });
+
+  it('in a folder: the place Lens (the reader, the owner, then the site’s default list)', () => {
+    const folder = { kind: 'folder', directory: '0xd', owner: '0xowner' } as never;
+    expect(settingLens(efs, folder, rows, '0xreader', 'front-page')).toEqual({
+      place: { reader: '0xreader', owner: '0xowner', base: 'site-default-list' },
+    });
+  });
+
+  it('no entry for the setting: the place Lens, never another setting’s author', () => {
+    const path: ParentRef = { kind: 'path', words: ['humanode'] };
+    expect(settingLens(efs, path, [row(VIEW_POLL, '0xlook')], undefined, 'front-page')).toEqual({
+      place: { base: 'site-default-list' },
+    });
+  });
+});
