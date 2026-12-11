@@ -72,7 +72,20 @@ export function lookLens(
   rows: readonly FolderRow[],
   reader: string | undefined,
 ): Lens {
-  const author = pollRow(rows)?.author;
+  return pollLens(efs, folder, pollRow(rows)?.author, reader);
+}
+
+/**
+ * The Lens any poll at a place is read in (its file and what its choices name), by the same rule
+ * as the look: at a shared path, the one author whose entry the place shows at the poll's name;
+ * in a folder or a home, the place's Lens.
+ */
+export function pollLens(
+  efs: Efs,
+  folder: ParentRef,
+  author: FolderRow['author'] | undefined,
+  reader: string | undefined,
+): Lens {
   return folder.kind === 'path' && author
     ? efs.lens.from([author])
     : placeLens(efs, folder, reader);
