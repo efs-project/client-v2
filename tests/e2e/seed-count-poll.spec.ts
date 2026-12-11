@@ -17,9 +17,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
-import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { test } from '@playwright/test';
+import { countChainPort } from '../../tools/dev/count-chain.ts';
 import { anvilWallet, rpcTo } from '../../tools/dev/demo.ts';
 import { parseSeed } from '../../tools/seed/content.ts';
 import { type CuratorSetup, runSeed, SeedStop } from '../../tools/seed/engine.ts';
@@ -82,13 +82,8 @@ const pollSeed = (withVote = false, countedOn?: number) =>
     (file) => readFileSync(resolve(PACK, file), 'utf8'),
   );
 
-const freePort = () =>
-  new Promise<number>((done) => {
-    const s = createServer().listen(0, '127.0.0.1', () => {
-      const a = s.address();
-      s.close(() => done(typeof a === 'object' && a ? a.port : 0));
-    });
-  });
+/** A free loopback port: in EFS_COUNT_CHAIN_PORTS when set (tools/dev/count-chain.ts). */
+const freePort = countChainPort;
 
 /**
  * A plain anvil with Humanode mainnet's chain id. Here only (tools/dev/count-chain.ts refuses a

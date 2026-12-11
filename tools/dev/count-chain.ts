@@ -52,19 +52,52 @@ export function assertLocalOnlyChainId(chainId: number): void {
     );
 }
 
-const freePort = () =>
-  new Promise<number>((done, fail) => {
+/** Whether `port` (0: any) can be bound on loopback now; the port bound, or undefined. */
+const tryPort = (port: number) =>
+  new Promise<number | undefined>((done) => {
     const s = createServer();
-    s.once('error', fail);
-    s.listen(0, '127.0.0.1', () => {
+    s.once('error', () => done(undefined));
+    s.listen(port, '127.0.0.1', () => {
       const a = s.address();
-      s.close(() => done(typeof a === 'object' && a ? a.port : 0));
+      s.close(() => done(typeof a === 'object' && a ? a.port : undefined));
     });
   });
 
+/** "LO-HI" as two ports, or undefined when unset; a bad range throws. */
+export function parsePortRange(range: string | undefined): [number, number] | undefined {
+  if (!range) return undefined;
+  const [lo, hi] = range.split('-').map(Number);
+  if (
+    !Number.isInteger(lo) ||
+    !Number.isInteger(hi) ||
+    (lo as number) < 1024 ||
+    (lo as number) > (hi as number) ||
+    (hi as number) > 65_535
+  )
+    throw new Error(`EFS_COUNT_CHAIN_PORTS must be LO-HI, ports from 1024 to 65535 (got ${range})`);
+  return [lo as number, hi as number];
+}
+
 /**
- * Starts the second chain on a free port. `accounts` are unlocked and funded there whatever the
- * mnemonic (anvil_impersonateAccount, anvil_setBalance), so the same people can vote.
+ * A free loopback port: the first free one in `EFS_COUNT_CHAIN_PORTS` ("LO-HI"), for a machine
+ * where others' chains hold ports the OS might hand out; unset, any port the OS picks.
+ */
+export async function countChainPort(): Promise<number> {
+  const range = parsePortRange(process.env.EFS_COUNT_CHAIN_PORTS);
+  if (!range) {
+    const port = await tryPort(0);
+    if (port === undefined) throw new Error('no free loopback port for the count chain');
+    return port;
+  }
+  for (let port = range[0]; port <= range[1]; port++)
+    if ((await tryPort(port)) === port) return port;
+  throw new Error(`no free port in EFS_COUNT_CHAIN_PORTS ${range[0]}-${range[1]}`);
+}
+
+/**
+ * Starts the second chain on a free port (countChainPort). `accounts` are unlocked and funded
+ * there whatever the mnemonic (anvil_impersonateAccount, anvil_setBalance), so the same people can
+ * vote.
  */
 export async function startLocalCountChain(o: {
   readonly chainId: number;
@@ -73,7 +106,7 @@ export async function startLocalCountChain(o: {
 }): Promise<LocalCountChainRun> {
   const chainId = o.chainId;
   assertLocalOnlyChainId(chainId);
-  const port = await freePort();
+  const port = await countChainPort();
   const anvil = process.env.ANVIL_PATH ?? 'anvil';
   const child = spawn(
     'perl',

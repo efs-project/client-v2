@@ -1,6 +1,6 @@
 import { BIOMAPPER_CHAINS } from '@efs/sdk/integrations/biomapper';
 import { describe, expect, it } from 'vitest';
-import { assertLocalOnlyChainId, localCountChainId } from './count-chain.ts';
+import { assertLocalOnlyChainId, localCountChainId, parsePortRange } from './count-chain.ts';
 import { CHAIN_IDS } from './identity.ts';
 
 describe('the local count chain id', () => {
@@ -25,5 +25,16 @@ describe('the local count chain id', () => {
       expect(() => assertLocalOnlyChainId(count)).not.toThrow();
     }
     expect(() => localCountChainId(5234)).toThrow(/not a dev chain id/);
+  });
+});
+
+describe("the count chain's port range (EFS_COUNT_CHAIN_PORTS)", () => {
+  it('is unset, or LO-HI of ports from 1024 to 65535', () => {
+    expect(parsePortRange(undefined)).toBeUndefined();
+    expect(parsePortRange('')).toBeUndefined();
+    expect(parsePortRange('7290-7299')).toEqual([7290, 7299]);
+    expect(parsePortRange('7295-7295')).toEqual([7295, 7295]);
+    for (const bad of ['7299-7290', '80-90', '7290', 'a-b', '7290-70000'])
+      expect(() => parsePortRange(bad)).toThrow(/EFS_COUNT_CHAIN_PORTS must be LO-HI/);
   });
 });

@@ -196,7 +196,29 @@ export function baseFolderOf(dir: string): string | undefined {
 /** Where a step's text files are read from: its own content folder, or the one it extends. */
 const ORIGIN = Symbol('origin');
 
-/** Reads a content folder. `names` overrides the curators' names (the local demo's flags). */
+/**
+ * Runs a fold, saying plainly when a non-ASCII word met a fold not loaded yet (the SDK's MISUSE
+ * FOLD_NOT_LOADED): the caller awaits loadWordFold() (@efs/sdk) before loading a seed.
+ */
+function foldLoaded<T>(fold: () => T, where: string): T {
+  try {
+    return fold();
+  } catch (e) {
+    const code = (e as { details?: { code?: unknown } }).details?.code;
+    if (code === 'FOLD_NOT_LOADED')
+      return fail(
+        where,
+        'a word with a non-ASCII character: await loadWordFold() (@efs/sdk) before loading the seed',
+      );
+    throw e;
+  }
+}
+
+/**
+ * Reads a content folder. Its words are folded as it is read: await loadWordFold() (@efs/sdk)
+ * first, for a word with a non-ASCII character. `names` overrides the curators' names (the local
+ * demo's flags).
+ */
 export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>>): Seed {
   const doc = readDoc(dir);
   if (doc.extends === undefined) return parseSeed(doc, (file) => readText(dir, file), names);
@@ -333,13 +355,14 @@ export function parseSeed(
         break;
       case 'path': {
         // Words as the SDK folds them, and as the chain's grammar takes them: a seed never writes
-        // a word the client would fold or the chain would refuse.
+        // a word the client would fold or the chain would refuse. A word with a non-ASCII
+        // character folds only once the fold is loaded (loadSeed's callers await loadWordFold).
         if (
           !Array.isArray(s.words) ||
           s.words.length === 0 ||
           !s.words.every((w) => {
             if (typeof w !== 'string') return false;
-            const folded = foldWord(w);
+            const folded = foldLoaded(() => foldWord(w), `${where}.words`);
             return folded.ok && folded.word === w && checkWord(w).ok;
           })
         )

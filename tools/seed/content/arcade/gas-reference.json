@@ -11,8 +11,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1314813",
-          "gasLimit": "1717622"
+          "gasUsed": "1319097",
+          "gasLimit": "1737440"
         }
       ]
     },
@@ -21,8 +21,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2417292",
-          "gasLimit": "3236598"
+          "gasUsed": "2724377",
+          "gasLimit": "3529467"
         }
       ]
     },
@@ -31,8 +31,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1981716",
-          "gasLimit": "2793280"
+          "gasUsed": "2627487",
+          "gasLimit": "3504106"
         }
       ]
     },
@@ -41,8 +41,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2584131",
-          "gasLimit": "3537202"
+          "gasUsed": "2582951",
+          "gasLimit": "3535526"
         }
       ]
     },
@@ -51,8 +51,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1263865",
-          "gasLimit": "1720153"
+          "gasUsed": "1285277",
+          "gasLimit": "1739238"
         }
       ]
     },
@@ -61,8 +61,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2440437",
-          "gasLimit": "3265975"
+          "gasUsed": "2395737",
+          "gasLimit": "3267595"
         }
       ]
     },
@@ -71,8 +71,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2588515",
-          "gasLimit": "3477180"
+          "gasUsed": "2621678",
+          "gasLimit": "3474331"
         }
       ]
     },
@@ -81,7 +81,7 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "733365",
+          "gasUsed": "733386",
           "gasLimit": "1128847"
         }
       ]
@@ -91,8 +91,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "649831",
-          "gasLimit": "1085427"
+          "gasUsed": "649812",
+          "gasLimit": "1085412"
         }
       ]
     },
@@ -101,8 +101,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2146909",
-          "gasLimit": "2759018"
+          "gasUsed": "2208607",
+          "gasLimit": "2837306"
         }
       ]
     },
@@ -111,8 +111,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1192889",
-          "gasLimit": "1558975"
+          "gasUsed": "1193565",
+          "gasLimit": "1558976"
         }
       ]
     },
@@ -121,8 +121,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1410198",
-          "gasLimit": "2017517"
+          "gasUsed": "1911923",
+          "gasLimit": "2634612"
         }
       ]
     },
@@ -131,8 +131,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "649866",
-          "gasLimit": "1085412"
+          "gasUsed": "649847",
+          "gasLimit": "1085397"
         }
       ]
     }
