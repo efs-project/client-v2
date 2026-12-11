@@ -14,6 +14,7 @@ import en from '../../ui/messages/en.json' with { type: 'json' };
 import { fromEveryoneMark, strangersMark } from './everyone-mark.ts';
 import { refusalMessage } from './folder-requests.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
+import { READ_ON_PAGES } from './read-again.ts';
 import {
   addAuthors,
   composerCheck,
@@ -416,8 +417,8 @@ describe('the thread, page by page', () => {
       dedup: { state: 'COMPLETE', dropped: 0 },
       coverage: 'PARTIAL',
     };
-    const withRow: TextsPage = { ...short, rows: [row(3)], next: cur(2) };
-    const pages = [short, short, withRow];
+    const withRow: TextsPage = { ...short, rows: [row(3)], next: cur(3) };
+    const pages = [short, { ...short, next: cur(2) }, withRow];
     let call = 0;
     const source: ThreadSource = {
       ...fakeSource([]),
@@ -815,6 +816,78 @@ describe('one ordered thread: the lens tier, then everyone (pack note item 2)', 
       expect(again.rows.map((r) => r.entry)).toEqual([5n]);
       expect(source.calls.at(-1)?.cursor).toBeUndefined();
     }
+  });
+});
+
+describe('reading on is paged, never endless (security review 2026-12-11)', () => {
+  const empty = (next: TopicCursor): TextsPage => ({
+    ...PRESENT_BASE,
+    status: 'PRESENT',
+    rows: [],
+    finished: false,
+    next,
+    dedup: { state: 'COMPLETE', dropped: 0 },
+    coverage: 'PARTIAL',
+  });
+
+  it('an endless run of empty pages stops at READ_ON_PAGES, with Keep looking and `next` kept', async () => {
+    expect(READ_ON_PAGES).toBe(16);
+    const source = fakeSource([], { fail: (c) => empty(cur((atOf(c) ?? 0) + 1)) });
+    const first = page(await startThread(source, efs, { words, lens }, signal()));
+    expect(source.calls).toHaveLength(READ_ON_PAGES);
+    expect(first.unchecked).toBe(true);
+    expect(atOf(first.next)).toBe(READ_ON_PAGES);
+    expect(first.rows).toEqual([]);
+    expect(threadNotice(first, 0)).toEqual({ id: 'files.thread.partial', count: 0 });
+    // Keep looking reads the next budget on from where it stopped.
+    const again = page(await continueThread(source, efs, first, { words, lens }, signal()));
+    expect(source.calls).toHaveLength(2 * READ_ON_PAGES);
+    expect(atOf(source.calls[READ_ON_PAGES]?.cursor)).toBe(READ_ON_PAGES);
+    expect(again.unchecked).toBe(true);
+  });
+
+  it('a page that hands back the cursor it was read from fails, once read', async () => {
+    const source = fakeSource([], { fail: (c) => empty(c ?? cur(0)) });
+    const s = await startThread(source, efs, { words, lens }, signal());
+    expect(s).toMatchObject({ phase: 'unknown', reason: { code: 'CLIENT_ERROR' } });
+    expect(source.calls).toHaveLength(2);
+    // The same for an UNFINISHED page whose `next` is its own cursor.
+    const unfinished = fakeSource([], {
+      fail: (c) => ({
+        ...UNKNOWN_BASE,
+        status: 'UNKNOWN',
+        reason: { code: 'UNFINISHED', retry: 'transient', next: c ?? cur(0) } as never,
+      }),
+    });
+    const u = await startThread(unfinished, efs, { words, lens }, signal());
+    expect(u).toMatchObject({ phase: 'unknown', reason: { code: 'CLIENT_ERROR' } });
+    expect(unfinished.calls).toHaveLength(2);
+  });
+
+  it('a source that refuses twice in a row stops after one restart, with Try again', async () => {
+    let refuse = false;
+    const source = fakeSource(
+      [5, 4, 3].map((n) => row(n)),
+      {
+        fail: () =>
+          refuse
+            ? {
+                ...UNKNOWN_BASE,
+                status: 'UNKNOWN',
+                reason: { code: 'BASIS_STALE', retry: 'never' },
+              }
+            : undefined,
+      },
+    );
+    const first = page(await startThread(source, efs, { words, lens, limit: 1 }, signal()));
+    refuse = true;
+    const before = source.calls.length;
+    const s = await continueThread(source, efs, first, { words, lens, limit: 1 }, signal());
+    // The cursor read refused, the one restart from the start refused too: unknown, no third read.
+    expect(source.calls.length - before).toBe(2);
+    expect(source.calls.at(-1)?.cursor).toBeUndefined();
+    expect(s).toMatchObject({ phase: 'unknown', reason: { code: 'BASIS_STALE' } });
+    expect(threadNotice(s as ThreadState, 0)).toEqual({ id: 'files.thread.unknown' });
   });
 });
 

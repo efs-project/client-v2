@@ -436,7 +436,7 @@ export class EfsFilesThread extends EfsElement {
                 class="efs-thread-more-button"
                 ?loading=${s.more.status === 'loading'}
                 @click=${() => void this.#more()}
-                >${t(s.more.status === 'failed' ? 'files.thread.moreAgain' : 'files.thread.more')}</wa-button
+                >${t(s.more.status === 'failed' ? 'files.thread.moreAgain' : s.unchecked ? 'files.list.keepLooking' : 'files.thread.more')}</wa-button
               >
               ${
                 s.more.status === 'failed'

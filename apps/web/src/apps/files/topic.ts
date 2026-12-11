@@ -52,6 +52,7 @@ import {
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import { READ_ON_PAGES, sameCursor } from './read-again.ts';
 import { type LinkState, placeLink } from './target.ts';
 import {
   aboutCount,
@@ -265,6 +266,8 @@ export class EfsFilesTopic extends EfsElement {
   #names = state<ReadonlyMap<string, NameRead>>(new Map());
   /** The tag's segments as named in the reader's languages (topicName), when read. */
   #segments = state<readonly SegmentName[] | undefined>(undefined);
+  /** The list was just read again after a refused cursor: a second refusal in a row stops. */
+  #restarted = false;
   /**
    * The connected person's own name for this tag in their language (labelOf in a Lens of just
    * them): a string, null when they have none, undefined until read (or not connected).
@@ -461,12 +464,20 @@ export class EfsFilesTopic extends EfsElement {
       if (first.phase === 'page' && first.next && (first.inLens || first.rows.length === 0)) {
         const on = await this.#readOn(efs, place, view, lens, first, signal);
         if (signal.aborted) return;
-        if (on === 'again') {
-          this.#reload();
+        if (on && 'again' in on) {
+          // Read again from the start once; a second refusal in a row says it couldn't be read.
+          if (this.#restarted) {
+            this.#restarted = false;
+            this.#state.set({ phase: 'unknown', reason: on.again });
+          } else {
+            this.#restarted = true;
+            this.#reload(true);
+          }
           return;
         }
         if (on) first = on;
       }
+      this.#restarted = false;
       this.#count.set(
         here?.status === 'PRESENT' && (!rollup || deeper?.status === 'PRESENT')
           ? {
@@ -530,10 +541,19 @@ export class EfsFilesTopic extends EfsElement {
     try {
       const next = await this.#readOn(efs, place, view, lens, s, run.signal);
       if (run.signal.aborted || !next) return;
-      if (next === 'again') {
-        this.#reload();
+      if ('again' in next) {
+        // Read again from the start once (that load's own refusal then says so); a refusal right
+        // after a restart keeps the rows and says this page couldn't be read.
+        if (this.#restarted) {
+          this.#restarted = false;
+          this.#state.set({ ...s, more: 'failed' });
+        } else {
+          this.#restarted = true;
+          this.#reload(true);
+        }
         return;
       }
+      this.#restarted = false;
       this.#state.set(next);
       await this.#readPaths(efs, next, run.signal);
       if (!run.signal.aborted) await this.#readNames(efs, next, lens, run.signal);
@@ -550,8 +570,10 @@ export class EfsFilesTopic extends EfsElement {
    * Reads on from `s.next` until the list has something new to show, or ends: a page that added
    * no row (the lens tier's last page, whose `next` starts the everyone tier; an everyone page out
    * of its budget, UNFINISHED; a page the kind filter emptied) is read on from at once, never a
-   * stop with "none yet" (pack note items 2 and 4). 'again': a cursor refused or gone stale, so
-   * the list is read again from the start. Undefined: a merged cursor with no merge any more.
+   * stop with "none yet" (pack note items 2 and 4). At most READ_ON_PAGES pages a call: past them
+   * it stops with `next` kept (Keep looking); a page whose `next` is the cursor it was read from
+   * stops as failed. `again`: a cursor refused or gone stale (the reason), so the list is read
+   * again from the start. Undefined: a merged cursor with no merge any more.
    */
   async #readOn(
     efs: Efs,
@@ -560,7 +582,7 @@ export class EfsFilesTopic extends EfsElement {
     lens: Lens | undefined,
     from: Extract<TopicListState, { phase: 'page' }>,
     signal: AbortSignal,
-  ): Promise<TopicListState | 'again' | undefined> {
+  ): Promise<TopicListState | { readonly again: Reason } | undefined> {
     const { topicItems, topicItemsMerged } = await loadTags();
     const below = place.status === 'topic' && this.#below.get();
     const opts = {
@@ -572,7 +594,7 @@ export class EfsFilesTopic extends EfsElement {
     // A merged listing reads on with its own cursor (its frozen set of lists).
     const merge = from.merged ? this.#mergedOn(place, view) : undefined;
     let s = from;
-    for (;;) {
+    for (let pages = 0; pages < READ_ON_PAGES; pages++) {
       const cursor = s.next;
       if (!cursor) return s;
       const read =
@@ -597,8 +619,10 @@ export class EfsFilesTopic extends EfsElement {
               };
       if (signal.aborted || !read) return undefined;
       // A cursor refused or gone stale: the list is read again from the start (never stored).
-      if (pageReadsAgain(read.page)) return 'again';
+      if (pageReadsAgain(read.page) && 'reason' in read.page) return { again: read.page.reason };
       const next = read.merged ? fromMergedPage(read.page, s) : fromTopicPage(read.page, s);
+      if (next.phase === 'page' && next.next && sameCursor(next.next, cursor))
+        return { ...s, more: 'failed' };
       if (
         next.phase !== 'page' ||
         next.more !== 'idle' ||
@@ -608,6 +632,8 @@ export class EfsFilesTopic extends EfsElement {
         return next;
       s = next;
     }
+    // The budget is spent: what was read shows, and Keep looking reads on from `next`.
+    return s;
   }
 
   /** "Tags under this one": a page of the tag's children (or the next, appended). */
@@ -1211,7 +1237,13 @@ export class EfsFilesTopic extends EfsElement {
     }
   }
 
-  #reload(): void {
+  /**
+   * Reads the list again from the start. `restart`: the one automatic read-again after a cursor
+   * was refused (#restarted then stays set, so a second refusal in a row stops); any other reload
+   * (Try again, a save landing) starts the count afresh.
+   */
+  #reload(restart = false): void {
+    if (!restart) this.#restarted = false;
     this.#loaded = undefined;
     const place = this.place.get();
     void this.#load(
