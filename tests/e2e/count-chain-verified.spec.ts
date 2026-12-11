@@ -853,12 +853,15 @@ test("a refusal said by a vote's plan goes once a re-read finds the account may 
   }
 });
 
-test("only the reader's Lens changes (the wallet comes to this network): the poll is read again through it", async ({
+test("the wallet's network never changes the reader's Lens: on another chain the poll is read with #6 first already, and coming to this network changes nothing", async ({
   page,
 }) => {
+  // Who is reading is the connected address, whatever network the wallet is on (PM 2026-12-11);
+  // only a save needs this network. This case pinned the old rule (the guest's Lens until the
+  // wallet came here); it now pins the new one.
   const chain = await testChain(
     'client-count-lens-change',
-    "Counted poll/view.poll.json has two versions of the one file: anvil #0's (\"Which page first?\") and anvil #6's. The test wallet (#6) connects on chain 1: the account is known, so the voter is #6, but saving is off and the Lens is the guest's (#0 first). The wallet then comes to this network: the same voter, a Lens with #6 first.",
+    "Counted poll/view.poll.json has two versions of the one file: anvil #0's (\"Which page first?\") and anvil #6's. The test wallet (#6) connects on chain 1: saving is off, but #6 is the reader, so the Lens has #6 first and #6's version is read. The wallet then comes to this network: the same reader, the same Lens, the same version.",
   );
   try {
     const pins = await pinsOf();
@@ -874,16 +877,16 @@ test("only the reader's Lens changes (the wallet comes to this network): the pol
     await page.keyboard.press('Escape');
     await settled(page);
     const question = poll(page).locator('.efs-poll-question');
-    await expect(question).toHaveText('Which page first?');
-    chain.step("Connected on chain 1: #6 is the voter; the guest Lens reads #0's version");
+    await expect(question).toHaveText('Which page first, for #6?');
+    chain.step("Connected on chain 1: #6 is the reader; the Lens has #6 first, #6's version");
 
-    // The same account, on this network now: only the Lens changes (#6 first).
+    // The same account, on this network now: nothing about the reader changes.
     chain.walletChainId(undefined);
     await chain.walletEmits(page, 'chainChanged', '0x7a69');
-    await expect(question).toHaveText('Which page first, for #6?');
     await settled(page);
     await chain.idle(500);
-    chain.step("The wallet comes to this network: the Lens has #6 first; #6's version is read");
+    await expect(question).toHaveText('Which page first, for #6?');
+    chain.step("The wallet comes to this network: the same Lens, #6's version still");
   } finally {
     await chain.finish();
   }
