@@ -29,6 +29,7 @@ export const APP_ICONS = [
   'file-export',
   'folder',
   'gear',
+  'hard-drive',
   'house',
   'list',
   'network-wired',

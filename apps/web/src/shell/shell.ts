@@ -40,6 +40,7 @@ import {
   resolveLayout,
 } from './apps.ts';
 import type { DraftStore } from './drafts.ts';
+import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
 import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
 import type { ReaderSession } from './reader-state.ts';
@@ -90,6 +91,8 @@ export class EfsShell extends EfsElement {
   #slot = state<AppSlot | undefined>(undefined);
   #appScope: OwnerScope | undefined;
   #loadGeneration = 0;
+  /** The drive the app was mounted for (#driveKey): an app's state belongs to one drive. */
+  #mountedDrive: string | undefined;
   #shellScope: OwnerScope | undefined;
   /**
    * What the page last said about saves, in one live region that is always in the document:
@@ -321,13 +324,97 @@ export class EfsShell extends EfsElement {
       return;
     }
     // Same app (loading, ready, or failed): nothing to do. A failed load is retried only from its
-    // own "Try again" button, never by re-rendering.
-    if (current && 'app' in current && current.app.id === target.id) return;
+    // own "Try again" button, never by re-rendering. Another drive mounts the app again: what an
+    // app keeps (its folder tree, names, listings, trail) is keyed by path, never by network, so
+    // nothing of one drive may show under another.
+    const drive = this.#driveKey.get();
+    if (current && 'app' in current && current.app.id === target.id) {
+      if (current.status === 'failed' || this.#mountedDrive === drive) return;
+      this.#refocusAfterDriveChange();
+    }
     void this.#load(target);
+  }
+
+  /**
+   * The drive in view, as the app is mounted for it: the network's id, a chain this site doesn't
+   * set up by the name the link gave it, else none.
+   */
+  #driveKey = computed(() => {
+    const now = this.os.network.get();
+    if ('network' in now) return `network:${now.network.definition.id}`;
+    return now.status === 'UNKNOWN_REALM' ? `unknown:${now.named}` : now.status;
+  });
+
+  /** The site's networks as drives (AppHost.drives). */
+  #drives = computed<readonly Drive[]>(
+    () =>
+      drivesOf(this.os.config.get(), this.os.settings.get(), this.os.network.get()).map(
+        (d) => d.drive,
+      ),
+    { equals: sameDrives },
+  );
+
+  /**
+   * A drive chosen in the navigation (the tree) or the location bar (the drive menu) mounts the
+   * app again, which takes away the element that had focus. Focus goes to the same control of the
+   * new mount (the open drive's tree node, or the drive menu) once it is drawn, unless the person
+   * has moved it meanwhile.
+   */
+  #refocusAfterDriveChange(): void {
+    const active = document.activeElement;
+    const navigation = this.querySelector('nav.efs-navigation');
+    const location = this.querySelector('.efs-subheader');
+    const region = navigation?.contains(active)
+      ? 'nav.efs-navigation'
+      : location?.contains(active)
+        ? '.efs-subheader'
+        : undefined;
+    if (!region) return;
+    const target =
+      region === 'nav.efs-navigation'
+        ? 'wa-tree-item.efs-drive-in-view'
+        : 'wa-button.efs-drive-menu-button';
+    // The region itself is drawn again with the new mount: watch the shell for it, and never take
+    // the old mount's control (still in the page until the new one replaces it).
+    const stale = new Set(this.querySelectorAll(`${region} ${target}`));
+    queueMicrotask(() => {
+      const scope = this.#appScope;
+      if (!scope) return;
+      /** True once done: focus placed, or already moved by the person (left where it is). */
+      const settle = (): boolean => {
+        const now = document.activeElement;
+        const moved =
+          now !== null &&
+          now !== active &&
+          now !== document.body &&
+          now !== document.documentElement &&
+          now.isConnected;
+        if (moved) return true;
+        const found = [...this.querySelectorAll<HTMLElement>(`${region} ${target}`)].find(
+          (el) => !stale.has(el),
+        );
+        if (!found) return false;
+        // Not focusable until it is upgraded (its tabindex is set then): keep watching till it is.
+        found.focus();
+        return document.activeElement === found;
+      };
+      if (settle()) return;
+      const watch = new MutationObserver(() => {
+        if (settle()) watch.disconnect();
+      });
+      watch.observe(this, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['tabindex'],
+      });
+      scope.defer(() => watch.disconnect());
+    });
   }
 
   async #load(app: AppDescriptor): Promise<void> {
     const generation = ++this.#loadGeneration;
+    this.#mountedDrive = this.#driveKey.get();
     this.#appScope?.dispose();
     const scope = this.#shellScope ? this.#shellScope.child() : createScope();
     this.#appScope = scope;
@@ -403,6 +490,11 @@ export class EfsShell extends EfsElement {
     return {
       translator: this.translator,
       network: this.os.network,
+      drives: this.#drives,
+      openDrive: (id) => {
+        const drive = this.#drives.get().find((d) => d.id === id);
+        if (drive) this.#go(drive.route);
+      },
       reader: this.reader.state,
       retryReader: () => this.reader.retry(),
       gateways: this.reader.gateways,
@@ -674,10 +766,13 @@ export class EfsShell extends EfsElement {
         <span slot="skip-to-content">${t('shell.skipLink')}</span>
         ${
           // Rendered only when there is something to show: <wa-page> keeps an empty banner hidden.
-          saves.status === 'READY' || saves.status === 'LOAD_FAILED'
+          saves.status === 'READY' ||
+          saves.status === 'LOAD_FAILED' ||
+          elsewhereLines(this.saves.elsewhere.get(), this.#drives.get()).length > 0
             ? html`<efs-saves-banner
                 slot="banner"
                 .saves=${this.saves}
+                .drives=${this.#drives.get()}
                 .drafts=${this.drafts}
                 .writer=${this.writer}
                 .network=${this.os.network.get()}

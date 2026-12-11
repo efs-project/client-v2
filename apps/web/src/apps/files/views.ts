@@ -37,6 +37,8 @@ interface Crumb {
   readonly unsettled?: boolean;
   /** What's above the walked path, in words, for a crumb that stands for it. */
   readonly above?: { readonly hidden: string; readonly icon?: 'rotate-right' };
+  /** The drive's root: named by its network, with the drive menu beside it. */
+  readonly drive?: true;
 }
 
 export class EfsFilesView extends EfsElement {
@@ -191,7 +193,14 @@ export class EfsFilesView extends EfsElement {
         go: () => this.host.openLink(link({ kind: 'home', address: address as never, names: [] })),
       });
     } else {
-      crumbs.push({ name: t('files.location.root'), data: false, go: () => this.#go(0) });
+      // The root: the drive in view, named by its network's label.
+      const drive = this.host.drives.get().find((d) => d.inView);
+      crumbs.push({
+        name: drive?.label ?? t('files.location.root'),
+        data: drive !== undefined,
+        go: () => this.#go(0),
+        drive: true,
+      });
     }
     if (walked) {
       const above = top ? this.#aboveCrumb(top) : undefined;
@@ -256,14 +265,19 @@ export class EfsFilesView extends EfsElement {
         >${marks}`;
     };
     // The last crumb is the place on screen (wa-breadcrumb marks it aria-current="page").
+    // The drive menu sits in the root crumb's end slot: its clicks are its own, never the crumb's.
+    const fromMenu = (e: Event) =>
+      e.composedPath().some((n) => n instanceof Element && n.localName === 'wa-dropdown');
     const item = (c: Crumb, at: number) =>
       at === last
-        ? html`<wa-breadcrumb-item>${label(c, at)}</wa-breadcrumb-item>`
+        ? html`<wa-breadcrumb-item>${label(c, at)}${this.#driveMenu(c)}</wa-breadcrumb-item>`
         : c.go
           ? html`<wa-breadcrumb-item
               class=${c.above ? 'efs-crumb-above efs-crumb-retry' : nothing}
-              @click=${() => c.go?.()}
-              >${label(c, at)}</wa-breadcrumb-item
+              @click=${(e: Event) => {
+                if (!fromMenu(e)) c.go?.();
+              }}
+              >${label(c, at)}${this.#driveMenu(c)}</wa-breadcrumb-item
             >`
           : // Words, not a place to go ("…", "Loop"): a wa-breadcrumb-item renders its label as a
             // button, so the words go in its start slot and the empty button is hidden (app.css):
@@ -308,6 +322,39 @@ export class EfsFilesView extends EfsElement {
       </wa-breadcrumb-item>
       ${crumbs.slice(-2).map((c, i) => item(c, crumbs.length - 2 + i))}
     </wa-breadcrumb>`;
+  }
+
+  /**
+   * The drive menu, beside the root crumb when the site sets up more than one network: each drive
+   * by its label, the open one marked; choosing one opens its root (the shell builds its route).
+   */
+  #driveMenu(c: Crumb) {
+    const drives = this.host.drives.get();
+    if (!c.drive || drives.length < 2) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    return html`<wa-dropdown
+      slot="end"
+      class="efs-drive-menu"
+      @wa-select=${(e: CustomEvent<{ item: Element }>) => {
+        const id = (e.detail.item as HTMLElement & { value?: string }).value;
+        if (id) this.host.openDrive(id);
+      }}
+    >
+      <wa-button slot="trigger" size="s" appearance="plain" with-caret class="efs-drive-menu-button"
+        ><span class="wa-visually-hidden">${t('files.drives.menu')}</span></wa-button
+      >
+      ${drives.map(
+        (d) =>
+          html`<wa-dropdown-item value=${d.id} class="efs-drive-option"
+            ><span slot="icon">${appIcon(d.inView ? 'circle-check' : 'hard-drive')}</span
+            ><span translate="no" dir="auto">${d.label}</span>${
+              d.inView
+                ? html`<span class="wa-visually-hidden"> ${t('files.drives.inView')}</span>`
+                : nothing
+            }</wa-dropdown-item
+          >`,
+      )}
+    </wa-dropdown>`;
   }
 
   /**

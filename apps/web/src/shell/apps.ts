@@ -17,6 +17,7 @@ import type { WalletChain } from '../platform/wallet/connect.ts';
 import type { ReadonlySignal } from '../state/signals.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import type { DraftStore } from './drafts.ts';
+import type { Drive } from './drives.ts';
 import type { GatewayActivity } from './gateway-activity.ts';
 import type { NetworkState } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
@@ -145,6 +146,14 @@ export interface SavingHost {
 export interface AppHost {
   readonly translator: Translator;
   readonly network: ReadonlySignal<NetworkState>;
+  /**
+   * The site's networks as drives, in efs.config.json's order, each named by its label (also its
+   * root's name). One is open, the network in view (`inView`); another opens by going to its
+   * `route`. An app is mounted for one drive: going to another mounts it again.
+   */
+  readonly drives: ReadonlySignal<readonly Drive[]>;
+  /** Goes to a drive's root (its `route`), by its id; nothing for an id the site doesn't list. */
+  openDrive(id: string): void;
   /** The tab's SDK session. Read through it only when `verifiedEfs()` returns an instance. */
   readonly reader: ReadonlySignal<ReaderState>;
   /** Tries the session again (after an UNKNOWN pin or a failed open). */

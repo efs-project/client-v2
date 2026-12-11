@@ -1471,7 +1471,7 @@ test('the folder tree: read as it opens, follows the trail both ways, leaves onl
     const tree = page.locator('efs-files-tree wa-tree');
     await expect(treeFolder(page, 'inbox')).toBeVisible();
     await expect(treeFolder(page, 'archive')).toBeVisible();
-    await expect(treeFolder(page, 'Root')).toHaveAttribute('selected', '');
+    await expect(treeFolder(page, 'Testnet')).toHaveAttribute('selected', '');
     chain.step('The tree: the root open, its folders listed (in the place Lens), Root selected');
 
     // Choosing a folder in the tree opens it, and its own folders are read.
@@ -1525,7 +1525,7 @@ test("the tree's root, read as a leaf for a guest, opens with the person's own f
   try {
     await withInbox(chain);
     await openRootAsGuest(page, chain);
-    const root = treeFolder(page, 'Root');
+    const root = treeFolder(page, 'Testnet');
     // Read, and a leaf: no folder below it, and nothing still reading.
     await expect(root).toBeVisible();
     await expect(root.locator('wa-tree-item')).toHaveCount(0);
@@ -1755,9 +1755,9 @@ test("a folder named at an address: the tree keeps the address beside Root for t
     chain.step("projects/ by its link: 0x… > projects; the tree's address node holds it, selected");
 
     // Root: the address stays in the tree.
-    await press(treeFolder(page, 'Root').locator('span.efs-tree-label').first());
+    await press(treeFolder(page, 'Testnet').locator('span.efs-tree-label').first());
     await expect(page).toHaveURL(/#\/$/);
-    await expect(treeFolder(page, 'Root')).toHaveAttribute('selected', '');
+    await expect(treeFolder(page, 'Testnet')).toHaveAttribute('selected', '');
     await expect(home).toBeVisible();
     await expect(projects).toBeVisible();
     await chain.idle(300);

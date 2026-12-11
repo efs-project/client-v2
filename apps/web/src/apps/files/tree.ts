@@ -21,6 +21,7 @@ import type { HomeRef, ParentRef } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
+import type { Drive } from '../../shell/drives.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
@@ -304,6 +305,8 @@ export class EfsFilesTree extends EfsElement {
       if (action === 'more') this.#more(key);
       else if (action === 'retry') this.#read(key, true);
       else if (action === 'retry-trail') this.trail?.retry();
+      // Another drive: its root opens (the app is mounted again for it).
+      else if (action === 'drive' && open) this.host.openDrive(open);
       else if (action === 'home' && open)
         this.host.openLink(link({ kind: 'home', address: open as never, names: [] }));
       // A folder on the walked path above: open it by its link (and walk up from there).
@@ -332,7 +335,7 @@ export class EfsFilesTree extends EfsElement {
     at: Placed,
     label: string,
     current: string | undefined,
-    icon: 'folder' | 'house' = 'folder',
+    icon: 'folder' | 'house' | 'hard-drive' = 'folder',
   ): unknown {
     const t = this.host.translator.t.bind(this.host.translator);
     this.#placed.set(key, at);
@@ -383,7 +386,7 @@ export class EfsFilesTree extends EfsElement {
     return html`<wa-tree-item
       data-key=${key}
       data-name=${label}
-      class="efs-tree-folder"
+      class=${icon === 'hard-drive' ? 'efs-tree-folder efs-drive efs-drive-in-view' : 'efs-tree-folder'}
       ?expanded=${expanded && !view.leaf}
       ?selected=${key === current}
       @wa-expand=${(e: Event) => {
@@ -506,16 +509,36 @@ export class EfsFilesTree extends EfsElement {
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const efs = verifiedEfs(this.host.reader.get());
-    if (!efs) return nothing;
+    if (!efs) {
+      // Nothing of the drive in view can be read (yet): the drives stay, so another can be opened.
+      const all = this.host.drives.get();
+      if (all.length < 2) return nothing;
+      return html`<wa-tree
+        selection="single"
+        class="efs-files-tree"
+        aria-label=${t('files.navigation.label')}
+        @wa-selection-change=${this.#onSelect}
+      >
+        ${all.map((d) => this.#driveItem(d))}
+      </wa-tree>`;
+    }
     const current = this.#currentKey();
     const walked = walkFor(this.nav, this.trail);
+    // Every network the site sets up is a drive at the top: the one in view is the root, named by
+    // its network's label, with what was opened beside it; another opens its own root.
+    const drives = this.host.drives.get();
+    const at = drives.findIndex((d) => d.inView);
+    const before = at < 0 ? [] : drives.slice(0, at);
+    const after = at < 0 ? drives.filter((d) => !d.inView) : drives.slice(at + 1);
+    const rootName = drives[at]?.label ?? t('files.location.root');
     return html`<wa-tree
       selection="single"
       class="efs-files-tree"
       aria-label=${t('files.navigation.label')}
       @wa-selection-change=${this.#onSelect}
     >
-      ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, t('files.location.root'), current)}
+      ${before.map((d) => this.#driveItem(d))}
+      ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, rootName, current, 'hard-drive')}
       ${this.nav.homes
         .get()
         .map((home) =>
@@ -529,6 +552,22 @@ export class EfsFilesTree extends EfsElement {
         )}
       ${pathForest(this.nav.paths.get()).map((node) => this.#pathItem(node, current))}
       ${walked ? this.#above(walked, current) : nothing}
+      ${after.map((d) => this.#driveItem(d))}
     </wa-tree>`;
+  }
+
+  /** Another drive (network): choosing it opens its root. Nothing below it is read from here. */
+  #driveItem(drive: Drive): unknown {
+    return html`<wa-tree-item
+      class="efs-drive"
+      ?selected=${drive.inView}
+      data-key=${`~drive:${drive.id}`}
+      data-action="drive"
+      data-open=${drive.id}
+      data-name=${drive.label}
+    >
+      ${appIcon('hard-drive')}
+      <span class="efs-tree-label" translate="no" dir="auto">${drive.label}</span>
+    </wa-tree-item>`;
   }
 }

@@ -16,6 +16,7 @@ import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { pressedOnce } from '../ui/press-once.ts';
 import type { DraftStore } from './drafts.ts';
+import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
 import { heldMessage, touchesOf, twinStanding } from './save-hold.ts';
@@ -82,6 +83,7 @@ const PRIMARY: Partial<Record<SaveAction, MessageId>> = {
 export class EfsSavesBanner extends EfsElement {
   static override properties = {
     saves: { attribute: false },
+    drives: { attribute: false },
     drafts: { attribute: false },
     writer: { attribute: false },
     network: { attribute: false },
@@ -90,6 +92,8 @@ export class EfsSavesBanner extends EfsElement {
     openRoute: { attribute: false },
   };
   declare saves: SavesSession;
+  /** The site's drives: another drive's open saves are one line each, linking to it. */
+  declare drives: readonly Drive[] | undefined;
   /** Unsaved edits: "Review changes" never replaces one without asking. */
   declare drafts: DraftStore;
   declare writer: WriterSession;
@@ -487,14 +491,39 @@ export class EfsSavesBanner extends EfsElement {
         </wa-callout>
       </section>`;
     }
-    if (s.status !== 'READY') return nothing;
+    const elsewhere = elsewhereLines(this.saves.elsewhere.get(), this.drives ?? []);
+    if (s.status !== 'READY' && elsewhere.length === 0) return nothing;
     return html`<section class="wa-stack wa-gap-2xs efs-saves" aria-label=${t('saves.label')}>
-      ${repeat(
-        s.saves,
-        // Keyed: a row keeps its element (and focus, from Show) when saves are added or reordered.
-        (p) => p.sequenceId,
-        (p) => this.#row(p, t),
-      )}
+      ${
+        s.status === 'READY'
+          ? repeat(
+              s.saves,
+              // Keyed: a row keeps its element (and focus, from Show) when saves are added or
+              // reordered.
+              (p) => p.sequenceId,
+              (p) => this.#row(p, t),
+            )
+          : nothing
+      }
+      ${elsewhere.map((line) => this.#elsewhere(line, t))}
     </section>`;
+  }
+
+  /**
+   * Another drive's open saves, in one line (PM ruling): "N open on <chain>", a link to that drive,
+   * where its banner lists them in full. Nothing here acts on them.
+   */
+  #elsewhere(line: ElsewhereLine, t: Translator['t']) {
+    return html`<wa-callout
+      variant="warning"
+      size="small"
+      class="efs-save-elsewhere"
+      data-drive=${line.id}
+    >
+      <span slot="icon">${appIcon('hard-drive')}</span>
+      <p class="efs-save-message">
+        <a href=${line.route}>${t('saves.elsewhere', { count: line.open, chain: line.label })}</a>
+      </p>
+    </wa-callout>`;
   }
 }
