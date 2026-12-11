@@ -34,6 +34,7 @@ import {
 import { hasGateway, publicGatewayNames } from '../../platform/settings/public-gateways.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { openSettings } from '../../shell/network-indicator.ts';
+import { networkName } from '../../shell/network-state.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import {
   heldMessage,
@@ -387,7 +388,8 @@ export type FolderAsk =
     }
   /**
    * A comment under a poll (thread.ts): its text, already typed in the comment box, planned as
-   * soon as the dialog opens. `topic`: the thread's words; `shown`: its name ("talk/view").
+   * soon as the dialog opens. `topic`: the thread's words; `shown`: its whole place
+   * ("humanode/talk/view").
    */
   | {
       readonly kind: 'comment';
@@ -1423,8 +1425,7 @@ export class EfsFolderSave extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const shown =
       ask.kind === 'comment' ? ask.shown : r.place.kind === 'topic' ? r.place.words.join('/') : '';
-    const n = this.host.network.get();
-    const network = 'network' in n ? n.network.definition.label : '';
+    const network = networkName(this.host.network.get()) ?? '';
     return html`<p class="efs-comment-review-where">${t('files.thread.reviewWhere', { thread: shown })}</p>
       <blockquote class="efs-comment-review-text">
         <p translate="no" dir="auto">${r.text}</p>

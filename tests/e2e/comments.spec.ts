@@ -1,7 +1,8 @@
 // A poll's comment thread in the real app (thread.ts, on the SDK's text tags): the humanode demo
 // seed's /humanode/ (a shared place), its featured poll in Governance, whose thread is
 // /humanode/talk/featured. Nobody has commented: "No comments yet". The test wallet (anvil #6)
-// posts a comment through the normal review; it shows at the top with its author. The same text
+// types, connects (the poll reads again for the new voter: the text stays) and posts through the
+// normal review; it shows at the top with its author and takes focus. The same text
 // again is refused before signing ("You've already posted this here."). Another account (anvil #2,
 // from Node) posts the same text: two rows, one per author. A 256-byte text is refused in the
 // comment box, before any review or signature. The rules themselves are unit-tested
@@ -33,6 +34,8 @@ const OTHER_INDEX = 2;
 /** The featured poll's thread: the place's words, talk, the poll's stem. */
 const TOPIC = ['humanode', 'talk', 'featured'];
 const TEXT = 'Botkiller first: it is the one people ask about.';
+/** The files network's name, as `pnpm demo:humanode` sets it (tools/dev/dev.ts). */
+const LABEL = 'Humanode Testnet 5 (local stand-in)';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -45,7 +48,11 @@ test.skip(
 
 const CONFIG = {
   ...TEST_CONFIG,
-  networks: TEST_CONFIG.networks.map((n) => ({ ...n, lensList: [EDITOR_A, EDITOR_B] })),
+  networks: TEST_CONFIG.networks.map((n) => ({
+    ...n,
+    label: LABEL,
+    lensList: [EDITOR_A, EDITOR_B],
+  })),
 };
 
 const poll = (page: Page) =>
@@ -58,6 +65,38 @@ const comments = (page: Page) => thread(page).locator('li.efs-comment');
 const box = (page: Page) => thread(page).getByRole('textbox', { name: 'Your comment' });
 const reviewButton = (page: Page) => thread(page).locator('wa-button.efs-comment-review');
 const dialog = (page: Page) => thread(page).locator('wa-dialog.efs-folder-save');
+/** The network's name as the header's chip shows it: its text before " · " (bidi isolates dropped). */
+async function headerName(page: Page): Promise<string> {
+  const text = await page.locator('efs-network-indicator .efs-network-text').innerText();
+  return (
+    text
+      .replace(/[\u2068\u2069]/g, '')
+      .split(' · ')[0]
+      ?.trim() ?? ''
+  );
+}
+
+/** Marks the thread element, to tell later whether it is still the same one (never re-made). */
+async function markThread(page: Page): Promise<void> {
+  await thread(page).evaluate((el) => {
+    (el as HTMLElement).dataset.e2eSame = 'yes';
+  });
+}
+
+/** Counts the poll's full reads from now on (it says aria-busy="true" while one runs). */
+async function countPollReads(page: Page): Promise<void> {
+  await poll(page).evaluate((el) => {
+    const host = el as HTMLElement & { e2eReads?: number };
+    host.e2eReads = 0;
+    new MutationObserver(() => {
+      if (host.getAttribute('aria-busy') === 'true') host.e2eReads = (host.e2eReads ?? 0) + 1;
+    }).observe(host, { attributes: true, attributeFilter: ['aria-busy'] });
+  });
+}
+
+const pollReads = (page: Page) =>
+  poll(page).evaluate((el) => (el as HTMLElement & { e2eReads?: number }).e2eReads ?? 0);
+
 const sends = (calls: readonly string[]) => calls.filter((m) => m === 'eth_sendTransaction').length;
 
 /**
@@ -101,57 +140,85 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     if (await tab.isVisible()) await press(tab);
     await expect(poll(page)).toBeVisible();
 
-    // The thread: its name, and nobody has commented (a whole read that the index vouched for).
-    await expect(thread(page).locator('.efs-thread-title')).toHaveText('Discussion (preview)');
-    await expect(thread(page).locator('.efs-thread-name')).toHaveText('talk/featured');
+    // The thread: its whole place, linked there, and nobody has commented (a whole read that the
+    // index vouched for).
+    await expect(thread(page).locator('.efs-thread-title')).toHaveText('Discussion');
+    const place = thread(page).locator('a.efs-thread-name');
+    await expect(place).toHaveText('humanode/talk/featured');
+    await expect(place).toHaveAttribute('href', /humanode\/talk\/featured\/?$/);
     await expect(notice(page)).toHaveAttribute('data-notice', 'files.thread.empty');
     await expect(notice(page)).toHaveText('No comments yet.');
     await expect(comments(page)).toHaveCount(0);
     chain.step('Governance: the featured poll’s thread says "No comments yet"');
 
-    // Connect (the comment box's own button), then type: the counter counts bytes.
-    await press(thread(page).locator('wa-button.efs-comment-connect'));
     const wallet = page.locator('wa-dialog.efs-wallet-dialog');
-    await expect(wallet).toContainText(/Your wallet is on .*Testnet/);
-    await page.keyboard.press('Escape');
-    await expect(wallet).not.toHaveAttribute('open');
-    await type(page, TEXT);
-    await expect(thread(page).locator('wa-input.efs-comment-input')).toHaveAttribute(
-      'hint',
-      new RegExp(`^.?${TEXT.length}.? of .?255.? bytes\\.`),
-    );
-    await expect(thread(page).locator('.efs-comment-public')).toContainText(
-      /A comment is public and permanent: it's recorded on .*Testnet.* with your address\./,
-    );
-    chain.step('Connect as anvil #6; type the comment (counted in bytes)');
+    await test.step('a poll re-read while typing keeps the text and an in-flight save', async () => {
+      // Regression: the thread was drawn inside the poll's shown state, so a re-read of the poll
+      // made it again, losing what was typed and the save it was waiting for.
+      await markThread(page);
+      await countPollReads(page);
+      await type(page, TEXT);
+      // Connecting changes the voter: the poll reads again, in full.
+      await press(thread(page).locator('wa-button.efs-comment-connect'));
+      await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet 5/);
+      await page.keyboard.press('Escape');
+      await expect(wallet).not.toHaveAttribute('open');
+      await expect.poll(() => pollReads(page)).toBeGreaterThan(0);
+      await expect(poll(page)).not.toHaveAttribute('aria-busy', 'true');
+      await expect(thread(page)).toHaveAttribute('data-e2e-same', 'yes');
+      await expect(box(page)).toHaveValue(TEXT);
+      await expect(thread(page).locator('wa-input.efs-comment-input')).toHaveAttribute(
+        'hint',
+        new RegExp(`^.?${TEXT.length}.? of .?255.? bytes\\.`),
+      );
+      // The network named exactly as the header names it (one source: networkName).
+      const name = await headerName(page);
+      expect(name).toBe(LABEL);
+      await expect(thread(page).locator('.efs-comment-public')).toContainText(
+        `A comment is public and permanent: it's recorded on`,
+      );
+      await expect(thread(page).locator('.efs-comment-public')).toContainText(name);
+      await shot(page, 'thread-composer-1440');
+      chain.step(
+        'Type the comment (counted in bytes), then connect as anvil #6: the poll reads again, the text stays',
+      );
 
-    // The review: the text as plain text, where it goes, that it registers the thread (the first
-    // comment), what it publishes, and that it is public and permanent.
-    await press(reviewButton(page));
-    await expect(dialog(page)).toHaveAttribute('open', '');
-    await expect(dialog(page).locator('.efs-comment-review-where')).toContainText('talk/featured');
-    await expect(dialog(page).locator('.efs-comment-review-text')).toHaveText(TEXT);
-    await expect(dialog(page).locator('.efs-comment-review-creates')).toBeVisible();
-    await expect(dialog(page).locator('.efs-comment-review-publishes')).toContainText(
-      'as a new record',
-    );
-    await expect(dialog(page).locator('.efs-comment-review-public')).toContainText(
-      /public and permanent/,
-    );
-    const before = sends(chain.walletCalls);
-    await press(dialog(page).locator('wa-button.efs-folder-send'));
-    chain.step('Review (planTextTag) and post: one approval');
+      // The review: the text as plain text, where it goes, that it registers the thread (the
+      // first comment), what it publishes, and that it is public and permanent.
+      await press(reviewButton(page));
+      await expect(dialog(page)).toHaveAttribute('open', '');
+      await expect(dialog(page).locator('.efs-comment-review-where')).toContainText(
+        'humanode/talk/featured',
+      );
+      await expect(dialog(page).locator('.efs-comment-review-text')).toHaveText(TEXT);
+      await expect(dialog(page).locator('.efs-comment-review-creates')).toBeVisible();
+      await expect(dialog(page).locator('.efs-comment-review-publishes')).toContainText(
+        'as a new record',
+      );
+      await expect(dialog(page).locator('.efs-comment-review-public')).toContainText(name);
+      const before = sends(chain.walletCalls);
+      await press(dialog(page).locator('wa-button.efs-folder-send'));
+      // While the save is in flight, the page comes back into view: the poll reads again.
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      chain.step('Review (planTextTag) and post: one approval; the poll reads again meanwhile');
 
-    // It lands: read again, at the top, with its author; focus on it.
-    await expect(comments(page)).toHaveCount(1, { timeout: 60_000 });
-    const first = comments(page).first();
-    await expect(first.locator('.efs-comment-text')).toHaveText(TEXT);
-    await expect(first).toHaveAttribute('data-account', MINE);
-    await expect(first.locator('.efs-comment-by')).toContainText(/0x976e/i);
-    await expect(first).toBeFocused();
-    await expect(notice(page)).toHaveText('1 comment.');
-    expect(sends(chain.walletCalls)).toBeGreaterThan(before);
-    await expect(box(page)).toHaveValue('');
+      // It lands in the same thread element: read again, at the top, with its author.
+      await expect(comments(page)).toHaveCount(1, { timeout: 60_000 });
+      await expect(thread(page)).toHaveAttribute('data-e2e-same', 'yes');
+      const first = comments(page).first();
+      await expect(first.locator('.efs-comment-text')).toHaveText(TEXT);
+      await expect(first).toHaveAttribute('data-account', MINE);
+      await expect(first.locator('.efs-comment-by')).toContainText(/0x976e/i);
+      await expect(notice(page)).toHaveText('1 comment.');
+      expect(sends(chain.walletCalls)).toBeGreaterThan(before);
+      await expect(box(page)).toHaveValue('');
+    });
+
+    await test.step('focus lands on the new comment', async () => {
+      // Regression: the save dialog, hiding after the comment was focused, gave focus back to the
+      // (by then disabled) Review button, so it fell to the page.
+      await expect(comments(page).first()).toBeFocused();
+    });
     chain.step('The comment shows at the top, by anvil #6, and takes focus');
 
     // The same text again: refused before signing, said plainly.
@@ -197,7 +264,7 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     await expect(reviewButton(page).or(connect)).toBeVisible();
     if (await connect.isVisible()) {
       await press(connect);
-      await expect(wallet).toContainText(/Your wallet is on .*Testnet/);
+      await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet 5/);
       await page.keyboard.press('Escape');
     }
     await type(page, 'x'.repeat(256));

@@ -71,7 +71,7 @@ export const TALK = 'talk';
 const POLL_SUFFIX = '.poll.json';
 
 export type CommentThread =
-  /** `words`: the topic (a TopicPlace); `shown`: its name under the place ("talk/view"). */
+  /** `words`: the topic (a TopicPlace); `shown`: its whole place ("humanode/talk/view"). */
   | { readonly status: 'ok'; readonly words: readonly string[]; readonly shown: string }
   /** The poll's name isn't a word the chain accepts: no thread, and the rule says why. */
   | { readonly status: 'refused'; readonly rule: string }
@@ -98,9 +98,6 @@ export function commentThread(
   if (!folded.ok) return { status: 'refused', rule: folded.rule };
   const checked = naming.checkWord(folded.word);
   if (!checked.ok) return { status: 'refused', rule: checked.rule };
-  return {
-    status: 'ok',
-    words: [...place.words, TALK, folded.word],
-    shown: `${TALK}/${folded.word}`,
-  };
+  const words = [...place.words, TALK, folded.word];
+  return { status: 'ok', words, shown: words.join('/') };
 }

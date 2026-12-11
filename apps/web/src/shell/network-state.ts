@@ -35,6 +35,15 @@ export type NetworkState =
     };
 
 /**
+ * The network's name as the header's network chip says it (network-indicator.ts): the one source
+ * for every other line that names the network ("recorded on {network}"), so the two never differ.
+ * Undefined when no network is set up.
+ */
+export function networkName(state: NetworkState): string | undefined {
+  return 'network' in state ? state.network.definition.label : undefined;
+}
+
+/**
  * The network for the current view: the one the route's link names, or the default network when
  * it names none (a head-less link, or an app's own route).
  */

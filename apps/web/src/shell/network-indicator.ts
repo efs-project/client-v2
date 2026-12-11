@@ -6,7 +6,7 @@ import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import type { AppIcon } from '../ui/wa/icon-ids.ts';
-import type { NetworkState } from './network-state.ts';
+import { type NetworkState, networkName } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
 
 export const OPEN_SETTINGS_EVENT = 'efs-open-settings';
@@ -80,7 +80,7 @@ function statusView(network: NetworkState, reader: ReaderState): IndicatorView {
       values: {},
     };
   }
-  const name = { network: network.network.definition.label };
+  const name = { network: networkName(network) ?? '' };
   if (network.status === 'NO_ENDPOINTS') {
     return {
       variant: 'warning',

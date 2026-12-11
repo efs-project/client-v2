@@ -769,7 +769,7 @@
   "files.poll.mark.verified": "Verified unique humans (Humanode Biomapper)",
   "files.human.name": "Verified human",
   "files.human.title": "Verified as a unique human on {$network}",
-  "files.thread.title": "Discussion (preview)",
+  "files.thread.title": "Discussion",
   "files.thread.reading": "Reading the discussion…",
   "files.thread.unknown": "Couldn't read the discussion right now.",
   "files.thread.empty": "No comments yet.",

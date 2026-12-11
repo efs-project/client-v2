@@ -12,12 +12,12 @@ describe('which polls have a thread', () => {
     expect(commentThread(naming, place, 'view.poll.json')).toEqual({
       status: 'ok',
       words: ['humanode', 'talk', 'view'],
-      shown: 'talk/view',
+      shown: 'humanode/talk/view',
     });
     // The SDK folds (the interim ASCII rule lowercases): the client never does.
     expect(commentThread(naming, place, 'Lunch.poll.json')).toMatchObject({
       words: ['humanode', 'talk', 'lunch'],
-      shown: 'talk/lunch',
+      shown: 'humanode/talk/lunch',
     });
   });
 

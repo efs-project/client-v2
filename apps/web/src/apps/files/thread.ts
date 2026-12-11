@@ -1,6 +1,7 @@
-// "Discussion (preview)" under a poll in Governance: the poll's comment thread (thread-source.ts)
-// and a comment box. SCAFFOLDING (PM 2026-12-10): it promises nothing more than it is, so it says
-// "preview", offers no Hide, and uses no word about moderation.
+// "Discussion" under a poll in Governance: the poll's comment thread (thread-source.ts) and a
+// comment box. It promises nothing more than it is (PM 2026-12-10): no Hide, no word about
+// moderation. Beside the heading, the thread's whole place (humanode/talk/featured) links to that
+// shared path, where anyone can open it.
 //
 // - The thread is read through the Everyone view, newest first, in pages: More while there is
 //   more, "Showing N so far" until the whole thread is known, "No comments yet" only when a read
@@ -18,12 +19,15 @@
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { ParentRef } from '@efs/sdk/files';
+import { formatRealmRoute } from '../../boot/route.ts';
 import type { AppHost } from '../../shell/apps.ts';
+import { networkName } from '../../shell/network-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
+import { placeLink } from './target.ts';
 import {
   type ComposerCheck,
   composerCheck,
@@ -271,13 +275,7 @@ export class EfsFilesThread extends EfsElement {
       ></efs-files-folder-save>
       <div class="wa-cluster wa-gap-xs efs-thread-head">
         <h4 class="efs-thread-title" id=${id} tabindex="-1">${t('files.thread.title')}</h4>
-        ${
-          thread?.status === 'ok'
-            ? html`<span class="efs-quiet efs-thread-name" translate="no" dir="ltr"
-                >${thread.shown}</span
-              >`
-            : nothing
-        }
+        ${thread?.status === 'ok' ? this.#placeName(thread) : nothing}
       </div>
       ${
         thread?.status === 'personal' || thread?.status === 'refused'
@@ -287,6 +285,28 @@ export class EfsFilesThread extends EfsElement {
             : html`<p class="efs-quiet" role="status">${t('files.thread.reading')}</p>`
       }
     </section>`;
+  }
+
+  /**
+   * The thread's whole place (humanode/talk/featured), linked to that shared path: the app's own
+   * place link (placeLink), so it opens there like any folder, and a new tab gets the same link.
+   */
+  #placeName(thread: Extract<CommentThread, { status: 'ok' }>) {
+    const location = this.host.location.get();
+    const name = html`<span translate="no" dir="ltr">${thread.shown}</span>`;
+    if (location.kind !== 'realm')
+      return html`<span class="efs-quiet efs-thread-name">${name}</span>`;
+    const to = placeLink(thread.words);
+    return html`<a
+      class="efs-thread-name"
+      href=${formatRealmRoute(location.realm, to)}
+      @click=${(event: MouseEvent) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        this.host.openLink(to);
+      }}
+      >${name}</a
+    >`;
   }
 
   #list(t: Translator['t']) {
@@ -392,8 +412,7 @@ export class EfsFilesThread extends EfsElement {
     // Saving is off altogether here (a shared gateway, no session): no comment box.
     if (a.status === 'SHARED_GATEWAY' || a.status === 'NO_SESSION') return nothing;
     const check = composerCheck(this.#text.get(), source);
-    const n = this.host.network.get();
-    const network = 'network' in n ? n.network.definition.label : '';
+    const network = networkName(this.host.network.get()) ?? '';
     const said = this.#said.get();
     return html`<div class="wa-stack wa-gap-xs efs-thread-composer">
       <wa-input

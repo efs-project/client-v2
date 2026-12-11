@@ -17,7 +17,7 @@ import {
   threadNotice,
   verifiedRow,
 } from './thread-model.ts';
-import type { ThreadSource } from './thread-source.ts';
+import { loadThreadSource, type ThreadSource } from './thread-source.ts';
 import { commentAuthor, commentBody, morePeopleLine } from './thread-view.ts';
 
 const efs = {} as Efs;
@@ -442,6 +442,24 @@ describe('the comment box', () => {
     });
     // 128 two-byte letters: 128 characters, 256 bytes.
     expect(composerCheck('é'.repeat(128), source).problem).toBe('tooLong');
+  });
+
+  // At the edge with a multi-byte last character, on the SDK's own rule (textBytes, TEXT_MAX_BYTES)
+  // as well as the fake's: € is 3 bytes in UTF-8.
+  it('255 bytes whose last character is 3 bytes: accepted', async () => {
+    const text = `${'a'.repeat(252)}€`;
+    expect(text.length).toBe(253);
+    for (const rule of [source, await loadThreadSource()]) {
+      expect(composerCheck(text, rule)).toEqual({ bytes: 255, max: 255 });
+    }
+  });
+
+  it('one byte more (256, the 3-byte character crossing the limit): refused before signing', async () => {
+    const text = `${'a'.repeat(253)}€`;
+    for (const rule of [source, await loadThreadSource()]) {
+      // tooLong: the box says so and Review stays disabled, so nothing is planned or signed.
+      expect(composerCheck(text, rule)).toEqual({ bytes: 256, max: 255, problem: 'tooLong' });
+    }
   });
 });
 
