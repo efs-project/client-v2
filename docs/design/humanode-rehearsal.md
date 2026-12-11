@@ -22,6 +22,9 @@ What `main` carries:
   poll"). And the front-page poll (`wiki.poll.json` at `/humanode/`, TEST gate): two short pages
   by Editor A at `/humanode/front-pages/` (Welcome, Start here), Editor B voting for Start here,
   which the Wiki shows in the README's place (`file-operations.md`, "The front-page poll").
+  As `pnpm seed:network` seeds them, the packs' curators are "Editor A" and "Editor B";
+  `pnpm demo:humanode` names them after v1's personas and seeds more votes (below), leaving the
+  tie and the rule above as they are.
 
 ## To click around in: `pnpm demo:humanode`
 
@@ -35,16 +38,43 @@ pnpm demo:humanode
 ```
 
 The app opens on `/humanode/` (its start link, `home` in the generated `efs.config.json`), and the
-command prints that link and a short "what to try" list. The generated network entry lists Editor
-A and Editor B as the site's default lens list (`lensList`: the community's stand-ins, read before
-the deployment's default Lens) and the Deployer as the site's default OS maintainer
-(`osMaintainer`). The dev wallet
-("EFS dev accounts", in the Connect dialog) lists Editor A, Editor B, Visitor and Deployer, nobody
-else. The Deployer is anvil #0: it deployed the chain and wrote the fixture's sample files, and the
-picker says so (never "owns the root": under the shared-paths model nobody owns a place). The
-Visitor was let through the TEST gate at start, so it and the editors can vote or change their
-vote from the app; the
-poll's badge says "Test". The chain is fresh at each start, and nothing leaves this machine.
+command prints that link and a short "what to try" list.
+
+**Who** (`tools/dev/humanode.ts`, `HUMANODE_CAST`). In this mode the people are v1's cypherpunk
+personas, by name (James 2026-12-11: "Editor A and B are too generic"; the rule that nobody real
+is named now holds for the live pack and hosted configs only). The dev wallet ("EFS dev
+accounts", in the Connect dialog) lists nine of them, in v1's order, each with a line saying its
+role:
+
+| Account | Persona | Line in the Connect list | Seeded votes (view poll, plain poll) |
+|---|---|---|---|
+| #0 | Satoshi Nakamoto | Deployed this test chain and wrote its sample files (and, derived, the deployment's default curator) | none |
+| #1 | Hal Finney | Editor: in this site's default view | Dawn gradient (seed.json) |
+| #2 | Joseph Lubin | Not in the default view | none |
+| #3 | Wei Dai | Editor: in this site's default view | Paper; Vortex (seed.json) |
+| #4 | David Chaum | Not in the default view | Night grid; Biomapper |
+| #5 | Phil Zimmermann | Not in the default view | Dawn gradient; Botkiller |
+| #6 | Adam Back | Not in the default view | Paper; Vortex |
+| #7 | Tim May | Not in the default view | none |
+| #19 | James Carnley | Not in the default view | none |
+
+Hal Finney and Wei Dai are the seed's curators, so the pack's text names them ("as Hal Finney sees
+them"), and the generated network entry lists them as the site's default lens list (`lensList`:
+the community's stand-ins, read before the deployment's default Lens), with Satoshi as the site's
+default OS maintainer (`osMaintainer`). Satoshi is never "owns the root": under the shared-paths
+model nobody owns a place. Anvil unlocks #0 to #9; James Carnley (#19) is impersonated at start
+(`personas.ts` readyPersonas), which is all the app needs: every write and vote is an
+`eth_sendTransaction`, and nothing asks a dev account for a signature. Everyone but the editors is
+let through the TEST gate at start for both polls (the editors were let in by their seeded votes),
+so all nine can vote or change their vote from the app.
+
+The view poll's seeded tally (Night grid, Dawn gradient, Paper) is (1, 2, 2): a tie, so Dawn
+gradient (listed first) shows. One more vote for Paper makes Paper win; one more for Night grid
+makes a three-way tie, which Night grid (the first choice) wins. Satoshi, Lubin, May and Carnley
+have no vote on it: theirs is the person at the keyboard's. The plain poll has four votes over all
+three choices (Vortex leads). A later seeded step (comments) goes in the same cast table.
+
+The poll's badge says "Test". The chain is fresh at each start, and nothing leaves this machine.
 `pnpm dev:stop` (or Ctrl-C) stops the app and the chain together.
 
 ## Two chains: `pnpm demo:humanode:two-chains`
@@ -68,7 +98,7 @@ pnpm demo:humanode:two-chains
 
 - **Where things go.** The library is written on the files chain. The poll contracts (GatedPoll and
   the TEST gate, from the client's own `tools/seed/poll/poll-artifacts.json`, through the CREATE2
-  factory) and both editors' votes go on the second chain. The Visitor is let in there too
+  factory) and every seeded vote go on the second chain, and the rest of the cast is let in there
   (`tools/dev/count-chain.ts`; the seed engine's `countChain` option).
 - **The config.** The generated `efs.config.json` lists the second chain under `countNetworks`,
   with its RPC and HMND as the currency. Settings shows it under "Where polls are counted", where
