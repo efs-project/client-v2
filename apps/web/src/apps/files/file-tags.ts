@@ -91,6 +91,7 @@ export class EfsFileTags extends EfsElement {
     efs: { attribute: false },
     subject: { attribute: false },
     lens: { attribute: false },
+    lensFromLink: { attribute: false },
     edits: { attribute: false },
   };
   declare host: AppHost;
@@ -99,6 +100,12 @@ export class EfsFileTags extends EfsElement {
   declare subject: string | undefined;
   /** The Lens the Preview reads in (the link's, or "you first"): tags are decided in the same. */
   declare lens: Lens | undefined;
+  /**
+   * The Lens came from the link (its `@`), not from the reader: tags are still decided in it, but
+   * their shown names are not read in it, as on a tag's or a word's page. A link's author chose that
+   * Lens, so a label in it would let a link rename the tags the reader sees: the words show.
+   */
+  declare lensFromLink: boolean | undefined;
   /**
    * Moves each time a tag save from this tab settles: what this section read may be stale, so it
    * reads again now if open, or on its next opening (tag-edits.ts).
@@ -228,7 +235,7 @@ export class EfsFileTags extends EfsElement {
         return words ? [words] : [];
       });
       const langs = readerLangs(this.host.translator.locale);
-      const lens = namesLens(efs, this.lens);
+      const lens = this.lensFromLink ? undefined : namesLens(efs, this.lens);
       const shown = await readShownNames(efs, paths, this.#names.get(), lens, langs, signal);
       if (signal.aborted || shown.size === 0) return;
       this.#names.set(new Map([...this.#names.get(), ...shown]));
