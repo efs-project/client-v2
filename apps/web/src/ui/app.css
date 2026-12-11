@@ -869,10 +869,6 @@ audio.efs-preview-media {
   padding: var(--wa-space-m);
 }
 
-.efs-entries-filter {
-  max-inline-size: 14rem;
-}
-
 .efs-entries {
   list-style: none;
   margin: 0;
@@ -971,8 +967,43 @@ efs-files-listing .efs-entry-name {
   min-inline-size: 0;
 }
 
+/* One compact row (James 2026-12-10, after v1's Files pane): Add, then the sort, the kind filter
+   and List or Icons, each a small button showing its state; Show removed after. It wraps, row by
+   row, at narrow widths, never scrolling sideways. */
 .efs-listing-toolbar {
-  align-items: end;
+  align-items: center;
+}
+
+/* A filter that is on: a dot before the kind it keeps (the words say it; the dot is a cue). */
+.efs-filter-dot {
+  display: inline-block;
+  inline-size: 0.5em;
+  block-size: 0.5em;
+  margin-inline-end: var(--wa-space-2xs);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* A menu's group name ("Sort", "Kind") above its items, as Web Awesome's dropdown labels do. */
+.efs-menu-heading {
+  margin: 0;
+  padding: var(--wa-space-2xs) var(--wa-space-s);
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-xs);
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+/* Add: an item that isn't available here stays listed, quiet, with its reason below its name. */
+.efs-add-menu wa-dropdown-item[data-unavailable] {
+  color: var(--wa-color-text-quiet);
+  cursor: not-allowed;
+}
+
+.efs-add-reason {
+  display: block;
+  max-inline-size: 20rem;
+  font-size: var(--wa-font-size-xs);
+  white-space: normal;
 }
 
 /* The folder's entries as icons (feedback 1): a grid of tiles, each its icon over its name, with
@@ -1030,12 +1061,9 @@ efs-files-listing .efs-entry-name {
 /* Each control at least 24 px tall (WCAG 2.5.8, rule 7), not only by its spacing: the small size
    alone draws them shorter, and at 320 px a scrolled pane can tuck one under the sticky header. */
 .efs-entries-layout wa-radio,
-.efs-listing-toolbar wa-select::part(display-input) {
+.efs-listing-toolbar wa-dropdown > wa-button {
   min-block-size: 24px;
-}
-
-.efs-entries-layout wa-icon {
-  margin-inline-end: var(--wa-space-2xs);
+  min-inline-size: 24px;
 }
 
 /* ---------- wallet ---------- */

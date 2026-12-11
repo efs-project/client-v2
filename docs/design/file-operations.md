@@ -165,6 +165,30 @@ A folder's entry named exactly `view.poll.json` is its poll: which of its choice
 - **Not built yet:** a "verified human" mark beside a person's name (room is left for it).
 - **Seeding:** the seed engine's `poll` and `vote` steps; `tools/seed/content/humanode-library-rehearsal/` creates the rehearsal view poll over the three themes on the TEST gate, with both demo curators voting (local chains only: it deploys the poll contracts only on loopback).
 
+## The Files pane's toolbar (James 2026-12-10)
+
+One compact row, after v1's Files pane, each control a small button that shows its state, so
+nothing has to be opened to see it:
+
+- **Add ▾** (a menu button with a plus): New folder, New text file, Upload a file and Start a poll
+  (`start-a-poll.md`). Shown only where writes are. An item that isn't available here stays listed,
+  quiet, with its reason under its name (New folder at a shared path: "isn't available at a shared
+  path yet…"). It is `aria-disabled` but still reached by the arrow keys, so its reason is read too
+  (a disabled `wa-dropdown-item` is skipped). Choosing it does nothing and the menu stays open.
+- **Sort ▾**: the order in use on the button ("As listed ▾"). The menu lists every order, the
+  current one checked.
+- **Kind** (a filter icon button): the menu lists All, Folders, Files and Other, the current one
+  checked. While a filter is on, the button shows a dot and the kind it keeps ("● Folders ▾").
+- **List or Icons**: two icon buttons as one radio group (one tab stop, arrow keys between them),
+  each named by hidden text ("List", "Icons"), the group named "Show as".
+- **Show removed**, with an account, after them.
+
+The menus are Web Awesome's (`wa-dropdown`): Enter, Space or a click opens one with its first item
+focused, the arrow keys move, Enter chooses, and Escape closes it and gives focus back to its
+button. Each button keeps a visible or accessible name: `wa-button` doesn't forward `aria-label`,
+so the names are hidden text inside, the visible words first ("As listed, sort order"). Each control
+is at least 24 × 24 px. At 320 px the row wraps with no sideways scroll.
+
 ## Filter by kind
 
 It's named a kind filter until topic views bring a filter by Type id (SDK dev, 2026-11-25).
@@ -175,7 +199,7 @@ It's named a kind filter until topic views bring a filter by Type id (SDK dev, 2
 
 ## Create a file
 
-**New ▾** offers New text file, New folder and Upload files.
+**Add ▾** offers New folder, New text file, Upload a file and Start a poll (see the toolbar, above).
 
 - **New text file**
   1. **Name** (`checkName` as typed), in a small dialog. No wallet is needed to name or type.
