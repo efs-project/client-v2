@@ -10,7 +10,10 @@
 // - A field is too long only when the SDK's own poll check (encodePoll) refuses it: no limit is
 //   copied here. The choice count's ceiling is the SDK's MAX_CHOICES.
 // - The file's bytes are the SDK's (encodePoll); its name is the client's convention for a plain
-//   poll (`<name>.poll.json`, polls.ts), checked with the SDK's checkName.
+//   poll (`<name>.poll.json`, polls.ts), checked with the SDK's checkName. A front-page poll is the
+//   same format under the setting's own name (`wiki.poll.json`, polls.ts SETTING_POLLS), its choices
+//   the folder's pages (Markdown files, as the Wiki reads them): nothing in the file says what it
+//   decides, the name does.
 
 import type { NameCheck } from '@efs/sdk';
 import type { FolderRow } from '@efs/sdk/files';
@@ -23,7 +26,8 @@ import type {
 import type { DevTestPoll } from '../../platform/settings/model.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { nameRuleMessage } from './folder-requests.ts';
-import { POLL_SUFFIX } from './polls.ts';
+import { POLL_SUFFIX, WIKI_POLL } from './polls.ts';
+import { isMarkdown } from './preview-model.ts';
 import { VIEW_POLL } from './view-model.ts';
 
 /** One gate a poll started here can count through, with the counter on its chain. */
@@ -135,6 +139,11 @@ export interface ChoiceFile {
   readonly name: string;
   /** The HEAD revision the place Lens shows (the choice's target), lowercase. */
   readonly revision: string;
+  /**
+   * A page a front-page poll can choose: a Markdown file by its name (preview-model.ts isMarkdown,
+   * the rule the Preview formats by), which the Wiki reads and formats in the README's place.
+   */
+  readonly page: boolean;
 }
 
 /**
@@ -145,9 +154,39 @@ export interface ChoiceFile {
 export function choiceFiles(rows: readonly FolderRow[]): readonly ChoiceFile[] {
   return rows.flatMap((r) =>
     r.kind === 'file' && r.target?.kind === 'file' && r.head
-      ? [{ name: r.name, revision: r.head.record.toLowerCase() }]
+      ? [
+          {
+            name: r.name,
+            revision: r.head.record.toLowerCase(),
+            page: isMarkdown(undefined, r.name),
+          },
+        ]
       : [],
   );
+}
+
+/** What a poll started here decides: nothing (a question), or the folder's front page. */
+export type StartDecides = 'nothing' | 'front-page';
+
+/**
+ * Whether the form can start this folder's front-page poll: `ok`; `exists` when the folder already
+ * shows one (one entry per name: a second would only hide behind it, or hide it); `fewPages` when
+ * it has fewer than two pages to choose between.
+ */
+export function frontPageOffer(
+  files: readonly ChoiceFile[],
+  exists: boolean,
+): 'ok' | 'exists' | 'fewPages' {
+  if (exists) return 'exists';
+  return files.filter((f) => f.page).length < 2 ? 'fewPages' : 'ok';
+}
+
+/** The files a choice can stand for when the poll decides `decides`. */
+export function filesFor(
+  files: readonly ChoiceFile[],
+  decides: StartDecides,
+): readonly ChoiceFile[] {
+  return decides === 'front-page' ? files.filter((f) => f.page) : files;
 }
 
 export interface DraftChoice {
@@ -159,7 +198,9 @@ export interface DraftChoice {
 }
 
 export interface PollDraft {
-  /** The poll's name, without `.poll.json`. */
+  /** What it decides: a front-page poll's name is the setting's own (`wiki.poll.json`). */
+  readonly decides: StartDecides;
+  /** The poll's name, without `.poll.json` (a question's; a front-page poll's is fixed). */
   readonly name: string;
   readonly question: string;
   readonly choices: readonly DraftChoice[];
@@ -216,12 +257,18 @@ const standIn = (over: Partial<Pick<PollFile, 'question' | 'choices'>>): PollFil
 /** The poll file's entry name for a draft's name. */
 export const pollFileName = (name: string): string => `${name}${POLL_SUFFIX}`;
 
+/** The entry name a draft saves as: the front-page poll's own, else `<name>.poll.json`. */
+export const draftFileName = (draft: Pick<PollDraft, 'decides' | 'name'>): string =>
+  draft.decides === 'front-page' ? WIKI_POLL : pollFileName(draft.name);
+
 /** A field's text as written to the poll: without the spaces around it. */
 const clean = (text: string): string => text.trim();
 
 export interface CheckInput {
   readonly checkName: (name: string) => NameCheck;
   readonly checkPoll: CheckPoll;
+  /** The folder's pages (ChoiceFile.page revisions): a front-page poll's choices must be these. */
+  readonly pages?: ReadonlySet<string>;
 }
 
 /**
@@ -232,9 +279,13 @@ export interface CheckInput {
 export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
   const stem = draft.name;
   let name: MessageId | undefined;
-  if (stem === '') name = 'files.pollStart.name.required';
+  // A front-page poll's name is the setting's own: nothing to check.
+  if (draft.decides === 'front-page') name = undefined;
+  else if (stem === '') name = 'files.pollStart.name.required';
   // The view poll's name is the folder's look poll (themes.md), which this form doesn't start.
   else if (pollFileName(stem) === VIEW_POLL) name = 'files.pollStart.name.view';
+  // The wiki poll's is its front-page poll: started by choosing that, with pages for choices.
+  else if (pollFileName(stem) === WIKI_POLL) name = 'files.pollStart.name.wiki';
   else {
     // A space at either end of the name the person typed sits inside the file's name, where the
     // SDK wouldn't see it as an edge: the SDK's own rule, asked of the typed part alone.
@@ -269,6 +320,8 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
   const seen = new Set<string>();
   const targets = draft.choices.map((c): MessageId | undefined => {
     if (!c.target) return 'files.pollStart.choice.fileRequired';
+    if (draft.decides === 'front-page' && input.pages && !input.pages.has(c.target))
+      return 'files.pollStart.choice.notPage';
     if (seen.has(c.target)) return 'files.pollStart.choice.fileRepeated';
     seen.add(c.target);
     return undefined;
@@ -299,6 +352,8 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
 
 /** A poll as its review shows it: the words the form wrote, and who can vote, in words. */
 export interface PollShown {
+  /** What it decides, when it decides something (the front page). */
+  readonly decides?: 'front-page';
   readonly question: string;
   /** Each choice's words and the name of the file it stands for, in order. */
   readonly choices: readonly { readonly label: string; readonly file: string }[];

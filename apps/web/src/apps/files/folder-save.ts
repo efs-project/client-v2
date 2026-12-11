@@ -3113,6 +3113,12 @@ export class EfsFolderSave extends EfsElement {
           : nothing
       }
       <dl class="efs-facts efs-poll-start-facts">
+        ${
+          p.decides === 'front-page'
+            ? html`<dt>${t('files.pollStart.decides.legend')}</dt>
+                <dd class="efs-poll-start-decides">${t('files.pollStart.decides.front')}</dd>`
+            : nothing
+        }
         <dt>${t('files.pollStart.review.question')}</dt>
         <dd class="efs-poll-start-question" translate="no" dir="auto">${p.question}</dd>
         <dt>${t('files.pollStart.review.choices')}</dt>
@@ -3132,7 +3138,9 @@ export class EfsFolderSave extends EfsElement {
       </dl>
       <p>${t('files.upload.size', { size: Number(r.size) })}</p>
       ${instead}
-      <p class="efs-quiet">${t('files.pollStart.review.after')}</p>
+      <p class="efs-quiet">
+        ${t(p.decides === 'front-page' ? 'files.pollStart.review.afterFront' : 'files.pollStart.review.after')}
+      </p>
     </div>`;
   }
 

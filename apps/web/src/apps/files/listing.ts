@@ -59,6 +59,7 @@ import { lensToggle } from './lens-toggle.ts';
 import { pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import type { EfsFilesPollStart } from './poll-start.ts';
 import { choiceFiles } from './poll-start-model.ts';
+import { settingRow } from './polls.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel } from './who.ts';
@@ -1502,6 +1503,8 @@ export class EfsFilesListing extends EfsElement {
       folderName: this.#folderName(),
       ...(s.unregistered ? { newPath: true } : {}),
       files: choiceFiles(s.rows),
+      // One front-page poll a folder: a second would only hide behind the first, or hide it.
+      ...(settingRow(s.rows, 'front-page') ? { frontPagePoll: true } : {}),
     });
   }
 
