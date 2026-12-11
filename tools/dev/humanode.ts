@@ -195,11 +195,13 @@ export interface HumanodeLinks {
   /** Hal Finney's BotKiller card: its versions (the correction) are in its Preview. */
   readonly botkiller: string;
   /**
-   * The seeded poll's own count (its TEST-gate contracts and scope), for the app's config
-   * (`devTestPoll`): Start a poll offers it on this local chain. Only when the votes are counted on
-   * the files chain; a poll counted on a second chain isn't one the form starts (start-a-poll.md).
+   * The seeded view poll's own count (its TEST-gate contracts and scope), for the app's config
+   * (`devTestPoll`), with the chain it is counted on: the files chain's network entry names it, or,
+   * with a second chain, that count network's entry (dev.ts). Start a poll offers it there, so a
+   * poll started in the app is counted where the seeded ones are (start-a-poll.md).
    */
   readonly devTestPoll?: {
+    readonly chainId: number;
     readonly counter: string;
     readonly gate: string;
     readonly scope: string;
@@ -241,7 +243,12 @@ export async function seedHumanode(
   const rpc = rpcTo(countChain?.rpcUrl ?? chain.rpcUrl);
   // The view poll's own count (its TEST-gate contracts and scope): Start a poll's devTestPoll.
   let testPoll:
-    | { readonly counter: string; readonly gate: string; readonly scope: string }
+    | {
+        readonly chainId: number;
+        readonly counter: string;
+        readonly gate: string;
+        readonly scope: string;
+      }
     | undefined;
   for (const step of HUMANODE_POLLS) {
     const opened = await bio.openPoll(efs, { kind: 'file', subject: id(step) } as never, {
@@ -282,10 +289,11 @@ export async function seedHumanode(
     start: path('start'),
     themes: path('themes'),
     botkiller: object('botkiller'),
-    ...(countChain || !testPoll
+    ...(!testPoll
       ? {}
       : {
           devTestPoll: {
+            chainId: testPoll.chainId,
             counter: testPoll.counter.toLowerCase(),
             gate: testPoll.gate.toLowerCase(),
             scope: testPoll.scope.toLowerCase(),

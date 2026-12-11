@@ -351,24 +351,36 @@ async function start(
       humanode = await seedHumanode(chain, (l) => `${uiUrl}#${id.chainId}/${l}`, countChain);
       // The app opens on /humanode/ (efs.config.json home), read through the site's lens list
       // (both editors); the Deployer is this site's default OS maintainer.
-      const site = config as { networks: Record<string, unknown>[] };
+      const site = config as {
+        networks: Record<string, unknown>[];
+        countNetworks?: Record<string, unknown>[];
+      };
+      // Start a poll's TEST gate: the seeded poll's own contracts and scope, on the network entry
+      // of the chain it is counted on (the files chain's, or the count chain's), so a poll started
+      // in the app is counted where the seeded one is.
+      const seeded = humanode.devTestPoll;
+      const testPoll = (chainId: unknown) =>
+        seeded && seeded.chainId === chainId
+          ? {
+              devTestPoll: { counter: seeded.counter, gate: seeded.gate, scope: seeded.scope },
+            }
+          : {};
       files.set(
         '/efs.config.json',
         JSON.stringify(
           {
             ...site,
             home: `#/${new URL(humanode.projects).hash.replace(/^#[^/]*\//, '')}`,
-            // Only the files network (the dev chain): a count network has no Lens.
+            // The lens list and maintainer only on the files network (the dev chain): a count
+            // network has no Lens.
             networks: site.networks.map((n) =>
               n.id === NETWORK_ID
-                ? {
-                    ...n,
-                    ...humanodeNetwork(chain.accounts.unlocked),
-                    // Start a poll's TEST gate here: the seeded poll's own contracts and scope.
-                    ...(humanode?.devTestPoll ? { devTestPoll: humanode.devTestPoll } : {}),
-                  }
+                ? { ...n, ...humanodeNetwork(chain.accounts.unlocked), ...testPoll(n.chainId) }
                 : n,
             ),
+            ...(site.countNetworks
+              ? { countNetworks: site.countNetworks.map((n) => ({ ...n, ...testPoll(n.chainId) })) }
+              : {}),
           },
           null,
           2,

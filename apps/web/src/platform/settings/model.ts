@@ -403,6 +403,13 @@ export interface CountNetwork {
   /** With it, a wallet that doesn't know the chain is offered to add it (as walletChainOf). */
   readonly nativeCurrency?: NativeCurrency;
   readonly testnet?: true;
+  /**
+   * Where this count network's TEST-gate polls are counted, when it is a local stand-in (`pnpm
+   * demo:humanode:two-chains` writes the seeded poll's own three): as NetworkDefinition.devTestPoll,
+   * for a poll saved on the files network and counted here. Kept only when its RPCs are all on this
+   * computer, and applied only while they still are (countDevTestPollOf).
+   */
+  readonly devTestPoll?: DevTestPoll;
 }
 
 /** A count network with the person's RPC list in effect (only the enabled ones). */
@@ -868,6 +875,14 @@ export function devTestPollOf(network: EffectiveNetwork): DevTestPoll | undefine
 }
 
 /**
+ * A count network's TEST-gate poll contracts now: its own, while every RPC in effect for it is on
+ * this computer; else undefined (as devTestPollOf: a real network's gates come from the SDK).
+ */
+export function countDevTestPollOf(network: EffectiveCountNetwork): DevTestPoll | undefined {
+  return allLocal(network.rpcs) ? network.definition.devTestPoll : undefined;
+}
+
+/**
  * The Versions page size a network asks for now: its test-only one, while every RPC in effect is
  * on this computer; else undefined (the SDK's own, the most).
  */
@@ -1285,13 +1300,16 @@ function readCountNetworks(
     ids.add(item.id);
     chains.add(item.chainId);
     const currency = readNativeCurrency(item.nativeCurrency, issues, at);
+    const rpcs = readEndpoints(item.rpcs, 'rpc', issues, [...at, 'rpcs']);
+    const devTestPoll = readDevTestPoll(item.devTestPoll, rpcs, issues, at);
     out.push({
       id: item.id,
       label: item.label.trim().slice(0, MAX_LABEL_LENGTH),
       chainId: item.chainId,
-      rpcs: readEndpoints(item.rpcs, 'rpc', issues, [...at, 'rpcs']),
+      rpcs,
       ...(currency ? { nativeCurrency: currency } : {}),
       ...(item.testnet === true ? { testnet: true as const } : {}),
+      ...(devTestPoll ? { devTestPoll } : {}),
     });
   }
   return out;

@@ -66,6 +66,72 @@ describe('gateChoices: who can vote, per network', () => {
     });
   });
 
+  // The two-chain rehearsal (pnpm demo:humanode:two-chains): files on one local chain, the
+  // poll's votes counted on a second, whose count network entry names its own TEST gate.
+  const COUNT_POLL = {
+    counter: `0x${'9b'.repeat(20)}`,
+    gate: `0x${'1d'.repeat(20)}`,
+    scope: `0x${'0'.repeat(63)}2`,
+  };
+  const countGate = {
+    key: `26001994|${COUNT_POLL.gate}`,
+    chainId: 26001994,
+    counter: COUNT_POLL.counter,
+    gate: COUNT_POLL.gate,
+    label: 'TEST',
+    scope: { kind: 'fixed', scope: COUNT_POLL.scope },
+    countNetwork: 'humanode-local',
+  };
+  const filesGate = {
+    key: `26001993|${TEST_POLL.gate}`,
+    chainId: 26001993,
+    counter: TEST_POLL.counter,
+    gate: TEST_POLL.gate,
+    label: 'TEST',
+    scope: { kind: 'fixed', scope: TEST_POLL.scope },
+  };
+  const local: GateInput = { ...base, chainId: 26001993, local: true };
+
+  it("a local chain counting on a local count network: that network's TEST gate, counted there", () => {
+    const r = gateChoices({
+      ...local,
+      countNetworks: [{ id: 'humanode-local', chainId: 26001994, devTestPoll: COUNT_POLL }],
+    });
+    expect(r).toEqual({ kind: 'gates', gates: [countGate] });
+  });
+
+  it("both: the files network's TEST gate first, then the count network's", () => {
+    const r = gateChoices({
+      ...local,
+      devTestPoll: TEST_POLL,
+      countNetworks: [
+        { id: 'humanode-local', chainId: 26001994, devTestPoll: COUNT_POLL },
+        // A count network with no gate named adds nothing.
+        { id: 'other-local', chainId: 26001995 },
+      ],
+    });
+    expect(r).toEqual({ kind: 'gates', gates: [filesGate, countGate] });
+  });
+
+  it('a count network with no TEST gate named, beside a files network with none: none', () => {
+    expect(
+      gateChoices({ ...local, countNetworks: [{ id: 'humanode-local', chainId: 26001994 }] }),
+    ).toEqual({ kind: 'none', why: 'noCounter' });
+  });
+
+  it("off a local RPC, no TEST gate from the config is offered, the count network's included", () => {
+    // Even were the gates handed in (the shell drops them off a local RPC): local is false.
+    expect(
+      gateChoices({
+        ...base,
+        chainId: 26001993,
+        local: false,
+        devTestPoll: TEST_POLL,
+        countNetworks: [{ id: 'humanode-local', chainId: 26001994, devTestPoll: COUNT_POLL }],
+      }),
+    ).toEqual({ kind: 'none', why: 'noCounter' });
+  });
+
   it('Humanode mainnet (5234): exactly its Verified humans gate, counted by its counter', () => {
     const r = gateChoices({ ...base, chainId: 5234 });
     if (r.kind !== 'gates') throw new Error(r.why);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   batchOf,
   checkEndpoint,
+  countDevTestPollOf,
   DEFAULT_SETTINGS,
   devAccountsOf,
   devTestPollOf,
@@ -846,6 +847,53 @@ describe('devTestPoll: a local chain TEST-gate poll contracts, on a local test c
         true,
       );
     }
+  });
+
+  it("a count network's own: kept for a local one, applied while its RPCs in effect are local", () => {
+    const count = (url: string) => ({
+      id: 'humanode-local',
+      label: 'Humanode (local stand-in)',
+      chainId: 26001994,
+      rpcs: [{ url }],
+      devTestPoll: { counter: COUNTER, gate: GATE, scope: SCOPE },
+    });
+    const read = readConfig({
+      schema: 'efs-config/1',
+      networks: [net(['http://127.0.0.1:8545/'])],
+      countNetworks: [count('http://127.0.0.1:8546/')],
+    });
+    if (read.status !== 'OK') throw new Error('config');
+    const wanted = { counter: COUNTER, gate: GATE.toLowerCase(), scope: SCOPE };
+    expect(read.config.countNetworks?.[0]?.devTestPoll).toEqual(wanted);
+    const [counts] = effectiveCountNetworks(read.config, DEFAULT_SETTINGS);
+    if (!counts) throw new Error('count network');
+    expect(countDevTestPollOf(counts)).toEqual(wanted);
+    // The person replaced its RPC list with a remote one: no gate from the config.
+    const remote = effectiveCountNetworks(read.config, {
+      ...DEFAULT_SETTINGS,
+      network: {
+        ...DEFAULT_SETTINGS.network,
+        overrides: {
+          'humanode-local': { rpcs: [{ url: 'https://rpc.example.net/', enabled: true }] },
+        },
+      },
+    } as never)[0];
+    if (!remote) throw new Error('count network');
+    expect(countDevTestPollOf(remote)).toBeUndefined();
+    // Every RPC off: none either.
+    expect(countDevTestPollOf({ ...counts, rpcs: [] })).toBeUndefined();
+    // A remote count network's is dropped, with an issue, when the config is read.
+    const hosted = readConfig({
+      schema: 'efs-config/1',
+      networks: [net(['https://rpc.example.net/'])],
+      countNetworks: [count('https://count.example.net/')],
+    });
+    if (hosted.status !== 'OK') throw new Error('config');
+    expect(hosted.config.countNetworks?.[0]?.devTestPoll).toBeUndefined();
+    expect(hosted.config.countNetworks?.[0]?.id).toBe('humanode-local');
+    expect(
+      hosted.issues.some((i) => i.at[0] === 'countNetworks' && i.at.at(-1) === 'devTestPoll'),
+    ).toBe(true);
   });
 });
 

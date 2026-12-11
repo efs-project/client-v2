@@ -4,8 +4,8 @@
 //
 // Nothing here is a protocol rule of its own (rule 4):
 // - The gates are the SDK's (KNOWN_COUNTERS and KNOWN_GATES for the chain), or, on a local test
-//   chain, the config's `devTestPoll` (the SDK lists no counter there, and the TEST gate by its code
-//   only). The label a published poll shows is the SDK's, read from the chain (openPoll), never
+//   chain, the config's `devTestPoll`: the files network's, and each local count network's (the SDK
+//   lists no counter there, and the TEST gate by its code only). The label a published poll shows is the SDK's, read from the chain (openPoll), never
 //   the one offered here.
 // - A field is too long only when the SDK's own poll check (encodePoll) refuses it: no limit is
 //   copied here. The choice count's ceiling is the SDK's MAX_CHOICES.
@@ -57,8 +57,8 @@ export interface StartGate {
 export type GateChoices =
   | { readonly kind: 'gates'; readonly gates: readonly StartGate[] }
   /**
-   * noCounter: the SDK lists no poll counter for any chain this site counts on (a local chain with
-   * no `devTestPoll` too). noGate: a counter, but no gate this app can start a poll with.
+   * noCounter: the SDK lists no poll counter for any chain this site counts on (a local chain where
+   * no network names a `devTestPoll` too). noGate: a counter, but no gate this app can start a poll with.
    */
   | { readonly kind: 'none'; readonly why: 'noCounter' | 'noGate' };
 
@@ -69,15 +69,24 @@ export interface GateInput {
   readonly local: boolean;
   /** The local chain's TEST-gate contracts (devTestPollOf), if the config names them. */
   readonly devTestPoll: DevTestPoll | undefined;
-  /** The count networks with an RPC on (config order). */
-  readonly countNetworks: readonly { readonly id: string; readonly chainId: number }[];
+  /**
+   * The count networks with an RPC on (config order), each with its TEST-gate contracts
+   * (countDevTestPollOf) when the config names them and its RPCs are all on this computer.
+   */
+  readonly countNetworks: readonly {
+    readonly id: string;
+    readonly chainId: number;
+    readonly devTestPoll?: DevTestPoll | undefined;
+  }[];
   /** The SDK's lists. */
   readonly counters: readonly KnownCounter[];
   readonly gates: readonly KnownGate[];
 }
 
 /**
- * The gates "Start a poll" offers. A local chain: the config's TestGate, or none. A real network:
+ * The gates "Start a poll" offers. A local chain: the config's TestGates, the files network's and
+ * each local count network's (a poll saved here and counted there, as `pnpm
+ * demo:humanode:two-chains` seeds its own), or none; never off a local chain. A real network:
  * exactly what the SDK lists for the network in view and for each count network, a counter
  * (KNOWN_COUNTERS) beside each gate it can count through: an `eligibility` gate (the counter's
  * seam; a BiomapperLog itself is not one) with an address and its log, labelled VERIFIED_HUMANS
@@ -86,20 +95,23 @@ export interface GateInput {
  */
 export function gateChoices(input: GateInput): GateChoices {
   if (input.local) {
-    const t = input.devTestPoll;
-    if (!t) return { kind: 'none', why: 'noCounter' };
+    const tests: { readonly chainId: number; readonly t: DevTestPoll; readonly id?: string }[] = [];
+    if (input.devTestPoll) tests.push({ chainId: input.chainId, t: input.devTestPoll });
+    for (const n of input.countNetworks)
+      if (n.devTestPoll && !tests.some((x) => x.chainId === n.chainId))
+        tests.push({ chainId: n.chainId, t: n.devTestPoll, id: n.id });
+    if (tests.length === 0) return { kind: 'none', why: 'noCounter' };
     return {
       kind: 'gates',
-      gates: [
-        {
-          key: `${input.chainId}|${t.gate}`,
-          chainId: input.chainId,
-          counter: t.counter,
-          gate: t.gate,
-          label: 'TEST',
-          scope: { kind: 'fixed', scope: t.scope },
-        },
-      ],
+      gates: tests.map(({ chainId, t, id }) => ({
+        key: `${chainId}|${t.gate}`,
+        chainId,
+        counter: t.counter,
+        gate: t.gate,
+        label: 'TEST',
+        scope: { kind: 'fixed', scope: t.scope },
+        ...(id ? { countNetwork: id } : {}),
+      })),
     };
   }
   const chains: { readonly chainId: number; readonly countNetwork?: string }[] = [

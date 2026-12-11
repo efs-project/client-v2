@@ -79,6 +79,7 @@ when the realm changes.
 | Network | Gate offered | Where it comes from |
 |---|---|---|
 | A local test chain whose config names `devTestPoll` | **Test** ("anyone can let anyone vote, so its votes are not people") | The config's counter, gate and scope. The SDK lists the TEST gate by code hash only, with no address, and no counter on a local chain. |
+| A local test chain with a local count network whose entry names `devTestPoll` (`pnpm demo:humanode:two-chains`) | **Test**, "Counted on" the count network's label | That count network's counter, gate and scope: the poll file is saved on the files chain, its votes counted on the count chain. Offered beside the files network's own, if it has one. |
 | A local test chain without it (plain `pnpm dev`) | none: "no poll counter this app knows" | No poll contracts there. |
 | Humanode Testnet 5 (14853) | **Test**, named by the SDK ("BiomapperGate (Testnet 5)") | `KNOWN_COUNTERS` and `KNOWN_GATES` for 14853 (its eligibility gate is labelled TEST). |
 | Humanode mainnet (5234) | **Verified humans**, checked on Humanode | `KNOWN_COUNTERS` and `KNOWN_GATES` for 5234. |
@@ -108,13 +109,23 @@ poll's leading page then shows in the Wiki.
 GatedPoll, TestGate and scope. Like `devAccounts` and `devVersionsPage`, it is kept only for a
 network whose RPCs are all on this computer, and offered only while every RPC in effect still is
 (`devTestPollOf`). A hosted config can never set it. `pnpm demo:humanode` writes it from the seeded
-poll's own count, so a new poll uses the same gate and scope the seed let its people through. The
-two-chain demo doesn't write it: its votes are counted on the second chain, which the form doesn't
-offer on a local chain.
+poll's own count, so a new poll uses the same gate and scope the seed let its people through.
+
+A `countNetworks` entry may name its own `devTestPoll`, with the same rule: kept only when its RPCs
+are all on this computer, and offered only while every RPC in effect for it still is
+(`countDevTestPollOf`), and only while the files network is local too. The two-chain demo writes it
+on its count network's entry (the seeded view poll is counted there), so a poll started in the app
+is counted on the second chain exactly as the seeded ones are: the file is saved on the files chain
+(one approval there), its `count` names the count chain, and a vote asks the wallet to switch, as
+for a seeded poll. The form says "Counted on" the count network's label (the config's, never a
+literal). The shape is the count network's own entry, not a `devTestPoll` keyed by network on the
+files network: each entry then describes the chain it is about, and the local-only rule reads that
+chain's own RPCs.
 
 ## Tests
 
 - Unit: `poll-start-model.test.ts` covers gates per network (local with and without `devTestPoll`,
+  a local count network's alone and beside the files network's, none off a local chain,
   5234 Verified humans, 14853 Test, a count network, Sepolia none, a counter with no gate), every
   field's check (found by asking the SDK), the poll a draft makes, choice files, the ceiling and
   moves. `model.test.ts` covers `devTestPoll` kept or dropped.
@@ -123,6 +134,10 @@ offer on a local chain.
   poll contracts and lets anvil #6 in at TEST_SCOPE. It covers: the form's checks and focus, the
   single TEST gate, a repeated file refused, remove, move up by keyboard, the review, one send,
   Governance shows the poll, and a vote counts.
+- e2e: `count-chain-start-poll.spec.ts` (live only, Chromium): two local chains, the count network
+  naming `devTestPoll`; a dev account starts a poll ("Counted on" the count network's label), saves
+  it on the files chain, sees it in Governance counted there, and votes on the count chain (the
+  wallet switches there; a save switches it back).
 
 ## Gaps in the SDK (reported)
 

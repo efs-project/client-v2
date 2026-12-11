@@ -122,6 +122,12 @@ pnpm demo:humanode:two-chains
   switches between the two local chains. After the vote it stays on the count chain, and the
   outcome says that saving a file asks to switch back. Use the dev accounts: a browser wallet would
   be asked to add a local chain.
+- **Starting a poll.** The config's count network entry names the seeded view poll's TEST-gate
+  contracts and scope (`devTestPoll`, local only; `start-a-poll.md`), so Start a poll offers that
+  gate, "Counted on Humanode (local stand-in)" (the entry's label). The poll file is saved on the
+  files chain; its votes are counted on the second chain, as the seeded poll's are, and the cast
+  is already let in at that scope. The live e2e `tests/e2e/count-chain-start-poll.spec.ts` starts
+  one and votes in it.
 - **Limits.** In this two-chain rehearsal a Biomapper-gated poll is refused by the seed: the
   second chain is a dev chain with no Biomapper. The real poll is the live demo's (below). The live e2e
   `tests/e2e/count-chain.spec.ts` reads such a poll with no wallet, and votes in it with a dev

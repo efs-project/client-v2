@@ -15,7 +15,7 @@
 
 import type { NameCheck } from '@efs/sdk';
 import type { ParentRef } from '@efs/sdk/files';
-import { devTestPollOf, onLocalChain } from '../../platform/settings/model.ts';
+import { countDevTestPollOf, devTestPollOf, onLocalChain } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { state } from '../../state/signals.ts';
@@ -191,7 +191,11 @@ export class EfsFilesPollStart extends EfsElement {
       devTestPoll: devTestPollOf(n.network),
       countNetworks: (this.host.countNetworks?.get() ?? [])
         .filter((c) => c.rpcs.length > 0)
-        .map((c) => ({ id: c.definition.id, chainId: c.definition.chainId })),
+        .map((c) => ({
+          id: c.definition.id,
+          chainId: c.definition.chainId,
+          devTestPoll: countDevTestPollOf(c),
+        })),
       counters: bio.KNOWN_COUNTERS,
       gates: bio.KNOWN_GATES,
     });
