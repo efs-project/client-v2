@@ -6,6 +6,7 @@ import { settingLens } from './folder-model.ts';
 import {
   type FrontPageInput,
   frontPage,
+  holdLastPage,
   type PageRead,
   pageToRead,
   placeWinner,
@@ -142,6 +143,32 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
     const at = outcome && { place: HERE, outcome };
     expect(frontPage(input({ outcome: at }))).toEqual({ show: 'readme', why: 'poll-unreadable' });
     expect(placeWinner(at, HERE)).toBeUndefined();
+  });
+
+  it('a new winner: the page shown stays while its page is read, then it replaces it', () => {
+    const shown = frontPage(input());
+    const next = { ...WIN, target: '0xbb', label: 'Guide' };
+    const reading = frontPage(
+      input({
+        outcome: { place: HERE, outcome: { phase: 'won', winner: next } },
+        page: { target: '0xbb', phase: 'reading' },
+      }),
+    );
+    expect(reading).toEqual({ show: 'waiting' });
+    expect(holdLastPage(reading, shown)).toBe(shown);
+    const read = frontPage(
+      input({
+        outcome: { place: HERE, outcome: { phase: 'won', winner: next } },
+        page: { ...shownPage, target: '0xbb' },
+      }),
+    );
+    expect(holdLastPage(read, shown)).toBe(read);
+    // A failure or Plain view is said at once; nothing held at a first read.
+    expect(holdLastPage({ show: 'readme', why: 'plain' }, shown)).toEqual({
+      show: 'readme',
+      why: 'plain',
+    });
+    expect(holdLastPage(reading, undefined)).toEqual({ show: 'waiting' });
   });
 });
 
