@@ -135,6 +135,35 @@ pnpm demo:humanode:two-chains
   real contracts layout waits for the contracts release (~Dec 11) and the SDK re-vendor after it.
   The two mainnet pins are in the SDK since sdk-v2 06aaa7d (predicted until James's deploy).
 
+## Slow: as if the chain were far away (`--rpc-delay`)
+
+A local anvil answers in about a millisecond; a public endpoint in 100 to 300 ms. Anything that
+only works because answers come back at once (a layout that settles before a label changes, a
+test that acts mid-read) hides locally and shows on the live demo. To see it first, add
+`--rpc-delay` to any of the commands above:
+
+```bash
+pnpm demo:humanode --rpc-delay 200                      # every answer 200 ms late
+pnpm demo:humanode:two-chains --rpc-delay 200:150       # 200 ms ± up to 150, uniform
+pnpm demo:arcade --rpc-delay 200:150 --rpc-delay-seed 1234   # the same draws as a printed run
+```
+
+- **What waits.** Every JSON-RPC answer the browser gets: the app's reads, the dev wallet's sends,
+  and a browser wallet's, given the printed RPC URL. A small proxy (`tools/dev/rpc-delay.ts`)
+  stands in front of each local anvil the browser talks to (the files chain, and the count chain
+  in two-chains mode). It forwards each request (a batch too, and the CORS preflight) as it
+  arrives, holds the answer, and sends it back to that request with the same bytes.
+- **What doesn't.** The seed and the block ticker talk to anvil directly, so seeding takes as
+  long as ever. Gateways (IPFS, Arweave, Swarm) are not delayed.
+- **Where to look.** The start banner says `RPC delay: 200 ms ± 150 (seed 1234) on <ports>`; the
+  generated `efs.config.json` and the wallet settings name the proxies' URLs (the files proxy on
+  this worktree's own port, from 9546 to 9599, or `EFS_DEV_RPC_DELAY_PORT`; the count proxy on a
+  free one).
+  `pnpm dev:status` shows the same line, and `pnpm dev:stop` stops the proxies with the chains.
+- **Repeating a run.** With jitter, each answer's delay is drawn from a seeded sequence; the
+  banner prints the seed, and `--rpc-delay-seed <n>` replays the same draws (in the order the
+  answers come back, so concurrent requests may share them out differently).
+
 ## The live demo: the real poll, counted on Humanode mainnet
 
 The content pack `tools/seed/content/humanode-library-live` is the library plus one step: its view

@@ -8,10 +8,14 @@ import { createHash } from 'node:crypto';
 export const UI_PORTS = { first: 5174, count: 26 } as const;
 export const RPC_PORTS = { first: 8546, count: 54 } as const;
 export const CHAIN_IDS = { first: 3_133_701, count: 99 } as const;
+/** `--rpc-delay`'s proxy in front of the files chain: the RPC port's slot, 1000 up. */
+export const RPC_DELAY_PORTS = { first: 9546, count: 54 } as const;
 
 export interface DevIdentity {
   readonly uiPort: number;
   readonly rpcPort: number;
+  /** The slow-chain proxy's port (`pnpm dev --rpc-delay`, rpc-delay.ts). */
+  readonly delayPort: number;
   readonly chainId: number;
   /** A short stable tag for names and messages ("efs-dev-1a2b3c"). */
   readonly tag: string;
@@ -20,6 +24,7 @@ export interface DevIdentity {
 export interface IdentityOverrides {
   readonly uiPort?: string | undefined;
   readonly rpcPort?: string | undefined;
+  readonly delayPort?: string | undefined;
 }
 
 const port = (value: string | undefined, fallback: number, name: string): number => {
@@ -38,6 +43,11 @@ export function devIdentity(realPath: string, overrides: IdentityOverrides = {})
   return {
     uiPort: port(overrides.uiPort, UI_PORTS.first + (n % UI_PORTS.count), 'EFS_DEV_UI_PORT'),
     rpcPort: port(overrides.rpcPort, RPC_PORTS.first + (n % RPC_PORTS.count), 'EFS_DEV_RPC_PORT'),
+    delayPort: port(
+      overrides.delayPort,
+      RPC_DELAY_PORTS.first + (n % RPC_DELAY_PORTS.count),
+      'EFS_DEV_RPC_DELAY_PORT',
+    ),
     chainId: CHAIN_IDS.first + (n % CHAIN_IDS.count),
     tag: `efs-dev-${digest.subarray(0, 3).toString('hex')}`,
   };

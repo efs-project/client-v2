@@ -8,6 +8,10 @@
 //   pnpm demo:humanode the same, with the Humanode library, its themes and its view poll (humanode.ts)
 //   pnpm demo:humanode:two-chains  the same, with the poll counted on a second local chain (the
 //                      HumanodeCon setup, rehearsed locally; its id is a dev one, never 5234's)
+//   --rpc-delay 200[:150]  any of the above as if the chain were far away: every RPC answer the
+//                      browser gets is held 200 ms (± up to 150, seeded; --rpc-delay-seed N
+//                      repeats a run) by a proxy in front of each chain (rpc-delay.ts). The
+//                      seed and the block ticker talk to anvil directly, undelayed.
 //   pnpm dev:status    this worktree's instance, if any
 //   pnpm dev:stop      stop this worktree's instance
 //   pnpm dev:reset     stop it and forget its state (the next start is a fresh chain anyway)
@@ -33,10 +37,12 @@ import {
 } from './arcade.ts';
 import { localCountChainId, startLocalCountChain } from './count-chain.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
+import { browserRpcs, devConfig, NETWORK_ID } from './dev-config.ts';
 import { type HumanodeLinks, humanodeNetwork, humanodePersonas, seedHumanode } from './humanode.ts';
 import { devIdentity } from './identity.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
-import { type Persona, readyPersonas } from './personas.ts';
+import { readyPersonas } from './personas.ts';
+import { parseRpcDelay, type RpcDelaySpec, randomSeed } from './rpc-delay.ts';
 import { startBlockTicker } from './ticker.ts';
 
 const ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
@@ -44,7 +50,6 @@ const STATE_DIR = join(ROOT, '.efs-dev');
 const STATE_FILE = join(STATE_DIR, 'state.json');
 /** The fixture's lease registry and state for this worktree's chain. */
 const FIXTURE_HOME = join(STATE_DIR, 'fixture');
-const NETWORK_ID = 'dev';
 /** The fixture's watchdog stops anvil after this, even if this process dies without cleanup. */
 const CHAIN_TTL_SECONDS = 24 * 3600;
 
@@ -58,6 +63,8 @@ interface DevState {
   readonly rpcUrl: string;
   readonly chainId: number;
   readonly startedAt: string;
+  /** With `--rpc-delay`: "200 ms ± 150 (seed 1234) on 9550", and the URLs the browser was given. */
+  readonly rpcDelay?: { readonly line: string; readonly urls: readonly string[] };
 }
 
 const readState = (): DevState | undefined => {
@@ -105,6 +112,10 @@ async function status(): Promise<void> {
   console.log(`Running since ${state.startedAt} (pid ${state.pid})`);
   console.log(`  App:   ${state.uiUrl}`);
   console.log(`  Chain: ${state.rpcUrl} (chain id ${state.chainId}), ${chain}`);
+  if (state.rpcDelay) {
+    console.log(`  RPC delay: ${state.rpcDelay.line}`);
+    console.log(`  Browser RPC: ${state.rpcDelay.urls.join(', ')}`);
+  }
 }
 
 async function stop(): Promise<boolean> {
@@ -141,58 +152,11 @@ async function reset(): Promise<void> {
 /** The files network's name in the Humanode demos (a local chain, never the real Testnet 5). */
 const HUMANODE_FILES_LABEL = 'Humanode Testnet (Local)';
 
-function devConfig(
-  chainId: number,
-  ledger: string,
-  rpcUrl: string,
-  devAccounts: readonly Persona[],
-  countRpcUrl?: string,
-  /** The files network's name (the drive's, the tree root's); else "Local dev chain N". */
-  label = `Local dev chain ${chainId}`,
-): { readonly config: unknown; readonly label: string } {
-  return {
-    label,
-    config: {
-      schema: 'efs-config/1',
-      defaultNetwork: NETWORK_ID,
-      // --count-chain: where the poll is counted, a second local chain standing in for Humanode
-      // mainnet. Its id is a dev one (count-chain.ts), never 5234: a browser wallet asked to switch
-      // to 5234 would go to the real Humanode. Its name comes from this label.
-      ...(countRpcUrl
-        ? {
-            countNetworks: [
-              {
-                id: 'humanode-local',
-                label: 'Humanode (Local)',
-                chainId: localCountChainId(chainId),
-                rpcs: [{ url: countRpcUrl, label: 'Second local anvil' }],
-                nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
-              },
-            ],
-          }
-        : {}),
-      networks: [
-        {
-          id: NETWORK_ID,
-          label,
-          chainId,
-          core: ledger.toLowerCase(),
-          deployment: `deployments/${NETWORK_ID}.json`,
-          release: `deployments/${NETWORK_ID}-release.json`,
-          rpcs: [{ url: rpcUrl, label: 'Local anvil' }],
-          // No gateway lists: the client's default public gateways (carriers.ts), listed in Settings.
-          // "EFS dev accounts" in the wallet picker: names and addresses; the chain signs.
-          devAccounts,
-        },
-      ],
-    },
-  };
-}
-
 async function start(
   demo: 'none' | 'demo' | 'arcade' | 'humanode' = 'none',
   names: ArcadeNames = DEFAULT_NAMES,
   twoChains = false,
+  delay?: { readonly spec: RpcDelaySpec; readonly seed: number },
 ): Promise<void> {
   const already = running();
   if (already) {
@@ -202,6 +166,7 @@ async function start(
   const id = devIdentity(ROOT, {
     uiPort: process.env.EFS_DEV_UI_PORT,
     rpcPort: process.env.EFS_DEV_RPC_PORT,
+    delayPort: process.env.EFS_DEV_RPC_DELAY_PORT,
   });
   // Recorded so stop/reset can tell this process from a later one that reuses its pid.
   const startTime = processFacts(process.pid)?.startTime;
@@ -263,12 +228,23 @@ async function start(
           throw error;
         })
       : undefined;
+  // What the browser is given: anvil's URLs, or with --rpc-delay the slow proxies in front of them.
+  // The seed below keeps `chain` and `countChain`, so it talks to anvil directly.
+  const rpcs = await browserRpcs(
+    { files: chain.rpcUrl, count: countChain?.rpcUrl },
+    delay && { ...delay, port: id.delayPort },
+  ).catch(async (error: unknown) => {
+    stopTicker();
+    countChain?.stop();
+    await chain.stop();
+    throw error;
+  });
   const { config, label } = devConfig(
     chain.chainId,
     ledger,
-    chain.rpcUrl,
+    rpcs.files,
     personas,
-    countChain?.rpcUrl,
+    rpcs.count,
     // The Humanode demos stand in for Humanode Testnet 5: "Humanode Testnet (Local)", never the
     // count chain's "Humanode (Local)", so the two local chains are never confused.
     demo === 'humanode' ? HUMANODE_FILES_LABEL : undefined,
@@ -302,6 +278,7 @@ async function start(
     await server.listen();
   } catch (error) {
     stopTicker();
+    await rpcs.close();
     countChain?.stop();
     await chain.stop();
     throw error;
@@ -316,6 +293,9 @@ async function start(
     rpcUrl: chain.rpcUrl,
     chainId: chain.chainId,
     startedAt: new Date().toISOString(),
+    ...(rpcs.delayLine
+      ? { rpcDelay: { line: rpcs.delayLine, urls: rpcs.proxies.map((p) => p.url) } }
+      : {}),
   };
   writeFileSync(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`);
 
@@ -325,6 +305,7 @@ async function start(
     stopping = true;
     console.log('\nStopping…');
     stopTicker();
+    await rpcs.close();
     // The chains first: they're the part that would outlive this process.
     countChain?.stop();
     await chain.stop().catch((error: unknown) => console.error('the chain did not stop', error));
@@ -431,7 +412,11 @@ async function start(
 EFS dev is running for this worktree.
 
   App:      ${uiUrl}
-  Edit me:  ${fileLink ?? '(the fixture seeded no readme.txt)'}
+  Edit me:  ${fileLink ?? '(the fixture seeded no readme.txt)'}${
+    rpcs.delayLine
+      ? `\n\nRPC delay: ${rpcs.delayLine}\n  Every RPC answer the app and its wallets get waits that long; the seed and ticker don't.`
+      : ''
+  }
 
 Easiest: Connect, choose "EFS dev accounts" and pick any persona (${
     demo === 'humanode' ? 'Hal Finney, Wei Dai, James Carnley…' : 'Satoshi Nakamoto, Hal Finney…'
@@ -440,7 +425,7 @@ No keys or wallet needed; the local chain signs for them.
 
 Or add this network to your wallet:
   Network:  ${label}
-  RPC URL:  ${chain.rpcUrl}
+  RPC URL:  ${rpcs.files}
   Chain ID: ${chain.chainId}
   Currency: ETH
 
@@ -465,7 +450,7 @@ pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (humanode && countChain)
     console.log(`
 Two chains: the poll is counted on a second local anvil standing in for Humanode mainnet
-(chain id ${countChain.chainId}, a dev id, never 5234's; ${countChain.rpcUrl}), listed in Settings
+(chain id ${countChain.chainId}, a dev id, never 5234's; ${rpcs.count ?? countChain.rpcUrl}), listed in Settings
 under "Where polls are counted". The poll says "Counted on Humanode (Local)" and stays
 marked Test (never "Verified unique humans"). Voting asks the dev wallet to switch to it first;
 it stays there afterwards, and a save asks to switch back. Use the dev accounts here: a browser
@@ -505,6 +490,29 @@ What to try:
      through the TEST gate (let in at start). Satoshi Nakamoto, Joseph Lubin, Tim May and
      James Carnley have not voted on the theme yet; a different winner changes the look.
   The chain is fresh on every start: nothing you do here is kept, and nothing leaves this machine.`;
+}
+
+/** `--rpc-delay <ms>[:<jitter>]` (or `=`), and `--rpc-delay-seed <n>`; undefined without it. */
+function rpcDelayFlag(): { readonly spec: RpcDelaySpec; readonly seed: number } | undefined {
+  const flag = (name: string) => {
+    const eq = process.argv.find((a) => a.startsWith(`${name}=`));
+    if (eq) return eq.slice(name.length + 1);
+    const at = process.argv.indexOf(name);
+    if (at === -1) return undefined;
+    const value = process.argv[at + 1];
+    if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a value`);
+    return value;
+  };
+  const given = flag('--rpc-delay');
+  const seedText = flag('--rpc-delay-seed');
+  if (given === undefined) {
+    if (seedText !== undefined) throw new Error('--rpc-delay-seed needs --rpc-delay');
+    return undefined;
+  }
+  const seed = seedText === undefined ? randomSeed() : Number(seedText);
+  if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 32)
+    throw new Error(`--rpc-delay-seed takes a whole number below 2^32 (got ${seedText})`);
+  return { spec: parseRpcDelay(given), seed };
 }
 
 /** `--editor-a <name>` and `--editor-b <name>`: the arcade editors' names, fictional by default. */
@@ -563,7 +571,7 @@ README.md, "Try it".`;
 
 const command = process.argv[2] ?? 'start';
 const commands: Record<string, () => Promise<unknown>> = {
-  start: () =>
+  start: async () =>
     start(
       process.argv.includes('--arcade')
         ? 'arcade'
@@ -574,6 +582,7 @@ const commands: Record<string, () => Promise<unknown>> = {
             : 'none',
       arcadeNames(),
       process.argv.includes('--count-chain'),
+      rpcDelayFlag(),
     ),
   status,
   stop,
