@@ -2,7 +2,8 @@
 //
 // The browser parses it (a constructed stylesheet: @import is never fetched there), then this walks
 // the parse and keeps only what theme-rules.ts allows:
-// - Rules: style rules (and their nested rules), @media, @supports, @container, @layer and
+// - Rules: style rules (and their nested rules), @media, @supports, @container, @layer (not one
+//   named as ours, `efs-…`: it could outrank the wrap floor; theme-rules.ts reservedLayer) and
 //   @keyframes. Everything else goes: @import, @font-face, @property, @counter-style,
 //   @font-feature-values, @page, @scope, @namespace, @starting-style and any rule this client
 //   doesn't know.
@@ -23,6 +24,7 @@ import {
   declarationVerdict,
   motionProperty,
   onlyDataImages,
+  reservedLayer,
   rewriteUrls,
 } from './theme-rules.ts';
 import { THEME_MAX_IMAGES, themeUrlPath } from './view-model.ts';
@@ -144,6 +146,18 @@ export async function buildTheme(text: string, o: ThemeOptions): Promise<Theme> 
       }
       if (ruleIs(rule, 'CSSNestedDeclarations')) {
         await clean((rule as CSSRule & { style: CSSStyleDeclaration }).style);
+        continue;
+      }
+      // A layer named as ours (theme-rules.ts reservedLayer): it could join the wrap floor's layer
+      // and outrank it, so it goes with all it holds.
+      const layerNames = ruleIs(rule, 'CSSLayerBlockRule')
+        ? [(rule as CSSLayerBlockRule).name]
+        : ruleIs(rule, 'CSSLayerStatementRule')
+          ? [...(rule as CSSLayerStatementRule).nameList]
+          : [];
+      if (layerNames.some(reservedLayer)) {
+        remove(i);
+        dropped++;
         continue;
       }
       if (GROUPING.some((g) => ruleIs(rule, g))) {

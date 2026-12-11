@@ -5,6 +5,7 @@ import {
   motionProperty,
   onlyDataImages,
   refusedFunction,
+  reservedLayer,
   rewriteUrls,
   urlArguments,
 } from './theme-rules.ts';
@@ -274,5 +275,16 @@ describe('cappedWidth: a theme never makes the area wider than its pane', () => 
     for (const v of ['max-content', 'min-content', 'fit-content', 'fit-content(30rem)', 'stretch'])
       expect(cappedWidth('min-width', v)).toBeNull();
     expect(cappedWidth('flex-basis', 'content')).toBeNull();
+  });
+});
+
+describe('reservedLayer: a theme can never join the wrap floor’s layer', () => {
+  it('a layer named as ours, or a sublayer of it, goes; the theme’s own layers stay', () => {
+    expect(reservedLayer('efs-folder-floor')).toBe(true);
+    expect(reservedLayer('efs-folder-floor.mine')).toBe(true);
+    expect(reservedLayer('theme.efs-folder-floor')).toBe(true);
+    expect(reservedLayer('EFS-anything')).toBe(true);
+    expect(reservedLayer('base')).toBe(false);
+    expect(reservedLayer('my-efs-layer')).toBe(false);
   });
 });

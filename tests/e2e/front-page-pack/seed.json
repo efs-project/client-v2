@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "TEST ONLY (tests/e2e/front-page.spec.ts): a folder with a README, two pages and its front-page poll (wiki.poll.json, TEST gate) with one vote for the second page, so that page is the front page; and a folder whose wiki.poll.json is not a poll, so its README shows with the line that its front-page poll couldn't be read.",
+  "about": "TEST ONLY (tests/e2e/front-page.spec.ts): a folder with a README, two pages and its front-page poll (wiki.poll.json, TEST gate) with one vote for the second page, so that page is the front page, beside a view poll (Framed first, no votes) listed above it in Governance; and a folder whose wiki.poll.json is not a poll, so its README shows with the line that its front-page poll couldn't be read.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -39,6 +39,52 @@
       "in": "voted",
       "name": "guide.md",
       "text": "guide.md"
+    },
+    {
+      "id": "css-framed",
+      "by": "a",
+      "do": "file",
+      "in": "voted",
+      "name": "framed.css",
+      "text": "framed.css",
+      "mediaType": "text/css"
+    },
+    {
+      "id": "view-framed",
+      "by": "a",
+      "do": "file",
+      "in": "voted",
+      "name": "framed.view.json",
+      "text": "framed.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "view-plain",
+      "by": "a",
+      "do": "file",
+      "in": "voted",
+      "name": "plain.view.json",
+      "text": "plain.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "view-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "voted",
+      "name": "view.poll.json",
+      "question": "Which look should this folder have?",
+      "choices": [
+        {
+          "label": "Framed",
+          "target": "view-framed"
+        },
+        {
+          "label": "Plain",
+          "target": "view-plain"
+        }
+      ],
+      "gate": "test"
     },
     {
       "id": "wiki-poll",
