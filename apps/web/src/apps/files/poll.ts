@@ -55,6 +55,7 @@ import {
   gateCopy,
   gateSentence,
   loadBiomapper,
+  nextOutcome,
   outcomeGoes,
   type PollView,
   pollFacts,
@@ -66,7 +67,6 @@ import {
   sameOutcome,
   sendOutcome,
   sendsWherePlanned,
-  settingOutcome,
   shownCoins,
   viewOfOpen,
   voterOffer,
@@ -146,6 +146,8 @@ export class EfsFilesPoll extends EfsElement {
   /** A re-read was dropped for a vote in progress: done once that ends with nothing sent. */
   #rereadAfter = false;
   #recheck = state<Recheck>('idle');
+  /** A setting poll's read failed for now: the last winner is kept and shown (keepsLastWinner). */
+  #stale = state(false);
   /** What the last read was for: the poll, the voter, the count RPCs and the Lens (its principals). */
   #readKey: string | undefined;
   /** "Vote" pressed in the review: sent once the dialog has closed (never while it is open). */
@@ -182,6 +184,7 @@ export class EfsFilesPoll extends EfsElement {
     this.#rereadAfter = false;
     this.#readKey = undefined;
     this.#markScope.abort();
+    this.#stale.set(false);
     this.#setOutcome(undefined);
   }
 
@@ -223,14 +226,21 @@ export class EfsFilesPoll extends EfsElement {
     const key =
       this.efs && this.file ? `${this.file.subject}|${voter ?? ''}|${counts}|${lens}` : undefined;
     if (key === this.#readKey) return;
+    const last = this.#readKey?.split('|');
     // Another poll: the last action and its lock belong to the poll they were for.
-    const [wasPoll, wasVoter] = this.#readKey?.split('|') ?? [];
+    const [wasPoll, wasVoter] = last ?? [];
     if (wasPoll !== this.file?.subject) {
       this.#setAction({ phase: 'idle' });
       this.#confirmed = undefined;
     } else if (outcomeGoes(this.#action.get().phase, wasVoter, voter)) {
       // Another account: what was said to the one before isn't said to it.
       this.#setAction({ phase: 'idle' });
+    }
+    // Another poll or Lens: its last winner is not this read's to keep (keepsLastWinner). It is
+    // forgotten without telling the consumer, so the next read replaces it with no flash between.
+    if (wasPoll !== this.file?.subject || last?.at(-1) !== lens) {
+      this.#outcome = undefined;
+      this.#stale.set(false);
     }
     this.#recheck.set('idle');
     this.#readKey = key;
@@ -311,24 +321,22 @@ export class EfsFilesPoll extends EfsElement {
       this.#run = undefined;
       this.removeAttribute('aria-busy');
       this.#view.set({ phase: 'none' });
+      this.#stale.set(false);
       this.#setOutcome(undefined);
       return;
     }
+    // A poll already shown stays shown while it is read again (its winner too: no flash).
     if (this.#view.get().phase !== 'shown') this.#view.set({ phase: 'reading' });
     try {
       const view = await this.#fetch(efs, file, run.signal);
       if (run.signal.aborted) return;
-      this.#view.set(view);
-      // The winner, or (not shown, or its count unread) a failure: never an older winner kept.
-      this.#setOutcome(settingOutcome(view));
+      if (this.#settle(view)) return;
       if (view.phase !== 'shown') return;
       if (o.unlock && this.#locked.get() === file.subject) this.#locked.set(undefined);
     } catch (error) {
       if (run.signal.aborted) return;
       console.error(error);
-      const view: PollView = { phase: 'unavailable', status: 'UNKNOWN' };
-      this.#view.set(view);
-      this.#setOutcome(settingOutcome(view));
+      this.#settle({ phase: 'unavailable', status: 'UNKNOWN' });
     } finally {
       if (this.#run === run) {
         this.#run = undefined;
@@ -390,8 +398,7 @@ export class EfsFilesPoll extends EfsElement {
     // it, so an account verified meanwhile gets its mark without a reload ("Check again").
     this.#markScope.abort();
     this.#markScope = new AbortController();
-    this.#view.set(next);
-    this.#setOutcome(settingOutcome(next));
+    this.#settle(next);
     const action = this.#action.get();
     if (changed && action.phase === 'said' && REFUSALS.includes(action.message))
       this.#setAction({ phase: 'idle' });
@@ -414,6 +421,22 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   #outcome: SettingOutcome | undefined;
+
+  /**
+   * Shows a read's view and hands on its outcome; true when it kept the last winner instead (PM
+   * 2026-12-10, keepsLastWinner): a setting poll whose read failed for now keeps the poll and
+   * winner it showed, says it couldn't refresh them, and offers Try again. Anything else a read
+   * says replaces what was shown at once.
+   */
+  #settle(view: PollView): boolean {
+    // Only a setting poll keeps its winner (a plain poll decides nothing): it says a failure.
+    const last = this.decides !== undefined ? this.#outcome : undefined;
+    const next = nextOutcome(last, view, () => void this.#read());
+    this.#stale.set(next.kept);
+    if (!next.kept) this.#view.set(view);
+    this.#setOutcome(next.outcome);
+    return next.kept;
+  }
 
   #setOutcome(next: SettingOutcome | undefined): void {
     if (sameOutcome(next, this.#outcome)) return;
@@ -598,7 +621,18 @@ export class EfsFilesPoll extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const v = this.#view.get();
     if (v.phase === 'none') return nothing;
-    if (v.phase === 'shown') return this.#shown(v.poll, v.result, t, v.elsewhere);
+    if (v.phase === 'shown') {
+      // A setting poll whose last read failed for now: the poll last read, and one line saying so.
+      const stale = this.#stale.get()
+        ? html`<p class="efs-quiet efs-poll-stale" role="status">
+            ${t('files.poll.stale')}
+            <wa-button size="s" appearance="plain" @click=${() => void this.#read()}
+              >${t('files.poll.tryAgain')}</wa-button
+            >
+          </p>`
+        : nothing;
+      return html`${stale}${this.#shown(v.poll, v.result, t, v.elsewhere)}`;
+    }
     // One quiet line for this poll alone: the others at the place still show. The view poll's in
     // the folder's words; any other's names its file.
     const named = this.decides === undefined || settingPoll(this.decides).notices === 'named';

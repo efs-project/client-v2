@@ -12,6 +12,8 @@ import {
   elsewhereOf,
   gateCopy,
   gateSentence,
+  keepsLastWinner,
+  nextOutcome,
   pollFacts,
   pollNotice,
   pollRow,
@@ -307,6 +309,71 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
     expect(sameOutcome(won('0x1'), won('0x2'))).toBe(false);
     expect(sameOutcome(won('0x1'), { phase: 'failed' })).toBe(false);
     expect(sameOutcome(undefined, { phase: 'failed' })).toBe(false);
+  });
+});
+
+describe('nextOutcome: a setting poll keeps the winner it read through a read that failed for now (PM 2026-12-10)', () => {
+  const poll = { poll: { question: 'Which page?' } } as never;
+  const result = (status: string, index = 1) =>
+    ({
+      status,
+      winner: { index, target: `0x${index}`, label: `Page ${index}`, decidedBy: 'votes' },
+    }) as never;
+  const won = settingOutcome({ phase: 'shown', poll, result: result('PRESENT', 2) });
+  const retry = () => {};
+
+  it('a failing re-read after a successful read: the last winner, stale, with Try again', () => {
+    for (const failed of [
+      { phase: 'unavailable', status: 'UNKNOWN' } as const,
+      { phase: 'shown', poll, result: result('UNKNOWN') } as const,
+    ]) {
+      expect(keepsLastWinner(won, failed)).toBe(true);
+      expect(nextOutcome(won, failed, retry)).toEqual({
+        kept: true,
+        outcome: {
+          phase: 'won',
+          winner: { target: '0x2', label: 'Page 2', question: 'Which page?' },
+          stale: { retry },
+        },
+      });
+    }
+  });
+
+  it('with no successful read yet, a failure is said as one (the default and its line)', () => {
+    const failed = { phase: 'unavailable', status: 'UNKNOWN' } as const;
+    expect(nextOutcome(undefined, failed, retry)).toEqual({
+      kept: false,
+      outcome: { phase: 'failed' },
+    });
+    expect(nextOutcome({ phase: 'failed' }, failed, retry).kept).toBe(false);
+  });
+
+  it('a read that says something replaces it at once: another winner, invalid, gone, elsewhere', () => {
+    expect(nextOutcome(won, { phase: 'shown', poll, result: result('PRESENT', 3) }, retry)).toEqual(
+      {
+        kept: false,
+        outcome: {
+          phase: 'won',
+          winner: { target: '0x3', label: 'Page 3', question: 'Which page?' },
+        },
+      },
+    );
+    for (const said of [
+      { phase: 'invalid' } as const,
+      { phase: 'unavailable', status: 'ABSENT_PROVEN' } as const,
+      { phase: 'unavailable', status: 'MASKED' } as const,
+      { phase: 'unavailable', status: 'CONFLICT' } as const,
+      { phase: 'other-chain', network: 'Humanode', noRpc: false } as const,
+    ])
+      expect(nextOutcome(won, said, retry)).toEqual({ kept: false, outcome: { phase: 'failed' } });
+  });
+
+  it('a stale winner is told to the consumer (sameOutcome), and a fresh read clears it', () => {
+    const stale = nextOutcome(won, { phase: 'unavailable', status: 'UNKNOWN' }, retry).outcome;
+    expect(sameOutcome(won, stale)).toBe(false);
+    const fresh = nextOutcome(stale, { phase: 'shown', poll, result: result('PRESENT', 2) }, retry);
+    expect(fresh.outcome).toEqual(won);
+    expect(sameOutcome(stale, fresh.outcome)).toBe(false);
   });
 });
 

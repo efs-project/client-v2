@@ -3,8 +3,14 @@ import type { FolderRow, ParentRef } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import { settingLens } from './folder-model.ts';
-import { type FrontPageInput, frontPage, type PageRead, pageToRead } from './front-page.ts';
-import type { PollWinner } from './poll-model.ts';
+import {
+  type FrontPageInput,
+  frontPage,
+  type PageRead,
+  pageToRead,
+  placeWinner,
+} from './front-page.ts';
+import { nextOutcome, type PollWinner } from './poll-model.ts';
 import { WIKI_POLL } from './polls.ts';
 import { VIEW_POLL } from './view-model.ts';
 
@@ -87,6 +93,55 @@ describe('frontPage: Plain view', () => {
   it('shows the README and says why, and reads no page', () => {
     expect(frontPage(input({ plain: true }))).toEqual({ show: 'readme', why: 'plain' });
     expect(pageToRead(input({ plain: true }))).toBeUndefined();
+  });
+});
+
+describe('a successful read, then a failing re-read: the winner stays, said (PM 2026-12-10)', () => {
+  const poll = { poll: { question: WIN.question } } as never;
+  const read = {
+    phase: 'shown',
+    poll,
+    result: { status: 'PRESENT', winner: { index: 0, target: WIN.target, label: WIN.label } },
+  } as never;
+  const failing = { phase: 'unavailable', status: 'UNKNOWN' } as const;
+  const retry = () => {};
+  /** The outcome a setting poll hands on after its first read, then after a failing re-read. */
+  const afterFailingReread = () => {
+    const first = nextOutcome(undefined, read, retry);
+    const again = nextOutcome(first.outcome, failing, retry);
+    expect(first.kept).toBe(false);
+    expect(again.kept).toBe(true);
+    return again.outcome;
+  };
+
+  it('the front page: the chosen page is still shown, and the line says it couldn’t refresh', () => {
+    const outcome = afterFailingReread();
+    const front = frontPage(input({ outcome: outcome && { place: HERE, outcome } }));
+    expect(front).toEqual({
+      show: 'page',
+      winner: WIN,
+      blocks,
+      truncated: false,
+      stale: { retry },
+    });
+    // Its page is not read again: the same winner, the same read.
+    expect(pageToRead(input({ outcome: outcome && { place: HERE, outcome } }))).toEqual(WIN);
+    expect(en['files.wiki.front.stale']).toMatch(/couldn't be refreshed.*chain last told us/);
+  });
+
+  it('the look: its winner still applies (the theme stays), and the line says it couldn’t refresh', () => {
+    const outcome = afterFailingReread();
+    const look = outcome && { place: HERE, outcome };
+    expect(placeWinner(look, HERE)).toEqual(WIN);
+    expect(look?.outcome.phase === 'won' && look.outcome.stale?.retry).toBe(retry);
+    expect(en['files.view.stale']).toMatch(/couldn't be refreshed.*chain last told us/);
+  });
+
+  it('with no successful read first, each shows its default and says the poll couldn’t be read', () => {
+    const outcome = nextOutcome(undefined, failing, retry).outcome;
+    const at = outcome && { place: HERE, outcome };
+    expect(frontPage(input({ outcome: at }))).toEqual({ show: 'readme', why: 'poll-unreadable' });
+    expect(placeWinner(at, HERE)).toBeUndefined();
   });
 });
 

@@ -49,10 +49,46 @@ export interface PollWinner {
  * What a setting poll hands its setting's consumer: the winner, or that the poll failed (it can't
  * be counted, couldn't be read, or is counted where this site has no reader). A failure is never
  * a winner: the consumer shows what it shows without the setting, and says so.
+ *
+ * `stale` (PM 2026-12-10): a winner read successfully earlier, kept because a later read of the
+ * same poll failed for now (`keepsLastWinner`). The consumer still applies it, says the poll
+ * couldn't be refreshed and that this is what the chain last told us, and offers `retry`.
  */
 export type SettingOutcome =
-  | { readonly phase: 'won'; readonly winner: PollWinner }
+  | {
+      readonly phase: 'won';
+      readonly winner: PollWinner;
+      readonly stale?: { readonly retry: () => void };
+    }
   | { readonly phase: 'failed' };
+
+/**
+ * Whether a read of a setting poll that ended in `view` keeps the last winner (PM 2026-12-10):
+ * only after a successful read (`last` won), and only when this read failed for now (it threw,
+ * the SDK said UNKNOWN, or the count couldn't be read). A read that says something (the file isn't
+ * a poll, is gone, masked or conflicting, is counted where the site has no reader, or another
+ * winner) replaces it at once; with no successful read yet, a failure shows as one.
+ */
+export function keepsLastWinner(last: SettingOutcome | undefined, view: PollView): boolean {
+  if (last?.phase !== 'won') return false;
+  if (view.phase === 'unavailable') return view.status === 'UNKNOWN';
+  return view.phase === 'shown' && view.result.status !== 'PRESENT';
+}
+
+/**
+ * A setting poll's outcome after a read that ended in `view`, given the last one handed on
+ * (poll.ts #settle): the last winner kept and marked stale, with `retry` (`kept`: the poll shows
+ * what it last read, and says so); else the view's own outcome.
+ */
+export function nextOutcome(
+  last: SettingOutcome | undefined,
+  view: PollView,
+  retry: () => void,
+): { readonly kept: boolean; readonly outcome: SettingOutcome | undefined } {
+  if (last?.phase === 'won' && keepsLastWinner(last, view))
+    return { kept: true, outcome: { phase: 'won', winner: last.winner, stale: { retry } } };
+  return { kept: false, outcome: settingOutcome(view) };
+}
 
 /** A poll view's outcome for its setting; undefined while there is none yet (none or reading). */
 export function settingOutcome(view: PollView): SettingOutcome | undefined {
@@ -82,6 +118,7 @@ export function sameOutcome(a: SettingOutcome | undefined, b: SettingOutcome | u
   if (a.phase !== b.phase) return false;
   if (a.phase === 'failed' || b.phase === 'failed') return true;
   return (
+    (a.stale === undefined) === (b.stale === undefined) &&
     a.winner.target === b.winner.target &&
     a.winner.label === b.winner.label &&
     a.winner.question === b.winner.question
