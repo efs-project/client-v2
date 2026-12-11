@@ -5,11 +5,26 @@
 // root as a custom property, which app.css makes the page's scroll-padding: the browser then
 // scrolls a focused control clear of it. Web Awesome's own scroll-margin counts only the header and
 // location bar, and never reaches a control inside a shadow root (a wa-select's input).
+//
+// The stack is measured where its layout is done: in a ResizeObserver callback, which runs after
+// layout in the frame. A measure taken in the middle of a render once stuck for good: the shell
+// put the Files view's path bar in the location bar in place of the lens chip, measured while
+// the bar's elements had not drawn yet (69 px for 107 at 1280 px), and they drew before the next
+// frame. The observer, which reports only a size that differs from the one it last reported, saw
+// the location bar at 47 px both times and said nothing, so the 69 stayed until the window
+// changed size (every guest boot in Chromium and Firefox, some in WebKit).
 
 import type { OwnerScope } from '../platform/scope.ts';
 
 /** The custom property on the root that app.css turns into `scroll-padding-block-start`. */
 export const STICKY_INSET = '--efs-sticky-inset';
+
+/**
+ * Dispatched (bubbling) by whatever puts a part into the stack or takes one out where neither the
+ * page nor a part already in it changes size: the pane host, when the panes change arrangement
+ * (a tab strip coming or going).
+ */
+export const STICKY_STACK_EVENT = 'efs-sticky-stack';
 
 /** The parts of the stack, top to bottom; each sticks just under the ones before it. */
 function stackOf(page: Element): Element[] {
@@ -37,33 +52,57 @@ function sizeOf(parts: Iterable<Element>): number {
 
 /**
  * Keeps the root's {@link STICKY_INSET} equal to the stack's size for as long as `scope` lives.
- * It is measured again whenever the page or any part of the stack changes size, which covers a
- * part appearing (the banner, once there are saves; the tab strip, once the panes are tabs) as
- * that moves the page, and whenever focus moves within the page, in case one appeared without the
- * page changing size. `remeasure` is for the owner to call after rendering a part itself.
+ * One ResizeObserver watches the page and each part of the stack (its border box, what is
+ * summed), so any of them changing size measures again, in the frame it changes. `settle` is for
+ * the owner to call after rendering (a render may have put in a part, or changed one only for a
+ * moment): it brings in any new part and has the observer measure the whole stack at the next
+ * frame, whatever changed or didn't. A {@link STICKY_STACK_EVENT} from inside the page does the
+ * same. Focus moving within the page measures at once too, since the browser scrolls the control
+ * into view before the next frame, then settles.
  */
-export function followStickyInset(page: Element, scope: OwnerScope): { remeasure(): void } {
+export function followStickyInset(page: Element, scope: OwnerScope): { settle(): void } {
   const root = document.documentElement;
   let shown: string | undefined;
   let observed = new Set<Element>();
-  const observer = new ResizeObserver(() => remeasure());
-  observer.observe(page);
-  const remeasure = () => {
-    if (scope.signal.aborted) return;
+  /** The stack now, each part of it observed (and nothing that has left it). */
+  const watch = (): Set<Element> => {
     const parts = new Set(stackOf(page));
     for (const part of observed) if (!parts.has(part)) observer.unobserve(part);
-    for (const part of parts) if (!observed.has(part)) observer.observe(part);
+    for (const part of parts) {
+      if (!observed.has(part)) observer.observe(part, { box: 'border-box' });
+    }
     observed = parts;
-    const value = `${sizeOf(parts)}px`;
+    return parts;
+  };
+  const measure = () => {
+    if (scope.signal.aborted) return;
+    const value = `${sizeOf(watch())}px`;
     if (value === shown) return;
     shown = value;
     root.style.setProperty(STICKY_INSET, value);
   };
-  remeasure();
-  page.addEventListener('focusin', remeasure, { capture: true, signal: scope.signal });
+  const observer = new ResizeObserver(measure);
+  // A target observed anew is reported at the next frame (its last reported size starts at zero),
+  // even if it is the size it was: the page, never empty, is the one to ask that of.
+  const settle = () => {
+    if (scope.signal.aborted) return;
+    watch();
+    observer.unobserve(page);
+    observer.observe(page);
+  };
+  observer.observe(page);
+  page.addEventListener(STICKY_STACK_EVENT, settle, { signal: scope.signal });
+  page.addEventListener(
+    'focusin',
+    () => {
+      measure();
+      settle();
+    },
+    { capture: true, signal: scope.signal },
+  );
   scope.defer(() => {
     observer.disconnect();
     root.style.removeProperty(STICKY_INSET);
   });
-  return { remeasure };
+  return { settle };
 }

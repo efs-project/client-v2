@@ -1,5 +1,5 @@
 import { link } from '@efs/sdk';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { testChain } from './chain.ts';
 import { press } from './press.ts';
 import {
@@ -304,4 +304,170 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
   await expect
     .poll(() => page.locator('.efs-test-banner').evaluate((b) => b.getBoundingClientRect().bottom))
     .toBeLessThanOrEqual(0);
+});
+
+/**
+ * The sticky stack as the page lays it out now, measured here on its own: the stuck parts'
+ * heights summed, where the lowest one ends, and the root's --efs-sticky-inset
+ * (shell/sticky-inset.ts).
+ */
+const stack = (page: Page) =>
+  page.evaluate(() => {
+    const wa = document.querySelector('wa-page');
+    const parts = [
+      ...(wa?.shadowRoot?.querySelectorAll(
+        '[part~="banner"], [part~="header"], [part~="subheader"]',
+      ) ?? []),
+    ];
+    const strip = wa
+      ?.querySelector('efs-pane-host wa-tab-group.efs-pane-tabs')
+      ?.shadowRoot?.querySelector('[part~="nav"]');
+    if (strip) parts.push(strip);
+    const stuck = parts.filter((part) => getComputedStyle(part).position === 'sticky');
+    const boxes = stuck.map((part) => part.getBoundingClientRect());
+    return {
+      sum: boxes.reduce((sum, box) => sum + box.height, 0),
+      bottom: Math.max(0, ...boxes.map((box) => box.bottom)),
+      inset: Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--efs-sticky-inset'),
+      ),
+    };
+  });
+/** How far --efs-sticky-inset is from the stack it stands for, in CSS px (NaN while unset). */
+const insetOff = async (page: Page) => {
+  const { sum, inset } = await stack(page);
+  return sum > 0 ? Math.abs(inset - sum) : Number.NaN;
+};
+/** Two frames: what changed before this has been laid out, observed and measured. */
+const frames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+/** A fresh boot: a guest with nothing set up, or the realm root's listing (replayed). */
+const BOOTS: Record<string, (page: Page) => Promise<void>> = {
+  guest: async () => {},
+  listing: async (page) => {
+    const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
+    await chain.attach(page);
+    await serveConfig(page);
+    await serveDeployment(page, chain.deployment);
+  },
+};
+
+for (const [width, height] of [
+  [1280, 800],
+  [320, 568],
+] as const) {
+  for (const [boot, setUp] of Object.entries(BOOTS)) {
+    test(`${width}×${height}, fresh boot (${boot}): the sticky inset is the sticky stack's size, and stays so as the location bar fills (WCAG 2.4.11)`, async ({
+      page,
+    }) => {
+      // The shell measured the stack in the middle of a render, as it put the Files path bar into
+      // the location bar in place of the lens chip, before the bar's elements had drawn: 69 px
+      // for 107 at 1280 px. They drew before the next frame, so its ResizeObserver saw nothing
+      // change, and the 69 stayed until the window changed size (every guest boot in Chromium
+      // and Firefox, some in WebKit). The page's scroll-padding was then short of the stack.
+      await page.setViewportSize({ width, height });
+      await setUp(page);
+      await page.goto('./');
+      await booted(page);
+      await expect.poll(() => insetOff(page), 'right after boot').toBeLessThanOrEqual(1);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await frames(page);
+      await expect.poll(() => insetOff(page), 'once fonts settle').toBeLessThanOrEqual(1);
+      await expect(page.locator('wa-page efs-files-view wa-breadcrumb-item').first()).toBeVisible();
+      if (boot === 'listing') {
+        await expect(page.locator('efs-files-listing .efs-entry').first()).toBeAttached();
+      }
+      await frames(page);
+      await expect.poll(() => insetOff(page), 'once the path bar fills').toBeLessThanOrEqual(1);
+      // And it stays: nothing later moves it off the stack.
+      await frames(page);
+      expect(await insetOff(page)).toBeLessThanOrEqual(1);
+    });
+  }
+}
+
+test('the sticky inset follows the pane tab strip in and out of the stack as the panes change arrangement (WCAG 2.4.11)', async ({
+  page,
+}) => {
+  // Side by side there is no tab strip; at phone width the panes become tabs and their strip
+  // sticks under the location bar. It comes (and goes) a render after the width changes, once the
+  // pane host has laid the panes out again.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await BOOTS.listing?.(page);
+  await page.goto('./');
+  await booted(page);
+  await expect(page.locator('efs-files-listing .efs-entry').first()).toBeAttached();
+  const strip = page.locator('efs-pane-host wa-tab-group.efs-pane-tabs');
+  for (const [width, height, tabs] of [
+    [320, 568, 1],
+    [1280, 800, 0],
+    [390, 844, 1],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(strip).toHaveCount(tabs);
+    await frames(page);
+    await expect.poll(() => insetOff(page), `${width} px`).toBeLessThanOrEqual(1);
+    await frames(page);
+    expect(await insetOff(page)).toBeLessThanOrEqual(1);
+  }
+});
+
+/**
+ * Scrolls the page until `target` sits just under the stack's bottom edge, covered by it, then
+ * focuses it as a script or an app would (a dialog giving focus back, say); then where both are.
+ */
+async function focusUnderStack(page: Page, target: Locator) {
+  const { bottom } = await stack(page);
+  const box = await target.evaluate((element) => element.getBoundingClientRect().toJSON());
+  await page.evaluate((by) => scrollBy(0, by), box.bottom - (bottom - 1));
+  // Placed as asked: its bottom 1 px above the stack's, as after a scroll.
+  const placed = await target.evaluate((element) => element.getBoundingClientRect().bottom);
+  expect(Math.abs(placed - (bottom - 1))).toBeLessThanOrEqual(1);
+  await target.evaluate((element) => (element as HTMLElement).focus());
+  await expect(target).toBeFocused();
+  return {
+    top: await target.evaluate((element) => element.getBoundingClientRect().top),
+    bottom: (await stack(page)).bottom,
+  };
+}
+
+test('320 × 568, fresh boot: a control focused just under the sticky stack after a scroll comes out clear of it (WCAG 2.4.11)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await BOOTS.listing?.(page);
+  await page.goto('./');
+  await booted(page);
+  await press(page.locator('efs-pane-host wa-tab', { hasText: 'Files' }));
+  const open = page.locator('efs-files-listing .efs-entry .efs-entry-open').nth(2);
+  await expect(open).toBeVisible();
+  await frames(page);
+  const { top, bottom } = await focusUnderStack(page, open);
+  expect(top).toBeGreaterThanOrEqual(bottom);
+});
+
+test('1280 × 400, fresh guest boot: a control focused just under the sticky stack after a scroll comes out clear of it (WCAG 2.4.11)', async ({
+  page,
+}) => {
+  // Under 30rem tall (a laptop at 200% zoom, say) the page scrolls as a document under the stack.
+  // A guest's page has too little in it to scroll, so a block after the shell makes room,
+  // touching neither the page nor the stack: the inset stays what boot left it. The split's
+  // divider is the first control under the location bar.
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.goto('./');
+  await booted(page);
+  const divider = page.locator('efs-pane-host wa-split-panel > [part~="divider"]').first();
+  await expect(divider).toBeVisible();
+  await expect(page.locator('wa-page efs-files-view wa-breadcrumb-item').first()).toBeVisible();
+  await frames(page);
+  await page.evaluate(() => {
+    const room = document.createElement('div');
+    room.style.blockSize = '100vh';
+    document.body.append(room);
+  });
+  const { top, bottom } = await focusUnderStack(page, divider);
+  expect(top).toBeGreaterThanOrEqual(bottom);
 });

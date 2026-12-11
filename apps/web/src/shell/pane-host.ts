@@ -42,6 +42,7 @@ import {
 } from './apps.ts';
 import { frontTab } from './pane-tabs.ts';
 import { arrangePanes, firstWidth, groupFit, type PaneFit } from './pane-widths.ts';
+import { STICKY_STACK_EVENT } from './sticky-inset.ts';
 
 /** A view's minimum width side by side when it names none. */
 const MIN_PANE_REM = 18;
@@ -115,6 +116,8 @@ export class EfsPaneHost extends EfsElement {
   /** The arrangement last shown, and the view whose open dialog held it. */
   #shown: readonly Slot[] | undefined;
   #held: string | undefined;
+  /** The arrangement as last rendered, to tell the sticky stack when a tab strip may have changed. */
+  #laidOut: string | undefined;
   /** The element focused before a switch, to put focus back if the move dropped it. */
   #focused: Element | null = null;
   /**
@@ -491,6 +494,13 @@ export class EfsPaneHost extends EfsElement {
       });
     }
     this.#placeActions();
+    // Where panes are tabs their strip sticks under the location bar (app.css): a new
+    // arrangement can add or take away a strip with nothing else changing size.
+    const laidOut = this.#shown && slotsKey(this.#shown);
+    if (laidOut !== this.#laidOut) {
+      this.#laidOut = laidOut;
+      this.dispatchEvent(new Event(STICKY_STACK_EVENT, { bubbles: true }));
+    }
     const focused = this.#focused;
     this.#focused = null;
     if (!focused?.isConnected || this.contains(document.activeElement)) return;

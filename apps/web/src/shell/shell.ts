@@ -127,7 +127,7 @@ export class EfsShell extends EfsElement {
    */
   #initialView = innerWidth < MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
   /** Keeps the page's scroll-padding clear of its sticky stack (WCAG 2.4.11; sticky-inset.ts). */
-  #stickyInset: { remeasure(): void } | undefined;
+  #stickyInset: { settle(): void } | undefined;
   /**
    * Rows the saves banner holds, empty, from the first paint until the journal has been read
    * (banner-hint.ts): the settings record's hint, read once as the shell connects. Only ever goes
@@ -286,9 +286,11 @@ export class EfsShell extends EfsElement {
   }
 
   override updated(): void {
-    // <wa-page> exists from the first render on; any render may have added or removed the banner.
+    // <wa-page> exists from the first render on. A render may have put in or taken out a part of
+    // the sticky stack, or swapped what is in one (the location bar's lens chip for the Files path
+    // bar, whose elements draw a moment later): measured at the next frame, not now.
     const page = this.querySelector('wa-page');
-    if (this.#stickyInset) this.#stickyInset.remeasure();
+    if (this.#stickyInset) this.#stickyInset.settle();
     else if (page && this.#shellScope)
       this.#stickyInset = followStickyInset(page, this.#shellScope);
   }
