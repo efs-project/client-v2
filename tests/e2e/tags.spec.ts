@@ -9,6 +9,7 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview, SEEDED, save } from './edit-support.ts';
 import { fileAtRoot, openRoot, row } from './folder-support.ts';
 import { choose, press } from './press.ts';
+import { quiet } from './quiet.ts';
 import { booted, serveConfig, serveDeployment, showDetails } from './support.ts';
 import { fillTagPath, tagPathField } from './tag-path.ts';
 
@@ -224,8 +225,9 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/cars\/tesla/,
     );
-    // Its reads finish before the next link, so the recording holds all of them.
-    await settled(page);
+    // Its reads finish before the next link, so the recording holds all of them: the tag's and
+    // the listing's beside it, which has no mark of its own (quiet.ts).
+    await quiet(page, chain);
     chain.step('Cars/Tesla: folded to cars/tesla, and the address bar shows the canonical link');
 
     // The word fold (efs/fold/1, sdk-v2 fcf5779): a non-ASCII word needs the fold's data, loaded
@@ -235,7 +237,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/strasse\/tesla/,
     );
-    await settled(page);
+    await quiet(page, chain);
     chain.step('Straße/Tesla: the fold loaded on demand, folded, the canonical link shown');
 
     // The word as the link spelled it can hold what broke the rule. A lowercase word with a bidi
@@ -258,6 +260,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     );
     // Never a word page for a word the chain can't hold.
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
+    await quiet(page, chain);
     chain.step('a, U+202E, b, U+200D, c: refused by the fold, shown as U+ codes, in order');
 
     // The list release's word rules (sdk-v2 59bb9fb): a word's ASCII is only a–z, 0–9, - _ and .
@@ -275,6 +278,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
       );
     }
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
+    await quiet(page, chain);
     chain.step(
       'c++, inc. and -x: refused by the list release word rules, each reason named; nothing read',
     );
@@ -291,7 +295,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
       /No tag uses the word\W+vitalik\.eth\W+yet\./,
     );
     await expect(word.locator('efs-outcome, .efs-word-invalid')).toHaveCount(0);
-    await chain.idle(500);
+    await quiet(page, chain);
     chain.step('vitalik.eth: a tag, said not to be an address; nothing tagged');
   } finally {
     await chain.finish();
@@ -312,7 +316,7 @@ test('the word fold loads on demand: an ASCII link never fetches it; a cold load
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/cars\/tesla/,
     );
-    await settled(page);
+    await quiet(page, chain);
     expect(fold).toEqual([]);
     chain.step('cars/tesla/: an ASCII tag link opens with no fold chunk fetched');
 
@@ -326,7 +330,7 @@ test('the word fold loads on demand: an ASCII link never fetches it; a cold load
     await expect.poll(() => new URL(page.url()).hash).toBe('#/%C3%A9cole/notes/');
     expect(fold.length).toBeGreaterThan(0);
     await expect(preview(page).locator('.efs-preview-invalid')).toHaveCount(0);
-    await settled(page);
+    await quiet(page, chain);
     chain.step('École/notes/ cold: the fold loaded on demand, the tag opens, its link canonical');
   } finally {
     await chain.finish();
@@ -682,7 +686,7 @@ test("a tag saved in another tab shows in the file's open Tags once this tab is 
     // Coming back to this tab: it reads its open tag lists again.
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(fileTags.locator('.efs-file-tag', { hasText: '/later' })).toHaveCount(1);
-    await settled(page);
+    await quiet(page, chain);
     chain.step('Tagged /later elsewhere; this tab visible again: its Tags list /later, no reload');
   } finally {
     await chain.finish();
@@ -759,6 +763,7 @@ test('a typed spelling is kept and shown (typed names): the review says so, the 
     await expect(d.locator('.efs-tag-typed-keep')).toHaveCount(1);
     await press(d.locator('wa-button', { hasText: 'Cancel' }));
     await expect(d).not.toHaveAttribute('open');
+    await quiet(page, chain);
     chain.step('MUSIC/rock: the review says music changes from Music to MUSIC; Cancel');
   } finally {
     await chain.finish();
