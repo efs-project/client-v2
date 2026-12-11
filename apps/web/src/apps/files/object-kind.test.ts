@@ -4,7 +4,8 @@ import { dirname } from 'node:path';
 import { createEfs } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
 import { describeOutcome, LENS_TOO_WIDE } from '../../ui/outcome.ts';
-import { ownPlace } from './object-kind.ts';
+import { nameLensKey, ownPlace } from './object-kind.ts';
+import { linkState } from './target.ts';
 
 // The SDK's recorded fixture deployment (its default Lens is the seed author).
 const deployment = JSON.parse(
@@ -49,5 +50,35 @@ describe("ownPlace: a file's own place (you, then its creator, then that Lens)",
       },
     } as never;
     expect(() => ownPlace(broken, { owner: CREATOR, base: efs.lens.default })).toThrow('boom');
+  });
+});
+
+describe("nameLensKey: a name link's answer is keyed on the Lens it is looked up in (PM 2026-12-11)", () => {
+  const named = linkState({
+    kind: 'realm',
+    realm: { head: '', isDefault: true },
+    link: 'humanode/x.md',
+  });
+  if (named.status !== 'named') throw new Error('expected a name link');
+
+  it("is the reader's place Lens by its principals: a guest's, then the reader first", () => {
+    const guest = nameLensKey(efs, named, undefined);
+    expect(guest).toBe(efs.lens.default.principals.map((p) => p.toLowerCase()).join(','));
+    const reader = nameLensKey(efs, named, READER);
+    // Connecting changes the key, so "nothing is named that" is asked again in the new view.
+    expect(reader).not.toBe(guest);
+    expect(reader.split(',')[0]).toBe(efs.lens.principalOf(READER as never).toLowerCase());
+  });
+
+  it('a Lens the SDK refuses keys as refused, never a throw', () => {
+    const broken = {
+      lens: {
+        default: efs.lens.default,
+        place: () => {
+          throw Object.assign(new Error('too wide'), { name: 'EfsFault', code: 'LIMIT' });
+        },
+      },
+    } as never;
+    expect(nameLensKey(broken, named, READER)).toBe('refused');
   });
 });

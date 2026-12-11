@@ -484,7 +484,10 @@ export class EfsFilesView extends EfsElement {
     // up, opened and listed in the reader's own view, and the page says so, with no link carrying
     // the `@`. A place's tag lists still read in it, as before; its named entries don't.
     const l = linkState(location);
-    if (l.status === 'named') {
+    // A name nothing has in the reader's view shows the sub-path below it: said as at that place.
+    const shown = this.place?.get();
+    const fell = shown?.status === 'topic' && shown.fellFrom !== undefined;
+    if (l.status === 'named' && !fell) {
       return html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-not-applied">
         ${appIcon('circle-info')}<span>${t('files.lens.notAtPaths')}</span>
       </p>`;
@@ -494,7 +497,7 @@ export class EfsFilesView extends EfsElement {
         <a href=${formatRealmRoute(location.realm, mine)}>${t('files.lens.useMine')}</a>
       </p>
       ${
-        l.status === 'topic' && l.words
+        fell || (l.status === 'topic' && l.words)
           ? html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-not-applied">
               ${appIcon('circle-info')}<span>${t('files.lens.notAtPathEntries')}</span>
             </p>`
@@ -519,14 +522,17 @@ export class EfsFilesView extends EfsElement {
   /**
    * The link of what the reader sees (undefined outside a realm link): at a name link with `@`
    * the suggestion isn't applied (the page says so), so no link the bar writes carries it; a place
-   * link keeps it, its tag lists read in it (PM ruling).
+   * link keeps it, its tag lists read in it (PM ruling). At a name nothing has in the reader's
+   * view, what they see is the sub-path below it: its place link, with its slash (and the `@` as
+   * given, as a place link keeps it), while the address keeps the name link (PM 2026-12-11).
    */
   #shownLink(): string | undefined {
     const location = this.host.location.get();
     if (location.kind !== 'realm') return undefined;
-    return linkState(location).status === 'named'
-      ? (withoutLens(location.link) ?? location.link)
-      : location.link;
+    if (linkState(location).status !== 'named') return location.link;
+    const shown = this.place?.get();
+    if (shown?.status === 'topic' && shown.fellFrom !== undefined) return shown.canonical;
+    return withoutLens(location.link) ?? location.link;
   }
 
   /** The bar at rest: the breadcrumb, Copy link and the edit button. */

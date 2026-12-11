@@ -30,12 +30,12 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { computed, type ReadonlySignal, Signal, state } from '../../state/signals.ts';
+import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
 import { LENS_TOO_WIDE } from '../../ui/outcome.ts';
 import { placeLens, rootFolder } from './folder-model.ts';
 import { lookUpName } from './name-lookup.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
-import { type LinkState, linkState, placeLink, sameLink } from './target.ts';
+import { type LinkState, placeLink, sameLink } from './target.ts';
 
 export type ObjectKind =
   /** Not an object link (a revision link, the realm root, an app route): nothing to resolve. */
@@ -44,9 +44,15 @@ export type ObjectKind =
   | { readonly status: 'folder'; readonly folder: FolderRef }
   /**
    * A shared path (a topic's words): nobody owns it, and its named entries are listed like a
-   * folder's. Known from the link alone: no read.
+   * folder's. Known from the link alone: no read. `notNamed`: a name link found no entry of that
+   * name in the reader's view, so the same words as a sub-path are shown below it, while the
+   * address stays the name link (PM 2026-12-11: an absence is never written into the address).
    */
-  | { readonly status: 'path'; readonly path: PathRef }
+  | {
+      readonly status: 'path';
+      readonly path: PathRef;
+      readonly notNamed?: NotNamed;
+    }
   /** An address (a home): its owner as of the read, and the Lens to list it in (openHome's). */
   | { readonly status: 'home'; readonly home: HomeRef; readonly lens: Lens }
   /**
@@ -74,6 +80,15 @@ export type ObjectKind =
       readonly why: 'absent' | 'masked' | 'notFolder';
       readonly name: string;
     };
+
+/**
+ * A name link that found nothing named so in the reader's view: the name, and the parent path's
+ * words it was looked up at (undefined at the realm's root).
+ */
+export interface NotNamed {
+  readonly name: string;
+  readonly parent: readonly string[] | undefined;
+}
 
 const loadFiles = async () => import('@efs/sdk/files');
 
@@ -120,6 +135,25 @@ export function ownPlace(
     const fault = error as { readonly name?: unknown; readonly code?: unknown } | null;
     if (fault?.name === 'EfsFault' && fault.code === 'LIMIT') return LENS_TOO_WIDE;
     throw error;
+  }
+}
+
+/**
+ * The Lens a name link's name is looked up in (the reader's own place Lens at its parent: a
+ * suggested view isn't applied at a shared path yet), as its principals in order, lowercase: the
+ * name lookup's key. A Lens the SDK refuses (too wide) keys as such; the lookup says so.
+ */
+export function nameLensKey(
+  efs: Efs,
+  l: Extract<LinkState, { status: 'named' }>,
+  reader: string | undefined,
+): string {
+  try {
+    return placeLens(efs, l.parent ?? rootFolder(efs), reader)
+      .principals.map((p) => p.toLowerCase())
+      .join(',');
+  } catch {
+    return 'refused';
   }
 }
 
@@ -184,23 +218,30 @@ export function objectKindState(
     l.status === 'named'
       ? readerOf(host)
       : undefined;
-  const keyOf = (l: LinkState, reader: string | undefined) =>
-    l.status === 'target' || l.status === 'path' || l.status === 'home' || l.status === 'named'
-      ? `${l.canonical}|${reader ?? ''}`
-      : l.status;
+  // A name link's answer is keyed on the Lens its name is looked up in, by its principals (a
+  // Connect, a wallet restore, a lens edit change them): "nothing is named that" is the answer for
+  // one view only, and it is asked again in a new one.
+  const keyOf = (l: LinkState, reader: string | undefined, efs: Efs | undefined) =>
+    l.status === 'named'
+      ? `${l.canonical}|${reader ?? ''}|${efs ? nameLensKey(efs, l, reader) : ''}`
+      : l.status === 'target' || l.status === 'path' || l.status === 'home'
+        ? `${l.canonical}|${reader ?? ''}`
+        : l.status;
   const kind = computed<ObjectKind>(() => {
     const l = link.get();
     const efs = verifiedEfs(host.reader.get());
     const a = answer.get();
     if (l.status === 'path' || l.status === 'home' || l.status === 'named') {
-      return a.key === keyOf(l, readerFor(l)) && a.efs === efs ? a.kind : { status: 'pending' };
+      return a.key === keyOf(l, readerFor(l), efs) && a.efs === efs
+        ? a.kind
+        : { status: 'pending' };
     }
     if (l.status === 'topic')
       return l.words
         ? { status: 'path', path: { kind: 'path', words: l.words } }
         : { status: 'none' };
     if (l.status !== 'target' || l.target.kind !== 'file') return { status: 'none' };
-    if (a.key === keyOf(l, readerFor(l)) && a.efs === efs) return a.kind;
+    if (a.key === keyOf(l, readerFor(l), efs) && a.efs === efs) return a.kind;
     const folder =
       efs && efs === foldersFor ? folders.get(l.target.subject.toLowerCase()) : undefined;
     return folder ? { status: 'folder', folder } : { status: 'pending' };
@@ -212,7 +253,7 @@ export function objectKindState(
   const resolve = (efs: Efs | undefined, l: LinkState, reader: string | undefined) => {
     run?.dispose();
     run = undefined;
-    const key = keyOf(l, reader);
+    const key = keyOf(l, reader, efs);
     const set = (k: ObjectKind) => answer.set({ key, efs, kind: k });
     if (efs && l.status === 'path') {
       followPath(efs, l.link, reader, set);
@@ -383,8 +424,8 @@ export function objectKindState(
    * A name link (`#/humanode/README.md`, `#/notes`): the name is looked up first at its parent (a
    * shared path, else the realm's root), case kept, in that place's Lens. A file opens here and the
    * readable link stays in the address bar; a folder opens by its own link. Nothing named that (or
-   * hidden there): the same words as a sub-path, by its link with the trailing `/`. A read that
-   * can't answer says so (Try again), never falls through to the sub-path.
+   * hidden there): the same words as a sub-path are shown, and the address stays the name link. A
+   * read that can't answer says so (Try again), never falls through to the sub-path.
    */
   // A start link that is a name: where it landed is the start page too.
   const landed = (l: Extract<LinkState, { status: 'named' }>, to: string) => {
@@ -452,18 +493,19 @@ export function objectKindState(
             return;
           }
           case 'sub': {
-            // Said in Entries at the sub-path: nothing is named that at its parent. The address
-            // keeps its `@` as given; the path is still read in the reader's view.
-            const to = placeLink(answer.words, l.suggested);
-            landed(l, to);
-            nav.notNamedAt({
-              words: answer.words,
-              link: to,
-              pending: true,
-              name: l.name,
-              parent: l.parent?.words,
+            // Nothing is named that in this view: the sub-path is shown below the name link, and
+            // the address stays the name link as given, `@` included (PM 2026-12-11: an absence
+            // is never written into the address). The answer holds only for this view, keyed on
+            // its Lens: a Connect or a new view asks again, and a file named so then opens here.
+            // The lookup's answer says nothing about the sub-path itself (resolvePath's
+            // ABSENT_PROVEN is the name's segment only), so no link is replaced, even when the
+            // sub-path is a registered place.
+            landed(l, placeLink(answer.words, l.suggested));
+            set({
+              status: 'path',
+              path: { kind: 'path', words: answer.words },
+              notNamed: { name: l.name, parent: l.parent?.words },
             });
-            host.openLink(to, { replace: true });
             return;
           }
           case 'none':
@@ -528,27 +570,17 @@ export function objectKindState(
       replace: true,
     });
   };
-  // "Nothing is named that" lasts only for the redirect it explains: any other navigation, back
-  // to the same sub-path included, takes it away (PM 2026-12-09).
+  // A saved file's readable link not used before the person went elsewhere: dropped.
   effect(scope, () => {
     const where = host.location.get();
-    // A saved file's readable link not used before the person went elsewhere: dropped.
     nav.leftFor(where.kind === 'realm' ? where.link : undefined);
-    // Only the location is tracked: setting the line itself must not count as a navigation.
-    const fell = Signal.subtle.untrack(() => nav.notNamed.get());
-    if (!fell) return;
-    const here = where.kind === 'realm' ? where.link : undefined;
-    if (fell.pending && here === fell.link) nav.notNamedAt({ ...fell, pending: false });
-    // The name link itself is still the location until the redirect lands: kept until then.
-    else if (fell.pending && linkState(where).status === 'named') return;
-    else nav.notNamedAt(undefined);
   });
   effect(scope, () => {
     const efs = verifiedEfs(host.reader.get());
     const l = link.get();
     // An identity change reorders the view ("you first"): a file is read again under it.
     const reader = readerFor(l);
-    const key = `${keyOf(l, reader)}|${attempt}`;
+    const key = `${keyOf(l, reader, efs)}|${attempt}`;
     if (key === resolved && efs === resolvedEfs) return;
     // Another session (network, deployment): what was a folder there is unknown here.
     if (efs !== foldersFor) {

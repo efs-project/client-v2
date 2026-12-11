@@ -46,8 +46,8 @@ default fold; PM 2026-12-09):
 |---|---|
 | `#/humanode/` | the shared path `humanode/` (a tag that is also a path): its named entries, its look, its sub-paths |
 | `#/humanode/README.md` | the file named `README.md` at `humanode/`, case kept; the address bar keeps this link |
-| `#/humanode/getting-started` | a name first: when nothing at `humanode/` is named that, the sub-path `humanode/getting-started/` |
-| `#/notes` | the same at the realm's root: a name there first (a folder opens by its own link), else the path `notes/` |
+| `#/humanode/getting-started` | a name first: when nothing at `humanode/` is named that in the reader's view, the sub-path `humanode/getting-started/` is shown below it, and the address stays `#/humanode/getting-started` (PM 2026-12-11). Copy link there gives the place link with its slash |
+| `#/notes` | the same at the realm's root: a name there first (a folder opens by its own link), else the path `notes/` below it, the address kept |
 
 - **A place is written with its trailing `/`**: the address bar, Copy link, the location bar's
   words, the tree, sub-path rows and every tag link the app writes (`placeLink`, the SDK's
@@ -57,21 +57,37 @@ default fold; PM 2026-12-09):
   the file's object link. Opened that way, the Preview shows the file
   with its object link inside (drafts and the save banner key on it) and the address bar keeps the
   readable link; Entries lists the path beside it.
-- **A name looked up and not found** (or hidden there) opens the sub-path, by its link with the
-  slash. So does a name under a path nobody has registered (the SDK answers `NO_RECORD`): when the
-  listing's own read proves that path absent, nothing can be named there. When the sub-path is
-  empty, Entries says why: "Nothing is named `<name>` at `<parent>`". A read that can't answer says
-  so with Try again; it never falls through to the sub-path.
+- **A name looked up and not found** (or hidden there) shows the sub-path below it, and **the
+  address stays the name link as given**, `@` included (PM 2026-12-11, replacing the 2026-12-09
+  redirect to the place link: an absence is never written into the address). A file or folder
+  found by name is a thing found, and takes its link as above; "nothing has this name in your
+  view" isn't one: it depends on who is looking and when. So the answer is keyed on the reader's
+  Lens (its principals, as any name link's lookup is): a Connect, a wallet restore, a lens edit or
+  a new save asks again, and a file named so then opens at the same address with no further
+  press. Back, and the browser's own copy of the address, give the name link. The same holds for
+  a name under a path nobody has registered (the SDK answers `NO_RECORD`): when the listing's own
+  read proves that path absent, nothing can be named there. When the sub-path is empty, Entries
+  says why: "Nothing is named `<name>` at `<parent>`". A read that can't answer says so with Try
+  again; it never falls through to the sub-path.
+- **No name link is replaced by its sub-path's place link, even when that place is registered**
+  (`#/humanode/getting-started`, where `getting-started/` is a real place). The lookup's answer
+  can't prove it: the SDK's not-found answer (`resolvePath`'s `ABSENT_PROVEN`, "Segment `segment`
+  (0-based) has no entry under this Lens") speaks of the name's segment only, never of the
+  sub-path, and proving the place would take another read. The place link with its slash is still
+  what Copy link (and the last crumb) writes there, the unambiguous link to pass on; the address
+  bar keeps what was typed.
 - **A suggested view isn't applied at a shared path yet** (PM ruling, 2026-12-09). For a name link
   (`#/@…/guide/Mine.txt`) the name lookup, the file, the listing, the look and every write use the
   reader's own place Lens, as for any path, and the page says so in place of "The sender's
   suggested view": "This link suggests a view. Suggested views aren't applied at shared paths yet:
-  this is your view." The address keeps the `@` as given (a fall-through to the sub-path keeps it);
-  no link the page writes carries it, and a folder found by name opens by its object link without
-  it. A place link's tag lists still read in the suggested view, as before; its named entries
-  don't, and the page says that too. Object links (`#/@…/~efs/o/…`) are unchanged. Copy link
-  copies what the reader sees: at a name link, the link without the `@`; at a place link, the
-  link as given (its tag lists read in it). A suggestion makes a link another link: `#/@…/guide/`
+  this is your view." The address keeps the `@` as given, a name not found included; no link the
+  page writes for a name found carries it, and a folder found by name opens by its object link
+  without it. A place link's tag lists still read in the suggested view, as before (so do those of
+  the sub-path shown below a name not found, which the page says as at that place); its named
+  entries don't, and the page says that too. Object links (`#/@…/~efs/o/…`) are unchanged. Copy
+  link copies what the reader sees: at a name link, the link without the `@`; at a place link, the
+  link as given (its tag lists read in it); at a name not found, the sub-path's place link, as
+  given. A suggestion makes a link another link: `#/@…/guide/`
   is never the start page `#/guide/`.
 - **A file the app itself just saved at a path** opens by its readable link with the file it holds
   (its subject), never a fresh name lookup that may still lag the save. The tab keeps that until
@@ -87,8 +103,9 @@ default fold; PM 2026-12-09):
   `target.ts`). It is the person's own save (this browser's save journal, any tab), never a rename
   by another account seen in a re-read: that changes the Preview's name and leaves the address. An
   object link never moves; neither does a folder's address, which is always its object link.
-- **"Nothing is named `<name>`"** lasts only for the redirect it explains: any other navigation,
-  back to the same sub-path included, takes it away.
+- **"Nothing is named `<name>`"** lasts while the name link is open and nothing has that name:
+  any other navigation, the same sub-path by its place link included, takes it away, and so does
+  an answer in a new view that finds the name.
 - **A start link that is a name** (`#/Guide`) makes the place it lands on (`guide/`, or a folder
   found by name) the start page, on its Overview.
 - **Address links** (`#/0x…/…`) keep the home grammar: the names below an address, case kept. The

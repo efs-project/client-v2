@@ -576,13 +576,16 @@ export class EfsFilesListing extends EfsElement {
   }
 
   /**
-   * When a link's name wasn't at its parent and this sub-path opened instead, empty: says so, so a
-   * reader who typed `readme.md` for `README.md` isn't left at an empty place (PM 2026-12-09). A
-   * path with entries needs no word on it (a start link `#/guide` is just guide/).
+   * When a link's name isn't at its parent in the reader's view and this sub-path is shown below
+   * it, empty: says so, so a reader who typed `readme.md` for `README.md` isn't left at an empty
+   * place (PM 2026-12-09). A path with entries needs no word on it (a start link `#/guide` is just
+   * guide/). It lasts while the name link is open and nothing has that name (PM 2026-12-11).
    */
   #notNamedLine(folder: ParentRef, t: Translator['t']) {
-    const n = this.nav.notNamed.get();
-    if (!n || folder.kind !== 'path' || folder.words.join('/') !== n.words.join('/'))
+    const kind = this.object.kind.get();
+    if (kind.status !== 'path' || !kind.notNamed) return nothing;
+    const n = kind.notNamed;
+    if (folder.kind !== 'path' || folder.words.join('/') !== kind.path.words.join('/'))
       return nothing;
     return html`<p class="efs-entries-notice efs-entries-not-named" role="status">
       ${

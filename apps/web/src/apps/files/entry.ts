@@ -341,10 +341,17 @@ function canonicalLinks(host: AppHost, link: ReadonlySignal<LinkState>, scope: O
     const now = link.get();
     const location = host.location.get();
     if (location.kind !== 'realm') return;
-    // A file opened by its readable link keeps that link (its object link is only inside).
+    // A file opened by its readable link keeps that link (its object link is only inside); so
+    // does a name nothing has in the reader's view, shown as the sub-path below it (an absence is
+    // never written into the address, PM 2026-12-11).
     const shown = now.status === 'target' ? (now.readable ?? now.canonical) : undefined;
     const canonical =
-      shown ?? (now.status === 'topic' || now.status === 'named' ? now.canonical : undefined);
+      shown ??
+      (now.status === 'topic'
+        ? (now.fellFrom ?? now.canonical)
+        : now.status === 'named'
+          ? now.canonical
+          : undefined);
     if (canonical !== undefined && canonical !== location.link) {
       queueMicrotask(() => host.openLink(canonical, { replace: true }));
     }
