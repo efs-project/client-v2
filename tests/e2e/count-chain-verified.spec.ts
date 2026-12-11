@@ -391,7 +391,7 @@ test('a poll counted on 5234 with all three pins holding says "Verified unique h
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
     // No test wording on the poll's own mark and lines (its gate, the reason, where it is counted).
     const own = poll(page).locator(
-      '.efs-poll-mark, .efs-poll-gate, .efs-poll-gate-reason, .efs-poll-counted',
+      '.efs-poll-mark, .efs-poll-who, .efs-poll-gate, .efs-poll-gate-reason, .efs-poll-counted',
     );
     await expect(own.first()).toBeVisible();
     for (const text of await own.allInnerTexts()) expect(text).not.toMatch(/test/i);
@@ -603,10 +603,11 @@ test('a poll counting an earlier Biomapper generation keeps its label, says so, 
     });
     await open(page, chain);
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
-    await expect(poll(page).locator('.efs-poll-gate')).toContainText(
-      'This poll counts an earlier Biomapper generation: only accounts verified in that generation can vote in it.',
+    // Said once, in the who line (the gate sentence that repeated it is gone).
+    await expect(poll(page).locator('.efs-poll-who')).toHaveText(
+      'Open to humans verified in an earlier Biomapper generation · one person, one vote',
     );
-    await expect(poll(page).locator('.efs-poll-gate')).not.toContainText(/current generation/);
+    await expect(poll(page).locator('.efs-poll-gate')).toHaveCount(0);
     await connect(page);
     await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(
       "This poll's gate doesn't let your account vote.",

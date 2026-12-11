@@ -2,6 +2,7 @@ import type { FolderRow } from '@efs/sdk/files';
 import type { VotePlanResult, VoteSendResult } from '@efs/sdk/integrations/biomapper';
 import { describe, expect, it } from 'vitest';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
+import en from '../../ui/messages/en.json' with { type: 'json' };
 import {
   coins,
   countedOn,
@@ -9,6 +10,7 @@ import {
   decidedCopy,
   elsewhereOf,
   gateCopy,
+  gateSentence,
   pollFacts,
   pollNotice,
   pollRow,
@@ -113,8 +115,48 @@ describe('pollFacts: who can vote (by the gate label), what it decides, standing
     });
     expect(pollFacts(verified(true), undefined)).toEqual({
       who: 'files.poll.who.verified',
-      standing: 'files.poll.standing',
+      standing: 'files.poll.standingPlain',
     });
+  });
+});
+
+describe('the facts carry what the gate sentence said, once (PM 2026-12-10)', () => {
+  const verified = (currentGeneration: boolean) =>
+    ({
+      label: 'VERIFIED_HUMANS',
+      kind: 'eligibility',
+      name: 'x',
+      generation: 5n,
+      currentGeneration,
+    }) as const;
+  const test = { label: 'TEST', kind: 'eligibility', name: 'x' } as const;
+  const custom = { label: 'CUSTOM' } as never;
+  const unknown = { label: 'UNKNOWN', reason: { code: 'X' } } as never;
+  const text = (id: string | undefined) => (id ? (en as Record<string, string>)[id] : undefined);
+
+  it('the sentence stays only for a custom or unknown gate', () => {
+    expect(gateSentence(verified(true))).toBeUndefined();
+    expect(gateSentence(verified(false))).toBeUndefined();
+    expect(gateSentence(test)).toBeUndefined();
+    expect(gateSentence(custom)).toBe('files.poll.gate.custom');
+    expect(gateSentence(unknown)).toBe('files.poll.gate.unknown');
+  });
+  it('who verifies: the mark beside the title names Humanode Biomapper', () => {
+    expect(text(gateCopy(verified(true)).mark)).toContain('Humanode Biomapper');
+  });
+  it('an earlier generation: the who line says so', () => {
+    expect(text(pollFacts(verified(false), 'look').who)).toContain('earlier Biomapper generation');
+  });
+  it('a test poll: the who line says its votes are not people', () => {
+    expect(text(pollFacts(test, 'look').who)).toContain('its votes are not people');
+  });
+  it('a plain poll’s facts never say applies, shown or look', () => {
+    for (const gate of [verified(true), verified(false), test, custom, unknown]) {
+      const facts = pollFacts(gate, undefined);
+      for (const id of [facts.who, facts.decides, facts.standing])
+        expect(text(id) ?? '').not.toMatch(/appl|shown|look/i);
+    }
+    expect(pollFacts(test, undefined).standing).toBe('files.poll.standingPlain');
   });
 });
 

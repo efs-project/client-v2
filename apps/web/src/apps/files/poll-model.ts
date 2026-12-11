@@ -172,8 +172,20 @@ export function pollFacts(gate: GateLabel, decides: PollDecides | undefined): Po
   return {
     who: gateCopy(gate).who,
     ...(decides === 'look' ? { decides: 'files.poll.decides.look' as const } : {}),
-    standing: 'files.poll.standing',
+    // A plain poll applies nothing: its line never says "applies" (PM 2026-12-10).
+    standing: decides === 'look' ? 'files.poll.standing' : 'files.poll.standingPlain',
   };
+}
+
+/**
+ * The gate's longer sentence under the facts, only where "Who can vote" can't carry it (PM
+ * 2026-12-10): a custom gate (it counts, but this app can't say who may vote) and an unknown one
+ * (with its reason and Try again). For the others every fact it held is on screen once already:
+ * who verifies (the mark beside the title names Humanode Biomapper), an earlier Biomapper
+ * generation (the who line), and that a test poll's votes are not people (the who line).
+ */
+export function gateSentence(gate: GateLabel): MessageId | undefined {
+  return gate.label === 'CUSTOM' || gate.label === 'UNKNOWN' ? gateCopy(gate).line : undefined;
 }
 
 /** What the page offers the connected account, from its eligibility as the SDK read it. */

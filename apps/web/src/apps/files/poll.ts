@@ -48,6 +48,7 @@ import {
   type Elsewhere,
   elsewhereOf,
   gateCopy,
+  gateSentence,
   loadBiomapper,
   type PollView,
   pollFacts,
@@ -375,6 +376,10 @@ export class EfsFilesPoll extends EfsElement {
     }
     const after = next.result.voter?.eligibility;
     const changed = after !== before;
+    // A newer poll read in full: marks not shown yet (not verified, or unread) are read again with
+    // it, so an account verified meanwhile gets its mark without a reload ("Check again").
+    this.#markScope.abort();
+    this.#markScope = new AbortController();
     this.#view.set(next);
     this.#setWinner({ target: next.result.winner.target, label: next.result.winner.label });
     const action = this.#action.get();
@@ -667,6 +672,7 @@ export class EfsFilesPoll extends EfsElement {
     elsewhere: Elsewhere | undefined,
   ) {
     const copy = gateCopy(poll.gate);
+    const sentence = gateSentence(poll.gate);
     const plain = this.#plain();
     const title =
       plain === undefined ? t('files.poll.title') : t('files.poll.plain.title', { name: plain });
@@ -764,9 +770,11 @@ export class EfsFilesPoll extends EfsElement {
       </div>
       <p class="efs-poll-question">${label(poll.poll.question)}</p>
       ${this.#facts(poll, t, this.#markContext(poll, elsewhere, t))}
-      <p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>
-        ${t(copy.line)}
-      </p>
+      ${
+        sentence
+          ? html`<p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>${t(sentence)}</p>`
+          : nothing
+      }
       ${counted ? html`<p class="efs-quiet efs-poll-counted">${t(counted.id, counted.values)}</p>` : nothing}
       ${
         copy.reason
