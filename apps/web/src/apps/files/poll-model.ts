@@ -46,9 +46,15 @@ export interface PollWinner {
 }
 
 /**
- * What a setting poll hands its setting's consumer: the winner, or that the poll failed (it can't
- * be counted, couldn't be read, or is counted where this site has no reader). A failure is never
- * a winner: the consumer shows what it shows without the setting, and says so.
+ * What a setting poll hands its setting's consumer: the winner, that the winner changes nothing,
+ * or that the poll failed (it can't be counted, couldn't be read, or is counted where this site
+ * has no reader). A failure is never a winner: the consumer shows what it shows without the
+ * setting, and says so.
+ *
+ * `no-change` (sdk-v2 fcf5779): the winning choice stands for no revision (its `target` absent: a
+ * text-only choice, its label alone). The SDK's word: "a winner with no target has no effect, so
+ * what the poll decides shows as it would with no poll". A valid outcome, never a failure: the
+ * consumer shows what it shows without the poll, and says nothing of a failure.
  *
  * `stale` (PM 2026-12-10): a winner read successfully earlier, kept because a later read of the
  * same poll failed for now (`keepsLastWinner`). The consumer still applies it, says the poll
@@ -60,6 +66,7 @@ export type SettingOutcome =
       readonly winner: PollWinner;
       readonly stale?: { readonly retry: () => void };
     }
+  | { readonly phase: 'no-change'; readonly label: string; readonly question: string }
   | { readonly phase: 'failed' };
 
 /**
@@ -96,21 +103,17 @@ export function settingOutcome(view: PollView): SettingOutcome | undefined {
     case 'none':
     case 'reading':
       return undefined;
-    case 'shown':
-      // A choice may stand for nothing since sdk-v2 fcf5779 (`target` absent: its label alone, and
-      // a poll it wins has no effect). A setting poll's choices all stand for a file (this form
-      // writes them so), so one that doesn't is shown as a failed setting, never an empty one.
-      // REVENDOR(B): words of its own for a winner with no effect, if a setting poll can have one.
-      return view.result.status === 'PRESENT' && view.result.winner.target !== undefined
-        ? {
-            phase: 'won',
-            winner: {
-              target: view.result.winner.target,
-              label: view.result.winner.label,
-              question: view.poll.poll.question,
-            },
-          }
-        : { phase: 'failed' };
+    case 'shown': {
+      if (view.result.status !== 'PRESENT') return { phase: 'failed' };
+      const { winner } = view.result;
+      const question = view.poll.poll.question;
+      // A choice may stand for nothing since sdk-v2 fcf5779 (`target` absent: its label alone).
+      // A poll it wins has no effect: the setting shows as it would with no poll (this form writes
+      // a target for every choice, but a poll file from elsewhere need not).
+      return winner.target === undefined
+        ? { phase: 'no-change', label: winner.label, question }
+        : { phase: 'won', winner: { target: winner.target, label: winner.label, question } };
+    }
     default:
       return { phase: 'failed' };
   }
@@ -121,6 +124,13 @@ export function sameOutcome(a: SettingOutcome | undefined, b: SettingOutcome | u
   if (a === undefined || b === undefined) return a === b;
   if (a.phase !== b.phase) return false;
   if (a.phase === 'failed' || b.phase === 'failed') return true;
+  if (a.phase === 'no-change' || b.phase === 'no-change')
+    return (
+      a.phase === 'no-change' &&
+      b.phase === 'no-change' &&
+      a.label === b.label &&
+      a.question === b.question
+    );
   return (
     (a.stale === undefined) === (b.stale === undefined) &&
     a.winner.target === b.winner.target &&
@@ -567,6 +577,12 @@ export interface SendOutcome {
   readonly variant: 'success' | 'warning' | 'danger' | 'neutral';
   readonly reread: boolean;
   readonly locked: boolean;
+  /**
+   * The vote's transaction, once the wallet has answered one (sdk-v2 9130aa8: every result after
+   * that carries it, AMBIGUOUS when it can): shown with the outcome, copyable, so a vote whose
+   * fate isn't known yet can be looked up ("check this transaction").
+   */
+  readonly txHash?: string;
 }
 
 /**
@@ -577,6 +593,15 @@ export function sendOutcome(
   r: VoteSendResult,
   action: 'vote' | 'retract',
   elsewhere?: string,
+): SendOutcome {
+  const said = sendSaid(r, action, elsewhere);
+  return 'txHash' in r && r.txHash !== undefined ? { ...said, txHash: r.txHash } : said;
+}
+
+function sendSaid(
+  r: VoteSendResult,
+  action: 'vote' | 'retract',
+  elsewhere: string | undefined,
 ): SendOutcome {
   const network = elsewhere ?? '';
   switch (r.status) {
@@ -614,7 +639,13 @@ export function sendOutcome(
           }
         : { message: 'files.poll.notSent', variant: 'neutral', reread: false, locked: false };
     case 'AMBIGUOUS':
-      return { message: 'files.poll.ambiguous', variant: 'warning', reread: false, locked: true };
+      // The wallet may have sent it. With the hash it answered: "check this transaction".
+      return {
+        message: r.txHash !== undefined ? 'files.poll.ambiguousTx' : 'files.poll.ambiguous',
+        variant: 'warning',
+        reread: false,
+        locked: true,
+      };
   }
 }
 

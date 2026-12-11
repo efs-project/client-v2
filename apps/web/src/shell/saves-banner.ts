@@ -15,6 +15,7 @@ import { EfsElement, html, live, nothing, repeat } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { pressedOnce } from '../ui/press-once.ts';
+import { txHashLine } from '../ui/tx-hash.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
@@ -24,11 +25,13 @@ import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
   finalityWait,
+  holderRow,
   isFault,
   type SaveAction,
   saveAction,
   saveMessage,
   saveValues,
+  sentTx,
   shownOutcome,
   thrownOutcome,
 } from './save-outcome.ts';
@@ -94,6 +97,7 @@ const PRIMARY: Partial<Record<SaveAction, MessageId>> = {
   'send-again': 'saves.sendAgain',
   retry: 'saves.retry',
   reopen: 'saves.reopen',
+  'send-anyway': 'saves.sendAnyway',
 };
 
 export class EfsSavesBanner extends EfsElement {
@@ -290,11 +294,16 @@ export class EfsSavesBanner extends EfsElement {
     }
   }
 
-  #resume(p: SequenceProgress): void {
+  /**
+   * Continue, Send again, Try again; and Send anyway past an unanswered earlier request
+   * (`passHold`: its planId, NONCE_IN_FLIGHT), the person's choice once they've rejected it.
+   */
+  #resume(p: SequenceProgress, passHold?: Hex): void {
     void this.#act(p, (writer, id) => {
       markEach('efs:send');
       return writer.resume(id, {
         batch: this.batch ?? 'auto',
+        ...(passHold ? { passHold } : {}),
         onProgress: (now, event) => {
           if (event.kind === 'wallet-answer') {
             this.#answered.set(answerCopy(event.reason));
@@ -339,6 +348,7 @@ export class EfsSavesBanner extends EfsElement {
     action: SaveAction | undefined,
     t: Translator['t'],
     asking = false,
+    passHold?: Hex,
   ) {
     // The RESPLIT ask ends "Continue?": its button says just that.
     const label = asking ? 'saves.resplitContinue' : action ? PRIMARY[action] : undefined;
@@ -346,12 +356,18 @@ export class EfsSavesBanner extends EfsElement {
     return html`<wa-button
       size="s"
       variant="brand"
-      class=${action === 'reopen' ? 'efs-save-reopen' : 'efs-save-continue'}
+      class=${
+        action === 'reopen'
+          ? 'efs-save-reopen'
+          : action === 'send-anyway'
+            ? 'efs-save-continue efs-save-send-anyway'
+            : 'efs-save-continue'
+      }
       ?loading=${this.#busy.get() === p.sequenceId}
       .disabled=${live(this.#busy.get() !== undefined)}
       @click=${(e: Event) => {
         if (action === 'reopen') void this.#reopen(p);
-        else this.#resume(p);
+        else this.#resume(p, action === 'send-anyway' ? passHold : undefined);
         // Busy with this save means the press started it (#act claims before it awaits).
         if (this.#busy.get() === p.sequenceId) pressedOnce(e);
       }}
@@ -386,6 +402,13 @@ export class EfsSavesBanner extends EfsElement {
         : saveAction(outcome);
     const notice = this.#notices.get().get(p.sequenceId);
     const open = this.#open.get().has(p.sequenceId.toLowerCase());
+    // Held by an earlier save's ledger nonce: Show takes the person to that save's row.
+    const holder = holderRow(
+      outcome,
+      p.sequenceId,
+      listed.status === 'READY' ? listed.saves : undefined,
+    );
+    const tx = sentTx(p);
     const done = outcome.kind === 'saved';
     // The network is deciding: nothing to press, and stopping would be refused (a part is in flight).
     const settling =
@@ -393,13 +416,15 @@ export class EfsSavesBanner extends EfsElement {
       outcome.kind === 'checking' ||
       outcome.kind === 'wallet-lost' ||
       outcome.kind === 'undone-checking' ||
-      outcome.kind === 'funds-late';
-    // A reorg, a lost wallet connection or a funds refusal too late to resend is worth a warning
-    // while it settles, with the warning's icon.
+      outcome.kind === 'funds-late' ||
+      outcome.kind === 'reverted';
+    // A reorg, a lost wallet connection, a funds refusal too late to resend or a part that failed
+    // on chain is worth a warning while it settles, with the warning's icon.
     const calm =
       outcome.kind !== 'undone-checking' &&
       outcome.kind !== 'wallet-lost' &&
-      outcome.kind !== 'funds-late';
+      outcome.kind !== 'funds-late' &&
+      outcome.kind !== 'reverted';
     const variant = done || (settling && calm) ? 'success' : 'warning';
     const local = 'network' in this.network && onLocalChain(this.network.network);
     const message = damaged
@@ -426,7 +451,18 @@ export class EfsSavesBanner extends EfsElement {
       >
       <div class="efs-save-row">
         <div class="efs-save-text" ?data-open=${open}>
-          <p class="efs-save-message" id=${`efs-save-${p.sequenceId}`}>${message}</p>
+          <p class="efs-save-message"><span id=${`efs-save-${p.sequenceId}`}>${message}</span>${
+            holder
+              ? html` <button
+                  type="button"
+                  class="efs-save-show-holder"
+                  @click=${() => this.focusSave(holder)}
+                >
+                  ${t('save.nonceShow')}
+                </button>`
+              : nothing
+          }</p>
+          ${tx ? txHashLine(tx, t) : nothing}
           ${noticeLines(p.notices).map(
             (line) => html`<p class="efs-quiet efs-save-notice">${t(line.id, line.values)}</p>`,
           )}
@@ -447,7 +483,13 @@ export class EfsSavesBanner extends EfsElement {
         </div>
         ${this.#more(p.sequenceId, open, t)}
         <div class="efs-save-actions">
-          ${this.#primary(p, action, t, asking)}
+          ${this.#primary(
+            p,
+            action,
+            t,
+            asking,
+            outcome.kind === 'nonce-held' ? outcome.holder.planId : undefined,
+          )}
           ${
             asking
               ? html`<wa-button

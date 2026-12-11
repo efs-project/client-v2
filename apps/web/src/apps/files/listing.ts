@@ -421,7 +421,8 @@ export class EfsFilesListing extends EfsElement {
       o.kind === 'not-through' ||
       o.kind === 'undone' ||
       o.kind === 'undone-checking' ||
-      o.kind === 'changed';
+      o.kind === 'changed' ||
+      o.kind === 'reverted';
     if (pending?.sequenceId === p.sequenceId) {
       if (p.state === 'COMPLETE') {
         this.#pendingRemoval = undefined;

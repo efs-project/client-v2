@@ -5,6 +5,7 @@ import {
   KNOWN_COUNTERS,
   KNOWN_GATES,
   MAX_CHOICES,
+  MAX_POLL_BYTES,
   parsePoll,
 } from '@efs/sdk/integrations/biomapper';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +15,7 @@ import {
   checkDraft,
   choiceCeiling,
   choiceFiles,
+  draftCount,
   draftFileName,
   draftPoll,
   filesFor,
@@ -218,6 +220,7 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
       labels: [undefined, undefined],
       targets: [undefined, undefined],
       gate: undefined,
+      whole: undefined,
       ok: true,
     });
   });
@@ -302,26 +305,66 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
       ],
     });
     expect(checkDraft(at, input).ok).toBe(true);
-    // REVENDOR(B): the poll file's size is its only limit now, and a real count (key, label, scope)
-    // is longer than the field check's stand-in: a question at the stand-in's edge passes
-    // checkDraft and is then refused by encodePoll. checkDraft should check the whole poll with
-    // its real count; until then this reads the bytes back a little inside the edge.
-    const inside = draft({ ...at, question: 'q'.repeat(q - 256) });
-    const bytes = encodePoll(
-      draftPoll(
-        inside,
-        {
-          key: 'k',
-          chainId: 31337,
-          counter: TEST_POLL.counter,
-          gate: TEST_POLL.gate,
-          label: 'TEST',
-          scope: { kind: 'fixed', scope: TEST_POLL.scope },
-        },
-        TEST_POLL.scope,
-      ),
-    );
-    expect(parsePoll(bytes).ok).toBe(true);
+  });
+
+  // The form's check is exact (sdk-v2 fcf5779: the file's size is the poll's only limit): with the
+  // count the poll is written with, the edge the form finds is the edge encodePoll has. A refusal
+  // at Review that the form said was fine can't happen; one byte past it the form says so.
+  it('at the edge of the poll file, the form and encodePoll agree, on every gate', () => {
+    const gates = [
+      // A local TEST gate: its scope fixed by the config.
+      {
+        key: 'k',
+        chainId: 31337,
+        counter: TEST_POLL.counter,
+        gate: TEST_POLL.gate,
+        label: 'TEST' as const,
+        scope: { kind: 'fixed' as const, scope: TEST_POLL.scope },
+      },
+      // Biomapper on a long chain id: its scope (the generation) is read only at Review.
+      {
+        key: 'b',
+        chainId: 26_001_993,
+        counter: TEST_POLL.counter,
+        gate: TEST_POLL.gate,
+        label: 'VERIFIED_HUMANS' as const,
+        scope: { kind: 'generation' as const, log: TEST_POLL.gate },
+      },
+    ];
+    for (const gate of gates) {
+      const checked: CheckInput = { ...input, count: draftCount(gate) };
+      const at = (n: number) =>
+        draft({
+          question: 'q'.repeat(n),
+          choices: [
+            { id: 1, label: 'Soup', target: rev(1) },
+            { id: 2, label: 'Salad', target: rev(2) },
+            { id: 3, label: 'l'.repeat(2000), target: rev(3) },
+          ],
+        });
+      // The longest question the form passes, by asking it.
+      let lo = 1;
+      let hi = 70_000;
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (checkDraft(at(mid), checked).ok) lo = mid;
+        else hi = mid;
+      }
+      // The generation read at Review: any 32-byte word (here, not the stand-in's).
+      const scope = gate.scope.kind === 'fixed' ? gate.scope.scope : `0x${'7f'.repeat(32)}`;
+      const edge = encodePoll(draftPoll(at(lo), gate, scope));
+      expect(edge.length).toBe(MAX_POLL_BYTES);
+      expect(parsePoll(edge).ok).toBe(true);
+      // One more: the form says the poll is too large (every field passes), and encodePoll refuses.
+      const over = checkDraft(at(lo + 1), checked);
+      expect(over).toMatchObject({
+        question: undefined,
+        whole: 'files.pollStart.tooLarge',
+        ok: false,
+      });
+      expect(() => encodePoll(draftPoll(at(lo + 1), gate, scope))).toThrow();
+    }
+    expect(en['files.pollStart.tooLarge']).toContain('too large');
   });
 
   it('two choices for one file: the later one says so', () => {

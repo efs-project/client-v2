@@ -13,7 +13,6 @@ import {
   expect,
   fileLink,
   objectLink,
-  pauseClock,
   preview,
   SEEDED,
   save,
@@ -1435,16 +1434,15 @@ test('a part declined mid-upload, scrolled down: the row says "Partially saved (
   }
 });
 
-test('the same big file into two folders: the second waits until the first is final, then sends', async ({
+test('the same big file into two folders, the second while the first confirms: sent at once, never held', async ({
   page,
 }) => {
   const chain = await testChain(
     'client-upload-same-bytes',
-    'The realm root (with docs/ by anvil #0); upload big.txt (150 KiB: a content part, then the name), then the same bytes into docs/ while the first is confirming. Its content part is the same publication, so the SDK holds the save back (ALREADY_ATTEMPTED, its twin the first save): the review says an earlier save with the same contents is still confirming, and Send waits. After 64 blocks the first is final, and Send sends the second (its content part goes out again, then the name).',
+    'The realm root (with docs/ by anvil #0); upload big.txt (150 KiB: a content part, then the name), then the same bytes into docs/ while the first is confirming. Its content part is the same publication, but the first save is committed: since sdk-v2 fcf5779 a committed twin holds no content part (only one still on its way does), so the second is sent at once (its content part goes out again, then the name) and lands.',
   );
   try {
     await withDocs(chain);
-    await chain.startClock(page);
     await openRoot(page, chain);
     await entries(page)
       .locator('input.efs-upload-input')
@@ -1466,31 +1464,12 @@ test('the same big file into two folders: the second waits until the first is fi
       .setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: TWO_PARTS });
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await press(send(page));
-    const note = dialog(page).locator('.efs-review-not-sent');
-    await expect(note).toContainText(
-      "Part of this save matches an earlier save that's still confirming. You can send this once that one has",
-    );
-    await expect(note).not.toContainText(/nothing was saved/i);
-    await expect(send(page)).toHaveAttribute('disabled', '');
-    expect(sendRequests(chain), 'held back before the wallet').toHaveLength(2);
-    chain.step('The same bytes into docs/: held back (ALREADY_ATTEMPTED); its new save stopped');
-
-    // Finality: 64 more blocks on anvil, then the saves' next check (12 s).
-    await pauseClock(page);
-    await chain.idle();
-    await chain.control?.mine(64);
-    await page.clock.fastForward(12_000);
-    chain.step('64 blocks later, the saves check again: the first save is final');
-    await expect(note).toContainText(
-      'The earlier save it matches has confirmed. You can send this now.',
-    );
-    await page.clock.resume();
-    await expect(send(page)).not.toHaveAttribute('disabled');
-    await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(row(page, 'big.txt')).toBeVisible();
     expect(sendRequests(chain)).toHaveLength(4);
-    chain.step('Send: a new save, both parts sent; big.txt is listed in docs/');
+    chain.step(
+      'The same bytes into docs/: never held; both parts sent; big.txt is listed in docs/',
+    );
   } finally {
     await chain.finish();
   }

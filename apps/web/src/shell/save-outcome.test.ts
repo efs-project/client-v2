@@ -7,16 +7,20 @@ import {
   feeScheduleCopy,
   finalityWait,
   GENERIC_STOP_CODES,
+  holderRow,
   isFault,
+  nonceShown,
   OWN_STOP_CODES,
   SAVE_MESSAGE,
   saveAction,
   saveMessage,
   saveOutcome,
   saveValues,
+  sentTx,
   shownOutcome,
   thrownOutcome,
 } from './save-outcome.ts';
+import { rowSave, saveLevel } from './save-row-state.ts';
 
 const p = (over: Partial<SequenceProgress>): SequenceProgress =>
   ({
@@ -778,5 +782,188 @@ describe('saveOutcome', () => {
       'saves.resplitContinue',
     ])
       expect(en).toHaveProperty(id);
+  });
+});
+
+// The double-send hold (sdk-v2 3d1b08f + 99463f3): the reasons exactly as the SDK's nonceReason
+// writes them (send.ts), never invented ones.
+describe('the double-send hold (NONCE_IN_FLIGHT)', () => {
+  const holderPlan = `0x${'aa'.repeat(32)}` as const;
+  const holderSave = `0x${'bb'.repeat(32)}` as const;
+  const unanswered = {
+    code: 'NONCE_IN_FLIGHT',
+    retry: 'after-review',
+    nonceHolder: {
+      planId: holderPlan,
+      stage: 'SUBMISSION_POSSIBLE',
+      sequenceId: holderSave,
+      nonce: 7n,
+      why: 'unchecked',
+      unanswered: true,
+    },
+  } as const;
+  const pending = {
+    code: 'NONCE_IN_FLIGHT',
+    retry: 'transient',
+    nonceHolder: {
+      planId: holderPlan,
+      stage: 'SUBMITTED',
+      sequenceId: holderSave,
+      nonce: 7n,
+      why: 'pending',
+    },
+  } as const;
+  const unchecked = {
+    code: 'NONCE_IN_FLIGHT',
+    retry: 'transient',
+    nonceHolder: { planId: holderPlan, stage: 'SUBMITTED', nonce: 7n, why: 'unchecked' },
+  } as const;
+  const holder = p({ sequenceId: holderSave, state: 'IN_FLIGHT' });
+
+  it('is a stop with words of its own, never said generically', () => {
+    expect(OWN_STOP_CODES).toContain('NONCE_IN_FLIGHT');
+    expect(Object.keys(GENERIC_STOP_CODES)).not.toContain('NONCE_IN_FLIGHT');
+  });
+
+  it('unanswered: "reject the earlier request in your wallet", and Send anyway names the holder', () => {
+    const o = saveOutcome(p({ reason: unanswered as never }));
+    expect(o).toEqual({
+      kind: 'nonce-held',
+      committed: 0,
+      total: 1,
+      holder: unanswered.nonceHolder,
+    });
+    expect(saveMessage(o)).toBe('save.nonceUnanswered');
+    expect(en['save.nonceUnanswered']).toContain('Reject the earlier request in your wallet');
+    expect(en['save.nonceUnanswered']).toContain('Send anyway');
+    expect(en['save.nonceUnanswered']).toContain('Nothing was sent.');
+    // Send anyway is offered only here, and passes the holder's planId (passHold).
+    expect(saveAction(o)).toBe('send-anyway');
+    expect(nonceShown(o, [])).toEqual({ passHold: holderPlan, listed: false });
+    expect(nonceShown(o, [holder])).toEqual({ passHold: holderPlan, listed: true });
+    // It never goes by itself: the person acts (here, in the wallet first).
+    expect(saveLevel(o)).toBe('needs');
+    // Partly saved: said as partial, with the same ask.
+    const part = saveOutcome(
+      p({ state: 'PARTIAL', committed: 1, total: 3, reason: unanswered as never }),
+    );
+    expect(saveMessage(part)).toBe('save.nonceUnansweredPart');
+    expect(saveValues(part, (a) => a, String, 'en')).toEqual({ committed: 1, total: 3 });
+    expect(saveAction(part)).toBe('send-anyway');
+  });
+
+  it('answered (still on its way): this one waits for the earlier save, which Show finds; no Send anyway', () => {
+    const o = saveOutcome(p({ reason: pending as never }));
+    expect(o.kind).toBe('nonce-held');
+    expect(saveMessage(o)).toBe('save.nonceWaiting');
+    expect(en['save.nonceWaiting']).toContain('this one waits for it');
+    expect(en['save.nonceWaiting']).not.toMatch(/reject|anyway/i);
+    // Sent again by the person's press (the SDK holds it again while the earlier one is pending).
+    expect(saveAction(o)).toBe('retry');
+    expect(nonceShown(o, [holder])).toEqual({ listed: true });
+    expect(nonceShown(o, [])).toEqual({ listed: false });
+    // Show, in the banner: the holder's own row, when it's listed and isn't this one.
+    expect(holderRow(o, `0x${'01'.repeat(32)}`, [holder])).toBe(holderSave);
+    expect(holderRow(o, `0x${'01'.repeat(32)}`, [])).toBeUndefined();
+    expect(holderRow(o, holderSave, [holder])).toBeUndefined();
+    const part = saveOutcome(
+      p({ state: 'PARTIAL', committed: 2, total: 3, reason: pending as never }),
+    );
+    expect(saveMessage(part)).toBe('save.nonceWaitingPart');
+    expect(saveAction(part)).toBe('continue');
+    // Its receipt couldn't be read: held anyway (fail closed), said as such; no save named.
+    const u = saveOutcome(p({ reason: unchecked as never }));
+    expect(saveMessage(u)).toBe('save.nonceUnchecked');
+    expect(saveAction(u)).toBe('retry');
+    expect(holderRow(u, '', [holder])).toBeUndefined();
+    expect(nonceShown(u, [holder])).toEqual({ listed: false });
+  });
+
+  it('without nonceHolder (an older journal) it is said by its retry class', () => {
+    expect(
+      saveOutcome(p({ reason: { code: 'NONCE_IN_FLIGHT', retry: 'transient' } as never })),
+    ).toEqual({ kind: 'not-sent', code: 'NONCE_IN_FLIGHT', canRetry: true });
+  });
+
+  it('every new word is in the catalog', () => {
+    for (const id of [
+      'save.nonceUnanswered',
+      'save.nonceUnansweredPart',
+      'save.nonceWaiting',
+      'save.nonceWaitingPart',
+      'save.nonceUnchecked',
+      'save.nonceUncheckedPart',
+      'save.nonceShow',
+      'save.nonceListed',
+      'saves.sendAnyway',
+      'save.reverted',
+      'save.revertedPart',
+      'save.tx',
+      'save.txShortened',
+      'save.txCopy',
+      'save.txCopied',
+      'save.txCopyFailed',
+    ])
+      expect(en).toHaveProperty(id);
+  });
+});
+
+// SequenceProgress.current's txHash and receipt (sdk-v2 3d1b08f): a report, never a stage.
+describe('a sent part: its hash, and a receipt that says reverted', () => {
+  const hash = `0x${'cd'.repeat(32)}` as const;
+  const block = { blockNumber: 12n, blockHash: `0x${'ef'.repeat(32)}` } as const;
+  const inFlight = (receipt?: unknown, over: Partial<SequenceProgress> = {}) =>
+    p({
+      state: 'IN_FLIGHT',
+      current: {
+        index: 0,
+        stage: 'SUBMITTED',
+        txHash: hash,
+        ...(receipt ? { receipt } : {}),
+      } as never,
+      ...over,
+    });
+
+  it('says "failed" as soon as the receipt says reverted, before finality, with nothing to press', () => {
+    const o = saveOutcome(inFlight({ status: 'reverted', at: block }));
+    expect(o).toEqual({ kind: 'reverted', committed: 0, total: 1 });
+    expect(saveMessage(o)).toBe('save.reverted');
+    expect(en['save.reverted']).toMatch(/^Failed/);
+    expect(saveAction(o)).toBeUndefined();
+    // It settles by itself (EXPIRED, then Send again): warned, never "saving".
+    expect(saveLevel(o)).toBe('checking');
+    // A listing row says it failed, never "Checking".
+    expect(rowSave([inFlight({ status: 'reverted', at: block })])).toMatchObject({
+      level: 'checking',
+      id: 'files.pending.failed',
+    });
+    // A later part: partly saved, which part failed.
+    const part = saveOutcome(
+      inFlight({ status: 'reverted', at: block }, { committed: 1, total: 2 }),
+    );
+    expect(saveMessage(part)).toBe('save.revertedPart');
+    expect(saveValues(part, (a) => a, String, 'en')).toEqual({ committed: 1, total: 2, part: 2 });
+  });
+
+  it('a mined success, no receipt yet, or a reorg is as before', () => {
+    expect(saveOutcome(inFlight({ status: 'success', at: block })).kind).toBe('checking');
+    expect(saveOutcome(inFlight({ status: 'none', readAt: 1 })).kind).toBe('checking');
+    expect(saveOutcome(inFlight()).kind).toBe('checking');
+    expect(
+      saveOutcome(
+        inFlight(
+          { status: 'reverted', at: block },
+          { reason: { code: 'REORGED', retry: 'transient' } as never },
+        ),
+      ).kind,
+    ).toBe('undone-checking');
+  });
+
+  it('the hash is shown while a part is current, never once the save is complete or stopped', () => {
+    expect(sentTx(inFlight())).toBe(hash);
+    expect(sentTx(inFlight(undefined, { state: 'PARTIAL' }))).toBe(hash);
+    expect(sentTx(inFlight(undefined, { state: 'COMPLETE' }))).toBeUndefined();
+    expect(sentTx(inFlight(undefined, { state: 'ABANDONED' }))).toBeUndefined();
+    expect(sentTx(p({ state: 'IN_FLIGHT' }))).toBeUndefined();
   });
 });

@@ -227,6 +227,12 @@ export interface DraftCheck {
   readonly labels: readonly (MessageId | undefined)[];
   readonly targets: readonly (MessageId | undefined)[];
   readonly gate: MessageId | undefined;
+  /**
+   * Every field passes, but the SDK refuses the poll as a whole: its file, as it will be written,
+   * is over the format's size (MAX_POLL_BYTES, its only limit since sdk-v2 fcf5779), or has more
+   * choices than MAX_CHOICES. Said as typed, so Review never refuses what the form let through.
+   */
+  readonly whole: MessageId | undefined;
   readonly ok: boolean;
 }
 
@@ -246,10 +252,9 @@ export function pollChecker(encodePoll: (poll: PollFile) => Uint8Array): CheckPo
 }
 
 // Stand-ins the SDK's check is asked about one field at a time: each passes the format, so a
-// refusal is the field's own. They are never written anywhere.
-// REVENDOR(B): since sdk-v2 fcf5779 the poll file's size (MAX_POLL_BYTES) is its only limit, and
-// a real count (key, label, scope) is longer than STAND_IN_COUNT: a draft at the edge passes here
-// and encodePoll then refuses the real poll. The last check should use the real count.
+// refusal is the field's own. They are never written anywhere. The poll's size (MAX_POLL_BYTES) is
+// its only limit (sdk-v2 fcf5779), so every check is made with the count the poll will be written
+// with (`CheckInput.count`, draftCount) once a gate is picked: the whole-poll check is then exact.
 const word = (n: number) =>
   `0x${n.toString(16).padStart(64, '0')}` as NonNullable<PollChoice['target']>;
 const address = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as `0x${string}`;
@@ -260,15 +265,34 @@ const STAND_IN_COUNT: PollFile['count'] = {
   gate: address(2),
   scope: word(0),
 };
-const standIn = (over: Partial<Pick<PollFile, 'question' | 'choices'>>): PollFile => ({
+const standIn = (
+  over: Partial<Pick<PollFile, 'question' | 'choices'>>,
+  count: PollFile['count'] = STAND_IN_COUNT,
+): PollFile => ({
   format: 'efs-poll/1',
   question: over.question ?? 'Q',
   choices: over.choices ?? [
     { label: 'A', target: word(1) },
     { label: 'B', target: word(2) },
   ],
-  count: STAND_IN_COUNT,
+  count,
 });
+
+/**
+ * The count a poll counted through `gate` is written with, in `scope` (draftPoll's). Before the
+ * scope is known (a Biomapper generation is read at Review), a stand-in of the same length: a scope
+ * is always one 32-byte word, written lower-case (encodePoll), so the poll's bytes are as long as
+ * they will be. The form's check is then exact: what it passes, encodePoll takes.
+ */
+export function draftCount(gate: StartGate, scope?: string): PollFile['count'] {
+  return {
+    kind: 'counter',
+    chainId: gate.chainId,
+    counter: gate.counter as `0x${string}`,
+    gate: gate.gate as `0x${string}`,
+    scope: (scope ?? (gate.scope.kind === 'fixed' ? gate.scope.scope : word(0))) as `0x${string}`,
+  };
+}
 
 /** The poll file's entry name for a draft's name. */
 export const pollFileName = (name: string): string => `${name}${POLL_SUFFIX}`;
@@ -283,6 +307,11 @@ const clean = (text: string): string => text.trim();
 export interface CheckInput {
   readonly checkName: (name: string) => NameCheck;
   readonly checkPoll: CheckPoll;
+  /**
+   * The count the poll will be written with (draftCount, for the gate picked); a stand-in until a
+   * gate is picked (the gate is then needed anyway).
+   */
+  readonly count?: PollFile['count'];
   /** The folder's pages (ChoiceFile.page revisions): a front-page poll's choices must be these. */
   readonly pages?: ReadonlySet<string>;
 }
@@ -313,19 +342,22 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
   const question: MessageId | undefined =
     q === ''
       ? 'files.pollStart.question.required'
-      : input.checkPoll(standIn({ question: q }))
+      : input.checkPoll(standIn({ question: q }, input.count))
         ? undefined
         : 'files.pollStart.question.tooLong';
   const labels = draft.choices.map((c): MessageId | undefined => {
     const label = clean(c.label);
     if (label === '') return 'files.pollStart.choice.labelRequired';
     return input.checkPoll(
-      standIn({
-        choices: [
-          { label, target: word(1) },
-          { label: 'B', target: word(2) },
-        ],
-      }),
+      standIn(
+        {
+          choices: [
+            { label, target: word(1) },
+            { label: 'B', target: word(2) },
+          ],
+        },
+        input.count,
+      ),
     )
       ? undefined
       : 'files.pollStart.choice.labelTooLong';
@@ -347,20 +379,26 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
     gate === undefined &&
     labels.every((m) => m === undefined) &&
     targets.every((m) => m === undefined);
-  // Last, the whole poll as the SDK will see it (with a stand-in count): what the fields can't say
-  // one at a time (the choice count, say) is refused here.
-  const ok =
+  // Last, the whole poll as the SDK will write it (its count too, once a gate is picked): what the
+  // fields can't say one at a time (the whole file's size, the choice count) is refused here, and
+  // said, as typed.
+  const whole =
     fields &&
-    input.checkPoll(
-      standIn({
-        question: q,
-        choices: draft.choices.map((c) => ({
-          label: clean(c.label),
-          target: c.target as NonNullable<PollChoice['target']>,
-        })),
-      }),
-    );
-  return { name, question, labels, targets, gate, ok };
+    !input.checkPoll(
+      standIn(
+        {
+          question: q,
+          choices: draft.choices.map((c) => ({
+            label: clean(c.label),
+            target: c.target as NonNullable<PollChoice['target']>,
+          })),
+        },
+        input.count,
+      ),
+    )
+      ? 'files.pollStart.tooLarge'
+      : undefined;
+  return { name, question, labels, targets, gate, whole, ok: fields && whole === undefined };
 }
 
 /** A poll as its review shows it: the words the form wrote, and who can vote, in words. */
@@ -384,13 +422,7 @@ export function draftPoll(draft: PollDraft, gate: StartGate, scope: string): Pol
       label: clean(c.label),
       target: c.target as NonNullable<PollChoice['target']>,
     })),
-    count: {
-      kind: 'counter',
-      chainId: gate.chainId,
-      counter: gate.counter as `0x${string}`,
-      gate: gate.gate as `0x${string}`,
-      scope: scope as `0x${string}`,
-    },
+    count: draftCount(gate, scope),
   };
 }
 

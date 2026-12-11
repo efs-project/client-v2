@@ -41,6 +41,8 @@ export function saveLevel(o: SaveOutcome): SaveLevel {
     case 'wallet-lost':
     case 'undone-checking':
     case 'funds-late':
+    // Failed on chain (a reverted receipt): settles by itself to "didn't go through" (EXPIRED).
+    case 'reverted':
       return 'checking';
     case 'partial':
     case 'declined':
@@ -62,6 +64,8 @@ export function saveLevel(o: SaveOutcome): SaveLevel {
     case 'nothing-new':
     case 'resplit':
     case 'damaged':
+    // Waits for an earlier save, and never goes by itself: the person sends it again.
+    case 'nonce-held':
       return 'needs';
   }
 }
@@ -120,7 +124,10 @@ function wordsOf(
     case 'saving':
       return { id: 'files.pending', values: {} };
     case 'checking':
-      return { id: 'files.pending.checking', values: {} };
+      // A reverted receipt failed already: said as such, never "checking".
+      return outcome.kind === 'reverted'
+        ? { id: 'files.pending.failed', values: {} }
+        : { id: 'files.pending.checking', values: {} };
     // A race lost to another save leaves its parts on chain, but "your edit wasn't saved".
     case 'needs':
       return p.committed > 0 && outcome.kind !== 'changed'

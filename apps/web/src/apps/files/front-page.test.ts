@@ -62,6 +62,18 @@ describe('frontPage: the winner replaces the README', () => {
 });
 
 describe('frontPage: every failure shows the README, says so, and never a fallback winner', () => {
+  it('a winner that stands for no page (a text-only choice): the README, no line, as with no poll', () => {
+    const none = input({
+      outcome: {
+        place: HERE,
+        outcome: { phase: 'no-change', label: 'Keep the README', question: 'Which page?' },
+      },
+    });
+    expect(frontPage(none)).toEqual({ show: 'readme' });
+    expect(pageToRead(none)).toBeUndefined();
+    expect(placeWinner(none.outcome, HERE)).toBeUndefined();
+  });
+
   it('a poll that is invalid, unreadable or counted elsewhere: the README and the line', () => {
     const failed = input({ outcome: { place: HERE, outcome: { phase: 'failed' } } });
     expect(frontPage(failed)).toEqual({ show: 'readme', why: 'poll-unreadable' });

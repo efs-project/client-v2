@@ -1062,6 +1062,45 @@ span.efs-entry-open {
   display: inline-block;
 }
 
+/* "Show the earlier save" (a save held by another's ledger nonce): a link-like button in the
+   row's words, so the row keeps its one height. */
+.efs-save-show-holder {
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--wa-focus-ring);
+    outline-offset: var(--wa-focus-ring-offset);
+  }
+}
+
+/* A sent part's transaction hash (ui/tx-hash.ts): its words, the short hash, Copy, on one line
+   when they fit. */
+.efs-tx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--wa-space-2xs);
+}
+
+/* Copy keeps to the line's height (at least the 24 px target), so a banner row's two lines hold
+   it. */
+.efs-tx-copy::part(button) {
+  block-size: max(24px, 1lh);
+}
+
+/* The whole hash, shown when Copy is refused: selectable, and broken anywhere at 320 px. */
+.efs-tx-whole {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 /* One button's height (wa-button size="s": the same formula at the same font size), reserved. */
 .efs-save-actions {
   grid-area: actions;

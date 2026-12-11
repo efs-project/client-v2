@@ -10,6 +10,8 @@
 // - A poll that is invalid, unreadable, or counted where this site has no reader shows the README,
 //   and says the front-page poll couldn't be read. So does a winning page that can't be shown (with
 //   its label). Nothing else ever stands in as the winner.
+// - A winner that stands for no page (a text-only choice, sdk-v2 fcf5779) has no effect: the
+//   README, with no line, as with no poll.
 // - Plain view shows the README.
 
 import type { PlaceOutcome } from './governance.ts';
@@ -94,6 +96,8 @@ export function frontPage(i: FrontPageInput): FrontPage {
   const outcome = i.outcome?.place === i.place ? i.outcome.outcome : undefined;
   if (!outcome) return { show: 'waiting' };
   if (outcome.phase === 'failed') return { show: 'readme', why: 'poll-unreadable' };
+  // The winner stands for no page (a text-only choice): as with no poll, the README, no line.
+  if (outcome.phase === 'no-change') return { show: 'readme' };
   const winner = outcome.winner;
   // A read for an earlier winner is no read of this one.
   const page = i.page?.target === winner.target ? i.page : undefined;

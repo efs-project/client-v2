@@ -29,6 +29,7 @@ import {
   type ChoiceFile,
   checkDraft,
   choiceCeiling,
+  draftCount,
   draftFileName,
   draftPoll,
   filesFor,
@@ -280,7 +281,12 @@ export class EfsFilesPollStart extends EfsElement {
     this.#tried.set(true);
     const ask = this.#ask.get();
     if (!ask) return;
-    const check = checkDraft(this.#draft.get(), { ...loaded, pages: pagesOf(ask.files) });
+    const picked = gates.find((g) => g.key === this.#draft.get().gate);
+    const check = checkDraft(this.#draft.get(), {
+      ...loaded,
+      pages: pagesOf(ask.files),
+      ...(picked ? { count: draftCount(picked) } : {}),
+    });
     if (!check.ok) {
       this.#said.set(this.host.translator.t('files.pollStart.fix'));
       await this.updateComplete;
@@ -375,7 +381,15 @@ export class EfsFilesPollStart extends EfsElement {
   #form(loaded: Loaded, ask: PollStartAsk, gates: readonly StartGate[]) {
     const t = this.host.translator.t.bind(this.host.translator);
     const d = this.#draft.get();
-    const check = checkDraft(d, { ...loaded, pages: pagesOf(ask.files) });
+    const gateValue = d.gate ?? (gates.length === 1 ? gates[0]?.key : undefined);
+    // Checked with the count the poll will be written with (the gate picked): the form's word on
+    // the poll's size is exact, so Review never refuses a draft the form let through.
+    const picked = gates.find((g) => g.key === gateValue);
+    const check = checkDraft(d, {
+      ...loaded,
+      pages: pagesOf(ask.files),
+      ...(picked ? { count: draftCount(picked) } : {}),
+    });
     // The files a choice can stand for: the folder's, or its pages for a front-page poll.
     const files = filesFor(ask.files, d.decides);
     const offer = frontPageOffer(ask.files, ask.frontPagePoll === true);
@@ -390,7 +404,6 @@ export class EfsFilesPollStart extends EfsElement {
       tried || !(m?.endsWith('.required') || m?.endsWith('Required')) ? m : undefined;
     const nameSaid = shown(check.name);
     const questionSaid = shown(check.question);
-    const gateValue = d.gate ?? (gates.length === 1 ? gates[0]?.key : undefined);
     if (gateValue !== d.gate) queueMicrotask(() => this.#edit({ gate: gateValue }));
     return html`<div class="wa-stack wa-gap-m efs-poll-start-form">
         <p class="efs-poll-start-intro">${t('files.pollStart.intro', { folder: ask.folderName })}</p>
@@ -597,6 +610,19 @@ export class EfsFilesPollStart extends EfsElement {
           })}
           ${tried && gateValue === undefined ? this.#hint(check.gate) : nothing}
         </wa-radio-group>
+        ${
+          // The poll as a whole is too large for its file (every field passing): said as typed.
+          check.whole
+            ? html`<p
+                class="efs-field-error efs-poll-start-whole"
+                role="alert"
+                tabindex="-1"
+                data-invalid
+              >
+                ${appIcon('circle-exclamation')} ${t(check.whole)}
+              </p>`
+            : nothing
+        }
         ${
           scoping.phase === 'reading'
             ? html`<p class="wa-cluster wa-gap-xs" role="status">

@@ -1,18 +1,18 @@
-// A save the SDK holds back because one of its parts is the same publication as an earlier save's
-// part still confirming (ALREADY_ATTEMPTED with a twin). Only all of it being the same makes it
-// the same save (save-content.ts, save-hold.ts twinStanding), never touching the same file:
+// Two saves sharing a content part, the second sent while the first is confirming (committed, not
+// final). Since sdk-v2 fcf5779 a COMMITTED twin no longer holds a content part (send.ts
+// inFlightTwin: its ledger nonce is spent, and the repeat only adds an occurrence and postings, as
+// it would once the twin is final); a twin still on its way does (and NONCE_IN_FLIGHT holds every
+// save behind it, nonce-hold.spec.ts). So, where these cases used to be held (ALREADY_ATTEMPTED,
+// "Part of this save matches an earlier save that's still confirming", Check again, 64 blocks):
 //
 // (a) a big text file saved, then saved again with only its last line changed, while the first
-//     save is confirming: both saves edit one file and share their first content part. The review
-//     says part of it matches an earlier save, offers Check again, and Send once that one is
-//     final; the second version then saves and reads back. (Before: "This is already being
-//     saved. Waiting for it to confirm.", no Check again, Send never back: Cancel was the only
-//     way out, and the edit wasn't saved.)
-// (b) two different files sharing their first 40 KiB, uploaded back to back: the same words, and
-//     both land.
+//     save is confirming: both saves edit one file and share their first content part. The second
+//     is sent at once, never held, and its version reads back (and on a fresh load).
+// (b) two different files sharing their first 40 KiB, uploaded back to back: the second is sent at
+//     once, and both land and read back.
 //
-// Live only (e2e-live-chain): no transcripts are recorded for it. Finality is 64 blocks on anvil,
-// mined here; the test chain never ticks on its own.
+// Live only (e2e-live-chain): no transcripts are recorded for it. The test chain never ticks on
+// its own, so the first save stays confirming throughout.
 
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
@@ -46,11 +46,9 @@ const BIG = lines(560, 'line');
 const FIRST = `${BIG}Last line: first version.\n`;
 const SECOND = `${BIG}Last line: second version.\n`;
 
-const MATCHES =
-  "Part of this save matches an earlier save that's still confirming. You can send this once that one has.";
-const CONFIRMED = 'The earlier save it matches has confirmed. You can send this now.';
+const HELD = /matches an earlier save|already being saved|Nothing was saved/i;
 
-test('a big file saved again with only its end changed, while the first confirms: true words, Check again, then the second version saves', async ({
+test('a big file saved again with only its end changed, while the first confirms: sent at once, never held, and the second version saves', async ({
   page,
 }) => {
   const chain = await testChain('live-save-held-edit', 'live only');
@@ -71,30 +69,12 @@ test('a big file saved again with only its end changed, while the first confirms
     await press(preview(page).locator('wa-button.efs-edit-start'));
     await page.locator('textarea.efs-edit-text').fill(SECOND);
     const second = await openReview(page, chain);
-    const sendButton = second.locator('wa-button.efs-review-send');
-    await press(sendButton);
-    const note = second.locator('.efs-review-not-sent');
-    await expect(note).toContainText(MATCHES);
-    await expect(note).not.toContainText(/already being saved/i);
-    await expect(note).not.toContainText(/nothing was saved/i);
-    await expect(sendButton).toHaveAttribute('disabled', '');
-    expect(sendRequests(chain), 'held back before the wallet').toHaveLength(firstSends);
-    const checkAgain = note.locator('wa-button.efs-held-check');
-    await expect(checkAgain).toBeVisible();
-    // Still confirming: Check again says so again, and Send stays off.
-    await press(checkAgain);
-    await expect(note).toContainText(MATCHES);
-    await expect(sendButton).toHaveAttribute('disabled', '');
-
-    // The first save turns final (64 blocks on anvil): Check again lets this one go.
-    await chain.idle();
-    await chain.control?.mine(64);
-    await press(checkAgain);
-    await expect(note).toContainText(CONFIRMED);
-    await expect(sendButton).not.toHaveAttribute('disabled');
-    await press(sendButton);
+    await press(second.locator('wa-button.efs-review-send'));
+    // Never held: the shared content part's twin is committed (sdk-v2 fcf5779).
     await expect(reviewDialog(page)).toHaveCount(0);
-    await expect(save(page, 'confirming')).toContainText('Saved · confirming');
+    await expect(page.locator('.efs-review-not-sent')).toHaveCount(0);
+    await expect(save(page, 'confirming')).toHaveCount(2);
+    await expect(page.locator('efs-saves-banner')).not.toContainText(HELD);
     expect(sendRequests(chain).length).toBeGreaterThan(firstSends);
 
     // The second version is the one saved, and reads back.
@@ -110,7 +90,7 @@ test('a big file saved again with only its end changed, while the first confirms
   }
 });
 
-test('two different files sharing their first 40 KiB, uploaded back to back: the second waits for the first with the same words, and both land', async ({
+test('two different files sharing their first 40 KiB, uploaded back to back: the second is sent at once, and both land', async ({
   page,
 }) => {
   const chain = await testChain('live-save-held-two-files', 'live only');
@@ -130,19 +110,10 @@ test('two different files sharing their first 40 KiB, uploaded back to back: the
     const firstSends = sendRequests(chain).length;
 
     await upload('beta.txt', `${header}beta\n`);
-    const note = dialog(page).locator('.efs-review-not-sent');
-    await expect(note).toContainText(MATCHES);
-    await expect(note).not.toContainText(/already being saved/i);
-    await expect(send(page)).toHaveAttribute('disabled', '');
-    expect(sendRequests(chain), 'held back before the wallet').toHaveLength(firstSends);
-
-    await chain.idle();
-    await chain.control?.mine(64);
-    await press(note.locator('wa-button.efs-held-check'));
-    await expect(note).toContainText(CONFIRMED);
-    await expect(send(page)).not.toHaveAttribute('disabled');
-    await press(send(page));
+    // Never held: the shared content part's twin is committed (sdk-v2 fcf5779).
     await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(save(page, 'confirming')).toHaveCount(2);
+    expect(sendRequests(chain).length).toBeGreaterThan(firstSends);
     await expect(row(page, 'alpha.txt')).toBeVisible();
     await expect(row(page, 'beta.txt')).toBeVisible();
 
