@@ -241,7 +241,8 @@ test.describe('folder themes', () => {
     const r = await applyTheme(
       page,
       `.efs-view { display: grid; gap: 1.25rem; padding: 1.5rem 1.5rem 1.5rem 3rem; width: 900px; }
-       .efs-readme { min-width: 40rem; letter-spacing: 0.06em; overflow-wrap: normal !important; }
+       .efs-readme { min-width: 40rem; letter-spacing: 0.06em; }
+       .efs-readme-body { overflow-wrap: normal !important; }
        .efs-view-list-section { min-inline-size: max-content; }
        .efs-view-item { display: grid; grid-template-columns: 1fr auto auto; gap: 1rem; }
        .efs-view-name-text { flex-basis: 600px; }`,
@@ -249,11 +250,15 @@ test.describe('folder themes', () => {
     expect(r.text).toContain('min(900px, 100%)');
     expect(r.text).toContain('min(40rem, 100%)');
     expect(r.text).not.toContain('max-content');
-    // A long word in the README, as a narrow pane would cut it.
+    // A long word in the README and an entry's long name, as a narrow pane would cut them.
     await page.evaluate(() => {
       const root = document.querySelector('efs-files-folder-view')?.shadowRoot;
       const p = root?.querySelector('.efs-readme-body p');
       if (p) p.textContent = 'Humanode-projects-in-the-Humanode-ecosystem-as-Editor-A-sees-them.';
+      const name = root?.querySelector('.efs-view-name-text');
+      if (name) name.textContent = 'what_biomapper_proves_and_why.md';
+      const size = root?.querySelector('.efs-view-size');
+      if (size) size.textContent = '405 bytes';
     });
     const sizes = await page.evaluate(() => {
       const host = document.querySelector('efs-files-folder-view') as HTMLElement;
