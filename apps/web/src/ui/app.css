@@ -851,9 +851,11 @@ efs-files-listing .efs-entry-name {
   font-size: var(--wa-font-size-m);
 }
 
-/* A dev account's notes (deployer, default curator) read as one block under its name. */
-.efs-dev-account :is(.efs-dev-deployer, .efs-dev-curator) {
+/* A dev account's notes (deployer, default curator, role) read as one block under its name, on a
+   line of their own even when short enough to fit beside the address. */
+.efs-dev-account :is(.efs-dev-deployer, .efs-dev-curator, .efs-dev-role) {
   margin-block: 0;
+  flex-basis: 100%;
 }
 
 /* The whole card picks the account (James, 2026-12-10): the card takes the click (the button

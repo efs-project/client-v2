@@ -636,6 +636,33 @@ describe('dev accounts: a local test chain only', () => {
     ]);
   });
 
+  it("keeps a known role (the local demo's editor or outsider); an unknown one is an issue", () => {
+    const HAL = { name: 'Hal Finney', address: `0x${'4a'.repeat(20)}` };
+    const WEI = { name: 'Wei Dai', address: `0x${'4b'.repeat(20)}` };
+    const read = readConfig({
+      schema: 'efs-config/1',
+      networks: [
+        net(
+          ['http://127.0.0.1:8588/'],
+          [
+            { ...HAL, role: 'editor' },
+            { ...WEI, role: 'outside' },
+            { ...SATOSHI, role: 'owner' },
+          ],
+        ),
+      ],
+    });
+    expect(read.status === 'OK' && read.config.networks[0]?.devAccounts).toEqual([
+      { ...HAL, role: 'editor' },
+      { ...WEI, role: 'outside' },
+      { name: 'Satoshi Nakamoto', address: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266' },
+    ]);
+    expect(read.status === 'OK' && read.issues).toContainEqual({
+      at: ['networks', 0, 'devAccounts', 2, 'role'],
+      kind: 'invalidValue',
+    });
+  });
+
   it('drops them, with an issue, for any network that reaches another computer', () => {
     const read = readConfig({
       schema: 'efs-config/1',

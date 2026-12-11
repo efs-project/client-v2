@@ -4,9 +4,9 @@
 // Startup code on purpose (small, inert until called): see boot/main.ts.
 
 import type { Efs } from '@efs/sdk';
-import type { DevAccount } from '../platform/settings/model.ts';
+import type { DevAccount, DevAccountRole } from '../platform/settings/model.ts';
 import { html, nothing, render } from '../ui/element.ts';
-import type { Translator } from '../ui/i18n.ts';
+import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { shortAccount } from './wallet-state.ts';
 
@@ -24,9 +24,40 @@ export function defaultCurators(efs: Efs | undefined): ReadonlySet<string> {
   return out;
 }
 
+/** A role's line under the account (the local demo names each account's role in its config). */
+const ROLE_LINE = {
+  editor: 'devAccounts.role.editor',
+  outside: 'devAccounts.role.outside',
+} as const satisfies Record<DevAccountRole, MessageId>;
+
+/** One line under a dev account's name: its class (tests find it by that) and its message. */
+export interface DevAccountNote {
+  readonly kind: 'efs-dev-deployer' | 'efs-dev-role' | 'efs-dev-curator';
+  readonly id: MessageId;
+}
+
+/**
+ * What the list says under an account, in order: that it deployed the chain (its mark), then its
+ * role when its config gives one, else that it is a default curator (what the reader derives).
+ * A role replaces the curator line: an editor's role says it already, and an outsider's would
+ * contradict it.
+ */
+export function devAccountNotes(
+  a: DevAccount,
+  curators: ReadonlySet<string>,
+): readonly DevAccountNote[] {
+  const notes: DevAccountNote[] = [];
+  if (a.deployer) notes.push({ kind: 'efs-dev-deployer', id: 'devAccounts.deployer' });
+  if (a.role) notes.push({ kind: 'efs-dev-role', id: ROLE_LINE[a.role] });
+  else if (curators.has(a.address.toLowerCase()))
+    notes.push({ kind: 'efs-dev-curator', id: 'devAccounts.curator' });
+  return notes;
+}
+
 /**
  * The dev accounts as a list of buttons: the Connect dialog's dev section and the Switch persona
- * dialog share it. `current` is marked "in use"; the default curators say what that means.
+ * dialog share it. `current` is marked "in use". An account's role, when its config gives one,
+ * says where it stands; otherwise the default curators say what that means.
  */
 export function devAccountList(
   t: Translator['t'],
@@ -52,16 +83,9 @@ export function devAccountList(
         <span class="efs-entry-meta efs-quiet" translate="no" dir="ltr"
           >${shortAccount(a.address)}${a.address === current ? html` · ${t('devAccounts.current')}` : nothing}</span
         >
-        ${
-          a.deployer
-            ? html`<p class="efs-quiet efs-dev-deployer">${t('devAccounts.deployer')}</p>`
-            : nothing
-        }
-        ${
-          curators.has(a.address.toLowerCase())
-            ? html`<p class="efs-quiet efs-dev-curator">${t('devAccounts.curator')}</p>`
-            : nothing
-        }
+        ${devAccountNotes(a, curators).map(
+          (n) => html`<p class="efs-quiet ${n.kind}">${t(n.id)}</p>`,
+        )}
       </li>`,
     )}
   </ul>`;

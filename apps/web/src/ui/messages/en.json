@@ -1002,6 +1002,8 @@
   "devAccounts.current": "in use",
   "devAccounts.deployer": "Deployed this test chain and wrote its sample files.",
   "devAccounts.curator": "This chain's default curator: everyone sees what they name, join or hide.",
+  "devAccounts.role.editor": "Editor: in this site's default view.",
+  "devAccounts.role.outside": "Not in the default view.",
   "devAccounts.label": "Dev account: local test chain only",
   "devAccounts.persona": "Persona",
   "devAccounts.switch": "Switch persona",

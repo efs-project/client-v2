@@ -34,7 +34,15 @@ export interface DevAccount {
   readonly address: string;
   /** The account that deployed the test chain and wrote its sample files (said in the picker). */
   readonly deployer?: true;
+  /**
+   * The local demo's role for it, said in the picker: an editor in this site's default view, or
+   * someone outside it. Without one the picker says only what it derives (the default curators).
+   */
+  readonly role?: DevAccountRole;
 }
+
+export const DEV_ACCOUNT_ROLES = ['editor', 'outside'] as const;
+export type DevAccountRole = (typeof DEV_ACCOUNT_ROLES)[number];
 
 /** A chain's native currency, as a wallet adds the chain (EIP-3085). */
 export interface NativeCurrency {
@@ -707,10 +715,16 @@ function readDevAccounts(
       issues.push({ at: [...at, index], kind: 'malformed' });
       continue;
     }
+    const role = (DEV_ACCOUNT_ROLES as readonly unknown[]).includes(item.role)
+      ? (item.role as DevAccountRole)
+      : undefined;
+    if (item.role !== undefined && !role)
+      issues.push({ at: [...at, index, 'role'], kind: 'invalidValue' });
     out.push({
       name: item.name.trim().slice(0, MAX_LABEL_LENGTH),
       address: item.address.toLowerCase(),
       ...(item.deployer === true ? { deployer: true as const } : {}),
+      ...(role ? { role } : {}),
     });
   }
   return out.length > 0 ? out : undefined;
