@@ -1,7 +1,13 @@
 import type { SequenceProgress } from '@efs/sdk/actions';
 import type { FolderRow } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
-import { pendingCreates, showsEffect, touchesFolder, touchesListing } from './listing-sync.ts';
+import {
+  moveOf,
+  pendingCreates,
+  showsEffect,
+  touchesFolder,
+  touchesListing,
+} from './listing-sync.ts';
 
 const DIR = `0x${'d1'.repeat(32)}`;
 const OTHER = `0x${'d2'.repeat(32)}`;
@@ -104,5 +110,33 @@ describe('pendingCreates', () => {
     ];
     expect(pendingCreates(saves, DIR, [], unsettled)).toEqual([{ name: 'a', kind: 'folder' }]);
     expect(pendingCreates(saves, DIR, [row('a')], unsettled)).toEqual([]);
+  });
+});
+
+describe('moveOf', () => {
+  const FILE = `0x${'f1'.repeat(32)}`;
+  const moves = (...m: [string, string, string, string, string][]) =>
+    ({
+      kind: 'files.move',
+      moves: m.map(([folder, name, toFolder, toName, target]) => ({
+        folder,
+        name,
+        toFolder,
+        toName,
+        target,
+      })),
+    }) as never;
+  it("finds the file's own move out of the folder, case-insensitively, among others", () => {
+    const e = moves(
+      [DIR, 'a.txt', OTHER, 'a.txt', `0x${'f2'.repeat(32)}`],
+      [DIR.toUpperCase(), 'pm.md', DIR, 'new.md', FILE.toUpperCase()],
+    );
+    expect(moveOf(e, FILE, DIR)).toEqual({ name: 'pm.md', toFolder: DIR, toName: 'new.md' });
+  });
+  it('is nothing for another folder, another file, or a save that moves nothing', () => {
+    expect(moveOf(moves([OTHER, 'pm.md', DIR, 'new.md', FILE]), FILE, DIR)).toBeUndefined();
+    expect(moveOf(moves([DIR, 'pm.md', DIR, 'new.md', OTHER]), FILE, DIR)).toBeUndefined();
+    expect(moveOf(remove('pm.md'), FILE, DIR)).toBeUndefined();
+    expect(moveOf(undefined, FILE, DIR)).toBeUndefined();
   });
 });

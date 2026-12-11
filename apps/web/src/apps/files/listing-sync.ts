@@ -135,3 +135,25 @@ export function pendingCreates(
   }
   return out;
 }
+
+/** One entry a save renamed or moved: from (folder, name) to (toFolder, toName). */
+export interface EntryMove {
+  readonly name: string;
+  readonly toFolder: string;
+  readonly toName: string;
+}
+
+/**
+ * The entry for `subject` (a file's subject) that `effect` renamed or moved out of `folder`, if it
+ * did: the move the address follows when that file is open by its name there.
+ */
+export function moveOf(effect: Effect, subject: string, folder: string): EntryMove | undefined {
+  const e = effect as Record<string, unknown> | undefined;
+  if (e?.kind !== 'files.move' || !Array.isArray(e.moves)) return undefined;
+  const m = (e.moves as Record<string, unknown>[]).find(
+    (x) => same(x.target, subject) && same(x.folder, folder),
+  );
+  return m
+    ? { name: String(m.name), toFolder: String(m.toFolder), toName: String(m.toName) }
+    : undefined;
+}

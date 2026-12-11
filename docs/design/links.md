@@ -77,6 +77,16 @@ default fold; PM 2026-12-09):
   (its subject), never a fresh name lookup that may still lag the save. The tab keeps that until
   the lookup's answer is set (a run cut short leaves it for the next), or until the person goes to
   any other link.
+- **A file open by its name that the person renames or moves** takes the address with it, in
+  place (replace, not push, so Back goes where it went before the file was opened, never to the
+  old name; PM 2026-12-11: after a rename the address kept the old name, and a reload opened an
+  empty sub-path by it). It moves at the point the Preview's name follows: the listing's re-read
+  once the save is committed shows the move (`listing.ts`, beside `relist`). Renamed in place, it
+  becomes the same name link with the new name (`#/humanode/renamed.md`, an `@` kept as written);
+  moved into a folder, the file's object link, as its row there links it (`followMove` in
+  `target.ts`). It is the person's own save (this browser's save journal, any tab), never a rename
+  by another account seen in a re-read: that changes the Preview's name and leaves the address. An
+  object link never moves; neither does a folder's address, which is always its object link.
 - **"Nothing is named `<name>`"** lasts only for the redirect it explains: any other navigation,
   back to the same sub-path included, takes it away.
 - **A start link that is a name** (`#/Guide`) makes the place it lands on (`guide/`, or a folder

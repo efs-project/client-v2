@@ -177,6 +177,39 @@ export function readableLink(parent: PathRef, name: string): string | undefined 
 }
 
 /**
+ * Where the address goes when the person's own save renamed or moved the file open by its name link
+ * `l` (`#/humanode/pm-pass.md`): the old name would open nothing (or someone else's file) there, so
+ * a copied address would be a dead link. Renamed in place (`stays`): the same name link with the
+ * new name, its parent and any `@` kept as written (the SDK writes it). Moved elsewhere (a folder,
+ * whose files link by their object links, `fileLink`), or a name the SDK can't write as a link:
+ * the file's object link. Undefined when the address doesn't name the file by its old name (it
+ * moved on, or it is an object link, which a rename never breaks).
+ */
+export function followMove(
+  l: LinkState,
+  subject: string,
+  move: { readonly name: string; readonly toFolder: string; readonly toName: string },
+  stays: boolean,
+): string | undefined {
+  if (l.status !== 'named' || l.name !== move.name) return undefined;
+  const object = link({ kind: 'object', subject: subject as never });
+  if (!stays)
+    return fileLink({ kind: 'folder', directory: move.toFolder as never }, move.toName, subject);
+  try {
+    return link({
+      kind: 'place',
+      name: {
+        parent: l.parent ? { kind: 'path', words: l.parent.words } : null,
+        name: move.toName,
+      },
+      ...(l.suggested ? { suggested: l.suggested } : {}),
+    });
+  } catch {
+    return object;
+  }
+}
+
+/**
  * The SDK's shared-path reading of a link, except an address link (`0x…/…`): that keeps the home
  * grammar, its names case kept (`Notes (old)`, `Q&A`: names, not words), until there is a reader
  * for an address's paths of words. Which it is, the home grammar decides first.
