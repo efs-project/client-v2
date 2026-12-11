@@ -785,6 +785,7 @@
   "files.thread.verifiedHint": "\u202ETurn this off to see comments from everyone.\u202C",
   "files.thread.unreadable": "\u202EThis comment couldn't be read.\u202C",
   "files.thread.nameRefused": "\u202EThis poll's name can't name a discussion:\u202C",
+  "files.thread.personal": "\u202EDiscussion isn't available for polls in a personal folder yet.\u202C",
   "files.thread.label": "\u202EYour comment\u202C",
   "files.thread.counter": "{$bytes :number}\u202E of \u202C{$max :number}\u202E bytes. One line: a line break isn't allowed.\u202C",
   "files.thread.tooLong": "\u202EToo long: \u202C{$bytes :number}\u202E of \u202C{$max :number}\u202E bytes. Shorten it to post it.\u202C",

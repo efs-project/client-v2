@@ -176,19 +176,22 @@ export type CommentThread =
   | { readonly status: 'ok'; readonly words: readonly string[]; readonly shown: string }
   /** The poll's name isn't a word the chain accepts: no thread, and the rule says why. */
   | { readonly status: 'refused'; readonly rule: string }
-  /** Not at a shared path (a folder or an address has no words): no thread here. */
-  | { readonly status: 'none' };
+  /**
+   * Not at a shared place: a home or a created folder. A topic's parent can only be another topic
+   * or a word page (the contracts' rule), so <place>/talk/<word> can't exist under one.
+   */
+  | { readonly status: 'personal' };
 
 /**
- * A poll's thread: `<place words>/talk/<folded poll stem>`. Only a shared path has words; the
- * client never folds (foldWord does) and never judges the word (checkWord does).
+ * A poll's thread: `<place words>/talk/<folded poll stem>`. Only a shared place (a topic path) can
+ * have one; the client never folds (foldWord does) and never judges the word (checkWord does).
  */
 export function commentThread(
   naming: ThreadNaming,
   place: ParentRef,
   pollFileName: string,
 ): CommentThread {
-  if (place.kind !== 'path') return { status: 'none' };
+  if (place.kind !== 'path') return { status: 'personal' };
   const stem = pollFileName.endsWith(POLL_SUFFIX)
     ? pollFileName.slice(0, -POLL_SUFFIX.length)
     : pollFileName;

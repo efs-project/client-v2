@@ -785,6 +785,7 @@
   "files.thread.verifiedHint": "Turn this off to see comments from everyone.",
   "files.thread.unreadable": "This comment couldn't be read.",
   "files.thread.nameRefused": "This poll's name can't name a discussion:",
+  "files.thread.personal": "Discussion isn't available for polls in a personal folder yet.",
   "files.thread.label": "Your comment",
   "files.thread.counter": "{$bytes :number} of {$max :number} bytes. One line: a line break isn't allowed.",
   "files.thread.tooLong": "Too long: {$bytes :number} of {$max :number} bytes. Shorten it to post it.",

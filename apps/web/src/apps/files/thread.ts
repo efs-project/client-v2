@@ -41,7 +41,7 @@ import {
   type TextRow,
   type ThreadSource,
 } from './thread-source.ts';
-import { commentBody } from './thread-view.ts';
+import { commentBody, noThread } from './thread-view.ts';
 
 /** Counts thread elements, for unique heading ids. */
 let threads = 0;
@@ -226,8 +226,7 @@ export class EfsFilesThread extends EfsElement {
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const thread = this.#thread.get();
-    // Only a shared path has a thread: nothing at all elsewhere.
-    if (this.place?.kind !== 'path' || thread?.status === 'none') return nothing;
+    if (!this.place) return nothing;
     // Read here so a save that lands re-renders this element (updated() then reads again).
     this.host.saving.saves.get();
     const id = this.#headingId;
@@ -251,11 +250,8 @@ export class EfsFilesThread extends EfsElement {
         }
       </div>
       ${
-        thread?.status === 'refused'
-          ? html`<p class="efs-quiet efs-thread-refused">
-              ${t('files.thread.nameRefused')}
-              <code translate="no" dir="ltr">${thread.rule}</code>
-            </p>`
+        thread?.status === 'personal' || thread?.status === 'refused'
+          ? noThread(thread, t)
           : thread?.status === 'ok'
             ? html`${this.#list(t)}${this.#composer(thread, t)}`
             : html`<p class="efs-quiet" role="status">${t('files.thread.reading')}</p>`
