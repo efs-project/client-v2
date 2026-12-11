@@ -233,6 +233,40 @@ describe('place links (PM 2026-12-09)', () => {
     // Anything else is shown as parsed.
     expect(shownLink(named, { status: 'pending' })).toBe(named);
   });
+
+  it('shows a name nothing has in the view as the sub-path below it, the name link kept as the address (PM 2026-12-11)', () => {
+    const named = at('humanode/x.md');
+    const words = ['humanode', 'x.md'];
+    const shown = shownLink(named, {
+      status: 'path',
+      path: { kind: 'path', words },
+      notNamed: { name: 'x.md', parent: ['humanode'] },
+    });
+    expect(shown).toEqual({
+      status: 'topic',
+      segments: words,
+      words,
+      canonical: 'humanode/x.md/',
+      fellFrom: 'humanode/x.md',
+    });
+    // A plain shared path answer (no name looked up) is no fall-through.
+    expect(shownLink(named, { status: 'path', path: { kind: 'path', words } })).toBe(named);
+    // A suggested view: the sub-path's tag lists read in it, and its place link carries it; the
+    // address is the name link as given, `@` included.
+    const sender = `0x${'12'.repeat(20)}`;
+    const withLens = at(`@${sender}/humanode/x.md`);
+    if (withLens.status !== 'named') throw new Error('expected a name link');
+    const fell = shownLink(withLens, {
+      status: 'path',
+      path: { kind: 'path', words },
+      notNamed: { name: 'x.md', parent: ['humanode'] },
+    });
+    if (fell.status !== 'topic') throw new Error('expected the sub-path');
+    expect(fell.fellFrom).toBe(withLens.canonical);
+    expect(fell.canonical).toBe(placeLink(words, withLens.suggested));
+    expect(fell.canonical.endsWith('/humanode/x.md/')).toBe(true);
+    expect(fell.lens?.principals.length).toBe(1);
+  });
 });
 
 describe('addressLinkLine: what Entries says under an address with names below it (PM 2026-12-09)', () => {
