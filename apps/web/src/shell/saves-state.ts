@@ -19,6 +19,7 @@ import { effect } from '../state/effect.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 import type { DriveSaves } from './drives.ts';
 import { type ReaderState, verifiedEfs } from './reader-state.ts';
+import { type ContentPart, type SaveContent, saveContent } from './save-content.ts';
 import { isFault } from './save-outcome.ts';
 
 export type SavesState =
@@ -79,6 +80,13 @@ export interface SavesSession {
    * check, with no chain reads: the banner's "N open on <chain>". Drives with none are left out.
    */
   readonly elsewhere: ReadonlySignal<readonly DriveSaves[]>;
+  /**
+   * What each open save sends (save-content.ts), by lowercase sequence id, read from the journal
+   * at each check: a save held back for an earlier one is the same save only when all of it is.
+   */
+  readonly contents: ReadonlySignal<ReadonlyMap<string, SaveContent>>;
+  /** What a save about to be sent sends (its parts), in the same terms. */
+  contentOf(parts: readonly ContentPart[]): Promise<SaveContent>;
 }
 
 /** Another drive whose open saves are counted (`elsewhere`): its id, and its SDK instance. */
@@ -175,6 +183,46 @@ export function createSavesSession(
   let generation = 0;
   /** Each deployment's memory while another drive is in view (by its SDK instance). */
   const memory = new WeakMap<Efs, DriveMemory>();
+  const contents = state<ReadonlyMap<string, SaveContent>>(new Map());
+  /** Content keys already worked out, by sequence id and parts hash (a re-split changes it). */
+  const contentCache = new Map<string, SaveContent>();
+  /**
+   * What each journal record sends. A record this can't read (no parts, an SDK without
+   * actionsHash) is simply not known: a held save then waits for its twin rather than calling
+   * itself the same save.
+   */
+  const readContents = async (
+    records: readonly unknown[],
+    actions: Partial<ActionsModule>,
+  ): Promise<ReadonlyMap<string, SaveContent>> => {
+    const next = new Map<string, SaveContent>();
+    const { actionsHash } = actions;
+    if (typeof actionsHash !== 'function') return next;
+    const seen = new Set<string>();
+    for (const r of records as { sequenceId?: unknown; partsHash?: unknown; parts?: unknown }[]) {
+      if (typeof r?.sequenceId !== 'string' || !Array.isArray(r.parts)) continue;
+      const id = r.sequenceId.toLowerCase();
+      const cacheKey = typeof r.partsHash === 'string' ? `${id}:${r.partsHash.toLowerCase()}` : '';
+      const cached = cacheKey ? contentCache.get(cacheKey) : undefined;
+      try {
+        const key = cached ?? (await saveContent(r.parts as ContentPart[], actionsHash));
+        next.set(id, key);
+        if (cacheKey) {
+          contentCache.set(cacheKey, key);
+          seen.add(cacheKey);
+        }
+      } catch (error) {
+        console.warn("couldn't read what a save sends", id, error);
+      }
+    }
+    for (const k of [...contentCache.keys()]) if (!seen.has(k)) contentCache.delete(k);
+    return next;
+  };
+  const setContents = (next: ReadonlyMap<string, SaveContent>): void => {
+    const now = contents.get();
+    const same = now.size === next.size && [...next].every(([id, k]) => now.get(id) === k);
+    if (!same) contents.set(next);
+  };
   const elsewhere = state<readonly DriveSaves[]>([]);
   const setElsewhere = (next: readonly DriveSaves[]): void => {
     const now = elsewhere.get();
@@ -278,6 +326,7 @@ export function createSavesSession(
         const all = await journal.openSequences();
         if (all.length === 0 && unresolved.length === 0) {
           if (mine.signal.aborted) return;
+          setContents(new Map());
           open = merge([], since);
           publish();
           schedule(efs);
@@ -288,9 +337,12 @@ export function createSavesSession(
         }
         if (mine.signal.aborted) return;
         if (current.get().status !== 'READY') current.set({ status: 'CHECKING' });
-        const { openJournal } = await loadActions();
+        const actions = await loadActions();
+        const { openJournal } = actions;
         const view = openJournal(efs, { journal });
         const listed = await view.pendingSequences();
+        // What each open save sends, from the same records: no chain reads.
+        const read = await readContents(all, actions);
         // Aborted with this run: a superseded session (new endpoints, another network) stops
         // reading the chain at once, rather than finishing against the old one. One save that
         // can't be read right now keeps its last known progress; it never hides the others.
@@ -321,6 +373,7 @@ export function createSavesSession(
         }
         open = merge(settled.filter(needsAttention), since);
         if (mine.signal.aborted) return;
+        setContents(read);
         publish();
         schedule(efs);
         found(
@@ -400,6 +453,7 @@ export function createSavesSession(
       for (const [id, d] of back?.drafts ?? []) drafts.set(id, d);
       unconfirmed.set(back?.unconfirmed ?? []);
       setElsewhere([]);
+      setContents(new Map());
       open = [];
       if (efs) check(efs);
       else {
@@ -439,6 +493,11 @@ export function createSavesSession(
     },
     unconfirmed,
     elsewhere,
+    contents,
+    async contentOf(parts) {
+      const { actionsHash } = await loadActions();
+      return saveContent(parts, actionsHash);
+    },
     markUnconfirmed(u) {
       unconfirmed.set([...unconfirmed.get(), u]);
       if (u.sequenceId) watched.add(u.sequenceId);

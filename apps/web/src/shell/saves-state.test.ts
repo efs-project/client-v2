@@ -63,6 +63,36 @@ describe('createSavesSession', () => {
     expect(loadActions).not.toHaveBeenCalled();
   });
 
+  it("reads what each open save sends from its journal record, by its parts' content", async () => {
+    const A = `0x${'0a'.repeat(32)}`;
+    const B = `0x${'0b'.repeat(32)}`;
+    const C = `0x${'0c'.repeat(32)}`;
+    const part = (body: string) => ({ actions: [{ body }], bodies: [`0x${body}`] });
+    // A and B share their first part; C repeats A exactly. A record with no parts isn't known.
+    const records = [
+      { sequenceId: A, parts: [part('11'), part('22')] },
+      { sequenceId: B, parts: [part('11'), part('33')] },
+      { sequenceId: C.toUpperCase().replace('0X', '0x'), parts: [part('11'), part('22')] },
+      { sequenceId: `0x${'0d'.repeat(32)}` },
+    ];
+    const { reader, session, loadActions } = setup(records, [progress({})]);
+    const hash = (actions: readonly { body: string }[]) => actions.map((a) => a.body).join('+');
+    loadActions.mockImplementation(
+      async () =>
+        ({
+          openJournal: () => ({ pendingSequences: async () => [progress({})] }),
+          actionsHash: hash,
+        }) as never,
+    );
+    reader.set(verified);
+    await vi.waitFor(() => expect(session.contents.get().size).toBe(3));
+    const contents = session.contents.get();
+    expect(contents.get(A)).toBe(contents.get(C));
+    expect(contents.get(A)).not.toBe(contents.get(B));
+    // A save about to be sent, in the same terms.
+    expect(await session.contentOf([part('11'), part('22')] as never)).toBe(contents.get(A));
+  });
+
   it('waits for a verified session before reading anything', async () => {
     const { session, journal } = setup([{}], []);
     await tick();

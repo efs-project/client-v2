@@ -19,7 +19,7 @@ import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
-import { heldMessage, touchesOf, twinStanding } from './save-hold.ts';
+import { heldMessage, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
@@ -299,13 +299,13 @@ export class EfsSavesBanner extends EfsElement {
     // Held back by an earlier save of the same publication: the same save again waits; another
     // save of the same bytes may go on once that one is final.
     const listed = this.saves.state.get();
+    const contents = this.saves.contents.get();
     const standing =
       outcome.kind === 'held'
-        ? twinStanding(
-            outcome.twin,
-            listed.status === 'READY' ? listed.saves : undefined,
-            touchesOf(p.effect),
-          )
+        ? twinStanding(outcome.twin, listed.status === 'READY' ? listed.saves : undefined, {
+            mine: contents.get(p.sequenceId.toLowerCase()),
+            of: (id) => contents.get(id.toLowerCase()),
+          })
         : undefined;
     // A damaged record (found by this tab's Continue): no Continue, and Stop reads Discard.
     const damaged = this.#damaged.get().has(p.sequenceId.toLowerCase());

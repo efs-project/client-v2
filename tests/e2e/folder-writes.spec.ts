@@ -1307,7 +1307,7 @@ test('the same big file into two folders: the second waits until the first is fi
     await press(send(page));
     const note = dialog(page).locator('.efs-review-not-sent');
     await expect(note).toContainText(
-      'An earlier save with the same contents is still confirming. You can send this once it has',
+      "Part of this save matches an earlier save that's still confirming. You can send this once that one has",
     );
     await expect(note).not.toContainText(/nothing was saved/i);
     await expect(send(page)).toHaveAttribute('disabled', '');
@@ -1321,7 +1321,7 @@ test('the same big file into two folders: the second waits until the first is fi
     await page.clock.fastForward(12_000);
     chain.step('64 blocks later, the saves check again: the first save is final');
     await expect(note).toContainText(
-      'The earlier save with the same contents has confirmed. You can send this now.',
+      'The earlier save it matches has confirmed. You can send this now.',
     );
     await page.clock.resume();
     await expect(send(page)).not.toHaveAttribute('disabled');

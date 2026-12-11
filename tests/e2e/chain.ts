@@ -290,9 +290,35 @@ function anvilWallet(rpc: Rpc, account: string, state: WalletBehaviour) {
   };
 }
 
+/**
+ * A free loopback port in `EFS_E2E_ANVIL_PORTS` ("LO-HI"), for a machine where the fixture's own
+ * range (8600–8999) holds someone else's chains; unset, the fixture picks from its range.
+ */
+async function anvilPort(): Promise<number | undefined> {
+  const range = process.env.EFS_E2E_ANVIL_PORTS;
+  if (!range) return undefined;
+  const [lo, hi] = range.split('-').map(Number);
+  if (!Number.isInteger(lo) || !Number.isInteger(hi) || (lo as number) > (hi as number)) {
+    throw new Error(`EFS_E2E_ANVIL_PORTS must be LO-HI (got ${range})`);
+  }
+  const { createServer } = await import('node:net');
+  const free = (port: number) =>
+    new Promise<boolean>((resolve) => {
+      const server = createServer();
+      server.once('error', () => resolve(false));
+      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+    });
+  for (let port = lo as number; port <= (hi as number); port++) if (await free(port)) return port;
+  throw new Error(`no free port in EFS_E2E_ANVIL_PORTS ${range}`);
+}
+
 async function startChain(): Promise<FixtureChain> {
   const { startFixtureChain } = await import('@efs/fixture');
-  return startFixtureChain(process.env.ANVIL_PATH ? { anvilPath: process.env.ANVIL_PATH } : {});
+  const port = await anvilPort();
+  return startFixtureChain({
+    ...(process.env.ANVIL_PATH ? { anvilPath: process.env.ANVIL_PATH } : {}),
+    ...(port !== undefined ? { port } : {}),
+  });
 }
 
 /** The test chain for one case (`name` keys its transcript). */

@@ -629,6 +629,8 @@ export class EfsShell extends EfsElement {
         const s = saves.state.get();
         return s.status === 'READY' ? s.saves : [];
       }),
+      contents: saves.contents,
+      contentOf: (parts) => saves.contentOf(parts),
       refresh: (o) => saves.refresh(o),
       unconfirmed: saves.unconfirmed,
       markUnconfirmed: (u) => saves.markUnconfirmed(u),

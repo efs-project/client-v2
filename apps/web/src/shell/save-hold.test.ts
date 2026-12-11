@@ -5,7 +5,6 @@ import {
   saveHold,
   statementKey,
   touchesOf,
-  touchesOfInput,
   twinFromReconcile,
   twinStanding,
 } from './save-hold.ts';
@@ -334,49 +333,68 @@ describe('saveHold for a setting at a place (planSetting, sdk-v2 4ba6358)', () =
 
 describe('twinStanding (a save the SDK held back for an earlier attempt)', () => {
   const TWIN = `0x${'02'.repeat(32)}` as const;
-  const twin = { sequenceId: TWIN };
-  const FOLDER = `0x${'fd'.repeat(32)}`;
-  const OTHER_FOLDER = `0x${'fe'.repeat(32)}`;
-  // The earlier save: a big file created at (FOLDER, photo.png).
+  const PLAN = `0x${'0d'.repeat(32)}` as const;
+  const twin = { sequenceId: TWIN, planId: PLAN };
+  const edit = { kind: 'files.edit', file: FILE, revision: `0x${'0e'.repeat(32)}` } as never;
+  // The earlier save: an edit of FILE, saved and confirming (COMPLETE, not final).
   const earlier = (over: Partial<SequenceProgress> = {}) =>
-    p({
-      sequenceId: TWIN,
-      state: 'COMPLETE',
-      final: false,
-      effect: { kind: 'files.create', folder: FOLDER, name: 'photo.png' } as never,
-      ...over,
-    });
-  const elsewhere = touchesOfInput({
-    account: ME,
-    places: [{ folder: OTHER_FOLDER, name: 'photo.png' }],
+    p({ sequenceId: TWIN, state: 'COMPLETE', final: false, effect: edit, ...over });
+  // What each save sends (save-content.ts): the earlier save's key is 'A' unless said.
+  const sends = (mine: string | undefined, theirs: string | null = 'A') => ({
+    mine,
+    of: (id: string) => (id.toLowerCase() === TWIN ? (theirs ?? undefined) : undefined),
   });
-  const here = touchesOfInput({ account: ME, places: [{ folder: FOLDER, name: 'photo.png' }] });
 
-  it('the same save again (the same place), or no save named for the twin: "same"', () => {
-    expect(twinStanding(twin, [earlier()], here)).toBe('same');
-    expect(twinStanding({}, [earlier()], elsewhere)).toBe('same');
-    expect(twinStanding(undefined, [], elsewhere)).toBe('same');
+  it('"same" only when all of it is the same save: every part, by content', () => {
+    expect(twinStanding(twin, [earlier()], sends('A'))).toBe('same');
+    expect(twinStanding(twin, [earlier({ state: 'IN_FLIGHT' })], sends('A'))).toBe('same');
     // Matched case-insensitively (hex).
-    expect(
-      twinStanding({ sequenceId: TWIN.toUpperCase().replace('0X', '0x') }, [earlier()], here),
-    ).toBe('same');
+    const upper = { sequenceId: TWIN.toUpperCase().replace('0X', '0x') };
+    expect(twinStanding(upper, [earlier()], sends('A'))).toBe('same');
   });
 
-  it('another save of the same bytes waits until that one is final, or stopped', () => {
-    expect(twinStanding(twin, [earlier()], elsewhere)).toBe('waiting');
-    expect(twinStanding(twin, [earlier({ state: 'IN_FLIGHT' })], elsewhere)).toBe('waiting');
-    expect(twinStanding(twin, [earlier({ state: 'PARTIAL' })], elsewhere)).toBe('waiting');
-    expect(twinStanding(twin, [earlier({ final: true })], elsewhere)).toBe('settled');
-    expect(twinStanding(twin, [earlier({ state: 'ABANDONED' })], elsewhere)).toBe('settled');
-    // Not listed (another tab's save, or one that dropped off) is unknown, never settled: the
-    // caller checks the twin's attempt.
-    expect(twinStanding(twin, [], elsewhere)).toBe('unlisted');
+  it('the defect: an edit of the same file that changes only its end waits, never "same"', () => {
+    // Both saves edit FILE (the same effect file); only the first content part, the first
+    // 16 KiB, is the same publication. Touching one file never makes it the same save.
+    expect(twinStanding(twin, [earlier()], sends('B'))).toBe('waiting');
+    // ...and Send comes back once the earlier save is final.
+    expect(twinStanding(twin, [earlier({ final: true })], sends('B'))).toBe('settled');
   });
 
-  it("fail-closed: saves that can't be read wait; an effect it can't read is the same save", () => {
-    expect(twinStanding(twin, undefined, elsewhere)).toBe('waiting');
-    expect(twinStanding(twin, [earlier({ effect: undefined } as never)], elsewhere)).toBe('same');
-    expect(twinStanding(twin, [earlier()], touchesOf(undefined))).toBe('same');
+  it('another save sharing a part waits until that one is final, or stopped', () => {
+    const create = { kind: 'files.create', folder: FILE, name: 'a.txt' } as never;
+    expect(twinStanding(twin, [earlier({ effect: create })], sends('B'))).toBe('waiting');
+    expect(twinStanding(twin, [earlier({ state: 'IN_FLIGHT' })], sends('B'))).toBe('waiting');
+    expect(twinStanding(twin, [earlier({ state: 'PARTIAL' })], sends('B'))).toBe('waiting');
+    expect(twinStanding(twin, [earlier({ final: true })], sends('B'))).toBe('settled');
+    expect(twinStanding(twin, [earlier({ state: 'ABANDONED' })], sends('B'))).toBe('settled');
+    expect(twinStanding(twin, [earlier({ state: 'NOT_STARTED' })], sends('B'))).toBe('settled');
+  });
+
+  it('the same save again has a way forward too: once the earlier one settles, Send', () => {
+    expect(twinStanding(twin, [earlier({ final: true })], sends('A'))).toBe('settled');
+    expect(twinStanding(twin, [earlier({ state: 'ABANDONED' })], sends('A'))).toBe('settled');
+  });
+
+  it('content not known is never the same save: it waits, then Send once that one settles', () => {
+    expect(twinStanding(twin, [earlier()], sends(undefined))).toBe('waiting');
+    expect(twinStanding(twin, [earlier()], sends('A', null))).toBe('waiting');
+    expect(twinStanding(twin, [earlier({ effect: undefined } as never)], sends('B'))).toBe(
+      'waiting',
+    );
+    expect(twinStanding(twin, [earlier({ final: true })], sends(undefined, null))).toBe('settled');
+  });
+
+  it('unknown is never settled: unreadable saves wait; a twin not listed, or with no save, is checked', () => {
+    expect(twinStanding(twin, undefined, sends('A'))).toBe('waiting');
+    // Not listed (another tab's save, or one that dropped off): the caller checks its attempt.
+    expect(twinStanding(twin, [], sends('A'))).toBe('unlisted');
+    // An attempt with no save named: decided by its attempt too (it was "same", with no exit).
+    expect(twinStanding({ planId: PLAN }, [earlier()], sends('A'))).toBe('unlisted');
+  });
+
+  it('no twin named at all: the SDK held this very plan, so it is the same save', () => {
+    expect(twinStanding(undefined, [], sends(undefined))).toBe('same');
   });
 
   it('says which case it is, with the wait on a local test chain', () => {

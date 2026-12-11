@@ -13,6 +13,7 @@
 
 import type { SequenceEffect, SequenceProgress } from '@efs/sdk/actions';
 import type { MessageId } from '../ui/i18n.ts';
+import type { SaveContent } from './save-content.ts';
 import { unsettled } from './saves-state.ts';
 
 export type SaveHold =
@@ -181,7 +182,7 @@ function disjoint(a: Touches, b: Touches): boolean {
 }
 
 /** What a save about to be sent touches, from its review (unknown when it names nothing). */
-export function touchesOfInput({ file, places, statements }: SaveHoldInput): Touches {
+function touchesOfInput({ file, places, statements }: SaveHoldInput): Touches {
   return file !== undefined
     ? { kind: 'file', file: file.toLowerCase() }
     : statements !== undefined
@@ -226,32 +227,52 @@ export function saveHold(
 }
 
 /**
- * Where a held-back save stands against its twin (the earlier attempt of the same publication),
- * from the saves listed (`saves`; undefined while they can't be read):
- * - 'same': the same save again (it touches what the twin's save touches, or the SDK named no
- *   save for the twin): "already being saved", and never a second Send;
- * - 'waiting': another save of the same bytes, still open or not yet final: Send waits for it;
- * - 'settled': that other save is final or stopped: this one may be sent again;
- * - 'unlisted': the SDK named a save the list doesn't hold (another tab's, or one that dropped
- *   off): unknown, never settled. The caller checks the twin's attempt (`twinFromReconcile`) and
- *   waits meanwhile.
- * Unknown effects count as the same (fail-closed: no Send).
+ * Where a held-back save stands against its twin (the earlier attempt the SDK found for one of its
+ * parts: the same actions and bodies), from the saves listed (`saves`; undefined while they can't
+ * be read) and what each save sends (`content`, save-content.ts):
+ * - 'same': the same save again: every part the same publication as the twin's save (both
+ *   contents known and equal), or no twin named (the SDK held this very plan, already attempted):
+ *   "already being saved";
+ * - 'waiting': another save sharing a part with the twin's save (an edit of one big file that
+ *   differs only at the end; two files with the same first 16 KiB; one image saved into two
+ *   folders), or one whose content isn't known: Send waits until the twin's save is final, or
+ *   stopped;
+ * - 'settled': the twin's save is final or stopped: this one may be sent again (the same save
+ *   again included: what already landed, the chain refuses as changed);
+ * - 'unlisted': the twin's save isn't listed (another tab's, one that dropped off, or an attempt
+ *   with no save named): unknown, never settled. The caller checks the twin's attempt
+ *   (`twinFromReconcile`) and waits meanwhile.
+ * Never 'same' because both saves touch one file or place: a different save would then say
+ * "already being saved", with no Send even once the earlier one was final.
  */
 export type TwinStanding = 'same' | 'waiting' | 'settled' | 'unlisted';
 
+/** What the held save sends, and what each listed save sends (undefined: not known). */
+export interface TwinContent {
+  readonly mine: SaveContent | undefined;
+  of(sequenceId: string): SaveContent | undefined;
+}
+
 export function twinStanding(
-  twin: { readonly sequenceId?: string } | undefined,
+  twin: { readonly sequenceId?: string; readonly planId?: string } | undefined,
   saves: readonly SequenceProgress[] | undefined,
-  mine: Touches,
+  content: TwinContent,
 ): TwinStanding {
-  const id = twin?.sequenceId?.toLowerCase();
-  if (id === undefined) return 'same';
+  if (twin === undefined) return 'same';
+  const id = twin.sequenceId?.toLowerCase();
+  if (id === undefined) return 'unlisted';
   if (saves === undefined) return 'waiting';
   const earlier = saves.find((p) => p.sequenceId.toLowerCase() === id);
   if (!earlier) return 'unlisted';
-  if (!disjoint(touchesOf(earlier.effect), mine)) return 'same';
-  if (earlier.state === 'COMPLETE') return earlier.final ? 'settled' : 'waiting';
-  return earlier.state === 'ABANDONED' || earlier.state === 'NOT_STARTED' ? 'settled' : 'waiting';
+  const settled =
+    earlier.state === 'COMPLETE'
+      ? earlier.final
+      : earlier.state === 'ABANDONED' || earlier.state === 'NOT_STARTED';
+  if (settled) return 'settled';
+  const theirs = content.of(earlier.sequenceId);
+  return content.mine !== undefined && theirs !== undefined && theirs === content.mine
+    ? 'same'
+    : 'waiting';
 }
 
 /** What a held-back save says, by its standing (`localChain`: this computer's test chain). */

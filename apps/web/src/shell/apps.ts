@@ -22,6 +22,7 @@ import type { Drive } from './drives.ts';
 import type { GatewayActivity } from './gateway-activity.ts';
 import type { NetworkState } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
+import type { ContentPart, SaveContent } from './save-content.ts';
 import type { CheckResult, Draft, Unconfirmed } from './saves-state.ts';
 import type { SwitchOutcome } from './wallet-state.ts';
 import type { CallWallet, WriterAvailability } from './writer-state.ts';
@@ -134,6 +135,10 @@ export interface SavingHost {
   addWalletChain(chain: WalletChain): Promise<SwitchOutcome>;
   /** The saves the banner shows (open, confirming, just saved), newest first. */
   readonly saves: ReadonlySignal<readonly SequenceProgress[]>;
+  /** What each open save sends, by lowercase sequence id (save-content.ts; saves-state.ts). */
+  readonly contents: ReadonlySignal<ReadonlyMap<string, SaveContent>>;
+  /** What a save about to be sent sends, from its parts, in the same terms. */
+  contentOf(parts: readonly ContentPart[]): Promise<SaveContent>;
   /**
    * Re-reads open saves: after a send that couldn't be confirmed, on "Check again", and before a
    * new send (`settle: false`: the journal only). Resolves with how it went; never hangs.

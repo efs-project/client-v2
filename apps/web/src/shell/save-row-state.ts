@@ -10,7 +10,7 @@
 
 import type { SequenceProgress } from '@efs/sdk/actions';
 import type { MessageId } from '../ui/i18n.ts';
-import { touchesOf, twinStanding } from './save-hold.ts';
+import { type TwinContent, twinStanding } from './save-hold.ts';
 import { type SaveOutcome, saveOutcome } from './save-outcome.ts';
 
 /** How much a save asks of the person, least first. */
@@ -85,6 +85,9 @@ export interface RowSave {
   readonly values: Readonly<Record<string, number>>;
 }
 
+/** A row only asks whether a held save's twin has settled: that never turns on content. */
+const NO_CONTENT: TwinContent = { mine: undefined, of: () => undefined };
+
 /**
  * The worst state among `saves` (all touching one place), or undefined when none is unsettled.
  * On a tie the first listed wins. `listed` is every save the banner lists: a save held back by
@@ -99,8 +102,7 @@ export function rowSave(
   for (const p of saves) {
     const outcome = saveOutcome(p);
     const level =
-      outcome.kind === 'held' &&
-      twinStanding(outcome.twin, listed, touchesOf(p.effect)) === 'settled'
+      outcome.kind === 'held' && twinStanding(outcome.twin, listed, NO_CONTENT) === 'settled'
         ? 'needs'
         : saveLevel(outcome);
     if (level === 'done' || (worst && RANK[worst.level] >= RANK[level])) continue;

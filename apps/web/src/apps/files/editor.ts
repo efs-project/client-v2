@@ -34,12 +34,12 @@ import { markEach } from '../../platform/marks.ts';
 import { onLocalChain } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import type { KeptDraft } from '../../shell/drafts.ts';
+import type { SaveContent } from '../../shell/save-content.ts';
 import {
   heldMessage,
   type SaveHold,
   saveHold,
   type TwinStanding,
-  touchesOfInput,
   twinStanding,
 } from '../../shell/save-hold.ts';
 import {
@@ -246,6 +246,10 @@ export class EfsFileEditor extends EfsElement {
   #twinChecked = state<
     { readonly planId: string; readonly standing: 'settled' | 'waiting' } | undefined
   >(undefined);
+  /** What a held plan sends (save-content.ts), to tell the same save from one sharing a part. */
+  #heldContent = state<{ readonly plan: Planned; readonly content: SaveContent } | undefined>(
+    undefined,
+  );
   /** The unsaved edit this editor reopened, if it did (said once, at the top). */
   #restored: KeptDraft | undefined;
   /** Cancel with changes: "Discard your edit?" is open. */
@@ -437,18 +441,30 @@ export class EfsFileEditor extends EfsElement {
     });
   }
 
-  /** A save the SDK held back: the same save again, or another save of the same bytes. */
-  #twinStanding(twin: Twin | undefined): TwinStanding {
-    const place = this.#place();
-    const mine = touchesOfInput({
-      account: '',
-      ...(place ? { places: [place] } : this.file ? { file: this.file.file } : {}),
+  /**
+   * A save the SDK held back: the same save again (all of it the same as the earlier save, by
+   * content), or another save sharing a part with it.
+   */
+  #twinStanding(plan: Planned, twin: Twin | undefined): TwinStanding {
+    const held = this.#heldContent.get();
+    const contents = this.host.saving.contents.get();
+    const standing = twinStanding(twin, this.host.saving.saves.get(), {
+      mine: held?.plan === plan ? held.content : undefined,
+      of: (id) => contents.get(id.toLowerCase()),
     });
-    const standing = twinStanding(twin, this.host.saving.saves.get(), mine);
     if (standing !== 'unlisted') return standing;
     // Not listed is unknown, never settled: the twin's own attempt decides (#checkTwin).
     const checked = this.#twinChecked.get();
     return checked && twin && checked.planId === twin.planId ? checked.standing : 'unlisted';
+  }
+
+  /** What a held plan sends; not known on a failure (the review then waits for the twin). */
+  async #readHeldContent(plan: Planned): Promise<void> {
+    try {
+      this.#heldContent.set({ plan, content: await this.host.saving.contentOf(plan.parts) });
+    } catch (error) {
+      console.warn("couldn't read what this save sends", error);
+    }
   }
 
   /** A twin the saves don't list, checked by its attempt (the review then decides from that). */
@@ -722,8 +738,9 @@ export class EfsFileEditor extends EfsElement {
         // read the twin again, so the review can say which case this is (Send again, once it
         // may, starts a new save).
         await this.#drop(writer, progress.sequenceId);
+        await this.#readHeldContent(plan);
         await settleTwin(this.host.saving, writer, outcome.twin);
-        if (this.#twinStanding(outcome.twin) === 'unlisted') {
+        if (this.#twinStanding(plan, outcome.twin) === 'unlisted') {
           await this.#checkTwin(writer, outcome.twin);
         }
         this.#phase.set({ phase: 'review', plan, writer, sent: { outcome } });
@@ -906,7 +923,8 @@ export class EfsFileEditor extends EfsElement {
       : {};
     // Sent again (continued) only when the SDK says this same save can go as planned.
     // Held back: which case it is, from the saves listed (and Send again once it may).
-    const held = sent?.outcome.kind === 'held' ? this.#twinStanding(sent.outcome.twin) : undefined;
+    const held =
+      sent?.outcome.kind === 'held' ? this.#twinStanding(s.plan, sent.outcome.twin) : undefined;
     const canSendAgain =
       !sent ||
       held === 'settled' ||
@@ -1021,7 +1039,10 @@ export class EfsFileEditor extends EfsElement {
                     : t(saveMessage(sent.outcome), values)
                 }</p>
                 ${
-                  (held === 'waiting' || held === 'unlisted') &&
+                  // Every wait offers a way forward: Check again, and Send once the earlier save
+                  // is final or stopped (the same save again included).
+                  held !== undefined &&
+                  held !== 'settled' &&
                   sent.outcome.kind === 'held' &&
                   !sending
                     ? html`<wa-button
