@@ -422,9 +422,9 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     // The site's start link is a name with a capital, loaded fresh where the panes are tabs: the
     // path it falls to is the start page, on its Overview (PM review 5; James, 2026-12-10: the
     // start folder opens on its poll, else its README, else its Overview; nothing is named here).
-    // At a phone's 412 px the Overview and Files are tabs: not even their floors fit (12 and 16
-    // rem; at 600 px they now sit side by side, squeezed: shell/pane-widths.ts, PM 2026-12-11).
-    await page.setViewportSize({ width: 412, height: 768 });
+    // At 600 px the Overview and Files are tabs: under 40 rem of pane area, one pane at a time,
+    // though their floors would fit (shell/pane-widths.ts ONE_PANE_UNDER_REM, PM 2026-12-11).
+    await page.setViewportSize({ width: 600, height: 768 });
     await serveConfig(page, { ...TEST_CONFIG, home: '#/Guide' });
     await page.goto('./');
     await booted(page);
@@ -971,9 +971,9 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
       page.evaluate((h) => {
         location.hash = h;
       }, hash);
-    // One pane at a time, as on a phone (412 px: not even the Overview's and Files' floors fit
-    // side by side): the pane a link opens on is the one seen.
-    await page.setViewportSize({ width: 412, height: 768 });
+    // One pane at a time, as on a narrow screen (600 px: under 40 rem of pane area,
+    // shell/pane-widths.ts ONE_PANE_UNDER_REM): the pane a link opens on is the one seen.
+    await page.setViewportSize({ width: 600, height: 768 });
     await open(page, chain, './');
     await press(page.getByRole('tab', { name: 'Files' }));
     await expect(row(page, 'notes')).toBeVisible();

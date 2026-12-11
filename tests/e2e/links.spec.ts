@@ -182,11 +182,11 @@ test('the retired old forms are plain paths: never redirected', async ({ page })
 test("the start link at a shared path, with its trailing slash: the bare address opens it on its Overview (without the slash: folders.spec, the PM's review)", async ({
   page,
 }) => {
-  // Narrow enough that the Overview and Files are tabs: a phone's 412 px, where not even their
-  // floors fit (at 600 px they sit side by side, squeezed: shell/pane-widths.ts, PM 2026-12-11).
-  // With the RPC down nothing is listed, so no poll or README pane: the start folder opens on its
-  // Overview.
-  await page.setViewportSize({ width: 412, height: 768 });
+  // Narrow enough that the Overview and Files are tabs: 600 px, under 40 rem of pane area, is one
+  // pane at a time though their floors would fit (shell/pane-widths.ts ONE_PANE_UNDER_REM, PM
+  // 2026-12-11). With the RPC down nothing is listed, so no poll or README pane: the start folder
+  // opens on its Overview.
+  await page.setViewportSize({ width: 600, height: 768 });
   await serveConfig(page, { ...TEST_CONFIG, home: '#/humanode/' });
   await rpcDown(page);
   await page.goto('./');
@@ -197,6 +197,14 @@ test("the start link at a shared path, with its trailing slash: the bare address
     'aria-selected',
     'true',
   );
+  // A phone's 412 px: one pane at a time too, the same tab in front.
+  await page.setViewportSize({ width: 412, height: 768 });
+  await expect(page.getByRole('tab', { name: 'Files' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.setViewportSize({ width: 600, height: 768 });
   // Any other path opens on its Files, as before.
   await page.goto('./#/humanode/themes/');
   await booted(page);

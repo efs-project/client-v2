@@ -33,6 +33,13 @@ export interface PaneFit {
   readonly ideal?: number;
 }
 
+/**
+ * Under this pane area, in rem, one pane at a time: every pane a tab. Two panes under 40 rem
+ * leave neither readable; Material's compact class, under 600 dp, is one pane (PM 2026-12-11).
+ * From here up, the floors decide (arrangePanes).
+ */
+export const ONE_PANE_UNDER_REM = 40;
+
 /** Rounding slack, in rem, when a travel is compared with the travel asked for. */
 const EPSILON = 1e-9;
 
@@ -54,7 +61,8 @@ export const idealOf = (p: PaneFit | undefined): number => p?.ideal ?? p?.min ??
  *    behind a tab.
  * 3. Else the narrow layout: the fewest first panes beyond the reading ones share a pane, at
  *    their floors.
- * One group of every pane when nothing else fits (or the width isn't known yet, 0).
+ * One group of every pane when nothing else fits, under ONE_PANE_UNDER_REM, or before the width is
+ * known (0).
  */
 export function arrangePanes(
   panes: readonly PaneFit[],
@@ -63,7 +71,7 @@ export function arrangePanes(
   travel = 0,
 ): number[][] {
   const all = panes.map((_, i) => i);
-  if (panes.length <= 1 || width <= 0) return [all];
+  if (panes.length <= 1 || width < ONE_PANE_UNDER_REM) return [all];
   const grouped = (k: number) => [all.slice(0, k), ...all.slice(k).map((i) => [i])];
   const fitsOf = (k: number) => [groupFit(panes.slice(0, k)), ...panes.slice(k)];
   const total = (fits: readonly PaneFit[], of: (p: PaneFit) => number) =>
@@ -79,9 +87,9 @@ export function arrangePanes(
       return grouped(k);
     }
   }
-  // 2. Squeezed: the reading panes as one, every slot at least its floor. Not gated on travel:
-  // every divider moves `travel` rem one way at 1280, 1366 and 1440 px (pane-fits tests); within
-  // a few rem of the floors it moves less rather than put Files or the Preview behind a tab.
+  // 2. Squeezed: the reading panes as one, every slot at least its floor. Never gated on travel
+  // (PM 2026-12-11: travel never beats keeping Files and the Preview in their own panes): within a
+  // few rem of the floors a divider moves less than `travel` (pane-fits tests ask for 2 rem).
   if (reading < panes.length && total(fitsOf(reading), (p) => p.min) <= width) {
     return grouped(reading);
   }

@@ -4,6 +4,7 @@ import {
   dividerTravel,
   groupFit,
   LIST_REM,
+  ONE_PANE_UNDER_REM,
   type PaneFit,
   paneWidths,
 } from './pane-widths.ts';
@@ -211,7 +212,15 @@ describe('arrangePanes', () => {
 
     it('3. below the floors, the list joins the tabs: the narrow layout', () => {
       expect(arrangePanes(four, 46.25, DIVIDER, 4)).toEqual([[0, 1, 2], [3]]);
-      expect(arrangePanes(four, 29, DIVIDER, 4)).toEqual([[0, 1, 2, 3]]);
+      // 16 + 14 and a divider fit at 40 rem, the narrowest that is ever more than one pane.
+      expect(arrangePanes(four, ONE_PANE_UNDER_REM, DIVIDER, 4)).toEqual([[0, 1, 2], [3]]);
+    });
+
+    it('4. under 40 rem of pane area, one pane at a time, even where the floors fit', () => {
+      expect(arrangePanes(four, ONE_PANE_UNDER_REM - 0.01, DIVIDER, 4)).toEqual([[0, 1, 2, 3]]);
+      // A floor of 12 and one of 16 would fit at 30 rem: still one pane at a time.
+      expect(arrangePanes([a, files], ONE_PANE_UNDER_REM, DIVIDER, 4)).toEqual([[0], [1]]);
+      expect(arrangePanes([a, files], 30, DIVIDER, 4)).toEqual([[0, 1]]);
     });
   });
 

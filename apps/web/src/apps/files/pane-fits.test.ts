@@ -3,6 +3,7 @@ import {
   arrangePanes,
   dividerTravel,
   groupFit,
+  ONE_PANE_UNDER_REM,
   type PaneFit,
   splitWidths,
 } from '../../shell/pane-widths.ts';
@@ -133,14 +134,37 @@ describe('squeezed (PM 2026-12-11): a README, a poll and a file open at 1280, 13
     expect(splitWidths(fits, 49.5, DIVIDER)).toEqual([16, 19, 14]);
   });
 
-  it('squeezed, every divider shown still moves at least 4 rem one way', () => {
-    for (const px of SQUEEZED) {
-      const { travel } = laidOut(FILE_OPEN, px);
+  it('squeezed, every divider shown still moves at least 2 rem one way', () => {
+    // Not 4: travel never beats keeping Files and the Preview in their own panes (PM 2026-12-11),
+    // and within a few rem of the floors a divider moves less (a folder with no README or poll and
+    // a file open at 1024 px: 3.5 rem). 2 rem still fails a stuck divider.
+    const SQUEEZED_TRAVEL = 2;
+    const cases = [
+      ...SQUEEZED.map((px) => ({ panes: FILE_OPEN, px })),
+      { panes: [prose('overview'), FILES, PREVIEW], px: 1024 },
+    ];
+    for (const { panes, px } of cases) {
+      const { slots, travel } = laidOut(panes, px);
+      expect(slots.length, `${panes.length} panes, ${px} px`).toBe(3);
       for (const [i, move] of travel.entries()) {
-        const at = `${px} px, divider ${i}`;
-        expect(Math.max(move.shrink, move.grow), at).toBeGreaterThanOrEqual(TRAVEL);
+        const at = `${panes.length} panes, ${px} px, divider ${i}`;
+        expect(Math.max(move.shrink, move.grow), at).toBeGreaterThanOrEqual(SQUEEZED_TRAVEL);
       }
     }
+    expect(laidOut([prose('overview'), FILES, PREVIEW], 1024).travel).toEqual([
+      { shrink: 0, grow: 3.5 },
+      { shrink: 3.5, grow: 0 },
+    ]);
+  });
+
+  it('under 40 rem of pane area, one pane at a time; from 40 rem the floors decide', () => {
+    // The Overview and Files: 12 + 16 rem of floors and a divider fit at 40 rem, side by side.
+    const plain = [prose('overview'), FILES];
+    expect(arrangePanes(plain, ONE_PANE_UNDER_REM, DIVIDER, TRAVEL)).toEqual([[0], [1]]);
+    expect(arrangePanes(plain, ONE_PANE_UNDER_REM - 0.25, DIVIDER, TRAVEL)).toEqual([[0, 1]]);
+    // 600 px with the navigation hidden (37.5 rem): every pane a tab.
+    expect(arrangePanes(plain, 600 / 16, DIVIDER, TRAVEL)).toEqual([[0, 1]]);
+    expect(arrangePanes(FILE_OPEN, 600 / 16, DIVIDER, TRAVEL)).toEqual([[0, 1, 2, 3, 4]]);
   });
 
   it('below the floors (1024 px, 46 rem): Files joins the tabs, the Preview keeps its own pane', () => {
