@@ -57,11 +57,15 @@ async function inHeaderRow(page: Page): Promise<void> {
   expect(row).toBeDefined();
   const box = await plainSwitch(page).boundingBox();
   const target = await wikiActions(page).locator('label').boundingBox();
-  if (!row || !box || !target) throw new Error('Plain view or its header not laid out');
+  const actions = await wikiActions(page).boundingBox();
+  if (!row || !box || !target || !actions) throw new Error('Plain view or its header not laid out');
   expect(box.y).toBeGreaterThanOrEqual(row.top);
   expect(box.y).toBeLessThan(row.bottom);
-  // At the inline end: its right edge near the row's.
-  expect(row.right - (target.x + target.width)).toBeLessThan(40);
+  // At the inline end: the header actions' right edge near the row's (Edit README's pencil, when
+  // there is one, comes last), Plain view among them.
+  expect(row.right - (actions.x + actions.width)).toBeLessThan(40);
+  expect(target.x).toBeGreaterThanOrEqual(actions.x);
+  expect(target.x + target.width).toBeLessThanOrEqual(actions.x + actions.width + 0.5);
   expect(target.width).toBeGreaterThanOrEqual(24);
   expect(target.height).toBeGreaterThanOrEqual(24);
   for (const tab of row.tabs)
