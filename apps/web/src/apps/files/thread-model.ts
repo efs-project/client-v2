@@ -93,7 +93,7 @@ export async function continueThread(
   }
   return {
     phase: 'page',
-    rows: [...state.rows, ...page.rows],
+    rows: appendRows(state.rows, page.rows),
     ...(page.next ? { next: page.next } : {}),
     // A page reached from a cursor never proves the whole thread.
     coverage: 'PARTIAL',
@@ -101,9 +101,29 @@ export async function continueThread(
   };
 }
 
-/** A row's key: its author and its text record (the same text by two people is two rows). */
+/**
+ * A row's key: its text record and its author. Two authors of one text share the id and entry, so
+ * the id alone would merge them: the same text by two people is two rows, both shown.
+ */
 export const rowKey = (row: Pick<TextRow, 'author' | 'id'>): string =>
-  `${row.author.toLowerCase()}|${row.id.toLowerCase()}`;
+  `${row.id.toLowerCase()}|${row.author.toLowerCase()}`;
+
+/**
+ * The next page after the rows held. A row already held (the same text and author, if a page
+ * boundary ever repeats one) isn't listed twice: it is the same row, and a repeated key would
+ * break the list. Distinct authors of one text are distinct keys, so none is dropped.
+ */
+export function appendRows(held: readonly TextRow[], page: readonly TextRow[]): TextRow[] {
+  const seen = new Set(held.map(rowKey));
+  const out = [...held];
+  for (const row of page) {
+    const key = rowKey(row);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+  }
+  return out;
+}
 
 /** Who the list shows: verified humans only, or everyone. */
 export type ThreadFilter = 'verified' | 'everyone';

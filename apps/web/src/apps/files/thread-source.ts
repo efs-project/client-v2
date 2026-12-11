@@ -52,12 +52,17 @@ export interface TextTagReview {
   readonly gas: { readonly perPart: readonly number[]; readonly schedule: string };
 }
 
-/** Refused before anything is signed. ALREADY_TAGGED: the same author, text and topic. */
+/**
+ * Refused before anything is signed. ALREADY_TAGGED: the author already said yes to this text at
+ * this topic (any yes). TOPIC_ABSENT: the topic named doesn't exist (the client passes plain words,
+ * which the plan registers, so it shouldn't happen here).
+ */
 export type TextTagRefusalCode =
   | 'TEXT_EMPTY'
   | 'TEXT_TOO_LONG'
   | 'TEXT_NOT_ALLOWED'
-  | 'ALREADY_TAGGED';
+  | 'ALREADY_TAGGED'
+  | 'TOPIC_ABSENT';
 
 export type TextTagPlanResult =
   | {
@@ -76,12 +81,15 @@ export type TextTagPlanResult =
     }
   | { readonly kind: 'efs.textTagPlan'; readonly status: 'UNKNOWN'; readonly reason: ThreadReason };
 
-/** One text at the topic: one author's tag of one text record. Keyed by (author, id). */
+/**
+ * One row per (text, author who says yes to it there). Two authors of the same text give two rows
+ * with the SAME id and entry: key rows by (id, author), never by id alone, and never drop one.
+ */
 export interface TextRow {
-  /** The text/1 record. */
+  /** The text/1 record (shared by every author of the same text). */
   readonly id: `0x${string}`;
   readonly author: PrincipalId;
-  /** The binding ordinal: the chain's admission order (rows come newest first). */
+  /** The text's binding ordinal at the topic: the chain's admission order (newest first). */
   readonly entry: bigint;
   readonly text?: string;
   /** The record couldn't be read: shown as such, never dropped. */
@@ -99,7 +107,10 @@ export type TextsPage =
       readonly status: 'PRESENT';
       readonly rows: readonly TextRow[];
       readonly next?: TextsCursor;
-      /** COMPLETE only for a whole list read from its start that the index vouches for. */
+      /**
+       * COMPLETE only for a whole list read from its start that the index vouches for. A text with
+       * more than 64 authors makes the page PARTIAL (not all of its rows are listed).
+       */
       readonly coverage: 'COMPLETE' | 'PARTIAL';
       /** Items at the topic that aren't texts: not comments. */
       readonly other?: number;
@@ -110,7 +121,10 @@ export interface TextsAtOpts {
   readonly lens: Lens;
   readonly view: 'everyone';
   readonly cursor?: TextsCursor;
-  /** Rows a page; capped by the SDK's list cap. */
+  /**
+   * TEXTS a page, not rows (the SDK's default: 20; capped by its list cap). A page holds every
+   * row of each text it lists, so it can hold more rows than the limit.
+   */
   readonly limit?: number;
   readonly signal?: AbortSignal;
 }

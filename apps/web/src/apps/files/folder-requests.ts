@@ -505,6 +505,7 @@ const REFUSAL: Readonly<Record<string, MessageId>> = {
   TEXT_TOO_LONG: 'files.thread.refused.tooLong',
   TEXT_NOT_ALLOWED: 'files.thread.refused.notAllowed',
   ALREADY_TAGGED: 'files.thread.refused.already',
+  TOPIC_ABSENT: 'files.thread.refused.topicAbsent',
 };
 
 /** The words for a refusal code; an unknown code is shown raw, never as success. */

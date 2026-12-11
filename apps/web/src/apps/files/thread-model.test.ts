@@ -1,7 +1,9 @@
 import type { Efs, Lens, PrincipalId } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
 import en from '../../ui/messages/en.json' with { type: 'json' };
+import { refusalMessage } from './folder-requests.ts';
 import {
+  appendRows,
   composerCheck,
   continueThread,
   defaultFilter,
@@ -28,6 +30,7 @@ const lens = { principals: [] } as unknown as Lens;
 const words = ['humanode', 'talk', 'view'];
 const A = `0x${'a'.repeat(64)}` as PrincipalId;
 const B = `0x${'b'.repeat(64)}` as PrincipalId;
+const C = `0x${'c'.repeat(64)}` as PrincipalId;
 const rec = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as `0x${string}`;
 const row = (n: number, author = A, text = `comment ${n}`): TextRow => ({
   id: rec(n),
@@ -36,15 +39,27 @@ const row = (n: number, author = A, text = `comment ${n}`): TextRow => ({
   text,
 });
 
+/** The SDK's cap on the authors listed per text: past it the page is PARTIAL. */
+const AUTHORS_MAX = 64;
+
 /**
- * The fake source (tests only): the SDK's shapes, a thread held in memory newest first, paged by
- * `limit` with a cursor, COMPLETE only for a first page that holds the whole thread.
+ * The fake source (tests only), in the SDK's final shape (sdk-v2 draft #45): one row per (text,
+ * author who says yes), newest text first; `limit` counts TEXTS a page (default 20), and a page
+ * holds every row of each text it lists (up to 64 authors a text, past that PARTIAL); COMPLETE only
+ * for a first page that holds the whole thread.
  */
 function fakeSource(
   rows: readonly TextRow[],
   o: { fail?: (cursor: TextsCursor | undefined) => TextsPage | undefined } = {},
 ): ThreadSource & { calls: TextsAtOpts[] } {
   const calls: TextsAtOpts[] = [];
+  // The texts in order, each with its authors' rows (rows of one text share its id and entry).
+  const texts: TextRow[][] = [];
+  for (const r of rows) {
+    const last = texts.at(-1);
+    if (last?.[0]?.id === r.id) last.push(r);
+    else texts.push([r]);
+  }
   return {
     calls,
     available: true,
@@ -58,14 +73,15 @@ function fakeSource(
       const failed = o.fail?.(opts.cursor);
       if (failed) return failed;
       const from = (opts.cursor?.at as number | undefined) ?? 0;
-      const limit = opts.limit ?? 50;
-      const page = rows.slice(from, from + limit);
-      const more = from + limit < rows.length;
+      const limit = opts.limit ?? 20;
+      const listed = texts.slice(from, from + limit);
+      const more = from + limit < texts.length;
+      const cut = listed.some((authors) => authors.length > AUTHORS_MAX);
       return {
         status: 'PRESENT',
-        rows: page,
+        rows: listed.flatMap((authors) => authors.slice(0, AUTHORS_MAX)),
         ...(more ? { next: { v: 1, at: from + limit } } : {}),
-        coverage: from === 0 && !more ? 'COMPLETE' : 'PARTIAL',
+        coverage: from === 0 && !more && !cut ? 'COMPLETE' : 'PARTIAL',
       };
     },
   };
@@ -188,10 +204,62 @@ describe('the thread, page by page', () => {
     expect(await startThread(fakeSource(thread), efs, { words, lens }, c.signal)).toBeUndefined();
   });
 
-  it('the same text by two authors is two comments, keyed by (author, record)', () => {
-    const same = [row(7, A, 'Same words.'), { ...row(7, B, 'Same words.'), entry: 8n }];
-    expect(new Set(same.map(rowKey)).size).toBe(2);
-    expect(shownRows(same, 'everyone', () => false).rows).toHaveLength(2);
+  it('one text by two authors: two rows with the same id and entry, keyed apart, both shown', async () => {
+    // The SDK's shape: one row per (text, author who says yes), the text's id and entry shared.
+    const both = [row(7, A, 'Same words.'), row(7, B, 'Same words.')];
+    expect(both[0]?.id).toBe(both[1]?.id);
+    expect(both[0]?.entry).toBe(both[1]?.entry);
+    const s = page(await startThread(fakeSource(both), efs, { words, lens }, signal()));
+    expect(s.rows).toEqual(both);
+    expect(new Set(s.rows.map(rowKey)).size).toBe(2);
+    expect(shownRows(s.rows, 'everyone', () => false).rows).toEqual(both);
+    expect(threadNotice(s, 2)).toEqual({ id: 'files.thread.all', count: 2 });
+    // Verified only keeps the verified author's row, and counts the other as not shown.
+    expect(shownRows(s.rows, 'verified', (r) => r.author === A)).toEqual({
+      rows: [both[0]],
+      hidden: 1,
+    });
+  });
+
+  it('limit counts texts, not rows: a page can hold more rows than the limit', async () => {
+    // Text 9 by three authors, text 8 by one, text 7 by one: limit 2 lists 9 and 8 (4 rows).
+    const thread = [row(9, A), row(9, B), row(9, C), row(8, A), row(7, B)];
+    const source = fakeSource(thread);
+    const first = page(await startThread(source, efs, { words, lens, limit: 2 }, signal()));
+    expect(first.rows).toEqual(thread.slice(0, 4));
+    expect(threadNotice(first, 4)).toEqual({ id: 'files.thread.partial', count: 4 });
+    const rest = page(
+      await continueThread(source, efs, first, { words, lens, limit: 2 }, signal()),
+    );
+    expect(rest.rows).toEqual(thread);
+    // Without a limit the SDK's default applies (the client sends none).
+    await startThread(source, efs, { words, lens }, signal());
+    expect(source.calls.at(-1)?.limit).toBeUndefined();
+  });
+
+  it('a text with more than 64 authors makes the page PARTIAL: the partial line', async () => {
+    const authors = Array.from(
+      { length: 65 },
+      (_, i) => `0x${(i + 1).toString(16).padStart(64, '0')}` as PrincipalId,
+    );
+    const s = page(
+      await startThread(
+        fakeSource(authors.map((a) => row(5, a, 'Popular.'))),
+        efs,
+        { words, lens },
+        signal(),
+      ),
+    );
+    expect(s.rows).toHaveLength(64);
+    expect(s.next).toBeUndefined();
+    expect(s.coverage).toBe('PARTIAL');
+    // Never "N comments" as if that were all of them.
+    expect(threadNotice(s, 64)).toEqual({ id: 'files.thread.partialEnd', count: 64 });
+  });
+
+  it('a page that repeats a row already held does not list it twice', () => {
+    const held = [row(9, A), row(9, B)];
+    expect(appendRows(held, [row(9, B), row(8, A)])).toEqual([...held, row(8, A)]);
   });
 });
 
@@ -254,5 +322,16 @@ describe('a comment as shown', () => {
   it('an unreadable comment says so, never dropped', () => {
     const result = commentBody({ unreadable: true }, t as never);
     expect(result.values).toEqual(['files.thread.unreadable']);
+  });
+});
+
+describe('a comment refused before review', () => {
+  it('ALREADY_TAGGED (any yes already given to this text here) and TOPIC_ABSENT say so', () => {
+    expect(en[refusalMessage('ALREADY_TAGGED') as keyof typeof en]).toBe(
+      "You've already posted this here.",
+    );
+    expect(refusalMessage('TOPIC_ABSENT')).toBe('files.thread.refused.topicAbsent');
+    for (const code of ['TEXT_EMPTY', 'TEXT_TOO_LONG', 'TEXT_NOT_ALLOWED'])
+      expect(refusalMessage(code)).not.toBe('files.refused.unknown');
   });
 });
