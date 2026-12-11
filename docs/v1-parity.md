@@ -51,7 +51,7 @@ Sizes: **S** under a day, client only. **M** a few days, or needs an SDK additio
 | T1 | Sort the listing (name, kind, size, recently added, author, reverse) | SDK order only | S (rows already read); M (real dates); L (shared on-chain sorts) | client / SDK / contracts. Built (S): listed order, name A–Z and Z–A, "Recently added or moved" (the entry's ledger order: placing, renaming or moving it; a new version doesn't move it, so it isn't called "changed"), kind, size; says when more pages may follow. A true "Recently changed" needs the HEAD revision's admission on each row, which `FolderRow` doesn't carry (`head` has the record and its revision number): M, SDK |
 | T2 | A lens carried in a link applies to folder listings; "Copy link with this view" | the SDK reads ?lens= for files and tags; listings ignore it | S | client |
 | T3 | Preview-only "View through…" lens field | missing (design L4/L6: preview only) | S preview / M saved | client + design call |
-| L1 | A lens editor: add, remove and reorder a view's lens addresses (v1's "N lenses" chip: override, Apply, Clear) | `?lens=` and taking a place's owner out only | S | client; after T2 (both set a view's lens) |
+| L1 | A lens editor: add, remove and reorder a view's lens addresses (v1's "N lenses" chip: override, Apply, Clear) | Built (branch lens-editor): the view control and its editor, "Add to my view" beside named accounts, the person's list kept per network (`docs/design/lens-editor.md`) | S | client |
 | T4 | Tag only this version | designed, not built; the SDK accepts RevisionRef | S | client |
 | T5 | Custom tag number under More options | not built | S (optional) | client |
 | T6 | Browse folder AND tag, AND across tags | tag pages only | M | SDK |

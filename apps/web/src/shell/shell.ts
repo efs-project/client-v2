@@ -20,6 +20,7 @@ import {
   type FolderViewOptions,
   readPlainViews,
   realmOf,
+  withMyLens,
 } from '../platform/settings/model.ts';
 import {
   storedGateways,
@@ -41,6 +42,15 @@ import {
 } from './apps.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
+import type { EfsLensControl, LensControlModel } from './lens-control.ts';
+import {
+  addTo,
+  DEFAULT_MAX_LENS,
+  lensCap,
+  removeFrom,
+  sameList,
+  viewSource,
+} from './lens-state.ts';
 import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
 import type { ReaderSession } from './reader-state.ts';
@@ -457,6 +467,110 @@ export class EfsShell extends EfsElement {
     );
   });
 
+  /** The session's SDK instance while it has one (opening, pinning or pinned): names and ids. */
+  #lensEfs = computed(() => {
+    const s = this.reader.state.get();
+    return 'efs' in s ? s.efs : undefined;
+  });
+
+  /** The person's own view on the network in view (Settings), when they chose one. */
+  #myLens = computed(() => {
+    const now = this.os.network.get();
+    return 'network' in now ? now.network.myLens : undefined;
+  });
+
+  /**
+   * The person's view in order (principal ids, lowercase): their own list, else the session's
+   * default Lens (this site's view). Undefined until a session says it.
+   */
+  #lensList = computed<readonly string[] | undefined>(
+    () => {
+      const mine = this.#myLens.get();
+      if (mine) return mine;
+      return this.#lensEfs.get()?.lens.default.principals.map((p) => p.toLowerCase());
+    },
+    { equals: (a, b) => (a && b ? sameList(a, b) : a === b) },
+  );
+
+  /** Saves the person's own view for the network in view (undefined: back to this site's). */
+  #saveLens = async (list: readonly string[] | undefined): Promise<'SAVED' | 'FAILED'> => {
+    const now = this.os.network.get();
+    if (!('network' in now)) return 'FAILED';
+    const id = now.network.definition.id;
+    try {
+      const result = await this.os.updateSettings((s) => withMyLens(s, id, list));
+      return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
+    } catch (error) {
+      console.error(error);
+      return 'FAILED';
+    }
+  };
+
+  /** What the location row's view control reads and does (shell/lens-control.ts). */
+  #lensModel: LensControlModel = {
+    efs: this.#lensEfs,
+    list: this.#lensList,
+    source: computed(() => {
+      const now = this.os.network.get();
+      const source = viewSource({
+        mine: this.#myLens.get(),
+        site: 'network' in now ? now.network.definition.lensList : undefined,
+      });
+      return source === 'link' ? 'deployment' : source;
+    }),
+    site: computed(() => {
+      const s = this.reader.state.get();
+      return 'siteLens' in s ? s.siteLens : undefined;
+    }),
+    you: computed(() => {
+      const a = this.writer.availability.get();
+      const efs = this.#lensEfs.get();
+      return a.status === 'READY' && efs
+        ? efs.lens.principalOf(a.account as never).toLowerCase()
+        : undefined;
+    }),
+    names: this.#names,
+    app: computed(() => {
+      const slot = this.#slot.get();
+      return slot?.status === 'ready' ? slot.mount.lensView?.get() : undefined;
+    }),
+    tabOnly: () => this.hosting?.shared === true,
+    save: (list) => this.#saveLens(list),
+    openLink: (link) => {
+      const realm = this.#realm.get();
+      if (realm) this.#go(formatRealmRoute(realm, link));
+    },
+  };
+
+  #openLens(): void {
+    this.querySelector<EfsLensControl>('efs-lens-control')?.open();
+  }
+
+  /** "Add to my view" and "Remove from my view", as apps offer them (AppHost.lens). */
+  #lensHost(): AppHost['lens'] {
+    return {
+      list: this.#lensList,
+      add: async (principal) => {
+        const list = this.#lensList.get();
+        if (!list) return 'FAILED';
+        const max = this.#lensEfs.get()?.deployment.limits.maxLensPrincipals ?? DEFAULT_MAX_LENS;
+        const check = addTo(list, principal, lensCap(max));
+        if (check.status === 'DUPLICATE') return 'SAVED';
+        if (check.status === 'FULL') {
+          this.#openLens();
+          return 'FULL';
+        }
+        return this.#saveLens(check.list);
+      },
+      remove: async (principal) => {
+        const list = this.#lensList.get();
+        if (!list) return 'FAILED';
+        return this.#saveLens(removeFrom(list, principal));
+      },
+      open: () => this.#openLens(),
+    };
+  }
+
   #hostFor(app: AppDescriptor): AppHost {
     // The same place however the address spells it: `#31337/x` put in the address bar's form
     // `#/x` is not a move, so nothing the app keeps is reset.
@@ -512,6 +626,7 @@ export class EfsShell extends EfsElement {
       openRoute: (route) => this.#openRoute(route),
       saving: this.#saving(),
       names: this.#names,
+      lens: this.#lensHost(),
       plainViews: this.#plainViews,
       setPlainView: async (folder, plain) => {
         const now = this.os.network.get();
@@ -835,6 +950,11 @@ export class EfsShell extends EfsElement {
               : nothing
           }
           ${mount?.location ?? nothing}
+          <efs-lens-control
+            class="efs-lens-control"
+            .model=${this.#lensModel}
+            .translator=${this.translator}
+          ></efs-lens-control>
         </div>
         ${
           mount?.navigation

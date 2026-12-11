@@ -170,6 +170,46 @@ export interface SavingHost {
   readonly hosting: Hosting;
 }
 
+/**
+ * The person's view (whose accounts they read, first wins), as the shell offers it to apps: the
+ * header's view control owns it (shell/lens-control.ts); an app offers "Add to my view" beside an
+ * account it names. Changing it re-reads everything once (a new reader session).
+ */
+export interface LensHost {
+  /**
+   * The accounts in the person's view, in order (principal ids, lowercase): their own list, else
+   * this site's view. Undefined until the session knows it. "You" are not in it: connected, you
+   * come first in every place anyway.
+   */
+  readonly list: ReadonlySignal<readonly string[] | undefined>;
+  /**
+   * Adds `principal` last (saved as the person's own list). FULL: the view holds all it may; the
+   * editor opens to say why. From the person's click only.
+   */
+  add(principal: string): Promise<'SAVED' | 'FAILED' | 'FULL'>;
+  /** Takes `principal` out of the person's view (saved as their own list). From a click only. */
+  remove(principal: string): Promise<'SAVED' | 'FAILED'>;
+  /** Opens the view editor (the header control's). */
+  open(): void;
+}
+
+/**
+ * What the app's current view says about whose view it reads, for the header's view control: one
+ * place answers "whose stuff am I seeing".
+ */
+export interface AppLensView {
+  /**
+   * The link carries a Lens (the sender's suggested view, read for this link only): its principals,
+   * and the same link without it (the place in the person's own view), when there is one.
+   */
+  readonly link?: { readonly principals: readonly string[]; readonly mine?: string };
+  /**
+   * The view here can add everyone else after the Lens (a tag's list: its Everyone view). `on`:
+   * whether it does now; `set` switches it (the view's own control follows).
+   */
+  readonly everyone?: { readonly on: boolean; set(on: boolean): void };
+}
+
 /** What the shell gives an app. Nothing ambient: no globals, no wallet object, no storage handle. */
 export interface AppHost {
   readonly translator: Translator;
@@ -220,6 +260,8 @@ export interface AppHost {
    * built-in list, else none), shown beside addresses.
    */
   readonly names: ReadonlySignal<AccountNames>;
+  /** The person's view: "Add to my view" beside an account (LensHost). */
+  readonly lens: LensHost;
   /**
    * Adds the named public gateways of `kind` to the selected network's list, saved as the
    * person's setting (shown and changeable in Settings). Only ever from the person's own click.
@@ -314,6 +356,8 @@ export interface AppMount {
    * made safe to show (ui/visible-text.ts).
    */
   readonly title?: ReadonlySignal<string | undefined>;
+  /** Whose view the app's current view reads, for the header's view control (AppLensView). */
+  readonly lensView?: ReadonlySignal<AppLensView | undefined>;
 }
 
 export interface AppEntry {
