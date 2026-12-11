@@ -1037,19 +1037,6 @@ efs-files-folder-view {
   overflow: clip;
 }
 
-/* Themed, the area has a visible edge and a gap below the chrome, so a theme styling real entries
-   can't pass for the poll or its buttons just above it (docs/design/themes.md). */
-efs-files-folder-view[data-themed] {
-  margin-block-start: var(--wa-space-xs);
-  border: 2px dashed var(--wa-color-text-quiet);
-  border-radius: var(--wa-border-radius-m);
-}
-
-.efs-view-edge {
-  margin: 0;
-  margin-block-start: var(--wa-space-m);
-}
-
 /* The folder's own area, plain: its parts spaced like the rest of the Wiki. */
 .efs-view {
   display: grid;

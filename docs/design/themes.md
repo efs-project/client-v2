@@ -41,7 +41,7 @@ Web Awesome's `--wa-*` custom properties can also be set on `.efs-view` to resty
 Everything else stays outside the themed area:
 - the poll (question, its facts: who asked, who can vote, what it decides, standing; counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which polls to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.settings.look` in `apps/files/entry.ts`, the look's row of the setting polls), so a separate Vote app later is a move;
 - every review, cost and wallet dialog;
-- the Plain view switch, in the Wiki pane's header (its `headerActions`), and in the Wiki's chrome above the area: what the poll chose, Edit README and the edge line;
+- the Plain view switch, in the Wiki pane's header (its `headerActions`), and in the Wiki's chrome above the area: what the poll chose and Edit README;
 - the Overview (the folder's summary and "Write a README"), the Files pane and the Preview.
 
 Files are never hidden by the client. A theme can lay the list out however it likes, but it must keep every entry readable (the HumanodeCon themes keep at least 7:1 contrast).
@@ -83,7 +83,7 @@ The `efs-files-folder-view` host has `contain: layout paint style`, `isolation: 
 - A `z-index` stays in the box's own stacking context.
 - Counters inside don't reach outside.
 
-When themed, the box has a dashed edge and a gap below the chrome, with a chrome line above it: "Below: the folder's own look, chosen by its poll. Votes, costs and buttons are never inside it." So a theme that styles real entries (an entry could be named "Vote yes · 0.5 HMND") can't pass for the poll just above it.
+The box has no visible frame and no caption (James, 2026-12-11: the themed area reads as the page; until then it had a dashed edge and a line above it, "Below: the folder's own look…"). What keeps a theme from passing for the app is not an edge but the containment above and the sanitizer below: nothing it draws leaves the box, it loads nothing from outside, and the poll, its votes and costs, every dialog and the Plain view switch are rendered outside the box (the poll in its own pane, Governance), where no theme reaches. An entry named "Vote yes · 0.5 HMND" is still only an entry: it opens a file or folder, never votes or pays.
 
 The theme can't select anything outside the shadow root.
 

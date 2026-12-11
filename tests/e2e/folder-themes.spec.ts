@@ -213,6 +213,24 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(location).not.toContainText(/biomapped/i);
     await expect(host(page)).toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).toBe(BOLD);
+    // The themed area reads as the page (James, 2026-12-11): no frame of the app's around it and
+    // no caption above it. What confines the theme stays: the area is contained, isolated and
+    // clipped, so nothing it draws leaves its box.
+    const area = await host(page).evaluate((h) => {
+      const s = getComputedStyle(h);
+      return {
+        frame: s.borderTopStyle,
+        contain: s.contain,
+        isolation: s.isolation,
+        overflow: s.overflowX,
+      };
+    });
+    expect(area.frame).toBe('none');
+    // `layout paint style` is `content` (computed values may give either form), or wider.
+    expect(area.contain).toMatch(/^(content|strict)$|(?=.*\blayout\b)(?=.*\bpaint\b)/);
+    expect(area.isolation).toBe('isolate');
+    expect(area.overflow).toBe('clip');
+    await expect(page.getByText(/the folder's own look/)).toHaveCount(0);
     // The theme's url("grid.svg") is the verified file, as a data: URL; its made-up cost is not.
     const inside = await page.evaluate(() => {
       const root = document.querySelector('efs-files-folder-view')?.shadowRoot;

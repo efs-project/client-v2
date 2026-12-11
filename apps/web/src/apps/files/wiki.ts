@@ -415,15 +415,13 @@ export class EfsFilesWiki extends EfsElement {
     const plain = this.host.plainViews.get().has(parentKey(s.folder));
     const theme = view.phase === 'themed' && !plain ? view.sheet : undefined;
     // Chrome first (what the poll chose, Edit README; the plain-view switch is in the pane's
-    // header, headerActions), then the folder's own area, where only the theme applies. Themed, a
-    // chrome line marks where its look begins.
-    const edge = theme
-      ? html`<p class="efs-quiet efs-view-edge">${t('files.view.edge')}</p>`
-      : nothing;
+    // header, headerActions), then the folder's own area, where only the theme applies. The area
+    // reads as the page (James, 2026-12-11: no frame, no caption): what confines the theme is its
+    // containment and the sanitizer, not a visible edge.
     const front = this.#front();
     // Edit README only while the README is what the area shows (not under a voted front page).
     const readmeShown = front === undefined || front.show === 'readme';
-    return html`${this.#viewBar(s, view, plain, front)}${readmeShown ? this.#editAction(s) : nothing}${edge}
+    return html`${this.#viewBar(s, view, plain, front)}${readmeShown ? this.#editAction(s) : nothing}
       <efs-files-folder-view .content=${this.#content(s, front)} .theme=${theme}></efs-files-folder-view>`;
   }
 

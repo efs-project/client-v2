@@ -881,7 +881,6 @@
   "files.view.dropped": ".input {$count :number}\n.match $count\none {{1 part of this theme was left out: it could load from outside, paint text or leave the folder's area.}}\n* {{{$count} parts of this theme were left out: they could load from outside, paint text or leave the folder's area.}}",
   "files.view.plain": "Plain view",
   "files.view.list": "In this folder",
-  "files.view.edge": "Below: the folder's own look, chosen by its poll. Votes, costs and buttons are never inside it.",
   "files.home.mark": "Address",
   "files.topic.title": "Everything tagged {$path}",
   "files.home.title": "Things tagged at {$address}",
