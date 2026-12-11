@@ -9,7 +9,7 @@
 // - Closed by default, so a Preview reads nothing for it until asked.
 
 import type { Efs, Lens, Reason } from '@efs/sdk';
-import type { ThingTagRow, ThingTagsPage, TopicCursor } from '@efs/sdk/tags';
+import type { SegmentName, ThingTagRow, ThingTagsPage, TopicCursor } from '@efs/sdk/tags';
 import { withEveryone } from '../../session/lens-everyone.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { CatchUpRetry } from '../../shell/catch-up.ts';
@@ -19,6 +19,14 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
+import {
+  nameDiffers,
+  namesLens,
+  pathKey,
+  readerLangs,
+  readShownNames,
+  shownParts,
+} from './names.ts';
 import { readerOf } from './object-kind.ts';
 import { readsAgain, unfinishedNext } from './read-again.ts';
 import { placeLink } from './target.ts';
@@ -100,6 +108,8 @@ export class EfsFileTags extends EfsElement {
 
   #state = state<TagsState>({ phase: 'closed' });
   #paths = state<ReadonlyMap<string, readonly string[] | null>>(new Map());
+  /** Each tag's shown name (topicName), by its words (names.ts pathKey). */
+  #names = state<ReadonlyMap<string, readonly SegmentName[] | null>>(new Map());
   #controller: AbortController | undefined;
   #shown: string | undefined;
   /** A BEHIND read re-reads itself once, on the SDK's catch-up signal (shell/catch-up.ts). */
@@ -147,6 +157,7 @@ export class EfsFileTags extends EfsElement {
     queueMicrotask(() => {
       this.#state.set({ phase: 'closed' });
       this.#paths.set(new Map());
+      this.#names.set(new Map());
       const details = this.querySelector('details');
       if (details) details.open = false;
     });
@@ -211,6 +222,16 @@ export class EfsFileTags extends EfsElement {
           new Map([...this.#paths.get(), [id, path?.status === 'PRESENT' ? path.words : null]]),
         );
       }
+      // Each tag's shown name (topicName, names.ts): after its words, one after another.
+      const paths = next.rows.flatMap((row) => {
+        const words = this.#paths.get().get(row.topic.toLowerCase());
+        return words ? [words] : [];
+      });
+      const langs = readerLangs(this.host.translator.locale);
+      const lens = namesLens(efs, this.lens);
+      const shown = await readShownNames(efs, paths, this.#names.get(), lens, langs, signal);
+      if (signal.aborted || shown.size === 0) return;
+      this.#names.set(new Map([...this.#names.get(), ...shown]));
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
@@ -228,7 +249,11 @@ export class EfsFileTags extends EfsElement {
       this.efs && readerOf(this.host)
         ? this.efs.lens.principalOf(readerOf(this.host) as never)
         : undefined;
-    const label = words ? visible(pathParts(words), t) : shortId(row.topic);
+    // Its shown name (a label or the writer's typed spelling) where it differs from the words; the
+    // words stay beside it, and the link holds them.
+    const segments = words ? this.#names.get().get(pathKey(words)) : undefined;
+    const named = words && nameDiffers(segments) ? shownParts(segments, words) : undefined;
+    const label = words ? visible(named ?? pathParts(words), t) : shortId(row.topic);
     const open = () => {
       if (!words) return;
       try {
@@ -242,6 +267,11 @@ export class EfsFileTags extends EfsElement {
         words
           ? html`<button type="button" class="efs-entry-open" @click=${open}>
               ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+              ${
+                named && words
+                  ? html`<span class="efs-quiet efs-tag-words" translate="no" dir="ltr">${visible(pathParts(words), t)}</span>`
+                  : nothing
+              }
             </button>`
           : html`<span class="efs-entry-open">
               ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="ltr">${label}</span>

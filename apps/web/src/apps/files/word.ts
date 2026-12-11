@@ -12,7 +12,7 @@
 // - Reads run one after another (one group at a time), so a replay sees them in one order.
 
 import type { Efs } from '@efs/sdk';
-import type { PlaceCountRow, TopicCursor, TopicRow } from '@efs/sdk/tags';
+import type { PlaceCountRow, SegmentName, TopicCursor, TopicRow } from '@efs/sdk/tags';
 import { markOnce } from '../../platform/marks.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -27,7 +27,16 @@ import { tRich } from '../../ui/rich.ts';
 import { plainVisible, visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
 import { fromEveryoneMark } from './everyone-mark.ts';
-import { type NameRead, nameOf, readFileNames } from './names.ts';
+import {
+  type NameRead,
+  nameDiffers,
+  nameOf,
+  namesLens,
+  readerLangs,
+  readFileNames,
+  readTopicName,
+  shownParts,
+} from './names.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
@@ -98,6 +107,8 @@ export class EfsFilesWord extends EfsElement {
   #refused = state<Extract<TopicListState, { phase: 'badWord' }> | undefined>(undefined);
   /** Names for the groups' items (fileNames), by thing. */
   #names = state<ReadonlyMap<string, NameRead>>(new Map());
+  /** The word's shown name (topicName: a label, the typed form, or the word), when read. */
+  #segments = state<readonly SegmentName[] | undefined>(undefined);
   #scope: OwnerScope | undefined;
   #run: OwnerScope | undefined;
   #loaded: string | undefined;
@@ -139,6 +150,7 @@ export class EfsFilesWord extends EfsElement {
     this.#groups.set(new Map());
     this.#refused.set(undefined);
     this.#names.set(new Map());
+    this.#segments.set(undefined);
     const word = place ? this.#word(place) : undefined;
     if (!efs || !place || word === undefined || !this.#scope || this.#scope.signal.aborted) return;
     const run = this.#scope.child();
@@ -165,6 +177,16 @@ export class EfsFilesWord extends EfsElement {
       if (places.phase === 'page') {
         await this.#readGroups(efs, place, view, reader, places.rows, signal);
         await this.#readNames(efs, place, view, reader, signal);
+      }
+      // The word's shown name, last (the page is on screen without it). A Lens the link brought
+      // (not the reader's) never renames the heading, as on a tag's page: the word.
+      const names = place.lens
+        ? undefined
+        : namesLens(efs, view === 'raw' ? undefined : tagLens(efs, place.lens, reader));
+      if (names && !signal.aborted) {
+        const langs = readerLangs(this.host.translator.locale);
+        const segments = await readTopicName(efs, [word], names, langs, signal);
+        if (!signal.aborted) this.#segments.set(segments);
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -422,6 +444,21 @@ export class EfsFilesWord extends EfsElement {
     </p>`;
   }
 
+  /**
+   * The heading: the word, or its shown name (a label or the typed form, names.ts) with the
+   * stored word on a line of its own beside it (what the link holds).
+   */
+  #title(word: string, t: Translator['t']) {
+    const segments = this.#segments.get();
+    const shown = nameDiffers(segments) ? shownParts(segments, [word]) : undefined;
+    if (!shown)
+      return html`<h3 class="efs-topic-title">${tRich(t, 'files.word.title', { word: wordShown(word) })}</h3>`;
+    return html`<h3 class="efs-topic-title">${tRich(t, 'files.topic.title', { path: shown })}</h3>
+      <p class="efs-quiet efs-topic-words" translate="no" dir="ltr">
+        ${visible(pathParts([word]), t)}
+      </p>`;
+  }
+
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const place = this.place.get();
@@ -434,7 +471,7 @@ export class EfsFilesWord extends EfsElement {
       <p class="wa-cluster wa-gap-2xs efs-quiet efs-topic-mark" data-mark="tag">
         ${appIcon('tag')} <span>${t('files.topic.mark')}</span>
       </p>
-      <h3 class="efs-topic-title">${tRich(t, 'files.word.title', { word: wordShown(word) })}</h3>
+      ${this.#title(word, t)}
       ${
         word.endsWith('.eth')
           ? html`<p class="efs-quiet efs-topic-not-address">${tRich(t, 'files.topic.notAddress', { word: wordShown(word) })}</p>`

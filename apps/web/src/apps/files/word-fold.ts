@@ -13,15 +13,22 @@
 // settles), `withFold` for one that can (typed input: load, then call again). The SDK keeps
 // whether its fold is loaded in its own module; this mirrors that one fact where signals see it.
 //
-// "Saved as" lives here, and only here: when the fold changes what was typed, the person sees
-// what it becomes before saving (pack note item 7). A later "shown as" joins it.
+// "Saved as" and "shown as" live here, and only here: when the fold changes what was typed, the
+// person sees what it becomes before saving (pack note item 7), and a save that keeps the typed
+// spelling (sdk-v2 2b1535d, PM ruling B: the writer's "und" label on the word's page) says how the
+// word will show, from the review's own `typed` and `typedLabels`. A word refused for a character
+// names it (word N, the character isolated, its code point), from the fold's own answer or the
+// SDK's TypedWordRefusal.
 
 import type { Reason } from '@efs/sdk';
 import { type FoldStep, foldWord, loadWordFold } from '@efs/sdk/links';
+import type { TypedLabelReview } from '@efs/sdk/tags';
+import { effectText } from '../../shell/effect-text.ts';
 import { state } from '../../state/signals.ts';
-import { html } from '../../ui/element.ts';
+import { html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { tRich } from '../../ui/rich.ts';
+import { codeName, labelParts, wordParts } from '../../ui/visible-text.ts';
 import { pathParts } from './topic-model.ts';
 
 /**
@@ -173,4 +180,112 @@ export function savedAsLine(t: Translator['t'], folded: readonly string[]) {
 /** The line for a fold that couldn't be loaded (FOLD_UNAVAILABLE): typed input can't be checked. */
 export function foldUnavailableLine(t: Translator['t']) {
   return html`<p class="efs-fold-unavailable" role="alert">${t('files.fold.unavailableTyped')}</p>`;
+}
+
+/** A word refused for one character: which word (0-based), the character, and the rule. */
+export interface CharRefusal {
+  readonly word: number;
+  readonly codePoint: number;
+  readonly rule: string;
+}
+
+/**
+ * The first typed word the fold refuses for a character it names (a bidi control, a tag
+ * character), else undefined. The fold must be loaded (after foldTyped answered).
+ */
+export function refusedChar(
+  typed: readonly string[],
+  fold: FoldStep = foldWord,
+): CharRefusal | undefined {
+  for (const [word, w] of typed.entries()) {
+    const f = fold(w);
+    if (!f.ok && f.codePoint !== undefined) return { word, codePoint: f.codePoint, rule: f.rule };
+  }
+  return undefined;
+}
+
+/**
+ * A word refusal the SDK threw (MISUSE with a TypedWordRefusal in `details`: a planner, or
+ * wordPage's rejection) that names its character, else undefined. Read by its shape, never its
+ * message.
+ */
+export function charRefusalOf(error: unknown): CharRefusal | undefined {
+  const e = error as {
+    name?: unknown;
+    code?: unknown;
+    details?: { index?: unknown; rule?: unknown; char?: { codePoint?: unknown } };
+  } | null;
+  if (typeof e !== 'object' || e === null || e.code !== 'MISUSE') return undefined;
+  const d = e.details;
+  const cp = d?.char?.codePoint;
+  if (typeof d?.index !== 'number' || typeof cp !== 'number') return undefined;
+  return { word: d.index, codePoint: cp, rule: typeof d.rule === 'string' ? d.rule : '' };
+}
+
+/**
+ * "Word 2: U+202E is not allowed": the character isolated (a hidden one as its pill, a visible
+ * one as itself with its code point), never applied (role=alert).
+ */
+export function charRefusalLine(t: Translator['t'], r: CharRefusal) {
+  const char = wordParts(String.fromCodePoint(r.codePoint));
+  const hidden = char.some((p) => typeof p !== 'string');
+  return html`<p class="efs-tag-refused efs-char-refused" role="alert">
+    ${
+      hidden
+        ? tRich(t, 'files.word.refusedHiddenChar', { n: r.word + 1, char })
+        : tRich(t, 'files.word.refusedChar', { n: r.word + 1, char, code: codeName(r.codePoint) })
+    }
+  </p>`;
+}
+
+/**
+ * What a save's review says about the words as typed (one place for "saved as" and "shown as"):
+ * - each spelling the save keeps (a typed label it writes): "Keep “Music” as typed" (the effect's
+ *   own words, shell/effect-text.ts), and "Saved as music, shown as Music"; a rewrite of your
+ *   earlier spelling says so first: "This changes how music shows on all your tags, from “Musik”
+ *   to “Music”" (`before`: your label there now, read for the review; null or absent: not known,
+ *   and the sentence says only where it goes);
+ * - a spelling already kept (`write: false`) says nothing of its own;
+ * - "Saved as /music/école" for the path when a folded word has no line above.
+ * `typed` is the review's own (present only when a word differs); `keepTyped` stays its default.
+ */
+export function reviewNamingLines(
+  t: Translator['t'],
+  words: readonly string[],
+  typed: readonly string[] | undefined,
+  kept: readonly TypedLabelReview[],
+  before: ReadonlyMap<string, string | null> = new Map(),
+) {
+  const writes = kept.filter((k) => k.write);
+  const said = new Set(writes.map((k) => k.word));
+  const folded = typed ? savedAs(typed, words) : undefined;
+  const pathLine = folded && words.some((w, i) => w !== typed?.[i] && !said.has(w));
+  return html`${writes.map((k) => {
+    const was = k.replaces ? before.get(k.word) : undefined;
+    const keep = effectText(t, { code: 'tags.typed', args: { word: k.word } }, () => k.typed);
+    return html`<div class="efs-tag-typed">
+      ${
+        k.replaces
+          ? html`<p class="efs-tag-typed-replaces" role="status">
+              ${
+                typeof was === 'string'
+                  ? tRich(t, 'files.tag.typedReplaces', {
+                      word: wordParts(k.word),
+                      before: labelParts(was),
+                      typed: labelParts(k.typed),
+                    })
+                  : tRich(t, 'files.tag.typedReplacesTo', {
+                      word: wordParts(k.word),
+                      typed: labelParts(k.typed),
+                    })
+              }
+            </p>`
+          : nothing
+      }
+      ${keep ? html`<p class="efs-tag-typed-keep">${keep}</p>` : nothing}
+      <p class="efs-quiet efs-tag-shown-as">
+        ${tRich(t, 'files.tag.shownAs', { word: wordParts(k.word), typed: labelParts(k.typed) })}
+      </p>
+    </div>`;
+  })}${pathLine && folded ? savedAsLine(t, folded) : nothing}`;
 }

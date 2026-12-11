@@ -689,6 +689,82 @@ test("a tag saved in another tab shows in the file's open Tags once this tab is 
   }
 });
 
+test('a typed spelling is kept and shown (typed names): the review says so, the chip and the tag show Music with its words beside, a rewrite says from what', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-tags-typed',
+    'song.txt at the root by anvil #6 (the wallet), tagged Music/Jazz from the Preview: the save keeps the typed spelling. Then a rewrite (MUSIC/rock) is reviewed and cancelled.',
+  );
+  try {
+    await fileAtRoot(chain, 6, 'song.txt', 'song\n');
+    await openRoot(page, chain);
+    await press(row(page, 'song.txt').locator('.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toContainText('song');
+    await showDetails(page);
+    await press(preview(page).locator('wa-button.efs-preview-tag'));
+    const d = tagDialog(page);
+    await expect(d).toHaveAttribute('open', '');
+    await fillTagPath(d, 'Music/Jazz');
+    await settled(page);
+    await press(d.locator('wa-button.efs-tag-review'));
+    // The review keeps each spelling (the effect's own words) and says how the word will show.
+    const keep = d.locator('.efs-tag-typed-keep');
+    await expect(keep).toHaveCount(2);
+    await expect(keep.first()).toContainText(/Keep “\W*Music\W*” as typed/);
+    await expect(keep.nth(1)).toContainText(/Keep “\W*Jazz\W*” as typed/);
+    await expect(d.locator('.efs-tag-shown-as').first()).toContainText(
+      /Saved as\W+music\W+shown as\W+Music/,
+    );
+    await expect(d.locator('.efs-tag-typed-replaces')).toHaveCount(0);
+    await press(d.locator('wa-button.efs-folder-send'));
+    await expect(d).not.toHaveAttribute('open');
+    await expect(save(page, 'confirming').or(save(page, 'saved'))).toHaveCount(1, {
+      timeout: 20_000,
+    });
+    chain.step('Music/Jazz: the review keeps "Music" and "Jazz" as typed; Send');
+
+    // The file's tag chip shows the shown name, the stored words beside it.
+    const fileTags = preview(page).locator('efs-files-file-tags');
+    await press(fileTags.locator('summary'));
+    const chip = fileTags.locator('.efs-file-tag');
+    await expect(chip).toHaveCount(1, { timeout: 30_000 });
+    await expect(chip.locator('.efs-entry-name')).toHaveText('/Music/Jazz');
+    await expect(chip.locator('.efs-tag-words')).toHaveText('/music/jazz');
+    await settled(page);
+    chain.step('Tags: /Music/Jazz, its words /music/jazz beside it');
+
+    // The tag's page: its title by the shown names; the link stays the words.
+    await go(page, '#/music/jazz/');
+    await expect(topic(page).locator('.efs-topic-title')).toContainText(/\/Music\/Jazz/);
+    await expect(topic(page).locator('.efs-topic-words')).toContainText('/music/jazz');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/music/jazz/');
+    await settled(page);
+    chain.step('#/music/jazz/: titled /Music/Jazz, the words beside it');
+
+    // A rewrite of your spelling says so before saving, from what to what. Cancelled.
+    await go(page, '#/');
+    await press(row(page, 'song.txt').locator('.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toContainText('song');
+    await showDetails(page);
+    await press(preview(page).locator('wa-button.efs-preview-tag'));
+    await expect(d).toHaveAttribute('open', '');
+    await fillTagPath(d, 'MUSIC/rock');
+    await settled(page);
+    await press(d.locator('wa-button.efs-tag-review'));
+    await expect(d.locator('.efs-tag-typed-replaces')).toContainText(
+      /This changes how\W+music\W+shows on all your tags, from “\W*Music\W*” to “\W*MUSIC\W*”/,
+    );
+    // rock typed as stored: nothing kept, nothing said for it.
+    await expect(d.locator('.efs-tag-typed-keep')).toHaveCount(1);
+    await press(d.locator('wa-button', { hasText: 'Cancel' }));
+    await expect(d).not.toHaveAttribute('open');
+    chain.step('MUSIC/rock: the review says music changes from Music to MUSIC; Cancel');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('Name this tag: your name in your language, said public in the review; the title shows it; then remove it', async ({
   page,
 }) => {

@@ -863,7 +863,8 @@ export class EfsFilesPreview extends EfsElement {
     if (request.kind !== 'tag' || request.stance === 'untag' || !Array.isArray(request.place)) {
       return;
     }
-    const words = request.place as readonly string[];
+    // The path as saved (folded), never as typed: what the link and the tag hold.
+    const words = request.words ?? (request.place as readonly string[]);
     this.#tagged.set({ link: at, words, deny: request.stance === 'deny' });
   }
 

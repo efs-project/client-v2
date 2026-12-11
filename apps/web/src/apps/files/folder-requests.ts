@@ -132,7 +132,10 @@ export type FolderRequest =
    */
   | {
       readonly kind: 'tag';
+      /** As typed: the planner folds it, and keeps a spelling that differs (typed names). */
       readonly place: TagPlace;
+      /** The path as it is saved (folded), for what is said after the save; else `place`. */
+      readonly words?: readonly string[];
       readonly targets: readonly TagTarget[];
       readonly stance: 'tag' | 'deny' | 'untag';
       readonly number?: number;

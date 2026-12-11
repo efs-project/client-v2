@@ -37,17 +37,19 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
-import { labelParts, type VisibleParts, visible, wordParts } from '../../ui/visible-text.ts';
+import { labelParts, type VisibleParts, visible } from '../../ui/visible-text.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import {
   languageName,
   type NameRead,
+  nameDiffers,
   nameOf,
   readerLangs,
   readFileNames,
   readMyLabel,
   readTopicName,
   readWords,
+  shownParts,
 } from './names.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
@@ -1275,17 +1277,12 @@ export class EfsFilesTopic extends EfsElement {
     });
   }
 
-  /** The tag's path as shown: each segment's label (topicName) where the Lens gives one. */
+  /**
+   * The tag's path as shown: each segment's name as topicName gives it (a label, the typed form,
+   * or the word: names.ts shownParts), inside the message's bidi isolate.
+   */
   #shownPath(words: readonly string[]): VisibleParts {
-    const named = this.#segments.get();
-    if (!named || named.length !== words.length) return pathParts(words);
-    // A word is shown as words are (wordParts); a label (its display name, "Sunset photos") by
-    // the lighter labelParts, since a label's spaces, joiners and marks are its own. Each stays
-    // inside the message's bidi isolate.
-    return named.flatMap((x) => [
-      '/',
-      ...(x.source === 'none' ? wordParts(x.name) : labelParts(x.name)),
-    ]);
+    return shownParts(this.#segments.get(), words) ?? pathParts(words);
   }
 
   #header(place: PlaceLink, t: Translator['t']) {
@@ -1308,8 +1305,9 @@ export class EfsFilesTopic extends EfsElement {
         }
       </h3>
       ${
-        // A label shown in place of a word: the words stay beside it (they're what the link holds).
-        isTopic && this.#segments.get()?.some((x) => x.source !== 'none')
+        // A label or typed form shown in place of a word: the words stay beside it (they're what
+        // the link holds).
+        isTopic && nameDiffers(this.#segments.get())
           ? html`<p class="efs-quiet efs-topic-words" translate="no" dir=${place.lens ? 'auto' : 'ltr'}>
               ${visible(place.lens ? this.#shownPath(place.segments) : pathParts(place.segments), t)}
             </p>`
