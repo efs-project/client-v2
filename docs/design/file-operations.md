@@ -243,6 +243,7 @@ They are one SDK operation: one atomic change of placement. It releases the entr
 
 - **Rename.**
   - It starts from the entry's ⋯ menu or F2, and edits the name in place (A9).
+  - It opens with the name selected up to its last dot, as file managers do: all of it when there's no dot, or when the only dot is first (`.env`) (PM 2026-12-11; `renameStemEnd` in `folder-requests.ts`). Not over a key or click the person made while the dialog was opening.
   - Enter goes to the review, and Escape cancels.
   - The review says: "Rename "notes.txt" to "plans.txt". Links to this file keep working. Links that use its old path won't find it there."
   - **It also says what the old name shows afterwards,** from the review's `shownAfter`: "After this, "notes.txt" here shows Alice's file" or "…shows nothing".

@@ -57,6 +57,15 @@ async function start(page: Page, chain: Parameters<typeof openRoot>[1]): Promise
   await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toBeFocused();
 }
 
+/** A wa-input's selection, [start, end], from its inner input. */
+const selection = (input: Locator) =>
+  input
+    .locator('input')
+    .evaluate((el) => [
+      (el as HTMLInputElement).selectionStart,
+      (el as HTMLInputElement).selectionEnd,
+    ]);
+
 /** Focus, then Enter: a control reached and pressed by keyboard (never a mouse click). */
 async function activate(page: Page, target: ReturnType<Page['locator']>): Promise<void> {
   await target.focus();
@@ -191,6 +200,9 @@ test('Rename by keyboard: the name is selected for editing, a refused name is an
     const name = dialog(page).locator('wa-input.efs-folder-name');
     await expect(name).toBeFocused();
     await expect(name.locator('input')).toHaveValue('draft.txt');
+    // Selected up to its last dot, as file managers do (PM 2026-12-11): typing replaces the name,
+    // not the extension.
+    await expect.poll(() => selection(name)).toEqual([0, 5]);
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('final.txt ');
     // A refused name is announced (an alert), and Enter does nothing with it.

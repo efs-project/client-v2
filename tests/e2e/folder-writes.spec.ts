@@ -233,6 +233,15 @@ test('Rename: the review says links keep working and what the old name shows aft
     await press(row(page, 'draft.txt').locator('wa-button.efs-entry-rename'));
     const name = dialog(page).locator('wa-input.efs-folder-name input');
     await expect(name).toHaveValue('draft.txt');
+    // Opened by pointer too: the name selected up to its last dot (PM 2026-12-11).
+    await expect
+      .poll(() =>
+        name.evaluate((el) => [
+          (el as HTMLInputElement).selectionStart,
+          (el as HTMLInputElement).selectionEnd,
+        ]),
+      )
+      .toEqual([0, 5]);
     await name.fill('final.txt');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await expect(dialog(page)).toContainText(
