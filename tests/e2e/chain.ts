@@ -113,6 +113,9 @@ export interface ActAs {
   readonly root: import('@efs/sdk/files').FolderRef;
   /** Sends a PLANNED plan to COMPLETE and returns its review; throws otherwise. */
   save(plan: { status: string; parts?: unknown }): Promise<unknown>;
+  /** The chain's RPC, and this account's EIP-1193 wallet (it sends; anvil signs): for a vote. */
+  readonly rpc: Rpc;
+  readonly wallet: { request(args: WalletRequest): Promise<unknown> };
 }
 
 export interface TestChain {
@@ -476,6 +479,8 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
           owner: root.principalId,
         } as never,
         save,
+        rpc,
+        wallet,
       });
       if (out) Object.assign(ids, out);
     };
