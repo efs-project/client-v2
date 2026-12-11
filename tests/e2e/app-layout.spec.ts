@@ -225,23 +225,21 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
       await expect(editReadme).toBeFocused();
     };
 
+    // A control inside the view: Edit README is in the pane's header now (headerActions, outside
+    // what scrolls), so the README's own link stands in, reached by Tab from the stop before it.
+    const readmeLink = wiki.getByRole('link', { name: 'README.md' }).first();
+    const tabToReadmeLink = async () => {
+      await readmeLink.focus();
+      await page.keyboard.press(`Shift+${tabKey}`);
+      await page.keyboard.press(tabKey);
+      await expect(readmeLink).toBeFocused();
+    };
+
     // Side by side (1440 × 600: Overview | Wiki | Files).
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
     await wheelScrollsOnly(page, 'files', ['overview', 'wiki']);
     await wheelScrollsOnly(page, 'wiki', ['overview', 'files']);
-    await keysScroll(
-      page,
-      'wiki',
-      wikiText,
-      async () => {
-        // In from the control before it, so focus comes by Tab.
-        await editReadme.focus();
-        await page.keyboard.press(`Shift+${tabKey}`);
-        await page.keyboard.press(tabKey);
-        await expect(editReadme).toBeFocused();
-      },
-      ['overview', 'files'],
-    );
+    await keysScroll(page, 'wiki', wikiText, tabToReadmeLink, ['overview', 'files']);
     chain.step('Side by side, the wheel and the keys scroll the view they are in, and only it');
 
     // As tabs beside a pane (1280 × 600: Overview and Wiki as tabs, the Wiki in front | Files).
@@ -252,7 +250,8 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
     ).toHaveCount(1);
     await wheelScrollsOnly(page, 'wiki', ['files']);
     await wheelScrollsOnly(page, 'files', ['wiki']);
-    await keysScroll(page, 'wiki', wikiText, tabFromWikiTab, ['files']);
+    await tabFromWikiTab();
+    await keysScroll(page, 'wiki', wikiText, tabToReadmeLink, ['files']);
     chain.step(
       'As tabs beside a pane, the wheel and the keys scroll the view in front, and only it',
     );
@@ -261,7 +260,8 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
     await page.setViewportSize({ width: 600, height: 600 });
     await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
     await wheelScrollsOnly(page, 'wiki', []);
-    await keysScroll(page, 'wiki', wikiText, tabFromWikiTab, []);
+    await tabFromWikiTab();
+    await keysScroll(page, 'wiki', wikiText, tabToReadmeLink, []);
     await press(page.getByRole('tab', { name: 'Files' }));
     await wheelScrollsOnly(page, 'files', []);
     chain.step('Every view a tab, the wheel and the keys scroll the view in front');

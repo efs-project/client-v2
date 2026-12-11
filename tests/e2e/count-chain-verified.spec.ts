@@ -464,7 +464,9 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
       );
     // Nothing to retry or connect for until the counter is there (the asker's "Remove from my
     // view" is the view's, not the poll's).
-    await expect(poll(page).locator('wa-button:not(.efs-lens-toggle)')).toHaveCount(0);
+    // By role, as before the view control: a hidden control (the thread's) isn't one to press.
+    await expect(poll(page).getByRole('button')).toHaveCount(1);
+    await expect(poll(page).getByRole('button', { name: /from my view/ })).toHaveCount(1);
     expect(seen).toContain('eth_getCode');
     expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     expect(chain.walletCalls).toEqual([]);
