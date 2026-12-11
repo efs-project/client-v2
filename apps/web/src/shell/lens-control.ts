@@ -207,8 +207,10 @@ export class EfsLensControl extends EfsElement {
     return { cap: lensCap(max), max };
   }
 
+  /** A new draft list (a move, a remove, an add): what the add field said was about the old one. */
   #setList(list: readonly string[], said = ''): void {
     this.#draft.set({ list, reset: false });
+    this.#problem.set(undefined);
     this.#said.set(said);
   }
 

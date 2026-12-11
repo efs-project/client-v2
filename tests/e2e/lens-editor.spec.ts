@@ -2,7 +2,7 @@
 // view this is (names first, as many as fit, then "+N") and opens its editor. The editor says who
 // is read, in order, adds an address (duplicates and non-addresses refused with a plain line),
 // reorders by keyboard (focus kept on the moved row) and by pointer, removes, says an emptied list
-// means everyone (and can't be saved yet), resets to this site's view; Escape closes it and focus
+// will mean everyone (and can't be saved yet), resets to this site's view; Escape closes it and focus
 // returns to the chip. Names come from the one lookup (platform/account-names.ts): anvil #0 is
 // Satoshi Nakamoto, #5 Phil Zimmermann, #6 Adam Back. "Add to my
 // view" on a file row changes what Files lists, and first in the list wins where two editors
@@ -140,9 +140,15 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await rows(page).nth(0).dragTo(rows(page).nth(2));
     await expect(rows(page).nth(2)).toContainText('0x976E…0aa9');
 
-    // Remove #6: focus stays in the list.
+    // Remove #6: focus stays in the list. A refusal said about the old list goes with it (PM
+    // 2026-12-11: "already in your view" stayed after that account was removed).
+    await add(page, A6);
+    await expect(dialog(page).locator('.efs-lens-problem')).toHaveText(
+      'That account is already in your view.',
+    );
     await press(rows(page).nth(2).locator('wa-button.efs-lens-remove'));
     await expect(rows(page)).toHaveCount(2);
+    await expect(dialog(page).locator('.efs-lens-problem')).toHaveCount(0);
     await expect.poll(() => focusAt(page)).toEqual({ at: 1, control: 'remove' });
     await press(dialog(page).locator('wa-button.efs-lens-save'));
     await expect(dialog(page)).not.toHaveAttribute('open', '');
@@ -169,14 +175,14 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await expect(dialog(page)).not.toHaveAttribute('open', '');
     await expect(chip(page)).toHaveAttribute('data-source', 'deployment');
 
-    // An emptied list means everyone: said in words, and not saved (the SDK can't read it yet).
+    // An emptied list will mean everyone: said in words, and not saved (the SDK can't read it yet).
     await openEditor(page);
     await press(rows(page).nth(0).locator('wa-button.efs-lens-remove'));
     await expect(rows(page)).toHaveCount(0);
     await expect(dialog(page).locator('.efs-lens-empty')).toContainText(
-      'An empty list means everyone',
+      'An empty list will mean everyone',
     );
-    await expect(order.nth(2)).toHaveText('This list: empty, which would mean everyone.');
+    await expect(order.nth(2)).toHaveText('This list: empty.');
     await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
     await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open', '');
