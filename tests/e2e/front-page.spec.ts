@@ -107,6 +107,18 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
     await page.setViewportSize({ width: 1440, height: 900 });
     chain.step('The question in the line brings the poll in Governance forward');
 
+    // Where Governance is already on screen (1512 px), the front-page poll sits below the look's:
+    // the question scrolls it into view and focuses its heading.
+    await page.setViewportSize({ width: 1512, height: 700 });
+    const title = poll.locator('.efs-poll-title');
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
+    await expect(title).not.toBeInViewport();
+    await press(line(page).locator('.efs-front-poll'));
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    chain.step('With Governance on screen, the question brings the front-page poll into view');
+
     // Plain view: the README, said so; nothing sent, no wallet.
     await press(page.getByRole('tab', { name: 'Wiki' }));
     await plainSwitch(page).check();
@@ -119,30 +131,44 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
 
     // Another window votes (from Node: a fifth account for Welcome, a 1-1 tie, so the first
     // choice wins). Back on this window, the poll is read again with no reload; Guide stays shown
-    // while it is read (never the README or a spinner), then Welcome replaces it.
+    // while it is read (never the README or a spinner), then Welcome replaces it. The reader is on
+    // the Overview tab: a change nobody here caused moves no tab, focus or scroll (PM 2026-12-10);
+    // only Governance's "Shown now" moves.
+    await press(page.getByRole('tab', { name: 'Overview' }));
+    const focusedBefore = await page.evaluate(() => document.activeElement?.outerHTML ?? '');
+    await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText('Guide');
+    await expect(
+      page.locator('efs-files-poll[data-decides="look"] .efs-poll-choice', {
+        hasText: 'Shown now',
+      }),
+    ).toContainText('Framed');
     await chain.actAs?.(5, async ({ efs, account, rpc, wallet }) => {
       const [bio, { allowInTestGate }] = await Promise.all([
         import('@efs/sdk/integrations/biomapper'),
         import('../../tools/seed/poll/contracts.ts'),
       ]);
       const author = ((await rpc('eth_accounts')) as string[])[1]?.toLowerCase() as string;
-      const opened = await bio.openPoll(
-        efs,
-        { kind: 'file', subject: chain.ids['pack.wiki-poll'] } as never,
-        { lens: efs.lens.from([author as never]) },
-      );
-      if (opened.status !== 'PRESENT') throw new Error(`openPoll: ${opened.status}`);
-      const count = opened.poll.poll.count as { kind: string; scope?: string };
-      if (count.kind === 'counter' && count.scope)
-        await allowInTestGate(rpc, wallet, account, count.scope, account);
-      const planned = await bio.planVote(efs, {
-        account: account as never,
-        poll: opened.poll,
-        choice: 0,
-      });
-      if (planned.status !== 'PLANNED') throw new Error(`planVote: ${planned.status}`);
-      const sent = await bio.sendVote(efs, wallet as never, planned.plan);
-      if (sent.status !== 'COMMITTED') throw new Error(`sendVote: ${sent.status}`);
+      // The front page: Welcome (a 1-1 tie, the first choice). The look: Plain (1-0 over Framed).
+      for (const [id, choice] of [
+        ['pack.wiki-poll', 0],
+        ['pack.view-poll', 1],
+      ] as const) {
+        const opened = await bio.openPoll(efs, { kind: 'file', subject: chain.ids[id] } as never, {
+          lens: efs.lens.from([author as never]),
+        });
+        if (opened.status !== 'PRESENT') throw new Error(`openPoll: ${opened.status}`);
+        const count = opened.poll.poll.count as { kind: string; scope?: string };
+        if (count.kind === 'counter' && count.scope)
+          await allowInTestGate(rpc, wallet, account, count.scope, account);
+        const planned = await bio.planVote(efs, {
+          account: account as never,
+          poll: opened.poll,
+          choice,
+        });
+        if (planned.status !== 'PLANNED') throw new Error(`planVote: ${planned.status}`);
+        const sent = await bio.sendVote(efs, wallet as never, planned.plan);
+        if (sent.status !== 'COMMITTED') throw new Error(`sendVote: ${sent.status}`);
+      }
     });
     await expect(line(page)).toContainText(/Front page:.*Guide/);
     await page.evaluate(() => {
@@ -159,6 +185,11 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
       window.dispatchEvent(new Event('focus'));
     });
     await expect(line(page)).toContainText(/Front page:.*Welcome/);
+    await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText(
+      'Welcome',
+    );
+    const look = page.locator('efs-files-poll[data-decides="look"]');
+    await expect(look.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText('Plain');
     await expect(area(page).locator('.efs-front-page .efs-readme-body')).toContainText(
       'The first page a visitor sees',
     );
@@ -166,7 +197,40 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
       () => (window as unknown as { frontSeen: string[] }).frontSeen,
     );
     expect(seen.filter((s) => s !== 'page')).toEqual([]);
-    chain.step('Another window’s vote shows on coming back to this one, with no flash between');
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await page.evaluate(() => document.activeElement?.outerHTML ?? '')).toBe(focusedBefore);
+    chain.step('Another window’s vote shows on coming back to this one: no flash, no tab moved');
+
+    // The Welcome page's long heading wraps to the Wiki at 1280 and 1512 px: nothing in the
+    // folder's area is wider than its box, and the page doesn't scroll sideways.
+    await press(page.getByRole('tab', { name: 'Wiki' }));
+    for (const width of [1280, 1512]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(
+        area(page)
+          .locator('.efs-front-page')
+          .getByText(/^Welcome-to-this-folder/),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const host = document.querySelector('efs-files-folder-view');
+            const view = host?.shadowRoot?.querySelector('.efs-view');
+            if (!host || !view) return 'missing';
+            return (
+              host.scrollWidth > host.clientWidth ||
+              view.scrollWidth > view.clientWidth ||
+              document.documentElement.scrollWidth > document.documentElement.clientWidth
+            );
+          }),
+        )
+        .toBe(false);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    chain.step('The Welcome page’s long heading wraps to the Wiki at 1280 and 1512 px');
 
     // A wiki.poll.json that isn't a poll: the README, and the line that it couldn't be read.
     await open(page, chain, 'broken');

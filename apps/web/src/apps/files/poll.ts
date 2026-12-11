@@ -131,8 +131,12 @@ export class EfsFilesPoll extends EfsElement {
   declare shownBy: string | undefined;
   /** The setting the poll's winner is (polls.ts SETTING_POLLS); undefined: nothing (plain). */
   declare decides: PollDecides | undefined;
-  /** A setting poll's outcome, for its consumer: its winner, or that it failed (poll-model.ts). */
-  declare onOutcome: ((outcome: SettingOutcome | undefined) => void) | undefined;
+  /**
+   * A setting poll's outcome, for its consumer: its winner, or that it failed (poll-model.ts).
+   * `mine`: read right after this person's own vote, change or take-back (the only change that
+   * may bring the Wiki forward); a re-read nobody here caused (focus, another window) is not.
+   */
+  declare onOutcome: ((outcome: SettingOutcome | undefined, mine: boolean) => void) | undefined;
 
   #view = state<PollView>({ phase: 'none' });
   #action = state<Action>({ phase: 'idle' });
@@ -425,6 +429,14 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   #outcome: SettingOutcome | undefined;
+  /**
+   * The poll this person is voting on, changing or taking back a vote in (set when it is sent): a
+   * new winner a read shows from then on is theirs (onOutcome `mine`), whichever read it is (one
+   * landing mid-send, or the read after; another account or the wallet's switch may start it).
+   * Cleared by the first read that shows a change, the first read settled once the vote is over,
+   * or a vote that sent nothing.
+   */
+  #mineNext: string | undefined;
 
   /**
    * Shows a read's view and hands on its outcome; true when it kept the last winner instead (PM
@@ -438,14 +450,17 @@ export class EfsFilesPoll extends EfsElement {
     const next = nextOutcome(last, view, () => void this.#read());
     this.#stale.set(next.kept);
     if (!next.kept) this.#view.set(view);
-    this.#setOutcome(next.outcome);
+    // This person's own vote on this poll (#mineNext): a change it shows is theirs.
+    const mine = this.#mineNext !== undefined && this.#mineNext === this.file?.subject;
+    if (!sameOutcome(next.outcome, this.#outcome) || !this.#acting()) this.#mineNext = undefined;
+    this.#setOutcome(next.outcome, mine);
     return next.kept;
   }
 
-  #setOutcome(next: SettingOutcome | undefined): void {
+  #setOutcome(next: SettingOutcome | undefined, mine = false): void {
     if (sameOutcome(next, this.#outcome)) return;
     this.#outcome = next;
-    this.onOutcome?.(next);
+    this.onOutcome?.(next, mine);
   }
 
   /** Plans a vote for `choice`, or taking the vote back: the review, or why not. */
@@ -581,6 +596,9 @@ export class EfsFilesPoll extends EfsElement {
       this.#setAction({ phase: 'said', message: 'files.poll.walletChanged', variant: 'warning' });
       return;
     }
+    // From here, a read that shows a new winner (one landing mid-send, or the read after it) is
+    // this person's own change (#mineNext).
+    this.#mineNext = subject;
     this.#setAction({ phase: 'sending' });
     let outcome: SendOutcome;
     try {
@@ -612,6 +630,8 @@ export class EfsFilesPoll extends EfsElement {
       variant: outcome.variant,
     });
     if (outcome.reread) await this.#read();
+    // Nothing sent, or nothing to read: no later read is the person's own change.
+    else this.#mineNext = undefined;
     await this.updateComplete;
     this.#refocus();
   }
