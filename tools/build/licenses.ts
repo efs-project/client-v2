@@ -1,4 +1,5 @@
 // Writes THIRD_PARTY_LICENSES.txt for every package that contributed code to the build.
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
@@ -27,10 +28,66 @@ const ASSET_PACKAGES = [
   },
 ] as const;
 
+/**
+ * EFS's own marks shipped as files: not third-party, but declared so every shipped image has a
+ * recorded source. Byte copies carry the sha256 they were copied at and fail the build if they
+ * drift. (The header logo is code, `apps/web/src/ui/logo.ts`, traced from v1's efs-logo.png.)
+ */
+const V1_PUBLIC = 'efs-project/contracts@d96869d packages/nextjs/public/';
+const FIRST_PARTY_ASSETS = [
+  {
+    file: 'favicon.ico',
+    source: `${V1_PUBLIC}favicon.ico (v1's favicon, copied unchanged)`,
+    sha256: 'f5adff5009b12a4de7bdda3920f6959247050fe5a768cc8ce4fb6d5962f12c32',
+  },
+  {
+    file: 'favicon-96x96.png',
+    source: `${V1_PUBLIC}favicon-96x96.png (v1's favicon, copied unchanged)`,
+    sha256: 'c8e602e01c1f40b68e8040ef4227612a75ee23d84a41ae132410ab69c83fe040',
+  },
+  {
+    file: 'favicon.svg',
+    source: `the diamond of ${V1_PUBLIC}efs-logo.png, traced as vector paths (EFS's own drawing)`,
+  },
+] as const;
+/** Shipped images covered by ASSET_PACKAGES rather than FIRST_PARTY_ASSETS. */
+const PACKAGE_IMAGES = ['icons/efs-icons.svg'];
+const IMAGE = /\.(ico|png|svg|jpe?g|gif|webp|avif)$/i;
+
+function shippedFiles(dir: string, prefix = ''): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? shippedFiles(`${dir}${e.name}/`, `${prefix}${e.name}/`)
+      : [`${prefix}${e.name}`],
+  );
+}
+
+/** Every shipped image is declared, and each byte copy is still the bytes it was copied as. */
+function checkFirstPartyAssets(): string[] {
+  const errors: string[] = [];
+  const declared = new Set<string>([...PACKAGE_IMAGES, ...FIRST_PARTY_ASSETS.map((a) => a.file)]);
+  for (const file of shippedFiles(DIST).filter((f) => IMAGE.test(f))) {
+    if (!declared.has(file)) errors.push(`${file}: shipped image with no declared source`);
+  }
+  for (const asset of FIRST_PARTY_ASSETS) {
+    if (!existsSync(`${DIST}${asset.file}`)) {
+      errors.push(`${asset.file}: declared but not shipped`);
+      continue;
+    }
+    if ('sha256' in asset) {
+      const sha = createHash('sha256')
+        .update(readFileSync(`${DIST}${asset.file}`))
+        .digest('hex');
+      if (sha !== asset.sha256) errors.push(`${asset.file}: bytes changed from the declared copy`);
+    }
+  }
+  return errors;
+}
+
 const fromTools = createRequire(`${ROOT}tools/package.json`);
 
 export function writeLicenses(): string[] {
-  const errors: string[] = [];
+  const errors: string[] = checkFirstPartyAssets();
   const provenance = JSON.parse(readFileSync(`${EVIDENCE}provenance.json`, 'utf8')) as Provenance;
   const packages = new Map<string, string>();
   for (const chunk of provenance.chunks) {
@@ -47,6 +104,9 @@ export function writeLicenses(): string[] {
     'third-party components that follow keep their own licenses.',
     '',
     readFileSync(`${ROOT}LICENSE`, 'utf8').trim(),
+    '',
+    "The EFS logo and favicons are the EFS project's own marks, not third-party assets:",
+    ...FIRST_PARTY_ASSETS.map((a) => `  ${a.file}: from ${a.source}`),
   ];
   for (const [name, dir] of [...packages].sort(([a], [b]) => a.localeCompare(b))) {
     const meta = JSON.parse(readFileSync(`${dir}package.json`, 'utf8')) as {

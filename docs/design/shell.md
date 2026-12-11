@@ -46,7 +46,7 @@ Dependency direction: `boot → shell → apps → ui → state/platform`.
 
 | Slot | Content |
 |---|---|
-| `header` | EFS wordmark, the active app's title, the network indicator, the settings button |
+| `header` | EFS logo (v1's diamond and "/EFS/", inline SVG in the theme's brand colour, `ui/logo.ts`), the active app's title, the network indicator, the settings button |
 | `subheader` | the active app's location bar (the File Browser puts its breadcrumb here) |
 | `navigation` | the active app's navigation view (the File Browser puts its tree here). `<wa-page>` turns it into a drawer on narrow screens, so there is no second copy and no media query. |
 | default (`<main>`) | the pane host |

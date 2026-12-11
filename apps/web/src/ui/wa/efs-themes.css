@@ -1,7 +1,8 @@
 /* EFS themes: the project's one layer of --wa-* overrides (Web Awesome design guidance).
    Selected by .efs-theme-<id> on <html> (set by platform/appearance.ts and the boot probe).
    Brand hue comes from Web Awesome's own .wa-brand-<hue> remapping; only surfaces, text, type
-   and shape are overridden here. Text/surface pairs target WCAG 2.2 AA (≥ 4.5:1 body text). */
+   and shape are overridden here, apart from cypher's dark scheme, which sets its brand tokens to
+   v1's green. Text/surface pairs target WCAG 2.2 AA (≥ 4.5:1 body text). */
 
 @layer wa-theme-overrides {
   /* ---------- cypher (default): terminal-born, sharp, monospace accents ---------- */
@@ -31,17 +32,32 @@
     --wa-color-text-link: #0b6b37;
   }
 
-  /* Dark: phosphor on near-black. */
+  /* Dark: phosphor on near-black. The brand is v1's cypherpunk green (#00FF41) on v1's dark
+     bases (#0c0c14, #12121c; v1's tailwind.config.js), as James asked (2026-12-10); lowered and
+     border are one step either side of them in the same hue. Contrast, every pair ≥ AA: text
+     14.1–15.3:1, quiet text 7.1–7.6:1, the green as text, link, focus ring and fill 13.6–14.7:1
+     on every surface, dark text on the green fill 14.7:1, the green on the quiet and normal
+     brand fills 12.3:1 and 9.4:1. */
   .efs-theme-cypher.wa-dark,
   .efs-theme-cypher .wa-dark,
   .efs-theme-cypher.wa-light .wa-invert {
-    --wa-color-surface-default: #0a0e0b;
-    --wa-color-surface-raised: #111712;
-    --wa-color-surface-lowered: #060907;
-    --wa-color-surface-border: #26332a;
+    --wa-color-surface-default: #0c0c14;
+    --wa-color-surface-raised: #12121c;
+    --wa-color-surface-lowered: #07070d;
+    --wa-color-surface-border: #2a2a3d;
     --wa-color-text-normal: #d6e4d9;
     --wa-color-text-quiet: #8ea597;
-    --wa-color-text-link: #5fe39a;
+    --wa-color-text-link: #00ff41;
+    --wa-color-focus: #00ff41;
+    --wa-color-brand-fill-quiet: #052310;
+    --wa-color-brand-fill-normal: #0a3a1d;
+    --wa-color-brand-fill-loud: #00ff41;
+    --wa-color-brand-border-quiet: #0a3a1d;
+    --wa-color-brand-border-normal: #0a5027;
+    --wa-color-brand-border-loud: #00ff41;
+    --wa-color-brand-on-quiet: #00ff41;
+    --wa-color-brand-on-normal: #00ff41;
+    --wa-color-brand-on-loud: #020a04;
   }
 
   /* ---------- paper: a quiet reading theme ---------- */

@@ -31,6 +31,7 @@ import { computed, state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { efsLogo } from '../ui/logo.ts';
 import {
   type AppDescriptor,
   type AppHost,
@@ -689,7 +690,7 @@ export class EfsShell extends EfsElement {
         }
         <header slot="header" class="wa-split efs-header">
           <div class="wa-cluster wa-gap-s">
-            <a class="efs-wordmark" href=${this.#homeLink()} translate="no">EFS</a>
+            <a class="efs-wordmark" href=${this.#homeLink()}>${efsLogo()}</a>
             ${title ? html`<h1 class="efs-app-title">${t(title)}</h1>` : nothing}
           </div>
           <div class="wa-cluster wa-gap-2xs">

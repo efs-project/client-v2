@@ -68,12 +68,21 @@ efs-shell {
   background: var(--wa-color-surface-default);
 }
 
+/* The EFS logo (ui/logo.ts), in the theme's brand text colour. Its size is set here, not by a
+   loaded image, so nothing moves when it paints. */
 .efs-wordmark {
-  font-family: var(--wa-font-family-code);
-  font-weight: var(--wa-font-weight-bold);
-  letter-spacing: 0.08em;
-  color: var(--wa-color-text-normal);
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
+  color: var(--wa-color-brand-on-quiet);
   text-decoration: none;
+}
+
+.efs-logo {
+  display: block;
+  block-size: 2rem;
+  inline-size: auto;
+  aspect-ratio: 336 / 132;
 }
 
 /* The page's one h1: the active app's name, set as quiet header text. */
