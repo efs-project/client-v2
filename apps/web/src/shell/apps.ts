@@ -54,14 +54,16 @@ export interface ViewDescriptor {
    */
   readonly maxRem?: number;
   /**
-   * Its width by default side by side, in rem, when that is less than `maxRem`: it takes no more
-   * where the panes share the width, and the person can still drag it up to `maxRem`.
+   * Its width by default side by side, in rem (more than `minRem`, less than any `maxRem`): the
+   * view has a pane of its own only where every pane then shown gets its ideal (else the first
+   * views share one as tabs), it takes at least this where they do, and no more where it is
+   * capped. `minRem` is only how far a drag may narrow it. None: its minimum.
    */
   readonly idealRem?: number;
   /**
    * How the view takes width side by side, as Material 3's list-detail panes do: beside a detail
-   * (a `reading` view with no `maxRem`), a `list` keeps a width of its own (the fixed pane, 412 px,
-   * or its minimum if that is wider; the person can drag it) and the detail takes the rest; with
+   * (a `reading` view with no `maxRem`), a `list` keeps a width of its own (its `idealRem`, else the
+   * fixed pane, 412 px, or its minimum if that is wider; the person can drag it) and the detail takes the rest; with
    * no detail shown, the list takes the rest. The others share what is left up to their caps
    * (shell/pane-widths.ts). Default `reading`.
    */

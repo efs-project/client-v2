@@ -34,6 +34,7 @@ import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
+import { IDEAL_REM, MIN_REM, PROSE_MAX_REM } from './pane-fits.ts';
 import { pollsAt } from './polls.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
@@ -56,30 +57,6 @@ const DEFAULT_LAYOUT: PaneLayout = {
     { view: 'preview' },
   ],
 };
-
-/**
- * Minimum widths side by side, in rem. Files: a file name of about 24 characters on one line with
- * its kind and size beside it. Where they don't all fit, the first ones share a pane as tabs
- * (pane-widths.ts): at 1280 px beside the navigation (about 61 rem), Overview, Wiki and Governance
- * share one (16 rem, their widest) beside Files (26) and the Preview (18), with two 4px dividers;
- * Overview and Files alone sit side by side down to 1024 px.
- */
-const MIN_REM = { overview: 15, wiki: 16, governance: 16, files: 26, preview: 18 } as const;
-
-/**
- * The prose panes' cap side by side, in rem: a 70ch line (app.css) and the pane's padding. Never
- * more than they can use (James, 2026-12-10: Files sat narrow beside empty space): Files beside
- * the Preview keeps 412 px and the Preview takes the rest; without a Preview, Files does.
- */
-const PROSE_MAX_REM = 42;
-
-/**
- * The Overview's width by default side by side: its floor. Its summary is a couple of lines, so by
- * default the Wiki beside it gets the width the folder's README needs (PM 2026-12-10: at 1512 px
- * the themed README was squeezed while the Overview had room to spare). Its cap stays the prose
- * cap: the person can drag it as wide as any prose pane.
- */
-const SUMMARY_IDEAL_REM = MIN_REM.overview;
 
 /**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
@@ -400,7 +377,7 @@ export const entry: AppEntry = {
           title: 'files.overview.title',
           minRem: MIN_REM.overview,
           maxRem: PROSE_MAX_REM,
-          idealRem: SUMMARY_IDEAL_REM,
+          idealRem: IDEAL_REM.overview,
           create: (s) => overview(host, shared, s),
         },
       ],
@@ -410,6 +387,7 @@ export const entry: AppEntry = {
           id: 'wiki',
           title: 'files.wiki.title',
           minRem: MIN_REM.wiki,
+          idealRem: IDEAL_REM.wiki,
           maxRem: PROSE_MAX_REM,
           create: (s) => wiki(host, shared, s),
         },
@@ -420,6 +398,7 @@ export const entry: AppEntry = {
           id: 'governance',
           title: 'files.governance.title',
           minRem: MIN_REM.governance,
+          idealRem: IDEAL_REM.governance,
           maxRem: PROSE_MAX_REM,
           create: (s) => governance(host, shared, s),
         },
@@ -430,6 +409,7 @@ export const entry: AppEntry = {
           id: 'files',
           title: 'files.list.title',
           minRem: MIN_REM.files,
+          idealRem: IDEAL_REM.files,
           role: 'list',
           create: (s) => entries(host, shared, s),
         },
@@ -440,6 +420,7 @@ export const entry: AppEntry = {
           id: 'preview',
           title: 'files.preview.title',
           minRem: MIN_REM.preview,
+          idealRem: IDEAL_REM.preview,
           create: (s) => preview(host, shared, s),
         },
       ],

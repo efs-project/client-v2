@@ -84,9 +84,9 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
     expect(await pageScroll()).toBe(0);
     chain.step('At 1440 px the page never scrolls; Files scrolls in its own pane');
 
-    // 1512 px: Overview | Wiki | Files. By default the Overview (a couple of lines) takes its
-    // floor and the Wiki more (PM 2026-12-10), yet both dividers drag: the Overview's cap is the
-    // prose cap, not its default (James: a pane that "literally can't be resized").
+    // 1512 px: Overview | Wiki | Files, each at its ideal width or more. By default the Overview
+    // (a couple of lines) is narrow and the Wiki wide (PM 2026-12-10), yet both dividers drag:
+    // neither default is a cap or a floor (James: a pane that "literally can't be resized").
     await page.setViewportSize({ width: 1512, height: 900 });
     await expect(page.locator('efs-pane-host .efs-pane')).toHaveCount(3);
     const at1512 = { overview: await width(page, 'overview') };

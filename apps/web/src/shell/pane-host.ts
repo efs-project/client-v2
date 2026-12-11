@@ -40,12 +40,18 @@ import {
   type ViewDescriptor,
 } from './apps.ts';
 import { frontTab } from './pane-tabs.ts';
-import { arrangePanes, groupFit, type PaneFit, paneWidths } from './pane-widths.ts';
+import { arrangePanes, firstWidth, groupFit, type PaneFit } from './pane-widths.ts';
 
 /** A view's minimum width side by side when it names none. */
 const MIN_PANE_REM = 18;
 /** Web Awesome's divider (`--divider-width`, 4px): each one takes its width from the panes. */
 const DIVIDER_PX = 4;
+/**
+ * How far every divider shown can move each way from where it starts, in rem; where one couldn't,
+ * the panes share a pane as tabs instead (PM 2026-12-10: at 1512 px a divider dragged 190 px
+ * moved 0, every pane at its floor).
+ */
+const MIN_TRAVEL_REM = 4;
 
 /** A slot side by side: one view, or several shown as tabs. */
 type Slot = readonly string[];
@@ -115,9 +121,10 @@ export class EfsPaneHost extends EfsElement {
   #moved = new Map<string, number>();
   /**
    * Each divider's clamp (by depth) as last rendered, set as its `--min` and `--max` after render:
-   * through the CSSOM, since our CSP blocks a `style` attribute (`style-src-attr`).
+   * through the CSSOM, since our CSP blocks a `style` attribute (`style-src-attr`). And its name,
+   * what it sits between: Web Awesome names every divider "Resize" and takes no label.
    */
-  #clamps = new Map<number, { min: string; max: string }>();
+  #clamps = new Map<number, { min: string; max: string; label: string }>();
 
   protected override createRenderRoot() {
     return this;
@@ -202,12 +209,13 @@ export class EfsPaneHost extends EfsElement {
 
   #fit(view: string): PaneFit {
     const descriptor = this.views?.get(view);
-    const fit = { min: descriptor?.minRem ?? MIN_PANE_REM, role: descriptor?.role ?? 'reading' };
-    if (descriptor?.maxRem === undefined) return fit;
-    const ideal = descriptor.idealRem;
-    return ideal !== undefined && ideal < descriptor.maxRem
-      ? { ...fit, max: descriptor.maxRem, ideal }
-      : { ...fit, max: descriptor.maxRem };
+    const min = descriptor?.minRem ?? MIN_PANE_REM;
+    const fit = { min, role: descriptor?.role ?? 'reading' };
+    const max = descriptor?.maxRem;
+    const ideal = descriptor?.idealRem;
+    const withIdeal = ideal !== undefined && ideal > min && (max === undefined || ideal < max);
+    if (max === undefined) return withIdeal ? { ...fit, ideal } : fit;
+    return withIdeal ? { ...fit, max, ideal } : { ...fit, max };
   }
 
   #slotFit(slot: Slot): PaneFit {
@@ -232,16 +240,27 @@ export class EfsPaneHost extends EfsElement {
     </div>`;
   }
 
+  /** The view a slot shows: its one view, or its tab in front. */
+  #front(slot: Slot): string {
+    if (slot.length === 1) return slot[0] as string;
+    return frontTab({
+      slot,
+      chosen: this.#chosen,
+      prefer: this.tabDefault?.prefer,
+      chosenHere: this.#chosenHere,
+    });
+  }
+
+  /** A slot's name, for the divider beside it: the title of the view it shows. */
+  #slotTitle(slot: Slot | undefined): string {
+    const title = slot && this.views?.get(this.#front(slot))?.title;
+    return title ? this.translator.t(title) : '';
+  }
+
   /** A slot: its one pane, or its panes as tabs (the latest chosen in front, else the first). */
   #slot(slot: Slot) {
     if (slot.length === 1) return this.#pane(slot[0] as string);
-    const activeOf = () =>
-      frontTab({
-        slot,
-        chosen: this.#chosen,
-        prefer: this.tabDefault?.prefer,
-        chosenHere: this.#chosenHere,
-      });
+    const activeOf = () => this.#front(slot);
     return html`<wa-tab-group
       class="efs-pane-tabs"
       active=${`pane-${activeOf()}`}
@@ -291,23 +310,28 @@ export class EfsPaneHost extends EfsElement {
       fits.slice(1).reduce((sum, f) => sum + f.min, 0) + (rest.length - 1) * divider;
     const key = slotsKey(slots);
     const moved = this.#moved.get(key);
-    const firstWidth = Math.min(
-      Math.max(
-        moved === undefined
-          ? (paneWidths(fits, width - divider * rest.length)[0] ?? 0)
-          : Math.min(moved / this.#rem(), firstFit.max ?? Number.POSITIVE_INFINITY),
-        firstFit.min,
-      ),
-      width - divider - floorRest,
-    );
+    const start =
+      moved === undefined
+        ? firstWidth(fits, width, divider)
+        : Math.min(
+            Math.max(
+              Math.min(moved / this.#rem(), firstFit.max ?? Number.POSITIVE_INFINITY),
+              firstFit.min,
+            ),
+            width - divider - floorRest,
+          );
     const position =
-      width > 0 ? Math.min(100, Math.max(0, ((firstWidth + divider / 2) / width) * 100)) : 50;
+      width > 0 ? Math.min(100, Math.max(0, ((start + divider / 2) / width) * 100)) : 50;
     this.#rendered.set(key, position);
     // Web Awesome clamps the start panel between --min and --max, by pointer and keys.
     const room = `calc(100% - ${floorRest}rem - ${DIVIDER_PX}px)`;
     this.#clamps.set(depth, {
       min: `${firstFit.min}rem`,
       max: firstFit.max === undefined ? room : `min(${firstFit.max}rem, ${room})`,
+      label: this.translator.t('shell.pane.resize', {
+        before: this.#slotTitle(first),
+        after: this.#slotTitle(rest[0]),
+      }),
     });
     return html`<wa-split-panel
       position=${position}
@@ -316,7 +340,7 @@ export class EfsPaneHost extends EfsElement {
       @wa-reposition=${(event: Event) => this.#onReposition(event, key)}
     >
       <div slot="start" class="efs-split-slot">${this.#slot(first)}</div>
-      <div slot="end" class="efs-split-slot">${this.#split(rest, width - firstWidth - divider, depth + 1)}</div>
+      <div slot="end" class="efs-split-slot">${this.#split(rest, width - start - divider, depth + 1)}</div>
     </wa-split-panel>`;
   }
 
@@ -372,6 +396,13 @@ export class EfsPaneHost extends EfsElement {
       if (!clamp) continue;
       split.style.setProperty('--min', clamp.min);
       split.style.setProperty('--max', clamp.max);
+      // Its divider is in its shadow root, rendered once its own update is done. Lit sets the
+      // divider's "Resize" again only when that term changes, so the name stays.
+      void (split as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete.then(() => {
+        split.shadowRoot
+          ?.querySelector('[part~="divider"]')
+          ?.setAttribute('aria-label', clamp.label);
+      });
     }
     const focused = this.#focused;
     this.#focused = null;
@@ -389,6 +420,7 @@ export class EfsPaneHost extends EfsElement {
       views.map((view) => this.#fit(view)),
       width,
       DIVIDER_PX / this.#rem(),
+      MIN_TRAVEL_REM,
     ).map((group) => group.map((i) => views[i] as string));
   }
 

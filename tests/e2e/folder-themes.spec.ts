@@ -67,15 +67,72 @@ const entriesWidth = (page: Page) =>
     );
     return pane ? pane.getBoundingClientRect().width : 0;
   });
-/** Files is the list pane: Material 3's fixed pane at large widths, 412 px (25.75rem), or its
-    26rem minimum; the pane's border adds a pixel. Themed or plain, the same. */
-const LIST_PX = [412, 420] as const;
 /**
  * At 1440 px (72 rem beside the navigation) the Overview and the Wiki share a pane as tabs, beside
- * Governance and Files (James, 2026-12-10: no Preview with nothing previewed); the two reading
- * panes share what Files leaves, about 0.32 each.
+ * Governance and Files (James, 2026-12-10: no Preview with nothing previewed): the Wiki at its
+ * ideal, 30 rem, about 0.42 of the panes.
  */
-const READING = 0.28;
+const READING = 0.36;
+/** The window widths the layout is checked at by default (PM 2026-12-10). */
+const SWEEP = [1280, 1440, 1512, 1728, 1920] as const;
+/** At least this wide by default, in CSS px: the folder's themed box (20 rem). */
+const BOX_PX = 20 * 16;
+/** Every divider shown moves at least 4 rem each way (a pixel for rounding). */
+const TRAVEL_PX = 4 * 16 - 1;
+/** The panes in view, left to right: each one's view and width, the tabs beside it if any. */
+const panesInView = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('efs-pane-host .efs-pane')]
+      .filter((pane) => pane.getBoundingClientRect().width > 0)
+      .map((pane) => {
+        const group = pane.closest('wa-tab-group');
+        const tabs = group
+          ? [...group.querySelectorAll('wa-tab')].map((t) => t.textContent?.trim())
+          : [];
+        return {
+          view: pane.dataset.view,
+          px: Math.round(pane.getBoundingClientRect().width),
+          tabs,
+        };
+      }),
+  );
+/** A divider's split (by depth), and the width of the slot before it. */
+const split = (page: Page, depth: number) =>
+  page.locator(`efs-pane-host wa-split-panel.efs-split[data-depth="${depth}"]`).first();
+const handle = (page: Page, depth: number) =>
+  page
+    .locator(`efs-pane-host wa-split-panel.efs-split[data-depth="${depth}"] > [part~="divider"]`)
+    .first();
+const startPx = (page: Page, depth: number) =>
+  split(page, depth).evaluate(
+    (s) => s.querySelector(':scope > [slot="start"]')?.getBoundingClientRect().width ?? 0,
+  );
+/**
+ * How far a divider moves each way from where it is, in px, by keyboard (Home and End go as far
+ * as its clamp lets them); then it is put back.
+ */
+async function travel(page: Page, depth: number): Promise<{ shrink: number; grow: number }> {
+  const at = await startPx(page, depth);
+  const position = await split(page, depth).evaluate(
+    (s) => (s as HTMLElement & { position: number }).position,
+  );
+  await handle(page, depth).focus();
+  await page.keyboard.press('Home');
+  await expect
+    .poll(() => startPx(page, depth), `divider ${depth} toward its start`)
+    .toBeLessThan(at - TRAVEL_PX);
+  const least = await startPx(page, depth);
+  await page.keyboard.press('End');
+  await expect
+    .poll(() => startPx(page, depth), `divider ${depth} away`)
+    .toBeGreaterThan(at + TRAVEL_PX);
+  const most = await startPx(page, depth);
+  await split(page, depth).evaluate((s, p) => {
+    (s as HTMLElement & { position: number }).position = p;
+  }, position);
+  await expect.poll(async () => Math.abs((await startPx(page, depth)) - at)).toBeLessThan(2);
+  return { shrink: Math.round(at - least), grow: Math.round(most - at) };
+}
 
 async function open(page: Page, chain: TestChain): Promise<void> {
   await chain.attach(page);
@@ -163,17 +220,55 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect.poll(() => areaOverflows(page)).toBe(false);
     chain.step('Bold themes the folder area; the poll (TEST) and the switch are in chrome');
 
-    // Wide: with nothing previewed (the link is the folder's), Files keeps its list width and the
-    // Wiki, where the folder's area is, reads in its share of the rest; the poll stays outside
-    // the box, in its own pane.
+    // By default, at every width: a pane of its own only where every pane gets its ideal width,
+    // else the Overview shares the Wiki's (then Governance too); the themed box at least 20 rem,
+    // wrapped; every divider shown free to move 4 rem each way (PM 2026-12-10: at 1512 px four
+    // panes sat at their floors, the Wiki 226 px, and a 190 px drag moved a divider 0). Nothing
+    // is previewed (the link is the folder's), and the poll stays outside the box.
+    for (const width of SWEEP) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(host(page)).toBeVisible();
+      await expect(host(page)).toHaveAttribute('data-themed', '');
+      await expect
+        .poll(() => host(page).evaluate((h) => h.getBoundingClientRect().width))
+        .toBeGreaterThanOrEqual(BOX_PX);
+      await expect.poll(() => areaOverflows(page)).toBe(false);
+      expect(await overflows(page)).toBe(false);
+      const dividers = await page.locator('efs-pane-host wa-split-panel.efs-split').count();
+      const moves = [];
+      for (let depth = 0; depth < dividers; depth += 1) {
+        const move = await travel(page, depth);
+        const name = await handle(page, depth).getAttribute('aria-label');
+        moves.push({ name, ...move });
+      }
+      console.log(
+        `layout ${width}: ${JSON.stringify(await panesInView(page))} box ${Math.round(
+          await host(page).evaluate((h) => h.getBoundingClientRect().width),
+        )} travel ${JSON.stringify(moves)}`,
+      );
+      if (width === 1512 || width === 1728) {
+        await page.screenshot({ path: test.info().outputPath(`folder-themes-${width}.png`) });
+      }
+    }
+    // 1512 is 1440's layout with more room: the Overview and the Wiki as tabs, the Wiki in front.
+    await page.setViewportSize({ width: 1512, height: 900 });
+    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
+    // Each divider is named by what it sits between.
+    await expect(
+      page.getByRole('separator', {
+        name: /^Resize \u2068?Wiki\u2069? and \u2068?Governance\u2069?$/,
+      }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByRole('separator', {
+        name: /^Resize \u2068?Governance\u2069? and \u2068?Files\u2069?$/,
+      }),
+    ).toHaveCount(1);
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
-    await press(page.getByRole('tab', { name: 'Wiki' }));
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
-    expect(await entriesWidth(page)).toBeGreaterThanOrEqual(LIST_PX[0]);
-    expect(await entriesWidth(page)).toBeLessThanOrEqual(LIST_PX[1]);
-    expect(await overflows(page)).toBe(false);
-    await expect(host(page)).toHaveAttribute('data-themed', '');
+    const filesAt1440 = await entriesWidth(page);
     expect(
       await page.evaluate(
         () =>
@@ -182,40 +277,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
             ?.contains(document.querySelector('efs-files-poll')),
       ),
     ).toBe(true);
-    chain.step('At 1440 px Files keeps its list width and the themed folder reads in the rest');
-
-    // 1512 px: the Overview, the Wiki, Governance and Files side by side. By default the Overview
-    // (a couple of lines) takes its floor; the Wiki gets more, and its themed area wraps to it.
-    await page.setViewportSize({ width: 1512, height: 900 });
-    await expect(
-      page.locator('efs-pane-host wa-split-panel .efs-pane[data-view="wiki"]'),
-    ).toBeVisible();
-    const paneWidth = (view: string) =>
-      page.evaluate(
-        (view) =>
-          document
-            .querySelector(`efs-pane-host wa-split-panel .efs-pane[data-view="${view}"]`)
-            ?.getBoundingClientRect().width ?? 0,
-        view,
-      );
-    await expect
-      .poll(async () => (await paneWidth('wiki')) - (await paneWidth('overview')))
-      .toBeGreaterThan(8);
-    await expect(host(page)).toHaveAttribute('data-themed', '');
-    await expect.poll(() => areaOverflows(page)).toBe(false);
-    expect(await overflows(page)).toBe(false);
-    // Its default isn't its cap: its divider still moves, as far as the floors of the panes after
-    // it leave room (about 44 px here: Wiki and Governance 16 rem, Files 26).
-    const overviewWas = await paneWidth('overview');
-    await page
-      .locator('efs-pane-host > wa-split-panel[data-depth="0"] > [part~="divider"]')
-      .focus();
-    await page.keyboard.press('Shift+ArrowRight');
-    await expect.poll(() => paneWidth('overview')).toBeGreaterThan(overviewWas + 30);
-    await expect.poll(() => areaOverflows(page)).toBe(false);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
-    chain.step('At 1512 px the Wiki is wider than the Overview, its themed area wrapped');
+    chain.step(
+      'At 1280 to 1920 px the themed box is 20 rem or more and every divider moves 4 rem each way',
+    );
 
     // Plain view: off for this folder, at once, with nothing sent and no wallet asked.
     const wallet = chain.walletCalls.length;
@@ -226,7 +290,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(page.locator('.efs-view-caption')).toContainText(/Plain view/);
     // Not themed: the same widths (a theme never changes the layout).
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
-    expect(await entriesWidth(page)).toBeLessThanOrEqual(LIST_PX[1]);
+    expect(Math.abs((await entriesWidth(page)) - filesAt1440)).toBeLessThan(2);
     chain.step('Plain view turns the theme off');
 
     // Remembered on this device: still plain after a reload.
@@ -244,9 +308,10 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect.poll(() => border(page)).toBe(BOLD);
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
 
-    // The person's own divider wins: moved by the keyboard (10% a press, from about 32%, down to
+    // The person's own divider wins: moved by the keyboard (10% a press, from about 42%, down to
     // the Wiki's 16rem minimum, about 22%), it stays put when the theme goes off and on again.
     await divider(page).focus();
+    await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(() => wikiShare(page)).toBeLessThan(READING);
     const moved = await wikiShare(page);

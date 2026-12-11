@@ -3,10 +3,13 @@
 // reading pane with no cap, the Preview) where there is one, with the list beside it at a width of
 // its own, 412 dp, as Material 3's list-detail layout has it; else the list itself. Whatever is
 // left after the caps goes to the main pane, never to a blank gap (James, 2026-12-10: Files was
-// narrow beside a large empty space). Where the panes can't all sit side by side at their
-// minimums, the first ones share one pane as tabs, so the later ones (the app puts its list and
-// its detail last) keep a pane of their own the longest; too narrow even for that, every pane is a
-// tab. In rem, so every width follows the person's text size. Pure: no DOM.
+// narrow beside a large empty space). A pane stands alone only where every pane then on screen
+// gets its ideal width (PM 2026-12-10: at 1512 px the four panes sat at their minimums, the Wiki
+// narrowest of any width and the dividers stuck); where they don't all fit at their ideals, the
+// first ones share one pane as tabs, so the later ones (the app puts its list and its detail last)
+// keep a pane of their own the longest; too narrow even for that, every pane is a tab. A minimum
+// is only how far a drag may go, never what the default layout is built from. In rem, so every
+// width follows the person's text size. Pure: no DOM.
 
 import type { PaneRole } from './apps.ts';
 
@@ -22,32 +25,99 @@ export interface PaneFit {
   readonly role: PaneRole;
   readonly max?: number;
   /**
-   * Its width by default, in rem, when it is less than its cap: where the panes share the width
-   * it takes no more than this, but the person can still drag it up to its cap (`max`).
+   * Its width by default, in rem: what it needs to stand alone (arrangePanes), and where the
+   * panes share the width it takes at least this, and no more when it is capped (the main pane
+   * takes the rest). A drag still reaches its floor (`min`) and its cap (`max`). None: its floor.
    */
   readonly ideal?: number;
 }
+
+/** Rounding slack, in rem, when a travel is compared with the travel asked for. */
+const EPSILON = 1e-9;
+
+/** The width a pane needs by default: its ideal, else its floor. */
+export const idealOf = (p: PaneFit | undefined): number => p?.ideal ?? p?.min ?? 0;
 
 /**
  * The panes' arrangement across `width` rem, where each divider between two slots takes `divider`
  * rem: groups of pane indices, in order. A group of one is a pane of its own; a larger group is
  * one pane showing its members as tabs. The fewest panes are grouped: the first k share a pane
- * (its floor the widest of theirs), for the smallest k that fits. One group of every pane when
- * nothing else fits (or the width isn't known yet, 0).
+ * (needing the widest ideal of theirs), for the smallest k with every slot at its ideal and every
+ * divider free to move `travel` rem each way. One group of every pane when nothing else fits (or
+ * the width isn't known yet, 0).
  */
-export function arrangePanes(panes: readonly PaneFit[], width: number, divider = 0): number[][] {
+export function arrangePanes(
+  panes: readonly PaneFit[],
+  width: number,
+  divider = 0,
+  travel = 0,
+): number[][] {
   const all = panes.map((_, i) => i);
   if (panes.length <= 1 || width <= 0) return [all];
   for (let k = 1; k < panes.length; k += 1) {
-    const front = panes.slice(0, k);
-    const rest = panes.slice(k);
-    const needed =
-      Math.max(...front.map((p) => p.min)) +
-      rest.reduce((sum, p) => sum + p.min, 0) +
-      rest.length * divider;
-    if (needed <= width) return [all.slice(0, k), ...all.slice(k).map((i) => [i])];
+    const fits = [groupFit(panes.slice(0, k)), ...panes.slice(k)];
+    const needed = fits.reduce((sum, p) => sum + idealOf(p), 0) + (fits.length - 1) * divider;
+    if (needed > width) continue;
+    // A divider shown can move: `travel` rem each way from where it starts, or it isn't shown.
+    const moves = dividerTravel(fits, width, divider);
+    if (moves.every((m) => m.shrink >= travel - EPSILON && m.grow >= travel - EPSILON)) {
+      return [all.slice(0, k), ...all.slice(k).map((i) => [i])];
+    }
   }
   return [all];
+}
+
+/**
+ * The first slot's width by default where `fits` sit side by side across `width` rem, as the pane
+ * host nests them (the first slot, then a divider and the rest): its share of the width, no less
+ * than its floor, and no more than leaves the rest theirs.
+ */
+export function firstWidth(fits: readonly PaneFit[], width: number, divider = 0): number {
+  const [first, ...rest] = fits;
+  if (!first) return 0;
+  if (rest.length === 0) return width;
+  const floorRest = rest.reduce((sum, f) => sum + f.min, 0) + (rest.length - 1) * divider;
+  const share = paneWidths(fits, width - divider * rest.length)[0] ?? 0;
+  return Math.min(Math.max(share, first.min), width - divider - floorRest);
+}
+
+/** Every slot's width by default, as the pane host nests them (firstWidth at each level). */
+export function splitWidths(fits: readonly PaneFit[], width: number, divider = 0): number[] {
+  const widths: number[] = [];
+  let left = width;
+  for (let i = 0; i < fits.length; i += 1) {
+    const w = firstWidth(fits.slice(i), left, divider);
+    widths.push(w);
+    left -= w + divider;
+  }
+  return widths;
+}
+
+/**
+ * How far each divider can move from where it starts, in rem: `shrink`, toward its start (the
+ * slot before it down to its floor), and `grow`, away (that slot up to its cap, the slots after it
+ * down to theirs). A drag moves one divider; the ones before it stay.
+ */
+export function dividerTravel(
+  fits: readonly PaneFit[],
+  width: number,
+  divider = 0,
+): { shrink: number; grow: number }[] {
+  const widths = splitWidths(fits, width, divider);
+  const moves: { shrink: number; grow: number }[] = [];
+  let left = width;
+  for (let i = 0; i < fits.length - 1; i += 1) {
+    const fit = fits[i] as PaneFit;
+    const w = widths[i] ?? 0;
+    const rest = fits.slice(i + 1);
+    const floorRest = rest.reduce((sum, f) => sum + f.min, 0) + (rest.length - 1) * divider;
+    moves.push({
+      shrink: w - fit.min,
+      grow: Math.min((fit.max ?? Number.POSITIVE_INFINITY) - w, left - divider - floorRest - w),
+    });
+    left -= w + divider;
+  }
+  return moves;
 }
 
 /**
@@ -60,32 +130,41 @@ export function groupFit(members: readonly PaneFit[]): PaneFit {
   const min = Math.max(0, ...members.map((p) => p.min));
   const caps = members.map((p) => p.max);
   const capped = caps.every((cap) => cap !== undefined);
-  if (!capped) return { min, role: 'reading' };
+  if (!capped) {
+    const ideal = Math.max(...members.map(idealOf));
+    return ideal > min ? { min, role: 'reading', ideal } : { min, role: 'reading' };
+  }
   const max = Math.max(min, ...(caps as number[]));
   // A tab may show any member: its default is the widest of theirs (a member with none: its cap).
   const ideal = Math.max(min, ...members.map((p) => p.ideal ?? p.max ?? 0));
   return ideal < max ? { min, role: 'reading', max, ideal } : { min, role: 'reading', max };
 }
 
+/** What a capped pane takes by default where the panes share the width: its ideal, else its cap. */
+const cap = (p: PaneFit | undefined): number | undefined =>
+  p?.max === undefined ? undefined : (p.ideal ?? p.max);
+
 /**
  * Each pane's width, in rem, across `width` rem (what the dividers leave). Beside a detail (a
- * reading pane with no cap), a list takes its own width (LIST_REM, or its minimum if wider);
- * without one, the list is the main pane. The others share what is left equally, each between its
- * minimum and its cap, and the uncapped ones take what the caps leave. Where a pane would fall
- * under its minimum, the lists give way first, down to theirs. If every pane is capped, the last
- * takes what is left anyway: no blank gap. Pure, so the rule is tested on its own.
+ * reading pane with no cap), a list takes its own width (its ideal, else LIST_REM or its minimum
+ * if wider); without one, the list is the main pane. The others share what is left equally, each
+ * at least its ideal (its minimum where they don't all fit at their ideals) and a capped one at
+ * most its ideal (else its cap); the uncapped ones take what the caps leave. Where a pane would
+ * fall under its floor, the lists give way first, down to their minimums. If every pane is
+ * capped, the last takes what is left anyway: no blank gap. Pure, so the rule is tested on its own.
  */
-/** What a pane takes by default where the panes share the width: its ideal, else its cap. */
-const cap = (p: PaneFit | undefined): number | undefined => p?.ideal ?? p?.max;
-
 export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
   const widths = panes.map(() => 0);
   if (panes.length === 0) return widths;
   const detail = panes.some((p) => p.role !== 'list' && p.max === undefined);
   const fixed = panes.map((p) => detail && p.role === 'list');
-  for (const [i, p] of panes.entries()) if (fixed[i]) widths[i] = Math.max(p.min, LIST_REM);
+  // Each pane's floor here: its ideal where every pane fits at its ideal, else its minimum.
+  const atIdeal = panes.reduce((sum, p) => sum + idealOf(p), 0) <= width;
+  const floor = (p: PaneFit | undefined) => (atIdeal ? idealOf(p) : (p?.min ?? 0));
+  for (const [i, p] of panes.entries())
+    if (fixed[i]) widths[i] = p.ideal ?? Math.max(p.min, LIST_REM);
   const flexible = panes.flatMap((_, i) => (fixed[i] ? [] : [i]));
-  const needed = flexible.reduce((sum, i) => sum + (panes[i]?.min ?? 0), 0);
+  const needed = flexible.reduce((sum, i) => sum + floor(panes[i]), 0);
   let left = width - widths.reduce((sum, w) => sum + w, 0);
   // The lists give way, down to their minimums, so the other panes keep theirs.
   for (const [i, p] of panes.entries()) {
@@ -101,10 +180,10 @@ export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
   let active = flexible;
   while (active.length > 0) {
     const share = left / active.length;
-    const floored = active.filter((i) => (panes[i]?.min ?? 0) > share);
+    const floored = active.filter((i) => floor(panes[i]) > share);
     const capped = floored.length
       ? []
-      : active.filter((i) => Math.max(panes[i]?.min ?? 0, cap(panes[i]) ?? share) < share);
+      : active.filter((i) => Math.max(floor(panes[i]), cap(panes[i]) ?? share) < share);
     const settled = floored.length ? floored : capped;
     if (settled.length === 0) {
       for (const i of active) widths[i] = share;
@@ -113,7 +192,7 @@ export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
     }
     for (const i of settled) {
       const p = panes[i];
-      const w = floored.length ? (p?.min ?? 0) : Math.max(p?.min ?? 0, cap(p) ?? 0);
+      const w = floored.length ? floor(p) : Math.max(floor(p), cap(p) ?? 0);
       widths[i] = w;
       left -= w;
     }

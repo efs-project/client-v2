@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { arrangePanes, groupFit, LIST_REM, type PaneFit, paneWidths } from './pane-widths.ts';
+import {
+  arrangePanes,
+  dividerTravel,
+  groupFit,
+  LIST_REM,
+  type PaneFit,
+  paneWidths,
+} from './pane-widths.ts';
 
 const reading = (min = 16) => ({ min, role: 'reading' as const });
 const list = (min = 20) => ({ min, role: 'list' as const });
@@ -161,6 +168,19 @@ describe('arrangePanes', () => {
     // 1024 px (about 46 rem): Overview and Files fit; with the Preview, they are all tabs but it.
     expect(arrangePanes([reading(15), list(26)], 46, DIVIDER)).toEqual([[0], [1]]);
     expect(arrangePanes([reading(15), list(26), reading(18)], 46, DIVIDER)).toEqual([[0, 1], [2]]);
+  });
+
+  it('built from ideals, not floors; a divider that could not move 4 rem each way is not shown', () => {
+    const a = { min: 12, role: 'reading' as const, max: 42, ideal: 17 };
+    const b = { min: 16, role: 'reading' as const, max: 42, ideal: 30 };
+    const c = { min: 16, role: 'list' as const, ideal: 21 };
+    // 68.5 rem of ideals: their floors (44) would fit at 60, their ideals don't.
+    expect(arrangePanes([a, b, c], 68.5, DIVIDER, 4)).toEqual([[0], [1], [2]]);
+    expect(arrangePanes([a, b, c], 60, DIVIDER, 4)).toEqual([[0, 1], [2]]);
+    // At its ideal, a pane whose floor is its ideal can't narrow: it shares a pane instead.
+    const stuck = { ...a, min: 17 };
+    expect(arrangePanes([stuck, b, c], 80, DIVIDER, 4)).toEqual([[0, 1], [2]]);
+    expect(dividerTravel([stuck, b, c], 80, DIVIDER)[0]).toEqual({ shrink: 0, grow: 25 });
   });
 
   it('every pane a tab where not even one group and the rest fit, or before measuring', () => {
