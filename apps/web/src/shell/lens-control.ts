@@ -42,6 +42,14 @@ export interface LensControlModel {
   readonly source: ReadonlySignal<Exclude<ViewSource, 'link'>>;
   /** This site's view, for Reset (principal ids), when known. */
   readonly site: ReadonlySignal<readonly string[] | undefined>;
+  /**
+   * The person's own list is longer than a view holds (`count` of `cap`; the reader's `max`), so
+   * this site's view is read until it's shortened (session/reader.ts openReader). `list` is still
+   * their list, for the editor to shorten.
+   */
+  readonly tooLong: ReadonlySignal<
+    { readonly count: number; readonly cap: number; readonly max: number } | undefined
+  >;
   /** The connected account's principal, lowercase; undefined while none is connected. */
   readonly you: ReadonlySignal<string | undefined>;
   /** The one name lookup for the network in view (platform/account-names.ts). */
@@ -305,6 +313,9 @@ export class EfsLensControl extends EfsElement {
   /** Whether Save would change anything (an emptied list can't be saved: everyone, unreadable). */
   #changed(draft: Draft): boolean {
     if (!draft.reset && draft.list.length === 0) return false;
+    // Longer than a view holds: every place read would be refused, so it waits until shortened.
+    const limits = this.#limits();
+    if (!draft.reset && limits && draft.list.length > limits.cap) return false;
     const mine = this.model.source.get() === 'yours';
     if (draft.reset) return mine;
     return !sameList(draft.list, this.model.list.get() ?? []);
@@ -325,6 +336,8 @@ export class EfsLensControl extends EfsElement {
     you: 'lens.control.you' | 'lens.control.youInList' = 'lens.control.you',
   ): readonly string[] {
     const link = this.model.app.get()?.link;
+    // Too long to read: the chip says so instead of names it isn't reading (#label).
+    if (!link && this.model.tooLong.get()) return [];
     const list = link ? link.principals : this.model.list.get();
     if (!list) return [];
     const chip = chipNames(list, link ? undefined : this.model.you.get());
@@ -344,6 +357,14 @@ export class EfsLensControl extends EfsElement {
     const link = this.model.app.get()?.link;
     const list = link ? link.principals : this.model.list.get();
     if (!list) return { shown: t('lens.control.loading'), more: 0, all: '' };
+    const over = link ? undefined : this.model.tooLong.get();
+    if (over) {
+      return {
+        shown: t('lens.control.tooLong', { count: over.count, cap: over.cap }),
+        more: 0,
+        all: t('lens.control.tooLongAll'),
+      };
+    }
     const names = this.#chipLabels();
     const heard = this.#chipLabels('lens.control.youInList');
     const whose = link ? 'lens.control.link' : 'lens.control.view';
@@ -432,8 +453,13 @@ export class EfsLensControl extends EfsElement {
     const you = this.model.you.get();
     const limits = this.#limits();
     const full = limits !== undefined && draft.list.length >= limits.cap;
+    const over = limits !== undefined && !draft.reset && draft.list.length > limits.cap;
     const problem = this.#problem.get();
     const source = draft.reset ? 'site' : this.model.source.get();
+    const sourceLine =
+      source === 'yours' && this.model.tooLong.get()
+        ? 'lens.editor.source.tooLong'
+        : SOURCE_LINE[source];
     return html`<div class="wa-stack wa-gap-m">
       ${
         app?.link
@@ -484,7 +510,7 @@ export class EfsLensControl extends EfsElement {
           <li>${t('lens.editor.order.everyone')}</li>
         </ol>
       </div>
-      <p class="efs-quiet efs-lens-source">${t(SOURCE_LINE[source])}${
+      <p class="efs-quiet efs-lens-source">${t(sourceLine)}${
         this.model.tabOnly() ? html` ${t('lens.editor.tabOnly')}` : nothing
       }</p>
       ${
@@ -525,11 +551,20 @@ export class EfsLensControl extends EfsElement {
         ${
           problem
             ? html`<p class="efs-field-error efs-lens-problem" role="alert">${t(problem.id, problem.values)}</p>`
-            : full && limits
-              ? html`<p class="efs-quiet efs-lens-full">
+            : over && limits
+              ? html`<p class="efs-field-error efs-lens-too-long">
+                  ${t('lens.editor.tooLong', {
+                    count: draft.list.length,
+                    cap: limits.cap,
+                    max: limits.max,
+                    over: draft.list.length - limits.cap,
+                  })}
+                </p>`
+              : full && limits
+                ? html`<p class="efs-quiet efs-lens-full">
                   ${t('lens.editor.add.full', { cap: limits.cap, max: limits.max })}
                 </p>`
-              : nothing
+                : nothing
         }
       </form>
       ${
@@ -556,10 +591,11 @@ export class EfsLensControl extends EfsElement {
     const draft = this.#draft.get();
     const label = this.#label(t);
     const linked = this.model.app.get()?.link !== undefined;
+    const over = !linked && this.model.tooLong.get() !== undefined;
     return html`<wa-button
         size="s"
-        appearance=${linked ? 'outlined' : 'plain'}
-        variant=${linked ? 'brand' : 'neutral'}
+        appearance=${linked || over ? 'outlined' : 'plain'}
+        variant=${linked ? 'brand' : over ? 'warning' : 'neutral'}
         pill
         class="efs-lens-button"
         data-source=${linked ? 'link' : this.model.source.get()}

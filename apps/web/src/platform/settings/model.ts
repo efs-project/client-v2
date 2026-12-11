@@ -166,10 +166,23 @@ export interface DevTestPoll {
 }
 
 /**
- * The most addresses a lens list may hold: LensReader's MAX_PRINCIPALS, the most any read takes (a
- * deployment may set fewer; the SDK refuses the read then, and the reader says so).
+ * The most addresses a site's lens list (efs.config.json) may hold: LensReader's MAX_PRINCIPALS,
+ * the most any read takes (a deployment may set fewer; the SDK refuses the read then, and the
+ * reader says so). A person's own list has no bound here: one longer than a view holds is kept and
+ * shown to shorten, never dropped (session/reader.ts reads this site's view meanwhile).
  */
 export const MAX_LENS_LIST = 64;
+
+/**
+ * How many accounts the person's own list may hold: what the reader reads a view at most (the SDK's
+ * `efs.deployment.limits.maxLensPrincipals`: the deployment document's, else LensReader's
+ * MAX_PRINCIPALS, 64), less the two every place read adds before it (you, then the folder's or
+ * address's owner), so no folder's view is ever refused as too wide. No second constant here: the
+ * limit is read from the SDK instance, and without one nothing is added.
+ */
+export function lensCap(maxLensPrincipals: number): number {
+  return Math.max(0, maxLensPrincipals - 2);
+}
 
 /**
  * The Bee node files are uploaded to when the person chooses "Upload to Swarm" (Settings → Swarm
@@ -209,12 +222,13 @@ export interface NetworkOverrides {
 const PRINCIPAL_TEXT = /^0x[0-9a-f]{64}$/i;
 
 /**
- * A person's own lens list as stored: principal ids, each once (lowercase), at most MAX_LENS_LIST.
- * Undefined when it isn't one (a list with anything else in it is refused whole, never trimmed, so
- * a broken import never reorders someone's view).
+ * A person's own lens list as stored: principal ids, each once (lowercase). Undefined when it isn't
+ * one (a list with anything else in it is refused whole, never trimmed, so a broken import never
+ * reorders someone's view). Its length isn't checked here: one past what a view holds (lensCap) is
+ * kept, shown as too long in the lens editor, and not read until it's shortened (session/reader.ts).
  */
 export function readMyLens(value: unknown): string[] | undefined {
-  if (!Array.isArray(value) || value.length > MAX_LENS_LIST) return undefined;
+  if (!Array.isArray(value)) return undefined;
   if (!value.every((p) => typeof p === 'string' && PRINCIPAL_TEXT.test(p))) return undefined;
   return [...new Set((value as string[]).map((p) => p.toLowerCase()))];
 }

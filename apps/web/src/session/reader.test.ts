@@ -230,5 +230,35 @@ describe("the person's own view (lens editor): yours > site > deployment", () =>
     const deployment = (JSON.parse(doc) as { defaultLensPrincipals: string[] })
       .defaultLensPrincipals;
     expect(opened.siteLens).toEqual(deployment.map((p) => p.toLowerCase()));
+    expect(opened).not.toHaveProperty('myLensTooLong');
+  });
+
+  it("reads this site's view, and says so, while the person's list is longer than a view holds", async () => {
+    const doc = readFileSync(
+      `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/deployment.json`,
+      'utf8',
+    );
+    const ids = (n: number) =>
+      Array.from({ length: n }, (_, i) => `0x${(i + 1).toString(16).padStart(64, '0')}`);
+    // 62 fits (the reader's 64 less you and the owner); 63 and 64 the SDK would open, but every
+    // place read would be refused; 65 the SDK refuses at once (LIMIT). None is ever read.
+    for (const n of [62, 63, 64, 65]) {
+      const opened = await openReader(
+        { ...network(), myLens: ids(n) },
+        BASE,
+        new AbortController().signal,
+        respond(doc),
+      );
+      expect(opened.status).toBe('READY');
+      if (opened.status !== 'READY') return;
+      const read = opened.efs.lens.default.principals.map((p) => p.toLowerCase());
+      if (n === 62) {
+        expect(read).toEqual(ids(62));
+        expect(opened).not.toHaveProperty('myLensTooLong');
+        continue;
+      }
+      expect(read).toEqual(opened.siteLens);
+      expect(opened.myLensTooLong).toEqual({ list: ids(n), cap: 62, max: 64 });
+    }
   });
 });

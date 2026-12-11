@@ -1254,9 +1254,8 @@ describe("the person's own view (lens editor)", () => {
     expect(reset.network.overrides.local).toEqual({ plainViews: [p(9)] });
     expect(effectiveNetwork(config, reset)).not.toHaveProperty('myLens');
   });
-  it('refuses a stored list with anything but principal ids, or too long, whole and said', () => {
-    const many = Array.from({ length: MAX_LENS_LIST + 1 }, (_, i) => p(i + 1));
-    for (const lens of [[p(1), `0x${'ab'.repeat(20)}`], 'x', many]) {
+  it('refuses a stored list with anything but principal ids, whole and said', () => {
+    for (const lens of [[p(1), `0x${'ab'.repeat(20)}`], 'x']) {
       const read = readSettings({
         ...DEFAULT_SETTINGS,
         network: { overrides: { local: { lens } } },
@@ -1267,7 +1266,18 @@ describe("the person's own view (lens editor)", () => {
         kind: 'invalidValue',
       });
     }
-    expect(readMyLens(many.slice(0, MAX_LENS_LIST))).toHaveLength(MAX_LENS_LIST);
     expect(() => withMyLens(DEFAULT_SETTINGS, 'local', ['nope'])).toThrow(RangeError);
+  });
+  it('keeps a stored list longer than a view holds, never dropped: the editor shortens it', () => {
+    // Past the reader's own limit too (64): the reader reads this site's view meanwhile, and the
+    // lens editor shows the list as too long (session/reader.ts, shell/lens-control.ts).
+    const many = Array.from({ length: MAX_LENS_LIST + 1 }, (_, i) => p(i + 1));
+    const read = readSettings({
+      ...DEFAULT_SETTINGS,
+      network: { overrides: { local: { lens: many } } },
+    });
+    expect(read.status === 'OK' && read.settings.network.overrides.local?.lens).toEqual(many);
+    expect(read.status === 'OK' && read.issues).toEqual([]);
+    expect(readMyLens(many)).toHaveLength(MAX_LENS_LIST + 1);
   });
 });

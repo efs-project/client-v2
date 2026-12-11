@@ -12,7 +12,7 @@ import {
   GATEWAY_TIMEOUT_MS,
   gatewaysOf,
 } from '../platform/settings/carriers.ts';
-import type { EffectiveNetwork, Endpoint } from '../platform/settings/model.ts';
+import { type EffectiveNetwork, type Endpoint, lensCap } from '../platform/settings/model.ts';
 
 /**
  * The deployment document with the site's lens list read first in its default Lens (the SDK's
@@ -69,12 +69,25 @@ export const ALLOWED_LOCATION_SCHEMES: readonly string[] = [
   'web3',
 ];
 
+/** A stored own list past what a view holds: the list as stored, and the limits it is past. */
+export interface MyLensTooLong {
+  readonly list: readonly string[];
+  readonly cap: number;
+  readonly max: number;
+}
+
 export type ReaderOpen =
   | {
       readonly status: 'READY';
       readonly efs: Efs;
       /** This site's view without the person's own list (siteLensOf): the editor's Reset. */
       readonly siteLens?: readonly string[];
+      /**
+       * The person's own list is longer than a view holds (`cap`: the reader's `max` less you and
+       * the owner), so it isn't read: the session reads this site's view, and the lens editor
+       * shows the list as stored to shorten. Never a view the reader would refuse (LIMIT).
+       */
+      readonly myLensTooLong?: MyLensTooLong;
     }
   /** The deployment document could not be fetched (offline, 404, too large, not JSON). */
   | { readonly status: 'DEPLOYMENT_UNAVAILABLE' }
@@ -146,9 +159,9 @@ export async function openReader(
   const deployment = await loadDeployment(url, signal, fetchImpl);
   if (deployment === undefined) return { status: 'DEPLOYMENT_UNAVAILABLE' };
   const gatewayOrigins = new Set(CARRIERS.flatMap((c) => origins(gatewaysOf(network, c))));
-  let efs: Efs;
-  try {
-    efs = createEfs({
+  // One SDK instance for a view: the person's own list (`mine`), or this site's (undefined).
+  const create = (mine: readonly string[] | undefined): Efs =>
+    createEfs({
       ...(watchGateways
         ? {
             fetch: watchGateways(
@@ -158,7 +171,7 @@ export async function openReader(
           }
         : {}),
       rpcs: network.rpcs.map((e) => (e.label ? { url: e.url, label: e.label } : { url: e.url })),
-      deployment: withLensList(deployment, network.definition.lensList, network.myLens),
+      deployment: withLensList(deployment, network.definition.lensList, mine),
       gateways: {
         // Each carrier's list, under the SDK's own key for it (the same names: carriers.ts). A
         // gateway the person names is trusted app config: the SDK never widens what a record's
@@ -172,11 +185,33 @@ export async function openReader(
         timeoutMs: GATEWAY_TIMEOUT_MS,
       },
     });
+  const mine = network.myLens?.length ? network.myLens : undefined;
+  let efs: Efs;
+  let myLensTooLong: MyLensTooLong | undefined;
+  try {
+    try {
+      efs = create(mine);
+    } catch (error) {
+      // Past the reader's own limit: the person's list, read as this site's view instead.
+      if (!(mine && error instanceof EfsFault && error.code === 'LIMIT')) throw error;
+      efs = create(undefined);
+      const max = efs.deployment.limits.maxLensPrincipals;
+      myLensTooLong = { list: mine, cap: lensCap(max), max };
+    }
+    // Within the reader's limit but past a view's (you and the owner come first at every place):
+    // every place read would be refused, so this site's view is read until it's shortened.
+    if (mine && !myLensTooLong) {
+      const max = efs.deployment.limits.maxLensPrincipals;
+      if (mine.length > lensCap(max)) {
+        efs = create(undefined);
+        myLensTooLong = { list: mine, cap: lensCap(max), max };
+      }
+    }
   } catch (error) {
     if (error instanceof EfsFault && error.code === 'MISUSE')
       return { status: 'DEPLOYMENT_INVALID' };
-    // LIMIT at creation is the default Lens's size: only a lens list (the person's or the site's) can.
-    const listed = network.myLens?.length || network.definition.lensList?.length || 0;
+    // LIMIT here is the site's own view: its lens list and the deployment's default together.
+    const listed = network.definition.lensList?.length || 0;
     if (error instanceof EfsFault && error.code === 'LIMIT' && listed > 0)
       return { status: 'LENS_LIST_TOO_LONG', listed };
     throw error;
@@ -198,5 +233,10 @@ export async function openReader(
       actual: efs.deployment.ledger.toLowerCase(),
     };
   }
-  return { status: 'READY', efs, siteLens: siteLensOf(deployment, network.definition.lensList) };
+  return {
+    status: 'READY',
+    efs,
+    siteLens: siteLensOf(deployment, network.definition.lensList),
+    ...(myLensTooLong ? { myLensTooLong } : {}),
+  };
 }

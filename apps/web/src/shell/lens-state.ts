@@ -44,16 +44,8 @@ export function ownList(mine: readonly string[] | undefined): readonly string[] 
   return mine && mine.length > 0 ? mine : undefined;
 }
 
-/**
- * How many accounts the person's list may hold: what the reader reads a view at most (the SDK's
- * `efs.deployment.limits.maxLensPrincipals`: the deployment document's, else LensReader's
- * MAX_PRINCIPALS, 64), less the two every place read adds before it (you, then the folder's or
- * address's owner), so no folder's view is ever refused as too wide. No second constant here: the
- * limit is read from the SDK instance, and without one nothing is added.
- */
-export function lensCap(maxLensPrincipals: number): number {
-  return Math.max(0, maxLensPrincipals - 2);
-}
+/** How many accounts the person's list may hold (platform/settings/model.ts, beside the list). */
+export { lensCap } from '../platform/settings/model.ts';
 
 export type AddCheck =
   | { readonly status: 'OK'; readonly list: readonly string[] }

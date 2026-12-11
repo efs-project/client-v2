@@ -12,7 +12,7 @@ import type { Efs, PinResult } from '@efs/sdk';
 import type { OwnerScope } from '../platform/scope.ts';
 import { CARRIERS, gatewaysOf } from '../platform/settings/carriers.ts';
 import type { EffectiveNetwork } from '../platform/settings/model.ts';
-import type { ReaderOpen } from '../session/reader.ts';
+import type { MyLensTooLong, ReaderOpen } from '../session/reader.ts';
 import { effect } from '../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../state/signals.ts';
 import { createGatewayActivity, type GatewayActivity } from './gateway-activity.ts';
@@ -27,13 +27,20 @@ export type ReaderState =
    * Verifying the deployment against the chain. Nothing is read before this settles. `siteLens`:
    * this site's view without the person's own list (the lens editor's Reset), when known.
    */
-  | { readonly status: 'PINNING'; readonly efs: Efs; readonly siteLens?: readonly string[] }
+  | {
+      readonly status: 'PINNING';
+      readonly efs: Efs;
+      readonly siteLens?: readonly string[];
+      /** The person's own list is too long to read: this site's view is read (openReader). */
+      readonly myLensTooLong?: MyLensTooLong;
+    }
   /** Pinned: `pin.status` says whether reads may be trusted (only VERIFIED). */
   | {
       readonly status: 'PINNED';
       readonly efs: Efs;
       readonly pin: PinResult;
       readonly siteLens?: readonly string[];
+      readonly myLensTooLong?: MyLensTooLong;
     }
   | Exclude<ReaderOpen, { readonly status: 'READY' }>
   /** The SDK's chunk didn't load (blocked or offline). */
@@ -158,8 +165,9 @@ export function createReaderSession(
     efs: Efs,
     run: OwnerScope,
     siteLens: readonly string[] | undefined,
+    myLensTooLong?: MyLensTooLong,
   ): Promise<void> => {
-    const site = siteLens ? { siteLens } : {};
+    const site = { ...(siteLens ? { siteLens } : {}), ...(myLensTooLong ? { myLensTooLong } : {}) };
     entry.state.set({ status: 'PINNING', efs, ...site });
     const result = await efs.pin({ signal: run.signal });
     if (!run.signal.aborted) entry.state.set({ status: 'PINNED', efs, pin: result, ...site });
@@ -182,7 +190,7 @@ export function createReaderSession(
           entry.state.set(opened);
           return;
         }
-        await pin(entry, opened.efs, run, opened.siteLens);
+        await pin(entry, opened.efs, run, opened.siteLens, opened.myLensTooLong);
       } catch (error) {
         if (run.signal.aborted) return;
         console.error(error);
@@ -251,7 +259,7 @@ export function createReaderSession(
       if (!entry) return;
       if (now.status === 'PINNED' && now.pin.status === 'UNKNOWN') {
         const { run } = entry;
-        pin(entry, now.efs, run, now.siteLens).catch((error: unknown) => {
+        pin(entry, now.efs, run, now.siteLens, now.myLensTooLong).catch((error: unknown) => {
           if (run.signal.aborted) return;
           console.error(error);
           entry.state.set({ status: 'LOAD_FAILED' });

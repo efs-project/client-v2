@@ -19,7 +19,7 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
 import { entries, row } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment } from './support.ts';
+import { booted, openSettings, rpcDown, serveConfig, serveDeployment } from './support.ts';
 
 const CASES = ['client-lens-editor', 'client-lens-add-from-row', 'client-lens-narrow'];
 
@@ -63,6 +63,30 @@ async function openEditor(page: Page): Promise<void> {
 async function add(page: Page, address: string): Promise<void> {
   await addInput(page).fill(address);
   await press(dialog(page).locator('wa-button.efs-lens-add-button'));
+}
+
+/** `n` principal ids (32 bytes each), as a stored lens list holds them: 0x…01, 0x…02, … */
+const ids = (n: number) =>
+  Array.from({ length: n }, (_, i) => `0x${(i + 1).toString(16).padStart(64, '0')}`);
+
+/**
+ * Replaces the settings with a file holding only `lens` as the test network's own list: the
+ * Settings import, which reads it as the stored record does (network.overrides[id].lens, the form
+ * the editor saves), so the editor's cap and the stored list's reader are tested together.
+ */
+async function importLens(page: Page, lens: readonly string[]): Promise<void> {
+  await openSettings(page);
+  await page.locator('efs-settings-panel input[type="file"]').setInputFiles({
+    name: 'efs-settings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ schema: 'efs-settings/1', network: { overrides: { testnet: { lens } } } }),
+    ),
+  });
+  await expect(page.locator('efs-settings-panel .efs-import-issues')).toHaveCount(0);
+  await press(page.getByRole('button', { name: 'Replace settings' }));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
 }
 
 /** Which row (its index) holds the element in focus, and which of its controls that is. */
@@ -192,15 +216,6 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await openEditor(page);
     await add(page, A5);
     await expect(rows(page)).toHaveCount(2);
-    // The cap: the reader's limit from the SDK (64) less you and the owner, 62; the 63rd is refused
-    // with a line naming the reader's limit. A draft only: nothing is read or saved.
-    for (let n = 1; n <= 60; n++) await add(page, `0x${n.toString(16).padStart(40, '0')}`);
-    await expect(rows(page)).toHaveCount(62);
-    await add(page, `0x${'ff'.repeat(20)}`);
-    await expect(rows(page)).toHaveCount(62);
-    await expect(dialog(page).locator('.efs-lens-problem')).toHaveText(
-      /Your view holds \W*62\W* accounts at most: this network's reader reads at most \W*64\W* accounts/,
-    );
     await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open', '');
     await expect
@@ -375,4 +390,73 @@ test('320 px: the chip keeps a name, cut to fit, in the path bar; nothing scroll
   } finally {
     await chain.finish();
   }
+});
+
+test("the cap: a view holds 62 (the reader's 64 less you and the owner); a stored list past it is shown to shorten, never read", async ({
+  page,
+}) => {
+  // No chain: the SDK opens on the deployment document alone (no read), and the RPC answers
+  // nothing, so no transcript. The list comes in through the Settings import, as stored.
+  await serveConfig(page);
+  await serveDeployment(page);
+  await rpcDown(page);
+  await page.goto('./');
+  await booted(page);
+
+  // 61 stored: the 62nd is added; the 63rd is refused with the line naming the reader's 64.
+  await importLens(page, ids(61));
+  await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+  await expect(shown(page)).not.toContainText('Too long');
+  await openEditor(page);
+  await expect(rows(page)).toHaveCount(61);
+  await add(page, A5);
+  await expect(rows(page)).toHaveCount(62);
+  await expect(dialog(page).locator('.efs-lens-full')).toContainText(
+    /holds \W*62\W* accounts at most/,
+  );
+  await add(page, A6);
+  await expect(rows(page)).toHaveCount(62);
+  await expect(dialog(page).locator('.efs-lens-problem')).toHaveText(
+    /Your view holds \W*62\W* accounts at most: this network's reader reads at most \W*64\W* accounts/,
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).not.toHaveAttribute('open', '');
+
+  // Past the cap, within the reader's 64 (63) and past it too (65, which the SDK refuses at once):
+  // kept, never dropped, and never read. The chip says so; this site's view is read meanwhile.
+  for (const n of [63, 65]) {
+    await importLens(page, ids(n));
+    await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+    await expect(shown(page)).toHaveText(new RegExp(`^Too long: \\W*${n}\\W* of \\W*62\\W*$`));
+    await expect(chip(page)).toContainText(
+      "your view is too long to read, so this site's view is read until you shorten it",
+    );
+  }
+
+  // The editor shows the list to shorten: Save waits until it fits, then the list is read again.
+  await openEditor(page);
+  await expect(rows(page)).toHaveCount(65);
+  await expect(dialog(page).locator('.efs-lens-source')).toContainText(
+    "it's too long to read: until it's shorter, this site's view is read.",
+  );
+  const over = dialog(page).locator('.efs-lens-too-long');
+  await expect(over).toHaveText(
+    /This list has \W*65\W* accounts, more than a view holds \(\W*62\W*\): this network's reader reads at most \W*64\W* accounts for a view, and every place adds you and its owner\. Remove \W*3\W* to save it\./,
+  );
+  const save = dialog(page).locator('wa-button.efs-lens-save');
+  await expect(save).toHaveAttribute('disabled', '');
+  for (let i = 0; i < 3; i++) await press(rows(page).last().locator('wa-button.efs-lens-remove'));
+  await expect(rows(page)).toHaveCount(62);
+  await expect(over).toHaveCount(0);
+  await expect(save).not.toHaveAttribute('disabled');
+  await press(save);
+  await expect(dialog(page)).not.toHaveAttribute('open', '');
+  await expect(shown(page)).not.toContainText('Too long');
+  await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+  await openEditor(page);
+  await expect(rows(page)).toHaveCount(62);
+  await expect(rows(page).first()).toHaveAttribute('data-principal', ids(1)[0] as string);
+  await expect(dialog(page).locator('.efs-lens-source')).toHaveText(
+    'This is your own view, kept on this device for this network.',
+  );
 });

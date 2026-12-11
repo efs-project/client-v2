@@ -515,6 +515,11 @@ export class EfsShell extends EfsElement {
       const s = this.reader.state.get();
       return 'siteLens' in s ? s.siteLens : undefined;
     }),
+    tooLong: computed(() => {
+      const s = this.reader.state.get();
+      const over = 'myLensTooLong' in s ? s.myLensTooLong : undefined;
+      return over ? { count: over.list.length, cap: over.cap, max: over.max } : undefined;
+    }),
     you: computed(() => {
       const a = this.writer.availability.get();
       const efs = this.#lensEfs.get();
