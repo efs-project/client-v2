@@ -1757,6 +1757,12 @@ export class EfsFilesPreview extends EfsElement {
     const composing = this.composer?.current.get();
     if (composing) return readerNotice(this, this.host, t) ?? this.#compose(composing);
     if (link.status === 'none') return html`<p class="efs-quiet">${t('files.preview.empty')}</p>`;
+    // A link with a non-ASCII word, while the word fold's data loads (target.ts).
+    if (link.status === 'loading') {
+      return html`<p class="wa-cluster wa-gap-xs" role="status">
+        <wa-spinner></wa-spinner>${t('files.preview.opening')}
+      </p>`;
+    }
     // A tag or an address lists in Entries; a row opened from it shows here. Names under an
     // address are looked up first, then opened by their own link (or said why not), as paths are.
     if (link.status === 'topic' || (link.status === 'home' && link.names.length === 0)) {

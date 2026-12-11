@@ -19,8 +19,9 @@ import {
 const DIR = `0x${'D1'.repeat(32)}`;
 const folder = { kind: 'folder', directory: DIR } as FolderRef;
 const efs = {} as Efs;
-const writer = {} as EfsWriter;
-const lens = { principals: [] } as unknown as Lens;
+const WRITER = `0x${'77'.repeat(32)}`;
+const writer = { principal: WRITER } as unknown as EfsWriter;
+const lens = { principals: [`0x${'aa'.repeat(32)}`] } as unknown as Lens;
 const signal = new AbortController().signal;
 
 describe('lensSource: a request is planned through its own folder, never the one on screen', () => {
@@ -169,6 +170,26 @@ describe('planRequest', () => {
     planTag: vi.fn(async () => ({ status: 'PLANNED' })),
     planDeny: vi.fn(async () => ({ status: 'PLANNED' })),
     planUntag: vi.fn(async () => ({ status: 'PLANNED' })),
+  });
+
+  it('a planner Lens lists an author: the everyone token is left out; the token alone plans with the writer', async () => {
+    const p = planners();
+    const create = (viewLens: Lens) =>
+      planRequest(
+        p as unknown as FolderPlanners,
+        efs,
+        writer,
+        { kind: 'createFolder', folder, name: 'x' },
+        viewLens,
+        signal,
+      );
+    const A = `0x${'aa'.repeat(32)}`;
+    await create({ principals: [A, 'everyone'] } as unknown as Lens);
+    await create({ principals: ['everyone'] } as unknown as Lens);
+    const lenses = p.planCreateFolder.mock.calls.map(
+      (c) => ((c as unknown[])[2] as { lens: Lens }).lens,
+    );
+    expect(lenses).toEqual([{ principals: [A] }, { principals: [WRITER] }]);
   });
 
   it('a tag goes to planTag, "Not this" to planDeny, Remove my tag to planUntag; no Lens decides it', async () => {

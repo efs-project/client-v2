@@ -204,11 +204,10 @@ test('Rename by keyboard: the name is selected for editing, a refused name is an
     // not the extension.
     await expect.poll(() => selection(name)).toEqual([0, 5]);
     await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.type('final.txt ');
+    // files-name/3 (sdk-v2 fcf5779): an edge space is a name now; a link's own character isn't.
+    await page.keyboard.type('final.txt#');
     // A refused name is announced (an alert), and Enter does nothing with it.
-    await expect(dialog(page).locator('[role="alert"]')).toContainText(
-      "A name can't start or end with a space.",
-    );
+    await expect(dialog(page).locator('[role="alert"]')).toContainText("A name can't use");
     expect(await axe(page), 'name refused').toEqual([]);
     await page.keyboard.press('Enter');
     await expect(dialog(page).locator('wa-input.efs-folder-name')).toBeFocused();

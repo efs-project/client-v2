@@ -345,15 +345,13 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await settled();
     chain.step('#/cars/tesla: cars/tesla/ opens');
 
-    // A word the grammar refuses, without the slash: a name at the root, not there, and no path
-    // below it to open.
+    // A non-ASCII name without the slash (the word fold, sdk-v2 fcf5779: Straße folds to strasse,
+    // a word): not a name at the root, so the path of that word opens, and says so.
     await go('#/Straße');
-    await expect(preview(page).locator('.efs-preview-no-path')).toContainText(
-      /Nothing named\W+Straße\W+is on this path/,
-    );
-    await expect.poll(hash).toBe('#/Stra%C3%9Fe');
+    await expect(notNamed).toHaveText(/Nothing is named\W+Straße\W+at the top level/);
+    await expect.poll(hash).toBe('#/strasse/');
     await settled();
-    chain.step('#/Straße: no name Straße at the root, and no path of that word: said so');
+    chain.step('#/Straße: no name Straße at the root; the path strasse/ opens, said so');
 
     // A hidden name: hidden for the reader, so the sub-path opens, said not named there.
     await go('#/guide/Gone.txt');

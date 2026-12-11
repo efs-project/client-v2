@@ -32,6 +32,7 @@ import type {
 import type { RealmRef } from '../../boot/route.ts';
 import { markEach } from '../../platform/marks.ts';
 import { onLocalChain } from '../../platform/settings/model.ts';
+import { plannerLens } from '../../session/lens-everyone.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import type { KeptDraft } from '../../shell/drafts.ts';
 import type { SaveContent } from '../../shell/save-content.ts';
@@ -547,7 +548,7 @@ export class EfsFileEditor extends EfsElement {
           file: { kind: 'file', subject: this.file.file },
           base,
           content: new TextEncoder().encode(this.#text.get()),
-          ...(this.lens ? { lens: this.lens } : {}),
+          ...(this.lens ? { lens: plannerLens(this.lens, writer.principal) } : {}),
         },
         { signal },
       );
@@ -612,7 +613,7 @@ export class EfsFileEditor extends EfsElement {
         folder: c.folder,
         name: this.#name.get(),
         content: new TextEncoder().encode(this.#text.get()),
-        ...(this.lens ? { lens: this.lens } : {}),
+        ...(this.lens ? { lens: plannerLens(this.lens, writer.principal) } : {}),
       },
       { signal },
     );

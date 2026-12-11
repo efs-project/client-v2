@@ -27,6 +27,7 @@ import type {
 import type { AccountNames } from '../../platform/account-names.ts';
 import { markOnce } from '../../platform/marks.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
+import { withoutEveryone } from '../../session/lens-everyone.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
@@ -67,6 +68,7 @@ import {
   isMergedCursor,
   type JoinRow,
   type PlacesState,
+  pageReadsAgain,
   pathParts,
   pathText,
   rowWho,
@@ -202,7 +204,10 @@ export function viewControl(
 
 /** The Lens a tag's list is read in: the link's own, else you first, then the default Lens. */
 export function tagLens(efs: Efs, lens: Lens | undefined, reader: string | undefined): Lens {
-  if (lens) return lens;
+  // A link's Lens may end with the everyone token: its listed authors here (the Everyone view
+  // puts the token back for the tag lists, topicLensOpts); the token alone, the reader's view.
+  const listed = lens ? withoutEveryone(lens) : undefined;
+  if (listed) return listed;
   return reader ? efs.lens.mineFirst(reader as never, efs.lens.default) : efs.lens.default;
 }
 
@@ -346,7 +351,7 @@ export class EfsFilesTopic extends EfsElement {
    * Lens; for an address, you, then the address, then the default (efs.lens.place).
    */
   #lens(efs: Efs, place: PlaceLink, reader: string | undefined): Lens {
-    if (place.lens) return place.lens;
+    if (place.lens) return tagLens(efs, place.lens, reader);
     if (place.status === 'home') {
       return efs.lens.place({
         ...(reader ? { reader: reader as never } : {}),
@@ -449,6 +454,19 @@ export class EfsFilesTopic extends EfsElement {
         rollup ? count(true) : Promise.resolve(undefined),
       ]);
       if (signal.aborted) return;
+      // The lens tier is read to its end, and on into the everyone tier until a row (or the end),
+      // before anything is said: an everyone page out of its budget or a page the filter emptied
+      // is read on from, never "none yet" (pack note items 2 and 4).
+      let first = next;
+      if (first.phase === 'page' && first.next && (first.inLens || first.rows.length === 0)) {
+        const on = await this.#readOn(efs, place, view, lens, first, signal);
+        if (signal.aborted) return;
+        if (on === 'again') {
+          this.#reload();
+          return;
+        }
+        if (on) first = on;
+      }
       this.#count.set(
         here?.status === 'PRESENT' && (!rollup || deeper?.status === 'PRESENT')
           ? {
@@ -459,14 +477,14 @@ export class EfsFilesTopic extends EfsElement {
           : { status: 'unknown' },
       );
       this.#viaWords.set(new Map());
-      this.#state.set(next);
+      this.#state.set(first);
       // A tag's first rows (or an honest empty or unknown) are on screen: the budget's end point.
       if (place.status === 'topic') markOnce('efs:topic-listed');
       // One after the other, so the reads keep one order (replays depend on it).
-      await this.#readPaths(efs, next, signal);
-      if (next.phase === 'page' && next.merged && !signal.aborted) {
+      await this.#readPaths(efs, first, signal);
+      if (first.phase === 'page' && first.merged && !signal.aborted) {
         const { topicPath } = tags;
-        const lists = next.merged.lists.filter((l) => l.how !== 'self').map((l) => l.place);
+        const lists = first.merged.lists.filter((l) => l.how !== 'self').map((l) => l.place);
         const words = await readWords(efs, topicPath, lists, signal);
         if (!signal.aborted) this.#viaWords.set(words);
       }
@@ -474,7 +492,7 @@ export class EfsFilesTopic extends EfsElement {
       // (subpaths.ts). Only a tag with no path lists them here.
       if (place.status === 'topic' && !place.words && !signal.aborted)
         await this.#readChildren(efs, target, signal);
-      if (!signal.aborted) await this.#readNames(efs, next, lens, signal);
+      if (!signal.aborted) await this.#readNames(efs, first, lens, signal);
       if (place.status === 'topic' && !signal.aborted) {
         const langs = readerLangs(this.host.translator.locale);
         const segments = await readTopicName(efs, place.segments, lens, langs, signal);
@@ -506,41 +524,16 @@ export class EfsFilesTopic extends EfsElement {
     const run = this.#run;
     if (s?.phase !== 'page' || !s.next || !efs || !place || !run) return;
     const view = this.view.get();
-    const below = place.status === 'topic' && this.#below.get();
     const lens = view === 'raw' ? undefined : this.#lens(efs, place, readerOf(this.host));
     this.#state.set({ ...s, more: 'loading' });
     this.dataset.reading = '';
     try {
-      const { topicItems, topicItemsMerged } = await loadTags();
-      const opts = {
-        ...(below ? { below: true } : {}),
-        // The filter is part of the listing (its cursor): the same one, page after page.
-        ...topicKindOpts(this.#kind.get()),
-        signal: run.signal,
-      };
-      // A merged listing reads on with its own cursor (its frozen set of lists).
-      const merge = s.merged ? this.#mergedOn(place, view) : undefined;
-      const next =
-        merge && isMergedCursor(s.next)
-          ? fromMergedPage(
-              await topicItemsMerged(efs, this.#target(place), {
-                ...topicLensOpts(merge, lens),
-                ...opts,
-                cursor: s.next,
-              }),
-              s,
-            )
-          : isMergedCursor(s.next)
-            ? undefined
-            : fromTopicPage(
-                await topicItems(efs, this.#target(place), {
-                  ...topicReadOpts(view, lens),
-                  ...opts,
-                  cursor: s.next,
-                }),
-                s,
-              );
+      const next = await this.#readOn(efs, place, view, lens, s, run.signal);
       if (run.signal.aborted || !next) return;
+      if (next === 'again') {
+        this.#reload();
+        return;
+      }
       this.#state.set(next);
       await this.#readPaths(efs, next, run.signal);
       if (!run.signal.aborted) await this.#readNames(efs, next, lens, run.signal);
@@ -550,6 +543,70 @@ export class EfsFilesTopic extends EfsElement {
       this.#state.set({ ...s, more: 'failed' });
     } finally {
       if (this.#run === run) delete this.dataset.reading;
+    }
+  }
+
+  /**
+   * Reads on from `s.next` until the list has something new to show, or ends: a page that added
+   * no row (the lens tier's last page, whose `next` starts the everyone tier; an everyone page out
+   * of its budget, UNFINISHED; a page the kind filter emptied) is read on from at once, never a
+   * stop with "none yet" (pack note items 2 and 4). 'again': a cursor refused or gone stale, so
+   * the list is read again from the start. Undefined: a merged cursor with no merge any more.
+   */
+  async #readOn(
+    efs: Efs,
+    place: PlaceLink,
+    view: TopicView,
+    lens: Lens | undefined,
+    from: Extract<TopicListState, { phase: 'page' }>,
+    signal: AbortSignal,
+  ): Promise<TopicListState | 'again' | undefined> {
+    const { topicItems, topicItemsMerged } = await loadTags();
+    const below = place.status === 'topic' && this.#below.get();
+    const opts = {
+      ...(below ? { below: true } : {}),
+      // The filter is part of the listing (its cursor): the same one, page after page.
+      ...topicKindOpts(this.#kind.get()),
+      signal,
+    };
+    // A merged listing reads on with its own cursor (its frozen set of lists).
+    const merge = from.merged ? this.#mergedOn(place, view) : undefined;
+    let s = from;
+    for (;;) {
+      const cursor = s.next;
+      if (!cursor) return s;
+      const read =
+        merge && isMergedCursor(cursor)
+          ? {
+              merged: true as const,
+              page: await topicItemsMerged(efs, this.#target(place), {
+                ...topicLensOpts(merge, lens),
+                ...opts,
+                cursor,
+              }),
+            }
+          : isMergedCursor(cursor)
+            ? undefined
+            : {
+                merged: false as const,
+                page: await topicItems(efs, this.#target(place), {
+                  ...topicReadOpts(view, lens),
+                  ...opts,
+                  cursor,
+                }),
+              };
+      if (signal.aborted || !read) return undefined;
+      // A cursor refused or gone stale: the list is read again from the start (never stored).
+      if (pageReadsAgain(read.page)) return 'again';
+      const next = read.merged ? fromMergedPage(read.page, s) : fromTopicPage(read.page, s);
+      if (
+        next.phase !== 'page' ||
+        next.more !== 'idle' ||
+        !next.next ||
+        (!next.inLens && next.rows.length > from.rows.length)
+      )
+        return next;
+      s = next;
     }
   }
 

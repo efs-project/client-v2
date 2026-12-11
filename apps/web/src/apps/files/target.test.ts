@@ -2,6 +2,7 @@ import { link } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
 import {
   addressLinkLine,
+  fileLensOf,
   followMove,
   linkState,
   placeLink,
@@ -16,6 +17,30 @@ const SUBJECT = `0x${'ab'.repeat(32)}` as const;
 const RECORD = `0x${'cd'.repeat(32)}` as const;
 const realm = { head: 'sep', isDefault: true } as const;
 const at = (l: string) => linkState({ kind: 'realm', realm, link: l });
+
+// First in this file: the word fold's data isn't loaded yet in this worker.
+describe('linkState and the word fold, loaded on demand', () => {
+  it('an ASCII link needs no fold; a non-ASCII one is "loading" until the fold loads, then opens', async () => {
+    expect(at('cars/')).toMatchObject({ status: 'topic', words: ['cars'] });
+    expect(at('%C3%A9cole/')).toEqual({ status: 'loading' });
+    // "loading" names nothing yet: nothing is listed for it.
+    expect(waitsForName({ status: 'loading' }, { status: 'none' } as never)).toBe(true);
+    await expect.poll(() => at('%C3%A9cole/').status).toBe('topic');
+    expect(at('%C3%A9cole/')).toMatchObject({ status: 'topic', words: ['école'] });
+    expect(at('Stra%C3%9Fe/')).toMatchObject({ status: 'topic', words: ['strasse'] });
+  });
+});
+
+describe('a link Lens for file reads (pack note item 6)', () => {
+  const A = `0x${'aa'.repeat(32)}`;
+  it("leaves the everyone token out; the token alone leaves the reader's own view", () => {
+    const suggested = (sender: string[], everyone?: true) =>
+      ({ from: 'link', lens: { sender, ...(everyone ? { everyone } : {}) } }) as never;
+    expect(fileLensOf(suggested([A], true))).toEqual({ lens: { principals: [A] } });
+    expect(fileLensOf(suggested([], true))).toEqual({});
+    expect(fileLensOf(suggested([A]))).toEqual({ lens: { principals: [A] } });
+  });
+});
 
 describe('linkState', () => {
   it('has no target outside a realm link or at a realm root', () => {

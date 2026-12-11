@@ -53,16 +53,21 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
     const name = dialog(page).locator('wa-input.efs-folder-name');
     await expect(name).toBeFocused();
     // checkName, as typed: Review stays off for a refused name.
-    await name.locator('input').fill('projects ');
-    await expect(dialog(page)).toContainText("A name can't start or end with a space.");
+    // files-name/3 as the chain has it (sdk-v2 fcf5779): "." and ".." are refused (dot-segment);
+    // a name may end in a dot or white space now. The characters links keep are named.
+    await name.locator('input').fill('.');
+    await expect(dialog(page)).toContainText('A name can\'t be "." or "..".');
     await expect(dialog(page).locator('wa-button.efs-folder-review')).toHaveAttribute(
       'disabled',
       '',
     );
-    // files-name/3 (sdk-v2 59bb9fb): no name ends with a dot, so '..' is refused as one; and the
-    // characters links keep for themselves are named.
     await name.locator('input').fill('..');
-    await expect(dialog(page)).toContainText("A name can't end with a dot.");
+    await expect(dialog(page)).toContainText('A name can\'t be "." or "..".');
+    // A final dot or an edge space is a name now: no refusal line while it is typed.
+    await name.locator('input').fill('notes.');
+    await expect(dialog(page)).not.toContainText("A name can't");
+    await name.locator('input').fill('projects ');
+    await expect(dialog(page)).not.toContainText("A name can't");
     await name.locator('input').fill('Q&A #3');
     await expect(dialog(page)).toContainText('A name can\'t use # ? % / \\ < > " | : * or ;.');
     await expect(dialog(page).locator('wa-button.efs-folder-review')).toHaveAttribute(

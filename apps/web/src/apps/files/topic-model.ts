@@ -35,6 +35,7 @@ import {
   visibleText,
   wordParts,
 } from '../../ui/visible-text.ts';
+import { readsAgain, unfinishedNext } from './read-again.ts';
 
 /**
  * The views a tag's list offers: People I trust (`mine`), Everyone, Unfiltered (`raw`). The app's
@@ -118,6 +119,11 @@ export type TopicListState =
       readonly finished: boolean;
       readonly next?: TopicCursor | MergedCursor;
       /**
+       * The last page read was the lens tier's (a Lens ending with EVERYONE) and the everyone tier
+       * comes next: the list reads on into it before it shows (topic.ts #readOn).
+       */
+      readonly inLens?: true;
+      /**
        * "Include tags that mean the same" (topicItemsMerged): the merge's lists, how many of them
        * couldn't be read (always said), and whether a bound cut the synonym set ("there may be
        * more"). Absent for a tag's own list.
@@ -162,6 +168,7 @@ export function fromMergedPage(page: MergedPage, before?: Page): TopicListState 
       rows: before ? [...before.rows, ...page.rows] : page.rows,
       finished: page.finished,
       ...(page.next && !page.finished ? { next: page.next } : {}),
+      ...(page.tier === 'lens' && page.next && !page.finished ? { inLens: true as const } : {}),
       merged: {
         lists: page.lists,
         missing: page.missing.length,
@@ -172,10 +179,48 @@ export function fromMergedPage(page: MergedPage, before?: Page): TopicListState 
       more: 'idle',
     };
   }
-  if (page.status === 'UNKNOWN') {
-    return before ? { ...before, more: 'failed' } : { phase: 'unknown', reason: page.reason };
-  }
+  if (page.status === 'UNKNOWN') return unknownPage(page, before);
   return { phase: 'invalid', reason: page.reason };
+}
+
+/**
+ * An UNKNOWN page. An everyone-tier read that ran out of its budget before a row (UNFINISHED, with
+ * `next`) is not a failure: the list stays (or starts empty) and "Keep looking" reads on from it.
+ * Anything else is unknown (a first page) or a failed "Keep looking" (the rows stay). A refused
+ * or stale cursor is the caller's to read again from the start (readsAgain), before this.
+ */
+function unknownPage(
+  page: { readonly place: string; readonly reason: Reason | { readonly code: string } },
+  before: Page | undefined,
+): TopicListState {
+  const onward = unfinishedNext<TopicCursor | MergedCursor>(page.reason as Reason);
+  if (onward !== undefined)
+    return before
+      ? { ...before, next: onward, more: 'idle' }
+      : {
+          phase: 'page',
+          place: page.place,
+          rows: [],
+          finished: false,
+          next: onward,
+          dedupBounded: false,
+          filtered: 0,
+          more: 'idle',
+        };
+  return before
+    ? { ...before, more: 'failed' }
+    : { phase: 'unknown', reason: page.reason as Reason };
+}
+
+/**
+ * Whether a "Keep looking" page says to read the list again from the start: its cursor refused
+ * (CURSOR_REFUSED) or its basis gone (BASIS_STALE), pack note item 3.
+ */
+export function pageReadsAgain(page: {
+  readonly status: string;
+  readonly reason?: { readonly code: string; readonly retry?: string };
+}): boolean {
+  return page.status !== 'PRESENT' && page.reason !== undefined && readsAgain(page.reason);
 }
 
 /** A merged listing's cursor (a tag's own list has its own, which carries no kind). */
@@ -213,14 +258,13 @@ export function fromTopicPage(page: TopicPage, before?: Page): TopicListState {
       rows: before ? [...before.rows, ...page.rows] : page.rows,
       finished: page.finished,
       ...(page.next && !page.finished ? { next: page.next } : {}),
+      ...(page.tier === 'lens' && page.next && !page.finished ? { inLens: true as const } : {}),
       dedupBounded: (before?.dedupBounded ?? false) || page.dedup.state === 'BOUNDED',
       filtered: (before?.filtered ?? 0) + (page.counts.filtered ?? 0),
       more: 'idle',
     };
   }
-  if (page.status === 'UNKNOWN') {
-    return before ? { ...before, more: 'failed' } : { phase: 'unknown', reason: page.reason };
-  }
+  if (page.status === 'UNKNOWN') return unknownPage(page, before);
   return { phase: 'invalid', reason: page.reason };
 }
 

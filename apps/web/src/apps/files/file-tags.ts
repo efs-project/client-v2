@@ -20,6 +20,7 @@ import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { readerOf } from './object-kind.ts';
+import { readsAgain, unfinishedNext } from './read-again.ts';
 import { placeLink } from './target.ts';
 import { whoLine } from './topic.ts';
 import { pathParts } from './topic-model.ts';
@@ -41,16 +42,34 @@ type TagsState =
   /** `reason`: the SDK's, when the read answered (BEHIND has its own copy); none when it threw. */
   | { readonly phase: 'unknown'; readonly reason?: Reason };
 
-/** The list after a page of lensTagsOf: the first, or `before` with the next appended. */
+/**
+ * The list after a page of lensTagsOf: the first, or `before` with the next added. Its rows are a
+ * set (pack note item 2): one row per tag, whichever page or tier gave it first, never twice. An
+ * everyone-tier page that ran out of its budget before a row (UNFINISHED, with `next`) is no
+ * failure: "Keep looking" reads on from it.
+ */
 export function fromThingTags(
   page: ThingTagsPage,
   before?: Extract<TagsState, { phase: 'page' }>,
 ): TagsState {
-  if (page.status !== 'PRESENT')
+  if (page.status !== 'PRESENT') {
+    const onward = unfinishedNext<TopicCursor>(page.reason);
+    if (onward !== undefined)
+      return before
+        ? { ...before, finished: false, next: onward, more: 'idle' }
+        : { phase: 'page', rows: [], finished: false, next: onward, denied: 0, more: 'idle' };
     return before ? { ...before, more: 'failed' } : { phase: 'unknown', reason: page.reason };
+  }
+  const held = new Set(before?.rows.map((r) => r.topic.toLowerCase()));
+  const added = page.rows.filter((r) => {
+    const id = r.topic.toLowerCase();
+    if (held.has(id)) return false;
+    held.add(id);
+    return true;
+  });
   return {
     phase: 'page',
-    rows: before ? [...before.rows, ...page.rows] : page.rows,
+    rows: before ? [...before.rows, ...added] : added,
     finished: page.finished,
     ...(page.next && !page.finished ? { next: page.next } : {}),
     denied: (before?.denied ?? 0) + page.counts.deniedByLens,
@@ -172,6 +191,11 @@ export class EfsFileTags extends EfsElement {
         signal,
       });
       if (signal.aborted) return;
+      // A cursor refused or gone stale: read again from the start (a cursor is never stored).
+      if (cursor && page.status !== 'PRESENT' && readsAgain(page.reason)) {
+        queueMicrotask(() => void this.#load());
+        return;
+      }
       const next = fromThingTags(page, cursor && before.phase === 'page' ? before : undefined);
       this.#state.set(next);
       if (next.phase === 'unknown' && next.reason?.code === 'BEHIND') {

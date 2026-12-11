@@ -12,7 +12,7 @@
 // - Reads run one after another (one group at a time), so a replay sees them in one order.
 
 import type { Efs } from '@efs/sdk';
-import type { PlaceCountRow, TopicRow } from '@efs/sdk/tags';
+import type { PlaceCountRow, TopicCursor, TopicRow } from '@efs/sdk/tags';
 import { markOnce } from '../../platform/marks.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -26,6 +26,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { plainVisible, visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
+import { fromEveryoneMark } from './everyone-mark.ts';
 import { type NameRead, nameOf, readFileNames } from './names.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
@@ -47,7 +48,9 @@ import {
   emptyLine,
   fromPlacesPage,
   fromTopicPage,
+  isMergedCursor,
   type PlacesState,
+  pageReadsAgain,
   pathParts,
   sections,
   type TopicKindFilter,
@@ -190,27 +193,43 @@ export class EfsFilesWord extends EfsElement {
       if (signal.aborted) return;
       const words = path?.status === 'PRESENT' ? path.words : null;
       this.#setGroup(id, { words, list: { phase: 'loading' } });
-      const page = await tags
-        .topicItems(
-          efs,
-          { kind: 'topic', id: row.topic },
-          {
-            // S2: Mine is the Lens alone, Everyone the Lens with EVERYONE last, Unfiltered raw.
-            ...topicReadOpts(view, lens),
-            below: true,
-            rows: GROUP_ROWS,
-            ...topicKindOpts(this.#kind.get()),
-            signal,
-          },
-        )
-        .catch(() => undefined);
+      const read = (cursor?: TopicCursor) =>
+        tags
+          .topicItems(
+            efs,
+            { kind: 'topic', id: row.topic },
+            {
+              // S2: Mine is the Lens alone, Everyone the Lens with EVERYONE last, Unfiltered raw.
+              ...topicReadOpts(view, lens),
+              below: true,
+              rows: GROUP_ROWS,
+              ...topicKindOpts(this.#kind.get()),
+              ...(cursor ? { cursor } : {}),
+              signal,
+            },
+          )
+          .catch(() => undefined);
+      const page = await read();
       if (signal.aborted) return;
-      this.#setGroup(id, {
-        words,
-        list: page
-          ? fromTopicPage(page)
-          : { phase: 'unknown', reason: { code: 'CLIENT_ERROR' } as never },
-      });
+      let list: TopicListState = page
+        ? fromTopicPage(page)
+        : { phase: 'unknown', reason: { code: 'CLIENT_ERROR' } as never };
+      // The lens tier is read to its end, and on into everyone's until a row (or the end), as on
+      // the tag's own page: a group never stops at the tiers' seam.
+      const shown = list.phase === 'page' ? list.rows.length : 0;
+      while (
+        list.phase === 'page' &&
+        list.more === 'idle' &&
+        list.next &&
+        !isMergedCursor(list.next) &&
+        (list.inLens || list.rows.length === shown)
+      ) {
+        const on = await read(list.next);
+        if (signal.aborted) return;
+        if (!on || pageReadsAgain(on)) break;
+        list = fromTopicPage(on, list);
+      }
+      this.#setGroup(id, { words, list });
     }
   }
 
@@ -250,6 +269,11 @@ export class EfsFilesWord extends EfsElement {
       const { wordPage } = await loadTags();
       const page = await wordPage(efs, word, { cursor: s.next, signal: run.signal });
       if (run.signal.aborted) return;
+      // A cursor refused or gone stale: the page is read again from the start (never stored).
+      if (pageReadsAgain(page)) {
+        this.#reload();
+        return;
+      }
       const next = fromPlacesPage(page, s);
       this.#places.set(next);
       if (next.phase === 'page') {
@@ -319,11 +343,7 @@ export class EfsFilesWord extends EfsElement {
       </button>
       <span class="efs-entry-meta efs-quiet">
         <span class="efs-topic-who">${whoLine(t, efs, row, me, undefined, undefined, this.host.names.get())}</span>
-        ${
-          row.decider.kind === 'public'
-            ? html`<span class="efs-word-public">${t('files.word.fromEveryone')}</span>`
-            : nothing
-        }
+        ${row.decider.kind === 'public' ? fromEveryoneMark(t) : nothing}
       </span>
     </li>`;
   }
