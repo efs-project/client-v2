@@ -14,7 +14,10 @@ What `main` carries:
 - `tools/seed/content/humanode-library-rehearsal/`: extends the library with the view poll
   (`view.poll.json` at `/humanode/`, the three themes as its choices) counted through the TEST
   gate, and both curators voting for Dawn gradient. The poll's badge says "Test". The real poll
-  counts through the Biomapper gate.
+  counts through the Biomapper gate. Beside it, one plain poll (`featured.poll.json`: which
+  project to feature first, Editor B voting for Vortex), so Governance shows two polls; a plain
+  poll changes nothing (`file-operations.md`, "A plain poll"). Its two steps aren't in the
+  pack's gas reference yet: re-record it with a rehearsal (`--write-gas-reference`).
 
 ## To click around in: `pnpm demo:humanode`
 
