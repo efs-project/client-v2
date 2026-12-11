@@ -541,6 +541,8 @@ export const entry: AppEntry = {
         }),
       ),
       location: view(host, 'location', nav, place, trail),
+      // The path bar holds the shell's view control at its inline end (views.ts).
+      placesViewControl: true,
       navigation: tree(host, nav, trail, scope),
       // A link opens on what it names, also on a phone (link-view.ts): a folder on its Files, a
       // file on its Preview, the operator's start folder on its poll, else its README, else its

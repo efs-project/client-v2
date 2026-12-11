@@ -47,7 +47,7 @@ Dependency direction: `boot → shell → apps → ui → state/platform`.
 | Slot | Content |
 |---|---|
 | `header` | EFS logo (v1's diamond and "/EFS/", inline SVG in the theme's brand colour, `ui/logo.ts`), the active app's title, the network indicator, the settings button |
-| `subheader` | the active app's location bar (the File Browser puts its path bar here), then at its inline end the shell's view control, "View: …" (`efs-lens-control`; `lens-editor.md`) |
+| `subheader` | the active app's location bar (the File Browser puts its path bar here, with the shell's view control at its end); for an app whose bar doesn't hold it, the shell's view control at the row's inline end (`efs-lens-control`; `lens-editor.md`) |
 | `navigation` | the active app's navigation view (the File Browser puts its tree here). `<wa-page>` turns it into a drawer on narrow screens, so there is no second copy and no media query. |
 | default (`<main>`) | the pane host |
 
@@ -63,7 +63,7 @@ James, 2026-12-11: "I really want the path bar"; his reference is v1's location 
 - **Editing:** press the pencil, or click the bar's empty area. The bar becomes a `wa-input` ("Link to open", its label for screen readers only) holding the place's link as Copy link writes it, all selected, and Go (or Enter). Escape goes back to the breadcrumb without opening anything and gives focus back to the pencil; so does leaving the field (not while the window itself is in the background, so a person can switch windows to copy something). Go keeps the field focused (a press on it is no blur). A refused copy opens the editor with the link selected and says so, to copy by hand.
 - **What it accepts** is what the app's links accept (`links.md`), and only the router and the SDK's parser decide (`apps/files/path-bar.ts`): a copied link or any http(s) address whose fragment is a route, a fragment as the address bar writes it (`#/humanode/`, `#sep/~efs/o/0x…`), or a bare link (`humanode/README.md`, `~efs/o/0x…`) on the network in view. The link after the head goes through `linkState`, the same parse the File Browser opens every link with; it opens through the shell's `openRoute` (`AppHost`), which leaves a link to the place already shown alone. Anything else says so under the field (the input's hint, `role="alert"`, the input marked invalid), keeps the text, and opens nothing.
 - **No keyboard shortcut.** Ctrl/Cmd+L (and Alt+D, F6) are the browser's own address bar: taking them would fight it. The pencil is in the tab order right after the breadcrumb.
-- **The lens control's place:** an empty `.efs-pathbar-end` box at the bar's inline end, at rest and editing alike (hidden while empty), for the "View: …" control.
+- **The view control:** the shell's lens chip (`efs-lens-control`, `lens-editor.md`) in the `.efs-pathbar-end` box at the bar's inline end, at rest and editing alike (PM ruling A, 2026-12-11). The shell renders it (`AppHost.viewControl()`) and leaves it out of its own row (`AppMount.placesViewControl`). The box takes at most `min(24rem, 40%)` of the bar; the chip fits its names into that (names first, then "+N", the first cut with an ellipsis), so the path keeps the rest and nothing scrolls sideways at 320 px.
 
 `tests/e2e/path-bar.spec.ts`: the breadcrumb and its links, a segment opening its place, editing with Enter and Go, a refused link, Escape and leaving, Copy link (Chromium's real clipboard) and a refused copy, and at 320px no horizontal scroll and the "…" menu.
 
