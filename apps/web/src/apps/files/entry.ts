@@ -433,7 +433,9 @@ export const entry: AppEntry = {
     });
     canonicalLinks(host, link, scope);
     // A setting's winner changed here (the look, or the front page) because of this person's own
-    // vote, change or take-back: the Wiki, where both show, comes into sight. A change a re-read
+    // vote, change or take-back: the Wiki, where both show, comes into sight. Where the Wiki and
+    // Governance share a pane of tabs, the voter stays on the poll, its new count in front, and
+    // the new look is a tab away (PM 2026-12-11: at 1280 px the vote put the Wiki in front). A change a re-read
     // found that nobody here caused (focus, the tab shown again: another window's vote) never
     // moves a tab, focus or the scroll (PM 2026-12-10): the reader may be mid-sentence elsewhere.
     const reveal = state<RevealRequest | undefined>(undefined);
@@ -449,7 +451,7 @@ export const entry: AppEntry = {
         if (changed && w.mine) {
           revealSeq += 1;
           const seq = revealSeq;
-          queueMicrotask(() => reveal.set({ view: 'wiki', seq }));
+          queueMicrotask(() => reveal.set({ view: 'wiki', seq, from: 'governance' }));
         }
       });
     }

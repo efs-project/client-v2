@@ -320,6 +320,13 @@ export interface TabDefault {
 export interface RevealRequest {
   readonly view: string;
   readonly seq: number;
+  /**
+   * The view the change came from (the File Browser's Governance, where the vote was cast): where
+   * it is the tab in front of the pane `view` is a tab of, it stays in front, and `view` waits a
+   * tab away (PM 2026-12-11: at 1280 px a vote that changed the look put the Wiki in front of the
+   * poll, its new count a tab away). Where they have panes of their own, `view` comes into sight.
+   */
+  readonly from?: string;
 }
 
 /** Sent (not bubbling) on a view's element once the shell has brought it into sight. */
