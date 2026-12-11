@@ -192,6 +192,15 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await openEditor(page);
     await add(page, A5);
     await expect(rows(page)).toHaveCount(2);
+    // The cap: the reader's limit from the SDK (64) less you and the owner, 62; the 63rd is refused
+    // with a line naming the reader's limit. A draft only: nothing is read or saved.
+    for (let n = 1; n <= 60; n++) await add(page, `0x${n.toString(16).padStart(40, '0')}`);
+    await expect(rows(page)).toHaveCount(62);
+    await add(page, `0x${'ff'.repeat(20)}`);
+    await expect(rows(page)).toHaveCount(62);
+    await expect(dialog(page).locator('.efs-lens-problem')).toHaveText(
+      /Your view holds \W*62\W* accounts at most: this network's reader reads at most \W*64\W* accounts/,
+    );
     await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open', '');
     await expect

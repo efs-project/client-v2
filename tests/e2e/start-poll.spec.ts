@@ -277,8 +277,38 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     );
     await expect(form(page).locator('.efs-poll-start-front-why')).toContainText('already');
     await page.keyboard.press('Escape');
+    await expect(form(page)).not.toHaveAttribute('open');
     await chain.idle(500);
     chain.step('The Wiki shows the first page; a second front-page poll is not offered');
+
+    // The form at 390 and 320 px (resized with it closed: an open dialog is never moved): it fits
+    // the screen, every field within it, and nothing scrolls sideways.
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      const filesTab = page.getByRole('tab', { name: 'Files' });
+      if (await filesTab.isVisible()) await press(filesTab);
+      await startPoll(page);
+      await press(form(page).locator('wa-radio.efs-poll-start-decides-nothing'));
+      const panel = await form(page).locator('wa-input.efs-poll-start-question').boundingBox();
+      expect((panel?.x ?? -1) >= 0 && (panel?.x ?? 0) + (panel?.width ?? 0) <= width).toBe(true);
+      for (const field of [
+        form(page).locator('wa-input.efs-poll-start-name'),
+        choice(page, 1).locator('wa-select.efs-choice-file'),
+        form(page).locator('wa-button.efs-poll-start-review'),
+      ]) {
+        await field.scrollIntoViewIfNeeded();
+        const box = await field.boundingBox();
+        expect(box?.x ?? -1, `${width}: inside the screen`).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await page.keyboard.press('Escape');
+      await expect(form(page)).not.toHaveAttribute('open');
+    }
+    await chain.idle(500);
+    chain.step('The form fits at 390 and 320 px');
   } finally {
     await chain.finish();
   }
