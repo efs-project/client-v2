@@ -9,6 +9,7 @@
 // Only `import type` from the SDK: startup code.
 
 import type { Efs } from '@efs/sdk';
+import type { AccountNames } from '../platform/account-names.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
@@ -38,8 +39,8 @@ export interface LensControlModel {
   readonly site: ReadonlySignal<readonly string[] | undefined>;
   /** The connected account's principal, lowercase; undefined while none is connected. */
   readonly you: ReadonlySignal<string | undefined>;
-  /** Persona names by lowercase address (a local test chain's dev accounts). */
-  readonly names: ReadonlySignal<ReadonlyMap<string, string>>;
+  /** The one name lookup for the network in view (platform/account-names.ts). */
+  readonly names: ReadonlySignal<AccountNames>;
   /** What the app's view on screen says: a link's Lens, an Everyone switch. */
   readonly app: ReadonlySignal<AppLensView | undefined>;
   /** On a shared IPFS path gateway: the view lasts for the tab only, as every setting there. */
