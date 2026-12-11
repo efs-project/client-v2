@@ -98,7 +98,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     );
     await expect(section(page, 'lens')).toHaveCount(1);
     // Authors show as their checksummed address (displayOf), never the padded principal.
-    await expect(section(page, 'lens')).toContainText(/tagged by\W+0xf39F…2266/);
+    await expect(section(page, 'lens')).toContainText(/tagged by\W+Satoshi Nakamoto · 0xf39F…2266/);
     // Each file by its name (fileNames: its creator's entry at the root), never an invented one.
     await expect(section(page, 'lens').locator('.efs-entry-name')).toHaveText('a.txt');
     await expect(section(page, 'public').locator('.efs-entry-name')).toHaveText('b.txt');
@@ -170,7 +170,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     const fileTag = preview(page).locator('[data-section="lens"] .efs-file-tag');
     await expect(fileTag).toHaveCount(1);
     await expect(fileTag).toContainText('/cars/tesla');
-    await expect(fileTag).toContainText(/tagged by\W+0xf39F…2266/);
+    await expect(fileTag).toContainText(/tagged by\W+Satoshi Nakamoto · 0xf39F…2266/);
     chain.step('Open the Lens row: no gate');
 
     // A child opens its own tag.
@@ -823,7 +823,9 @@ test('Synonyms: "Same as…" lists the other tag as yours (a link, never merged)
     await expect(synonyms).toContainText('Same word elsewhere');
     await expect(synonyms).toContainText(/Tags with the word\W+tesla\W+are the same as tags with/);
     await expect(synonyms.locator('.efs-synonym')).toHaveCount(1);
-    await expect(synonyms.locator('.efs-synonym')).toContainText(/tsla[\s\S]*said by\W+0xf39F/);
+    await expect(synonyms.locator('.efs-synonym')).toContainText(
+      /tsla[\s\S]*said by\W+Satoshi Nakamoto · 0xf39F/,
+    );
     await expect(synonyms).not.toContainText('Also called');
     await expect(synonyms.locator('.efs-synonyms-more')).toHaveCount(0);
     chain.step('/cars/tesla: the word tesla is the same as tsla (said by #0); nothing else');

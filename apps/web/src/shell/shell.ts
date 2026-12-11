@@ -10,11 +10,11 @@ import {
   type RealmRef,
   sameRoute,
 } from '../boot/route.ts';
+import { type AccountNames, accountNamesOf } from '../platform/account-names.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
 import {
   checkEndpoint,
-  devAccountsOf,
   EMPTY_CONFIG,
   effectiveCountNetworks,
   type FolderViewOptions,
@@ -431,11 +431,10 @@ export class EfsShell extends EfsElement {
     }
   }
 
-  /** The dev accounts' persona names by address (a local test chain only), else none. */
-  #names = computed<ReadonlyMap<string, string>>(() => {
+  /** The one name lookup for the network in view (platform/account-names.ts). */
+  #names = computed<AccountNames>(() => {
     const now = this.os.network.get();
-    const dev = 'network' in now ? devAccountsOf(now.network) : undefined;
-    return new Map(dev?.accounts.map((a) => [a.address, a.name]) ?? []);
+    return accountNamesOf('network' in now ? now.network : undefined);
   });
 
   /**

@@ -5,6 +5,7 @@
 
 import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import type { RealmRef } from '../boot/route.ts';
+import type { AccountNames } from '../platform/account-names.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import type { OwnerScope } from '../platform/scope.ts';
 import type {
@@ -199,10 +200,10 @@ export interface AppHost {
   openLink(link: string, options?: { readonly replace?: boolean }): void;
   readonly saving: SavingHost;
   /**
-   * Names by lowercase address, shown beside addresses: the local test chain's dev accounts
-   * (personas), when the network offers them; otherwise empty.
+   * The one name lookup for the network in view (platform/account-names.ts: ENS, EFS name, the
+   * built-in list, else none), shown beside addresses.
    */
-  readonly names: ReadonlySignal<ReadonlyMap<string, string>>;
+  readonly names: ReadonlySignal<AccountNames>;
   /**
    * Adds the named public gateways of `kind` to the selected network's list, saved as the
    * person's setting (shown and changeable in Settings). Only ever from the person's own click.

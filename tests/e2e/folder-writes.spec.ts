@@ -1694,7 +1694,9 @@ test("a folder opened by its link, two levels down: the breadcrumb names the pat
     await expect(crumbs(page)).toHaveCount(3);
     await expect(crumbs(page).nth(2)).toContainText('theirs');
     // Its name is its creator's (#0), not yours: the folder on screen says whose.
-    await expect(crumbs(page).nth(2).locator('.efs-crumb-by')).toContainText(/named by \W*0xf39F/i);
+    await expect(crumbs(page).nth(2).locator('.efs-crumb-by')).toContainText(
+      /named by \W*Satoshi Nakamoto · 0xf39F/i,
+    );
     await expect(
       page.locator('efs-files-tree wa-tree-item.efs-tree-folder[data-key="/trail/theirs"]'),
     ).toHaveAttribute('selected', '');
@@ -1945,7 +1947,9 @@ test("a folder opened by its link whose names reach the root but lead elsewhere 
     await expect(crumbs(page).nth(1).getByRole('button')).toHaveCount(0);
     await expect(crumbs(page).nth(2)).toContainText('ea');
     await expect(crumbs(page).nth(3)).toContainText('eb');
-    await expect(crumbs(page).nth(3).locator('.efs-crumb-by')).toContainText(/named by \W*0xf39F/i);
+    await expect(crumbs(page).nth(3).locator('.efs-crumb-by')).toContainText(
+      /named by \W*Satoshi Nakamoto · 0xf39F/i,
+    );
     // The tree never opens /ea/eb as this folder: it shows it under the "above" node.
     const above = page.locator('efs-files-tree wa-tree-item.efs-tree-above');
     await expect(above.locator('wa-tree-item.efs-tree-folder[selected]')).toHaveAttribute(
@@ -2457,7 +2461,9 @@ test("At your own address: writes need no notice; Block someone else's entry the
     chain.step("New folder at your own address: no notice; it shows as the owner's");
 
     await press(row(page, 'spam.txt').locator('wa-button.efs-entry-block'));
-    await expect(dialog(page)).toContainText(/Block\W+spam\.txt\W+by\W+0x.+here/);
+    await expect(dialog(page)).toContainText(
+      /Block\W+spam\.txt\W+by\W+Satoshi Nakamoto · 0x.+here/,
+    );
     await expect(dialog(page).locator('.efs-hide-reach')).toContainText(
       "It's your block, not a deletion",
     );
@@ -2516,7 +2522,9 @@ test('At your own address: Block works on a junk entry too, one that points at n
     await expect(junk).toHaveAttribute('data-kind', 'other');
     await expect(junk.locator('.efs-entry-whose')).toHaveText(/0x.+'s/);
     await press(junk.locator('wa-button.efs-entry-block'));
-    await expect(dialog(page)).toContainText(/Block\W+junk\.bin\W+by\W+0x.+here/);
+    await expect(dialog(page)).toContainText(
+      /Block\W+junk\.bin\W+by\W+Satoshi Nakamoto · 0x.+here/,
+    );
     await expect(dialog(page).locator('.efs-folder-after')).toContainText(
       /nothing is called\W+junk\.bin\W+here/,
     );

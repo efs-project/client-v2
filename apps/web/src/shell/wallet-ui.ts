@@ -2,6 +2,7 @@
 // (Connect, a wallet choice, Switch network); nothing prompts by itself. "Disconnect" forgets the
 // connection in this tab: EIP-1193 has no disconnect, so the wallet keeps its own grant.
 
+import { accountNamesOf } from '../platform/account-names.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import { walletChainOf } from '../platform/settings/model.ts';
 import type { WalletChain } from '../platform/wallet/connect.ts';
@@ -10,7 +11,7 @@ import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
-import { devAccountList } from './dev-accounts-ui.ts';
+import { devAccountList, devAccountName } from './dev-accounts-ui.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
 import { sharedGatewayNotice } from './shared-gateway.ts';
@@ -128,12 +129,19 @@ export class EfsWallet extends EfsElement {
     return option.name || t('wallet.browserWallet');
   }
 
+  /** The one name lookup for the network in view (platform/account-names.ts). */
+  #names() {
+    const n = this.network;
+    return accountNamesOf('network' in n ? n.network : undefined);
+  }
+
   /** The dev account's persona name, when connected with the dev wallet. */
   #persona(s: Extract<ReturnType<WalletSession['state']['get']>, { status: 'CONNECTED' }>) {
     if (s.option.rdns !== DEV_WALLET_RDNS) return undefined;
     const n = this.network;
     const accounts = 'network' in n ? n.network.definition.devAccounts : undefined;
-    return accounts?.find((a) => a.address === s.account.toLowerCase())?.name;
+    const account = accounts?.find((a) => a.address === s.account.toLowerCase());
+    return account ? devAccountName(account, this.#names()) : undefined;
   }
 
   #button(t: Translator['t']) {
@@ -180,7 +188,7 @@ export class EfsWallet extends EfsElement {
         <span slot="icon">${appIcon('triangle-exclamation')}</span>
         <p>${t('devAccounts.only')}</p>
       </wa-callout>
-      ${devAccountList(t, dev.accounts, dev.current, dev.curators, (a) => void this.wallet.chooseDev(a.address))}
+      ${devAccountList(t, dev.accounts, dev.current, dev.curators, this.#names(), (a) => void this.wallet.chooseDev(a.address))}
     </section>`;
   }
 

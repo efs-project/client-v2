@@ -5,6 +5,7 @@
 
 import '../ui/app.css';
 import { APPS } from '../apps/registry.ts';
+import { accountNamesOf } from '../platform/account-names.ts';
 import { followSystemScheme, readMirroredAppearance } from '../platform/appearance.ts';
 import { hostingOf } from '../platform/hosting.ts';
 import { negotiateLocale } from '../platform/locale.ts';
@@ -156,13 +157,16 @@ async function boot(): Promise<void> {
     },
     // The chooser is inert markup (startup): a lazy chunk of its own would split startup's shared
     // modules into a second chunk, and WebKit then can't recover a failed app chunk by reloading.
-    chooseDevAccount: (accounts, current) =>
-      chooseDevAccount(
+    chooseDevAccount: (accounts, current) => {
+      const now = os.network.get();
+      return chooseDevAccount(
         translator,
         accounts,
         current,
         defaultCurators(verifiedEfs(reader.state.get())),
-      ),
+        accountNamesOf('network' in now ? now.network : undefined),
+      );
+    },
     devCurators: () => defaultCurators(verifiedEfs(reader.state.get())),
     // The persona this tab chose (a local test chain only): per tab, kept across a reload, so
     // two tabs can act as two people. The one storage key outside settings and the save journal,

@@ -441,7 +441,7 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
           'Which page first?',
           '',
           'Who asked',
-          '0xf39F…2266',
+          'Satoshi Nakamoto · 0xf39F…2266',
           'Who can vote',
           "Set by a gate this app doesn't know",
           'What it decides',

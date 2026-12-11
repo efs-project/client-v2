@@ -3,6 +3,7 @@
 // form ("0xf39F…2266"); anything else as its principal's short id. Pure, no reads.
 
 import type { Address, Efs, Lens } from '@efs/sdk';
+import { type AccountNames, NO_NETWORK_NAMES } from '../../platform/account-names.ts';
 import { shortAccount } from '../../shell/wallet-state.ts';
 
 /** "0x0000…2266": enough to tell ids apart, in full in the title. */
@@ -11,15 +12,16 @@ export const shortId = (id: string): string =>
 
 /**
  * `principal` as the app shows it. `contracts`: addresses that may act here as contracts (an
- * address view passes its own), so a contract's principal reads as its address too. `names`:
- * names by lowercase address, shown beside it (the local test chain's dev accounts only:
- * "Satoshi Nakamoto · 0xf39F…2266").
+ * address view passes its own), so a contract's principal reads as its address too. `names`: the
+ * one name lookup (platform/account-names.ts: ENS, EFS name, built-in list, else none), its name
+ * shown beside the short address ("Satoshi Nakamoto · 0xf39F…2266"). Without one, the lookup
+ * that knows no network.
  */
 export function authorLabel(
   efs: Efs | undefined,
   principal: string,
   contracts?: readonly string[],
-  names?: ReadonlyMap<string, string>,
+  names: AccountNames = NO_NETWORK_NAMES,
 ): string {
   if (!efs) return shortId(principal);
   const d = efs.lens.displayOf(
@@ -27,13 +29,13 @@ export function authorLabel(
     contracts ? { contracts: contracts as readonly Address[] } : undefined,
   );
   if (d.kind === 'principal') return shortId(d.id);
-  const name = names?.get(d.address.toLowerCase());
+  const { name } = names.of(d.address);
   return name ? `${name} · ${shortAccount(d.address)}` : shortAccount(d.address);
 }
 
 /**
- * Who a Lens's curation comes from, in its order: `you` for the reader, a name the network gives
- * an address (a dev persona), else its short address, else a short id. On tag and word pages
+ * Who a Lens's curation comes from, in its order: `you` for the reader, an address's name (the
+ * one lookup), else its short address, else a short id. On tag and word pages
  * these are whose names, synonyms and hidden tags apply (PM D16): the Lens actually read with,
  * never a name written into the page.
  */
@@ -41,7 +43,7 @@ export function curatorsOf(
   efs: Efs,
   lens: Lens,
   reader: string | undefined,
-  names: ReadonlyMap<string, string> | undefined,
+  names: AccountNames | undefined,
   you: string,
 ): string[] {
   const me = reader ? efs.lens.principalOf(reader as Address).toLowerCase() : undefined;
@@ -49,7 +51,7 @@ export function curatorsOf(
     if (p.toLowerCase() === me) return you;
     const d = efs.lens.displayOf(p);
     if (d.kind === 'principal') return shortId(d.id);
-    return names?.get(d.address.toLowerCase()) ?? shortAccount(d.address);
+    return (names ?? NO_NETWORK_NAMES).of(d.address).name ?? shortAccount(d.address);
   });
 }
 
@@ -63,7 +65,7 @@ export function chosenWords(
   publisher: string,
   author: string | null,
   reader: string | undefined,
-  names?: ReadonlyMap<string, string>,
+  names?: AccountNames,
 ):
   | {
       readonly id: 'files.adopt.chosenBy' | 'files.adopt.chosenByYou';

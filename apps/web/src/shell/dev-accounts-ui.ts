@@ -4,6 +4,7 @@
 // Startup code on purpose (small, inert until called): see boot/main.ts.
 
 import type { Efs } from '@efs/sdk';
+import type { AccountNames } from '../platform/account-names.ts';
 import type { DevAccount, DevAccountRole } from '../platform/settings/model.ts';
 import { html, nothing, render } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
@@ -54,16 +55,23 @@ export function devAccountNotes(
   return notes;
 }
 
+/** A dev account's name in the list: the one name lookup's, else the config's own. */
+export function devAccountName(a: DevAccount, names: AccountNames): string {
+  return names.of(a.address).name ?? a.name;
+}
+
 /**
  * The dev accounts as a list of buttons: the Connect dialog's dev section and the Switch persona
  * dialog share it. `current` is marked "in use". An account's role, when its config gives one,
- * says where it stands; otherwise the default curators say what that means.
+ * says where it stands; otherwise the default curators say what that means. Names come from the
+ * one lookup (platform/account-names.ts), as everywhere else.
  */
 export function devAccountList(
   t: Translator['t'],
   accounts: readonly DevAccount[],
   current: string | undefined,
   curators: ReadonlySet<string>,
+  names: AccountNames,
   pick: (account: DevAccount) => void,
 ) {
   return html`<ul class="efs-entries efs-dev-account-list" role="list">
@@ -78,7 +86,7 @@ export function devAccountList(
           aria-current=${a.address === current ? 'true' : 'false'}
         >
           ${appIcon('wallet')}
-          <span class="efs-entry-name" translate="no">${a.name}</span>
+          <span class="efs-entry-name" translate="no">${devAccountName(a, names)}</span>
         </button>
         <span class="efs-entry-meta efs-quiet" translate="no" dir="ltr"
           >${shortAccount(a.address)}${a.address === current ? html` · ${t('devAccounts.current')}` : nothing}</span
@@ -95,7 +103,8 @@ export function chooseDevAccount(
   translator: Translator,
   accounts: readonly DevAccount[],
   current: string | undefined,
-  curators: ReadonlySet<string> = new Set(),
+  curators: ReadonlySet<string>,
+  names: AccountNames,
 ): Promise<DevAccount | undefined> {
   const t = translator.t.bind(translator);
   const host = document.createElement('div');
@@ -123,7 +132,7 @@ export function chooseDevAccount(
             <span slot="icon">${appIcon('triangle-exclamation')}</span>
             <p>${t('devAccounts.only')}</p>
           </wa-callout>
-          ${devAccountList(t, accounts, current, curators, (a) => {
+          ${devAccountList(t, accounts, current, curators, names, (a) => {
             chosen = a;
             close();
           })}

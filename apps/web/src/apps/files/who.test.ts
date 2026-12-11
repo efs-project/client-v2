@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { createEfs } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
+import { type AccountNames, accountNames } from '../../platform/account-names.ts';
 import { defaultCurators } from '../../shell/dev-accounts-ui.ts';
 import { chosenWords, curatorsOf, listText } from './who.ts';
 
@@ -16,10 +17,10 @@ const deployment = JSON.parse(
 const efs = createEfs({ rpcs: ['https://rpc.example.net/'], deployment });
 const SATOSHI = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
 const HAL = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8';
-const NAMES = new Map([
-  [SATOSHI, 'Satoshi Nakamoto'],
-  [HAL, 'Hal Finney'],
-]);
+// The one name lookup (platform/account-names.ts): the built-in list names both.
+const NAMES = accountNames({ onLocalChain: false });
+/** A lookup that knows no names: every account at the address tier. */
+const NO_NAMES: AccountNames = { of: () => ({ tier: 'address' }) };
 
 describe('curatorsOf (whose names, synonyms and hidden tags apply, PM D16)', () => {
   it('names the Lens actually read with, in order: you first, then the default curator', () => {
@@ -35,7 +36,7 @@ describe('curatorsOf (whose names, synonyms and hidden tags apply, PM D16)', () 
   });
 
   it('without a name for an address, its short address; a link with its own Lens keeps that order', () => {
-    expect(curatorsOf(efs, efs.lens.default, undefined, new Map(), 'you')).toEqual(['0xf39F…2266']);
+    expect(curatorsOf(efs, efs.lens.default, undefined, NO_NAMES, 'you')).toEqual(['0xf39F…2266']);
     const shared = efs.lens.from([HAL as never, SATOSHI as never]);
     expect(curatorsOf(efs, shared, SATOSHI, NAMES, 'you')).toEqual(['Hal Finney', 'you']);
   });

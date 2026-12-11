@@ -172,9 +172,11 @@ describe('media types', () => {
   });
 });
 
-describe('what `pnpm seed:network` publishes names nobody real', () => {
-  // James 2026-12-11: v1's persona names are for the local demo only (tools/dev/humanode.ts). A
-  // pack as seed:network loads it (no name override) carries none of them, in any text it sends.
+describe("what `pnpm seed:network` publishes never speaks as v1's personas", () => {
+  // The client names the twenty persona accounts on every network (platform/account-names.ts):
+  // a label on an account. Words are another thing: a pack as seed:network loads it (no name
+  // override) carries none of the names in any text it sends; only the local demo's pack text
+  // names its editors (tools/dev/humanode.ts, James 2026-12-11).
   const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
   for (const pack of ['humanode-library-live', 'humanode-library-rehearsal', 'arcade'])
     it(pack, () => {

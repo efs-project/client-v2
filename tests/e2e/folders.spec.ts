@@ -784,7 +784,9 @@ test('a file link opened fresh lists nothing until asked; a folder link survives
     // the name leads back down, so Root > notes. No wallet, so no reader: the name says whose.
     await expect(crumbs(page)).toHaveCount(2);
     await expect(crumbs(page).last()).toContainText('notes');
-    await expect(crumbs(page).last().locator('.efs-crumb-by')).toContainText(/named by\W*0xf39F/i);
+    await expect(crumbs(page).last().locator('.efs-crumb-by')).toContainText(
+      /named by\W*Satoshi Nakamoto · 0xf39F/i,
+    );
     await press(crumbs(page).first());
     await expect.poll(() => new URL(page.url()).hash).toBe('#/');
     await expect(row(page, 'notes')).toBeVisible();

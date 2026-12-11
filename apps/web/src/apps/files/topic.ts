@@ -25,6 +25,7 @@ import type {
   TopicRow,
   TopicView,
 } from '@efs/sdk/tags';
+import type { AccountNames } from '../../platform/account-names.ts';
 import { markOnce } from '../../platform/marks.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -133,8 +134,8 @@ export function whoLine(
   owner: string | undefined,
   /** An address view's own address: its contract principal (a Safe's home) reads as it too. */
   contracts?: readonly string[],
-  /** Names beside addresses (the local test chain's dev accounts). */
-  names?: ReadonlyMap<string, string>,
+  /** The name lookup (platform/account-names.ts), names beside addresses. */
+  names?: AccountNames,
 ): string {
   const who = rowWho(row, me, owner);
   if (!who) return '';

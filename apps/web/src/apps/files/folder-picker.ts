@@ -8,6 +8,7 @@
 
 import type { Efs } from '@efs/sdk';
 import type { FolderRef, FolderRow, ParentRef } from '@efs/sdk/files';
+import type { AccountNames } from '../../platform/account-names.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
@@ -60,8 +61,8 @@ export class EfsFolderPicker extends EfsElement {
   /** Forgets the read floor (a local test chain only; shell/read-floor.ts), from the dialog. */
   declare reset: (() => void) | undefined;
   declare translator: Translator;
-  /** Names beside addresses (the local test chain's dev accounts). */
-  declare names: ReadonlyMap<string, string> | undefined;
+  /** The name lookup (platform/account-names.ts), names beside addresses. */
+  declare names: AccountNames | undefined;
   /** Where to open: the trail to the folder the person is in (used only if every name is known). */
   declare start: readonly NavStep[];
   /** The folder (or address) the entry is in now. */

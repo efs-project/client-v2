@@ -103,7 +103,7 @@ test("Other locations: none at first; then the author's mirror, and a stranger's
     // In the order a read tries them: the file's author first, a withdrawn location last.
     await expect(rows(page).nth(0).locator('.efs-entry-name')).toHaveText(MIRROR);
     await expect(rows(page).nth(0).locator('.efs-entry-meta')).toHaveText(
-      /^\s*Published by\W+0x\S+\W*$/,
+      /^\s*Published by\W+Satoshi Nakamoto · 0x\S+\W*$/,
     );
     await expect(rows(page).nth(1).locator('.efs-entry-name')).toHaveText(IPFS);
     await expect(rows(page).nth(1).locator('.efs-entry-meta')).toContainText('public');
@@ -188,7 +188,9 @@ test('Add a location: the bytes shown, an address read back (or linked unchecked
     await settled(page);
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).first().locator('.efs-entry-name')).toHaveText(IPFS);
-    await expect(rows(page).first().locator('.efs-entry-meta')).toContainText(/Published by\W+0x/);
+    await expect(rows(page).first().locator('.efs-entry-meta')).toContainText(
+      /Published by\W+Adam Back · 0x/,
+    );
     chain.step('Send: one send; once Saved, Other locations lists it');
   } finally {
     await chain.finish();

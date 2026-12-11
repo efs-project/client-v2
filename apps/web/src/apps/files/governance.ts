@@ -12,6 +12,7 @@
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { ParentRef } from '@efs/sdk/files';
+import type { AccountNames } from '../../platform/account-names.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
@@ -34,14 +35,10 @@ export interface PollSource {
 
 /**
  * A poll's people as the app names an address (who asked: the poll's publisher; and whose entry
- * shows it here, when that is someone else) (a dev account's name beside its
- * short address, else the short address). One call, so a better name source later is one change.
+ * shows it here, when that is someone else): its name from the one lookup (platform/account-
+ * names.ts) beside its short address, else the short address.
  */
-export function askerName(
-  efs: Efs,
-  author: string,
-  names: ReadonlyMap<string, string> | undefined,
-): string {
+export function askerName(efs: Efs, author: string, names: AccountNames | undefined): string {
   return authorLabel(efs, author, undefined, names);
 }
 
