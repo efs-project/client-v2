@@ -2,7 +2,9 @@
 // test chain whose config names the TEST-gate poll contracts (`devTestPoll`), as
 // `pnpm demo:humanode` does. The form refuses what the format can't hold, the gate is the TEST one
 // under its honest label, the folder dialog reviews the file, its place and its cost, one approval
-// saves it, it shows in Governance, and a vote on it counts.
+// saves it, it shows in Governance, and a vote on it counts. Then, with two Markdown pages in the
+// folder, the same form starts its front-page poll (wiki.poll.json, PM ruling C): its choices are
+// the pages, the review says what it decides, and the Wiki shows the leading page.
 //
 // The poll contracts are deployed and anvil #6 let in at TEST_SCOPE from Node (chain.testPollGate),
 // marked, so the replay carries it. Its transcript (client-start-poll) is recorded by the lead
@@ -55,7 +57,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
   test.setTimeout(Math.max(120_000, test.info().timeout));
   const chain = await testChain(
     CASE,
-    'anvil #6 starts the poll "lunch" at the realm root (two choices, the TEST gate), then votes in it.',
+    'anvil #6 starts the poll "lunch" at the realm root (two choices, the TEST gate), then votes in it; then writes two Markdown pages there and starts the root\'s front-page poll.',
   );
   try {
     const gate = await chain.testPollGate();
@@ -75,9 +77,21 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
 
     await startPoll(page);
     await expect(form(page).locator('wa-input.efs-poll-start-name')).toBeFocused();
-    // What it decides and how long it stands are facts here, not choices (the format has neither).
-    await expect(form(page).locator('.efs-poll-start-decides')).toContainText('Nothing');
-    await expect(form(page).locator('.efs-poll-start-standing')).toContainText('Always open');
+    // What it decides: a question by default; the front page needs two pages, and says so.
+    const decides = form(page).locator('wa-radio-group.efs-poll-start-decides');
+    await expect(decides).toHaveJSProperty('value', 'nothing');
+    await expect(form(page).locator('wa-radio.efs-poll-start-decides-front')).toHaveAttribute(
+      'disabled',
+      '',
+    );
+    await expect(form(page).locator('.efs-poll-start-front-why')).toContainText('fewer than two');
+    // How it decides, in words (the format has no field for it).
+    await expect(form(page).locator('.efs-poll-start-standing')).toContainText(
+      'The leading choice is its result now',
+    );
+    await expect(form(page).locator('.efs-poll-start-standing')).toContainText(
+      'change their vote at any time',
+    );
     // One gate on a local chain, chosen for the person, under its honest label.
     const gateOption = form(page).locator('wa-radio.efs-poll-start-gate-option');
     await expect(gateOption).toHaveCount(1);
@@ -172,6 +186,91 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     expect(sendRequests(chain)).toHaveLength(2);
     await page.screenshot({ path: test.info().outputPath('start-poll-voted.png') });
     chain.step('Governance shows the poll; anvil #6 votes; one vote, theirs');
+
+    // Two Markdown pages at the root (from Node, as #6), then its front-page poll from the form.
+    const text = (body: string) => new TextEncoder().encode(body);
+    await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: saved }) => {
+      for (const [name, body] of [
+        ['welcome.md', '# Welcome\n\nThe library, at a glance.\n'],
+        ['start-here.md', '# Start here\n\nRead this first.\n'],
+      ] as const)
+        await saved(
+          await files.planCreateFile(efs, writer, {
+            folder: root,
+            name,
+            content: text(body),
+            lens,
+          }),
+        );
+      return {};
+    });
+    await page.reload();
+    await booted(page);
+    // Connected again after the reload, as at the start: #6's pages are in its view.
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(/Your wallet is on/);
+    await page.keyboard.press('Escape');
+    await expect(row(page, 'welcome.md')).toBeVisible();
+    await expect(row(page, 'start-here.md')).toBeVisible();
+    chain.step('#6 writes welcome.md and start-here.md at the root, from Node');
+
+    await startPoll(page);
+    await press(form(page).locator('wa-radio.efs-poll-start-decides-front'));
+    await expect(decides).toHaveJSProperty('value', 'front-page');
+    // Its name is the setting's own, said as a fact; no name field.
+    await expect(form(page).locator('wa-input.efs-poll-start-name')).toHaveCount(0);
+    await expect(form(page).locator('.efs-poll-start-fixed-name')).toContainText(
+      /wiki\.poll\.json/,
+    );
+    await expect(form(page).locator('.efs-poll-start-standing')).toContainText(
+      "it's this folder's front page",
+    );
+    await form(page)
+      .locator('wa-input.efs-poll-start-question input')
+      .fill('Which page should greet visitors?');
+    // Its choices are the pages only.
+    const pages = choice(page, 1).locator('wa-select.efs-choice-file wa-option');
+    await expect(pages).toHaveCount(2);
+    expect((await pages.allTextContents()).map((t) => t.trim()).sort()).toEqual([
+      'start-here.md',
+      'welcome.md',
+    ]);
+    await choose(choice(page, 1).locator('wa-select.efs-choice-file'), pages.nth(0));
+    await choose(
+      choice(page, 2).locator('wa-select.efs-choice-file'),
+      choice(page, 2).locator('wa-select.efs-choice-file wa-option').nth(1),
+    );
+    const first = (await choice(page, 1).locator('wa-input.efs-choice-label input').inputValue())
+      .trim()
+      .replace(/\.md$/, '');
+    chain.step("The form: This folder's front page, its name fixed, pages for choices");
+
+    await press(form(page).locator('wa-button.efs-poll-start-review'));
+    await expect(dialog(page)).toHaveAttribute('open', '');
+    await expect(dialog(page)).toContainText(/Saves the poll\W+wiki\.poll\.json\W+in\W+Root/);
+    await expect(dialog(page).locator('.efs-poll-start-decides')).toHaveText(
+      "This folder's front page",
+    );
+    await press(send(page));
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'wiki.poll.json')).toBeVisible();
+    expect(sendRequests(chain)).toHaveLength(3);
+    chain.step('Review says what it decides; one approval; wiki.poll.json is listed');
+
+    // With no votes the first choice leads: the Wiki shows it in the README's place.
+    await expect(page.locator('efs-files-wiki .efs-front-line')).toContainText(
+      new RegExp(`Front page:.*${first}`),
+    );
+    // A second front-page poll isn't offered here.
+    await startPoll(page);
+    await expect(form(page).locator('wa-radio.efs-poll-start-decides-front')).toHaveAttribute(
+      'disabled',
+      '',
+    );
+    await expect(form(page).locator('.efs-poll-start-front-why')).toContainText('already');
+    await page.keyboard.press('Escape');
+    await chain.idle(500);
+    chain.step('The Wiki shows the first page; a second front-page poll is not offered');
   } finally {
     await chain.finish();
   }

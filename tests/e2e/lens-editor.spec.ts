@@ -1,7 +1,10 @@
-// The view control (docs/design/lens-editor.md): one chip at the location row's inline end says
-// whose view this is and opens its editor. The editor adds an address (duplicates and non-addresses
-// refused with a plain line), reorders by keyboard (focus kept on the moved row) and by pointer,
-// removes, resets to this site's view; Escape closes it and focus returns to the chip. "Add to my
+// The view control (docs/design/lens-editor.md): one chip at the path bar's inline end names whose
+// view this is (names first, as many as fit, then "+N") and opens its editor. The editor says who
+// is read, in order, adds an address (duplicates and non-addresses refused with a plain line),
+// reorders by keyboard (focus kept on the moved row) and by pointer, removes, says an emptied list
+// means everyone (and can't be saved yet), resets to this site's view; Escape closes it and focus
+// returns to the chip. Names come from the one lookup (platform/account-names.ts): anvil #0 is
+// Satoshi Nakamoto, #5 Phil Zimmermann, #6 Adam Back. "Add to my
 // view" on a file row changes what Files lists, and first in the list wins where two editors
 // disagree (anvil #0, the deployment's default Lens, and #6, outside it, both name plan.txt at the
 // shared path board/).
@@ -35,7 +38,11 @@ const A6 = '0x976EA74026E726554dB657fA54763abd0C3a0aa9';
 
 const SHOTS = process.env.EFS_SHOTS_DIR;
 
-const chip = (page: Page) => page.locator('efs-lens-control wa-button.efs-lens-button');
+/** The chip, in the path bar's end slot (PM ruling A): the only one on the page. */
+const chip = (page: Page) =>
+  page.locator('.efs-pathbar-end efs-lens-control wa-button.efs-lens-button');
+/** The chip's visible words: the names that fit, then "+N". */
+const shown = (page: Page) => chip(page).locator('.efs-lens-text');
 const dialog = (page: Page) => page.locator('wa-dialog.efs-lens-dialog');
 const rows = (page: Page) => dialog(page).locator('li.efs-lens-row');
 const addInput = (page: Page) => dialog(page).locator('wa-input.efs-lens-add-input input');
@@ -85,14 +92,22 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await page.setViewportSize({ width: 1440, height: 800 });
     await open(page, chain, './#/');
     await expect(entries(page).locator('.efs-entry').first()).toBeVisible();
-    // Whose view, by name: this deployment's default Lens (anvil #0).
-    await expect(chip(page)).toContainText(/View: .*0xf39F…2266/);
+    // Whose view, by name: this deployment's default Lens (anvil #0), in the path bar only.
+    await expect(page.locator('efs-lens-control')).toHaveCount(1);
+    await expect(shown(page)).toHaveText('Satoshi Nakamoto');
+    await expect(chip(page)).toContainText(/your view: \W*Satoshi Nakamoto/);
     await expect(chip(page)).toHaveAttribute('data-source', 'deployment');
     await shot(page, 'control-1440');
 
     await openEditor(page);
     await expect(dialog(page)).toContainText('First in the list wins when two accounts disagree.');
-    await expect(dialog(page)).toContainText('When you connect a wallet, you come first');
+    // Who is read, in order, in words.
+    const order = dialog(page).locator('.efs-lens-order li');
+    await expect(order).toHaveCount(4);
+    await expect(order.nth(0)).toHaveText('You, once you connect a wallet.');
+    await expect(order.nth(1)).toContainText("The place's owner");
+    await expect(order.nth(2)).toContainText('The accounts in this list');
+    await expect(order.nth(3)).toContainText('Then everyone');
     await expect(rows(page)).toHaveCount(1);
     await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
 
@@ -132,7 +147,9 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await press(dialog(page).locator('wa-button.efs-lens-save'));
     await expect(dialog(page)).not.toHaveAttribute('open', '');
     await expect(chip(page)).toHaveAttribute('data-source', 'yours');
-    await expect(chip(page)).toContainText(/View: .*0x9965…A4dc.*0xf39F…2266/);
+    // Names first, as many as fit (both, at 1440), no count.
+    await expect(shown(page)).toHaveText('Phil Zimmermann, Satoshi Nakamoto');
+    await expect(chip(page).locator('.efs-lens-more')).toHaveCount(0);
     // One re-read: the listing is back, in the new view.
     await expect(entries(page).locator('.efs-entry').first()).toBeVisible();
 
@@ -149,6 +166,19 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await press(dialog(page).locator('wa-button.efs-lens-reset'));
     await expect(rows(page)).toHaveCount(1);
     await press(dialog(page).locator('wa-button.efs-lens-save'));
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    await expect(chip(page)).toHaveAttribute('data-source', 'deployment');
+
+    // An emptied list means everyone: said in words, and not saved (the SDK can't read it yet).
+    await openEditor(page);
+    await press(rows(page).nth(0).locator('wa-button.efs-lens-remove'));
+    await expect(rows(page)).toHaveCount(0);
+    await expect(dialog(page).locator('.efs-lens-empty')).toContainText(
+      'An empty list means everyone',
+    );
+    await expect(order.nth(2)).toHaveText('This list: empty, which would mean everyone.');
+    await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
+    await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open', '');
     await expect(chip(page)).toHaveAttribute('data-source', 'deployment');
 
@@ -231,7 +261,7 @@ test('"Add to my view" on a file row changes what Files lists; first in the list
     await go(`#/${objectLink(chain.ids.mine as string)}`);
     const toggle = row(page, 'a.txt').locator('wa-button.efs-lens-toggle');
     await expect(toggle).toHaveAttribute('data-in-view', 'no');
-    await expect(toggle).toContainText(/Add\W+0x976E…0aa9\W+to my view/);
+    await expect(toggle).toContainText(/Add\W+Adam Back\W+0x976E…0aa9\W+to my view/);
     await press(toggle);
     await expect(chip(page)).toHaveAttribute('data-source', 'yours');
     await expect(row(page, 'a.txt').locator('wa-button.efs-lens-toggle')).toHaveAttribute(
@@ -267,7 +297,7 @@ test('"Add to my view" on a file row changes what Files lists; first in the list
   }
 });
 
-test('320 px: the control is an eye with its name, nothing scrolls sideways, the editor fits; axe clean', async ({
+test('320 px: the chip keeps a name, cut to fit, in the path bar; nothing scrolls sideways; the editor fits; axe clean', async ({
   page,
 }) => {
   const chain = await testChain('client-lens-narrow', "The fixture's seed only, at 320 px.");
@@ -275,9 +305,16 @@ test('320 px: the control is an eye with its name, nothing scrolls sideways, the
     await page.setViewportSize({ width: 320, height: 640 });
     await open(page, chain, './#/');
     await expect(chip(page)).toBeVisible();
-    await expect(chip(page)).toContainText(/View: .*0xf39F…2266/);
+    await expect(chip(page)).toContainText(/your view: \W*Satoshi Nakamoto/);
     const box = await chip(page).boundingBox();
-    expect(box?.width ?? 0, 'an icon button').toBeLessThanOrEqual(48);
+    const bar = await page.locator('.efs-pathbar').boundingBox();
+    // Compact: at most the slot's cap (40% of the bar), never only an eye: a name, cut to fit.
+    expect(box?.width ?? 0, 'compact').toBeLessThanOrEqual((bar?.width ?? 0) * 0.4 + 1);
+    await expect(shown(page)).toBeVisible();
+    const cut = await chip(page)
+      .locator('.efs-lens-names')
+      .evaluate((e) => ({ room: e.clientWidth, words: e.scrollWidth }));
+    expect(cut.room, 'a name shows').toBeGreaterThan(24);
     expect(box?.height ?? 0, 'a 24 px target at least').toBeGreaterThanOrEqual(24);
     expect(box?.width ?? 0, 'a 24 px target at least').toBeGreaterThanOrEqual(24);
     // Its eye is whole: the chip never shrinks under its icon.

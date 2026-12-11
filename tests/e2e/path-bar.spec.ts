@@ -63,6 +63,9 @@ test('at rest: a breadcrumb of links in a Location landmark; a segment opens its
     '#/humanode/docs/',
   );
   await expect(bar(page).getByRole('button', { name: 'Copy link' })).toBeVisible();
+  // The shell's view control at the bar's inline end (PM ruling A), and nowhere else.
+  await expect(bar(page).locator('.efs-pathbar-end wa-button.efs-lens-button')).toBeVisible();
+  await expect(page.locator('efs-lens-control')).toHaveCount(1);
   expect(await axe(page)).toEqual([]);
   await press(crumbs(page).first());
   await expect.poll(() => hash(page)).toBe('#/humanode/');
@@ -168,6 +171,8 @@ test('at 320 px: no horizontal scroll, and the middle segments fold into a "…"
 }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await open(page, DEEP);
+  // The view control shares the bar, compact, and still nothing scrolls sideways.
+  await expect(bar(page).locator('.efs-pathbar-end wa-button.efs-lens-button')).toBeVisible();
   const scrolls = () =>
     page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

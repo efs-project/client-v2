@@ -271,6 +271,10 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       rows.map((r) => (r as HTMLElement).dataset.account),
     );
     expect(new Set(accounts)).toEqual(new Set([MINE, OTHER]));
+    // "Add to my view" beside a comment's author (lens-editor.md), as beside a file row's.
+    await expect(
+      page.locator(`li.efs-comment[data-account="${OTHER}"] wa-button.efs-lens-toggle`),
+    ).toHaveAttribute('data-in-view', 'no');
     await expect(notice(page)).toContainText(/^\s*.?2.? comments\.\s*$/);
     await shot(page, 'thread-two-authors-1440');
     chain.step('Read again: two rows of one text, one per author');
