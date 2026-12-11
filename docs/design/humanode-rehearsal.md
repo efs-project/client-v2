@@ -72,7 +72,17 @@ The view poll's seeded tally (Night grid, Dawn gradient, Paper) is (1, 2, 2): a 
 gradient (listed first) shows. One more vote for Paper makes Paper win; one more for Night grid
 makes a three-way tie, which Night grid (the first choice) wins. Satoshi, Lubin, May and Carnley
 have no vote on it: theirs is the person at the keyboard's. The plain poll has four votes over all
-three choices (Vortex leads). A later seeded step (comments) goes in the same cast table.
+three choices (Vortex leads).
+
+Both polls carry a short seeded Discussion (`HUMANODE_COMMENTS` in `tools/dev/humanode.ts`, in the
+order posted): four comments under the view poll (Hal Finney twice, Adam Back, Tim May) and four
+under the featured poll (David Chaum, Phil Zimmermann, Wei Dai, Joseph Lubin), each fitting its
+author's seeded vote. Each is a text tagged at the poll's thread topic (`humanode/talk/view`,
+`humanode/talk/featured`) by its author's wallet on the chain that holds the files, one
+`planTextTag` save each; the topic comes from the Governance thread's own `commentThread`, never a
+second copy of the rule. The wording rule (PM): about the choice in front of the reader, short and
+light, one line of plain ASCII within 255 bytes, no quotes of real people and nothing about the
+outside world.
 
 The poll's badge says "Test". The chain is fresh at each start, and nothing leaves this machine.
 `pnpm dev:stop` (or Ctrl-C) stops the app and the chain together.

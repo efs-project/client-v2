@@ -1,9 +1,12 @@
+import { TEXT_MAX_BYTES, textBytes } from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
+import { commentThread, loadThreadNaming } from '../../apps/web/src/apps/files/thread-source.ts';
 import { loadSeed } from '../seed/content.ts';
 import {
   EDITOR_A,
   EDITOR_B,
   HUMANODE_CAST,
+  HUMANODE_COMMENTS,
   HUMANODE_CONTENT,
   HUMANODE_NAMES,
   HUMANODE_POLLS,
@@ -132,5 +135,51 @@ describe("the Humanode demo's seeded votes", () => {
     expect(featured.size).toBeGreaterThanOrEqual(4);
     expect(featured.size).toBeLessThanOrEqual(5);
     expect(new Set(featured.values()).size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("the Humanode demo's seeded comments", () => {
+  const cast = new Set(HUMANODE_CAST.map((m) => m.index));
+
+  it('are one line each of plain ASCII, within the text limit, by the cast', () => {
+    expect(HUMANODE_COMMENTS.length).toBeGreaterThanOrEqual(6);
+    expect(HUMANODE_COMMENTS.length).toBeLessThanOrEqual(10);
+    expect(TEXT_MAX_BYTES).toBeGreaterThanOrEqual(255);
+    for (const c of HUMANODE_COMMENTS) {
+      expect(textBytes(c.text), c.text).toBeLessThanOrEqual(255);
+      expect(c.text, c.text).toMatch(/^[\x20-\x7e]+$/);
+      expect(c.text.trim(), c.text).toBe(c.text);
+      expect(cast.has(c.by), c.text).toBe(true);
+    }
+    expect(new Set(HUMANODE_COMMENTS.map((c) => c.text)).size).toBe(HUMANODE_COMMENTS.length);
+  });
+
+  it('fill two threads, the view poll and the featured poll, by at least four people', () => {
+    expect(new Set(HUMANODE_COMMENTS.map((c) => c.poll))).toEqual(
+      new Set<HumanodePoll>(['view-poll', 'featured-poll']),
+    );
+    expect(new Set(HUMANODE_COMMENTS.map((c) => c.by)).size).toBeGreaterThanOrEqual(4);
+    for (const poll of ['view-poll', 'featured-poll'] as const)
+      expect(HUMANODE_COMMENTS.filter((c) => c.poll === poll).length, poll).toBeGreaterThan(1);
+  });
+
+  it('has someone posting twice in one thread: Hal Finney, under the view poll', () => {
+    const twice = HUMANODE_COMMENTS.filter((c) => c.poll === 'view-poll' && c.by === EDITOR_A);
+    expect(twice).toHaveLength(2);
+  });
+
+  it("names each thread by the Governance thread's own rule: <place>/talk/<poll word>", async () => {
+    const naming = await loadThreadNaming();
+    const seed = loadSeed(HUMANODE_CONTENT, HUMANODE_NAMES);
+    const shown = (poll: HumanodePoll) => {
+      const p = seed.steps.find((s) => s.id === poll);
+      if (p?.do !== 'poll') throw new Error(poll);
+      const at = seed.steps.find((s) => s.id === p.in);
+      if (at?.do !== 'path') throw new Error(p.in);
+      const t = commentThread(naming, { kind: 'path', words: at.words }, p.name);
+      return t.status === 'ok' ? t.shown : t.status;
+    };
+    expect(shown('view-poll')).toBe('humanode/talk/view');
+    expect(shown('featured-poll')).toBe('humanode/talk/featured');
   });
 });

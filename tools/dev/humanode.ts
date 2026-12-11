@@ -15,9 +15,18 @@
 // The old rule "nobody real is named" (arcade.ts) now holds for the live pack and hosted configs
 // only: James, 2026-12-11, for this local demo. Nobody is called verified (the poll counts
 // through the TEST gate, labelled Test).
+//
+// Comments (HUMANODE_COMMENTS): a short conversation under the view poll and the featured poll,
+// posted by the cast's wallets on the chain that holds the files, each a text tagged at the poll's
+// thread topic (the SDK's planTextTag), the topic named by the Governance thread's own rule
+// (apps/web/src/apps/files/thread-source.ts commentThread). PM's content rule: about the choice in
+// front of the reader, short and light, one line each, no quotes of real people and nothing about
+// the outside world.
 
 import { resolve } from 'node:path';
 
+import { commentThread, loadThreadNaming } from '../../apps/web/src/apps/files/thread-source.ts';
+import { loadSeed } from '../seed/content.ts';
 import { type LocalCountChain, seedPack } from './arcade.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
 import { PERSONAS, type Persona } from './personas.ts';
@@ -47,7 +56,7 @@ export interface CastMember {
   readonly role?: 'editor' | 'outside';
   /**
    * Votes seeded at start, poll step id to choice index, besides the editors' own (seed.json's
-   * vote steps). A later seeded step (comments) gets a field of its own here.
+   * vote steps). Comments are a step of their own (HUMANODE_COMMENTS), in the order posted.
    */
   readonly votes?: Readonly<Partial<Record<HumanodePoll, number>>>;
 }
@@ -71,6 +80,63 @@ export const HUMANODE_CAST: readonly CastMember[] = [
   { index: 6, role: 'outside', votes: { 'view-poll': 2, 'featured-poll': 2 } },
   { index: 7, role: 'outside' },
   { index: 19, role: 'outside' },
+];
+
+/** One seeded comment: who posts it (a cast index), under which poll, and its one line. */
+export interface CastComment {
+  readonly by: number;
+  readonly poll: HumanodePoll;
+  readonly text: string;
+}
+
+/**
+ * The seeded comments, in the order posted (a thread lists them newest first). Two threads: the
+ * view poll (themes) and the featured poll (projects). Each is one line of plain ASCII within the
+ * text Type's limit (humanode.test.ts checks it with the SDK's textBytes). Hal Finney posts twice
+ * under the view poll; each author's comment fits their seeded vote, and Tim May and Joseph Lubin,
+ * who have none, say so.
+ */
+export const HUMANODE_COMMENTS: readonly CastComment[] = [
+  {
+    by: EDITOR_A,
+    poll: 'view-poll',
+    text: 'I voted Dawn gradient: it is calm to read for a long time, and the cards still stand out. Happy to be outvoted if Paper reads better.',
+  },
+  {
+    by: 6,
+    poll: 'view-poll',
+    text: 'Paper for me. Plain text, high contrast, nothing between you and the words.',
+  },
+  {
+    by: 7,
+    poll: 'view-poll',
+    text: 'Night grid looks best on a dark screen late at night. I have not voted yet.',
+  },
+  {
+    by: EDITOR_A,
+    poll: 'view-poll',
+    text: 'For anyone still deciding: the winner styles this folder only, and you can change your vote at any time.',
+  },
+  {
+    by: 4,
+    poll: 'featured-poll',
+    text: 'Biomapper first: a newcomer should meet the one-person check before the games.',
+  },
+  {
+    by: 5,
+    poll: 'featured-poll',
+    text: 'Botkiller gets my vote. Its card has a correction in its history, a nice first thing to show.',
+  },
+  {
+    by: EDITOR_B,
+    poll: 'featured-poll',
+    text: 'Vortex: a library people vote on should open with the project about voting.',
+  },
+  {
+    by: 2,
+    poll: 'featured-poll',
+    text: 'Still deciding. Whichever wins, the other two stay one click away in the folder.',
+  },
 ];
 
 /** A persona's name and address (lowercase), by its index. */
@@ -131,8 +197,8 @@ export interface HumanodeLinks {
 }
 
 /**
- * Seeds the pack on the local dev chain, lets the cast through the TEST gate and casts their
- * votes (HUMANODE_CAST). Returns what to open.
+ * Seeds the pack on the local dev chain, lets the cast through the TEST gate, casts their votes
+ * (HUMANODE_CAST) and posts their comments (HUMANODE_COMMENTS). Returns what to open.
  */
 export async function seedHumanode(
   chain: Chain,
@@ -194,10 +260,64 @@ export async function seedHumanode(
     }
   }
 
+  await postComments(chain, efs);
+
   return {
     projects: path('projects'),
     start: path('start'),
     themes: path('themes'),
     botkiller: object('botkiller'),
   };
+}
+
+/**
+ * Posts HUMANODE_COMMENTS, each as its author on the chain that holds the files: one planTextTag
+ * save at the poll's thread topic, which commentThread names exactly as the Governance thread does
+ * (<place words>/talk/<folded poll stem>), from the poll step's place and file name in seed.json.
+ */
+async function postComments(chain: Chain, efs: import('@efs/sdk').Efs): Promise<void> {
+  const [{ createWriter, memoryJournal }, { planTextTag }, naming] = await Promise.all([
+    import('@efs/sdk/actions'),
+    import('@efs/sdk/tags'),
+    loadThreadNaming(),
+  ]);
+  const seed = loadSeed(HUMANODE_CONTENT, HUMANODE_NAMES);
+  const step = (id: string) => {
+    const s = seed.steps.find((x) => x.id === id);
+    if (!s) throw new Error(`humanode: seed.json has no step ${id}`);
+    return s;
+  };
+  const topicOf = (poll: HumanodePoll): readonly string[] => {
+    const p = step(poll);
+    if (p.do !== 'poll') throw new Error(`humanode: ${poll} is not a poll`);
+    const at = step(p.in);
+    if (at.do !== 'path') throw new Error(`humanode: ${poll} is not at a shared path`);
+    const thread = commentThread(naming, { kind: 'path', words: at.words }, p.name);
+    if (thread.status !== 'ok')
+      throw new Error(`humanode: ${poll} has no thread (${thread.status})`);
+    return thread.words;
+  };
+  const rpc = rpcTo(chain.rpcUrl);
+  for (const c of HUMANODE_COMMENTS) {
+    const who = persona(c.by);
+    const wallet = anvilWallet(rpc, who.address);
+    const writer = await createWriter(efs, {
+      authorizer: {
+        kind: 'eip1193',
+        profile: 'direct',
+        provider: wallet,
+        account: who.address as never,
+      },
+      journal: memoryJournal(),
+    });
+    const planned = await planTextTag(efs, writer, { topic: topicOf(c.poll), text: c.text });
+    if (planned.status !== 'PLANNED')
+      throw new Error(`humanode: ${who.name}'s comment under ${c.poll} is ${planned.status}`);
+    const sent = await writer.runSequence(planned.parts as never, {
+      batch: 'never',
+      settleMs: 120_000,
+    });
+    if (sent.state !== 'COMPLETE')
+      throw new Error(`humanode: ${who.name}'s comment under ${c.poll} answered ${sent.state}`);
+  }
 }

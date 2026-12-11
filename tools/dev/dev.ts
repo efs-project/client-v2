@@ -473,7 +473,8 @@ What to try:
      one more for Night grid makes a three-way tie, which Night grid (first) wins. Its README
      (the Wiki pane) wears the theme, with the line that says the poll chose it; Plain view
      there turns the theme off on this device. Below it, a plain poll (featured.poll.json:
-     four votes, Vortex leads) that changes nothing.
+     four votes, Vortex leads) that changes nothing. Each poll's Discussion has four seeded
+     comments by the cast.
   2. Open botkiller.md: Earlier revisions has Hal Finney's first version (the correction is the
      latest).
   3. /humanode/getting-started/: Hal Finney's BotKiller, Biomapper and Vortex cards, linked in
