@@ -129,6 +129,10 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
     await expect(review.locator('.efs-poll-cost')).toContainText('HMND');
+    // Votes are public: said before the wallet is asked, by where the vote is recorded.
+    await expect(review.locator('.efs-poll-review-public')).toHaveText(
+      /^Your vote is recorded on\s*.?Humanode \(local stand-in\).?\s*with your address\. You can change it later\.$/,
+    );
     await expect(review.locator('.efs-poll-review-switch')).toContainText(LABEL);
     // An http RPC is never handed to a wallet to add: no add, so two prompts, said as two.
     await expect(review.locator('.efs-poll-review-asks')).toContainText('Your wallet asks twice');

@@ -178,6 +178,23 @@ export function pollFacts(gate: GateLabel, decides: PollDecides | undefined): Po
 }
 
 /**
+ * Who asked, and whose entry shows the poll here. The asker is the poll's publisher (OpenedPoll's
+ * `author`: the principal that published the poll's revision, which its id uses; never the place
+ * entry's author, who may have adopted it), so the name and the verified-human mark beside it are
+ * the same account's. `shownBy` only when the place's entry is by another account.
+ */
+export function askedBy(
+  publisher: string,
+  entryAuthor: string | undefined,
+  nameOf: (principal: string) => string,
+): { readonly asked: string; readonly shownBy?: string } {
+  const asked = nameOf(publisher);
+  return entryAuthor && entryAuthor.toLowerCase() !== publisher.toLowerCase()
+    ? { asked, shownBy: nameOf(entryAuthor) }
+    : { asked };
+}
+
+/**
  * The gate's longer sentence under the facts, only where "Who can vote" can't carry it (PM
  * 2026-12-10): a custom gate (it counts, but this app can't say who may vote) and an unknown one
  * (with its reason and Try again). For the others every fact it held is on screen once already:

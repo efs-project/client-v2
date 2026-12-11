@@ -605,7 +605,7 @@ test('a poll counting an earlier Biomapper generation keeps its label, says so, 
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
     // Said once, in the who line (the gate sentence that repeated it is gone).
     await expect(poll(page).locator('.efs-poll-who')).toHaveText(
-      'Open to humans verified in an earlier Biomapper generation · one person, one vote',
+      "Accounts verified by Humanode's Biomapper (an earlier generation) · one counted vote per verified account",
     );
     await expect(poll(page).locator('.efs-poll-gate')).toHaveCount(0);
     await connect(page);

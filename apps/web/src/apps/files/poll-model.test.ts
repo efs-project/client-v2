@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import {
+  askedBy,
   coins,
   countedOn,
   countNetworkName,
@@ -141,11 +142,19 @@ describe('the facts carry what the gate sentence said, once (PM 2026-12-10)', ()
     expect(gateSentence(custom)).toBe('files.poll.gate.custom');
     expect(gateSentence(unknown)).toBe('files.poll.gate.unknown');
   });
-  it('who verifies: the mark beside the title names Humanode Biomapper', () => {
+  it('who verifies: the mark beside the title and the who line name Humanode Biomapper', () => {
     expect(text(gateCopy(verified(true)).mark)).toContain('Humanode Biomapper');
+    for (const current of [true, false]) {
+      const who = text(pollFacts(verified(current), 'look').who) ?? '';
+      expect(who).toContain("Humanode's Biomapper");
+      expect(who).toContain('one counted vote per verified account');
+      // Never an unqualified "every human".
+      expect(who).not.toMatch(/every (verified )?human/i);
+    }
   });
   it('an earlier generation: the who line says so', () => {
-    expect(text(pollFacts(verified(false), 'look').who)).toContain('earlier Biomapper generation');
+    expect(text(pollFacts(verified(false), 'look').who)).toContain('(an earlier generation)');
+    expect(text(pollFacts(verified(true), 'look').who)).toContain('(this generation)');
   });
   it('a test poll: the who line says its votes are not people', () => {
     expect(text(pollFacts(test, 'look').who)).toContain('its votes are not people');
@@ -157,6 +166,20 @@ describe('the facts carry what the gate sentence said, once (PM 2026-12-10)', ()
         expect(text(id) ?? '').not.toMatch(/appl|shown|look/i);
     }
     expect(pollFacts(test, undefined).standing).toBe('files.poll.standingPlain');
+  });
+});
+
+describe('askedBy: who asked is the poll’s publisher; an adopter is said apart', () => {
+  const nameOf = (p: string) => `name(${p.toLowerCase()})`;
+  it('the publisher names "Who asked"; a different entry author is "Shown here by"', () => {
+    expect(askedBy('0xPUBLISHER', '0xADOPTER', nameOf)).toEqual({
+      asked: 'name(0xpublisher)',
+      shownBy: 'name(0xadopter)',
+    });
+  });
+  it('the same account (any case) or no entry author: no extra line', () => {
+    expect(askedBy('0xAbC', '0xabc', nameOf)).toEqual({ asked: 'name(0xabc)' });
+    expect(askedBy('0xAbC', undefined, nameOf)).toEqual({ asked: 'name(0xabc)' });
   });
 });
 

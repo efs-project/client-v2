@@ -24,8 +24,11 @@
 //   switch to that network first (a second prompt, a third if it must add it; said in the review;
 //   poll-switch.ts); the wallet is left there. The vote goes where it was planned and reviewed
 //   (the plan keeps its count network and reader), and only while that poll is still shown.
-// - Who asked: the poll's author, with the verified-human mark (human-mark.ts) beside an address
-//   when the gate is VERIFIED_HUMANS, read on the poll's count chain through its own reader.
+// - Who asked: the poll's publisher (OpenedPoll.author: the principal that published the poll's
+//   revision, the one its id uses), name and verified-human mark (human-mark.ts) from that same
+//   account; the mark only when the gate is VERIFIED_HUMANS, read on the poll's count chain
+//   through its own reader. When the place's entry is by another account (it adopted the poll),
+//   one more line says "Shown here by" that account (askedBy, poll-model.ts).
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FileRef } from '@efs/sdk/files';
@@ -41,6 +44,7 @@ import { labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
 import {
+  askedBy,
   type BiomapperModule,
   countedOn,
   countNetworkName,
@@ -109,7 +113,8 @@ export class EfsFilesPoll extends EfsElement {
     file: { attribute: false },
     lens: { attribute: false },
     name: { attribute: false },
-    asked: { attribute: false },
+    nameOf: { attribute: false },
+    shownBy: { attribute: false },
     decides: { attribute: false },
     onWinner: { attribute: false },
   };
@@ -121,8 +126,10 @@ export class EfsFilesPoll extends EfsElement {
   declare lens: Lens | undefined;
   /** The entry's name at the place ("lunch.poll.json"): a plain poll is called by it. */
   declare name: string | undefined;
-  /** Who asked: the poll entry's author, as the Governance pane names them. */
-  declare asked: string | undefined;
+  /** How the Governance pane names a principal (askerName): one call, for the names branch. */
+  declare nameOf: ((principal: string) => string) | undefined;
+  /** Whose entry at the place shows this poll (PlacePoll.author): said when not the publisher. */
+  declare shownBy: string | undefined;
   /** What the poll's winner decides (the view poll: the folder's look); undefined: nothing. */
   declare decides: PollDecides | undefined;
   declare onWinner: ((winner: PollWinner | undefined) => void) | undefined;
@@ -799,14 +806,22 @@ export class EfsFilesPoll extends EfsElement {
    */
   #facts(poll: OpenedPoll, t: Translator['t'], mark: MarkContext | undefined) {
     const facts = pollFacts(poll.gate, this.decides);
+    const who = this.nameOf ? askedBy(poll.author, this.shownBy, this.nameOf) : undefined;
     return html`<div class="efs-poll-facts-box">
       <dl class="efs-facts efs-poll-facts">
         ${
-          this.asked
+          who
             ? html`<dt>${t('files.poll.facts.asked')}</dt>
                 <dd class="efs-poll-asked">
-                  <span translate="no" dir="auto">${this.asked}</span>${humanMark(mark, this.#authorAddress(poll))}
-                </dd>`
+                  <span translate="no" dir="auto">${who.asked}</span>${humanMark(mark, this.#authorAddress(poll))}
+                </dd>
+                ${
+                  who.shownBy
+                    ? html`<dd class="efs-poll-shown-by">
+                        ${t('files.poll.facts.shownBy', { name: who.shownBy })}
+                      </dd>`
+                    : nothing
+                }`
             : nothing
         }
         <dt>${t('files.poll.facts.who')}</dt>
@@ -1006,6 +1021,16 @@ export class EfsFilesPoll extends EfsElement {
       : elsewhere
         ? t('files.poll.review.costOn', { ...cost, network: elsewhere.network })
         : t('files.poll.review.costNoSymbol', cost);
+    // Votes are public: said before the wallet is asked, by the network the vote is sent to (the
+    // count network's when elsewhere, else the one in view).
+    const recordedOn =
+      elsewhere?.network ?? ('network' in n ? n.network.definition.label : undefined);
+    const retract = planned.result.plan.action === 'retract';
+    const publicLine = recordedOn
+      ? t(retract ? 'files.poll.review.publicRetract' : 'files.poll.review.public', {
+          network: recordedOn,
+        })
+      : t(retract ? 'files.poll.review.publicRetractHere' : 'files.poll.review.publicHere');
     const asks = !switchFirst
       ? t('files.poll.review.once')
       : elsewhere?.add
@@ -1030,6 +1055,7 @@ export class EfsFilesPoll extends EfsElement {
       <div class="wa-stack wa-gap-s">
         ${what ? html`<p class="efs-poll-review-what">${t(what.id, what.values)}</p>` : nothing}
         <p class="efs-poll-review-gate">${this.#mark(copy, t, 'efs-poll-mark-review')} ${t(copy.line)}</p>
+        <p class="efs-poll-review-public">${publicLine}</p>
         <p class="efs-poll-cost">${costLine}</p>
         ${
           switchFirst && elsewhere
