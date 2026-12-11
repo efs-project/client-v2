@@ -983,7 +983,7 @@ span.efs-entry-open {
    flight; fee notices; another drive's line; a held row): a row that grew or shrank would move the
    page under a click. The row's text is exactly two lines; its buttons, one button's height,
    reserved when it has none. Side by side where the banner is wide; stacked (text, then buttons)
-   below 40rem. Text longer than its two lines is cut there, with "Show all" over the end of the
+   below 30rem. Text longer than its two lines is cut there, with "Show all" over the end of the
    second line to open it in full (a press, so the person moves the page); focus inside it (a
    faucet link) opens it too. Rem-based: at 200% text the same layout, twice the size. */
 /* The banner's host is a flex row (wa-page's banner slot): a size container has no width of its
@@ -1085,7 +1085,7 @@ span.efs-entry-open {
   }
 }
 
-@container efs-saves (min-width: 40rem) {
+@container efs-saves (min-width: 30rem) {
   .efs-save-row {
     grid-template-areas: "text actions";
     grid-template-columns: minmax(0, 1fr) auto;
