@@ -151,15 +151,18 @@ function statusView(network: NetworkState, reader: ReaderState): IndicatorView {
   }
 }
 
-const NAME = '\uE000';
-const PRIVATE_USE = /[\uE000-\uE0FF]/gu;
+/** A noncharacter (Unicode sets U+FDD0..U+FDEF aside for internal use): no stored text holds one. */
+const NAME = '\uFDD0';
+/** Every noncharacter (U+FDD0..U+FDEF, U+xFFFE, U+xFFFF), so no value can forge the placeholder. */
+const NONCHARACTER = /\p{Noncharacter_Code_Point}/gu;
 
 /**
  * The header's sentence split around the network's name, so the name is drawn whole and only
  * the rest is ever cut (PM 2026-12-11: a local chain's "(Local)" must never be cut away). The
- * message is formatted with a private-use placeholder for the name; the bidi isolates MF2 puts
- * around it are dropped here, as the name's own element isolates it (`<bdi>`). Undefined
- * when the message names no network.
+ * message is formatted with a noncharacter placeholder for the name; a noncharacter in another
+ * value becomes U+FFFD, and private use is admitted text, shown as written (PM 2026-12-11). The
+ * bidi isolates MF2 puts around the name are dropped here, as its own element isolates it
+ * (`<bdi>`). Undefined when the message names no network.
  */
 export function nameParts(
   t: Translator['t'],
@@ -169,7 +172,7 @@ export function nameParts(
   if (name === undefined) return undefined;
   const plain: Record<string, string> = {};
   for (const [key, value] of Object.entries(view.values))
-    plain[key] = key === 'network' ? NAME : value.replace(PRIVATE_USE, '\uFFFD');
+    plain[key] = key === 'network' ? NAME : value.replace(NONCHARACTER, '\uFFFD');
   const text = t(view.message, plain);
   const at = text.indexOf(NAME);
   if (at < 0) return undefined;
