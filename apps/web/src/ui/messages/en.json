@@ -756,6 +756,8 @@
   "files.poll.notDeployed": "This poll's counter isn't deployed on {$network} yet, so there are no votes to show or cast.",
   "files.poll.notDeployedHere": "This poll's counter isn't deployed on this network yet, so there are no votes to show or cast.",
   "files.poll.mark.verified": "Verified unique humans (Humanode Biomapper)",
+  "files.human.name": "Verified human",
+  "files.human.title": "Verified as a unique human on {$network}",
   "files.poll.mark.test": "Test",
   "files.poll.mark.custom": "Custom gate",
   "files.poll.gate.verified": "Each vote counted here is from an account Humanode's Biomapper verified as one unique human in Biomapper's current generation.",

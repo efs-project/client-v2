@@ -22,6 +22,8 @@
 //   switch to that network first (a second prompt, a third if it must add it; said in the review;
 //   poll-switch.ts); the wallet is left there. The vote goes where it was planned and reviewed
 //   (the plan keeps its count network and reader), and only while that poll is still shown.
+// - Who asked: the poll's author, with the verified-human mark (human-mark.ts) beside an address
+//   when the gate is VERIFIED_HUMANS, read on the poll's count chain through its own reader.
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FileRef } from '@efs/sdk/files';
@@ -34,9 +36,12 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
+import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
+import { humanMark, type MarkContext } from './human-mark-view.ts';
 import {
   type BiomapperModule,
   countedOn,
+  countNetworkName,
   decidedCopy,
   type Elsewhere,
   elsewhereOf,
@@ -136,6 +141,10 @@ export class EfsFilesPoll extends EfsElement {
   /** The count readers, made once per RPC list in effect (readerConfigs' key). */
   #readers: readonly CountReader[] = [];
   #readersKey = '[]';
+  /** Verified-human marks, made once the integration is loaded; kept while the element lives. */
+  #marks: HumanMarks | undefined;
+  /** The marks' scope: the poll read shown (a new read, or leaving the page, aborts its reads). */
+  #markScope = new AbortController();
 
   protected override createRenderRoot() {
     return this;
@@ -158,6 +167,7 @@ export class EfsFilesPoll extends EfsElement {
     this.#soft = undefined;
     this.#rereadAfter = false;
     this.#readKey = undefined;
+    this.#markScope.abort();
     this.#setWinner(undefined);
   }
 
@@ -206,6 +216,8 @@ export class EfsFilesPoll extends EfsElement {
     }
     this.#recheck.set('idle');
     this.#readKey = key;
+    this.#markScope.abort();
+    this.#markScope = new AbortController();
     void this.#read();
   }
 
@@ -614,6 +626,31 @@ export class EfsFilesPoll extends EfsElement {
     );
   }
 
+  /**
+   * Where a person's verified-human mark is read: the poll's count chain, its generation and its
+   * count reader (none of its own), only for a VERIFIED_HUMANS gate (humanSourceOf).
+   */
+  #markContext(
+    poll: OpenedPoll,
+    elsewhere: Elsewhere | undefined,
+    t: Translator['t'],
+  ): MarkContext | undefined {
+    const { efs } = this;
+    const mod = this.#mod;
+    if (!efs || !mod) return undefined;
+    const network = countNetworkName(poll.countChain, this.#networks());
+    const source = humanSourceOf(efs, poll, elsewhere?.reader, network);
+    if (!source) return undefined;
+    this.#marks ??= new HumanMarks(sdkHumanCheck(mod));
+    return { marks: this.#marks, source, scope: this.#markScope.signal, t };
+  }
+
+  /** The poll's author as an address, when its principal is one (a contract's isn't). */
+  #authorAddress(poll: OpenedPoll): string | undefined {
+    const d = this.efs?.lens.displayOf(poll.author);
+    return d?.kind === 'address' ? d.address : undefined;
+  }
+
   /** The chain the files are read on now (the network in view). */
   #filesChain(): number | undefined {
     const n = this.host.network.get();
@@ -720,7 +757,7 @@ export class EfsFilesPoll extends EfsElement {
         ${this.#mark(copy, t, 'efs-poll-mark-result')}
       </div>
       <p class="efs-poll-question">${label(poll.poll.question)}</p>
-      ${this.#facts(poll, t)}
+      ${this.#facts(poll, t, this.#markContext(poll, elsewhere, t))}
       <p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>
         ${t(copy.line)}
       </p>
@@ -746,14 +783,16 @@ export class EfsFilesPoll extends EfsElement {
    * The poll's plain facts (pollFacts), in chrome: who asked, who can vote, what it decides (the
    * view poll only), and that it is a standing poll. Never an end time: polls have none.
    */
-  #facts(poll: OpenedPoll, t: Translator['t']) {
+  #facts(poll: OpenedPoll, t: Translator['t'], mark: MarkContext | undefined) {
     const facts = pollFacts(poll.gate, this.decides);
     return html`<div class="efs-poll-facts-box">
       <dl class="efs-facts efs-poll-facts">
         ${
           this.asked
             ? html`<dt>${t('files.poll.facts.asked')}</dt>
-                <dd class="efs-poll-asked" translate="no" dir="auto">${this.asked}</dd>`
+                <dd class="efs-poll-asked">
+                  <span translate="no" dir="auto">${this.asked}</span>${humanMark(mark, this.#authorAddress(poll))}
+                </dd>`
             : nothing
         }
         <dt>${t('files.poll.facts.who')}</dt>

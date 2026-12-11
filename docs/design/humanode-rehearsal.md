@@ -153,6 +153,18 @@ pnpm site:bake --network humanode-testnet5 --count-network humanode-mainnet --de
   "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.", with
   no button. With the counter deployed but a tally that can't be read, it says "Couldn't read the
   votes right now." with Try again.
+- **The verified-human mark.** Beside the poll's author ("Asked by …", in the Governance pane) a
+  small person-with-a-check icon says "Verified human" to assistive technology, and its title says
+  "Verified as a unique human on Humanode": Biomapper has that address biomapped in the poll's
+  generation, read through the SDK's `isUniqueHuman` on the poll's own count chain and count reader
+  (`apps/files/human-mark.ts`). It appears only beside an address, and only where the poll's gate
+  is "Verified unique humans": the SDK gives that label only on a node that is not anvil or
+  Hardhat, so a local chain, the TEST gate, a custom gate or an unknown one never shows it. It is
+  absent, never "not verified", for an account that isn't biomapped, a read that failed or was
+  abandoned, and a contract's principal: no mark says nothing either way. Each answer is kept per
+  count chain, generation and address while the poll is shown (never shared across chains); the
+  names shown together are read together, and leaving the poll abandons their reads. The icon's
+  slot is reserved, so the line doesn't move when the answer arrives.
 - **If Biomapper starts a new generation after the seed.** The poll stays scoped to the generation
   read when its step ran: the scope is in the poll file and never moves. People verified in that
   generation can still vote, for as long as the poll is up; people verified only in the new one
