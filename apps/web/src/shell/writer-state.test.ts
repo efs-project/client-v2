@@ -1,7 +1,7 @@
 import type { Efs } from '@efs/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import type { WalletOption } from '../platform/wallet/discovery.ts';
-import { state } from '../state/signals.ts';
+import { computed, state } from '../state/signals.ts';
 import type { NetworkState } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
 import type { WalletState } from './wallet-state.ts';
@@ -26,7 +26,7 @@ const connected = (chainId = 31337, o = option(), account = ACCOUNT): WalletStat
 const network = (chainId = 31337): NetworkState =>
   ({ status: 'CONFIGURED', network: { definition: { chainId } }, endpointLabel: 'x' }) as never;
 
-function setup() {
+function setup({ sharedGateway = false } = {}) {
   const reader = state<ReaderState>({ status: 'OFF' });
   const wallet = state<WalletState>({ status: 'DISCONNECTED' });
   const net = state<NetworkState>(network());
@@ -37,6 +37,7 @@ function setup() {
   const session = createWriterSession(reader, wallet, net, {
     loadActions: async () => ({ createWriter }) as never,
     loadJournal: async () => ({ indexedDbJournal: () => ({ name: 'journal' }) }) as never,
+    sharedGateway,
   });
   return { reader, wallet, net, session, createWriter };
 }
@@ -74,5 +75,61 @@ describe('createWriterSession', () => {
     wallet.set(connected(31337, option(), `0x${'cd'.repeat(20)}`));
     await session.writer();
     expect(createWriter).toHaveBeenCalledTimes(3);
+  });
+
+  describe('readingAccount: who is reading, whatever network the wallet is on', () => {
+    it('is the connected account on another chain, where saving says WRONG_CHAIN', () => {
+      const { reader, wallet, session } = setup();
+      reader.set(verified);
+      wallet.set(connected(1));
+      expect(session.availability.get().status).toBe('WRONG_CHAIN');
+      expect(session.readingAccount.get()).toBe(ACCOUNT);
+    });
+
+    it('is the connected account on the files chain too (READY)', () => {
+      const { reader, wallet, session } = setup();
+      reader.set(verified);
+      wallet.set(connected(31337));
+      expect(session.readingAccount.get()).toBe(ACCOUNT);
+    });
+
+    it('is undefined with no wallet connected (NO_WALLET), and after a disconnect', () => {
+      const { reader, wallet, session } = setup();
+      reader.set(verified);
+      expect(session.availability.get().status).toBe('NO_WALLET');
+      expect(session.readingAccount.get()).toBeUndefined();
+      wallet.set(connected(1));
+      wallet.set({ status: 'DISCONNECTED' });
+      expect(session.readingAccount.get()).toBeUndefined();
+    });
+
+    it('is undefined on a shared gateway, even with a wallet connected', () => {
+      const { reader, wallet, session } = setup({ sharedGateway: true });
+      reader.set(verified);
+      wallet.set(connected(31337));
+      expect(session.availability.get().status).toBe('SHARED_GATEWAY');
+      expect(session.readingAccount.get()).toBeUndefined();
+    });
+
+    it('does not change on a network switch: nothing keyed on it reads again', () => {
+      const { reader, wallet, session } = setup();
+      reader.set(verified);
+      const o = option();
+      wallet.set(connected(31337, o));
+      const seen: (string | undefined)[] = [];
+      const follower = computed(() => {
+        seen.push(session.readingAccount.get());
+        return seen.length;
+      });
+      follower.get();
+      wallet.set(connected(1, o));
+      follower.get();
+      wallet.set(connected(31337, o));
+      follower.get();
+      expect(seen).toEqual([ACCOUNT]);
+      wallet.set(connected(1, o, `0x${'cd'.repeat(20)}`));
+      follower.get();
+      expect(seen).toEqual([ACCOUNT, `0x${'cd'.repeat(20)}`]);
+    });
   });
 });

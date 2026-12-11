@@ -96,6 +96,12 @@ export type AppLocation =
 export interface SavingHost {
   /** Whether a save can be prepared now, and if not, why (no wallet, wrong network). */
   readonly availability: ReadonlySignal<WriterAvailability>;
+  /**
+   * Who is reading: the connected account on whatever network the wallet is on; undefined with no
+   * wallet, or on a shared gateway. Every read-side use (the view's "you" first, "yours", "Your
+   * vote", own-entry actions) takes this, never `availability`, which is for saves alone.
+   */
+  readonly readingAccount: ReadonlySignal<string | undefined>;
   /** Opens the wallet dialog: Connect, or Switch network. Call only from a click. */
   requestWallet(): void;
   /**

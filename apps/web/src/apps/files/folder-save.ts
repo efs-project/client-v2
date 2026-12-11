@@ -1512,8 +1512,7 @@ export class EfsFolderSave extends EfsElement {
 
   #picking(ask: Extract<FolderAsk, { kind: 'move' }>) {
     const t = this.host.translator.t.bind(this.host.translator);
-    const availability = this.host.saving.availability.get();
-    const reader = availability.status === 'READY' ? availability.account : undefined;
+    const reader = readerOf(this.host);
     const pick = this.#pick.get();
     return html`<efs-files-folder-picker
         .efs=${this.efs}

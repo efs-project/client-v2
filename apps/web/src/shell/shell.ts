@@ -521,11 +521,9 @@ export class EfsShell extends EfsElement {
       return over ? { count: over.list.length, cap: over.cap, max: over.max } : undefined;
     }),
     you: computed(() => {
-      const a = this.writer.availability.get();
+      const account = this.writer.readingAccount.get();
       const efs = this.#lensEfs.get();
-      return a.status === 'READY' && efs
-        ? efs.lens.principalOf(a.account as never).toLowerCase()
-        : undefined;
+      return account && efs ? efs.lens.principalOf(account as never).toLowerCase() : undefined;
     }),
     names: this.#names,
     app: computed(() => {
@@ -751,6 +749,7 @@ export class EfsShell extends EfsElement {
     const saves = this.saves;
     return {
       availability: this.writer.availability,
+      readingAccount: this.writer.readingAccount,
       requestWallet: () => this.#requestWallet(),
       writer: () => this.writer.writer(),
       callWallet: () => this.writer.callWallet(),

@@ -647,8 +647,7 @@ export class EfsFilesPreview extends EfsElement {
     const efs = verifiedEfs(this.host.reader.get());
     const location = this.host.location.get();
     if (!efs || location.kind !== 'realm') return nothing;
-    const a = this.host.saving.availability.get();
-    const reader = a.status === 'READY' ? a.account : undefined;
+    const reader = readerOf(this.host);
     const key = newFileKey(location.realm, c.folder, c.name);
     return html`<div class="wa-stack wa-gap-m efs-preview efs-compose" tabindex="-1">
       ${keyed(

@@ -27,7 +27,16 @@ export interface CallWallet {
 }
 
 export interface WriterSession {
+  /** Whether a save can go now, and if not, why. About saving only, never about who is reading. */
   readonly availability: ReadonlySignal<WriterAvailability>;
+  /**
+   * Who is reading: the connected account, whatever network the wallet is on (PM 2026-12-11: only
+   * a save needs the wallet on the files network). Undefined with no wallet connected, and on a
+   * shared IPFS path gateway (never a wallet there). Every read that puts "you" first, and every
+   * "yours", keys on this, so a wallet switching networks (to vote on a poll counted elsewhere)
+   * never changes who the app reads as.
+   */
+  readonly readingAccount: ReadonlySignal<string | undefined>;
   /** The writer for the connected account, created on first use; undefined unless READY. */
   writer(): Promise<EfsWriter | undefined>;
   /** The connected wallet and account; undefined unless READY. */
@@ -67,12 +76,20 @@ export function createWriterSession(
     return { status: 'READY', account: w.account };
   });
 
+  // A string: a network switch with the same account is no change, so nothing reads again.
+  const readingAccount = computed<string | undefined>(() => {
+    if (sharedGateway) return undefined;
+    const w = wallet.get();
+    return w.status === 'CONNECTED' ? w.account : undefined;
+  });
+
   let cached:
     | { efs: object; provider: object; account: string; writer: Promise<EfsWriter> }
     | undefined;
 
   return {
     availability,
+    readingAccount,
     callWallet() {
       const w = wallet.get();
       if (w.status !== 'CONNECTED' || availability.get().status !== 'READY') return undefined;
