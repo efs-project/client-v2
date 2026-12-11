@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { frontTab } from '../../shell/pane-tabs.ts';
+import { frontTab, revealFronts } from '../../shell/pane-tabs.ts';
 import { folderTabs, lookChanged } from './link-view.ts';
 
 /** At 1440 px the Overview and the Wiki share a pane; narrower, every pane is a tab. */
@@ -93,5 +93,25 @@ describe('lookChanged', () => {
     expect(lookChanged(a, a)).toBe(false);
     expect(lookChanged(a, { place: 'f', target: 'quiet' })).toBe(true);
     expect(lookChanged(a, { place: 'g', target: 'quiet' })).toBe(false);
+  });
+});
+
+describe("a look changed by the person's own vote: the Wiki comes into sight (revealFronts)", () => {
+  const reveal = { view: 'wiki', from: 'governance' };
+  it('at 1280 px, the Wiki and Governance tabs of one pane: the voter stays on Governance', () => {
+    const slot = ['overview', 'wiki', 'governance'];
+    expect(revealFronts({ slot, front: 'governance', ...reveal })).toBe(false);
+    // Not looking at the poll (another tab in front): the Wiki comes to the front.
+    expect(revealFronts({ slot, front: 'overview', ...reveal })).toBe(true);
+  });
+
+  it('at 1440 px, Governance in a pane of its own: the Wiki comes to the front of its tabs', () => {
+    expect(revealFronts({ slot: ['overview', 'wiki'], front: 'overview', ...reveal })).toBe(true);
+    expect(revealFronts({ slot: ['wiki'], front: 'wiki', ...reveal })).toBe(true);
+  });
+
+  it('a reveal from nowhere in particular fronts its view, as before', () => {
+    const slot = ['overview', 'wiki', 'governance'];
+    expect(revealFronts({ slot, front: 'governance', view: 'wiki' })).toBe(true);
   });
 });

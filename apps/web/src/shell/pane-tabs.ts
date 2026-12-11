@@ -17,6 +17,22 @@ export interface TabFront {
   readonly chosenHere: ReadonlySet<string>;
 }
 
+/**
+ * Whether bringing `view` into sight (the app's `reveal`) fronts it in its pane of tabs (`slot`,
+ * whose tab in front is `front`): not where the change came from (`from`) the tab in front of
+ * that same pane. The person is looking at it (the poll they voted in), so it stays; `view` is a
+ * tab away.
+ */
+export function revealFronts(o: {
+  readonly slot: readonly string[];
+  readonly front: string;
+  readonly view: string;
+  readonly from?: string | undefined;
+}): boolean {
+  if (o.from === undefined || o.from === o.view || !o.slot.includes(o.view)) return true;
+  return o.front !== o.from;
+}
+
 export function frontTab(o: TabFront): string {
   const base = o.chosen.find((view) => o.slot.includes(view)) ?? (o.slot[0] as string);
   const p = o.prefer;

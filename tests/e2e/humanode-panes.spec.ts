@@ -4,6 +4,9 @@
 //   the file's Preview in front, wholly inside the tab strip, though the Wiki and Governance join
 //   the tabs before it once the listing is read; the Preview's element is never moved for it. A
 //   folder's link there still fronts Files.
+// - At 1280 px the Overview, the Wiki and Governance share one pane as tabs. A vote that changes
+//   the folder's look leaves the voter on Governance, the count moved; the Wiki, a tab away, has
+//   the new look.
 //
 // Live only until their transcripts are recorded (the lead records them): replay skips a case whose
 // transcript doesn't exist yet.
@@ -13,6 +16,7 @@ import { type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
+import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 /** The seed's curators (anvil #1 and #3): the site's lens list, as `pnpm demo:humanode` sets it. */
@@ -23,6 +27,7 @@ const CONFIG = {
   networks: TEST_CONFIG.networks.map((n) => ({ ...n, lensList: [EDITOR_A, EDITOR_B] })),
 };
 const FILE_LINK = 'client-humanode-file-link-390';
+const VOTE = 'client-humanode-vote-1280';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
@@ -106,6 +111,63 @@ test('at 390 px a file link fronts its Preview, wholly in the tab strip, as the 
     await expect.poll(() => inStrip(tab(page, 'Files'))).toBe(true);
     await settled(page);
     chain.step('390 px, #/humanode/: Files in front and in view');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('at 1280 px a vote that changes the look leaves the voter on Governance, the count moved; the Wiki has the new look', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE,
+    'The humanode demo seed (Dawn gradient and Paper tied, Dawn gradient shown); anvil #6, let into the TEST gate, votes Paper at 1280 px from Governance.',
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await chain.attach(page);
+    await serveConfig(page, CONFIG);
+    await serveDeployment(page, chain.deployment);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('./#/humanode/');
+    await booted(page);
+
+    // The Overview, the Wiki and Governance as tabs beside Files: the Wiki in front at first.
+    await expect(tab(page, 'Wiki')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.efs-view-caption')).toContainText(/Dawn gradient/);
+    await press(tab(page, 'Governance'));
+    await expect(tab(page, 'Governance')).toHaveAttribute('aria-selected', 'true');
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
+      /Your wallet is on .*Testnet/,
+    );
+    await page.keyboard.press('Escape');
+    await settled(page);
+    chain.step('1280 px, /humanode/: Governance chosen; connect as anvil #6');
+
+    const poll = page
+      .locator('efs-files-poll')
+      .filter({ hasText: 'Which theme should the Humanode library use?' });
+    const paper = poll.locator('.efs-poll-choice[data-index="2"]');
+    await expect(paper.locator('.efs-poll-count')).toHaveText(/^\W*1 vote\W*$/);
+    await press(paper.locator('wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+
+    // The vote changed the look (Paper leads); the voter stays on the poll and sees it counted.
+    await expect(paper.locator('.efs-poll-count')).toHaveText(/^\W*2 votes\W*$/);
+    await expect(page.locator('.efs-view-caption')).toContainText(/Paper/);
+    await settled(page);
+    await expect(tab(page, 'Governance')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab(page, 'Wiki')).toHaveAttribute('aria-selected', 'false');
+    await expect(poll).toBeVisible();
+    await expect(paper.locator('.efs-poll-yours')).toBeVisible();
+    chain.step('Voted Paper: Governance stays in front with Paper at 2 votes; the look is Paper');
   } finally {
     await chain.finish();
   }

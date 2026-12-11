@@ -40,7 +40,7 @@ import {
   type TabDefault,
   type ViewDescriptor,
 } from './apps.ts';
-import { frontTab } from './pane-tabs.ts';
+import { frontTab, revealFronts } from './pane-tabs.ts';
 import { arrangePanes, firstWidth, groupFit, type PaneFit } from './pane-widths.ts';
 
 /** A view's minimum width side by side when it names none. */
@@ -105,9 +105,9 @@ export class EfsPaneHost extends EfsElement {
   /** The place last said (`tabDefault`), and the views the person chose there themselves. */
   #place: string | undefined;
   #chosenHere = new Set<string>();
-  /** The last reveal taken, and the view it is waiting to bring into sight. */
+  /** The last reveal taken, and the view it is waiting to bring into sight (and where from). */
   #revealed: number | undefined;
-  #revealing: string | undefined;
+  #revealing: { readonly view: string; readonly from?: string | undefined } | undefined;
   #observer: ResizeObserver | undefined;
   /** Watches what places a tab strip's header actions (#placeActions), and what it watches. */
   #actionsObserver: ResizeObserver | undefined;
@@ -193,7 +193,7 @@ export class EfsPaneHost extends EfsElement {
     const reveal = this.reveal;
     if (reveal && reveal.seq !== this.#revealed) {
       this.#revealed = reveal.seq;
-      this.#revealing = reveal.view;
+      this.#revealing = { view: reveal.view, from: reveal.from };
     }
     if (this.frontKey === this.#fronted) return;
     this.#fronted = this.frontKey;
@@ -592,17 +592,19 @@ export class EfsPaneHost extends EfsElement {
     }
     // A view to bring into sight: in front of its tabs, unless an open dialog is in another tab of
     // the same pane (hiding its panel would take the dialog off screen: it waits until that
-    // closes). A view not shown now has nothing to bring into sight: the request is dropped.
+    // closes), or the change came from the tab in front of that pane (it stays: revealFronts). A
+    // view not shown now has nothing to bring into sight: the request is dropped.
     const reveal = this.#revealing;
     if (reveal !== undefined) {
-      const slot = slots.find((s) => s.includes(reveal));
+      const { view, from } = reveal;
+      const slot = slots.find((s) => s.includes(view));
       const dialog = this.#openDialogView();
-      const held = slot && dialog !== undefined && dialog !== reveal && slot.includes(dialog);
+      const held = slot && dialog !== undefined && dialog !== view && slot.includes(dialog);
       if (!held) {
         this.#revealing = undefined;
-        if (slot) {
-          this.#choose(reveal);
-          void this.#intoSight(reveal, this.#focused);
+        if (slot && revealFronts({ slot, front: this.#front(slot), view, from })) {
+          this.#choose(view);
+          void this.#intoSight(view, this.#focused);
         }
       }
     }
