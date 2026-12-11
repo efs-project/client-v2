@@ -30,7 +30,7 @@
 
 import { createScope, type OwnerScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
-import { EfsElement, html, nothing } from '../ui/element.ts';
+import { EfsElement, html, nothing, repeat } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
 import {
   PANE_REVEAL_EVENT,
@@ -112,6 +112,8 @@ export class EfsPaneHost extends EfsElement {
   /** Watches what places a tab strip's header actions (#placeActions), and what it watches. */
   #actionsObserver: ResizeObserver | undefined;
   #actionsWatched = new Set<Element>();
+  /** Each tab group's front tab and tabs, as last kept in view in its strip (#keepFrontInView). */
+  #inView = new WeakMap<Element, string>();
   /** The arrangement last shown, and the view whose open dialog held it. */
   #shown: readonly Slot[] | undefined;
   #held: string | undefined;
@@ -286,7 +288,14 @@ export class EfsPaneHost extends EfsElement {
     return title ? this.translator.t(title) : '';
   }
 
-  /** A slot: its one pane, or its panes as tabs (the latest chosen in front, else the first). */
+  /**
+   * A slot: its one pane, or its panes as tabs (the latest chosen in front, else the first). The
+   * tabs and their panels are keyed by view: Web Awesome keeps the front tab as an element, so a
+   * tab reused for another view kept its place in front (PM 2026-12-11: at 390 px a file link's
+   * Preview tab, third, became Governance when the Wiki and Governance joined before it), and a
+   * panel reused for another view moved every view element after it. Keyed, a view's tab and panel
+   * stay its own, and a view joining or leaving moves none of the others.
+   */
   #slot(slot: Slot) {
     if (slot.length === 1) return this.#pane(slot[0] as string);
     const activeOf = () => this.#front(slot);
@@ -304,13 +313,19 @@ export class EfsPaneHost extends EfsElement {
         this.requestUpdate();
       }}
     >
-      ${slot.map((view) => {
-        const descriptor = this.views.get(view);
-        return descriptor
-          ? html`<wa-tab slot="nav" panel=${`pane-${view}`}>${this.translator.t(descriptor.title)}</wa-tab>`
-          : nothing;
-      })}
-      ${slot.map(
+      ${repeat(
+        slot,
+        (view) => view,
+        (view) => {
+          const descriptor = this.views.get(view);
+          return descriptor
+            ? html`<wa-tab slot="nav" panel=${`pane-${view}`}>${this.translator.t(descriptor.title)}</wa-tab>`
+            : nothing;
+        },
+      )}
+      ${repeat(
+        slot,
+        (view) => view,
         (view) =>
           html`<wa-tab-panel name=${`pane-${view}`}>${this.#pane(view, true)}</wa-tab-panel>`,
       )}
@@ -475,6 +490,46 @@ export class EfsPaneHost extends EfsElement {
     this.#actionsWatched = watch;
   }
 
+  /**
+   * Keeps each pane of tabs' front tab wholly inside its strip when the front or the tabs change:
+   * a link's view fronted, or tabs joining before it (PM 2026-12-11: at 390 px the Preview, last
+   * of five, read "P" behind the scroll button). Web Awesome 3.15's setActiveTab scrolls the strip
+   * only when called with `scroll: false` (`&& !options.scroll`, its check reads inverted), so a
+   * tab fronted by `active`, or a click, stays where it is; nor does it scroll when tabs join
+   * before the front one. Instant, never smooth, and only on a change: a strip the person scrolled
+   * stays where they put it.
+   */
+  #keepFrontInView(): void {
+    for (const group of this.querySelectorAll<HTMLElement>('wa-tab-group.efs-pane-tabs')) {
+      const front = (group as HTMLElement & { active?: string }).active ?? '';
+      const tabs = [...group.querySelectorAll<HTMLElement>(':scope > wa-tab')];
+      const key = `${front}|${tabs.map((tab) => tab.getAttribute('panel')).join(',')}`;
+      if (this.#inView.get(group) === key) continue;
+      this.#inView.set(group, key);
+      const keep = () => {
+        if (this.#inView.get(group) !== key) return;
+        const nav = group.shadowRoot?.querySelector<HTMLElement>('.nav');
+        const tab = tabs.find((t) => t.getAttribute('panel') === front);
+        if (!nav || !tab?.isConnected) return;
+        const strip = nav.getBoundingClientRect();
+        const box = tab.getBoundingClientRect();
+        const by =
+          box.left < strip.left
+            ? box.left - strip.left
+            : box.right > strip.right
+              ? Math.min(box.right - strip.right, box.left - strip.left)
+              : 0;
+        if (Math.abs(by) >= 0.5) nav.scrollBy({ left: by, behavior: 'instant' });
+      };
+      const updated = (group as HTMLElement & { updateComplete?: Promise<unknown> }).updateComplete;
+      void (updated ?? Promise.resolve()).then(() => {
+        keep();
+        // Its scroll buttons come a render later and narrow the strip: once more after that.
+        requestAnimationFrame(() => requestAnimationFrame(keep));
+      });
+    }
+  }
+
   /** After a switch, focus goes back to what had it if moving the panes dropped it. */
   override updated(): void {
     for (const split of this.querySelectorAll<HTMLElement>('wa-split-panel.efs-split')) {
@@ -491,6 +546,7 @@ export class EfsPaneHost extends EfsElement {
       });
     }
     this.#placeActions();
+    this.#keepFrontInView();
     const focused = this.#focused;
     this.#focused = null;
     if (!focused?.isConnected || this.contains(document.activeElement)) return;

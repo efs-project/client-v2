@@ -1,0 +1,112 @@
+// The humanode demo seed's /humanode/ (a README, three polls, files) where its panes share tabs,
+// from the PM's hands-on pass (2026-12-11):
+// - At 390 px every pane is a tab. A guest reloading a file's link (#/humanode/botkiller.md) gets
+//   the file's Preview in front, wholly inside the tab strip, though the Wiki and Governance join
+//   the tabs before it once the listing is read; the Preview's element is never moved for it. A
+//   folder's link there still fronts Files.
+//
+// Live only until their transcripts are recorded (the lead records them): replay skips a case whose
+// transcript doesn't exist yet.
+
+import { existsSync } from 'node:fs';
+import { type Locator, type Page, test } from '@playwright/test';
+import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
+import { CHAIN_MODE, testChain } from './chain.ts';
+import { expect, preview } from './edit-support.ts';
+import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+
+/** The seed's curators (anvil #1 and #3): the site's lens list, as `pnpm demo:humanode` sets it. */
+const EDITOR_A = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8';
+const EDITOR_B = '0x90f79bf6eb2c4f870365e785982e1f101e93b906';
+const CONFIG = {
+  ...TEST_CONFIG,
+  networks: TEST_CONFIG.networks.map((n) => ({ ...n, lensList: [EDITOR_A, EDITOR_B] })),
+};
+const FILE_LINK = 'client-humanode-file-link-390';
+
+const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
+
+test.skip(
+  ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
+  'the live chain runs in Chromium only',
+);
+
+const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
+/** Each read on the page has answered: the views' own (`data-reading`) and every poll's. */
+async function settled(page: Page): Promise<void> {
+  await expect(page.locator('[data-reading]')).toHaveCount(0);
+  await expect(page.locator('efs-files-poll[aria-busy="true"]')).toHaveCount(0);
+}
+
+/** Whether `tab` lies wholly inside its tab group's scrolling strip (Web Awesome's `.nav`). */
+const inStrip = (t: Locator) =>
+  t.evaluate((el) => {
+    const nav = el.closest('wa-tab-group')?.shadowRoot?.querySelector('.nav');
+    if (!nav) return false;
+    const strip = nav.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return box.left >= strip.left - 0.5 && box.right <= strip.right + 0.5 && box.width > 0;
+  });
+
+test('at 390 px a file link fronts its Preview, wholly in the tab strip, as the Wiki and Governance join before it; a folder link fronts Files', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(FILE_LINK), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    FILE_LINK,
+    'The humanode demo seed; a guest at 390 px opens #/humanode/botkiller.md, then #/humanode/.',
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    chain.step('The two editors seed the humanode library with its polls (TEST gate)');
+    // Counts every time the Preview's element leaves the page (a move is a removal, then an add).
+    await page.addInitScript(() => {
+      const w = window as unknown as { previewMoves: number };
+      w.previewMoves = 0;
+      new MutationObserver((records) => {
+        for (const r of records)
+          for (const node of r.removedNodes)
+            if (
+              node instanceof Element &&
+              (node.matches('efs-files-preview') || node.querySelector('efs-files-preview'))
+            )
+              w.previewMoves += 1;
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await chain.attach(page);
+    await serveConfig(page, CONFIG);
+    await serveDeployment(page, chain.deployment);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('./#/humanode/botkiller.md');
+    await booted(page);
+
+    // Every pane a tab; the listing's README and polls bring the Wiki and Governance in before
+    // Files and the Preview. The file the link names stays in front, its tab wholly in view.
+    const tabs = page.locator('efs-pane-host wa-tab-group.efs-pane-tabs > wa-tab');
+    await expect(tabs).toHaveText(['Overview', 'Wiki', 'Governance', 'Files', 'Preview']);
+    await settled(page);
+    await expect(tab(page, 'Preview')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab(page, 'Governance')).toHaveAttribute('aria-selected', 'false');
+    await expect(preview(page)).toBeVisible();
+    await expect(preview(page).locator('.efs-preview-title')).toContainText('botkiller.md');
+    await expect.poll(() => inStrip(tab(page, 'Preview'))).toBe(true);
+    // Nothing moved the Preview's element (its focus and scroll stay): its tab and panel are its own.
+    expect(
+      await page.evaluate(() => (window as unknown as { previewMoves: number }).previewMoves),
+    ).toBe(0);
+    chain.step('390 px, #/humanode/botkiller.md: five tabs, the Preview in front and in view');
+
+    // A folder's link there still opens on its Files.
+    await page.evaluate(() => {
+      location.hash = '#/humanode/';
+    });
+    await expect(tabs).toHaveText(['Overview', 'Wiki', 'Governance', 'Files']);
+    await expect(tab(page, 'Files')).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => inStrip(tab(page, 'Files'))).toBe(true);
+    await settled(page);
+    chain.step('390 px, #/humanode/: Files in front and in view');
+  } finally {
+    await chain.finish();
+  }
+});
