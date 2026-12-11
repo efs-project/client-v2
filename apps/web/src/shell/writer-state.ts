@@ -76,12 +76,18 @@ export function createWriterSession(
     return { status: 'READY', account: w.account };
   });
 
-  // A string: a network switch with the same account is no change, so nothing reads again.
-  const readingAccount = computed<string | undefined>(() => {
-    if (sharedGateway) return undefined;
-    const w = wallet.get();
-    return w.status === 'CONNECTED' ? w.account : undefined;
-  });
+  // A string: a network switch with the same account is no change, so nothing reads again. Equal
+  // ignoring case is no change either (a wallet may report the address checksummed one time and
+  // lowercase the next): the signal keeps the form it first had and notifies no one. Kept, not
+  // lowercased, so nothing that shows it changes how it looks; the writer signs with w.account.
+  const readingAccount = computed<string | undefined>(
+    () => {
+      if (sharedGateway) return undefined;
+      const w = wallet.get();
+      return w.status === 'CONNECTED' ? w.account : undefined;
+    },
+    { equals: (a, b) => a?.toLowerCase() === b?.toLowerCase() },
+  );
 
   let cached:
     | { efs: object; provider: object; account: string; writer: Promise<EfsWriter> }

@@ -111,6 +111,7 @@ import {
 import type { TagPick } from './tag-picker.ts';
 import { loadThreadSource, type ThreadSource } from './thread-source.ts';
 import { pathParts } from './topic-model.ts';
+import { walletAsk } from './wallet-ask.ts';
 import { authorLabel } from './who.ts';
 
 export const FOLDER_SAVED_EVENT = 'efs-folder-saved';
@@ -1317,7 +1318,7 @@ export class EfsFolderSave extends EfsElement {
           ? nothing
           : html`<wa-callout variant="neutral" size="small">
               <span slot="icon">${appIcon('wallet')}</span>
-              <p>${t('files.save.connect')}</p>
+              <p>${walletAsk(this.host, t).message}</p>
             </wa-callout>`
       }
       <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}
@@ -1346,8 +1347,8 @@ export class EfsFolderSave extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-folder-connect"
-              @click=${() => this.host.saving.requestWallet()}
-              >${t('files.save.connectButton')}</wa-button
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
             >`
       }`;
   }
@@ -1368,7 +1369,7 @@ export class EfsFolderSave extends EfsElement {
           ? nothing
           : html`<wa-callout variant="neutral" size="small">
               <span slot="icon">${appIcon('wallet')}</span>
-              <p>${t('files.save.connect')}</p>
+              <p>${walletAsk(this.host, t).message}</p>
             </wa-callout>`
       }
       <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}
@@ -1397,8 +1398,8 @@ export class EfsFolderSave extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-folder-connect"
-              @click=${() => this.host.saving.requestWallet()}
-              >${t('files.save.connectButton')}</wa-button
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
             >`
       }`;
   }
@@ -1532,7 +1533,7 @@ export class EfsFolderSave extends EfsElement {
           ? nothing
           : html`<wa-callout variant="neutral" size="small">
               <span slot="icon">${appIcon('wallet')}</span>
-              <p>${t('files.save.connect')}</p>
+              <p>${walletAsk(this.host, t).message}</p>
             </wa-callout>`
       }
       <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}
@@ -1552,8 +1553,8 @@ export class EfsFolderSave extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-folder-connect"
-              @click=${() => this.host.saving.requestWallet()}
-              >${t('files.save.connectButton')}</wa-button
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
             >`
       }`;
   }
@@ -1751,7 +1752,7 @@ export class EfsFolderSave extends EfsElement {
             ? nothing
             : html`<wa-callout variant="neutral" size="small">
                 <span slot="icon">${appIcon('wallet')}</span>
-                <p>${t('files.save.connect')}</p>
+                <p>${walletAsk(this.host, t).message}</p>
               </wa-callout>`
         }
       </div>
@@ -1772,8 +1773,8 @@ export class EfsFolderSave extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-folder-connect"
-              @click=${() => this.host.saving.requestWallet()}
-              >${t('files.save.connectButton')}</wa-button
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
             >`
       }`;
   }
@@ -2336,8 +2337,8 @@ export class EfsFolderSave extends EfsElement {
                 slot="footer"
                 variant="brand"
                 class="efs-folder-connect"
-                @click=${() => this.host.saving.requestWallet()}
-                >${t('files.save.connectButton')}</wa-button
+                @click=${() => walletAsk(this.host, t).act()}
+                >${walletAsk(this.host, t).label}</wa-button
               >`
         }`;
     }
@@ -2571,8 +2572,8 @@ export class EfsFolderSave extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-folder-connect"
-              @click=${() => this.host.saving.requestWallet()}
-              >${t('files.save.connectButton')}</wa-button
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
             >`
       }`;
   }
@@ -2730,7 +2731,7 @@ export class EfsFolderSave extends EfsElement {
             ? nothing
             : html`<wa-callout variant="neutral" size="small">
                 <span slot="icon">${appIcon('wallet')}</span>
-                <p>${t('files.save.connect')}</p>
+                <p>${walletAsk(this.host, t).message}</p>
               </wa-callout>`
         }
       </div>
@@ -2761,8 +2762,8 @@ export class EfsFolderSave extends EfsElement {
                 slot="footer"
                 variant="brand"
                 class="efs-folder-connect"
-                @click=${() => this.host.saving.requestWallet()}
-                >${t('files.save.connectButton')}</wa-button
+                @click=${() => walletAsk(this.host, t).act()}
+                >${walletAsk(this.host, t).label}</wa-button
               >`
       }`;
   }
@@ -2844,7 +2845,7 @@ export class EfsFolderSave extends EfsElement {
             ? nothing
             : html`<wa-callout variant="neutral" size="small">
               <span slot="icon">${appIcon('wallet')}</span>
-              <p>${t('files.save.connect')}</p>
+              <p>${walletAsk(this.host, t).message}</p>
             </wa-callout>`
         }
       </div>
@@ -2891,8 +2892,8 @@ export class EfsFolderSave extends EfsElement {
             slot="footer"
             variant="brand"
             class="efs-folder-connect"
-            @click=${() => this.host.saving.requestWallet()}
-            >${t('files.save.connectButton')}</wa-button
+            @click=${() => walletAsk(this.host, t).act()}
+            >${walletAsk(this.host, t).label}</wa-button
           >`
       }`;
   }
@@ -2938,7 +2939,7 @@ export class EfsFolderSave extends EfsElement {
             ? nothing
             : html`<wa-callout variant="neutral" size="small">
                 <span slot="icon">${appIcon('wallet')}</span>
-                <p>${t('files.save.connect')}</p>
+                <p>${walletAsk(this.host, t).message}</p>
               </wa-callout>`
         }
       </div>
@@ -2972,8 +2973,8 @@ export class EfsFolderSave extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-folder-connect"
-              @click=${() => this.host.saving.requestWallet()}
-              >${t('files.save.connectButton')}</wa-button
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
             >`
       }`;
   }
@@ -3590,7 +3591,7 @@ export class EfsFolderSave extends EfsElement {
           const privateHost = s.code === 'PRIVATE_HOST';
           const badLocator = s.code === 'BAD_LOCATOR' || privateHost;
           const message = noWallet
-            ? t('files.save.connect')
+            ? walletAsk(this.host, t).message
             : s.code === 'NOT_READY'
               ? t('files.save.notReady')
               : intoItself
@@ -3645,8 +3646,8 @@ export class EfsFolderSave extends EfsElement {
                 ? html`<wa-button
                     slot="footer"
                     variant="brand"
-                    @click=${() => this.host.saving.requestWallet()}
-                    >${t('files.save.connectButton')}</wa-button
+                    @click=${() => walletAsk(this.host, t).act()}
+                    >${walletAsk(this.host, t).label}</wa-button
                   >`
                 : relink
                   ? html`<wa-button
@@ -3716,7 +3717,7 @@ export class EfsFolderSave extends EfsElement {
               : hold?.kind === 'held'
                 ? t('files.save.held')
                 : hold?.kind === 'wallet'
-                  ? t('files.save.connect')
+                  ? walletAsk(this.host, t).message
                   : hold?.kind === 'account'
                     ? t('files.save.accountChanged', {
                         connected: shortAccount(hold.connected),
@@ -3800,8 +3801,8 @@ export class EfsFolderSave extends EfsElement {
                     slot="footer"
                     variant="brand"
                     class="efs-folder-connect"
-                    @click=${() => this.host.saving.requestWallet()}
-                    >${t('files.save.connectButton')}</wa-button
+                    @click=${() => walletAsk(this.host, t).act()}
+                    >${walletAsk(this.host, t).label}</wa-button
                   >`
                 : prepareAgain && s.phase === 'review'
                   ? html`<wa-button

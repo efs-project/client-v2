@@ -6,7 +6,9 @@
 // (anvil #2, a dev account), outside it, connects, saves a text file in the folder, then votes on
 // the poll, so the wallet ends on the count chain. The app still reads as Joseph: his file is
 // still listed and "yours", the view chip still starts with "You", and the poll says "Your vote".
-// Only a save says to switch back, and sends nothing until the wallet is on the files chain again.
+// Only a save says to switch back, in the same words everywhere (the editor, Start a poll, New
+// folder: never "Connect a wallet", since he is connected), and sends nothing until the wallet is
+// on the files chain again and he goes on. Switching back reads nothing again on the files chain.
 //
 // Live only: replay has no transcript of the second chain (the page reaches it directly).
 
@@ -18,7 +20,7 @@ import { TEST_SCOPE } from '../../tools/seed/engine.ts';
 import { allowInTestGate, pollContracts } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { editor, expect, objectLink, preview } from './edit-support.ts';
-import { addNew, dialog, entries, row } from './folder-support.ts';
+import { addNew, dialog, entries, row, send } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -56,6 +58,13 @@ const configFor = (counts: LocalCountChainRun) => ({
   ],
 });
 
+/** The save line while the wallet is on another network: the editor's words, everywhere. */
+const switchToSave = new RegExp(
+  `Your wallet is on another network\\. Switch it to\\W+${FILES_LABEL}\\W+to save\\.`,
+);
+/** The button that fixes it: the wallet dialog's words. */
+const switchWallet = new RegExp(`Switch wallet to\\W+${FILES_LABEL}`);
+
 /** The view chip, in the path bar's end slot. */
 const chip = (page: Page) =>
   page.locator('.efs-pathbar-end efs-lens-control wa-button.efs-lens-button');
@@ -89,6 +98,13 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     // 1440 px: the folder's panes (Governance a tab among them), Files and the Preview.
     await page.setViewportSize({ width: 1440, height: 900 });
     await chain.attach(page);
+    // The page's reads on the files chain (eth_call), to show a network switch repeats none.
+    const filesReads: string[] = [];
+    page.on('request', (r) => {
+      const body = r.postData();
+      if (r.url().startsWith('http://127.0.0.1:8545') && body?.includes('"eth_call"'))
+        filesReads.push(body);
+    });
     await serveConfig(page, configFor(counts));
     await serveDeployment(page, chain.deployment);
     await page.goto(`./#/${objectLink(chain.ids['pack.gallery'] as string)}`);
@@ -160,11 +176,7 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Mine.\n');
     await press(preview(page).locator('wa-button.efs-edit-start'));
     await editor(page).locator('textarea.efs-edit-text').fill('Mine, again.\n');
-    await expect(editor(page).locator('.efs-edit-wallet')).toContainText(
-      new RegExp(
-        `Your wallet is on another network\\. Switch it to\\W+${FILES_LABEL}\\W+to save\\.`,
-      ),
-    );
+    await expect(editor(page).locator('.efs-edit-wallet')).toContainText(switchToSave);
     const sendsAtSwitch = chain.rpcSends.length;
     // Review waits for the switch; "Open wallet" offers it. Nothing planned, nothing sent.
     await expect(editor(page).locator('wa-button.efs-edit-review-button')).toHaveAttribute(
@@ -174,20 +186,66 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     await expect(page.locator('wa-dialog.efs-wallet-dialog')).toHaveAttribute('open', '');
     await expect(page.locator('wa-dialog.efs-edit-review[open]')).toHaveCount(0);
     expect(chain.rpcSends.length).toBe(sendsAtSwitch);
-    const back = page
-      .locator('wa-dialog.efs-wallet-dialog wa-button')
-      .filter({ hasText: new RegExp(`Switch wallet to\\W+${FILES_LABEL}`) });
-    await press(back);
-    await expect(back).toHaveCount(0);
+    // Not switched here: the dialog closes with the wallet still on the count chain.
     await page.keyboard.press('Escape');
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).not.toHaveAttribute('open');
+    chain.step('The editor: "Switch it to Testnet to save"; Open wallet; nothing sent');
+
+    // The folder dialogs say the same, never "Connect a wallet" (he is connected): Start a poll…
+    await addNew(page, 'efs-start-poll');
+    const pollForm = page.locator('efs-files-poll-start wa-dialog.efs-poll-start');
+    await expect(pollForm).toHaveAttribute('open', '');
+    await expect(pollForm).toContainText(switchToSave);
+    await expect(pollForm).not.toContainText('Connect a wallet');
+    await expect(pollForm.locator('wa-button.efs-poll-start-connect')).toHaveText(switchWallet);
+    await expect(pollForm.locator('wa-button.efs-poll-start-review')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(pollForm).not.toHaveAttribute('open');
+    expect(chain.rpcSends.length).toBe(sendsAtSwitch);
+
+    // …and New folder, whose "Switch wallet to Testnet" switches (one prompt) and sends nothing:
+    // the dialog then offers Review, and only the person's Review and Send save.
+    await addNew(page, 'efs-new-folder');
+    await dialog(page).locator('wa-input.efs-folder-name input').fill('later');
+    await expect(dialog(page)).toContainText(switchToSave);
+    await expect(dialog(page)).not.toContainText('Connect a wallet');
+    const switchButton = dialog(page).locator('wa-button.efs-folder-connect');
+    await expect(switchButton).toHaveText(switchWallet);
+    await expect(dialog(page).locator('wa-button.efs-folder-review')).toHaveCount(0);
+    await chain.idle(500);
+    const readsAtSwitch = filesReads.length;
+    expect(readsAtSwitch, 'the page reads the files chain (the counter sees them)').toBeGreaterThan(
+      0,
+    );
+    await press(switchButton);
+    await expect(switchButton).toHaveCount(0);
+    await expect(dialog(page)).not.toContainText(switchToSave);
+    await expect(dialog(page).locator('wa-button.efs-folder-review')).toBeVisible();
+    await chain.idle(500);
+    expect(chain.rpcSends.length).toBe(sendsAtSwitch);
+    // The reader didn't change, so nothing listed is read again: no read on the files chain.
+    expect(filesReads.slice(readsAtSwitch)).toEqual([]);
+    // Still his: the row and the chip, as before the switch.
+    await expect(row(page, MINE).locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(shown(page)).toHaveText(/^\s*You,/);
+    chain.step('Start a poll and New folder: "Switch wallet to Testnet"; switching sends nothing');
+
+    await press(dialog(page).locator('wa-button.efs-folder-review'));
+    await press(send(page));
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'later')).toBeVisible();
+    expect(chain.rpcSends.length).toBe(sendsAtSwitch + 1);
+    chain.step('New folder: Review and Send, one send on the files chain');
+
+    // The edit kept its text through all this; now it saves too.
     await expect(editor(page).locator('.efs-edit-wallet')).toHaveCount(0);
     await press(editor(page).locator('wa-button.efs-edit-review-button'));
     await expect(review).toHaveAttribute('open', '');
     await press(review.locator('wa-button.efs-review-send'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Mine, again.\n');
-    expect(chain.rpcSends.length).toBe(sendsAtSwitch + 1);
+    expect(chain.rpcSends.length).toBe(sendsAtSwitch + 2);
     await expect(entries(page).locator('.efs-entry', { hasText: MINE })).toHaveCount(1);
-    chain.step('A save asks to switch back; once switched, it saves on the files chain');
+    chain.step('The edit: Review and Send, one more send on the files chain');
   } finally {
     counts?.stop();
     await chain.finish();

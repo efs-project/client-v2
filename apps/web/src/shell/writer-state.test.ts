@@ -131,5 +131,29 @@ describe('createWriterSession', () => {
       follower.get();
       expect(seen).toEqual([ACCOUNT, `0x${'cd'.repeat(20)}`]);
     });
+
+    it('the same address in another case is the same value, and notifies no one', () => {
+      const { reader, wallet, session } = setup();
+      reader.set(verified);
+      const o = option();
+      wallet.set(connected(31337, o));
+      const seen: (string | undefined)[] = [];
+      const follower = computed(() => {
+        seen.push(session.readingAccount.get());
+        return seen.length;
+      });
+      follower.get();
+      // After a network switch the wallet reports it checksummed (upper-case letters here).
+      const otherCase = `0x${'AB'.repeat(20)}`;
+      wallet.set(connected(1, o, otherCase));
+      follower.get();
+      expect(session.readingAccount.get()).toBe(ACCOUNT);
+      expect(seen).toEqual([ACCOUNT]);
+      // The save check still follows the wallet's own form (the writer signs with it).
+      wallet.set(connected(31337, o, otherCase));
+      expect(session.availability.get()).toEqual({ status: 'READY', account: otherCase });
+      follower.get();
+      expect(seen).toEqual([ACCOUNT]);
+    });
   });
 });

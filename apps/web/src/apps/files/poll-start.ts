@@ -44,6 +44,7 @@ import {
   type StartGate,
 } from './poll-start-model.ts';
 import { WIKI_POLL } from './polls.ts';
+import { walletAsk } from './wallet-ask.ts';
 
 /** The poll is ready to review: the folder dialog takes it from here (listing.ts). */
 export const POLL_START_EVENT = 'efs-poll-start';
@@ -615,7 +616,7 @@ export class EfsFilesPollStart extends EfsElement {
             ? nothing
             : html`<wa-callout variant="neutral" size="small">
                 <span slot="icon">${appIcon('wallet')}</span>
-                <p>${t('files.save.connect')}</p>
+                <p>${walletAsk(this.host, t).message}</p>
               </wa-callout>`
         }
       </div>
@@ -636,8 +637,8 @@ export class EfsFilesPollStart extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-poll-start-connect"
-              @click=${() => this.host.saving.requestWallet()}
-              >${t('files.save.connectButton')}</wa-button
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
             >`
       }`;
   }

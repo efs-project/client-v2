@@ -57,6 +57,7 @@ import {
   type ThreadSourceLoader,
 } from './thread-source.ts';
 import { commentAuthor, commentBody, morePeopleLine, noThread } from './thread-view.ts';
+import { walletAsk } from './wallet-ask.ts';
 
 /** Counts thread elements, for unique heading ids. */
 let threads = 0;
@@ -518,8 +519,8 @@ export class EfsFilesThread extends EfsElement {
             : html`<wa-button
                 size="s"
                 class="efs-comment-connect"
-                @click=${() => this.host.saving.requestWallet()}
-                >${t(a.status === 'WRONG_CHAIN' ? 'files.poll.switch' : 'files.thread.connect')}</wa-button
+                @click=${() => walletAsk(this.host, t).act()}
+                >${a.status === 'WRONG_CHAIN' ? walletAsk(this.host, t).label : t('files.thread.connect')}</wa-button
               >`
         }
       </div>
