@@ -57,6 +57,8 @@ import type {
 } from './folder-save.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
+import type { EfsFilesPollStart } from './poll-start.ts';
+import { choiceFiles } from './poll-start-model.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel } from './who.ts';
@@ -272,6 +274,7 @@ export class EfsFilesListing extends EfsElement {
           this.nav.back(0);
           this.nav.reachedStart(undefined);
           this.querySelector<EfsFolderSave>('efs-files-folder-save')?.dismiss();
+          this.querySelector<EfsFilesPollStart>('efs-files-poll-start')?.dismiss();
         });
       }
       // Lists only while the person browses: at the realm's root, at a folder's link, or once they
@@ -1223,6 +1226,12 @@ export class EfsFilesListing extends EfsElement {
               @click=${() => this.querySelector<HTMLInputElement>('input.efs-upload-input')?.click()}
               ><span slot="start">${appIcon('upload')}</span>${t('files.new.upload')}</wa-button
             >
+            <wa-button
+              size="s"
+              class="efs-start-poll"
+              @click=${() => this.#startPoll(folder, s?.phase === 'page' ? s : undefined)}
+              ><span slot="start">${appIcon('check-to-slot')}</span>${t('files.pollStart.action')}</wa-button
+            >
             <input
               type="file"
               class="efs-upload-input"
@@ -1303,7 +1312,10 @@ export class EfsFilesListing extends EfsElement {
     const s = this.#state.get();
     // A shared path nobody has put anything at yet is an empty page: the first write registers it.
     const place = s?.phase === 'page' ? s.folder : undefined;
-    return html`${this.#content()}<efs-files-folder-save
+    return html`${this.#content()}<efs-files-poll-start
+        @efs-poll-start=${this.#onPollStart}
+        .host=${this.host}
+      ></efs-files-poll-start><efs-files-folder-save
         @efs-folder-saved=${this.#onSaved}
         @efs-compose=${this.#onCompose}
         @efs-folder-focus-lost=${this.#onFocusLost}
@@ -1376,6 +1388,29 @@ export class EfsFilesListing extends EfsElement {
     const type = uploadMediaType(bytes, file.type, normalizeMediaType);
     this.#ask({ ...base, bytes, mediaType: type.mediaType, typeFrom: type.from });
   }
+
+  /**
+   * Start a poll (start-a-poll.md): the form, with the files listed here so far as what its choices
+   * can stand for. Present wherever writes are, Governance empty or not; the form says why when
+   * this network can't count a poll.
+   */
+  #startPoll(folder: ParentRef, s: Extract<PaneState, { phase: 'page' }> | undefined): void {
+    const key = this.#keyOf(folder);
+    if (!s || !key) return;
+    this.querySelector<EfsFilesPollStart>('efs-files-poll-start')?.open({
+      folder,
+      key: key.toLowerCase(),
+      folderName: this.#folderName(),
+      ...(s.unregistered ? { newPath: true } : {}),
+      files: choiceFiles(s.rows),
+    });
+  }
+
+  /** The poll's file, ready to review: the folder dialog plans and sends it. */
+  #onPollStart = (event: Event): void => {
+    event.stopPropagation();
+    this.#ask((event as CustomEvent<FolderAsk>).detail);
+  };
 
   /** "New text file", named in the dialog: the Preview's editor writes it, here. */
   #onCompose = (event: Event): void => {

@@ -1305,6 +1305,51 @@ efs-files-folder-view {
   margin: 0;
 }
 
+/* Start a poll (start-a-poll.md): the form's choices, each its words, its file and its moves. */
+.efs-poll-start-choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.efs-poll-start-choices > legend {
+  padding: 0;
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.efs-poll-start-list,
+.efs-poll-start-choices > p,
+.efs-poll-start-intro {
+  margin: 0;
+}
+
+.efs-poll-start-list {
+  list-style: none;
+  padding: 0;
+}
+
+.efs-poll-start-choice {
+  padding-block-start: var(--wa-space-s);
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.efs-poll-start-choice-actions wa-button::part(label) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+}
+
+.efs-poll-start-question,
+.efs-poll-start-choices-review {
+  overflow-wrap: anywhere;
+}
+
+.efs-poll-start-review ol {
+  margin: 0;
+  padding-inline-start: var(--wa-space-l);
+}
+
 /* A poll's facts (who asked, who can vote, what it decides, standing): the shared facts list,
    measured by the poll's own width, so a narrow Governance pane stacks each term above its value. */
 .efs-poll-facts-box {

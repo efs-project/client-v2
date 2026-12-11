@@ -96,6 +96,7 @@ import {
 import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import type { PollShown } from './poll-start-model.ts';
 import {
   batchId,
   checkBatch,
@@ -340,6 +341,21 @@ export type FolderAsk =
       readonly typeFrom: 'signature' | 'text' | 'unknown' | 'browser';
     }
   | { readonly kind: 'rename'; readonly from: EntryRef }
+  /**
+   * Start a poll (start-a-poll.md): the poll file's bytes, made by the SDK (encodePoll) from the
+   * form, under its name (`<name>.poll.json`). Planned as soon as the dialog opens; the review
+   * shows the poll as the form put it (`shown`), beside the file, its place and the cost.
+   */
+  | {
+      readonly kind: 'poll';
+      readonly folder: ParentRef;
+      readonly folderName: string;
+      /** The place is a shared path not yet registered: the poll registers it (said in review). */
+      readonly newPath?: boolean;
+      readonly name: string;
+      readonly bytes: Uint8Array;
+      readonly shown: PollShown;
+    }
   /** One entry, or a selection, all from the folder on screen. */
   | {
       readonly kind: 'move';
@@ -810,6 +826,14 @@ export class EfsFolderSave extends EfsElement {
         return uploadRequest(ask, name, uploadBytes(ask));
       case 'rename':
         return { kind: 'rename', from: ask.from, to: name };
+      case 'poll':
+        return {
+          kind: 'createFile',
+          folder: ask.folder,
+          name: ask.name,
+          content: ask.bytes,
+          mediaType: 'application/json',
+        };
       case 'move':
         throw new Error('a move is planned from the picker (#moveHere)');
       case 'remove':
@@ -3057,6 +3081,47 @@ export class EfsFolderSave extends EfsElement {
       </dl>`;
   }
 
+  /**
+   * A poll's review (start-a-poll.md): the file and its place, then the poll as written (its
+   * question, each choice with the file it stands for, who can vote and where it is counted), then
+   * where it will show. The cost is the review's own, below, as for any save.
+   */
+  #pollReview(r: CreateFileReview, ask: Extract<FolderAsk, { kind: 'poll' }>, instead: unknown) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const p = ask.shown;
+    return html`<div class="wa-stack wa-gap-s efs-poll-start-review">
+      <p>${t('files.pollStart.review.saves', { name: r.name, folder: ask.folderName })}</p>
+      ${
+        ask.newPath
+          ? html`<p class="efs-review-new-path">
+              ${t('files.path.registers', { path: pathShown(ask.folder) ?? ask.folderName })}
+            </p>`
+          : nothing
+      }
+      <dl class="efs-facts efs-poll-start-facts">
+        <dt>${t('files.pollStart.review.question')}</dt>
+        <dd class="efs-poll-start-question" translate="no" dir="auto">${p.question}</dd>
+        <dt>${t('files.pollStart.review.choices')}</dt>
+        <dd>
+          <ol class="efs-poll-start-choices">
+            ${p.choices.map(
+              (c) =>
+                html`<li>${t('files.pollStart.review.choice', { label: c.label, file: c.file })}</li>`,
+            )}
+          </ol>
+        </dd>
+        <dt>${t('files.pollStart.review.who')}</dt>
+        <dd class="efs-poll-start-who">
+          ${t(p.who.id, p.who.values)}
+          ${p.countedOn ? html` ${t('files.pollStart.gate.countedOn', { network: p.countedOn })}` : nothing}
+        </dd>
+      </dl>
+      <p>${t('files.upload.size', { size: Number(r.size) })}</p>
+      ${instead}
+      <p class="efs-quiet">${t('files.pollStart.review.after')}</p>
+    </div>`;
+  }
+
   #reviewLines(ask: FolderAsk, plan: Planned) {
     const t = this.host.translator.t.bind(this.host.translator);
     const r = plan.review;
@@ -3152,6 +3217,7 @@ export class EfsFolderSave extends EfsElement {
           }`;
       }
       case 'efs.createFileReview':
+        if (ask.kind === 'poll') return this.#pollReview(r, ask, instead(r, r.name));
         if (r.layout === 'external') return this.#linkReview(r, ask);
         return html`<p>
             ${t('files.upload.review', { name: r.name, folder: ask.kind === 'upload' ? ask.folderName : '' })}
@@ -3372,27 +3438,29 @@ export class EfsFolderSave extends EfsElement {
                   ? ask.back
                     ? 'files.adopt.backTitle'
                     : 'files.adopt.title'
-                  : ask?.kind === 'rename'
-                    ? 'files.rename.title'
-                    : ask?.kind === 'move'
-                      ? 'files.move.title'
-                      : ask?.kind === 'restore'
-                        ? 'files.restore'
-                        : ask?.kind === 'unhide'
-                          ? 'files.unhide.title'
-                          : ask?.kind === 'hide'
-                            ? 'files.hide.title'
-                            : ask?.kind === 'tag'
-                              ? 'files.tag.title'
-                              : ask?.kind === 'comment'
-                                ? 'files.thread.reviewTitle'
-                                : ask?.kind === 'label'
-                                  ? 'files.label.title'
-                                  : ask?.kind === 'join'
-                                    ? ask.how === 'same'
-                                      ? 'files.join.sameTitle'
-                                      : 'files.join.underTitle'
-                                    : 'files.remove.title';
+                  : ask?.kind === 'poll'
+                    ? 'files.pollStart.title'
+                    : ask?.kind === 'rename'
+                      ? 'files.rename.title'
+                      : ask?.kind === 'move'
+                        ? 'files.move.title'
+                        : ask?.kind === 'restore'
+                          ? 'files.restore'
+                          : ask?.kind === 'unhide'
+                            ? 'files.unhide.title'
+                            : ask?.kind === 'hide'
+                              ? 'files.hide.title'
+                              : ask?.kind === 'tag'
+                                ? 'files.tag.title'
+                                : ask?.kind === 'comment'
+                                  ? 'files.thread.reviewTitle'
+                                  : ask?.kind === 'label'
+                                    ? 'files.label.title'
+                                    : ask?.kind === 'join'
+                                      ? ask.how === 'same'
+                                        ? 'files.join.sameTitle'
+                                        : 'files.join.underTitle'
+                                      : 'files.remove.title';
     const many = (ask?.kind === 'remove' || ask?.kind === 'move') && ask.entries.length > 1;
     const first =
       ask?.kind === 'remove' || ask?.kind === 'move' ? ask.entries[0]?.entry : undefined;
