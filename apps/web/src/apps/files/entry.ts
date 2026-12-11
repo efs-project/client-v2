@@ -51,14 +51,19 @@ const DEFAULT_LAYOUT: PaneLayout = {
 
 /**
  * Minimum widths side by side, in rem. Files: a file name of about 24 characters on one line with
- * its kind and size beside it. Files is the list (it keeps its own width); the others read, and
- * share what is left (pane-host.ts, Material 3's fixed and flexible panes). Where they don't all
- * fit, the first ones share a pane as tabs (pane-widths.ts): at 1280 px beside the navigation
- * (about 61 rem), Overview, Wiki and Governance share one (16 rem, their widest) beside Files (26)
- * and the Preview (18), with two 4px dividers; Overview and Files alone sit side by side down to
- * 1024 px.
+ * its kind and size beside it. Where they don't all fit, the first ones share a pane as tabs
+ * (pane-widths.ts): at 1280 px beside the navigation (about 61 rem), Overview, Wiki and Governance
+ * share one (16 rem, their widest) beside Files (26) and the Preview (18), with two 4px dividers;
+ * Overview and Files alone sit side by side down to 1024 px.
  */
 const MIN_REM = { overview: 15, wiki: 16, governance: 16, files: 26, preview: 18 } as const;
+
+/**
+ * The prose panes' cap side by side, in rem: a 70ch line (app.css) and the pane's padding. Never
+ * more than they can use (James, 2026-12-10: Files sat narrow beside empty space): Files beside
+ * the Preview keeps 412 px and the Preview takes the rest; without a Preview, Files does.
+ */
+const PROSE_MAX_REM = 42;
 
 /**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
@@ -361,6 +366,7 @@ export const entry: AppEntry = {
           id: 'overview',
           title: 'files.overview.title',
           minRem: MIN_REM.overview,
+          maxRem: PROSE_MAX_REM,
           create: (s) => overview(host, shared, s),
         },
       ],
@@ -370,6 +376,7 @@ export const entry: AppEntry = {
           id: 'wiki',
           title: 'files.wiki.title',
           minRem: MIN_REM.wiki,
+          maxRem: PROSE_MAX_REM,
           create: (s) => wiki(host, shared, s),
         },
       ],
@@ -379,6 +386,7 @@ export const entry: AppEntry = {
           id: 'governance',
           title: 'files.governance.title',
           minRem: MIN_REM.governance,
+          maxRem: PROSE_MAX_REM,
           create: (s) => governance(host, shared, s),
         },
       ],
