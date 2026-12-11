@@ -786,6 +786,8 @@
   "files.thread.unreadable": "⟦Ţĥíš çóɱɱéñţ çóúļðñ'ţ ƀé ŕéáð.·········⟧",
   "files.thread.authorUnknown": "⟦Áúţĥóŕ úñķñóŵñ·····⟧",
   "files.thread.morePeople": "⟦Þóšţéð ƀý ɱóŕé þéóþļé ţĥáñ šĥóŵñ ĥéŕé.············⟧",
+  "files.thread.morePeopleShow": "⟦Šĥóŵ ɱóŕé···⟧",
+  "files.thread.morePeopleFailed": "⟦Çóúļðñ'ţ ŕéáð ɱóŕé þéóþļé ŕíĝĥţ ñóŵ.···········⟧",
   "files.thread.nameRefused": "⟦Ţĥíš þóļļ'š ñáɱé çáñ'ţ ñáɱé á ðíšçúššíóñ:·············⟧",
   "files.thread.personal": "⟦Ðíšçúššíóñ íšñ'ţ áṽáíļáƀļé ƒóŕ þóļļš íñ á þéŕšóñáļ ƒóļðéŕ ýéţ.···················⟧",
   "files.thread.label": "⟦Ýóúŕ çóɱɱéñţ····⟧",

@@ -8,13 +8,16 @@
 //   that isn't known says so. UNKNOWN says it couldn't be read (with Try again), never "none".
 // - A failed More keeps the rows shown and says so; a cursor gone stale reads from the start.
 // - Rows are (author, text record) pairs: the same text by two authors is two comments.
+// - A text whose authors weren't all read (authors PARTIAL) says so once, under its last row, with
+//   "Show more": textAuthorsAt from the row's authorsNext adds the further authors as rows of that
+//   text, keyed (id, author); a further authorsNext keeps the button, a failure says so.
 // - Everyone's comments are shown by default (James's rules review). Where the poll's gate is
 //   VERIFIED_HUMANS, verified authors carry a small "Verified" mark and a switch ("Verified humans
 //   only", off by default) lists theirs only; elsewhere (a local chain's TEST gate) no marks and
 //   no switch.
 
 import type { Efs, Lens } from '@efs/sdk';
-import type { TextRow, TextsPage, TopicCursor } from '@efs/sdk/tags';
+import type { LookupCursor, TextRow, TextsPage, TopicCursor } from '@efs/sdk/tags';
 import type { ThreadReason, ThreadSource } from './thread-source.ts';
 
 export type ThreadState =
@@ -208,6 +211,84 @@ export function morePeopleRows(rows: readonly TextRow[]): ReadonlySet<string> {
   for (const row of rows)
     if (row.authors === 'PARTIAL') last.set(row.id.toLowerCase(), rowKey(row));
   return new Set(last.values());
+}
+
+/** "Show more" under a text posted by more people than shown: its read-on, per text. */
+export type AuthorsMore =
+  | { readonly status: 'loading' }
+  | { readonly status: 'failed'; readonly reason: ThreadReason };
+
+/** One read-on of a text's authors: who else says yes, and where to read on from, if anywhere. */
+export type AuthorsPage =
+  | {
+      readonly status: 'ok';
+      readonly authors: readonly NonNullable<TextRow['author']>[];
+      readonly next?: LookupCursor;
+    }
+  | { readonly status: 'failed'; readonly reason: ThreadReason };
+
+/**
+ * Reads on a text's authors from its row's authorsNext (textAuthorsAt). Resolves undefined when
+ * `signal` aborted, or for a row with nowhere to read on from. Throws as the source does.
+ */
+export async function readMoreAuthors(
+  source: ThreadSource,
+  efs: Efs,
+  words: readonly string[],
+  row: TextRow,
+  signal: AbortSignal,
+): Promise<AuthorsPage | undefined> {
+  if (!row.authorsNext) return undefined;
+  const page = await source.textAuthorsAt(efs, words, row.id, { cursor: row.authorsNext, signal });
+  if (signal.aborted) return undefined;
+  if (page.status === 'UNKNOWN' || page.status === 'INVALID')
+    return { status: 'failed', reason: page.reason };
+  // ABSENT_PROVEN never answers a text's authors; were it to, there is nobody more to show.
+  if (page.status !== 'PRESENT') return { status: 'ok', authors: [] };
+  return {
+    status: 'ok',
+    authors: page.rows,
+    ...(!page.finished && page.next ? { next: page.next } : {}),
+  };
+}
+
+/**
+ * The rows with a text's further authors added: one row each, keyed (id, author), right after the
+ * text's last row, never one already held. With a further `next` every row of the text keeps
+ * authors PARTIAL and reads on from it (the button stays); without one the text's authors are all
+ * read: PARTIAL goes, and a row with no author found gives way to the authors now read.
+ */
+export function addAuthors(
+  rows: readonly TextRow[],
+  id: TextRow['id'],
+  page: Extract<AuthorsPage, { status: 'ok' }>,
+): TextRow[] {
+  const same = (r: TextRow) => r.id.toLowerCase() === id.toLowerCase();
+  const last = rows.findLastIndex(same);
+  const template = rows[last];
+  if (!template) return [...rows];
+  const { authors: _a, authorsNext: _n, ...base } = template;
+  const tail = page.next ? { authors: 'PARTIAL' as const, authorsNext: page.next } : {};
+  const seen = new Set(rows.map(rowKey));
+  const added: TextRow[] = [];
+  for (const author of page.authors) {
+    const r: TextRow = { ...base, author, ...tail };
+    if (seen.has(rowKey(r))) continue;
+    seen.add(rowKey(r));
+    added.push(r);
+  }
+  const anyAuthor = added.length > 0 || rows.some((r) => same(r) && r.author !== undefined);
+  const out: TextRow[] = [];
+  rows.forEach((r, i) => {
+    if (same(r)) {
+      if (!(r.author === undefined && anyAuthor)) {
+        const { authors: _x, authorsNext: _y, ...plain } = r;
+        out.push({ ...plain, ...tail });
+      }
+    } else out.push(r);
+    if (i === last) out.push(...added);
+  });
+  return out;
 }
 
 /** What the comment box says about the text typed so far, and whether it may go to review. */

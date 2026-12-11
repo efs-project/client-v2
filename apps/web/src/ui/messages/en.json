@@ -786,6 +786,8 @@
   "files.thread.unreadable": "This comment couldn't be read.",
   "files.thread.authorUnknown": "Author unknown",
   "files.thread.morePeople": "Posted by more people than shown here.",
+  "files.thread.morePeopleShow": "Show more",
+  "files.thread.morePeopleFailed": "Couldn't read more people right now.",
   "files.thread.nameRefused": "This poll's name can't name a discussion:",
   "files.thread.personal": "Discussion isn't available for polls in a personal folder yet.",
   "files.thread.label": "Your comment",

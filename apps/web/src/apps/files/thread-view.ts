@@ -1,8 +1,9 @@
 // Pieces of the thread's view (thread.ts), kept apart so unit tests can read their templates.
 
 import type { TextRow } from '@efs/sdk/tags';
-import { html } from '../../ui/element.ts';
+import { html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
+import type { AuthorsMore } from './thread-model.ts';
 import type { CommentThread } from './thread-source.ts';
 
 /**
@@ -30,9 +31,34 @@ export function commentAuthor(
     : html`<span translate="no" dir="auto">${nameOf ? nameOf(row.author) : row.author}</span>`;
 }
 
-/** Under a text whose authors weren't all read (authors PARTIAL): it may have more rows. */
-export function morePeopleLine(t: Translator['t']) {
-  return html`<p class="efs-quiet efs-comment-more-people">${t('files.thread.morePeople')}</p>`;
+/**
+ * Under a text whose authors weren't all read (authors PARTIAL): it may have more rows. With
+ * `show` (the row has an authorsNext to read on from), a "Show more" button; while it reads, the
+ * button is busy; after a failed read, "Try again" and a line that says so.
+ */
+export function morePeopleLine(
+  t: Translator['t'],
+  show?: { readonly more: AuthorsMore | undefined; readonly onShow: () => void },
+) {
+  const line = html`<p class="efs-quiet efs-comment-more-people">${t('files.thread.morePeople')}</p>`;
+  if (!show) return line;
+  const failed = show.more?.status === 'failed';
+  return html`${line}
+    <div class="wa-cluster wa-gap-xs efs-comment-more-people-show">
+      <wa-button
+        size="s"
+        appearance="outlined"
+        class="efs-comment-more-people-button"
+        ?loading=${show.more?.status === 'loading'}
+        @click=${show.onShow}
+        >${t(failed ? 'files.thread.moreAgain' : 'files.thread.morePeopleShow')}</wa-button
+      >
+      ${
+        failed
+          ? html`<span class="efs-quiet" role="status">${t('files.thread.morePeopleFailed')}</span>`
+          : nothing
+      }
+    </div>`;
 }
 
 /**

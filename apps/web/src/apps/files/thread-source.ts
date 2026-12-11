@@ -8,13 +8,22 @@
 // - A comment is one save (planTextTag: the text/1 record, published if new, and the author's TAG
 //   of it at the topic, effect "tags.tag"), reviewed and approved like every other save.
 // - A thread is read through the Everyone view (textsAt), in the poll's Lens, newest first, in pages.
+//   A text whose authors weren't all read reads on with textAuthorsAt (its row's authorsNext).
 //
 // The source is injected (ThreadSource) so the model is unit-tested on a fake with the SDK's own
 // types; production loads the SDK's functions lazily (the SDK stays out of the startup set).
 
 import type { Efs } from '@efs/sdk';
 import type { ParentRef } from '@efs/sdk/files';
-import type { planTextTag, TextRow, TextsOpts, TextsPage, TopicPlace } from '@efs/sdk/tags';
+import type {
+  LookupPage,
+  planTextTag,
+  TextAuthorsOpts,
+  TextRow,
+  TextsOpts,
+  TextsPage,
+  TopicPlace,
+} from '@efs/sdk/tags';
 
 /** The reason a thread read says UNKNOWN with (the SDK's Reason fits it; the client's own too). */
 export interface ThreadReason {
@@ -27,6 +36,13 @@ export interface ThreadReason {
 export interface ThreadSource {
   readonly planTextTag: typeof planTextTag;
   textsAt(efs: Efs, topic: TopicPlace, o: TextsOpts): Promise<TextsPage>;
+  /** A text's authors at the topic, read on from a row's authorsNext (the SDK's textAuthorsAt). */
+  textAuthorsAt(
+    efs: Efs,
+    topic: TopicPlace,
+    id: TextRow['id'],
+    o: TextAuthorsOpts,
+  ): Promise<LookupPage<NonNullable<TextRow['author']>>>;
   /** The text Type's byte limit (the SDK's TEXT_MAX_BYTES). */
   readonly TEXT_MAX_BYTES: number;
   /** A text's size as the chain counts it (the SDK's textBytes). */
@@ -42,6 +58,7 @@ export const loadThreadSource: ThreadSourceLoader = async () => {
   return {
     planTextTag: tags.planTextTag,
     textsAt: tags.textsAt,
+    textAuthorsAt: tags.textAuthorsAt,
     TEXT_MAX_BYTES: tags.TEXT_MAX_BYTES,
     textBytes: (text) => tags.textBytes(text),
   };

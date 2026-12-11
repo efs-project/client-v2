@@ -1,16 +1,25 @@
 import type { Efs, Lens, PrincipalId } from '@efs/sdk';
-import type { TextRow, TextsOpts, TextsPage, TopicCursor } from '@efs/sdk/tags';
+import type {
+  LookupCursor,
+  LookupPage,
+  TextRow,
+  TextsOpts,
+  TextsPage,
+  TopicCursor,
+} from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
 import { nothing } from '../../ui/element.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import { refusalMessage } from './folder-requests.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
 import {
+  addAuthors,
   appendRows,
   composerCheck,
   continueThread,
   filterInEffect,
   morePeopleRows,
+  readMoreAuthors,
   rowKey,
   shownRows,
   startThread,
@@ -56,6 +65,13 @@ const atOf = (c: TopicCursor | undefined) => (c as unknown as { at?: number } | 
 
 /** The SDK's cap on the authors listed per text: past it the page is PARTIAL. */
 const AUTHORS_MAX = 64;
+/** A fake authors cursor: the text, and where its next authors start. */
+const authorsCur = (id: string, at: number) =>
+  ({ v: 1, query: id, next: at }) as unknown as LookupCursor;
+const authorsAtOf = (c: LookupCursor | undefined) =>
+  (c as unknown as { next?: number } | undefined)?.next ?? 0;
+/** A principal by number (many authors of one text). */
+const who = (n: number) => `0x${(0x1000 + n).toString(16).padStart(64, '0')}` as PrincipalId;
 
 /**
  * The fake source (tests only), in the SDK's final shape (sdk-v2 draft #45): one row per (text,
@@ -65,7 +81,10 @@ const AUTHORS_MAX = 64;
  */
 function fakeSource(
   rows: readonly TextRow[],
-  o: { fail?: (cursor: TopicCursor | undefined) => TextsPage | undefined } = {},
+  o: {
+    fail?: (cursor: TopicCursor | undefined) => TextsPage | undefined;
+    failAuthors?: (cursor: LookupCursor | undefined) => LookupPage<PrincipalId> | undefined;
+  } = {},
 ): ThreadSource & { calls: TextsOpts[] } {
   const calls: TextsOpts[] = [];
   // The texts in order, each with its authors' rows (rows of one text share its id and entry).
@@ -96,14 +115,39 @@ function fakeSource(
         status: 'PRESENT',
         // A text with more authors than were read: its rows say so (authors PARTIAL).
         rows: listed.flatMap((authors) =>
-          authors
-            .slice(0, AUTHORS_MAX)
-            .map((r) => (authors.length > AUTHORS_MAX ? { ...r, authors: 'PARTIAL' as const } : r)),
+          authors.slice(0, AUTHORS_MAX).map((r) =>
+            authors.length > AUTHORS_MAX
+              ? {
+                  ...r,
+                  authors: 'PARTIAL' as const,
+                  authorsNext: authorsCur(r.id, AUTHORS_MAX),
+                }
+              : r,
+          ),
         ),
         finished: !more,
         ...(more ? { next: cur(from + limit) } : {}),
         dedup: { state: 'COMPLETE', dropped: 0 },
         coverage: from === 0 && !more && !cut ? 'COMPLETE' : 'PARTIAL',
+      };
+    },
+    // A text's authors from a cursor, `limit` a call (default 64), in the read's order.
+    textAuthorsAt: async (_efs, _topic, id, opts) => {
+      const failed = o.failAuthors?.(opts.cursor);
+      if (failed) return failed;
+      const all = texts.find((authors) => authors[0]?.id === id) ?? [];
+      const from = authorsAtOf(opts.cursor);
+      const to = from + (opts.limit ?? AUTHORS_MAX);
+      const more = to < all.length;
+      return {
+        kind: 'efs.lookupPage',
+        status: 'PRESENT',
+        rows: all.slice(from, to).flatMap((r) => (r.author ? [r.author] : [])),
+        finished: !more,
+        ...(more ? { next: authorsCur(id, to) } : {}),
+        skipped: { notOwnFold: 0 },
+        basis: {} as never,
+        evidence: {} as never,
       };
     },
   };
@@ -358,7 +402,6 @@ describe('the thread, page by page', () => {
     expect(morePeopleLine(t).values).toEqual(['files.thread.morePeople']);
     expect(en['files.thread.morePeople']).toBe('Posted by more people than shown here.');
   });
-
   it('a row with no author found: "Author unknown", keyed (id, unknown), hidden under verified only', async () => {
     const lost: TextRow = { ...row(6, A, 'Who said this?'), author: undefined, authors: 'PARTIAL' };
     const rows = [row(6, A, 'Who said this?'), lost];
@@ -511,5 +554,108 @@ describe('a comment refused before review', () => {
     expect(refusalMessage('TOPIC_ABSENT')).toBe('files.thread.refused.topicAbsent');
     for (const code of ['TEXT_EMPTY', 'TEXT_TOO_LONG', 'TEXT_NOT_ALLOWED'])
       expect(refusalMessage(code)).not.toBe('files.refused.unknown');
+  });
+});
+
+describe('"Show more": a text\'s further authors (textAuthorsAt)', () => {
+  // Text 2 by 134 people (64 read with the page, then 64, then 6); text 1 by A alone, below it.
+  const wide = Array.from({ length: 134 }, (_, i) => row(2, who(i), 'Many say this.'));
+  const thread = [...wide, row(1, A)];
+  const last = (rows: readonly TextRow[], id: string) =>
+    rows.findLast((r) => r.id === id) as TextRow;
+
+  it("reads on from the row's authorsNext, adds rows keyed (id, author), and keeps the button while there is more", async () => {
+    const source = fakeSource(thread);
+    const s = page(await startThread(source, efs, { words, lens }, signal()));
+    expect(s.rows).toHaveLength(65);
+    const first = last(s.rows, rec(2));
+    expect(first.authorsNext).toBeDefined();
+    expect([...morePeopleRows(s.rows)]).toEqual([rowKey(first)]);
+
+    const more = await readMoreAuthors(source, efs, words, first, signal());
+    if (more?.status !== 'ok') throw new Error(`not read: ${JSON.stringify(more)}`);
+    expect(more.authors).toHaveLength(64);
+    const rows = addAuthors(s.rows, rec(2), more);
+    expect(rows).toHaveLength(129);
+    // In place: the text's new rows right after its last, text 1 still last.
+    expect(rows.at(-1)).toEqual(row(1, A));
+    expect(rows.slice(0, 128).map((r) => r.author)).toEqual(
+      wide.slice(0, 128).map((r) => r.author),
+    );
+    expect(new Set(rows.map(rowKey)).size).toBe(129);
+    // A further authorsNext: still PARTIAL, the line and its button once, under the new last row.
+    const second = last(rows, rec(2));
+    expect(second.authors).toBe('PARTIAL');
+    expect(authorsAtOf(second.authorsNext)).toBe(128);
+    expect([...morePeopleRows(rows)]).toEqual([rowKey(second)]);
+
+    const rest = await readMoreAuthors(source, efs, words, second, signal());
+    if (rest?.status !== 'ok') throw new Error('not read');
+    expect(rest.next).toBeUndefined();
+    const all = addAuthors(rows, rec(2), rest);
+    expect(all).toHaveLength(135);
+    // Every author read: no PARTIAL, no line, no button.
+    expect(all.some((r) => r.authors === 'PARTIAL' || r.authorsNext)).toBe(false);
+    expect(morePeopleRows(all).size).toBe(0);
+    expect(source.calls).toHaveLength(1);
+  });
+
+  it('never adds an author already shown; a row with no author found gives way to the authors read', () => {
+    const lost: TextRow = {
+      ...row(4, A, 'Said by many.'),
+      author: undefined,
+      authors: 'PARTIAL',
+      authorsNext: authorsCur(rec(4), 64),
+    };
+    const rows = [row(5, B), lost, row(3, C)];
+    const out = addAuthors(rows, rec(4), { status: 'ok', authors: [A, B] });
+    expect(out.map(rowKey)).toEqual([
+      rowKey(row(5, B)),
+      rowKey(row(4, A)),
+      rowKey(row(4, B)),
+      rowKey(row(3, C)),
+    ]);
+    expect(out[1]).toEqual(row(4, A, 'Said by many.'));
+    // An author already listed for the text is not listed twice.
+    const again = addAuthors(out, rec(4), { status: 'ok', authors: [B] });
+    expect(again).toEqual(out);
+    // Nobody found even now: "Author unknown" stays.
+    expect(addAuthors(rows, rec(4), { status: 'ok', authors: [] })[1]?.author).toBeUndefined();
+  });
+
+  it('a failed read keeps the rows and says so, with Try again', async () => {
+    const reason = { code: 'RPC_UNAVAILABLE' } as const;
+    const source = fakeSource(thread, {
+      failAuthors: () => ({
+        kind: 'efs.lookupPage',
+        status: 'UNKNOWN',
+        reason: reason as never,
+        evidence: {} as never,
+      }),
+    });
+    const s = page(await startThread(source, efs, { words, lens }, signal()));
+    const more = await readMoreAuthors(source, efs, words, last(s.rows, rec(2)), signal());
+    expect(more).toEqual({ status: 'failed', reason });
+    const t = ((id: string) => id) as never;
+    const failed = morePeopleLine(t, { more: more as never, onShow: () => {} });
+    const text = JSON.stringify(failed.values, (_k, v) => (typeof v === 'function' ? 'fn' : v));
+    expect(text).toContain('files.thread.moreAgain');
+    expect(text).toContain('files.thread.morePeopleFailed');
+    expect(en['files.thread.morePeopleFailed']).toBe("Couldn't read more people right now.");
+  });
+
+  it('offers "Show more" only with somewhere to read on from; aborted, nothing', async () => {
+    const t = ((id: string) => id) as never;
+    const idle = morePeopleLine(t, { more: undefined, onShow: () => {} });
+    expect(idle.values).toContain('files.thread.morePeopleShow');
+    expect(en['files.thread.morePeopleShow']).toBe('Show more');
+    const source = fakeSource(thread);
+    expect(await readMoreAuthors(source, efs, words, row(1, A), signal())).toBeUndefined();
+    const gone = new AbortController();
+    gone.abort();
+    const s = page(await startThread(source, efs, { words, lens }, signal()));
+    expect(
+      await readMoreAuthors(source, efs, words, last(s.rows, rec(2)), gone.signal),
+    ).toBeUndefined();
   });
 });

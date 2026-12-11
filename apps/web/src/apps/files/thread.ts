@@ -12,7 +12,9 @@
 //   carries a small "Verified" mark (the poll's own HumanMarks, source and scope), and a switch,
 //   "Verified humans only", off by default, lists theirs only; elsewhere (a local chain) no marks.
 // - A text whose authors weren't all read (authors PARTIAL) says it was posted by more people than
-//   shown; a row with no author found says "Author unknown". No read-on (textAuthorsAt) yet.
+//   shown, with "Show more" (textAuthorsAt from the row's authorsNext): the further authors come
+//   in as rows of that text, keyed (id, author); a further authorsNext keeps the button, and a
+//   failed read says so with Try again. A row with no author found says "Author unknown".
 // - Posting is the normal save: the comment box only checks the length (the source's textBytes);
 //   the review, the approval, the banner and every refusal belong to the save dialog. Once the
 //   save lands the thread is read again and focus goes to the new comment (else a status says so).
@@ -29,11 +31,14 @@ import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
 import { placeLink } from './target.ts';
 import {
+  type AuthorsMore,
+  addAuthors,
   type ComposerCheck,
   composerCheck,
   continueThread,
   filterInEffect,
   morePeopleRows,
+  readMoreAuthors,
   rowKey,
   shownRows,
   startThread,
@@ -90,6 +95,10 @@ export class EfsFilesThread extends EfsElement {
   #state = state<ThreadState>({ phase: 'loading' });
   /** The person's choice; undefined: everyone (the default on every gate). */
   #filter = state<ThreadFilter | undefined>(undefined);
+  /** "Show more" reads per text (lowercased id): loading, or failed with Try again. */
+  #authorsMore = state<ReadonlyMap<string, AuthorsMore>>(new Map());
+  /** Aborts the authors read-ons when the thread is read again or leaves the page. */
+  #authorsScope = new AbortController();
   #text = state('');
   #said = state<Said>(undefined);
   #key: string | undefined;
@@ -111,6 +120,7 @@ export class EfsFilesThread extends EfsElement {
     super.disconnectedCallback();
     this.#run?.abort();
     this.#run = undefined;
+    this.#authorsScope.abort();
     this.#key = undefined;
   }
 
@@ -147,6 +157,9 @@ export class EfsFilesThread extends EfsElement {
     this.#run = run;
     const { efs, place, pollName, lens, loadSource } = this;
     if (!efs || !place || !pollName || !lens || !loadSource) return;
+    this.#authorsScope.abort();
+    this.#authorsScope = new AbortController();
+    this.#authorsMore.set(new Map());
     this.#state.set({ phase: 'loading' });
     try {
       const [naming, source] = await Promise.all([loadThreadNaming(), loadSource()]);
@@ -189,6 +202,42 @@ export class EfsFilesThread extends EfsElement {
       this.#state.set({ ...s, more: { status: 'failed', reason: { code: 'CLIENT_ERROR' } } });
     } finally {
       if (this.#run === run) this.#run = undefined;
+    }
+  }
+
+  /**
+   * "Show more" under a text posted by more people than shown: reads on its authors from the row's
+   * authorsNext and adds them as rows of that text (addAuthors). A failure keeps the rows and says
+   * so, with Try again.
+   */
+  async #moreAuthors(row: TextRow): Promise<void> {
+    const thread = this.#thread.get();
+    const source = this.#source.get();
+    const { efs } = this;
+    if (!efs || !source || thread?.status !== 'ok') return;
+    const id = row.id.toLowerCase();
+    if (this.#authorsMore.get().get(id)?.status === 'loading') return;
+    const scope = this.#authorsScope.signal;
+    const said = (more: AuthorsMore | undefined) => {
+      const next = new Map(this.#authorsMore.get());
+      if (more) next.set(id, more);
+      else next.delete(id);
+      this.#authorsMore.set(next);
+    };
+    said({ status: 'loading' });
+    try {
+      const page = await readMoreAuthors(source, efs, thread.words, row, scope);
+      if (scope.aborted) return;
+      if (!page || page.status === 'ok') {
+        const s = this.#state.get();
+        if (page && s.phase === 'page')
+          this.#state.set({ ...s, rows: addAuthors(s.rows, row.id, page) });
+        said(undefined);
+      } else said({ status: 'failed', reason: page.reason });
+    } catch (error) {
+      if (scope.aborted) return;
+      console.error(error);
+      said({ status: 'failed', reason: { code: 'CLIENT_ERROR' } });
     }
   }
 
@@ -398,7 +447,19 @@ export class EfsFilesThread extends EfsElement {
         ${commentAuthor(row, this.nameOf, t)}${humanBadge(this.mark, address)}
       </p>
       ${commentBody(row, t)}
-      ${morePeople ? morePeopleLine(t) : nothing}
+      ${
+        morePeople
+          ? morePeopleLine(
+              t,
+              row.authorsNext
+                ? {
+                    more: this.#authorsMore.get().get(row.id.toLowerCase()),
+                    onShow: () => void this.#moreAuthors(row),
+                  }
+                : undefined,
+            )
+          : nothing
+      }
     </li>`;
   }
 
