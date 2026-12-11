@@ -82,3 +82,14 @@ export async function choose(select: Locator, option: Locator): Promise<void> {
   await press(option);
   await expect(option).toBeHidden();
 }
+
+/**
+ * Picks the item `value` from the wa-dropdown `menu` (the Files pane's sort and kind menus), then
+ * waits until the menu has closed, as choose() does for a wa-select.
+ */
+export async function pick(menu: Locator, value: string): Promise<void> {
+  await press(menu.locator(':scope > wa-button[slot="trigger"]'));
+  const item = menu.locator(`:scope > wa-dropdown-item[value="${value}"]`);
+  await press(item);
+  await expect(item).toBeHidden();
+}

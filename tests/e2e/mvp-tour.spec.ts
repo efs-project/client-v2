@@ -6,8 +6,8 @@
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, save } from './edit-support.ts';
-import { dialog, entries, row, seededRandom, send } from './folder-support.ts';
-import { choose, press } from './press.ts';
+import { addNew, dialog, entries, row, seededRandom, send } from './folder-support.ts';
+import { choose, pick, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
 
@@ -82,7 +82,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     // 1. Folders and files, in Notes/ (Satoshi's).
     await press(row(page, 'Notes').locator('button.efs-entry-open'));
     await expect(row(page, 'todo.txt')).toBeVisible();
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('drafts');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await press(send(page));
@@ -93,7 +93,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await saved('New folder drafts');
     chain.step('Notes/ (his): New folder drafts, his to change');
 
-    await press(entries(page).locator('wa-button.efs-new-file'));
+    await addNew(page, 'efs-new-file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('plan.txt');
     await press(dialog(page).locator('wa-button.efs-folder-write'));
     await editor.locator('textarea.efs-edit-text').fill('Try every step of the tour.\n');
@@ -189,7 +189,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     // 3. A file at an address: Hal Finney's.
     await go(`#/${ids['demo.address']}`);
     await expect(row(page, 'about.txt')).toBeVisible();
-    await press(entries(page).locator('wa-button.efs-new-file'));
+    await addNew(page, 'efs-new-file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('hello-hal.txt');
     await press(dialog(page).locator('wa-button.efs-folder-write'));
     await editor.locator('textarea.efs-edit-text').fill('Hello, Hal.\n');
@@ -203,10 +203,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await go('#/');
     await press(row(page, 'Notes').locator('button.efs-entry-open'));
     await expect(row(page, 'drafts')).toBeVisible();
-    await choose(
-      entries(page).locator('wa-select.efs-entries-filter'),
-      entries(page).locator('wa-option[value="folder"]'),
-    );
+    await pick(entries(page).locator('wa-dropdown.efs-entries-filter'), 'folder');
     await expect(row(page, 'drafts')).toBeVisible();
     await expect(row(page, 'todo.txt')).toHaveCount(0);
     await expect(entries(page)).toContainText(/\d+\W+other entries hidden by the filter/);

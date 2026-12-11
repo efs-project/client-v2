@@ -224,11 +224,12 @@ test('styles use dynamic viewport units and safe-area insets', () => {
 async function focusAgainstStack(page: Page) {
   return page.evaluate(() => {
     let focused = document.activeElement;
-    // A wa-select names itself; a wa-radio (the List/Icons switch) by its group.
-    const named = focused?.localName === 'wa-radio' ? focused.closest('wa-radio-group') : focused;
+    // A menu's button (sort, kind) by its menu, a wa-radio (the List/Icons switch) by its group,
+    // Add by its own name.
+    const named = focused?.closest('wa-radio-group, wa-dropdown') ?? focused;
     const host =
-      named && /^wa-(select|radio-group)$/.test(named.localName)
-        ? [...named.classList].join(' ')
+      named && /^wa-(select|radio-group|dropdown)$/.test(named.localName)
+        ? [...named.classList, ...(focused?.classList ?? [])].join(' ')
         : '';
     while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
     const strip = document
@@ -260,8 +261,13 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
   await expect(listing.locator('.efs-entry').first()).toBeVisible();
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(150);
-  await listing.locator('wa-button.efs-new-folder button').focus();
-  for (const select of ['efs-entries-layout', 'efs-entries-sort', 'efs-entries-filter']) {
+  await listing.locator('.efs-entry .efs-entry-open').first().focus();
+  for (const select of [
+    'efs-entries-layout',
+    'efs-entries-filter',
+    'efs-entries-sort',
+    'efs-add',
+  ]) {
     await page.keyboard.press('Shift+Tab');
     await expect.poll(async () => (await focusAgainstStack(page)).host).toContain(select);
     await expect

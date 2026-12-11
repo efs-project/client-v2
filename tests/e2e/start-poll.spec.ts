@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
-import { dialog, entries, row, seededRandom, send } from './folder-support.ts';
+import { addNew, dialog, row, seededRandom, send } from './folder-support.ts';
 import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -45,7 +45,7 @@ const choice = (page: Page, n: number) =>
 
 /** Opens Start a poll from the Files pane's actions. */
 async function startPoll(page: Page): Promise<void> {
-  await press(entries(page).locator('wa-button.efs-start-poll'));
+  await addNew(page, 'efs-start-poll');
   await expect(form(page)).toHaveAttribute('open', '');
 }
 

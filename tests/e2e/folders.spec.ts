@@ -11,7 +11,7 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
 import { withDocs } from './folder-support.ts';
-import { choose, press } from './press.ts';
+import { pick, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 /**
@@ -484,13 +484,21 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
       (await entries(page).locator('.efs-entry-name').allTextContents())
         .map((n) => n.trim())
         .filter((n) => ['docs', 'notes', 'mine'].includes(n));
-    const sort = entries(page).locator('wa-select.efs-entries-sort');
-    await choose(sort, page.locator('wa-option[value="nameDesc"]'));
+    // A small menu button showing the order in use; the chosen order is checked in its menu.
+    const sort = entries(page).locator('wa-dropdown.efs-entries-sort');
+    await expect(sort.locator('wa-button.efs-entries-sort-button')).toContainText('As listed');
+    await pick(sort, 'nameDesc');
     await expect.poll(order).toEqual(['notes', 'mine', 'docs']);
-    await choose(sort, page.locator('wa-option[value="name"]'));
+    await expect(sort.locator('wa-button.efs-entries-sort-button')).toContainText('Name, Z to A');
+    await pick(sort, 'name');
     await expect.poll(order).toEqual(['docs', 'mine', 'notes']);
+    await expect(sort.locator('wa-dropdown-item[value="name"]')).toHaveJSProperty('checked', true);
+    await expect(sort.locator('wa-dropdown-item[value="nameDesc"]')).toHaveJSProperty(
+      'checked',
+      false,
+    );
     await expect(entries(page).locator('.efs-entries-sort-partial')).toHaveCount(0);
-    await choose(sort, page.locator('wa-option[value="listed"]'));
+    await pick(sort, 'listed');
 
     // Into the folder: the URL is the folder's own object link (routed through openObject).
     await press(row(page, 'notes').locator('button.efs-entry-open'));
@@ -516,10 +524,11 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
 
     // The kind filter inside notes/: folders only. The file is counted, never silently dropped,
     // and a page with everything filtered out is never "empty".
-    await choose(
-      entries(page).locator('wa-select.efs-entries-filter'),
-      page.locator('wa-option[value="folder"]'),
-    );
+    const filter = entries(page).locator('wa-dropdown.efs-entries-filter');
+    await pick(filter, 'folder');
+    // On: a dot and the kind it keeps, on the button, without opening it.
+    await expect(filter.locator('wa-button.efs-entries-filter-button')).toContainText('Folders');
+    await expect(filter.locator('.efs-filter-dot')).toBeVisible();
     await expect(row(page, 'todo.txt')).toHaveCount(0);
     await expect(entries(page)).toContainText(/1\W+other entries hidden by the filter/);
     await expect(entries(page)).toContainText('Nothing to show here.');
