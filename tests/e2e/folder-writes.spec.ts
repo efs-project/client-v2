@@ -688,9 +688,14 @@ test('README from the Overview and the Wiki: Write a README where there is none,
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Review and send: README.md opens by its link; the Wiki shows it');
 
-    // Edit: the README already open in the Preview opens in its editor, with its text.
+    // Edit: the README already open in the Preview opens in its editor, with its text. Edit
+    // README is a pencil in the Wiki pane's header, named by its hidden text.
     await press(page.getByRole('tab', { name: 'Wiki' }));
-    await press(wiki.locator('wa-button.efs-readme-edit'));
+    const editReadme = page.locator('.efs-pane[data-view="wiki"] wa-button.efs-readme-edit');
+    await expect(
+      page.locator('.efs-pane[data-view="wiki"]').getByRole('button', { name: 'Edit README' }),
+    ).toBeVisible();
+    await press(editReadme);
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
       '# Notes\n\nWhat this is for.\n',
     );
@@ -704,7 +709,7 @@ test('README from the Overview and the Wiki: Write a README where there is none,
     await press(page.locator('efs-files-view wa-breadcrumb-item').first());
     await press(row(page, 'notes').locator('button.efs-entry-open'));
     await expect(page.locator('efs-pane-host .efs-pane[data-view="preview"]')).toHaveCount(0);
-    await press(wiki.locator('wa-button.efs-readme-edit'));
+    await press(editReadme);
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
       '# Notes\n\nWhat this is for.\n',
     );

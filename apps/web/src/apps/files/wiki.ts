@@ -414,14 +414,12 @@ export class EfsFilesWiki extends EfsElement {
     const view = this.#view.get();
     const plain = this.host.plainViews.get().has(parentKey(s.folder));
     const theme = view.phase === 'themed' && !plain ? view.sheet : undefined;
-    // Chrome first (what the poll chose, Edit README; the plain-view switch is in the pane's
+    // Chrome first (what the poll chose; the plain-view switch and Edit README are in the pane's
     // header, headerActions), then the folder's own area, where only the theme applies. The area
     // reads as the page (James, 2026-12-11: no frame, no caption): what confines the theme is its
     // containment and the sanitizer, not a visible edge.
     const front = this.#front();
-    // Edit README only while the README is what the area shows (not under a voted front page).
-    const readmeShown = front === undefined || front.show === 'readme';
-    return html`${this.#viewBar(s, view, plain, front)}${readmeShown ? this.#editAction(s) : nothing}
+    return html`${this.#viewBar(s, view, plain, front)}
       <efs-files-folder-view .content=${this.#content(s, front)} .theme=${theme}></efs-files-folder-view>`;
   }
 
@@ -436,14 +434,29 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
-   * The switch that views this folder plain (no theme, and its README in place of a front page
-   * chosen by vote), for the pane's header (ViewDescriptor `headerActions`): chrome, never in the
-   * folder's own area. Shown whenever the view bar says what the folder's setting polls chose.
+   * The pane's header (ViewDescriptor `headerActions`), chrome never in the folder's own area:
+   * Plain view, and Edit README as a pencil at the inline end (James, 2026-12-11: "little edit
+   * buttons next to the header text on columns").
    */
   headerActions() {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = readerNotice(this, this.host, t) ? undefined : this.#page();
-    if (!s || !this.#settingShown(s, this.#view.get(), this.#front())) return nothing;
+    if (!s) return nothing;
+    const front = this.#front();
+    const plain = this.#plainSwitch(s, front);
+    // Edit README only while the README is what the area shows (not under a voted front page).
+    const edit = front === undefined || front.show === 'readme' ? this.#editAction(s) : nothing;
+    if (plain === nothing && edit === nothing) return nothing;
+    return html`${plain}${edit}`;
+  }
+
+  /**
+   * The switch that views this folder plain (no theme, and its README in place of a front page
+   * chosen by vote). Shown whenever the view bar says what the folder's setting polls chose.
+   */
+  #plainSwitch(s: Page, front: FrontPage | undefined) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    if (!this.#settingShown(s, this.#view.get(), front)) return nothing;
     const folder = parentKey(s.folder);
     const plain = this.host.plainViews.get().has(folder);
     return html`<label class="efs-view-plain">
@@ -602,9 +615,9 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
-   * Edit README (docs/v1-parity.md, F5), in chrome above the folder's own area so no theme can
+   * Edit README (docs/v1-parity.md, F5): a pencil in the pane's header, chrome, so no theme can
    * hide or restyle it (docs/design/themes.md). "Write a README" is the Overview's: this pane is
-   * shown only where there is one.
+   * shown only where there is one. Shown only where it can act (as before): nothing disabled.
    */
   #editAction(s: Page) {
     const t = this.host.translator.t.bind(this.host.translator);
@@ -620,14 +633,16 @@ export class EfsFilesWiki extends EfsElement {
     if (!writable || readme.phase !== 'shown' || row?.target?.kind !== 'file' || !readmeLink) {
       return nothing;
     }
-    return html`<div class="wa-cluster wa-gap-xs">
-      <wa-button
+    return html`<wa-button
         size="s"
+        appearance="plain"
+        id="efs-readme-edit"
         class="efs-readme-edit"
         @click=${() => this.#editReadme(s, row, readmeLink)}
-        ><span slot="start">${appIcon('pen-to-square')}</span>${t('files.overview.readmeEdit')}</wa-button
-      >
-    </div>`;
+        >${appIcon('pencil', t('files.overview.readmeEdit'))}</wa-button
+      ><wa-tooltip for="efs-readme-edit" placement="bottom"
+        >${t('files.overview.readmeEdit')}</wa-tooltip
+      >`;
   }
 
   /**
