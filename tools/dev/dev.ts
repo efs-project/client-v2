@@ -139,7 +139,7 @@ async function reset(): Promise<void> {
 }
 
 /** The files network's name in the Humanode demos (a local chain, never the real Testnet 5). */
-const HUMANODE_FILES_LABEL = 'Humanode Testnet 5 (local stand-in)';
+const HUMANODE_FILES_LABEL = 'Humanode Testnet (Local)';
 
 function devConfig(
   chainId: number,
@@ -163,9 +163,9 @@ function devConfig(
             countNetworks: [
               {
                 id: 'humanode-local',
-                label: 'Humanode (local stand-in)',
+                label: 'Humanode (Local)',
                 chainId: localCountChainId(chainId),
-                rpcs: [{ url: countRpcUrl, label: 'This worktree’s second anvil' }],
+                rpcs: [{ url: countRpcUrl, label: 'Second local anvil' }],
                 nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
               },
             ],
@@ -179,7 +179,7 @@ function devConfig(
           core: ledger.toLowerCase(),
           deployment: `deployments/${NETWORK_ID}.json`,
           release: `deployments/${NETWORK_ID}-release.json`,
-          rpcs: [{ url: rpcUrl, label: 'This worktree’s anvil' }],
+          rpcs: [{ url: rpcUrl, label: 'Local anvil' }],
           // No gateway lists: the client's default public gateways (carriers.ts), listed in Settings.
           // "EFS dev accounts" in the wallet picker: names and addresses; the chain signs.
           devAccounts,
@@ -269,7 +269,8 @@ async function start(
     chain.rpcUrl,
     personas,
     countChain?.rpcUrl,
-    // The Humanode demos stand in for Humanode Testnet 5, named as the count chain's stand-in is.
+    // The Humanode demos stand in for Humanode Testnet 5: "Humanode Testnet (Local)", never the
+    // count chain's "Humanode (Local)", so the two local chains are never confused.
     demo === 'humanode' ? HUMANODE_FILES_LABEL : undefined,
   );
   const files = new Map<string, string>([
@@ -446,7 +447,7 @@ pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
     console.log(`
 Two chains: the poll is counted on a second local anvil standing in for Humanode mainnet
 (chain id ${countChain.chainId}, a dev id, never 5234's; ${countChain.rpcUrl}), listed in Settings
-under "Where polls are counted". The poll says "Counted on Humanode (local stand-in)" and stays
+under "Where polls are counted". The poll says "Counted on Humanode (Local)" and stays
 marked Test (never "Verified unique humans"). Voting asks the dev wallet to switch to it first;
 it stays there afterwards, and a save asks to switch back. Use the dev accounts here: a browser
 wallet is asked to switch to this local id, and adds it only if you say so.`);

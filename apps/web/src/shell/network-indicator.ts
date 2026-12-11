@@ -151,6 +151,35 @@ function statusView(network: NetworkState, reader: ReaderState): IndicatorView {
   }
 }
 
+const NAME = '\uE000';
+const PRIVATE_USE = /[\uE000-\uE0FF]/gu;
+
+/**
+ * The header's sentence split around the network's name, so the name is drawn whole and only
+ * the rest is ever cut (PM 2026-12-11: a local chain's "(Local)" must never be cut away). The
+ * message is formatted with a private-use placeholder for the name; the bidi isolates MF2 puts
+ * around it are dropped here, as the name's own element isolates it (`<bdi>`). Undefined
+ * when the message names no network.
+ */
+export function nameParts(
+  t: Translator['t'],
+  view: Pick<IndicatorView, 'message' | 'values'>,
+): { readonly before: string; readonly name: string; readonly after: string } | undefined {
+  const name = view.values.network;
+  if (name === undefined) return undefined;
+  const plain: Record<string, string> = {};
+  for (const [key, value] of Object.entries(view.values))
+    plain[key] = key === 'network' ? NAME : value.replace(PRIVATE_USE, '\uFFFD');
+  const text = t(view.message, plain);
+  const at = text.indexOf(NAME);
+  if (at < 0) return undefined;
+  return {
+    before: text.slice(0, at).replace(/\u2068$/u, ''),
+    name,
+    after: text.slice(at + NAME.length).replace(/^\u2069/u, ''),
+  };
+}
+
 export class EfsNetworkIndicator extends EfsElement {
   static override properties = {
     network: { attribute: false },
@@ -178,7 +207,7 @@ export class EfsNetworkIndicator extends EfsElement {
       <span slot="start"
         >${view.busy ? html`<wa-spinner></wa-spinner>` : appIcon(view.icon)}</span
       >
-      <span class="efs-network-text">${this.translator.t(view.message, view.values)}</span>
+      <span class="efs-network-text">${this.#text(view)}</span>
       ${
         view.testnet
           ? html`<span slot="end" class="efs-testnet-tag"
@@ -187,5 +216,16 @@ export class EfsNetworkIndicator extends EfsElement {
           : nothing
       }
     </wa-button>`;
+  }
+
+  /** The name whole, never shrunk; the words around it end in an ellipsis where they don't fit. */
+  #text(view: IndicatorView) {
+    const parts = nameParts(this.translator.t.bind(this.translator), view);
+    if (!parts) return this.translator.t(view.message, view.values);
+    const rest = (text: string) =>
+      text ? html`<span class="efs-network-rest">${text}</span>` : nothing;
+    return html`${rest(parts.before)}<bdi class="efs-network-name" translate="no"
+        >${parts.name}</bdi
+      >${rest(parts.after)}`;
   }
 }
