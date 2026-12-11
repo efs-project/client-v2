@@ -185,10 +185,24 @@ export class EfsFilesPoll extends EfsElement {
     document.addEventListener('visibilitychange', this.#onReturn);
   }
 
+  /**
+   * Left the page: its reads stop and its outcome is withdrawn. Not when it was only moved: the
+   * pane host moves a pane's view between arrangements (a window resized across a breakpoint:
+   * Governance side by side, then a tab), taking it out and putting it back in the same task. A
+   * move kept tearing down: the Wiki lost the poll's theme and front page and read them again
+   * ("Reading the theme…" for a moment, its line two rows tall then one), so what was under the
+   * pointer jumped 25 px mid-click (front-page.spec.ts, Firefox, 2026-12-11 trace).
+   */
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener('focus', this.#onReturn);
     document.removeEventListener('visibilitychange', this.#onReturn);
+    queueMicrotask(() => {
+      if (!this.isConnected) this.#leave();
+    });
+  }
+
+  #leave(): void {
     this.#run?.abort();
     this.#run = undefined;
     this.#soft?.abort();

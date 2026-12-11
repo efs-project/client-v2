@@ -117,12 +117,16 @@ export class EfsFilesThread extends EfsElement {
     return this;
   }
 
+  /** Left the page: its reads stop. Not when only moved with its poll (poll.ts, the same rule). */
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this.#run?.abort();
-    this.#run = undefined;
-    this.#authorsScope.abort();
-    this.#key = undefined;
+    queueMicrotask(() => {
+      if (this.isConnected) return;
+      this.#run?.abort();
+      this.#run = undefined;
+      this.#authorsScope.abort();
+      this.#key = undefined;
+    });
   }
 
   override updated(): void {

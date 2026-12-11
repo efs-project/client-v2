@@ -95,7 +95,27 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
     await shot(page, 'front-page-voted-1440');
     chain.step('Guide, voted, is the front page; the line names the question and links both');
 
-    // Where Governance is a tab (1024 px), the question opens it.
+    // Where Governance is a tab (1024 px), the question opens it. The resize only moves the panes:
+    // no poll is read again, so the Wiki's theme stays as it was the whole time. (A move used to
+    // read both polls again: "Reading the theme…" for a moment, two rows tall, then one, and the
+    // line jumped 25 px between Firefox's mousedown and mouseup; the click was lost, 2026-12-11.)
+    await expect(page.locator('efs-files-wiki .efs-view-bar')).toHaveAttribute(
+      'data-phase',
+      'themed',
+    );
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      const wiki = document.querySelector('efs-files-wiki') as Node;
+      const observer = new MutationObserver(() => {
+        const bar = document.querySelector('efs-files-wiki .efs-view-bar');
+        seen.push(bar?.getAttribute('data-phase') ?? 'gone');
+      });
+      observer.observe(wiki, { subtree: true, childList: true, attributeFilter: ['data-phase'] });
+      (window as unknown as { lookSeen: () => string[] }).lookSeen = () => {
+        observer.disconnect();
+        return seen;
+      };
+    });
     await page.setViewportSize({ width: 1024, height: 768 });
     await press(page.getByRole('tab', { name: 'Wiki' }));
     await press(line(page).locator('.efs-front-poll'));
@@ -104,6 +124,10 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
       'true',
     );
     await expect(poll).toBeVisible();
+    const lookSeen = await page.evaluate(() =>
+      (window as unknown as { lookSeen: () => string[] }).lookSeen(),
+    );
+    expect(lookSeen.filter((phase) => phase !== 'themed')).toEqual([]);
     await page.setViewportSize({ width: 1440, height: 900 });
     chain.step('The question in the line brings the poll in Governance forward');
 
