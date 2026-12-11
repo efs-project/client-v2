@@ -61,7 +61,8 @@ test.describe('ar-XB pseudo-locale', () => {
     await booted(page);
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     const main = await page.getByRole('main').boundingBox();
-    const nav = await page.getByRole('navigation', { name: /./ }).first().boundingBox();
+    // The app's navigation (the folder tree), not the location bar's (which spans the row).
+    const nav = await page.getByRole('navigation', { name: /App navigation/ }).boundingBox();
     if (!main || !nav) throw new Error('layout boxes missing');
     // Navigation sits on the inline-start side, which is the right in RTL.
     expect(nav.x).toBeGreaterThanOrEqual(main.x + main.width - 1);

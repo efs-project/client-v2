@@ -17,6 +17,7 @@ import { WEB } from './paths.ts';
 /** Icons the app itself uses, by Font Awesome Free solid name. Add here, then run `pnpm icons`. */
 export const APP_ICONS = [
   'arrow-down',
+  'arrow-right',
   'arrow-up',
   'ban',
   'bars',
@@ -25,6 +26,7 @@ export const APP_ICONS = [
   'circle-info',
   'copy',
   'download',
+  'ellipsis',
   'file',
   'file-export',
   'folder',
@@ -34,6 +36,7 @@ export const APP_ICONS = [
   'list',
   'network-wired',
   'pen-to-square',
+  'pencil',
   'plus',
   'rotate-right',
   'server',

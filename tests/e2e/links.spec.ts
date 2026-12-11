@@ -54,8 +54,9 @@ test('Copy link always writes the chain head, which the address bar leaves out',
   await page.goto(`./#tn/${objectLink(file)}`);
   await booted(page);
   await expect.poll(() => hash(page)).toBe(`#/${objectLink(file)}`);
+  // Copy link is the location bar's copy button (wa-copy-button): the outcome is announced.
   await press(location(page).getByRole('button', { name: 'Copy link' }));
-  await expect(location(page).getByRole('status')).toContainText('Copied a link');
+  await expect(page.getByRole('log').filter({ hasText: 'Copied a link' })).toHaveCount(1);
   const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
   expect(copied.map((u) => new URL(u).hash)).toEqual([`#tn/${objectLink(file)}`]);
   // It is this page's own address otherwise: same origin and path.
