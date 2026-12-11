@@ -267,6 +267,9 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet 5/);
       await page.keyboard.press('Escape');
     }
+    // Connected, the poll reads this account's vote and gate: let those reads finish before
+    // acting, or whether they're made before the test ends depends on timing (replay misses).
+    await expect(poll(page).locator('.efs-poll-yours-line')).toBeVisible();
     await type(page, 'x'.repeat(256));
     await expect(thread(page).locator('.efs-comment-too-long')).toHaveText(
       /Too long: .?256.? of .?255.? bytes\./,
