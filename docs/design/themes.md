@@ -41,7 +41,7 @@ Web Awesome's `--wa-*` custom properties can also be set on `.efs-view` to resty
 Everything else stays outside the themed area:
 - the poll (question, its facts: who asked, who can vote, what it decides, standing; counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which polls to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.winner` in `apps/files/entry.ts`), so a separate Vote app later is a move;
 - every review, cost and wallet dialog;
-- in the Wiki's chrome, above the area: what the poll chose, the Plain view switch, Edit README and the edge line;
+- the Plain view switch, in the Wiki pane's header (its `headerActions`), and in the Wiki's chrome above the area: what the poll chose, Edit README and the edge line;
 - the Overview (the folder's summary and "Write a README"), the Files pane and the Preview.
 
 Files are never hidden by the client. A theme can lay the list out however it likes, but it must keep every entry readable (the HumanodeCon themes keep at least 7:1 contrast).
@@ -96,7 +96,7 @@ Everything rendered inside the shadow root is the theme's to style, including a 
 
 ## Plain view
 
-The **Plain view** switch sits in the Wiki's chrome above the folder area whenever the folder has a poll. It turns the theme off for that folder only.
+The **Plain view** switch sits in the Wiki pane's header, at its inline end (James, 2026-12-11), whenever the folder has a poll: beside the pane's title side by side; where the Wiki is a tab, in the tab strip's row while the Wiki's tab is in front, or just under the tabs where both don't fit (320px). In the tab order it comes after the tabs and before anything in the folder area. It turns the theme off for that folder only; the line saying what the poll chose stays in the body, where the area starts.
 - The choice is kept in the local settings record (per network, at most 256 folders).
 - It makes no chain write, no wallet prompt and costs no HMND.
 - It is always reachable, because the theme can't style it.

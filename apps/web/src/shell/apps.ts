@@ -70,6 +70,14 @@ export interface ViewDescriptor {
   readonly role?: PaneRole;
   /** Creates the view's element. Called once per pane; the element lives in `scope`. */
   create(scope: OwnerScope): HTMLElement;
+  /**
+   * Controls for the pane's header, at its inline end (a pane's chrome, never its content): beside
+   * the title side by side; as a tab, in the tab strip's row while its tab is in front, or just
+   * under the tabs where both don't fit. Either way they come before the view in the tab order.
+   * Called with the view's element (from `create`) whenever the pane host renders; a signal it
+   * reads renders the header again. Return `nothing` (or undefined) when there are none now.
+   */
+  headerActions?(element: HTMLElement): unknown;
 }
 
 /** Where the app is: its own UI route, or a realm link it is the handler for. */

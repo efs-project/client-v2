@@ -321,14 +321,72 @@ html {
   border-inline-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
-.efs-pane-title {
-  margin: 0;
+/* A pane's header: its title, and at the inline end the view's header actions (`headerActions`),
+   wrapping under the title where the pane is too narrow for both. */
+.efs-pane-head {
+  align-items: center;
   padding-block: var(--wa-space-xs);
   padding-inline: var(--wa-space-m);
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+/* As tall as an action's 24px target, so a header with actions is as tall as one without. */
+.efs-pane-title {
+  margin: 0;
+  min-block-size: 24px;
   font-size: var(--wa-font-size-s);
   font-weight: var(--wa-font-weight-semibold);
   color: var(--wa-color-text-quiet);
-  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+/* As a tab, the front view's header actions (pane-host.ts #placeActions). Until measured, and
+   "below" (the tabs and they don't fit side by side, as at 320px): a row of their own at the top
+   of the tab panel, at its inline end, just under the tabs. */
+.efs-pane-tabs > wa-tab-panel > .efs-pane > .efs-pane-actions {
+  align-self: end;
+  max-inline-size: 100%;
+  padding-block: var(--wa-space-xs) 0;
+  padding-inline: var(--wa-space-xs);
+}
+
+/* "inline": in the tab strip's row, at its inline end. The strip keeps their width clear, so
+   no tab name runs under them. Where the page scrolls (a phone), they stick with the strip
+   (`::part(nav)` above): pulled up from the top of their pane into its row, by its height and
+   the panel's top padding (measured), and taking no room in the pane. */
+.efs-pane-tabs[data-actions="inline"]::part(tabs) {
+  padding-inline-end: var(--efs-pane-actions-inline, 0px);
+}
+
+.efs-pane-tabs[data-actions="inline"] > wa-tab-panel > .efs-pane > .efs-pane-actions {
+  position: sticky;
+  inset-block-start: calc(
+    var(--banner-top, 0px) +
+    var(--header-top, 0px) +
+    var(--subheader-top, 0px)
+  );
+  z-index: 5;
+  min-block-size: var(--efs-pane-strip-block, auto);
+  margin-block: calc(-1 * var(--efs-pane-actions-lift, 0px))
+    calc(var(--efs-pane-actions-lift, 0px) - var(--efs-pane-strip-block, 0px));
+  padding-block: 0;
+}
+
+/* In the app layout each tab panel scrolls on its own and would clip anything pulled above it:
+   there the actions are placed on the tab group itself, over the strip's end, and stay put while
+   the panel scrolls. */
+@media (min-width: 30rem) and (min-height: 30rem) {
+  .efs-pane-tabs {
+    position: relative;
+  }
+
+  .efs-pane-tabs[data-actions="inline"] > wa-tab-panel > .efs-pane > .efs-pane-actions {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    block-size: var(--efs-pane-strip-block, auto);
+    min-block-size: 0;
+    margin-block: 0;
+  }
 }
 
 .efs-pane-body {
@@ -344,6 +402,7 @@ html {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
+  min-block-size: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -942,11 +1001,6 @@ efs-files-poll {
 efs-files-overview > * + *,
 efs-files-wiki > * + * {
   margin-block-start: var(--wa-space-s);
-}
-
-.efs-view-bar-row {
-  align-items: center;
-  justify-content: space-between;
 }
 
 .efs-view-caption,

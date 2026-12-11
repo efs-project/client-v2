@@ -311,8 +311,9 @@ export class EfsFilesWiki extends EfsElement {
     const view = this.#view.get();
     const plain = this.host.plainViews.get().has(parentKey(s.folder));
     const theme = view.phase === 'themed' && !plain ? view.sheet : undefined;
-    // Chrome first (what the poll chose, the plain-view switch, Edit README), then the folder's
-    // own area, where only the theme applies. Themed, a chrome line marks where its look begins.
+    // Chrome first (what the poll chose, Edit README; the plain-view switch is in the pane's
+    // header, headerActions), then the folder's own area, where only the theme applies. Themed, a
+    // chrome line marks where its look begins.
     const edge = theme
       ? html`<p class="efs-quiet efs-view-edge">${t('files.view.edge')}</p>`
       : nothing;
@@ -320,11 +321,38 @@ export class EfsFilesWiki extends EfsElement {
       <efs-files-folder-view .content=${this.#content(s)} .theme=${theme}></efs-files-folder-view>`;
   }
 
-  /** What the folder's poll chose, and the switch that views this folder plain (chrome). */
+  /**
+   * The switch that views this folder plain, for the pane's header (ViewDescriptor
+   * `headerActions`): chrome, never in the folder's own area. Shown whenever the view bar says
+   * what the folder's poll chose.
+   */
+  headerActions() {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const s = readerNotice(this, this.host, t) ? undefined : this.#page();
+    if (!s || this.#view.get().phase === 'none' || !pollRow(s.rows)) return nothing;
+    const folder = parentKey(s.folder);
+    const plain = this.host.plainViews.get().has(folder);
+    return html`<label class="efs-view-plain">
+      <input
+        type="checkbox"
+        .checked=${plain}
+        ?disabled=${this.#savingPlain.get()}
+        @change=${async (event: Event) => {
+          const box = event.target as HTMLInputElement;
+          this.#savingPlain.set(true);
+          const r = await this.host.setPlainView(folder, box.checked);
+          this.#savingPlain.set(false);
+          if (r !== 'SAVED') box.checked = !box.checked;
+        }}
+      />
+      ${t('files.view.plain')}
+    </label>`;
+  }
+
+  /** What the folder's poll chose (chrome; its plain-view switch is in the pane's header). */
   #viewBar(s: Page, view: FolderViewState, plain: boolean) {
     if (view.phase === 'none' || !pollRow(s.rows)) return nothing;
     const t = this.host.translator.t.bind(this.host.translator);
-    const folder = parentKey(s.folder);
     const line =
       view.phase === 'loading'
         ? html`<wa-spinner></wa-spinner> ${t('files.view.loading', { label: view.label })}`
@@ -334,24 +362,7 @@ export class EfsFilesWiki extends EfsElement {
             ? t('files.view.themed', { label: view.label })
             : t('files.view.notUsed', { label: view.label });
     return html`<div class="wa-stack wa-gap-2xs efs-view-bar" data-phase=${view.phase}>
-      <div class="wa-cluster wa-gap-s efs-view-bar-row">
-        <p class="efs-view-caption" role="status">${line}</p>
-        <label class="efs-view-plain">
-          <input
-            type="checkbox"
-            .checked=${plain}
-            ?disabled=${this.#savingPlain.get()}
-            @change=${async (event: Event) => {
-              const box = event.target as HTMLInputElement;
-              this.#savingPlain.set(true);
-              const r = await this.host.setPlainView(folder, box.checked);
-              this.#savingPlain.set(false);
-              if (r !== 'SAVED') box.checked = !box.checked;
-            }}
-          />
-          ${t('files.view.plain')}
-        </label>
-      </div>
+      <p class="efs-view-caption" role="status">${line}</p>
       ${
         view.phase === 'plain' && !plain
           ? html`<p class="efs-quiet efs-view-why">

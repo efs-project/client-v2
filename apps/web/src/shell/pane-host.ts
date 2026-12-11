@@ -109,6 +109,9 @@ export class EfsPaneHost extends EfsElement {
   #revealed: number | undefined;
   #revealing: string | undefined;
   #observer: ResizeObserver | undefined;
+  /** Watches what places a tab strip's header actions (#placeActions), and what it watches. */
+  #actionsObserver: ResizeObserver | undefined;
+  #actionsWatched = new Set<Element>();
   /** The arrangement last shown, and the view whose open dialog held it. */
   #shown: readonly Slot[] | undefined;
   #held: string | undefined;
@@ -141,6 +144,7 @@ export class EfsPaneHost extends EfsElement {
       if (entry) measure(entry.contentRect.width);
     });
     this.#observer.observe(this);
+    this.#actionsObserver = new ResizeObserver(() => this.#placeActions());
     // A dialog closing may let a held switch happen (after its own focus return, queued first).
     this.addEventListener('wa-after-hide', this.#onDialogClosed);
   }
@@ -167,6 +171,8 @@ export class EfsPaneHost extends EfsElement {
     super.disconnectedCallback();
     this.removeEventListener('wa-after-hide', this.#onDialogClosed);
     this.#observer?.disconnect();
+    this.#actionsObserver?.disconnect();
+    this.#actionsWatched.clear();
     this.#scope?.dispose();
     this.#scope = undefined;
     this.#elements.clear();
@@ -232,12 +238,34 @@ export class EfsPaneHost extends EfsElement {
     this.#chosen = [view, ...this.#chosen.filter((v) => v !== view)];
   }
 
-  #pane(view: string) {
+  /**
+   * A pane: its header (the title, and the view's `headerActions` at its inline end), then the
+   * view. As a tab the tab names the pane, so the title is for screen readers only and the
+   * actions come out of the header, just before the view: app.css places them in the tab strip's
+   * row (or under it, #placeActions), and in the tab order they come after the tabs and before
+   * the view. A tab panel not in front is not displayed, so neither are its actions.
+   */
+  #pane(view: string, tabbed = false) {
     const descriptor = this.views.get(view);
     if (!descriptor) return nothing;
+    const element = this.#element(view);
+    const title = this.translator.t(descriptor.title);
+    const actions = element ? descriptor.headerActions?.(element) : undefined;
+    const shown =
+      actions === undefined || actions === null || actions === nothing
+        ? nothing
+        : html`<div class="wa-cluster wa-gap-s efs-pane-actions" role="group" aria-label=${title}>
+            ${actions}
+          </div>`;
+    const head = tabbed
+      ? html`<h2 class="efs-pane-title">${title}</h2>${shown}`
+      : html`<div class="wa-split wa-gap-s efs-pane-head">
+          <h2 class="efs-pane-title">${title}</h2>
+          ${shown}
+        </div>`;
     return html`<div class="efs-pane" data-view=${view} data-role=${this.#role(view)}>
-      <h2 class="efs-pane-title">${this.translator.t(descriptor.title)}</h2>
-      <div class="efs-pane-body">${this.#element(view)}</div>
+      ${head}
+      <div class="efs-pane-body">${element}</div>
     </div>`;
   }
 
@@ -283,7 +311,8 @@ export class EfsPaneHost extends EfsElement {
           : nothing;
       })}
       ${slot.map(
-        (view) => html`<wa-tab-panel name=${`pane-${view}`}>${this.#pane(view)}</wa-tab-panel>`,
+        (view) =>
+          html`<wa-tab-panel name=${`pane-${view}`}>${this.#pane(view, true)}</wa-tab-panel>`,
       )}
     </wa-tab-group>`;
   }
@@ -390,6 +419,62 @@ export class EfsPaneHost extends EfsElement {
     element.dispatchEvent(new CustomEvent(PANE_REVEAL_EVENT));
   }
 
+  /**
+   * Where panes are tabs, the front view's header actions go in the tab strip's row, at its inline
+   * end, when the tabs and they fit side by side; else on a row of their own just under the tabs
+   * (`data-actions` "inline" or "below" on the tab group). Inline, the strip keeps their width
+   * clear at its end, so they never cover a tab name. The sizes go on the tab group as custom
+   * properties for app.css: through the CSSOM, since our CSP blocks a `style` attribute.
+   * Measured after each render and whenever the strip, a tab or the actions change size.
+   */
+  #placeActions(): void {
+    const watch = new Set<Element>();
+    for (const group of this.querySelectorAll<HTMLElement>('wa-tab-group.efs-pane-tabs')) {
+      const actions = group.querySelector<HTMLElement>(
+        ':scope > wa-tab-panel[active] > .efs-pane > .efs-pane-actions',
+      );
+      const tabs = [...group.querySelectorAll<HTMLElement>(':scope > wa-tab')];
+      const strip = group.shadowRoot?.querySelector('[part~="nav"]');
+      // One tab stop per strip, the tab in front, so Tab goes from it to the header actions and
+      // the view. Web Awesome gives every new <wa-tab> tabindex 0 and resets them only when the
+      // front tab changes, so a tab joining the group (Governance, when the panes regroup) was a
+      // second stop between the Wiki's tab and its Plain view.
+      const roving = tabs as (HTMLElement & { active?: boolean })[];
+      if (roving.some((tab) => tab.active)) {
+        for (const tab of roving) {
+          const index = tab.active ? 0 : -1;
+          if (tab.tabIndex !== index) tab.tabIndex = index;
+        }
+      }
+      watch.add(group);
+      for (const tab of tabs) watch.add(tab);
+      for (const each of group.querySelectorAll('.efs-pane-actions')) watch.add(each);
+      if (strip) watch.add(strip);
+      if (!actions || !strip) {
+        delete group.dataset.actions;
+        continue;
+      }
+      const box = actions.getBoundingClientRect();
+      const tabsWidth = tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0);
+      const stripBlock = Math.ceil(strip.getBoundingClientRect().height);
+      // Where the page scrolls, the actions are pulled up from the top of their pane into the
+      // strip's row: by the strip and the tab panel's own top padding (Web Awesome's).
+      const panel = actions
+        .closest('wa-tab-panel')
+        ?.shadowRoot?.querySelector('[part~="tab-panel"]');
+      const padding = panel ? Number.parseFloat(getComputedStyle(panel).paddingBlockStart) || 0 : 0;
+      group.dataset.actions = tabsWidth + box.width <= group.clientWidth ? 'inline' : 'below';
+      group.style.setProperty('--efs-pane-actions-inline', `${Math.ceil(box.width)}px`);
+      group.style.setProperty('--efs-pane-strip-block', `${stripBlock}px`);
+      group.style.setProperty('--efs-pane-actions-lift', `${stripBlock + padding}px`);
+    }
+    const observer = this.#actionsObserver;
+    if (!observer) return;
+    for (const was of this.#actionsWatched) if (!watch.has(was)) observer.unobserve(was);
+    for (const now of watch) if (!this.#actionsWatched.has(now)) observer.observe(now);
+    this.#actionsWatched = watch;
+  }
+
   /** After a switch, focus goes back to what had it if moving the panes dropped it. */
   override updated(): void {
     for (const split of this.querySelectorAll<HTMLElement>('wa-split-panel.efs-split')) {
@@ -405,6 +490,7 @@ export class EfsPaneHost extends EfsElement {
           ?.setAttribute('aria-label', clamp.label);
       });
     }
+    this.#placeActions();
     const focused = this.#focused;
     this.#focused = null;
     if (!focused?.isConnected || this.contains(document.activeElement)) return;

@@ -24,8 +24,49 @@ test.skip(
 );
 
 const host = (page: Page) => page.locator('efs-files-folder-view');
+/** The Wiki pane's header actions (chrome, named by the pane), where Plain view is. */
+const wikiActions = (page: Page) => page.getByRole('group', { name: 'Wiki', exact: true });
 const plainSwitch = (page: Page) =>
-  page.locator('.efs-view-plain').getByRole('checkbox', { name: 'Plain view' });
+  wikiActions(page).getByRole('checkbox', { name: 'Plain view', exact: true });
+/**
+ * Plain view sits in the Wiki pane's header row, at its inline end: the pane's own header side by
+ * side, else the tab strip it shares (James, 2026-12-11). Its box top is within the row's box, it
+ * is a 24px target, and no tab name runs under it.
+ */
+async function inHeaderRow(page: Page): Promise<void> {
+  const row = await page.evaluate(() => {
+    const pane = document.querySelector('efs-pane-host .efs-pane[data-view="wiki"]');
+    const group = pane?.closest('wa-tab-group');
+    const head = group
+      ? group.shadowRoot?.querySelector('[part~="nav"]')
+      : pane?.querySelector(':scope > .efs-pane-head');
+    const tabs = group ? [...group.querySelectorAll(':scope > wa-tab')] : [];
+    const r = head?.getBoundingClientRect();
+    return r
+      ? {
+          top: r.top,
+          bottom: r.bottom,
+          right: r.right,
+          tabs: tabs.map((t) => {
+            const b = t.getBoundingClientRect();
+            return { left: b.left, right: b.right };
+          }),
+        }
+      : undefined;
+  });
+  expect(row).toBeDefined();
+  const box = await plainSwitch(page).boundingBox();
+  const target = await wikiActions(page).locator('label').boundingBox();
+  if (!row || !box || !target) throw new Error('Plain view or its header not laid out');
+  expect(box.y).toBeGreaterThanOrEqual(row.top);
+  expect(box.y).toBeLessThan(row.bottom);
+  // At the inline end: its right edge near the row's.
+  expect(row.right - (target.x + target.width)).toBeLessThan(40);
+  expect(target.width).toBeGreaterThanOrEqual(24);
+  expect(target.height).toBeGreaterThanOrEqual(24);
+  for (const tab of row.tabs)
+    expect(tab.right <= target.x || tab.left >= target.x + target.width).toBe(true);
+}
 /** The folder area's border colour: Bold's when themed. */
 const border = (page: Page) =>
   page.evaluate(() => {
@@ -265,6 +306,36 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
         name: /^Resize \u2068?Governance\u2069? and \u2068?Files\u2069?$/,
       }),
     ).toHaveCount(1);
+    // Plain view is in the Wiki's header row, the tab strip's here, at its end, never over a tab
+    // name and never in the themed area; Tab from the Wiki's tab lands on it before anything in
+    // the folder's area. The same at 1280 × 720.
+    for (const size of [
+      { width: 1512, height: 900 },
+      { width: 1280, height: 720 },
+    ]) {
+      await page.setViewportSize(size);
+      await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await expect(plainSwitch(page)).toBeVisible();
+      await expect(page.locator('efs-files-folder-view .efs-view-plain')).toHaveCount(0);
+      await inHeaderRow(page);
+      await page.getByRole('tab', { name: 'Wiki' }).focus();
+      await page.keyboard.press('Tab');
+      await expect(plainSwitch(page)).toBeFocused();
+    }
+    // The caption saying what the poll chose stays in the body, where the themed area starts.
+    await expect(
+      page.locator('efs-pane-host .efs-pane[data-view="wiki"] .efs-pane-body .efs-view-caption'),
+    ).toContainText(/Theme:.*Bold/);
+    // At 320 px the tabs and Plain view don't fit in one row: it takes a row just under the tabs,
+    // with nothing scrolling sideways.
+    await page.setViewportSize({ width: 320, height: 700 });
+    await press(page.getByRole('tab', { name: 'Wiki' }));
+    await expect(plainSwitch(page)).toBeVisible();
+    await expect.poll(() => overflows(page)).toBe(false);
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
