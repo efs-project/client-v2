@@ -5,10 +5,12 @@
 // later. A pane with nothing to show isn't shown (`hidden`). Loaded lazily by the shell;
 // everything it starts belongs to the scope it is given.
 
+import type { TopicView } from '@efs/sdk/tags';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type {
   AppEntry,
   AppHost,
+  AppLensView,
   AppMount,
   PaneLayout,
   RevealRequest,
@@ -50,10 +52,18 @@ import { type PollDecides, pollsAt, SETTING_POLLS, settingRow } from './polls.ts
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
-import { type LinkState, linkState, placeLink, sameLink, shownLink } from './target.ts';
+import {
+  type LinkState,
+  linkState,
+  placeLink,
+  sameLink,
+  shownLink,
+  withoutLens,
+} from './target.ts';
 import { loadThreadSource } from './thread-source.ts';
 import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
+import { DEFAULT_TOPIC_VIEW } from './topic-model.ts';
 import type { EfsFilesTree } from './tree.ts';
 import type { EfsFilesView, FilesViewKind } from './views.ts';
 import type { EfsFilesWiki } from './wiki.ts';
@@ -118,6 +128,11 @@ interface Shared {
   >;
   /** The folder page on screen, when it is a folder (a shared path counts; a tag's list doesn't). */
   readonly folderPage: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined>;
+  /**
+   * A tag's (or an address's) list view: People I trust, Everyone, Unfiltered. Its own control and
+   * the location row's view control (Everyone) both set it.
+   */
+  readonly topicView: Signal.State<TopicView>;
 }
 
 /** The Overview pane: the folder's short summary, and "Write a README" where it has none. */
@@ -264,6 +279,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   topic.nav = shared.nav;
   topic.opened = shared.opened;
   topic.plain = shared.plain;
+  topic.view = shared.topicView;
   // A one-word tag is its word's page, unless its own list was asked for (plain).
   const isWord = computed(() => {
     const p = shared.place.get();
@@ -398,7 +414,16 @@ export const entry: AppEntry = {
         const s = shown.get();
         return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
       }),
+      topicView: state<TopicView>(DEFAULT_TOPIC_VIEW),
     };
+    // Whether a tag's (or an address's) list shows, with its view control: as `entries` decides
+    // (not a one-word tag's word page, not an address with names below it).
+    const topicShown = computed(() => {
+      const p = place.get();
+      if (!p) return false;
+      if (p.status === 'home') return p.names.length === 0;
+      return !(p.segments.length === 1 && plain.get() !== p.canonical);
+    });
     // A pane asked for on a link lasts while that link is shown: another link forgets it.
     effect(scope, () => {
       const ask = shared.asked.get();
@@ -564,6 +589,30 @@ export const entry: AppEntry = {
         return folderTabs(parentKey(s.folder), Boolean(wiki), pollsAt(s.rows).length > 0);
       }),
       reveal,
+      // Whose view this is, for the location row's view control: a link's own Lens (the sender's
+      // suggested view, with the way back to the person's own), and a tag list's Everyone.
+      lensView: computed<AppLensView | undefined>(() => {
+        const l = link.get();
+        const where = host.location.get();
+        const carried =
+          l.status === 'target' || l.status === 'topic' || l.status === 'home' ? l.lens : undefined;
+        const mine = carried && where.kind === 'realm' ? withoutLens(where.link) : undefined;
+        const view = shared.topicView.get();
+        const out: { -readonly [K in keyof AppLensView]: AppLensView[K] } = {};
+        if (carried) {
+          out.link = {
+            principals: carried.principals.map((p) => p.toLowerCase()),
+            ...(mine !== undefined ? { mine } : {}),
+          };
+        }
+        if (topicShown.get()) {
+          out.everyone = {
+            on: view === 'everyone',
+            set: (on) => shared.topicView.set(on ? 'everyone' : 'mine'),
+          };
+        }
+        return out.link || out.everyone ? out : undefined;
+      }),
       // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a README (or
       // a front-page poll) at a folder, Governance without a poll (a tag's or an address's list
       // has neither), and the

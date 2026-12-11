@@ -115,9 +115,9 @@ test("Versions: the view's decision first, the Lens tier, then everyone else (pu
     await expect(pub.nth(0).locator('wa-button.efs-version-open [aria-hidden="true"]')).toHaveText(
       'Open',
     );
-    await expect(pub.nth(0).getByRole('button')).toHaveAccessibleName(
-      /^Open .+'s version \(public\)$/,
-    );
+    await expect(
+      pub.nth(0).locator('wa-button.efs-version-open').getByRole('button'),
+    ).toHaveAccessibleName(/^Open .+'s version \(public\)$/);
     // The end of the list: no Load more.
     await expect(versions(page).locator('wa-button.efs-versions-more')).toHaveCount(0);
     const axe = await new AxeBuilder({ page })
@@ -203,7 +203,9 @@ test("Versions in a Lens without the creator: the creator's row comes after the 
     await expect(pub.first()).toHaveAttribute('data-author', p3.toLowerCase());
     chain.step('Versions: #2 in the Lens tier, the creator apart, #3 public');
 
-    await expect(creator.getByRole('button')).toHaveAccessibleName(/^Show .+'s version$/);
+    await expect(
+      creator.locator('wa-button.efs-version-show').getByRole('button'),
+    ).toHaveAccessibleName(/^Show .+'s version$/);
     await press(creator.locator('wa-button.efs-version-show'));
     // The creator's version needs no gate: its text, at once.
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
@@ -348,7 +350,9 @@ test("Versions: a Lens author's lone no hides the file; another Lens author's ve
     await expect(versionRow(page, p3)).toHaveCount(0);
     // Nothing is shown here, so no row says "Showing here".
     await expect(versions(page).locator('li.efs-version[data-shown]')).toHaveCount(0);
-    await expect(lensRows.first().getByRole('button')).toHaveAccessibleName(/^Show .+'s version$/);
+    await expect(
+      lensRows.first().locator('wa-button.efs-version-show').getByRole('button'),
+    ).toHaveAccessibleName(/^Show .+'s version$/);
     chain.step(
       "Versions: hidden for you by #3; #2's version in the Lens tier with Show; #3 has no row",
     );

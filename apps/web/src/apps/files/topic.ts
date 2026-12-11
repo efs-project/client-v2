@@ -32,7 +32,7 @@ import type { AppHost } from '../../shell/apps.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { type ReadonlySignal, state } from '../../state/signals.ts';
+import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
@@ -231,7 +231,11 @@ export class EfsFilesTopic extends EfsElement {
   /** A one-word tag shown as its own list: "The word's page" goes back to the word's page. */
   declare plain: { set(canonical: string | undefined): void } | undefined;
 
-  #view = state<TopicView>(DEFAULT_TOPIC_VIEW);
+  /**
+   * The view picked (People I trust, Everyone, Unfiltered): the app's, so the location row's view
+   * control offers Everyone too (entry.ts lensView). Its own until the app hands one over.
+   */
+  view: Signal.State<TopicView> = state<TopicView>(DEFAULT_TOPIC_VIEW);
   #below = state(true);
   /** What kind of things the list shows (the SDK filters; `all` asks for none). */
   #kind = state<TopicKindFilter>('all');
@@ -279,7 +283,7 @@ export class EfsFilesTopic extends EfsElement {
     effect(scope, () => {
       const efs = verifiedEfs(this.host.reader.get());
       const place = this.place.get();
-      const view = this.#view.get();
+      const view = this.view.get();
       const below = this.#below.get();
       const kind = this.#kind.get();
       const merged = this.#merged.get();
@@ -496,7 +500,7 @@ export class EfsFilesTopic extends EfsElement {
     const place = this.place.get();
     const run = this.#run;
     if (s?.phase !== 'page' || !s.next || !efs || !place || !run) return;
-    const view = this.#view.get();
+    const view = this.view.get();
     const below = place.status === 'topic' && this.#below.get();
     const lens = view === 'raw' ? undefined : this.#lens(efs, place, readerOf(this.host));
     this.#state.set({ ...s, more: 'loading' });
@@ -1148,7 +1152,7 @@ export class EfsFilesTopic extends EfsElement {
     void this.#load(
       verifiedEfs(this.host.reader.get()),
       place,
-      this.#view.get(),
+      this.view.get(),
       this.#below.get(),
       readerOf(this.host),
     );
@@ -1250,7 +1254,7 @@ export class EfsFilesTopic extends EfsElement {
    */
   #curators(place: PlaceLink, t: Translator['t']) {
     const efs = verifiedEfs(this.host.reader.get());
-    if (!efs || this.#view.get() === 'raw') return nothing;
+    if (!efs || this.view.get() === 'raw') return nothing;
     const reader = readerOf(this.host);
     const lens = this.#lens(efs, place, reader);
     const who = curatorsOf(efs, lens, reader, this.host.names.get(), t('files.lens.you'));
@@ -1339,9 +1343,9 @@ export class EfsFilesTopic extends EfsElement {
   }
 
   #controls(place: PlaceLink, t: Translator['t']) {
-    const raw = this.#view.get() === 'raw';
+    const raw = this.view.get() === 'raw';
     return html`<div class="wa-cluster wa-gap-m efs-topic-controls">
-      ${viewControl(t, this.#view.get(), (view) => this.#view.set(view))}
+      ${viewControl(t, this.view.get(), (view) => this.view.set(view))}
       ${kindControl(t, this.#kind.get(), (kind) => this.#kind.set(kind))}
       ${
         place.status === 'topic'
