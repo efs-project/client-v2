@@ -463,7 +463,8 @@ Other places:
 What to try:
   1. The folder opens on its poll (the Governance pane): the Test badge, 2 votes, Dawn
      gradient shown. Its README (the Wiki pane) wears the theme, with the line that says the
-     poll chose it; Plain view there turns the theme off on this device.
+     poll chose it; Plain view there turns the theme off on this device. Below it, a plain
+     poll (featured.poll.json: Vortex leads with B's vote) that changes nothing.
   2. Open botkiller.md: Earlier revisions has A's first version (the correction is the latest).
   3. /humanode/getting-started/: A's BotKiller, Biomapper and Vortex cards, linked in by B,
      open as files. Back at /humanode/, Files ends with "Paths under this one" (raw: anyone
