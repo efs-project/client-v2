@@ -139,6 +139,24 @@ export async function booted(page: Page): Promise<void> {
   await page.locator('efs-pane-host').waitFor();
 }
 
+/**
+ * Reloads a page whose browser still has a save open or confirming, and waits until the saves
+ * banner lists it again. Only then may the test press anything.
+ *
+ * The banner comes from the save journal a moment after boot (shell/saves-state.ts: a verified
+ * session, the journal, then the ledger reads) and sits above the header, so it moves the whole
+ * page down. Playwright checks only a click's first event against its target: a press in that
+ * moment can put its mouse-down on the button and its mouse-up on the banner, and the click then
+ * goes to an element above both, with no error. On main (CI run 48751058397, Firefox,
+ * start-poll) the wallet button's Connect click was lost this way: its dialog never opened, and
+ * the test waited 15 s on "Connect a wallet to save changes".
+ */
+export async function reloadWithSaves(page: Page): Promise<void> {
+  await page.reload();
+  await booted(page);
+  await expect(page.locator('efs-saves-banner .efs-save').first()).toBeVisible();
+}
+
 /** The SDK's recorded fixtures: a real chain's deployment document and JSON-RPC transcripts. */
 const SDK_FIXTURES = `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/`;
 

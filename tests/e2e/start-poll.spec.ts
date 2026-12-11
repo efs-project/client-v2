@@ -16,7 +16,7 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
 import { addNew, dialog, row, seededRandom, send } from './folder-support.ts';
 import { choose, press } from './press.ts';
-import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, reloadWithSaves, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const CASE = 'client-start-poll';
 
@@ -208,9 +208,10 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
         );
       return {};
     });
-    await page.reload();
-    await booted(page);
-    // Connected again after the reload, as at the start: #6's pages are in its view.
+    // The poll and the vote are still confirming, so the banner lists them again after the reload.
+    await reloadWithSaves(page);
+    // A guest again (a wallet connects only on a click): this press connects, as at the start, so
+    // #6's pages are in its view.
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(/Your wallet is on/);
     await page.keyboard.press('Escape');

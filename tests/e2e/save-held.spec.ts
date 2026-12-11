@@ -29,6 +29,7 @@ import {
 } from './edit-support.ts';
 import { dialog, entries, openRoot, row, send } from './folder-support.ts';
 import { press } from './press.ts';
+import { reloadWithSaves } from './support.ts';
 
 test.skip(CHAIN_MODE !== 'live', 'live only: no transcripts are recorded for these cases');
 test.skip(({ browserName }) => browserName !== 'chromium', 'the live chain runs in Chromium only');
@@ -98,8 +99,8 @@ test('a big file saved again with only its end changed, while the first confirms
 
     // The second version is the one saved, and reads back.
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SECOND);
-    // And on a fresh load: connected again, the view puts the person's own version first.
-    await page.reload();
+    // And on a fresh load, once Connect is pressed, the view puts the person's own version first.
+    await reloadWithSaves(page);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     await page.keyboard.press('Escape');
