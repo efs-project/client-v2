@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "REHEARSAL ONLY. The Humanode library (../humanode-library, every step) plus its view poll at the shared path /humanode/ (view.poll.json), choosing between the three themes at /humanode/themes/, counted through contracts-v2's TEST gate, where anyone can let anyone vote, so the two made-up curators can vote with no Biomapper check: Editor A for Dawn gradient, Editor B for Paper, a tie, so Dawn gradient (listed first of the two) applies; one more vote for Paper makes Paper win, and one for Night grid makes a three-way tie, which shows Night grid, so any vote for a theme not shown changes the look. The client labels this poll TEST. For a local chain or a test network; the real poll counts through the Biomapper gate. It also carries one plain poll beside it, featured.poll.json (TEST gate, Editor B's vote): the client shows it in Governance with the view poll, and it changes nothing.",
+  "about": "REHEARSAL ONLY. The Humanode library (../humanode-library, every step) plus its view poll at the shared path /humanode/ (view.poll.json), choosing between the three themes at /humanode/themes/, counted through contracts-v2's TEST gate, where anyone can let anyone vote, so the two made-up curators can vote with no Biomapper check: Editor A for Dawn gradient, Editor B for Paper, a tie, so Dawn gradient (listed first of the two) applies; one more vote for Paper makes Paper win, and one for Night grid makes a three-way tie, which shows Night grid, so any vote for a theme not shown changes the look. The client labels this poll TEST. For a local chain or a test network; the real poll counts through the Biomapper gate. It also carries one plain poll beside it, featured.poll.json (TEST gate, Editor B's vote): the client shows it in Governance with the view poll, and it changes nothing. And the front-page poll, wiki.poll.json (TEST gate): two short pages at /humanode/front-pages/ (Welcome, Start here), Editor B voting for Start here, which the Wiki then shows in the README's place.",
   "extends": "humanode-library",
   "steps": [
     {
@@ -69,6 +69,54 @@
       "do": "vote",
       "poll": "featured-poll",
       "choice": 2
+    },
+    {
+      "id": "front-pages",
+      "by": "a",
+      "do": "path",
+      "words": ["humanode", "front-pages"]
+    },
+    {
+      "id": "front-welcome",
+      "by": "a",
+      "do": "file",
+      "in": "front-pages",
+      "name": "welcome.md",
+      "text": "front-welcome.md"
+    },
+    {
+      "id": "front-start-here",
+      "by": "a",
+      "do": "file",
+      "in": "front-pages",
+      "name": "start-here.md",
+      "text": "front-start-here.md"
+    },
+    {
+      "id": "wiki-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "projects",
+      "name": "wiki.poll.json",
+      "question": "Which page should greet visitors to the library?",
+      "choices": [
+        {
+          "label": "Welcome",
+          "target": "front-welcome"
+        },
+        {
+          "label": "Start here",
+          "target": "front-start-here"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-wiki-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "wiki-poll",
+      "choice": 1
     }
   ]
 }
