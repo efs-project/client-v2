@@ -40,11 +40,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { Journal } from '@efs/sdk/actions';
 import { PRESETS } from '../serve/network-site.ts';
 import { baseFolderOf, CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
 import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
 import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
 import {
+  type CountPins,
   checkCountPins,
   countedOnRefusal,
   countedPollRefusal,
@@ -55,7 +57,7 @@ import {
   pinCheckRefusal,
   readCountGeneration,
 } from './poll/count-pins.ts';
-import { fileProgress, PROGRESS_SCHEMA, type StepRecord } from './progress.ts';
+import { fileProgress, PROGRESS_SCHEMA, type Progress, type StepRecord } from './progress.ts';
 import { localWallet } from './wallet.ts';
 
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
@@ -357,8 +359,23 @@ const stop = (message: string, code = 2): never => {
   process.exit(code);
 };
 
-async function main(): Promise<void> {
-  const { values } = parseArgs({ options: SEED_OPTIONS });
+/**
+ * What a test may put into a run that the command line never can: a wrapper around each curator's
+ * journal and around the progress record (a test stops the process at one of their writes), and a
+ * count chain's pins (tools/seed/poll/count-pins.ts: never from the command line or a pack).
+ */
+export interface CliHooks {
+  readonly journal?: (curator: CuratorKey, journal: Journal) => Journal;
+  readonly progress?: (progress: Progress) => Progress;
+  readonly countPins?: CountPins;
+}
+
+/** `pnpm seed:network`, with these arguments. */
+export async function runCli(
+  argv: readonly string[] = process.argv.slice(2),
+  hooks: CliHooks = {},
+): Promise<void> {
+  const { values } = parseArgs({ options: SEED_OPTIONS, args: [...argv] });
   if (!values.deployment) stop('--deployment <efs-deployment.json> is required');
   const deploymentText = readFileSync(values.deployment as string, 'utf8');
   const deployment = JSON.parse(deploymentText) as Record<string, unknown> & {
@@ -630,7 +647,7 @@ async function main(): Promise<void> {
         `  REFUSED: vote steps (${votes.join(', ')}): nothing is sent to the count chain, so no step would be sent`,
       );
     if (counted.length === 0) return;
-    const pins = await countPins(count.chainId);
+    const pins = hooks.countPins ?? (await countPins(count.chainId));
     const crpc = rpcTo(count.url.href);
     const check = pins ? await checkCountPins(crpc, pins).catch((e: Error) => e) : undefined;
     if (pins && check && !(check instanceof Error))
@@ -693,8 +710,12 @@ async function main(): Promise<void> {
   await printCountCheck();
   console.log(`\nSending. State: ${state}`);
   const { fileJournal } = await import('@efs/sdk/node');
+  const wrapJournal = (k: CuratorKey, j: Journal) => (hooks.journal ? hooks.journal(k, j) : j);
+  const wrapProgress = (p: Progress) => (hooks.progress ? hooks.progress(p) : p);
   const { keccak256 } = await import('viem');
-  const progress = fileProgress(state, { chainId, realmId: deployment.realmId, accounts });
+  const progress = wrapProgress(
+    fileProgress(state, { chainId, realmId: deployment.realmId, accounts }),
+  );
   const curators = Object.fromEntries(
     CURATORS.map((k) => {
       const acct = privateKeyToAccount(keys[k] as `0x${string}`);
@@ -714,7 +735,7 @@ async function main(): Promise<void> {
             },
           },
         },
-        journal: fileJournal(join(state, `journal-${k}`)),
+        journal: wrapJournal(k, fileJournal(join(state, `journal-${k}`))),
         sent: (l) => listeners.push(l),
         wallet: localWallet(rpc, acct as never, chainId),
       };
@@ -733,6 +754,7 @@ async function main(): Promise<void> {
       log: (l) => console.log(l),
       localChain: loopback,
       ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
+      ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
     });
   } catch (e) {
     if (e instanceof SeedStop) stop(`Stopped: ${e.message}`, 1);
@@ -795,7 +817,7 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-  main().catch((error: unknown) => {
+  runCli().catch((error: unknown) => {
     console.error(error instanceof Error ? (error.stack ?? error.message) : error);
     process.exit(1);
   });

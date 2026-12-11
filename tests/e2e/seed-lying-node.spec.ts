@@ -1,0 +1,97 @@
+// The seed (`pnpm seed:network`, its real command line) against a node that answers wrongly WITHOUT
+// AN ERROR (tools/testing/node-double.ts), on fresh fixture chains (seed audit 2026-12-11, PM ruling
+// the same day). Each test names the lie it stands on, and asserts which layer stopped the harm: the
+// seed (its record, its chain checks), the SDK (a plan refused before sending, STALE), or the chain.
+// The yardstick is an undisturbed run of the same pack: the disturbed run must end with the same
+// listing and the same number of sends per curator (nothing sent twice).
+//
+// Live only (the chains are not recorded), Chromium's run only (no page: once is enough).
+
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from '@playwright/test';
+import { CHAIN_MODE } from './chain.ts';
+import { expect } from './edit-support.ts';
+import {
+  chainListing,
+  curatorKeys,
+  lastTxBlockOf,
+  progressOf,
+  runSeedCli,
+  type SeedChain,
+  sendsOf,
+  startSeedChain,
+} from './seed-support.ts';
+
+test.skip(CHAIN_MODE !== 'live', 'live only: the chains are not recorded');
+test.skip(({ browserName }) => browserName !== 'chromium', 'no page: Chromium only');
+test.describe.configure({ mode: 'serial' });
+
+/** The undisturbed run: what every disturbed run must end with. */
+let baseline: { listing: unknown; sends: { a: number; b: number } } | undefined;
+
+const finished = (r: { code: number | null; out: string }) => {
+  if (r.code !== 0) throw new Error(`the seed did not finish (exit ${r.code}):\n${r.out}`);
+};
+
+test.beforeAll(async () => {
+  test.setTimeout(600_000);
+  const c = await startSeedChain();
+  try {
+    const r = await runSeedCli(c);
+    finished(r);
+    baseline = {
+      listing: await chainListing(c, { outputs: await progressOf(c) }),
+      sends: await sendsOf(c),
+    };
+  } finally {
+    await c.stop();
+  }
+});
+
+/** The run ended as the undisturbed one did: same listing, same sends. */
+async function sameAsBaseline(c: SeedChain) {
+  expect(await chainListing(c, { outputs: await progressOf(c) })).toEqual(baseline?.listing);
+  expect(await sendsOf(c)).toEqual(baseline?.sends);
+}
+
+test('a step planned on a stale head is refused; the rerun goes back to the planner and keeps the landed outputs (FIX 3)', async () => {
+  test.setTimeout(600_000);
+  const c = await startSeedChain();
+  try {
+    // f2 lands; the run dies as its journal records it COMPLETE (before progress says so), and its
+    // journal is lost.
+    const first = await runSeedCli(c, {
+      kill: { at: 'sequence', step: 'f2', state: 'COMPLETE' },
+    });
+    expect(first.killed, first.out).toBe(true);
+    const landed = (await progressOf(c)).f2?.out;
+    expect(landed?.kind).toBe('file');
+    rmSync(join(c.state, 'journal-a'), { recursive: true, force: true });
+    // The lie: the plan's reads come from a backend stuck before f2 landed (so its name looks free),
+    // and the gas estimate is honest.
+    const { accounts } = await curatorKeys();
+    const landedAt = await lastTxBlockOf(c, accounts.a);
+    c.double.lie({
+      staleCalls: {
+        stuckAt: Number(landedAt) - 1,
+        methods: ['eth_call'],
+        until: 'eth_estimateGas',
+      },
+    });
+    const rerun = await runSeedCli(c);
+    finished(rerun);
+    // The SDK refused the stale plan before sending (STALE at the estimate); the seed went back to
+    // the planner, which found f2's entry bound to the file its record names.
+    expect(rerun.out).toMatch(/f2 \(file, curator a\): refused as planned \(STALE/);
+    expect(rerun.out).toMatch(
+      /f2 \(file, curator a\): already on chain as its record says \(NAME_TAKEN_MINE\)/,
+    );
+    const after = (await progressOf(c)).f2;
+    expect(after?.state).toBe('done');
+    expect(after?.out).toEqual(landed);
+    await sameAsBaseline(c);
+  } finally {
+    await c.stop();
+  }
+});

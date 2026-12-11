@@ -36,7 +36,14 @@ export type StepRecord =
   | {
       readonly state: 'started';
       readonly digest: string;
+      /**
+       * The step's recorded outputs: its first plan's, until a save of it lands. A step planned again (its first
+       * plan never reached the chain, or a stale read refused it) keeps these until the new plan's save lands
+       * (`planned`): a step that did land is then still recognised by what it made (engine.ts).
+       */
       readonly out: StepOut;
+      /** A newer plan's outputs, while its save is being sent; they replace `out` only once it lands. */
+      readonly planned?: StepOut;
       readonly parts: number;
       readonly sequenceId?: string;
       readonly txs?: readonly TxRecord[];
