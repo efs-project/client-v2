@@ -933,6 +933,11 @@ efs-files-listing .efs-entry-name {
   font-size: var(--wa-font-size-s);
   color: var(--wa-color-text-quiet);
 }
+/* A crumb that says whose name it is wraps rather than scroll the page sideways at 320 px (WCAG
+   1.4.10): "named by Hal Finney · 0x7099…79C8" is wider than a phone once accounts have names. */
+wa-breadcrumb-item:has(.efs-crumb-by) {
+  white-space: normal;
+}
 .efs-crumb-unsettled {
   margin-inline-start: 0.1em;
   color: var(--wa-color-text-quiet);
