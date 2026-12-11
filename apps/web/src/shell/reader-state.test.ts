@@ -67,6 +67,7 @@ function setup(open: (network: EffectiveNetwork) => Promise<ReaderOpen>) {
     load: async () => ({
       openReader,
       withLensList: (d: unknown) => d,
+      siteLensOf: () => [],
       ALLOWED_LOCATION_SCHEMES: ['ipfs', 'ar', 'bzz', 'data', 'web3'],
     }),
     publisherLocations,
@@ -107,6 +108,38 @@ describe('createReaderSession', () => {
     network.set({ status: 'NONE' });
     await tick();
     expect(openReader).toHaveBeenCalledTimes(2);
+    scope.dispose();
+  });
+
+  it("a change of the person's own view is one new session, read once; the same list is none", async () => {
+    const { efs } = fakeEfs(['VERIFIED', 'VERIFIED', 'VERIFIED']);
+    const { network, openReader, session, scope } = setup(async () => ({
+      status: 'READY',
+      efs,
+      siteLens: ['0x01'],
+    }));
+    const withLens = (myLens?: readonly string[]): NetworkState => {
+      const now = configured();
+      return now.status === 'CONFIGURED'
+        ? { ...now, network: { ...now.network, ...(myLens ? { myLens } : {}) } }
+        : now;
+    };
+    network.set(withLens());
+    await tick();
+    await tick();
+    const mine = [`0x${'22'.repeat(32)}`];
+    network.set(withLens(mine));
+    network.set(withLens(mine)); // the same list again: nothing new
+    await tick();
+    await tick();
+    expect(openReader).toHaveBeenCalledTimes(2);
+    expect(openReader.mock.calls[1]?.[0].myLens).toEqual(mine);
+    const now = session.state.get();
+    expect(now.status === 'PINNED' && now.siteLens).toEqual(['0x01']);
+    // Reset: back to the site's view, one more session.
+    network.set(withLens());
+    await tick();
+    expect(openReader).toHaveBeenCalledTimes(3);
     scope.dispose();
   });
 
@@ -239,6 +272,7 @@ function pool(cap?: number) {
     load: async () => ({
       openReader,
       withLensList: (d: unknown) => d,
+      siteLensOf: () => [],
       ALLOWED_LOCATION_SCHEMES: ['ipfs', 'ar', 'bzz', 'data', 'web3'],
     }),
     ...(cap === undefined ? {} : { cap }),

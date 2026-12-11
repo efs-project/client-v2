@@ -20,11 +20,13 @@ import {
   onLocalChain,
   pathText,
   readConfig,
+  readMyLens,
   readSettings,
   realmOf,
   swarmNodeOf,
   versionsPageOf,
   walletChainOf,
+  withMyLens,
 } from './model.ts';
 
 const config: OperatorConfig = {
@@ -1165,5 +1167,50 @@ describe('countNetworks: where a poll may be counted besides the networks above'
       DEFAULT_SETTINGS,
     );
     expect(localCountChains(local)).toEqual([{ chainId: 5234, rpcUrl: 'http://127.0.0.1:8590/' }]);
+  });
+});
+
+describe("the person's own view (lens editor)", () => {
+  const p = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+  it('round-trips through the settings record: stored, read back, in effect for that network only', () => {
+    const saved = withMyLens(DEFAULT_SETTINGS, 'local', [
+      p(2),
+      p(1).toUpperCase().replace('0X', '0x'),
+      p(2),
+    ]);
+    expect(saved.network.overrides.local?.lens).toEqual([p(2), p(1)]);
+    const read = readSettings(JSON.parse(JSON.stringify(saved)));
+    expect(read.status === 'OK' && read.issues).toEqual([]);
+    const settings = read.status === 'OK' ? read.settings : DEFAULT_SETTINGS;
+    expect(effectiveNetwork(config, settings)?.myLens).toEqual([p(2), p(1)]);
+    expect(effectiveNetwork(config, settings, config.networks[1])).not.toHaveProperty('myLens');
+    // An empty list is a choice (nobody but you and each place's owner), kept as such.
+    const none = withMyLens(DEFAULT_SETTINGS, 'local', []);
+    expect(effectiveNetwork(config, none)?.myLens).toEqual([]);
+  });
+  it("Reset removes it, keeping the network's other settings; the site's view applies again", () => {
+    const withPlain = {
+      ...DEFAULT_SETTINGS,
+      network: { overrides: { local: { plainViews: [p(9)] } } },
+    };
+    const reset = withMyLens(withMyLens(withPlain, 'local', [p(1)]), 'local', undefined);
+    expect(reset.network.overrides.local).toEqual({ plainViews: [p(9)] });
+    expect(effectiveNetwork(config, reset)).not.toHaveProperty('myLens');
+  });
+  it('refuses a stored list with anything but principal ids, or too long, whole and said', () => {
+    const many = Array.from({ length: MAX_LENS_LIST + 1 }, (_, i) => p(i + 1));
+    for (const lens of [[p(1), `0x${'ab'.repeat(20)}`], 'x', many]) {
+      const read = readSettings({
+        ...DEFAULT_SETTINGS,
+        network: { overrides: { local: { lens } } },
+      });
+      expect(read.status === 'OK' && read.settings.network.overrides.local).toEqual({});
+      expect(read.status === 'OK' && read.issues).toContainEqual({
+        at: ['network', 'overrides', 'local', 'lens'],
+        kind: 'invalidValue',
+      });
+    }
+    expect(readMyLens(many.slice(0, MAX_LENS_LIST))).toHaveLength(MAX_LENS_LIST);
+    expect(() => withMyLens(DEFAULT_SETTINGS, 'local', ['nope'])).toThrow(RangeError);
   });
 });
