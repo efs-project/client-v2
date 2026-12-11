@@ -4,10 +4,11 @@
 // (`decides`) has a winner that leaves it; a plain poll is called by its name and changes nothing.
 //
 // - Reads nothing until the folder has a poll entry; the integration loads only then.
-// - The winner (the SDK's: no votes or a tie is the curator's first choice) is handed to the
-//   Governance pane (`onWinner`), which hands it to the Wiki: the revision of its view settings
-//   file and its label. The Wiki reads the settings and applies the theme inside the folder's own
-//   area (folder-view.ts).
+// - A setting poll's outcome (the SDK's winner: no votes or a tie is the curator's first choice;
+//   or that it failed) is handed to the Governance pane (`onOutcome`), which hands it to the
+//   Wiki: the revision of its view settings file (the look) or of its front page, with its label.
+//   The Wiki reads the settings and applies the theme inside the folder's own area
+//   (folder-view.ts), and shows the front page in place of the README.
 // - A vote is one plain call outside the save journal (the SDK's planVote, then sendVote with the
 //   wallet, once, after the person reviewed it with its cost). Voting is off while a vote is in
 //   flight, and after SUBMITTED or AMBIGUOUS until "Check again" has read the account's vote: never
@@ -61,20 +62,17 @@ import {
   readerConfigs,
   reviewWhat,
   type SendOutcome,
+  type SettingOutcome,
+  sameOutcome,
   sendOutcome,
   sendsWherePlanned,
+  settingOutcome,
   shownCoins,
   viewOfOpen,
   voterOffer,
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
-import { type PollDecides, pollStem } from './polls.ts';
-
-/** The choice the poll's count picked: its target revision and its label. */
-export interface PollWinner {
-  readonly target: string;
-  readonly label: string;
-}
+import { type PollDecides, pollStem, settingPoll } from './polls.ts';
 
 /**
  * A reviewed plan, with where it is counted as it was when planned (the count network and its
@@ -117,7 +115,7 @@ export class EfsFilesPoll extends EfsElement {
     nameOf: { attribute: false },
     shownBy: { attribute: false },
     decides: { attribute: false },
-    onWinner: { attribute: false },
+    onOutcome: { attribute: false },
   };
   declare host: AppHost;
   declare efs: Efs | undefined;
@@ -131,9 +129,10 @@ export class EfsFilesPoll extends EfsElement {
   declare nameOf: ((principal: string) => string) | undefined;
   /** Whose entry at the place shows this poll (PlacePoll.author): said when not the publisher. */
   declare shownBy: string | undefined;
-  /** What the poll's winner decides (the view poll: the folder's look); undefined: nothing. */
+  /** The setting the poll's winner is (polls.ts SETTING_POLLS); undefined: nothing (plain). */
   declare decides: PollDecides | undefined;
-  declare onWinner: ((winner: PollWinner | undefined) => void) | undefined;
+  /** A setting poll's outcome, for its consumer: its winner, or that it failed (poll-model.ts). */
+  declare onOutcome: ((outcome: SettingOutcome | undefined) => void) | undefined;
 
   #view = state<PollView>({ phase: 'none' });
   #action = state<Action>({ phase: 'idle' });
@@ -183,7 +182,7 @@ export class EfsFilesPoll extends EfsElement {
     this.#rereadAfter = false;
     this.#readKey = undefined;
     this.#markScope.abort();
-    this.#setWinner(undefined);
+    this.#setOutcome(undefined);
   }
 
   /**
@@ -312,7 +311,7 @@ export class EfsFilesPoll extends EfsElement {
       this.#run = undefined;
       this.removeAttribute('aria-busy');
       this.#view.set({ phase: 'none' });
-      this.#setWinner(undefined);
+      this.#setOutcome(undefined);
       return;
     }
     if (this.#view.get().phase !== 'shown') this.#view.set({ phase: 'reading' });
@@ -320,17 +319,16 @@ export class EfsFilesPoll extends EfsElement {
       const view = await this.#fetch(efs, file, run.signal);
       if (run.signal.aborted) return;
       this.#view.set(view);
-      if (view.phase !== 'shown') {
-        this.#setWinner(undefined);
-        return;
-      }
+      // The winner, or (not shown, or its count unread) a failure: never an older winner kept.
+      this.#setOutcome(settingOutcome(view));
+      if (view.phase !== 'shown') return;
       if (o.unlock && this.#locked.get() === file.subject) this.#locked.set(undefined);
-      if (view.result.status === 'PRESENT')
-        this.#setWinner({ target: view.result.winner.target, label: view.result.winner.label });
     } catch (error) {
       if (run.signal.aborted) return;
       console.error(error);
-      this.#view.set({ phase: 'unavailable', status: 'UNKNOWN' });
+      const view: PollView = { phase: 'unavailable', status: 'UNKNOWN' };
+      this.#view.set(view);
+      this.#setOutcome(settingOutcome(view));
     } finally {
       if (this.#run === run) {
         this.#run = undefined;
@@ -393,7 +391,7 @@ export class EfsFilesPoll extends EfsElement {
     this.#markScope.abort();
     this.#markScope = new AbortController();
     this.#view.set(next);
-    this.#setWinner({ target: next.result.winner.target, label: next.result.winner.label });
+    this.#setOutcome(settingOutcome(next));
     const action = this.#action.get();
     if (changed && action.phase === 'said' && REFUSALS.includes(action.message))
       this.#setAction({ phase: 'idle' });
@@ -415,12 +413,12 @@ export class EfsFilesPoll extends EfsElement {
     }
   }
 
-  #winner: PollWinner | undefined;
+  #outcome: SettingOutcome | undefined;
 
-  #setWinner(next: PollWinner | undefined): void {
-    if (next?.target === this.#winner?.target && next?.label === this.#winner?.label) return;
-    this.#winner = next;
-    this.onWinner?.(next);
+  #setOutcome(next: SettingOutcome | undefined): void {
+    if (sameOutcome(next, this.#outcome)) return;
+    this.#outcome = next;
+    this.onOutcome?.(next);
   }
 
   /** Plans a vote for `choice`, or taking the vote back: the review, or why not. */
@@ -591,7 +589,7 @@ export class EfsFilesPoll extends EfsElement {
     this.#refocus();
   }
 
-  /** A plain poll's name as shown (it decides nothing); undefined for the view poll. */
+  /** A plain poll's name as shown (it decides nothing); undefined for a setting poll. */
   #plain(): string | undefined {
     return this.decides === undefined && this.name ? pollStem(this.name) : undefined;
   }
@@ -601,8 +599,10 @@ export class EfsFilesPoll extends EfsElement {
     const v = this.#view.get();
     if (v.phase === 'none') return nothing;
     if (v.phase === 'shown') return this.#shown(v.poll, v.result, t, v.elsewhere);
-    // One quiet line for this poll alone: the others at the place still show.
-    const notice = pollNotice(v, this.#plain() === undefined ? undefined : this.name);
+    // One quiet line for this poll alone: the others at the place still show. The view poll's in
+    // the folder's words; any other's names its file.
+    const named = this.decides === undefined || settingPoll(this.decides).notices === 'named';
+    const notice = pollNotice(v, named ? this.name : undefined);
     const line = t(notice.id, notice.values);
     switch (v.phase) {
       case 'reading':
@@ -687,7 +687,9 @@ export class EfsFilesPoll extends EfsElement {
     const sentence = gateSentence(poll.gate);
     const plain = this.#plain();
     const title =
-      plain === undefined ? t('files.poll.title') : t('files.poll.plain.title', { name: plain });
+      this.decides !== undefined
+        ? t(settingPoll(this.decides).title)
+        : t('files.poll.plain.title', { name: plain ?? '' });
     const action = this.#action.get();
     const locked = this.#isLocked();
     const busy =
@@ -756,7 +758,7 @@ export class EfsFilesPoll extends EfsElement {
             })}
           </ol>
           <p class="efs-quiet efs-poll-decided">
-            ${t('files.poll.total', { count: Number(result.total) })} ${t(decidedCopy(result.winner.decidedBy, plain !== undefined))}
+            ${t('files.poll.total', { count: Number(result.total) })} ${t(decidedCopy(result.winner.decidedBy, this.decides))}
           </p>`
         : notDeployed
           ? html`<p class="efs-quiet efs-poll-not-deployed">

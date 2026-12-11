@@ -39,7 +39,7 @@ A theme can style these classes:
 Web Awesome's `--wa-*` custom properties can also be set on `.efs-view` to restyle the controls inside.
 
 Everything else stays outside the themed area:
-- the poll (question, its facts: who asked, who can vote, what it decides, standing; counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which polls to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.winner` in `apps/files/entry.ts`), so a separate Vote app later is a move;
+- the poll (question, its facts: who asked, who can vote, what it decides, standing; counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which polls to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.settings.look` in `apps/files/entry.ts`, the look's row of the setting polls), so a separate Vote app later is a move;
 - every review, cost and wallet dialog;
 - in the Wiki's chrome, above the area: what the poll chose, the Plain view switch, Edit README and the edge line;
 - the Overview (the folder's summary and "Write a README"), the Files pane and the Preview.
@@ -96,7 +96,7 @@ Everything rendered inside the shadow root is the theme's to style, including a 
 
 ## Plain view
 
-The **Plain view** switch sits in the Wiki's chrome above the folder area whenever the folder has a poll. It turns the theme off for that folder only.
+The **Plain view** switch sits in the Wiki's chrome above the folder area whenever the folder has a view poll or a front-page poll (`wiki.poll.json`, `file-operations.md`). It turns the theme off for that folder only, and shows its README in place of a front page chosen by vote.
 - The choice is kept in the local settings record (per network, at most 256 folders).
 - It makes no chain write, no wallet prompt and costs no HMND.
 - It is always reachable, because the theme can't style it.

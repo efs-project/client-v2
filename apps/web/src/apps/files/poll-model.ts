@@ -8,6 +8,8 @@
 //   Lens (the same place Lens as its README): whoever curates the folder's default view publishes it.
 // - The winner (most votes; a tie goes to the earliest tied choice; no votes, the first choice) is
 //   the folder's view settings file (efs-view/1): the Wiki applies its theme (view-model.ts).
+// - A setting poll's outcome (settingOutcome) is what leaves the pane for the setting's consumer:
+//   its winner, or that it failed (invalid, unreadable, or counted where this site has no reader).
 
 import type { FolderRow } from '@efs/sdk/files';
 import type {
@@ -25,16 +27,65 @@ import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settin
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
-import type { PollDecides } from './polls.ts';
-import { VIEW_POLL } from './view-model.ts';
+import { type PollDecides, settingPoll, settingRow } from './polls.ts';
 
 export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
 export const loadBiomapper = (): Promise<BiomapperModule> =>
   import('@efs/sdk/integrations/biomapper');
 
-/** The folder's poll entry: its own file named VIEW_POLL (exactly), if any. */
+/** The folder's view poll entry: its own file named VIEW_POLL (exactly), if any. */
 export function pollRow(rows: readonly FolderRow[]): FolderRow | undefined {
-  return rows.find((r) => r.kind === 'file' && r.target?.kind === 'file' && r.name === VIEW_POLL);
+  return settingRow(rows, 'look');
+}
+
+/** The choice the poll's count picked: its target revision, its label, and the poll's question. */
+export interface PollWinner {
+  readonly target: string;
+  readonly label: string;
+  readonly question: string;
+}
+
+/**
+ * What a setting poll hands its setting's consumer: the winner, or that the poll failed (it can't
+ * be counted, couldn't be read, or is counted where this site has no reader). A failure is never
+ * a winner: the consumer shows what it shows without the setting, and says so.
+ */
+export type SettingOutcome =
+  | { readonly phase: 'won'; readonly winner: PollWinner }
+  | { readonly phase: 'failed' };
+
+/** A poll view's outcome for its setting; undefined while there is none yet (none or reading). */
+export function settingOutcome(view: PollView): SettingOutcome | undefined {
+  switch (view.phase) {
+    case 'none':
+    case 'reading':
+      return undefined;
+    case 'shown':
+      return view.result.status === 'PRESENT'
+        ? {
+            phase: 'won',
+            winner: {
+              target: view.result.winner.target,
+              label: view.result.winner.label,
+              question: view.poll.poll.question,
+            },
+          }
+        : { phase: 'failed' };
+    default:
+      return { phase: 'failed' };
+  }
+}
+
+/** Whether two outcomes say the same (so the consumer isn't told twice). */
+export function sameOutcome(a: SettingOutcome | undefined, b: SettingOutcome | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  if (a.phase !== b.phase) return false;
+  if (a.phase === 'failed' || b.phase === 'failed') return true;
+  return (
+    a.winner.target === b.winner.target &&
+    a.winner.label === b.winner.label &&
+    a.winner.question === b.winner.question
+  );
 }
 
 export type PollView =
@@ -159,7 +210,7 @@ export function gateCopy(label: GateLabel): GateCopy {
  * A poll's plain facts, shown above its question in chrome (PM 2026-12-10: the thing a vote changes
  * is on screen beside the vote). Who asked is the poll entry's author, named by the pane; these are
  * the other three: who can vote (the SDK's gate label, through gateCopy), what the winner decides
- * (the view poll's: the folder's look; a plain poll's: nothing, no line), and that it is a standing
+ * (a setting poll's: its setting, SETTING_POLLS; a plain poll's: nothing, no line), and that it is a standing
  * poll. No poll has an end time, so none of these implies one.
  */
 export interface PollFacts {
@@ -171,9 +222,9 @@ export interface PollFacts {
 export function pollFacts(gate: GateLabel, decides: PollDecides | undefined): PollFacts {
   return {
     who: gateCopy(gate).who,
-    ...(decides === 'look' ? { decides: 'files.poll.decides.look' as const } : {}),
+    ...(decides !== undefined ? { decides: settingPoll(decides).what } : {}),
     // A plain poll applies nothing: its line never says "applies" (PM 2026-12-10).
-    standing: decides === 'look' ? 'files.poll.standing' : 'files.poll.standingPlain',
+    standing: decides !== undefined ? 'files.poll.standing' : 'files.poll.standingPlain',
   };
 }
 
@@ -336,21 +387,20 @@ export function sendsWherePlanned(
 }
 
 /**
- * Why the winner is the one shown: the view poll's is the folder's look; a plain poll's (`plain`)
- * only leads, and changes nothing.
+ * Why the winner is the one shown: a setting poll's is that setting (its row's words: the
+ * folder's look, its front page); a plain poll's (`decides` undefined) only leads, and changes
+ * nothing.
  */
-export function decidedCopy(decidedBy: 'votes' | 'tie' | 'no-votes', plain = false): MessageId {
-  if (plain)
-    return decidedBy === 'votes'
-      ? 'files.poll.plain.decided.votes'
-      : decidedBy === 'tie'
-        ? 'files.poll.plain.decided.tie'
-        : 'files.poll.plain.decided.none';
+export function decidedCopy(
+  decidedBy: 'votes' | 'tie' | 'no-votes',
+  decides: PollDecides | undefined,
+): MessageId {
+  if (decides !== undefined) return settingPoll(decides).decided[decidedBy];
   return decidedBy === 'votes'
-    ? 'files.poll.decided.votes'
+    ? 'files.poll.plain.decided.votes'
     : decidedBy === 'tie'
-      ? 'files.poll.decided.tie'
-      : 'files.poll.decided.none';
+      ? 'files.poll.plain.decided.tie'
+      : 'files.poll.plain.decided.none';
 }
 
 /** The one quiet line a poll shows when it isn't shown in full. */

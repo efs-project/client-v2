@@ -1,6 +1,6 @@
 import type { FolderRow } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
-import { pollStem, pollsAt } from './polls.ts';
+import { pollStem, pollsAt, SETTING_POLLS, settingPoll, settingRow, WIKI_POLL } from './polls.ts';
 import { VIEW_POLL } from './view-model.ts';
 
 const row = (name: string, kind: 'file' | 'folder' = 'file') =>
@@ -56,6 +56,32 @@ describe('pollsAt', () => {
       'zebra.poll.json',
     ]);
     expect(polls.map((p) => p.decides)).toEqual(['look', undefined, undefined, undefined]);
+  });
+
+  it('wiki.poll.json is the front-page poll: after the look, before the plain polls', () => {
+    const polls = pollsAt([
+      row('apple.poll.json'),
+      row(WIKI_POLL),
+      row(VIEW_POLL),
+      row('Wiki.poll.json'),
+    ]);
+    expect(polls.map((p) => [p.name, p.decides])).toEqual([
+      [VIEW_POLL, 'look'],
+      [WIKI_POLL, 'front-page'],
+      ['Wiki.poll.json', undefined],
+      ['apple.poll.json', undefined],
+    ]);
+  });
+
+  it('one table row per setting: its exact name, title and what it decides', () => {
+    expect(SETTING_POLLS.map((s) => [s.decides, s.name])).toEqual([
+      ['look', VIEW_POLL],
+      ['front-page', WIKI_POLL],
+    ]);
+    expect(settingPoll('front-page').what).toBe('files.poll.decides.frontPage');
+    expect(settingRow([row('README.md'), row(WIKI_POLL)], 'front-page')?.name).toBe(WIKI_POLL);
+    expect(settingRow([row(WIKI_POLL, 'folder')], 'front-page')).toBeUndefined();
+    expect(settingRow([row(VIEW_POLL)], 'front-page')).toBeUndefined();
   });
 
   it('a plain poll is called by its name without .poll.json', () => {

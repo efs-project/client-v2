@@ -17,8 +17,10 @@ import {
   pollRow,
   readerConfigs,
   reviewWhat,
+  sameOutcome,
   sendOutcome,
   sendsWherePlanned,
+  settingOutcome,
   shownCoins,
   viewOfOpen,
   voterOffer,
@@ -239,14 +241,72 @@ describe('viewOfOpen', () => {
 
 describe('decidedCopy', () => {
   it('says why the winner is shown', () => {
-    expect(decidedCopy('votes')).toBe('files.poll.decided.votes');
-    expect(decidedCopy('tie')).toBe('files.poll.decided.tie');
-    expect(decidedCopy('no-votes')).toBe('files.poll.decided.none');
+    expect(decidedCopy('votes', 'look')).toBe('files.poll.decided.votes');
+    expect(decidedCopy('tie', 'look')).toBe('files.poll.decided.tie');
+    expect(decidedCopy('no-votes', 'look')).toBe('files.poll.decided.none');
+  });
+  it('the front-page poll’s winner is the folder’s front page; with no votes, the first choice', () => {
+    expect(decidedCopy('votes', 'front-page')).toBe('files.poll.frontPage.decided.votes');
+    expect(decidedCopy('tie', 'front-page')).toBe('files.poll.frontPage.decided.tie');
+    expect(decidedCopy('no-votes', 'front-page')).toBe('files.poll.frontPage.decided.none');
+    expect(en['files.poll.frontPage.decided.none']).toContain('first choice');
   });
   it('a plain poll’s winner only leads: it is never called the folder’s look', () => {
-    expect(decidedCopy('votes', true)).toBe('files.poll.plain.decided.votes');
-    expect(decidedCopy('tie', true)).toBe('files.poll.plain.decided.tie');
-    expect(decidedCopy('no-votes', true)).toBe('files.poll.plain.decided.none');
+    expect(decidedCopy('votes', undefined)).toBe('files.poll.plain.decided.votes');
+    expect(decidedCopy('tie', undefined)).toBe('files.poll.plain.decided.tie');
+    expect(decidedCopy('no-votes', undefined)).toBe('files.poll.plain.decided.none');
+  });
+});
+
+describe('pollFacts: the front-page poll is a setting poll like the look', () => {
+  it('decides the folder’s front page, and its leading choice applies now', () => {
+    const facts = pollFacts(
+      { label: 'TEST', kind: 'eligibility', name: 'x' } as never,
+      'front-page',
+    );
+    expect(facts.decides).toBe('files.poll.decides.frontPage');
+    expect(facts.standing).toBe('files.poll.standing');
+  });
+});
+
+describe('settingOutcome: what a setting poll hands its consumer', () => {
+  const poll = { poll: { question: 'Which page?' } } as never;
+  const result = (status: string, index = 1) =>
+    ({
+      status,
+      winner: { index, target: `0x${index}`, label: `Page ${index}`, decidedBy: 'votes' },
+    }) as never;
+  it('the SDK’s winner, with the question, and nothing recomputed', () => {
+    expect(settingOutcome({ phase: 'shown', poll, result: result('PRESENT', 2) })).toEqual({
+      phase: 'won',
+      winner: { target: '0x2', label: 'Page 2', question: 'Which page?' },
+    });
+  });
+  it('a count that couldn’t be read is a failure, never a winner', () => {
+    expect(settingOutcome({ phase: 'shown', poll, result: result('UNKNOWN') })).toEqual({
+      phase: 'failed',
+    });
+  });
+  it('invalid, unreadable, or counted where the site has no reader: a failure', () => {
+    expect(settingOutcome({ phase: 'invalid' })).toEqual({ phase: 'failed' });
+    expect(settingOutcome({ phase: 'unavailable', status: 'UNKNOWN' })).toEqual({
+      phase: 'failed',
+    });
+    expect(settingOutcome({ phase: 'other-chain', network: 'Humanode', noRpc: false })).toEqual({
+      phase: 'failed',
+    });
+  });
+  it('nothing yet while there is no poll or it is being read', () => {
+    expect(settingOutcome({ phase: 'none' })).toBeUndefined();
+    expect(settingOutcome({ phase: 'reading' })).toBeUndefined();
+  });
+  it('sameOutcome tells a changed winner from the same one', () => {
+    const won = (target: string) =>
+      ({ phase: 'won', winner: { target, label: 'A', question: 'Q' } }) as const;
+    expect(sameOutcome(won('0x1'), won('0x1'))).toBe(true);
+    expect(sameOutcome(won('0x1'), won('0x2'))).toBe(false);
+    expect(sameOutcome(won('0x1'), { phase: 'failed' })).toBe(false);
+    expect(sameOutcome(undefined, { phase: 'failed' })).toBe(false);
   });
 });
 
