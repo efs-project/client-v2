@@ -1252,6 +1252,8 @@
   "lens.control.view": "⟦ýóúŕ ṽíéŵ: ····⟧{$names}",
   "lens.control.link": "⟦ţĥíš ļíñķ'š ṽíéŵ: ······⟧{$names}",
   "lens.control.loading": "⟦Ṽíéŵ··⟧",
+  "lens.control.you": "⟦Ýóú·⟧",
+  "lens.control.youInList": "⟦ýóú·⟧",
   "lens.control.more": "⟦+·⟧{$more :number}",
   "lens.control.ownersOnly": "⟦éáçĥ þļáçé'š óŵñéŕ······⟧",
   "lens.editor.title": "⟦Ŵĥóšé ṽíéŵ ýóú šéé······⟧",

@@ -160,7 +160,12 @@ export class EfsLensControl extends EfsElement {
       gap: width(', '),
       more: (n) => width(` ${t('lens.control.more', { more: n })}`),
     });
-    if (fit !== this.#fit.get()) this.#fit.set(fit);
+    // Measured after a render (updated()), so a new fit asks for one more: a signal set here
+    // isn't seen by the render that just finished, and nothing else would render again.
+    if (fit !== this.#fit.get()) {
+      this.#fit.set(fit);
+      this.requestUpdate();
+    }
   }
 
   #dialog(): (HTMLElement & { open: boolean }) | null {
@@ -310,12 +315,19 @@ export class EfsLensControl extends EfsElement {
     return this.model.source.get() === 'yours' || !sameList(draft.list, site);
   }
 
-  /** The chip's accounts, by name, in order (chipNames): the link's Lens, else the person's view. */
-  #chipLabels(): readonly string[] {
+  /**
+   * The chip's accounts, by name, in read order (chipNames): the link's Lens, else the person's
+   * view, which connected starts with "You" (`you`: "you", for the screen reader's list).
+   */
+  #chipLabels(
+    you: 'lens.control.you' | 'lens.control.youInList' = 'lens.control.you',
+  ): readonly string[] {
     const link = this.model.app.get()?.link;
     const list = link ? link.principals : this.model.list.get();
     if (!list) return [];
-    return chipNames(list, link ? undefined : this.model.you.get()).map((p) => this.#short(p));
+    const chip = chipNames(list, link ? undefined : this.model.you.get());
+    const names = chip.names.map((p) => this.#short(p));
+    return chip.you ? [this.translator.t(you), ...names] : names;
   }
 
   /**
@@ -331,6 +343,7 @@ export class EfsLensControl extends EfsElement {
     const list = link ? link.principals : this.model.list.get();
     if (!list) return { shown: t('lens.control.loading'), more: 0, all: '' };
     const names = this.#chipLabels();
+    const heard = this.#chipLabels('lens.control.youInList');
     const whose = link ? 'lens.control.link' : 'lens.control.view';
     if (names.length === 0) {
       const shown = t('lens.control.ownersOnly');
@@ -340,7 +353,7 @@ export class EfsLensControl extends EfsElement {
     const all = new Intl.ListFormat(this.translator.locale, {
       type: 'unit',
       style: 'short',
-    }).format(names);
+    }).format(heard);
     return {
       shown: names.slice(0, fit).join(', '),
       more: names.length - fit,

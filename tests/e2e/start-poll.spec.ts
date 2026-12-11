@@ -73,6 +73,10 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(/Your wallet is on/);
     await page.keyboard.press('Escape');
+    // Connected, the view control starts with "You" (a word, never your name), then the list.
+    const chip = page.locator('.efs-pathbar-end efs-lens-control wa-button.efs-lens-button');
+    await expect(chip.locator('.efs-lens-text')).toHaveText('You, Satoshi Nakamoto');
+    await expect(chip).toContainText(/your view: \W*you\W*, \W*Satoshi Nakamoto/);
     chain.step('Open the realm root on a local RPC with devTestPoll; connect as anvil #6');
 
     await startPoll(page);

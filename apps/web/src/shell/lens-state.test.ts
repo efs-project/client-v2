@@ -73,17 +73,23 @@ describe('editing the order', () => {
 });
 
 describe('the chip names', () => {
-  it('the list without you, in order', () => {
-    expect(chipNames([p(1), p(2), p(3)], undefined)).toEqual([p(1), p(2), p(3)]);
-    expect(chipNames([p(1), p(2), p(3)], p(2))).toEqual([p(1), p(3)]);
-    expect(chipNames([], undefined)).toEqual([]);
+  it('connected, "you" first, then the list without you; else the list, in order', () => {
+    expect(chipNames([p(1), p(2), p(3)], undefined)).toEqual({
+      you: false,
+      names: [p(1), p(2), p(3)],
+    });
+    expect(chipNames([p(1), p(2), p(3)], p(2))).toEqual({ you: true, names: [p(1), p(3)] });
+    expect(chipNames([p(1)], p(9))).toEqual({ you: true, names: [p(1)] });
+    expect(chipNames([], undefined)).toEqual({ you: false, names: [] });
   });
   it('names first, as many as fit, then "+N"; always the first, none for no names', () => {
     const fit = (count: number, room: number) =>
       namesThatFit({ count, room, name: () => 100, gap: 10, more: () => 30 });
-    // 100 + 10 + 30 = 140: one name and "+2" fit 150; two names and "+1" need 250.
+    // 100 + 30 = 130: one name and "+2" fit 150; two names and "+1" need 100 + 10 + 100 + 30 = 240.
     expect(fit(3, 150)).toBe(1);
     expect(fit(3, 250)).toBe(2);
+    expect(fit(3, 240)).toBe(2);
+    expect(fit(3, 239)).toBe(1);
     // All three need no count: 320.
     expect(fit(3, 320)).toBe(3);
     expect(fit(3, 319)).toBe(2);

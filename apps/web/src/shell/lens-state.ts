@@ -95,11 +95,15 @@ export function sameList(a: readonly string[], b: readonly string[]): boolean {
 export const ADDRESS_INPUT = /^0x[0-9a-fA-F]{40}$/;
 
 /**
- * The accounts the chip names, in the list's order: the list without "you" (connected, you come
- * first everywhere anyway, so naming you would only crowd out the names the person chose).
+ * What the chip names, in read order (PM 2026-12-11): connected, "you" first (as every read puts
+ * you first), then the list without you, so you are never named twice; else the list. `you` says
+ * whether the chip starts with "You" (a message, never your name), counted like any name.
  */
-export function chipNames(list: readonly string[], you: string | undefined): readonly string[] {
-  return you ? removeFrom(list, you) : [...list];
+export function chipNames(
+  list: readonly string[],
+  you: string | undefined,
+): { readonly you: boolean; readonly names: readonly string[] } {
+  return you ? { you: true, names: removeFrom(list, you) } : { you: false, names: [...list] };
 }
 
 /**
@@ -121,7 +125,8 @@ export function namesThatFit(o: {
   for (let i = 0; i < o.count; i++) {
     const width = used + (i > 0 ? o.gap : 0) + o.name(i);
     const rest = o.count - (i + 1);
-    if (width + (rest > 0 ? o.gap + o.more(rest) : 0) > o.room) break;
+    // "+N" follows the last name shown with its own space (`more` measures it), no separator.
+    if (width + (rest > 0 ? o.more(rest) : 0) > o.room) break;
     used = width;
     fit = i + 1;
   }

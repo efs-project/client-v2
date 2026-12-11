@@ -1252,6 +1252,8 @@
   "lens.control.view": "your view: {$names}",
   "lens.control.link": "this link's view: {$names}",
   "lens.control.loading": "View",
+  "lens.control.you": "You",
+  "lens.control.youInList": "you",
   "lens.control.more": "+{$more :number}",
   "lens.control.ownersOnly": "each place's owner",
   "lens.editor.title": "Whose view you see",
