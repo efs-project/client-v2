@@ -203,6 +203,17 @@ export interface TestChain {
     countChain?: { readonly rpcUrl: string; readonly chainId: number },
   ) => Promise<void>;
   /**
+   * A local chain's TEST-gate poll contracts, from Node: GatedPoll and the TestGate at their
+   * CREATE2 addresses (deployed by anvil #0 where missing), and the page's wallet account (anvil
+   * #6) let in at TEST_SCOPE, as `pnpm demo:humanode` lets its accounts in. Returns what the
+   * page's config names (`devTestPoll`). Marked in replay.
+   */
+  readonly testPollGate: () => Promise<{
+    readonly counter: string;
+    readonly gate: string;
+    readonly scope: string;
+  }>;
+  /**
    * Resolves once no RPC request is in flight and none has started for `ms`. Use it with the
    * page clock paused: then the SDK can only continue through answers already in flight (its
    * timers can't fire), so "idle" means its current step is done, not merely quiet for a while.
@@ -350,6 +361,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
   let actAs: TestChain['actAs'];
   let seedDemo: TestChain['seedDemo'] = async () => {};
   let seedPack: TestChain['seedPack'] = async () => {};
+  let testPollGate: TestChain['testPollGate'];
   /** Called after the page's RPC eth_sendTransaction is answered: the head moved. */
   let markRpcSend: () => void = () => {};
   const rpcSends: number[] = [];
@@ -379,6 +391,14 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
     editAs = async (index) => replay.mark(`editAs #${index}`);
     seedDemo = async () => replay.mark('seedDemo');
     seedPack = async () => replay.mark('seedPack');
+    testPollGate = async () => {
+      const [{ pollContracts }, { TEST_SCOPE }] = await Promise.all([
+        import('../../tools/seed/poll/contracts.ts'),
+        import('../../tools/seed/engine.ts'),
+      ]);
+      replay.mark('testPollGate');
+      return { ...pollContracts('test', 0), scope: TEST_SCOPE };
+    };
     markRpcSend = () => replay.mark('rpc eth_sendTransaction');
     actAs = async (index) => replay.mark(`actAs #${index}`);
     control = {
@@ -591,6 +611,28 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
       for (const [key, value] of Object.entries(links)) ids[`demo.${key}`] = value;
       mark('seedDemo');
     };
+    testPollGate = async () => {
+      const [{ allowInTestGate, ensurePollContracts }, { TEST_SCOPE }] = await Promise.all([
+        import('../../tools/seed/poll/contracts.ts'),
+        import('../../tools/seed/engine.ts'),
+      ]);
+      const deployer = (chain.accounts.unlocked[0] as string).toLowerCase();
+      const chainId = Number(await rpc('eth_chainId'));
+      const where = await ensurePollContracts(
+        rpc,
+        'test',
+        chainId,
+        {
+          wallet: anvilWallet(rpc, deployer, { drop: false, refuse: new Set(), sends: 0 }),
+          from: deployer,
+        },
+        () => undefined,
+      );
+      const voter = anvilWallet(rpc, account, { drop: false, refuse: new Set(), sends: 0 });
+      await allowInTestGate(rpc, voter, account, TEST_SCOPE, account);
+      mark('testPollGate');
+      return { ...where, scope: TEST_SCOPE };
+    };
     seedPack = async (dir, countChain) => {
       const { seedPack: seed } = await import('../../tools/dev/arcade.ts');
       const out = await seed(chain as never, dir, countChain);
@@ -735,6 +777,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
     rpcSends,
     seedDemo: () => within('seedDemo (the demo content, from Node)', seedDemo()),
     seedPack: (dir, countChain) => within(`seedPack ${dir} (from Node)`, seedPack(dir, countChain)),
+    testPollGate: () => within('testPollGate (the poll contracts, from Node)', testPollGate()),
     async idle(ms = 300) {
       await within(
         `chain.idle(${ms}): the page's RPC going quiet`,
