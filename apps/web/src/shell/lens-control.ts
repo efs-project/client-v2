@@ -116,7 +116,8 @@ export class EfsLensControl extends EfsElement {
 
   /**
    * Names first, as many as fit: the chip may take the end of its row up to its cap (app.css
-   * `.efs-pathbar-end`: min(24rem, 40%)); what its eye and padding take is the chip's width less
+   * `.efs-pathbar-end`: min(24rem, the bar's `--efs-lens-share`), 40% or, narrow, 70% on its own
+   * line); what its eye and padding take is the chip's width less
    * its words'. Each name is measured in the chip's own font. The room is also the words' own
    * width cap (`--efs-lens-room`), so a first name too long for it ends in an ellipsis.
    */
@@ -139,7 +140,12 @@ export class EfsLensControl extends EfsElement {
       ? Math.max(0, box.width - label.width) +
         Math.max(0, rtl ? label.right - said.right : said.left - label.left)
       : Math.max(0, box.width - said.width);
-    const room = Math.max(0, Math.min(24 * rem, row.getBoundingClientRect().width * 0.4) - chrome);
+    const share =
+      Number.parseFloat(getComputedStyle(row).getPropertyValue('--efs-lens-share')) || 0.4;
+    const room = Math.max(
+      0,
+      Math.min(24 * rem, row.getBoundingClientRect().width * share) - chrome,
+    );
     words.style.setProperty('--efs-lens-room', `${Math.floor(room)}px`);
     this.#measureCanvas ??= document.createElement('canvas');
     const ctx = this.#measureCanvas.getContext('2d');

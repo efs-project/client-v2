@@ -201,6 +201,48 @@ test('at 320 px: no horizontal scroll, and the middle segments fold into a "…"
   expect(await scrolls()).toBe(false);
 });
 
+/** A crumb's label: its height against one line box of its own text (a crumb broken inside a word is taller). */
+const lines = (crumb: ReturnType<typeof crumbs>) =>
+  crumb.evaluate((item) => {
+    const label = item.shadowRoot?.querySelector<HTMLElement>('.label') ?? (item as HTMLElement);
+    const style = getComputedStyle(label);
+    const line =
+      Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5 || 24;
+    return label.getBoundingClientRect().height / line;
+  });
+
+for (const width of [390, 320]) {
+  test(`narrow (${width} px): the crumbs have the row, the actions a line below; "humanode" on one line`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await open(page, DEEP);
+    const scrolls = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+    // PM 2026-12-11: "humanod" / "e" at 390 px, three lines at 320, while the crumbs shared their row.
+    await expect(crumbs(page).first()).toHaveText('humanode');
+    expect(await lines(crumbs(page).first()), 'one line box').toBeLessThan(1.5);
+    // Copy link, the pencil and the view control: one line, below the crumbs.
+    const trail = await bar(page).locator('.efs-pathbar-crumbs').boundingBox();
+    for (const action of [
+      bar(page).getByRole('button', { name: 'Copy link' }),
+      editButton(page),
+      bar(page).locator('.efs-pathbar-end wa-button.efs-lens-button'),
+    ]) {
+      await expect(action).toBeVisible();
+      const box = await action.boundingBox();
+      expect(box?.y ?? 0).toBeGreaterThanOrEqual((trail?.y ?? 0) + (trail?.height ?? 0) - 1);
+    }
+    expect(await scrolls()).toBe(false);
+    // Editing: the field has the row too, and still nothing scrolls sideways.
+    await press(editButton(page));
+    await expect(input(page)).toBeFocused();
+    expect(await scrolls()).toBe(false);
+  });
+}
+
 // Screenshots for review, not a test: EFS_SHOTS_DIR=<dir> pnpm exec playwright test
 // tests/e2e/path-bar --project=chromium -g screenshots
 test('path bar screenshots @chromium-only', async ({ page }) => {

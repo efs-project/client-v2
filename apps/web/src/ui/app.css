@@ -121,8 +121,10 @@ efs-files-view .efs-suggested-not-applied {
 }
 
 /* The path bar: the breadcrumb (or the link being edited) takes the row, its buttons and the lens
-   control's box at the inline end. Its own width decides what folds into "…" (views.ts). */
+   control's box at the inline end. Its own width decides what folds into "…" (views.ts).
+   `--efs-lens-share` is the part of the bar the view control may take (lens-control.ts reads it). */
 .efs-pathbar {
+  --efs-lens-share: 0.4;
   flex: 1 1 100%;
   display: flex;
   align-items: center;
@@ -141,7 +143,9 @@ efs-files-view .efs-suggested-not-applied {
   display: block;
 }
 
-/* A long name wraps rather than widening the bar past the screen (no horizontal scroll at 320px). */
+/* A long name wraps rather than widening the bar past the screen (no horizontal scroll at 320px).
+   The breadcrumb wraps whole crumbs to the next line first (its row wraps); a crumb breaks inside
+   a word only when that one crumb is wider than the row. */
 .efs-pathbar wa-breadcrumb-item {
   max-inline-size: 100%;
   white-space: normal;
@@ -150,6 +154,7 @@ efs-files-view .efs-suggested-not-applied {
 .efs-pathbar wa-breadcrumb-item::part(label) {
   min-inline-size: 0;
   overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 /* The shell's view control at the bar's inline end (views.ts), at rest and editing alike: it
@@ -159,7 +164,7 @@ efs-files-view .efs-suggested-not-applied {
   flex: 0 1 auto;
   justify-content: flex-end;
   min-inline-size: 0;
-  max-inline-size: min(24rem, 40%);
+  max-inline-size: min(24rem, calc(var(--efs-lens-share) * 100%));
 }
 
 /* Editing: the input takes the row, Go beside it; the label is for screen readers only. */
@@ -187,6 +192,26 @@ efs-files-view .efs-suggested-not-applied {
 
 .efs-pathbar-error {
   color: var(--wa-color-danger-on-quiet);
+}
+
+/* Narrow (PM 2026-12-11: "humanod" / "e" at 390 px): the crumbs, or the link being edited, take the
+   whole row, and Copy link, the pencil and the view control go on their own line below, the
+   control at its end with most of that line. After the base rules, so it wins over them. */
+@media (max-width: 30rem) {
+  .efs-pathbar {
+    --efs-lens-share: 0.7;
+    flex-wrap: wrap;
+    row-gap: var(--wa-space-3xs);
+  }
+
+  .efs-pathbar-crumbs,
+  .efs-pathbar-form {
+    flex-basis: 100%;
+  }
+
+  .efs-pathbar-end {
+    margin-inline-start: auto;
+  }
 }
 
 /* The shell's main region is full-bleed; panes own their gutters. */
