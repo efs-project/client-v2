@@ -274,9 +274,9 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   // ceiling, and the save offered the ceiling), never a stop.
   TIP_OVER_CEILING: true,
   // Named since sdk-v2 fcf5779. Reads' answers, never a save's stop: the everyone token's reads
-  // (EVERYONE_NOT_YET, UNFINISHED, CURSOR_REFUSED, NO_LISTED_AUTHORS, VIEW_NAMES_EVERYONE) and
-  // the word fold's chunk (FOLD_UNAVAILABLE; a planner can stop on it, said generically).
-  EVERYONE_NOT_YET: true,
+  // (UNFINISHED, CURSOR_REFUSED, NO_LISTED_AUTHORS, VIEW_NAMES_EVERYONE; EVERYONE_NOT_YET went
+  // with S3b, b050cec) and the word fold's chunk (FOLD_UNAVAILABLE; a planner can stop on it,
+  // said generically).
   UNFINISHED: true,
   CURSOR_REFUSED: true,
   NO_LISTED_AUTHORS: true,
