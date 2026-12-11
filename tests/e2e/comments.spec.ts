@@ -59,6 +59,8 @@ const poll = (page: Page) =>
   page
     .locator('efs-files-poll')
     .filter({ hasText: 'Which project should the library feature first?' });
+/** Every poll on the page (/humanode/ has three: the view, featured and wiki polls). */
+const polls = (page: Page) => page.locator('efs-files-poll');
 const thread = (page: Page) => poll(page).locator('efs-files-thread');
 const notice = (page: Page) => thread(page).locator('.efs-thread-notice');
 const comments = (page: Page) => thread(page).locator('li.efs-comment');
@@ -83,7 +85,7 @@ async function markThread(page: Page): Promise<void> {
   });
 }
 
-/** Counts the poll's full reads from now on (it says aria-busy="true" while one runs). */
+/** Counts the poll's reads from now on (it says aria-busy="true" while one runs, re-reads too). */
 async function countPollReads(page: Page): Promise<void> {
   await poll(page).evaluate((el) => {
     const host = el as HTMLElement & { e2eReads?: number };
@@ -98,6 +100,14 @@ const pollReads = (page: Page) =>
   poll(page).evaluate((el) => (el as HTMLElement & { e2eReads?: number }).e2eReads ?? 0);
 
 const sends = (calls: readonly string[]) => calls.filter((m) => m === 'eth_sendTransaction').length;
+
+/**
+ * Waits until no poll on the page is reading (aria-busy): a read still out when the test acts, or
+ * ends, makes calls whose block and whether they're made at all depend on timing (replay misses).
+ */
+async function pollsSettled(page: Page): Promise<void> {
+  await expect(page.locator('efs-files-poll[aria-busy="true"]')).toHaveCount(0);
+}
 
 /**
  * Types into the comment box. A fill in the moment the box first renders (right after a reload)
@@ -164,7 +174,7 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       await page.keyboard.press('Escape');
       await expect(wallet).not.toHaveAttribute('open');
       await expect.poll(() => pollReads(page)).toBeGreaterThan(0);
-      await expect(poll(page)).not.toHaveAttribute('aria-busy', 'true');
+      await pollsSettled(page);
       await expect(thread(page)).toHaveAttribute('data-e2e-same', 'yes');
       await expect(box(page)).toHaveValue(TEXT);
       await expect(thread(page).locator('wa-input.efs-comment-input')).toHaveAttribute(
@@ -197,9 +207,17 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       );
       await expect(dialog(page).locator('.efs-comment-review-public')).toContainText(name);
       const before = sends(chain.walletCalls);
+      // While the save is in flight (its send held at the wallet), the page comes back into view:
+      // every poll reads again. Those reads land before the send is let go, so they read the head
+      // the save hasn't moved yet, in every run (racing the send, they read either head).
+      const held = chain.holdNextSend();
       await press(dialog(page).locator('wa-button.efs-folder-send'));
-      // While the save is in flight, the page comes back into view: the poll reads again.
+      await held.reached;
+      const reads = await pollReads(page);
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect.poll(() => pollReads(page)).toBeGreaterThan(reads);
+      await pollsSettled(page);
+      held.release();
       chain.step('Review (planTextTag) and post: one approval; the poll reads again meanwhile');
 
       // It lands in the same thread element: read again, at the top, with its author.
@@ -267,9 +285,11 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet 5/);
       await page.keyboard.press('Escape');
     }
-    // Connected, the poll reads this account's vote and gate: let those reads finish before
-    // acting, or whether they're made before the test ends depends on timing (replay misses).
-    await expect(poll(page).locator('.efs-poll-yours-line')).toBeVisible();
+    // Connected, every poll reads this account's vote and gate: each says it (its yours line),
+    // and none is still reading when the test types and ends.
+    await expect(polls(page)).toHaveCount(3);
+    await expect(polls(page).filter({ has: page.locator('.efs-poll-yours-line') })).toHaveCount(3);
+    await pollsSettled(page);
     await type(page, 'x'.repeat(256));
     await expect(thread(page).locator('.efs-comment-too-long')).toHaveText(
       /Too long: .?256.? of .?255.? bytes\./,

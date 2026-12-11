@@ -190,9 +190,9 @@ export class EfsFilesPoll extends EfsElement {
     document.removeEventListener('visibilitychange', this.#onReturn);
     this.#run?.abort();
     this.#run = undefined;
-    this.removeAttribute('aria-busy');
     this.#soft?.abort();
     this.#soft = undefined;
+    this.#busy();
     this.#rereadAfter = false;
     this.#readKey = undefined;
     this.#markScope.abort();
@@ -318,6 +318,15 @@ export class EfsFilesPoll extends EfsElement {
     return { phase: 'shown', poll: open.poll, result, ...(elsewhere ? { elsewhere } : {}) };
   }
 
+  /**
+   * aria-busy while any read of the poll is out: a full read, or a re-read (back on the page,
+   * Check again). What is shown may change when it lands, and the page waits on it the same way.
+   */
+  #busy(): void {
+    if (this.#run || this.#soft) this.setAttribute('aria-busy', 'true');
+    else this.removeAttribute('aria-busy');
+  }
+
   /** Reads the poll and its count again (the first read, Try again, after a vote). */
   async #read(o: { unlock?: boolean } = {}): Promise<void> {
     this.#run?.abort();
@@ -327,11 +336,11 @@ export class EfsFilesPoll extends EfsElement {
     if (this.#recheck.get() === 'checking') this.#recheck.set('idle');
     const run = new AbortController();
     this.#run = run;
-    this.setAttribute('aria-busy', 'true');
+    this.#busy();
     const { efs, file } = this;
     if (!efs || !file) {
       this.#run = undefined;
-      this.removeAttribute('aria-busy');
+      this.#busy();
       this.#view.set({ phase: 'none' });
       this.#stale.set(false);
       this.#setOutcome(undefined);
@@ -352,7 +361,7 @@ export class EfsFilesPoll extends EfsElement {
     } finally {
       if (this.#run === run) {
         this.#run = undefined;
-        this.removeAttribute('aria-busy');
+        this.#busy();
       }
     }
   }
@@ -378,6 +387,7 @@ export class EfsFilesPoll extends EfsElement {
     this.#soft?.abort();
     const soft = new AbortController();
     this.#soft = soft;
+    this.#busy();
     const key = this.#readKey;
     const before = v.result.voter?.eligibility;
     const active = document.activeElement;
@@ -390,6 +400,7 @@ export class EfsFilesPoll extends EfsElement {
       if (!soft.signal.aborted) console.error(error);
     } finally {
       if (this.#soft === soft) this.#soft = undefined;
+      this.#busy();
     }
     // Aborted (a full read, a vote, another poll): whoever aborted it owns what is shown now.
     if (soft.signal.aborted || key !== this.#readKey) return;
@@ -494,6 +505,7 @@ export class EfsFilesPoll extends EfsElement {
     if (this.#soft) {
       this.#soft.abort();
       this.#soft = undefined;
+      this.#busy();
       this.#rereadAfter = true;
     }
     this.#recheck.set('idle');
