@@ -122,6 +122,19 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(host(page).locator('.efs-view-item')).not.toHaveCount(0);
     // The SDK's label is TEST; the badge says it in words (files.poll.mark.test).
     await expect(page.locator('efs-files-poll .efs-poll-mark-result')).toHaveText('Test');
+    // The poll's four facts, in chrome (PM 2026-12-10): who asked (the poll entry's author, by
+    // name where the network gives one, always with the short address), who can vote (the gate's
+    // label), what it decides, and that it stands, with no end time anywhere.
+    const poll = page.locator('efs-files-poll');
+    await expect(poll.locator('.efs-poll-asked')).toHaveText(/0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}/);
+    await expect(poll.locator('.efs-poll-who')).toHaveText(
+      'Anyone its test gate lets in · not one person, one vote',
+    );
+    await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's look");
+    await expect(poll.locator('.efs-poll-standing')).toHaveText(
+      'The leading choice applies now. You can change your vote at any time.',
+    );
+    await expect(poll).not.toContainText(/\b(ends|ended|closes|closed|deadline)\b/i);
     expect(
       await page.evaluate(
         () =>

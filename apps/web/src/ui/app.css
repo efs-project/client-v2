@@ -1050,6 +1050,23 @@ efs-files-folder-view[data-themed] {
   margin: 0;
 }
 
+/* A poll's facts (who asked, who can vote, what it decides, standing): the shared facts list,
+   measured by the poll's own width, so a narrow Governance pane stacks each term above its value. */
+.efs-poll-facts-box {
+  container: efs-poll-facts / inline-size;
+}
+
+@container efs-poll-facts (max-width: 24rem) {
+  .efs-poll-facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .efs-poll-facts dd {
+    margin-block-end: var(--wa-space-2xs);
+  }
+}
+
 /* The gate's mark (TEST, verified humans, custom gate): beside the result and on each vote button.
    The outline uses text-quiet, which keeps 3:1 on every surface. */
 .efs-poll-mark {
