@@ -1,4 +1,5 @@
 import type { Efs, Lens, PrincipalId } from '@efs/sdk';
+import type { TextRow, TextsOpts, TextsPage, TopicCursor } from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import { refusalMessage } from './folder-requests.ts';
@@ -8,6 +9,7 @@ import {
   continueThread,
   defaultFilter,
   filterInEffect,
+  morePeopleRows,
   rowKey,
   shownRows,
   startThread,
@@ -15,16 +17,8 @@ import {
   threadNotice,
   verifiedRow,
 } from './thread-model.ts';
-import {
-  NOT_IN_THIS_VERSION,
-  productionThreadSource,
-  type TextRow,
-  type TextsAtOpts,
-  type TextsCursor,
-  type TextsPage,
-  type ThreadSource,
-} from './thread-source.ts';
-import { commentAuthor, commentBody } from './thread-view.ts';
+import type { ThreadSource } from './thread-source.ts';
+import { commentAuthor, commentBody, morePeopleLine } from './thread-view.ts';
 
 const efs = {} as Efs;
 const lens = { principals: [] } as unknown as Lens;
@@ -40,6 +34,25 @@ const row = (n: number, author = A, text = `comment ${n}`): TextRow => ({
   text,
 });
 
+// The SDK's page shapes (@efs/sdk/tags TextsPage), with the parts these tests don't read filled in.
+const PRESENT_BASE = {
+  kind: 'efs.textsPage',
+  view: 'everyone',
+  place: rec(0),
+  other: 0,
+  basis: {} as never,
+  evidence: {} as never,
+} as const;
+const UNKNOWN_BASE = {
+  kind: 'efs.textsPage',
+  view: 'everyone',
+  place: rec(0),
+  evidence: {} as never,
+} as const;
+/** A fake cursor: where the next page starts, in texts. */
+const cur = (at = 0) => ({ v: 1, at }) as unknown as TopicCursor;
+const atOf = (c: TopicCursor | undefined) => (c as unknown as { at?: number } | undefined)?.at;
+
 /** The SDK's cap on the authors listed per text: past it the page is PARTIAL. */
 const AUTHORS_MAX = 64;
 
@@ -51,9 +64,9 @@ const AUTHORS_MAX = 64;
  */
 function fakeSource(
   rows: readonly TextRow[],
-  o: { fail?: (cursor: TextsCursor | undefined) => TextsPage | undefined } = {},
-): ThreadSource & { calls: TextsAtOpts[] } {
-  const calls: TextsAtOpts[] = [];
+  o: { fail?: (cursor: TopicCursor | undefined) => TextsPage | undefined } = {},
+): ThreadSource & { calls: TextsOpts[] } {
+  const calls: TextsOpts[] = [];
   // The texts in order, each with its authors' rows (rows of one text share its id and entry).
   const texts: TextRow[][] = [];
   for (const r of rows) {
@@ -63,7 +76,6 @@ function fakeSource(
   }
   return {
     calls,
-    available: true,
     TEXT_MAX_BYTES: 255,
     textBytes: (text) => new TextEncoder().encode(text).length,
     planTextTag: async () => {
@@ -73,12 +85,13 @@ function fakeSource(
       calls.push(opts);
       const failed = o.fail?.(opts.cursor);
       if (failed) return failed;
-      const from = (opts.cursor?.at as number | undefined) ?? 0;
+      const from = atOf(opts.cursor) ?? 0;
       const limit = opts.limit ?? 20;
       const listed = texts.slice(from, from + limit);
       const more = from + limit < texts.length;
       const cut = listed.some((authors) => authors.length > AUTHORS_MAX);
       return {
+        ...PRESENT_BASE,
         status: 'PRESENT',
         // A text with more authors than were read: its rows say so (authors PARTIAL).
         rows: listed.flatMap((authors) =>
@@ -87,7 +100,7 @@ function fakeSource(
             .map((r) => (authors.length > AUTHORS_MAX ? { ...r, authors: 'PARTIAL' as const } : r)),
         ),
         finished: !more,
-        ...(more ? { next: { v: 1, at: from + limit } } : {}),
+        ...(more ? { next: cur(from + limit) } : {}),
         dedup: { state: 'COMPLETE', dropped: 0 },
         coverage: from === 0 && !more && !cut ? 'COMPLETE' : 'PARTIAL',
       };
@@ -124,7 +137,7 @@ describe('the thread, page by page', () => {
     expect(third.rows.map((r) => r.entry)).toEqual([5n, 4n, 3n, 2n, 1n]);
     expect(third.next).toBeUndefined();
     // Every read is the Everyone view, in the Lens given, carrying the cursor it was handed.
-    expect(source.calls.map((c) => [c.view, c.lens, c.limit, c.cursor?.at])).toEqual([
+    expect(source.calls.map((c) => [c.view, c.lens, c.limit, atOf(c.cursor)])).toEqual([
       ['everyone', lens, 2, undefined],
       ['everyone', lens, 2, 2],
       ['everyone', lens, 2, 4],
@@ -143,10 +156,11 @@ describe('the thread, page by page', () => {
     const source: ThreadSource = {
       ...fakeSource([]),
       textsAt: async () => ({
+        ...PRESENT_BASE,
         status: 'PRESENT',
         rows: [row(1)],
         finished: false,
-        next: { v: 1 },
+        next: cur(),
         dedup: { state: 'COMPLETE', dropped: 0 },
         coverage: 'COMPLETE',
       }),
@@ -169,38 +183,37 @@ describe('the thread, page by page', () => {
 
   it('UNKNOWN says it could not be read (Try again), never "No comments"', async () => {
     const source = fakeSource([], {
-      fail: () => ({ status: 'UNKNOWN', reason: { code: 'BEHIND', retry: 'transient' } }),
+      fail: () => ({
+        ...UNKNOWN_BASE,
+        status: 'UNKNOWN',
+        reason: { code: 'CHAIN_STALLED', retry: 'transient' },
+      }),
     });
     const s = await startThread(source, efs, { words, lens }, signal());
-    expect(s).toEqual({ phase: 'unknown', reason: { code: 'BEHIND', retry: 'transient' } });
+    expect(s).toEqual({ phase: 'unknown', reason: { code: 'CHAIN_STALLED', retry: 'transient' } });
     expect(threadNotice(s as ThreadState, 0)).toEqual({ id: 'files.thread.unknown' });
     expect(en['files.thread.unknown']).toBe("Couldn't read the discussion right now.");
-  });
-
-  it('the production source, until the SDK is vendored: "not available in this version yet"', async () => {
-    const s = await startThread(productionThreadSource, efs, { words, lens }, signal());
-    expect(s).toMatchObject({ phase: 'unknown', reason: { code: NOT_IN_THIS_VERSION } });
-    expect(threadNotice(s as ThreadState, 0)).toEqual({ id: 'files.thread.unavailable' });
-    expect(en['files.thread.unavailable']).toBe("Comments aren't available in this version yet.");
-    expect(productionThreadSource.available).toBe(false);
-    const plan = await productionThreadSource.planTextTag(efs, {} as never, {
-      topic: words,
-      text: 'hi',
-    });
-    expect(plan).toMatchObject({ status: 'UNKNOWN', reason: { code: NOT_IN_THIS_VERSION } });
   });
 
   it('a failed More keeps the rows and says so; a stale cursor reads from the start', async () => {
     let failNext: TextsPage | undefined;
     const source = fakeSource(thread, { fail: (c) => (c ? failNext : undefined) });
     const first = page(await startThread(source, efs, { words, lens, limit: 2 }, signal()));
-    failNext = { status: 'UNKNOWN', reason: { code: 'UNAVAILABLE', retry: 'transient' } };
+    failNext = {
+      ...UNKNOWN_BASE,
+      status: 'UNKNOWN',
+      reason: { code: 'RPC_UNAVAILABLE', retry: 'transient' },
+    };
     const failed = page(
       await continueThread(source, efs, first, { words, lens, limit: 2 }, signal()),
     );
     expect(failed.rows).toEqual(first.rows);
     expect(failed.more).toEqual({ status: 'failed', reason: failNext.reason });
-    failNext = { status: 'UNKNOWN', reason: { code: 'BASIS_STALE', retry: 'after-replan' } };
+    failNext = {
+      ...UNKNOWN_BASE,
+      status: 'UNKNOWN',
+      reason: { code: 'BASIS_STALE', retry: 'after-replan' },
+    };
     const again = page(
       await continueThread(source, efs, first, { words, lens, limit: 2 }, signal()),
     );
@@ -276,15 +289,17 @@ describe('the thread, page by page', () => {
   it('dedup BOUNDED (past its memory a text may come again): no row doubles on screen', async () => {
     const pages: TextsPage[] = [
       {
+        ...PRESENT_BASE,
         status: 'PRESENT',
         rows: [row(9, A), row(9, B), row(8, A)],
         finished: false,
-        next: { v: 1, at: 1 },
+        next: cur(1),
         dedup: { state: 'COMPLETE', dropped: 0 },
         coverage: 'PARTIAL',
       },
       {
         // Text 9 again, with all its rows, past the cursor's memory.
+        ...PRESENT_BASE,
         status: 'PRESENT',
         rows: [row(9, A), row(9, B), row(7, C)],
         finished: true,
@@ -308,10 +323,11 @@ describe('the thread, page by page', () => {
 
   it('More is offered only while the listing is not finished (a short page reads on)', async () => {
     const short: TextsPage = {
+      ...PRESENT_BASE,
       status: 'PRESENT',
       rows: [],
       finished: false,
-      next: { v: 1, at: 0 },
+      next: cur(0),
       dedup: { state: 'COMPLETE', dropped: 0 },
       coverage: 'PARTIAL',
     };
@@ -320,11 +336,26 @@ describe('the thread, page by page', () => {
     expect(s.next).toBeDefined();
     // Empty but not finished: never "No comments yet".
     expect(threadNotice(s, 0)).toEqual({ id: 'files.thread.partial', count: 0 });
-    const done: TextsPage = { ...short, finished: true, next: { v: 1, at: 9 } };
+    const done: TextsPage = { ...short, finished: true, next: cur(9) };
     const ended = page(
       await startThread({ ...source, textsAt: async () => done }, efs, { words, lens }, signal()),
     );
     expect(ended.next).toBeUndefined();
+  });
+
+  it('a text posted by more people than were read says so once, under its last row shown', () => {
+    const wide = [A, B, C].map((a) => ({
+      ...row(4, a, 'Many say this.'),
+      authors: 'PARTIAL' as const,
+    }));
+    const rows = [...wide, row(3, A)];
+    expect([...morePeopleRows(rows)]).toEqual([rowKey(wide[2] as TextRow)]);
+    // Filtered to fewer rows (verified only), the line moves to the last one still shown.
+    expect([...morePeopleRows(rows.slice(0, 2))]).toEqual([rowKey(wide[1] as TextRow)]);
+    expect(morePeopleRows([row(3, A)]).size).toBe(0);
+    const t = ((id: string) => id) as never;
+    expect(morePeopleLine(t).values).toEqual(['files.thread.morePeople']);
+    expect(en['files.thread.morePeople']).toBe('Posted by more people than shown here.');
   });
 
   it('a row with no author found: "Author unknown", keyed (id, unknown), hidden under verified only', async () => {
@@ -335,6 +366,7 @@ describe('the thread, page by page', () => {
         {
           ...fakeSource([]),
           textsAt: async () => ({
+            ...PRESENT_BASE,
             status: 'PRESENT',
             rows,
             finished: true,
@@ -424,7 +456,10 @@ describe('a comment as shown', () => {
   });
 
   it('an unreadable comment says so, never dropped', () => {
-    const result = commentBody({ unreadable: true }, t as never);
+    const result = commentBody(
+      { text: undefined, unreadable: { code: 'DIGEST_MISMATCH' } },
+      t as never,
+    );
     expect(result.values).toEqual(['files.thread.unreadable']);
   });
 });

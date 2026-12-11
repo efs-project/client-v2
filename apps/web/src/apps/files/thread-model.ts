@@ -12,14 +12,8 @@
 //   shows everyone); elsewhere (a local chain's TEST gate) everyone, with no marks.
 
 import type { Efs, Lens } from '@efs/sdk';
-import {
-  NOT_IN_THIS_VERSION,
-  type TextRow,
-  type TextsCursor,
-  type TextsPage,
-  type ThreadReason,
-  type ThreadSource,
-} from './thread-source.ts';
+import type { TextRow, TextsPage, TopicCursor } from '@efs/sdk/tags';
+import type { ThreadReason, ThreadSource } from './thread-source.ts';
 
 export type ThreadState =
   | { readonly phase: 'loading' }
@@ -27,7 +21,7 @@ export type ThreadState =
   | {
       readonly phase: 'page';
       readonly rows: readonly TextRow[];
-      readonly next?: TextsCursor;
+      readonly next?: TopicCursor;
       /** COMPLETE only when the first page alone read the whole thread and the index vouched. */
       readonly coverage: 'COMPLETE' | 'PARTIAL';
       readonly more:
@@ -42,11 +36,11 @@ type Page = Extract<ThreadState, { phase: 'page' }>;
 export interface ThreadQuery {
   readonly words: readonly string[];
   readonly lens: Lens;
-  /** Rows a page (the SDK caps it). Undefined: the SDK's own default. */
+  /** Texts a page (not rows; the SDK caps it). Undefined: the SDK's own default (20). */
   readonly limit?: number;
 }
 
-const opts = (q: ThreadQuery, signal: AbortSignal, cursor?: TextsCursor) => ({
+const opts = (q: ThreadQuery, signal: AbortSignal, cursor?: TopicCursor) => ({
   lens: q.lens,
   view: 'everyone' as const,
   ...(cursor ? { cursor } : {}),
@@ -79,7 +73,7 @@ export async function startThread(
 type Present = Extract<TextsPage, { status: 'PRESENT' }>;
 
 /** Where More reads from: offered only while the chain hasn't said the listing ended. */
-function nextOf(page: Present): TextsCursor | undefined {
+function nextOf(page: Present): TopicCursor | undefined {
   return page.finished ? undefined : page.next;
 }
 
@@ -191,7 +185,6 @@ export function shownRows(
 
 /** The one line a thread shows about what it knows. Undefined while it is read. */
 export type ThreadNotice =
-  | { readonly id: 'files.thread.unavailable' }
   | { readonly id: 'files.thread.unknown' }
   | { readonly id: 'files.thread.empty' }
   | { readonly id: 'files.thread.partial'; readonly count: number }
@@ -205,15 +198,22 @@ export type ThreadNotice =
  */
 export function threadNotice(state: ThreadState, shown: number): ThreadNotice | undefined {
   if (state.phase === 'loading') return undefined;
-  if (state.phase === 'unknown') {
-    return state.reason.code === NOT_IN_THIS_VERSION
-      ? { id: 'files.thread.unavailable' }
-      : { id: 'files.thread.unknown' };
-  }
+  if (state.phase === 'unknown') return { id: 'files.thread.unknown' };
   if (state.next) return { id: 'files.thread.partial', count: shown };
   if (state.coverage !== 'COMPLETE') return { id: 'files.thread.partialEnd', count: shown };
   if (state.rows.length === 0) return { id: 'files.thread.empty' };
   return { id: 'files.thread.all', count: shown };
+}
+
+/**
+ * The rows that carry the "posted by more people than shown" line: for each text whose authors
+ * weren't all read (authors PARTIAL), its last row shown, so the line says it once per text.
+ */
+export function morePeopleRows(rows: readonly TextRow[]): ReadonlySet<string> {
+  const last = new Map<string, string>();
+  for (const row of rows)
+    if (row.authors === 'PARTIAL') last.set(row.id.toLowerCase(), rowKey(row));
+  return new Set(last.values());
 }
 
 /** What the comment box says about the text typed so far, and whether it may go to review. */

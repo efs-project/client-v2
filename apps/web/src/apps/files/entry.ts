@@ -51,7 +51,7 @@ import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
 import { type LinkState, linkState, placeLink, sameLink, shownLink } from './target.ts';
-import { productionThreadSource } from './thread-source.ts';
+import { loadThreadSource } from './thread-source.ts';
 import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
 import type { EfsFilesTree } from './tree.ts';
@@ -182,8 +182,8 @@ function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEleme
     }));
   });
   element.settings = shared.settings;
-  // Comments read and plan through the SDK's text tags once vendored; until then, unavailable.
-  element.threads = productionThreadSource;
+  // Comments read and plan through the SDK's text tags (loaded on first use).
+  element.threads = loadThreadSource;
   // The Wiki asked to see a poll: once it is rendered and its pane shown (fronted as a tab, or a
   // new link's listing read), it is brought into view and its heading focused. Frames, not a
   // timer, and only for a few seconds: a poll that never shows is left alone.

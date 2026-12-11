@@ -10,6 +10,8 @@
 // - The verified-human mark beside each author is the poll's own (the same HumanMarks, source and
 //   scope). Where the poll's gate is VERIFIED_HUMANS the list shows verified humans only by
 //   default, with a visible switch to everyone; elsewhere (a local chain) everyone, no marks.
+// - A text whose authors weren't all read (authors PARTIAL) says it was posted by more people than
+//   shown; a row with no author found says "Author unknown". No read-on (textAuthorsAt) yet.
 // - Posting is the normal save: the comment box only checks the length (the source's textBytes);
 //   the review, the approval, the banner and every refusal belong to the save dialog. Once the
 //   save lands the thread is read again and focus goes to the new comment (else a status says so).
@@ -27,6 +29,7 @@ import {
   composerCheck,
   continueThread,
   filterInEffect,
+  morePeopleRows,
   rowKey,
   shownRows,
   startThread,
@@ -41,8 +44,9 @@ import {
   loadThreadNaming,
   type TextRow,
   type ThreadSource,
+  type ThreadSourceLoader,
 } from './thread-source.ts';
-import { commentAuthor, commentBody, noThread } from './thread-view.ts';
+import { commentAuthor, commentBody, morePeopleLine, noThread } from './thread-view.ts';
 
 /** Counts thread elements, for unique heading ids. */
 let threads = 0;
@@ -57,7 +61,7 @@ export class EfsFilesThread extends EfsElement {
     place: { attribute: false },
     pollName: { attribute: false },
     lens: { attribute: false },
-    source: { attribute: false },
+    loadSource: { attribute: false },
     mark: { attribute: false },
     gate: { attribute: false },
     nameOf: { attribute: false },
@@ -70,7 +74,8 @@ export class EfsFilesThread extends EfsElement {
   declare pollName: string | undefined;
   /** The Lens the thread is read in (its authors' rows first, then everyone's). */
   declare lens: Lens | undefined;
-  declare source: ThreadSource | undefined;
+  /** Loads where the thread is read and planned (production: the SDK's text tags). */
+  declare loadSource: ThreadSourceLoader | undefined;
   /** The poll's verified-human marks: undefined without a VERIFIED_HUMANS gate. */
   declare mark: MarkContext | undefined;
   /** The poll's gate label (the SDK's): decides the default filter. */
@@ -79,6 +84,8 @@ export class EfsFilesThread extends EfsElement {
   declare nameOf: ((principal: string) => string) | undefined;
 
   #thread = state<CommentThread | undefined>(undefined);
+  /** The source once loaded (the comment box counts with its textBytes). */
+  #source = state<ThreadSource | undefined>(undefined);
   #state = state<ThreadState>({ phase: 'loading' });
   /** The person's choice; undefined: the gate's default. */
   #filter = state<ThreadFilter | undefined>(undefined);
@@ -92,6 +99,8 @@ export class EfsFilesThread extends EfsElement {
   #pending = new Set<string>();
   /** The account whose comment just landed: its newest row takes focus after the re-read. */
   #focusMine: string | undefined;
+  /** Settles once the save dialog that sent the last comment has finished hiding. */
+  #dialogHidden: Promise<void> = Promise.resolve();
 
   protected override createRenderRoot() {
     return this;
@@ -106,7 +115,7 @@ export class EfsFilesThread extends EfsElement {
 
   override updated(): void {
     const key =
-      this.efs && this.place && this.pollName && this.lens && this.source
+      this.efs && this.place && this.pollName && this.lens && this.loadSource
         ? JSON.stringify([this.place, this.pollName, this.lens.principals])
         : undefined;
     if (key !== this.#key) {
@@ -116,8 +125,14 @@ export class EfsFilesThread extends EfsElement {
     }
     // A comment save landed: read the thread again (newest first, so it comes at the top).
     for (const p of this.host.saving.saves.get()) {
-      if (!this.#pending.has(p.sequenceId) || p.state !== 'COMPLETE') continue;
-      this.#pending.delete(p.sequenceId);
+      const id = p.sequenceId.toLowerCase();
+      if (!this.#pending.has(id) || p.state === 'IN_FLIGHT' || p.state === 'PARTIAL') continue;
+      this.#pending.delete(id);
+      // Ended some other way (failed, abandoned): the banner says how; the text stays to try again.
+      if (p.state !== 'COMPLETE') {
+        queueMicrotask(() => this.#said.set(undefined));
+        continue;
+      }
       this.#text.set('');
       this.#focusMine = p.account.toLowerCase();
       queueMicrotask(() => void this.#load());
@@ -129,12 +144,14 @@ export class EfsFilesThread extends EfsElement {
     this.#run?.abort();
     const run = new AbortController();
     this.#run = run;
-    const { efs, place, pollName, lens, source } = this;
-    if (!efs || !place || !pollName || !lens || !source) return;
+    const { efs, place, pollName, lens, loadSource } = this;
+    if (!efs || !place || !pollName || !lens || !loadSource) return;
     this.#state.set({ phase: 'loading' });
     try {
-      const thread = commentThread(await loadThreadNaming(), place, pollName);
+      const [naming, source] = await Promise.all([loadThreadNaming(), loadSource()]);
       if (run.signal.aborted) return;
+      const thread = commentThread(naming, place, pollName);
+      this.#source.set(source);
       this.#thread.set(thread);
       if (thread.status !== 'ok') return;
       const next = await startThread(source, efs, { words: thread.words, lens }, run.signal);
@@ -154,7 +171,8 @@ export class EfsFilesThread extends EfsElement {
   async #more(): Promise<void> {
     const s = this.#state.get();
     const thread = this.#thread.get();
-    const { efs, lens, source } = this;
+    const { efs, lens } = this;
+    const source = this.#source.get();
     if (s.phase !== 'page' || !s.next || !efs || !lens || !source || thread?.status !== 'ok')
       return;
     this.#run?.abort();
@@ -178,6 +196,12 @@ export class EfsFilesThread extends EfsElement {
     const mine = this.#focusMine;
     if (mine === undefined) return;
     this.#focusMine = undefined;
+    // The save dialog gives focus back to where it was opened from as it finishes hiding: focus
+    // the comment after that, or it would be taken away again.
+    await this.#dialogHidden;
+    // The new rows render on the signal's own schedule: ask for that update now, so waiting for
+    // it waits for the rows (else updateComplete may resolve before the list is drawn).
+    this.requestUpdate();
     await this.updateComplete;
     const row = [...this.querySelectorAll<HTMLElement>('.efs-comment')].find(
       (li) => li.dataset.account === mine,
@@ -222,7 +246,10 @@ export class EfsFilesThread extends EfsElement {
   #onSaved = (event: Event): void => {
     const detail = (event as CustomEvent<FolderSavedDetail>).detail;
     if (detail.request.kind !== 'comment') return;
-    this.#pending.add(detail.sequenceId);
+    this.#pending.add(detail.sequenceId.toLowerCase());
+    this.#dialogHidden = hiddenOf(
+      this.querySelector<HTMLElement>('efs-files-folder-save.efs-thread-dialog wa-dialog'),
+    );
     this.#said.set({ id: 'files.thread.posting' });
   };
 
@@ -239,7 +266,7 @@ export class EfsFilesThread extends EfsElement {
         .host=${this.host}
         .efs=${this.efs}
         .lens=${this.lens}
-        .threads=${this.source}
+        .threads=${this.#source.get()}
         @efs-folder-saved=${this.#onSaved}
       ></efs-files-folder-save>
       <div class="wa-cluster wa-gap-xs efs-thread-head">
@@ -272,6 +299,7 @@ export class EfsFilesThread extends EfsElement {
     const { rows, hidden } =
       s.phase === 'page' ? shownRows(s.rows, filter, this.#verified) : { rows: [], hidden: 0 };
     const notice = threadNotice(s, rows.length);
+    const more = morePeopleRows(rows);
     const values = notice && 'count' in notice ? { count: notice.count } : undefined;
     return html`${
       this.mark && s.phase === 'page'
@@ -294,7 +322,7 @@ export class EfsFilesThread extends EfsElement {
               ${repeat(
                 rows,
                 (row) => rowKey(row),
-                (row) => this.#row(row, t),
+                (row) => this.#row(row, more.has(rowKey(row)), t),
               )}
             </ol>`
           : nothing
@@ -341,7 +369,7 @@ export class EfsFilesThread extends EfsElement {
       }`;
   }
 
-  #row(row: TextRow, t: Translator['t']) {
+  #row(row: TextRow, morePeople: boolean, t: Translator['t']) {
     const address = this.#address(row);
     return html`<li
       class="efs-comment"
@@ -353,12 +381,13 @@ export class EfsFilesThread extends EfsElement {
         ${commentAuthor(row, this.nameOf, t)}${humanMark(this.mark, address)}
       </p>
       ${commentBody(row, t)}
+      ${morePeople ? morePeopleLine(t) : nothing}
     </li>`;
   }
 
   #composer(thread: Extract<CommentThread, { status: 'ok' }>, t: Translator['t']) {
-    const source = this.source;
-    if (!source?.available) return nothing;
+    const source = this.#source.get();
+    if (!source) return nothing;
     const a = this.host.saving.availability.get();
     // Saving is off altogether here (a shared gateway, no session): no comment box.
     if (a.status === 'SHARED_GATEWAY' || a.status === 'NO_SESSION') return nothing;
@@ -412,4 +441,24 @@ export class EfsFilesThread extends EfsElement {
       <p class="efs-quiet efs-comment-status" role="status">${said ? t(said.id) : nothing}</p>
     </div>`;
   }
+}
+
+/**
+ * Settles when `dialog` has finished hiding (its wa-after-hide, its own and not a child's), or
+ * after a moment if it never says so; at once without a dialog.
+ */
+function hiddenOf(dialog: HTMLElement | null): Promise<void> {
+  if (!dialog) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (event: Event) => {
+      if (event.target !== dialog) return;
+      dialog.removeEventListener('wa-after-hide', done);
+      resolve();
+    };
+    dialog.addEventListener('wa-after-hide', done);
+    setTimeout(() => {
+      dialog.removeEventListener('wa-after-hide', done);
+      resolve();
+    }, 3000);
+  });
 }

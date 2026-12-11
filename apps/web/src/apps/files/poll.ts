@@ -73,7 +73,7 @@ import {
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
 import { type PollDecides, pollStem, settingPoll } from './polls.ts';
-import type { ThreadSource } from './thread-source.ts';
+import type { ThreadSourceLoader } from './thread-source.ts';
 
 /**
  * A reviewed plan, with where it is counted as it was when planned (the count network and its
@@ -142,9 +142,11 @@ export class EfsFilesPoll extends EfsElement {
   declare onOutcome: ((outcome: SettingOutcome | undefined, mine: boolean) => void) | undefined;
   /** The place the poll is at: a shared path's poll has its comment thread below it (thread.ts). */
   declare folder: ParentRef | undefined;
-  declare threads: ThreadSource | undefined;
+  declare threads: ThreadSourceLoader | undefined;
 
   #view = state<PollView>({ phase: 'none' });
+  /** The poll's marks and gate as last shown, for its thread (#thread). */
+  #threadAt: { readonly mark: MarkContext | undefined; readonly gate: string } | undefined;
   #action = state<Action>({ phase: 'idle' });
   /** After SUBMITTED or AMBIGUOUS: that poll's subject, with no vote there until a fresh read. */
   #locked = state<string | undefined>(undefined);
@@ -648,9 +650,22 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   override render() {
-    const t = this.host.translator.t.bind(this.host.translator);
     const v = this.#view.get();
     if (v.phase === 'none') return nothing;
+    if (v.phase === 'shown') {
+      // What the thread takes from the poll: its marks and its gate, as last read.
+      const t = this.host.translator.t.bind(this.host.translator);
+      this.#threadAt = {
+        mark: this.#markContext(v.poll, v.elsewhere, t),
+        gate: v.poll.gate.label,
+      };
+    }
+    return html`${this.#body(v)}${this.#thread()}`;
+  }
+
+  /** The poll as its read stands: shown, or one line for why it isn't. */
+  #body(v: Exclude<PollView, { phase: 'none' }>) {
+    const t = this.host.translator.t.bind(this.host.translator);
     if (v.phase === 'shown') {
       // A setting poll whose last read failed for now: the poll last read, and one line saying so.
       const stale = this.#stale.get()
@@ -869,22 +884,28 @@ export class EfsFilesPoll extends EfsElement {
       ${choices} ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere)}
       ${this.#status(t)}
       ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
-      ${
-        this.folder && this.threads && this.name
-          ? html`<efs-files-thread
-              .host=${this.host}
-              .efs=${this.efs}
-              .place=${this.folder}
-              .pollName=${this.name}
-              .lens=${this.lens}
-              .source=${this.threads}
-              .mark=${mark}
-              .gate=${poll.gate.label}
-              .nameOf=${this.nameOf}
-            ></efs-files-thread>`
-          : nothing
-      }
     </section>`;
+  }
+
+  /**
+   * The poll's comment thread (thread.ts), below the poll and outside its read's states: while the
+   * poll reads again (a head moved, the Lens changed) the thread keeps its element, so what is
+   * typed in its comment box and a comment being saved stay. Shown once the poll has been read.
+   */
+  #thread() {
+    const at = this.#threadAt;
+    if (!at || !this.folder || !this.threads || !this.name) return nothing;
+    return html`<efs-files-thread
+      .host=${this.host}
+      .efs=${this.efs}
+      .place=${this.folder}
+      .pollName=${this.name}
+      .lens=${this.lens}
+      .loadSource=${this.threads}
+      .mark=${at.mark}
+      .gate=${at.gate}
+      .nameOf=${this.nameOf}
+    ></efs-files-thread>`;
   }
 
   /**

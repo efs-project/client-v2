@@ -12,10 +12,16 @@ import type {
   ParentRef,
   RevisionRef,
 } from '@efs/sdk/files';
-import type { TagPlace, TagPlanResult, TagTarget, TopicStatementPlanResult } from '@efs/sdk/tags';
+import type {
+  TagPlace,
+  TagPlanResult,
+  TagTarget,
+  TextTagPlanResult,
+  TopicStatementPlanResult,
+} from '@efs/sdk/tags';
 import type { Place } from '../../shell/save-hold.ts';
 import type { MessageId } from '../../ui/i18n.ts';
-import type { TextTagPlanResult, ThreadSource } from './thread-source.ts';
+import type { ThreadSource } from './thread-source.ts';
 
 /** The planners the dialog needs, injected so tests can replay recorded results. */
 export type FolderPlanners = Pick<

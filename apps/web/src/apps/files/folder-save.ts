@@ -22,7 +22,7 @@ import type {
   RetrievalCheck,
   RevisionRef,
 } from '@efs/sdk/files';
-import type { TagPlace, TagReview, TagTarget } from '@efs/sdk/tags';
+import type { TagPlace, TagReview, TagTarget, TextTagReview } from '@efs/sdk/tags';
 import { markEach } from '../../platform/marks.ts';
 import { type Carrier, carrierOf, gatewaysOf } from '../../platform/settings/carriers.ts';
 import {
@@ -107,7 +107,7 @@ import {
   verifiedVia,
 } from './swarm-upload-model.ts';
 import type { TagPick } from './tag-picker.ts';
-import { productionThreadSource, type TextTagReview, type ThreadSource } from './thread-source.ts';
+import { loadThreadSource, type ThreadSource } from './thread-source.ts';
 import { pathParts } from './topic-model.ts';
 import { authorLabel } from './who.ts';
 
@@ -554,7 +554,7 @@ export class EfsFolderSave extends EfsElement {
     threads: { attribute: false },
   };
   declare host: AppHost;
-  /** Where a comment is planned (thread-source.ts); default: the production source. */
+  /** Where a comment is planned (thread-source.ts); default: the SDK's (loadThreadSource). */
   declare threads: ThreadSource | undefined;
   declare efs: Efs | undefined;
   /**
@@ -881,7 +881,7 @@ export class EfsFolderSave extends EfsElement {
       }
       const planners: FolderPlanners = {
         ...(await loadPlanners()),
-        planTextTag: (this.threads ?? productionThreadSource).planTextTag,
+        planTextTag: (this.threads ?? (await loadThreadSource())).planTextTag,
       };
       const plan = await planRequest(planners, efs, writer, request, lens, signal);
       if (signal.aborted) return;
@@ -1012,7 +1012,7 @@ export class EfsFolderSave extends EfsElement {
       ? review.statements.map((x) => statementKey(review.place.id, x.thing))
       : review.kind === 'efs.textTagReview'
         ? // A comment is a tag of its text record at the thread's topic (effect "tags.tag").
-          [statementKey(review.topic.id, review.record)]
+          [statementKey(review.place.id, review.record)]
         : review.kind === 'efs.topicStatementReview'
           ? review.purpose === 'label'
             ? [statementKey(review.subject.id, `label:${review.lang ?? ''}`)]
@@ -1421,13 +1421,17 @@ export class EfsFolderSave extends EfsElement {
    */
   #commentReview(ask: FolderAsk, r: TextTagReview) {
     const t = this.host.translator.t.bind(this.host.translator);
-    const shown = ask.kind === 'comment' ? ask.shown : r.topic.words.join('/');
+    const shown =
+      ask.kind === 'comment' ? ask.shown : r.place.kind === 'topic' ? r.place.words.join('/') : '';
     const n = this.host.network.get();
     const network = 'network' in n ? n.network.definition.label : '';
     return html`<p class="efs-comment-review-where">${t('files.thread.reviewWhere', { thread: shown })}</p>
       <blockquote class="efs-comment-review-text">
         <p translate="no" dir="auto">${r.text}</p>
       </blockquote>
+      <p class="efs-comment-review-publishes">
+        ${t(r.publishes ? 'files.thread.reviewPublishes' : 'files.thread.reviewTagsOnly', { bytes: r.bytes })}
+      </p>
       ${
         r.newTopics.length > 0
           ? html`<p class="efs-comment-review-creates">

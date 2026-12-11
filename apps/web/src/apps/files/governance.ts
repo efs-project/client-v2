@@ -18,7 +18,7 @@ import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts'
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
 import { type SettingOutcome, sameOutcome } from './poll-model.ts';
 import { type PlacePoll, type PollDecides, SETTING_POLLS } from './polls.ts';
-import type { ThreadSource } from './thread-source.ts';
+import type { ThreadSourceLoader } from './thread-source.ts';
 import { authorLabel } from './who.ts';
 
 /** A poll to show: the session it is read through, which poll (pollsAt's), and its Lens. */
@@ -76,7 +76,7 @@ export class EfsFilesGovernance extends EfsElement {
   /** Where each setting poll's outcome goes: the one way it leaves this pane. */
   declare settings: SettingSinks | undefined;
   /** Where each poll's comment thread is read and planned (thread-source.ts). */
-  declare threads: ThreadSource | undefined;
+  declare threads: ThreadSourceLoader | undefined;
 
   protected override createRenderRoot() {
     return this;

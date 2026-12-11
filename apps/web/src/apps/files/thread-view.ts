@@ -1,8 +1,9 @@
 // Pieces of the thread's view (thread.ts), kept apart so unit tests can read their templates.
 
+import type { TextRow } from '@efs/sdk/tags';
 import { html } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
-import type { CommentThread, TextRow } from './thread-source.ts';
+import type { CommentThread } from './thread-source.ts';
 
 /**
  * A comment's body: its text as plain text, through a Lit child binding (escaped, never parsed as
@@ -27,6 +28,11 @@ export function commentAuthor(
   return row.author === undefined
     ? html`<span class="efs-quiet efs-comment-unknown">${t('files.thread.authorUnknown')}</span>`
     : html`<span translate="no" dir="auto">${nameOf ? nameOf(row.author) : row.author}</span>`;
+}
+
+/** Under a text whose authors weren't all read (authors PARTIAL): it may have more rows. */
+export function morePeopleLine(t: Translator['t']) {
+  return html`<p class="efs-quiet efs-comment-more-people">${t('files.thread.morePeople')}</p>`;
 }
 
 /**
