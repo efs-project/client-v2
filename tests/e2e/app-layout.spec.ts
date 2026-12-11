@@ -6,6 +6,7 @@ import { type Locator, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
 import { entries, openRootAsGuest, row } from './folder-support.ts';
+import { press } from './press.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -87,7 +88,7 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
     // As tabs (600 px: one pane at a time), the mouse wheel over a tabbed view scrolls it (James
     // 2026-12-11: it didn't, a body inside the tab panel holding the wheel's scroll chain).
     await page.setViewportSize({ width: 600, height: 600 });
-    await page.getByRole('tab', { name: 'Files' }).click();
+    await press(page.getByRole('tab', { name: 'Files' }));
     const panel = page.locator('efs-pane-host wa-tab-panel[active]');
     await expect.poll(() => panel.evaluate((p) => p.scrollHeight > p.clientHeight)).toBe(true);
     const box = await panel.boundingBox();
