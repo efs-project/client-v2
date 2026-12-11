@@ -4,6 +4,7 @@ import {
   checkEndpoint,
   DEFAULT_SETTINGS,
   devAccountsOf,
+  devTestPollOf,
   effectiveCountNetworks,
   effectiveNetwork,
   endpointLabel,
@@ -788,6 +789,62 @@ describe('devVersionsPage: a test-only Versions page size, on a local test chain
       expect(
         read.status === 'OK' && read.issues.some((i) => i.at.at(-1) === 'devVersionsPage'),
       ).toBe(true);
+    }
+  });
+});
+
+describe('devTestPoll: a local chain TEST-gate poll contracts, on a local test chain only', () => {
+  const COUNTER = `0x${'9a'.repeat(20)}`;
+  const GATE = `0x${'1C'.repeat(20)}`;
+  const SCOPE = `0x${'0'.repeat(63)}1`;
+  const net = (rpcs: string[], devTestPoll?: unknown) => ({
+    id: 'dev',
+    label: 'Local dev chain',
+    chainId: 3133779,
+    core: `0x${'aa'.repeat(20)}`,
+    deployment: 'deployments/dev.json',
+    release: 'deployments/dev-release.json',
+    rpcs: rpcs.map((url) => ({ url })),
+    ...(devTestPoll === undefined ? {} : { devTestPoll }),
+  });
+  const effective = (definition: NetworkDefinition, rpcs: string[]) => ({
+    definition,
+    rpcs: rpcs.map((url) => ({ url, enabled: true })) as never,
+    ipfsGateways: [],
+    arweaveGateways: [],
+    swarmGateways: [],
+    customized: { rpcs: false, gateways: false },
+  });
+
+  it('is kept (lower case) for a local chain and applies only while every RPC in effect is local', () => {
+    const read = readConfig({
+      schema: 'efs-config/1',
+      networks: [net(['http://127.0.0.1:8545/'], { counter: COUNTER, gate: GATE, scope: SCOPE })],
+    });
+    if (read.status !== 'OK') throw new Error('config');
+    const definition = read.config.networks[0] as NetworkDefinition;
+    const wanted = { counter: COUNTER, gate: GATE.toLowerCase(), scope: SCOPE };
+    expect(definition.devTestPoll).toEqual(wanted);
+    expect(devTestPollOf(effective(definition, ['http://127.0.0.1:8545/']))).toEqual(wanted);
+    // The person added a remote RPC: no longer a local chain, so no gate from the config.
+    expect(
+      devTestPollOf(effective(definition, ['http://127.0.0.1:8545/', 'https://rpc.example.net/'])),
+    ).toBeUndefined();
+  });
+
+  it('is dropped, with an issue, for a remote network or anything but three hex values', () => {
+    for (const [rpcs, value] of [
+      [['https://rpc.example.net/'], { counter: COUNTER, gate: GATE, scope: SCOPE }],
+      [['http://127.0.0.1:8545/'], { counter: COUNTER, gate: GATE }],
+      [['http://127.0.0.1:8545/'], { counter: 'gated', gate: GATE, scope: SCOPE }],
+      [['http://127.0.0.1:8545/'], { counter: COUNTER, gate: GATE, scope: '0x01' }],
+      [['http://127.0.0.1:8545/'], [COUNTER, GATE, SCOPE]],
+    ] as const) {
+      const read = readConfig({ schema: 'efs-config/1', networks: [net([...rpcs], value)] });
+      expect(read.status === 'OK' && read.config.networks[0]?.devTestPoll).toBeUndefined();
+      expect(read.status === 'OK' && read.issues.some((i) => i.at.at(-1) === 'devTestPoll')).toBe(
+        true,
+      );
     }
   });
 });

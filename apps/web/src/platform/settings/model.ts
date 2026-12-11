@@ -130,6 +130,16 @@ export interface NetworkDefinition {
    */
   readonly devVersionsPage?: number;
   /**
+   * Where a local test chain's TEST-gate polls are counted: its GatedPoll counter, the TestGate,
+   * and the scope the dev tools let their accounts vote in (`pnpm demo:humanode` writes the seeded
+   * poll's own three). The SDK lists no counter for a local chain and the TEST gate by its code
+   * only, so "Start a poll" needs these to offer the TEST gate there (start-a-poll.md). Kept only
+   * for a network whose RPCs are all on this computer, as devAccounts: a hosted config can never
+   * name a gate; a real network's come from the SDK alone. The label a poll shows is still the
+   * SDK's, read from the chain (openPoll), never this.
+   */
+  readonly devTestPoll?: DevTestPoll;
+  /**
    * The site's default lens list (James 2026-12-08: "the default lens list is part of the web
    * client"): addresses, lowercase, read before the deployment's own default Lens, so a place with
    * no owner (a shared path) shows what they publish. For the HumanodeCon demo, the community's
@@ -143,6 +153,16 @@ export interface NetworkDefinition {
    * comes first (maintainerOf). Absent: no maintainer layer.
    */
   readonly osMaintainer?: string;
+}
+
+/** A local test chain's TEST-gate poll contracts and scope (NetworkDefinition.devTestPoll). */
+export interface DevTestPoll {
+  /** The GatedPoll counter's address, lowercase. */
+  readonly counter: string;
+  /** The TestGate's address, lowercase. */
+  readonly gate: string;
+  /** The 32-byte scope its accounts were let in at, lowercase. */
+  readonly scope: string;
 }
 
 /**
@@ -792,6 +812,46 @@ function readDevVersionsPage(
   return value;
 }
 
+/** A local test chain's TEST-gate poll contracts, kept only when its RPCs are all local. */
+function readDevTestPoll(
+  value: unknown,
+  rpcs: readonly Endpoint[],
+  issues: SettingsIssue[],
+  network: SettingsPath,
+): DevTestPoll | undefined {
+  if (value === undefined) return undefined;
+  const at = [...network, 'devTestPoll'];
+  if (!allLocal(rpcs)) {
+    issues.push({ at, kind: 'localOnly' });
+    return undefined;
+  }
+  if (
+    !isRecord(value) ||
+    typeof value.counter !== 'string' ||
+    !ADDRESS_TEXT.test(value.counter) ||
+    typeof value.gate !== 'string' ||
+    !ADDRESS_TEXT.test(value.gate) ||
+    typeof value.scope !== 'string' ||
+    !/^0x[0-9a-fA-F]{64}$/.test(value.scope)
+  ) {
+    issues.push({ at, kind: 'malformed' });
+    return undefined;
+  }
+  return {
+    counter: value.counter.toLowerCase(),
+    gate: value.gate.toLowerCase(),
+    scope: value.scope.toLowerCase(),
+  };
+}
+
+/**
+ * A network's TEST-gate poll contracts now: its own, while every RPC in effect is on this
+ * computer; else undefined (a real network's gates come from the SDK).
+ */
+export function devTestPollOf(network: EffectiveNetwork): DevTestPoll | undefined {
+  return onLocalChain(network) ? network.definition.devTestPoll : undefined;
+}
+
 /**
  * The Versions page size a network asks for now: its test-only one, while every RPC in effect is
  * on this computer; else undefined (the SDK's own, the most).
@@ -1080,6 +1140,12 @@ export function readConfig(raw: unknown): ConfigRead {
       networks[networks.length - 1] = {
         ...(networks.at(-1) as NetworkDefinition),
         devAccounts: dev,
+      };
+    const testPoll = readDevTestPoll(item.devTestPoll, rpcs, issues, ['networks', index]);
+    if (testPoll)
+      networks[networks.length - 1] = {
+        ...(networks.at(-1) as NetworkDefinition),
+        devTestPoll: testPoll,
       };
     const page = readDevVersionsPage(item.devVersionsPage, rpcs, issues, ['networks', index]);
     if (page !== undefined)
