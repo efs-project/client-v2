@@ -26,7 +26,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { plainVisible, visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
-import { fromEveryoneMark } from './everyone-mark.ts';
+import { fromEveryoneMark, fromLinkViewMark } from './everyone-mark.ts';
 import {
   type NameRead,
   nameDiffers,
@@ -59,6 +59,8 @@ import {
   fromPlacesPage,
   fromTopicPage,
   isMergedCursor,
+  type OwnView,
+  ownView,
   type PlacesState,
   pageReadsAgain,
   pathParts,
@@ -68,6 +70,7 @@ import {
   type TopicView,
   topicKindOpts,
   topicReadOpts,
+  trusted,
   wordShown,
 } from './topic-model.ts';
 import { curatorsOf, listText } from './who.ts';
@@ -352,7 +355,17 @@ export class EfsFilesWord extends EfsElement {
     }
   }
 
-  #item(row: TopicRow, place: PlaceLink, t: Translator['t']) {
+  /**
+   * Who the reader trusts, under a link's Lens: their own view's authors (topic-model.ts OwnView).
+   * Undefined in the reader's own view. With no reader yet, nobody: closed, never open.
+   */
+  #ownView(place: PlaceLink): OwnView {
+    if (!place.lens) return undefined;
+    const efs = verifiedEfs(this.host.reader.get());
+    return efs ? ownView(tagLens(efs, undefined, readerOf(this.host))) : new Set();
+  }
+
+  #item(row: TopicRow, place: PlaceLink, own: OwnView, t: Translator['t']) {
     const efs = verifiedEfs(this.host.reader.get());
     const reader = readerOf(this.host);
     const me = efs && reader ? efs.lens.principalOf(reader as never) : undefined;
@@ -363,14 +376,14 @@ export class EfsFilesWord extends EfsElement {
         type="button"
         class="efs-entry-open"
         aria-label=${t('files.topic.open', { id: name ?? id })}
-        @click=${() => openThing(this.host, this.nav, this.opened, place, row)}
+        @click=${() => openThing(this.host, this.nav, this.opened, place, row, own)}
       >
         ${appIcon('file')}
         ${
           name
             ? html`<span class="efs-entry-name" translate="no" dir="auto">${name}</span>${
                 // A name nobody you trust vouched for never stands alone: its id stays beside it.
-                row.decider.kind === 'lens'
+                trusted(row, own)
                   ? nothing
                   : html` <span class="efs-quiet efs-entry-id" translate="no" dir="ltr">${id}</span>`
               }`
@@ -379,7 +392,13 @@ export class EfsFilesWord extends EfsElement {
       </button>
       <span class="efs-entry-meta efs-quiet">
         <span class="efs-topic-who">${whoLine(t, efs, row, me, undefined, undefined, this.host.names.get())}</span>
-        ${row.decider.kind === 'public' ? fromEveryoneMark(t) : nothing}
+        ${
+          row.decider.kind === 'public'
+            ? fromEveryoneMark(t)
+            : row.decider.kind === 'lens' && !trusted(row, own)
+              ? fromLinkViewMark(t)
+              : nothing
+        }
       </span>
     </li>`;
   }
@@ -398,12 +417,16 @@ export class EfsFilesWord extends EfsElement {
       </p>`;
     } else if (list.phase === 'page') {
       const empty = emptyLine(list);
-      const parts = sections(list.rows);
-      const shown = [...parts.lens, ...parts.public, ...parts.raw].slice(0, GROUP_ROWS);
+      const own = this.#ownView(place);
+      const parts = sections(list.rows, own);
+      const shown = [...parts.lens, ...parts.link, ...parts.public, ...parts.raw].slice(
+        0,
+        GROUP_ROWS,
+      );
       items = empty
         ? html`<p class="efs-quiet">${t(empty === 'none' ? 'files.topic.none' : 'files.topic.noneYet')}</p>`
         : html`<ul class="efs-entries" role="list">
-            ${shown.map((r) => this.#item(r, place, t))}
+            ${shown.map((r) => this.#item(r, place, own, t))}
           </ul>`;
     } else {
       items = html`<p class="efs-quiet efs-word-group-unknown">${t('files.word.groupUnknown')}</p>`;

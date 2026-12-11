@@ -6,10 +6,13 @@
 //   (efs.lens.place). Raw reads no Lens.
 // - Rows are placed by who decided them (`decider`): the Lens's first, then the public tier,
 //   labelled ("not checked by anyone you trust · recently added"). Every row says whose it is.
+//   Under a link's Lens, "the people you trust" are the reader's own view and nothing else (PM
+//   2026-12-11): the link's authors outside it get their own group ("From this link's view"),
+//   between the two, and open behind the media gate like the public tier (topic-model.ts trusted).
 // - A row filed below the tag says where (topicPath, read once per topic).
 // - Nothing is read before the pin is VERIFIED; UNKNOWN is never an empty list; only `finished`
 //   ends a list. Page sizes are the SDK's own (its read bounds), never set here.
-// - A row opens by its permanent link. A thing reached only through the public tier opens behind
+// - A row opens by its permanent link. A thing nobody the reader trusts decided opens behind
 //   the media gate (nav.gate): its Type, size and author first, with "Show preview".
 // - No display name is invented: until the SDK names things in a list (tags-0.1 §5.5), a row shows
 //   the thing's short id.
@@ -70,6 +73,8 @@ import {
   fromTopicPage,
   isMergedCursor,
   type JoinRow,
+  type OwnView,
+  ownView,
   type PlacesState,
   pageReadsAgain,
   pathParts,
@@ -86,6 +91,7 @@ import {
   topicKindOpts,
   topicLensOpts,
   topicReadOpts,
+  trusted,
   viaLine,
   wordShown,
 } from './topic-model.ts';
@@ -175,9 +181,12 @@ export function openThing(
   opened: { set(o: PlaceOpened | undefined): void },
   place: PlaceLink,
   row: TopicRow,
+  own: OwnView,
 ): void {
   const target = linkOf({ kind: 'object', subject: row.thing as never });
-  if (row.decider.kind !== 'lens') nav.gate(row.thing);
+  // Nobody the reader trusts decided it (the public tier, or under a link's Lens one of its authors
+  // outside the reader's own view): it opens behind the media gate (topic-model.ts trusted).
+  if (!trusted(row, own)) nav.gate(row.thing);
   opened.set({ place, link: target });
   host.openLink(target);
 }
@@ -358,6 +367,16 @@ export class EfsFilesTopic extends EfsElement {
   #lens(efs: Efs, place: PlaceLink, reader: string | undefined): Lens {
     if (place.lens) return tagLens(efs, place.lens, reader);
     return this.#ownLens(efs, place, reader);
+  }
+
+  /**
+   * Who the reader trusts, under a link's Lens: their own view's authors (topic-model.ts OwnView).
+   * Undefined in the reader's own view. With no reader yet, nobody: closed, never open.
+   */
+  #ownView(place: PlaceLink): OwnView {
+    if (!place.lens) return undefined;
+    const efs = verifiedEfs(this.host.reader.get());
+    return efs ? ownView(this.#ownLens(efs, place, readerOf(this.host))) : new Set();
   }
 
   /** The reader's own Lens here, whatever the link carries (`#lens` without the link's). */
@@ -1121,19 +1140,20 @@ export class EfsFilesTopic extends EfsElement {
     const id = shortId(row.thing);
     // Its name when the SDK found one (tagger, creator or Lens), else its short id: never "no name".
     const name = nameOf(this.#names.get(), row);
+    const own = this.#ownView(place);
     return html`<li class="efs-entry efs-topic-row" data-decider=${row.decider.kind}>
       <button
         type="button"
         class="efs-entry-open"
         aria-label=${t('files.topic.open', { id: name ?? id })}
-        @click=${() => openThing(this.host, this.nav, this.opened, place, row)}
+        @click=${() => openThing(this.host, this.nav, this.opened, place, row, own)}
       >
         ${appIcon('file')}
         ${
           name
             ? html`<span class="efs-entry-name" translate="no" dir="auto">${name}</span>${
                 // A name nobody you trust vouched for never stands alone: its id stays beside it.
-                row.decider.kind === 'lens'
+                trusted(row, own)
                   ? nothing
                   : html` <span class="efs-quiet efs-entry-id" translate="no" dir="ltr">${id}</span>`
               }`
@@ -1186,7 +1206,8 @@ export class EfsFilesTopic extends EfsElement {
           </p>
         </wa-callout>`;
       case 'page': {
-        const parts = sections(s.rows);
+        const own = this.#ownView(place);
+        const parts = sections(s.rows, own);
         const empty = emptyLine(s);
         const group = (heading: MessageId, rows: readonly TopicRow[], kind: string) =>
           rows.length === 0
@@ -1205,7 +1226,8 @@ export class EfsFilesTopic extends EfsElement {
             : nothing
         }
           ${group('files.topic.lensSection', parts.lens, 'lens')}
-          ${group('files.topic.publicSection', parts.public, 'public')}
+          ${group('files.topic.linkSection', parts.link, 'link')}
+          ${group(own ? 'files.topic.publicSectionLink' : 'files.topic.publicSection', parts.public, 'public')}
           ${group('files.topic.rawSection', parts.raw, 'raw')}
           ${
             s.dedupBounded

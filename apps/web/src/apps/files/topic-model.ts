@@ -268,26 +268,55 @@ export function fromTopicPage(page: TopicPage, before?: Page): TopicListState {
   return { phase: 'invalid', reason: page.reason };
 }
 
+/**
+ * The reader's own view (lowercase principals), when the page reads in a Lens a link brought: who
+ * "the people you trust" are. A link's Lens chooses which entries show (a shared view); it never
+ * makes its authors trusted (PM 2026-12-11). Undefined when the page reads in the reader's own view,
+ * where every Lens author is theirs.
+ */
+export type OwnView = ReadonlySet<string> | undefined;
+
+/** The reader's own view as an OwnView: the principals of `lens`, lowercase. */
+export function ownView(lens: { readonly principals: readonly string[] }): ReadonlySet<string> {
+  return new Set(lens.principals.map((p) => p.toLowerCase()));
+}
+
+/**
+ * Whether someone the reader trusts decided `row`: a Lens author, and under a link's Lens one in
+ * the reader's own view too. Anything else opens behind the media gate.
+ */
+export function trusted(row: { readonly decider: TopicRow['decider'] }, own: OwnView): boolean {
+  return (
+    row.decider.kind === 'lens' && (own === undefined || own.has(row.decider.author.toLowerCase()))
+  );
+}
+
 export interface TopicSections {
-  /** Decided by someone in the Lens (Mine and Everyone). */
+  /** Decided by someone in the Lens (Mine and Everyone), and in the reader's own view. */
   readonly lens: readonly TopicRow[];
+  /** Under a link's Lens: decided by one of its authors who isn't in the reader's own view. */
+  readonly link: readonly TopicRow[];
   /** Nobody in the Lens has a stance; someone says yes (Everyone only). */
   readonly public: readonly TopicRow[];
   /** No rule applied (Raw). */
   readonly raw: readonly TopicRow[];
 }
 
-/** The rows by who decided them, each section in the SDK's order (recently added first). */
-export function sections(rows: readonly TopicRow[]): TopicSections {
+/**
+ * The rows by who decided them, each section in the SDK's order (recently added first). `own`:
+ * the reader's own view, under a link's Lens (OwnView).
+ */
+export function sections(rows: readonly TopicRow[], own?: OwnView): TopicSections {
   const lens: TopicRow[] = [];
+  const link: TopicRow[] = [];
   const pub: TopicRow[] = [];
   const raw: TopicRow[] = [];
   for (const row of rows) {
-    if (row.decider.kind === 'lens') lens.push(row);
+    if (row.decider.kind === 'lens') (trusted(row, own) ? lens : link).push(row);
     else if (row.decider.kind === 'public') pub.push(row);
     else raw.push(row);
   }
-  return { lens, public: pub, raw };
+  return { lens, link, public: pub, raw };
 }
 
 /**

@@ -20,12 +20,18 @@
 // #5's home as Evil.txt and tags it /music/jazz; by #/@[#5, #0]/music/jazz/ and #/@[#5, #0]/jazz/
 // the row says song.txt, never Evil.txt.
 //
+// "The people you trust" are the reader's own view and nothing else (PM 2026-12-11). Under a link's
+// Lens, a row one of its authors decided who isn't in the reader's own view goes in its own group,
+// "From this link's view", and opens behind the same media gate as the public tier: nothing of its
+// file is fetched until the reader presses Show preview. An author in both views stays trusted.
+//
 // Live only until their transcripts are recorded (the lead records them): replay skips each case
 // while tests/e2e/transcripts/<case>.json doesn't exist.
 
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { link, suggestLens } from '@efs/sdk/links';
-import { type Page, test } from '@playwright/test';
+import { type Page, type Route, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
 import { press } from './press.ts';
@@ -34,6 +40,7 @@ import { booted, serveConfig, serveDeployment, showDetails } from './support.ts'
 const FILE_TAGS = 'client-lens-labels-file-tags';
 const TOPIC = 'client-lens-labels-topic';
 const FILE_NAMES = 'client-lens-labels-file-names';
+const LINK_TRUST = 'client-lens-labels-link-trust';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -251,7 +258,8 @@ test.describe(() => {
         suggested,
       });
       await load(page, chain, `#/${place}`, true);
-      const rows = topic(page).locator('[data-section="lens"] .efs-topic-row');
+      // #5 is in the link's view, not the reader's: its row is in the link's group.
+      const rows = topic(page).locator('[data-section="link"] .efs-topic-row');
       await expect(rows).toHaveCount(1, { timeout: 30_000 });
       await settled(page);
       await expect(rows.locator('.efs-entry-name')).toHaveText('song.txt');
@@ -266,6 +274,175 @@ test.describe(() => {
       await expect(items.locator('.efs-entry-name')).toHaveText('song.txt');
       await expect(word(page)).not.toContainText('Evil');
       chain.step('#/@[#5, #0]/jazz/: the word page names the file song.txt, never Evil.txt');
+    } finally {
+      await chain.finish();
+    }
+  });
+});
+
+/** `b` as a CIDv1 raw (sha2-256) in base32: a well-formed ipfs:// id for those bytes. */
+function rawCid(b: Uint8Array): string {
+  const sha = createHash('sha256').update(b).digest();
+  const data = Buffer.concat([Buffer.from([0x01, 0x55, 0x12, 0x20]), sha]);
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  let bits = 0;
+  let value = 0;
+  let out = 'b';
+  for (const byte of data) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return out;
+}
+
+test.describe(() => {
+  recorded(LINK_TRUST);
+  test("a link's view never makes its authors trusted: a stranger's row has its own group, gated, and nothing of its file is fetched until the press", async ({
+    page,
+  }) => {
+    const chain = await testChain(
+      LINK_TRUST,
+      "mine.txt at the root by anvil #0 (the reader's own view), tagged /music/jazz by #0. far.txt in #5's home by anvil #5 (in nobody's view), stored at ipfs:// (the site's gateway, mocked), tagged /music/jazz by #5. #/@[#5, #0]/music/jazz/: #0's row in \"From you and the people you trust\", #5's in \"From this link's view\"; opening #5's row is gated and asks the gateway nothing until Show preview. The word page marks #5's row \"from this link's view\"; far.txt's Tags by its link with the Lens puts #5's tag in the link's group.",
+    );
+    try {
+      const FAR = new TextEncoder().encode('far away\n');
+      const cid = rawCid(FAR);
+      await chain.actAs?.(0, async ({ files, root, lens, writer, efs, account, save }) => {
+        const tags = await import('@efs/sdk/tags');
+        const made = (await save(
+          await files.planCreateFile(efs, writer, {
+            folder: root,
+            name: 'mine.txt',
+            content: new TextEncoder().encode('mine\n'),
+            lens,
+          }),
+        )) as { file: { subject: `0x${string}` } };
+        await save(
+          await tags.planTag(efs, writer, {
+            topic: ['music', 'jazz'],
+            targets: [{ kind: 'file', subject: made.file.subject }],
+          }),
+        );
+        return { mine: made.file.subject, p0: efs.lens.principalOf(account as never) };
+      });
+      await chain.actAs?.(5, async ({ files, lens, writer, efs, account, save }) => {
+        const tags = await import('@efs/sdk/tags');
+        const made = (await save(
+          await files.planCreateFile(efs, writer, {
+            folder: { kind: 'home', address: account as `0x${string}` },
+            name: 'far.txt',
+            content: {
+              kind: 'external',
+              length: BigInt(FAR.byteLength),
+              sha256: `0x${createHash('sha256').update(FAR).digest('hex')}`,
+              locator: `ipfs://${cid}`,
+              verify: false,
+            },
+            mediaType: 'text/plain',
+            lens,
+          }),
+        )) as { file: { subject: `0x${string}` } };
+        await save(
+          await tags.planTag(efs, writer, {
+            topic: ['music', 'jazz'],
+            targets: [{ kind: 'file', subject: made.file.subject }],
+          }),
+        );
+        return { far: made.file.subject, p5: efs.lens.principalOf(account as never) };
+      });
+      chain.step(
+        "mine.txt by #0, tagged /music/jazz; far.txt (ipfs://) in #5's home, tagged by #5",
+      );
+
+      // The site's IPFS gateway (TEST_CONFIG), mocked: every request it gets is counted.
+      const asked: string[] = [];
+      await page.route(/^https:\/\/ipfs\.example\.net\//, (route: Route) => {
+        asked.push(route.request().url());
+        return route.fulfill({
+          status: 200,
+          headers: { 'access-control-allow-origin': '*', 'content-type': 'text/plain' },
+          body: Buffer.from(FAR),
+        });
+      });
+      const suggested = suggestLens({
+        principals: [chain.ids.p5 as string, chain.ids.p0 as string],
+      } as never);
+      const place = link({
+        kind: 'place',
+        place: { kind: 'path', words: ['music', 'jazz'] },
+        suggested,
+      });
+      await load(page, chain, `#/${place}`, true);
+      const trustedRows = topic(page).locator('[data-section="lens"] .efs-topic-row');
+      const linkRows = topic(page).locator('[data-section="link"] .efs-topic-row');
+      await expect(trustedRows).toHaveCount(1, { timeout: 30_000 });
+      await expect(linkRows).toHaveCount(1);
+      await settled(page);
+      // #0 is in both views: still trusted.
+      await expect(trustedRows.locator('.efs-entry-name')).toHaveText('mine.txt');
+      await expect(topic(page).locator('[data-section="lens"] h4')).toHaveText(
+        'From you and the people you trust',
+      );
+      await expect(linkRows.locator('.efs-entry-name')).toHaveText('far.txt');
+      await expect(topic(page).locator('[data-section="link"] h4')).toHaveText(
+        "From this link's view · not anyone you trust",
+      );
+      chain.step("#/@[#5, #0]/music/jazz/: #0's row trusted, #5's in the link's group");
+
+      // #5's row opens behind the media gate: the gateway is asked nothing until the press.
+      await press(linkRows.locator('button.efs-entry-open'));
+      await expect(preview(page).locator('.efs-preview-gated')).toContainText(
+        "Nobody you trust has checked this. Its contents aren't loaded until you ask.",
+      );
+      await expect(preview(page).locator('.efs-preview-text')).toHaveCount(0);
+      await chain.idle(500);
+      expect(asked).toEqual([]);
+      await press(preview(page).locator('wa-button.efs-preview-show'));
+      await expect(preview(page).locator('.efs-preview-text')).toHaveText('far away\n');
+      expect(asked.length).toBeGreaterThan(0);
+      chain.step("Open #5's row: gated, the gateway asked nothing; Show preview fetches it");
+
+      // The word page: #5's row says whose view chose it, and opens gated too.
+      const wordLink = link({ kind: 'place', place: { kind: 'path', words: ['jazz'] }, suggested });
+      asked.length = 0;
+      await load(page, chain, `#/${wordLink}`, false);
+      const items = word(page).locator('.efs-topic-row');
+      await expect(items).toHaveCount(2, { timeout: 30_000 });
+      await settled(page);
+      const farItem = items.filter({ hasText: 'far.txt' });
+      await expect(farItem.locator('.efs-from-link-view')).toHaveText("from this link's view");
+      await expect(
+        items.filter({ hasText: 'mine.txt' }).locator('.efs-from-link-view'),
+      ).toHaveCount(0);
+      await press(farItem.locator('button.efs-entry-open'));
+      await expect(preview(page).locator('.efs-preview-gated')).toBeVisible();
+      await chain.idle(500);
+      expect(asked).toEqual([]);
+      chain.step(
+        "#/@[#5, #0]/jazz/: #5's row marked from this link's view, gated, nothing fetched",
+      );
+
+      // far.txt's Tags by its link with the Lens: #5's tag is in the link's group.
+      await load(
+        page,
+        chain,
+        `#/${link({ kind: 'object', subject: chain.ids.far as never, suggested })}`,
+        false,
+      );
+      await expect(preview(page).locator('.efs-preview-text')).toHaveText('far away\n');
+      await showDetails(page);
+      const fileTags = preview(page).locator('efs-files-file-tags');
+      await press(fileTags.locator('summary'));
+      await expect(fileTags.locator('.efs-file-tag')).toHaveCount(1, { timeout: 30_000 });
+      await settled(page);
+      await expect(fileTags.locator('[data-section="link"] .efs-file-tag')).toHaveCount(1);
+      await expect(fileTags.locator('[data-section="lens"]')).toHaveCount(0);
+      chain.step("far.txt's Tags by its link with the Lens: #5's tag in the link's group");
     } finally {
       await chain.finish();
     }

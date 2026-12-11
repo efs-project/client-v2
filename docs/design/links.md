@@ -141,6 +141,10 @@ never add a head for them. A link that doesn't parse says so in the view, as any
 - Readable links for folders under the root, and an address's paths of words, wait for the tag talk.
 - **Suggested views at a shared path**: their own branch after the demo, its rules written first
   by the PM (rows, crumbs, writes, the look, tab memory).
+  - **Owed: a link's label for a tag** (removed 2026-12-11, `tags.md` Names; James's to strike).
+    A link's Lens no longer names a tag anywhere. It may come back only as a line that says whose
+    it is ("this link's view calls it …"), never as the tag's name, the page title, a crumb or the
+    tab title.
 - **A readable link is read in each reader's own Lens.** `#/guide/Intro.txt` names whatever that
   reader's Lens puts at `guide/Intro.txt`, so a row showing the sender's own file can give someone
   else a different file, or none. The remedy is "Copy permanent link" on a file (its object link:

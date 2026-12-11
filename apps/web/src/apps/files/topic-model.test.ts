@@ -21,6 +21,7 @@ import {
   fromSynonyms,
   fromTopicPage,
   isMergedCursor,
+  ownView,
   pageReadsAgain,
   pathText,
   rowWho,
@@ -28,6 +29,7 @@ import {
   shownPlaces,
   type TopicListState,
   topicKindOpts,
+  trusted,
   viaLine,
   wordText,
 } from './topic-model.ts';
@@ -155,6 +157,23 @@ describe('sections and who: rows by who decided them', () => {
     expect(s.lens.map((r) => r.entry)).toEqual([2n]);
     expect(s.public.map((r) => r.entry)).toEqual([1n]);
     expect(s.raw.map((r) => r.entry)).toEqual([3n]);
+    expect(s.link).toEqual([]);
+  });
+
+  it("under a link's Lens: its authors outside the reader's own view get their own group", () => {
+    const rows = [
+      row(1, { kind: 'lens', index: 0, author: ALICE as never, number: 0 }),
+      row(2, { kind: 'lens', index: 1, author: ME as never, number: 0 }),
+      row(3, { kind: 'public' }),
+    ];
+    const own = ownView({ principals: [ME.toUpperCase().replace('0X', '0x')] });
+    const s = sections(rows, own);
+    expect(s.lens.map((r) => r.entry)).toEqual([2n]);
+    expect(s.link.map((r) => r.entry)).toEqual([1n]);
+    expect(s.public.map((r) => r.entry)).toEqual([3n]);
+    expect(rows.map((r) => trusted(r, own))).toEqual([false, true, false]);
+    // The reader's own view (no link Lens): every Lens author is trusted.
+    expect(rows.map((r) => trusted(r, undefined))).toEqual([true, true, false]);
   });
 
   it('a lens row names its tagger ("you" for the reader); a public row says how many say yes', () => {

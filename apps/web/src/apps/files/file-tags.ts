@@ -4,6 +4,10 @@
 // - Everyone (the default view for tags, D11): the Lens's rows first ("tagged by …"), then the
 //   public tier, labelled as in a tag's list. Places someone in the Lens said the file isn't in are
 //   left out, and counted.
+// - Under a link's Lens (its `@`), "the people you trust" are the reader's own view and nothing else
+//   (PM 2026-12-11): the link's authors outside it get their own group, in the lens control's words
+//   ("this link's view"), and the empty line and the left-out count say "this link's view", since
+//   the link's Lens decided them.
 // - Each row opens its tag. Only `finished` ends the list ("Keep looking" otherwise); UNKNOWN is
 //   never "no tags". Page sizes are the SDK's own.
 // - Closed by default, so a Preview reads nothing for it until asked.
@@ -30,8 +34,8 @@ import {
 import { readerOf } from './object-kind.ts';
 import { readsAgain, unfinishedNext } from './read-again.ts';
 import { placeLink } from './target.ts';
-import { whoLine } from './topic.ts';
-import { pathParts } from './topic-model.ts';
+import { tagLens, whoLine } from './topic.ts';
+import { ownView, pathParts, trusted } from './topic-model.ts';
 import { shortId } from './who.ts';
 
 const loadTags = async () => import('@efs/sdk/tags');
@@ -308,10 +312,23 @@ export class EfsFileTags extends EfsElement {
           @efs-retry=${() => void this.#load()}
         ></efs-outcome>`;
       case 'page': {
-        const lens = s.rows.filter((r) => r.decider.kind === 'lens');
+        // Under a link's Lens, who the reader trusts is their own view (topic-model.ts OwnView).
+        const fromLink = this.lensFromLink === true;
+        const own =
+          fromLink && this.efs
+            ? ownView(tagLens(this.efs, undefined, readerOf(this.host)))
+            : fromLink
+              ? new Set<string>()
+              : undefined;
+        const lens = s.rows.filter((r) => trusted(r, own));
+        const link = s.rows.filter((r) => r.decider.kind === 'lens' && !trusted(r, own));
         const pub = s.rows.filter((r) => r.decider.kind !== 'lens');
         const group = (
-          heading: 'files.topic.lensSection' | 'files.topic.publicSection',
+          heading:
+            | 'files.topic.lensSection'
+            | 'files.topic.linkSection'
+            | 'files.topic.publicSection'
+            | 'files.topic.publicSectionLink',
           rows: readonly ThingTagRow[],
           kind: string,
         ) =>
@@ -324,16 +341,25 @@ export class EfsFileTags extends EfsElement {
         return html`${
           s.rows.length === 0
             ? html`<p class="efs-quiet efs-file-tags-empty" role="status">
-                ${t(s.finished ? 'files.fileTags.none' : 'files.topic.noneYet')}
+                ${t(
+                  !s.finished
+                    ? 'files.topic.noneYet'
+                    : fromLink
+                      ? 'files.fileTags.noneLink'
+                      : 'files.fileTags.none',
+                )}
               </p>`
             : nothing
         }
           ${group('files.topic.lensSection', lens, 'lens')}
-          ${group('files.topic.publicSection', pub, 'public')}
+          ${group('files.topic.linkSection', link, 'link')}
+          ${group(fromLink ? 'files.topic.publicSectionLink' : 'files.topic.publicSection', pub, 'public')}
           ${
             s.denied > 0
               ? html`<p class="efs-quiet efs-file-tags-denied">
-                  ${t('files.fileTags.denied', { count: s.denied })}
+                  ${t(fromLink ? 'files.fileTags.deniedLink' : 'files.fileTags.denied', {
+                    count: s.denied,
+                  })}
                 </p>`
               : nothing
           }

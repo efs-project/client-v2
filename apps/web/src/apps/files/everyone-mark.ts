@@ -12,6 +12,14 @@ export function fromEveryoneMark(t: Translator['t']) {
 }
 
 /**
+ * Under a link's Lens, a row one of its authors decided who isn't in the reader's own view: said
+ * in the lens control's words ("this link's view"), never as someone the reader trusts.
+ */
+export function fromLinkViewMark(t: Translator['t']) {
+  return html`<span class="efs-quiet efs-from-link-view">${t('files.mark.fromLinkView')}</span>`;
+}
+
+/**
  * A row whose listed author's text strangers also said yes to (folded in, thread-model.ts): the
  * listed author stays unmarked, and the strangers are behind the mark ("and 2 more from
  * everyone"), named when it is opened. `nameOf` names an author as the row's author is named.
