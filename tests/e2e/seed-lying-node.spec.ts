@@ -7,7 +7,8 @@
 //
 // Live only (the chains are not recorded), Chromium's run only (no page: once is enough).
 
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from '@playwright/test';
 import { CHAIN_MODE } from './chain.ts';
@@ -149,6 +150,57 @@ test('a step that landed but does not become final stops by name, and the rerun 
     expect(rerun.out).toMatch(/f1 \(file, curator a\): settling the save started earlier/);
     await sameAsBaseline(c);
   } finally {
+    await c.stop();
+  }
+});
+
+test('the receipt read errors once as the rerun starts: no "reset" stop, the run goes on (FIX 4)', async () => {
+  test.setTimeout(600_000);
+  const c = await startSeedChain();
+  try {
+    // A first run that ends after f1 is done: the record holds f1's transaction.
+    const first = await runSeedCli(c, { kill: { at: 'progress', step: 'f1', state: 'done' } });
+    expect(first.killed, first.out).toBe(true);
+    // The lie: the node's next receipt read answers an error (a balancer's backend failing once).
+    c.double.lie({ errorOnce: ['eth_getTransactionReceipt'] });
+    const r = await runSeedCli(c);
+    finished(r);
+    // The seed read it again (its start check), and never called the chain reset.
+    expect(c.double.calls.filter((x) => x.lie === 'error').map((x) => x.method)).toEqual([
+      'eth_getTransactionReceipt',
+    ]);
+    expect(r.out).not.toMatch(/reset|another --state/);
+    await sameAsBaseline(c);
+  } finally {
+    await c.stop();
+  }
+});
+
+test("the node's price above the deployment document's: the funding check uses the node's and says so (FIX 4, fee fact)", async () => {
+  test.setTimeout(120_000);
+  const c = await startSeedChain();
+  const dir = mkdtempSync(join(tmpdir(), 'efs-seed-fee-'));
+  try {
+    // The document records a fixed fee of 1 wei, far under the node's price.
+    const deployment = join(dir, 'efs-deployment.json');
+    const doc = c.deployment as { chain?: Record<string, unknown> };
+    writeFileSync(
+      deployment,
+      JSON.stringify({ ...doc, chain: { ...doc.chain, baseFee: { fixed: '1' } } }),
+    );
+    // The run is stopped as its first step is recorded (a path: nothing to send), after the check.
+    const r = await runSeedCli(c, {
+      deployment,
+      kill: { at: 'progress', step: 'lib', state: 'done' },
+    });
+    expect(r.killed, r.out).toBe(true);
+    // The seed's funding check, priced at the node's price, and saying so.
+    expect(r.out).toMatch(
+      /Funding check at [\d.,]+ gwei a gas: the node's gas price, above the deployment document's fixed fee of 0\.000000001 gwei\./,
+    );
+    expect(await sendsOf(c)).toEqual({ a: 0, b: 0 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
     await c.stop();
   }
 });

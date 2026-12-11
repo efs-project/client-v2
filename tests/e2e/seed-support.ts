@@ -125,6 +125,8 @@ export async function runSeedCli(
   c: SeedChain,
   o: {
     readonly content?: string;
+    /** Another deployment document (a changed copy of the chain's). */
+    readonly deployment?: string;
     readonly kill?: DriverSpec['kill'];
     readonly extra?: readonly string[];
     readonly countPins?: DriverSpec['countPins'];
@@ -137,7 +139,7 @@ export async function runSeedCli(
   const spec: DriverSpec = {
     argv: [
       '--deployment',
-      c.deploymentPath,
+      o.deployment ?? c.deploymentPath,
       '--rpc',
       c.double.url,
       '--content',

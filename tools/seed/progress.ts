@@ -1,9 +1,18 @@
 // Which steps of a seed are done, and what they made: progress.json in the run's state folder,
-// written atomically (a temporary file, then a rename) before and after every send. It is bound to
-// one chain, one deployment (realm) and one pair of curator accounts, so a state folder can never
-// steer a run on another network or for other keys.
+// written atomically and durably (a temporary file, fsynced, then a rename, and the folder fsynced)
+// before and after every send. It is bound to one chain, one deployment (realm) and one pair of
+// curator accounts, so a state folder can never steer a run on another network or for other keys.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import type { CuratorKey, Step } from './content.ts';
@@ -115,14 +124,27 @@ export function fileProgress(dir: string, binding: Binding): Progress {
       );
     steps = doc.steps ?? {};
   }
+  // Durably (FIX 4): the file's bytes, then the rename, each on disk before a send can follow, so a
+  // power cut never leaves an empty or older record than what was sent.
   const save = () => {
     const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(
-      tmp,
-      `${JSON.stringify({ schema: PROGRESS_SCHEMA, binding: bound, steps }, null, 2)}\n`,
-      { mode: 0o600 },
-    );
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeSync(
+        fd,
+        `${JSON.stringify({ schema: PROGRESS_SCHEMA, binding: bound, steps }, null, 2)}\n`,
+      );
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, path);
+    const d = openSync(dir, 'r');
+    try {
+      fsyncSync(d);
+    } finally {
+      closeSync(d);
+    }
   };
   return {
     get: (id) => steps[id],

@@ -45,6 +45,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Journal } from '@efs/sdk/actions';
 import { PRESETS } from '../serve/network-site.ts';
+import { chainCheck, pickPrice } from './chain-check.ts';
 import { baseFolderOf, CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
 import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
 import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
@@ -372,6 +373,8 @@ export interface CliHooks {
   readonly journal?: (curator: CuratorKey, journal: Journal) => Journal;
   readonly progress?: (progress: Progress) => Progress;
   readonly countPins?: CountPins;
+  /** The gap between the start check's reads again (default 1.5 s). */
+  readonly chainCheckGapMs?: number;
 }
 
 /** `pnpm seed:network`, with these arguments. */
@@ -386,6 +389,7 @@ export async function runCli(
     chainId: number;
     realmId: string;
     chain?: { feeSchedule?: string; baseFee?: { fixed?: string } };
+    genesis?: { blockNumber?: number; blockHash?: string };
   };
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
@@ -546,7 +550,8 @@ export async function runCli(
       `The gas reference was measured on a ${reference.measuredOn.feeSchedule} chain; this deployment is ${deployment.chain?.feeSchedule}.`,
     );
 
-  // Done steps must be on this chain: a progress record from a chain that was reset is refused.
+  // Done steps must be on this chain (FIX 4): a reset is confirmed only by the deployment's genesis
+  // block hash, an RPC error is read again, and a missing receipt says the node is behind.
   const done: Record<string, StepRecord> = existsSync(progressPath)
     ? ((
         JSON.parse(readFileSync(progressPath, 'utf8')) as {
@@ -558,21 +563,25 @@ export async function runCli(
   const lastTx = Object.values(done)
     .flatMap((r) => r.txs ?? [])
     .at(-1);
-  if (lastTx && !(await rpc('eth_getTransactionReceipt', [lastTx.hash]).catch(() => null)))
-    stop(
-      `${progressPath} records a transaction this node has never seen (${lastTx.hash}): the chain was reset, or this is another network. Use another --state folder. Nothing was sent.`,
-    );
+  const notOnChain = await chainCheck({
+    rpc,
+    genesis: deployment.genesis,
+    lastTx: lastTx?.hash,
+    progressPath,
+    ...(hooks.chainCheckGapMs !== undefined ? { gapMs: hooks.chainCheckGapMs } : {}),
+  });
+  if (notOnChain) stop(notOnChain);
 
   // The node's price, or the deployment document's fixed base fee if that is higher: a need is
-  // never understated (on a fixed-fee chain they should agree; the SDK reports when they don't).
+  // never understated. Read on every run: Humanode's fee is not constant.
   const fixed = deployment.chain?.baseFee?.fixed ? BigInt(deployment.chain.baseFee.fixed) : 0n;
-  const price = await (async () => {
+  const { price, line: priceLine } = await (async () => {
     const gasPrice = BigInt((await rpc('eth_gasPrice')) as string);
     const block = (await rpc('eth_getBlockByNumber', ['latest', false])) as {
       baseFeePerGas?: string;
     };
-    const base = block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n;
-    return [gasPrice, base, fixed].reduce((m, v) => (v > m ? v : m), 0n);
+    const baseFee = block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n;
+    return pickPrice({ gasPrice, baseFee, fixed });
   })();
   const balances = Object.fromEntries(
     await Promise.all(
@@ -588,9 +597,7 @@ export async function runCli(
     console.log(
       `Seed: ${values.content} (${seed.steps.length} steps; curators "${seed.names.a}" and "${seed.names.b}")`,
     );
-    console.log(
-      `Network: chain ${chainId} at ${shownRpc(url)}; price ${(Number(price) / 1e9).toLocaleString('en-US')} gwei a gas`,
-    );
+    console.log(`Network: chain ${chainId} at ${shownRpc(url)}; price ${priceLine}`);
     console.log(
       `Gas: ${
         !reference
@@ -700,6 +707,7 @@ export async function runCli(
     stop(
       `${shownRpc(url)} is not this machine: sending would write to a live network. Nothing was sent. Rehearse on a local chain first; --plan shows the cost; to send for real, pass --${LIVE_FLAG}.`,
     );
+  console.log(`Funding check at ${priceLine}.`);
   for (const k of CURATORS) {
     const refused = fundingRefusal({
       curator: k,
@@ -709,7 +717,7 @@ export async function runCli(
       unpriced: cost.unknownBy[k],
       symbol,
     });
-    if (refused) stop(refused);
+    if (refused) stop(`${refused} (Priced at ${priceLine}.)`);
   }
 
   printPlan();
