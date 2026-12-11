@@ -493,7 +493,7 @@ export function objectKindState(
             return;
           }
           case 'sub': {
-            // Nothing is named that in this view: the sub-path is shown below the name link, and
+            // Nothing in this view is named that: the sub-path is shown below the name link, and
             // the address stays the name link as given, `@` included (PM 2026-12-11: an absence
             // is never written into the address). The answer holds only for this view, keyed on
             // its Lens: a Connect or a new view asks again, and a file named so then opens here.

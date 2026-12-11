@@ -67,7 +67,7 @@ default fold; PM 2026-12-09):
   press. Back, and the browser's own copy of the address, give the name link. The same holds for
   a name under a path nobody has registered (the SDK answers `NO_RECORD`): when the listing's own
   read proves that path absent, nothing can be named there. When the sub-path is empty, Entries
-  says why: "Nothing is named `<name>` at `<parent>`". A read that can't answer says so with Try
+  says why: "Nothing in your view is named `<name>` at `<parent>`". A read that can't answer says so with Try
   again; it never falls through to the sub-path.
 - **No name link is replaced by its sub-path's place link, even when that place is registered**
   (`#/humanode/getting-started`, where `getting-started/` is a real place). The lookup's answer
@@ -111,7 +111,7 @@ default fold; PM 2026-12-09):
   `target.ts`). It is the person's own save (this browser's save journal, any tab), never a rename
   by another account seen in a re-read: that changes the Preview's name and leaves the address. An
   object link never moves; neither does a folder's address, which is always its object link.
-- **"Nothing is named `<name>`"** lasts while the name link is open and nothing has that name:
+- **"Nothing in your view is named `<name>`"** lasts while the name link is open and nothing has that name:
   any other navigation, the same sub-path by its place link included, takes it away, and so does
   an answer in a new view that finds the name.
 - **A start link that is a name** (`#/Guide`) makes the place it lands on (`guide/`, or a folder
