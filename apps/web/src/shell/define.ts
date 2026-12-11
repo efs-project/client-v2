@@ -1,6 +1,7 @@
 // Registration module for the shell's elements (efs-* only). Imported by the boot entry only.
 import { EfsOutcome } from '../ui/outcome-element.ts';
 import { EfsEndpointList } from './endpoint-list.ts';
+import { EfsLensControl } from './lens-control.ts';
 import { EfsNetworkIndicator } from './network-indicator.ts';
 import { EfsPaneHost } from './pane-host.ts';
 import { EfsSavesBanner } from './saves-banner.ts';
@@ -19,4 +20,5 @@ export function registerShellElements(): void {
   customElements.define('efs-outcome', EfsOutcome);
   customElements.define('efs-wallet', EfsWallet);
   customElements.define('efs-saves-banner', EfsSavesBanner);
+  customElements.define('efs-lens-control', EfsLensControl);
 }

@@ -508,6 +508,143 @@ html {
   margin: 0;
 }
 
+/* ---------- the view control (shell/lens-control.ts) ---------- */
+/* A compact chip at the location row's inline end: whose view this is, by name, cut to fit. */
+efs-lens-control {
+  display: contents;
+}
+
+.efs-lens-button {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.efs-lens-button::part(label) {
+  max-inline-size: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.efs-lens-text {
+  margin-inline-start: var(--wa-space-2xs);
+}
+
+/* On a phone the chip keeps only its eye; its words stay its accessible name. */
+@media (max-width: 40rem) {
+  .efs-lens-button {
+    flex: none;
+  }
+
+  .efs-lens-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* "Add to my view" beside a poll's asker (rows space theirs with their actions' gap). */
+.efs-poll-asked .efs-lens-toggle {
+  margin-inline-start: var(--wa-space-2xs);
+}
+
+.efs-lens-dialog {
+  --width: 36rem;
+}
+
+.efs-lens-dialog p {
+  margin: 0;
+}
+
+.efs-lens-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-3xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: efs-lens;
+}
+
+.efs-lens-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  padding-block: var(--wa-space-3xs);
+  padding-inline: var(--wa-space-2xs);
+  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-default);
+  counter-increment: efs-lens;
+}
+
+/* Its place in the order, said by the list itself (an <ol>), shown as a number. */
+.efs-lens-row::before {
+  content: counter(efs-lens) ".";
+  min-inline-size: 1.5rem;
+  color: var(--wa-color-text-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.efs-lens-grip {
+  display: inline-flex;
+  color: var(--wa-color-text-quiet);
+  cursor: grab;
+}
+
+.efs-lens-name {
+  flex: 1 1 6rem;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.efs-lens-row-actions {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+/* Icon buttons, each still a 24 px target at least: room for the name on a phone. */
+.efs-lens-row-actions wa-button::part(base) {
+  padding-inline: var(--wa-space-2xs);
+}
+
+.efs-lens-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--wa-space-xs);
+}
+
+.efs-lens-add-input {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+/* Lined up with the field, below its label. */
+.efs-lens-add-button {
+  margin-block-start: calc(
+    var(--wa-font-size-s) *
+    var(--wa-line-height-normal) +
+    var(--wa-space-3xs)
+  );
+}
+
+.efs-lens-footer {
+  justify-content: flex-end;
+}
+
+.efs-lens-reset {
+  margin-inline-end: auto;
+}
+
 code {
   overflow-wrap: anywhere;
 }
