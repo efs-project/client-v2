@@ -1,0 +1,325 @@
+// The view control (docs/design/lens-editor.md): one chip at the location row's inline end says
+// whose view this is and opens its editor. The editor adds an address (duplicates and non-addresses
+// refused with a plain line), reorders by keyboard (focus kept on the moved row) and by pointer,
+// removes, resets to this site's view; Escape closes it and focus returns to the chip. "Add to my
+// view" on a file row changes what Files lists, and first in the list wins where two editors
+// disagree (anvil #0, the deployment's default Lens, and #6, outside it, both name plan.txt at the
+// shared path board/).
+//
+// Needs a chain. Replay needs this spec's transcripts, which the lead records
+// (`pnpm transcripts:record`); until they exist, replay skips it and EFS_CHAIN=live runs it.
+
+import { existsSync, mkdirSync } from 'node:fs';
+import { AxeBuilder } from '@axe-core/playwright';
+import { type Page, test } from '@playwright/test';
+import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
+import { expect, objectLink } from './edit-support.ts';
+import { entries, row } from './folder-support.ts';
+import { press } from './press.ts';
+import { booted, serveConfig, serveDeployment } from './support.ts';
+
+const CASES = ['client-lens-editor', 'client-lens-add-from-row', 'client-lens-narrow'];
+
+test.skip(
+  ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
+  'the live chain runs in Chromium only',
+);
+test.skip(
+  CHAIN_MODE === 'replay' && !CASES.every((c) => existsSync(`tests/e2e/transcripts/${c}.json`)),
+  'not recorded yet: EFS_CHAIN=live runs it; the lead records its transcripts',
+);
+
+/** anvil #5 and #6 (the test wallet's account, outside the default Lens). */
+const A5 = '0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc';
+const A6 = '0x976EA74026E726554dB657fA54763abd0C3a0aa9';
+
+const SHOTS = process.env.EFS_SHOTS_DIR;
+
+const chip = (page: Page) => page.locator('efs-lens-control wa-button.efs-lens-button');
+const dialog = (page: Page) => page.locator('wa-dialog.efs-lens-dialog');
+const rows = (page: Page) => dialog(page).locator('li.efs-lens-row');
+const addInput = (page: Page) => dialog(page).locator('wa-input.efs-lens-add-input input');
+
+async function open(page: Page, chain: TestChain, route: string): Promise<void> {
+  await chain.attach(page);
+  await serveConfig(page);
+  await serveDeployment(page, chain.deployment);
+  await page.goto(route);
+  await booted(page);
+}
+
+async function openEditor(page: Page): Promise<void> {
+  await press(chip(page));
+  await expect(dialog(page)).toHaveAttribute('open', '');
+}
+
+async function add(page: Page, address: string): Promise<void> {
+  await addInput(page).fill(address);
+  await press(dialog(page).locator('wa-button.efs-lens-add-button'));
+}
+
+/** Which row (its index) holds the element in focus, and which of its controls that is. */
+const focusAt = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    const li = active?.closest('li.efs-lens-row');
+    if (!li || !active) return undefined;
+    const at = [...document.querySelectorAll('li.efs-lens-row')].indexOf(li);
+    return { at, control: active.className.match(/efs-lens-(up|down|remove)/)?.[1] };
+  });
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+}
+
+test('the view control: open, add an address, refuse a duplicate, reorder by keyboard, remove, save, reset; Escape gives focus back', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-lens-editor',
+    "The fixture's seed only. A guest edits their view: adds #6 and #5, moves #5 up twice by keyboard, removes #6, saves, then resets to this site's view.",
+  );
+  try {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await open(page, chain, './#/');
+    await expect(entries(page).locator('.efs-entry').first()).toBeVisible();
+    // Whose view, by name: this deployment's default Lens (anvil #0).
+    await expect(chip(page)).toContainText(/View: .*0xf39F…2266/);
+    await expect(chip(page)).toHaveAttribute('data-source', 'deployment');
+    await shot(page, 'control-1440');
+
+    await openEditor(page);
+    await expect(dialog(page)).toContainText('First in the list wins when two accounts disagree.');
+    await expect(dialog(page)).toContainText('When you connect a wallet, you come first');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
+
+    // Not an address; then #6, #5; then #6 again.
+    await add(page, 'hal.eth');
+    await expect(dialog(page).locator('.efs-lens-problem')).toContainText("That isn't an address");
+    await add(page, A6);
+    await add(page, A5);
+    await expect(rows(page)).toHaveCount(3);
+    await add(page, A6.toLowerCase());
+    await expect(dialog(page).locator('.efs-lens-problem')).toHaveText(
+      'That account is already in your view.',
+    );
+    await expect(rows(page)).toHaveCount(3);
+    await shot(page, 'editor-1440');
+
+    // Keyboard: #5 (third) up twice, focus kept on its Move up, then on Move down at the top.
+    await rows(page).nth(2).locator('wa-button.efs-lens-up').focus();
+    await page.keyboard.press('Enter');
+    await expect(rows(page).nth(1)).toContainText('0x9965…A4dc');
+    await expect.poll(() => focusAt(page)).toEqual({ at: 1, control: 'up' });
+    await page.keyboard.press('Enter');
+    await expect(rows(page).nth(0)).toContainText('0x9965…A4dc');
+    await expect.poll(() => focusAt(page)).toEqual({ at: 0, control: 'down' });
+    await expect(dialog(page).locator('[role="status"]')).toContainText(/is now number\W+1/);
+
+    // Pointer: drag the last row (#6) to the top, then back below #0.
+    await rows(page).nth(2).dragTo(rows(page).nth(0));
+    await expect(rows(page).nth(0)).toContainText('0x976E…0aa9');
+    await rows(page).nth(0).dragTo(rows(page).nth(2));
+    await expect(rows(page).nth(2)).toContainText('0x976E…0aa9');
+
+    // Remove #6: focus stays in the list.
+    await press(rows(page).nth(2).locator('wa-button.efs-lens-remove'));
+    await expect(rows(page)).toHaveCount(2);
+    await expect.poll(() => focusAt(page)).toEqual({ at: 1, control: 'remove' });
+    await press(dialog(page).locator('wa-button.efs-lens-save'));
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+    await expect(chip(page)).toContainText(/View: .*0x9965…A4dc.*0xf39F…2266/);
+    // One re-read: the listing is back, in the new view.
+    await expect(entries(page).locator('.efs-entry').first()).toBeVisible();
+
+    // Kept across a reload (the settings record), in its order.
+    await page.reload();
+    await booted(page);
+    await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+    await openEditor(page);
+    await expect(rows(page).nth(0)).toContainText('0x9965…A4dc');
+    await expect(rows(page).nth(1)).toContainText('0xf39F…2266');
+    await expect(dialog(page)).toContainText('This is your own view');
+
+    // Reset to this site's view, saved.
+    await press(dialog(page).locator('wa-button.efs-lens-reset'));
+    await expect(rows(page)).toHaveCount(1);
+    await press(dialog(page).locator('wa-button.efs-lens-save'));
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    await expect(chip(page)).toHaveAttribute('data-source', 'deployment');
+
+    // Escape closes the editor, unsaved, and focus returns to the chip.
+    await openEditor(page);
+    await add(page, A5);
+    await expect(rows(page)).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.activeElement?.classList.contains('efs-lens-button')),
+      )
+      .toBe(true);
+    await expect(chip(page)).toHaveAttribute('data-source', 'deployment');
+    await chain.idle(500);
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('"Add to my view" on a file row changes what Files lists; first in the list wins where two editors disagree', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-lens-add-from-row',
+    'anvil #0 names plan.txt at the shared path board/; #6 names plan.txt and idea.txt there, and creates mine/a.txt. A guest adds #6 from its row in mine/, then puts #6 first.',
+  );
+  try {
+    const text = (s: string) => new TextEncoder().encode(s);
+    const board = { kind: 'path' as const, words: ['board'] };
+    await chain.actAs?.(0, async ({ files, lens, writer, efs, save }) => {
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: board,
+          name: 'plan.txt',
+          content: text('plan by #0\n'),
+          lens,
+        }),
+      );
+      return {};
+    });
+    await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save }) => {
+      for (const name of ['plan.txt', 'idea.txt']) {
+        await save(
+          await files.planCreateFile(efs, writer, {
+            folder: board,
+            name,
+            content: text(`${name} by #6\n`),
+            lens,
+          }),
+        );
+      }
+      const made = (await save(
+        await files.planCreateFolder(efs, writer, { folder: root, name: 'mine', lens }),
+      )) as { created: import('@efs/sdk/files').FolderRef };
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: made.created,
+          name: 'a.txt',
+          content: text('a by #6\n'),
+          lens,
+        }),
+      );
+      return { mine: made.created.directory as string };
+    });
+    chain.step('#0 names board/plan.txt; #6 names board/plan.txt, board/idea.txt and mine/a.txt');
+    const go = (hash: string) =>
+      page.evaluate((h) => {
+        location.hash = h;
+      }, hash);
+
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await open(page, chain, './#/board/');
+    await expect(row(page, 'plan.txt')).toContainText('0xf39F…2266');
+    await expect(row(page, 'idea.txt')).toHaveCount(0);
+    chain.step("At board/ in this site's view: #0's plan.txt, no idea.txt");
+
+    // #6's own folder lists #6's a.txt: add its author to my view from the row.
+    await go(`#/${objectLink(chain.ids.mine as string)}`);
+    const toggle = row(page, 'a.txt').locator('wa-button.efs-lens-toggle');
+    await expect(toggle).toHaveAttribute('data-in-view', 'no');
+    await expect(toggle).toContainText(/Add\W+0x976E…0aa9\W+to my view/);
+    await press(toggle);
+    await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+    await expect(row(page, 'a.txt').locator('wa-button.efs-lens-toggle')).toHaveAttribute(
+      'data-in-view',
+      'yes',
+    );
+    chain.step('Add #6 to my view from its row in mine/');
+
+    // board/ now shows #6's idea.txt; plan.txt is still #0's: #0 is first.
+    await go('#/board/');
+    await expect(row(page, 'idea.txt')).toBeVisible();
+    await expect(row(page, 'plan.txt')).toContainText('0xf39F…2266');
+    await shot(page, 'files-after-add-1440');
+    chain.step("board/ after the add: idea.txt shows; plan.txt still #0's");
+
+    // #6 first: plan.txt is #6's now.
+    await openEditor(page);
+    await rows(page).nth(1).locator('wa-button.efs-lens-up').focus();
+    await page.keyboard.press('Enter');
+    await press(dialog(page).locator('wa-button.efs-lens-save'));
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    await expect(row(page, 'plan.txt')).toContainText('0x976E…0aa9');
+    chain.step("#6 moved first: board/plan.txt is #6's");
+
+    // Remove #6 from my view, from a row: idea.txt goes again.
+    await press(row(page, 'idea.txt').locator('wa-button.efs-lens-toggle'));
+    await expect(row(page, 'idea.txt')).toHaveCount(0);
+    await expect(row(page, 'plan.txt')).toContainText('0xf39F…2266');
+    await chain.idle(500);
+    chain.step('Remove #6 from my view from its row: idea.txt goes');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('320 px: the control is an eye with its name, nothing scrolls sideways, the editor fits; axe clean', async ({
+  page,
+}) => {
+  const chain = await testChain('client-lens-narrow', "The fixture's seed only, at 320 px.");
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, chain, './#/');
+    await expect(chip(page)).toBeVisible();
+    await expect(chip(page)).toContainText(/View: .*0xf39F…2266/);
+    const box = await chip(page).boundingBox();
+    expect(box?.width ?? 0, 'an icon button').toBeLessThanOrEqual(48);
+    expect(box?.height ?? 0, 'a 24 px target at least').toBeGreaterThanOrEqual(24);
+    expect(box?.width ?? 0, 'a 24 px target at least').toBeGreaterThanOrEqual(24);
+    // Its eye is whole: the chip never shrinks under its icon.
+    const eye = await chip(page).locator('wa-icon').boundingBox();
+    expect((eye?.x ?? 0) + (eye?.width ?? 0)).toBeLessThanOrEqual(
+      (box?.x ?? 0) + (box?.width ?? 0),
+    );
+    const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    await shot(page, 'control-320');
+    await openEditor(page);
+    await add(page, A6);
+    await expect(rows(page)).toHaveCount(2);
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    const fits = await rows(page)
+      .nth(1)
+      .evaluate((li) => li.scrollWidth <= li.clientWidth + 1);
+    expect(fits, 'a row fits its width').toBe(true);
+    for (const button of await rows(page).nth(1).locator('wa-button').all()) {
+      const size = await button.boundingBox();
+      expect(
+        Math.min(size?.width ?? 0, size?.height ?? 0),
+        'a 24 px target',
+      ).toBeGreaterThanOrEqual(24);
+    }
+    await shot(page, 'editor-320');
+    const violations = (
+      await new AxeBuilder({ page })
+        .include('wa-dialog.efs-lens-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+    expect(violations).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.activeElement?.classList.contains('efs-lens-button')),
+      )
+      .toBe(true);
+    await chain.idle(500);
+  } finally {
+    await chain.finish();
+  }
+});
