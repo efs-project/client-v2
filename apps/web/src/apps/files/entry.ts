@@ -466,7 +466,7 @@ export const entry: AppEntry = {
           idealRem: IDEAL_REM.wiki,
           maxRem: PROSE_MAX_REM,
           create: (s) => wiki(host, shared, s),
-          // Plain view, in the Wiki's header: chrome, outside the folder's themed area.
+          // Plain view and Edit README, in the Wiki's header: chrome, outside the folder's themed area.
           headerActions: (element) => (element as EfsFilesWiki).headerActions(),
         },
       ],

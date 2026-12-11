@@ -41,7 +41,7 @@ Web Awesome's `--wa-*` custom properties can also be set on `.efs-view` to resty
 Everything else stays outside the themed area:
 - the poll (question, its facts: who asked, who can vote, what it decides, standing; counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which polls to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.settings.look` in `apps/files/entry.ts`, the look's row of the setting polls), so a separate Vote app later is a move;
 - every review, cost and wallet dialog;
-- the Plain view switch, in the Wiki pane's header (its `headerActions`), and in the Wiki's chrome above the area: what the poll chose and Edit README;
+- the Plain view switch and Edit README (a pencil), in the Wiki pane's header (its `headerActions`), and in the Wiki's chrome above the area: what the poll chose;
 - the Overview (the folder's summary and "Write a README"), the Files pane and the Preview.
 
 Files are never hidden by the client. A theme can lay the list out however it likes, but it must keep every entry readable (the HumanodeCon themes keep at least 7:1 contrast).

@@ -544,7 +544,8 @@ test('Edit README at 320 px brings the Preview to the front with its text focuse
   );
   const text = editor(page).locator('textarea.efs-edit-text');
   const tab = (name: string) => page.getByRole('tab', { name });
-  const edit = page.locator('efs-files-wiki wa-button.efs-readme-edit');
+  // Edit README: a pencil in the Wiki pane's header (at 320 px, in the tab strip's row).
+  const edit = page.locator('.efs-pane[data-view="wiki"] wa-button.efs-readme-edit');
   try {
     await fileAtRoot(chain, 6, 'README.md', '# Hello\n\nAt the root.\n');
     await start(page, chain);
