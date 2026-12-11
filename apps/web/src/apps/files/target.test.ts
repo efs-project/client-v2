@@ -2,6 +2,8 @@ import { link } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
 import {
   addressLinkLine,
+  copyLink,
+  crumbLink,
   followMove,
   linkState,
   placeLink,
@@ -232,6 +234,54 @@ describe('place links (PM 2026-12-09)', () => {
     });
     // Anything else is shown as parsed.
     expect(shownLink(named, { status: 'pending' })).toBe(named);
+  });
+
+  it('Copy link at a name not found: the place link only once the listing proved the place registered; the crumb is always the place (PM 2026-12-11)', () => {
+    const here = 'humanode/getting-started';
+    const named = at(here);
+    const words = ['humanode', 'getting-started'];
+    const shown = shownLink(named, {
+      status: 'path',
+      path: { kind: 'path', words },
+      notNamed: { name: 'getting-started', parent: ['humanode'] },
+    });
+    const page = (o: { words?: readonly string[]; unregistered?: true } = {}) =>
+      ({
+        phase: 'page',
+        folder: { kind: 'path', words: o.words ?? words },
+        rows: [],
+        hidden: 0,
+        filtered: 0,
+        coverage: { state: 'COMPLETE' },
+        more: { status: 'idle' },
+        ...(o.unregistered ? { unregistered: true } : {}),
+      }) as never;
+    const reason = { code: 'RPC', retry: 'transient' } as never;
+    // Proved registered by the listing's own read of the sub-path: the place, with its slash.
+    expect(copyLink(here, named, shown, page())).toBe('humanode/getting-started/');
+    // Proved absent (nobody registered it), not answered yet, or can't answer: the name link.
+    expect(copyLink(here, named, shown, page({ unregistered: true }))).toBe(here);
+    expect(copyLink(here, named, shown, undefined)).toBe(here);
+    expect(copyLink(here, named, shown, { phase: 'loading' })).toBe(here);
+    expect(copyLink(here, named, shown, { phase: 'unknown', reason })).toBe(here);
+    expect(copyLink(here, named, shown, { phase: 'load-failed' })).toBe(here);
+    // A listing of another place (the one left behind, still on screen) proves nothing here.
+    expect(copyLink(here, named, shown, page({ words: ['humanode'] }))).toBe(here);
+    // The last crumb is the place on screen in every case.
+    expect(crumbLink(here, named, shown)).toBe('humanode/getting-started/');
+    // A name link with a suggested view: the name link without it, unless the place is proved.
+    const sender = `0x${'12'.repeat(20)}`;
+    const suggestedHere = `@${sender}/humanode/getting-started`;
+    const withLens = at(suggestedHere);
+    const fell = shownLink(withLens, {
+      status: 'path',
+      path: { kind: 'path', words },
+      notNamed: { name: 'getting-started', parent: ['humanode'] },
+    });
+    expect(copyLink(suggestedHere, withLens, fell, undefined)).toBe(here);
+    // Not a fall-through: a name still pending, or a place link, is as before.
+    expect(copyLink(here, named, named, undefined)).toBe(here);
+    expect(copyLink('humanode/', at('humanode/'), at('humanode/'), undefined)).toBe('humanode/');
   });
 
   it('shows a name nothing has in the view as the sub-path below it, the name link kept as the address (PM 2026-12-11)', () => {

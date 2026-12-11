@@ -24,6 +24,7 @@ import type {
 import type { ParentRef, PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
+import type { ShownListing } from './folder-model.ts';
 import type { ObjectKind } from './object-kind.ts';
 import type { PreviewTarget } from './preview-model.ts';
 
@@ -261,6 +262,43 @@ export function shownLink(l: LinkState, kind: ObjectKind): LinkState {
     canonical: link({ kind: 'object', subject: kind.named.subject }),
     readable: l.canonical,
   };
+}
+
+/**
+ * The link of the place on screen, for the location bar's last crumb (undefined: none). At a name
+ * link with `@` the suggestion isn't applied (the page says so), so the crumb doesn't carry it; a
+ * place link keeps it, its tag lists read in it (PM ruling). At a name nothing has in the reader's
+ * view, the place on screen is the sub-path below it: its place link, with its slash, in every
+ * case (a step in the path, PM 2026-12-11).
+ */
+export function crumbLink(here: string, l: LinkState, shown: LinkState | undefined): string {
+  if (l.status !== 'named') return here;
+  if (shown?.status === 'topic' && shown.fellFrom !== undefined) return shown.canonical;
+  return withoutLens(here) ?? here;
+}
+
+/**
+ * The link Copy link passes on (PM 2026-12-11), decided only from what the page has proved, with no
+ * read of its own. At a name nothing has in the reader's view, the sub-path's place link (with its
+ * slash) only once the listing's own read of that sub-path proved it a registered place; while
+ * that read proves it absent (nobody registered it), hasn't answered, or can't answer, the name
+ * link as in the address (without a suggested view, as at any name link). Elsewhere the crumb's.
+ */
+export function copyLink(
+  here: string,
+  l: LinkState,
+  shown: LinkState | undefined,
+  listed: ShownListing | undefined,
+): string {
+  if (l.status !== 'named' || shown?.status !== 'topic' || shown.fellFrom === undefined)
+    return crumbLink(here, l, shown);
+  const words = shown.words ?? [];
+  const proved =
+    listed?.phase === 'page' &&
+    !listed.unregistered &&
+    listed.folder.kind === 'path' &&
+    listed.folder.words.join('/') === words.join('/');
+  return proved ? shown.canonical : (withoutLens(here) ?? here);
 }
 
 /**
