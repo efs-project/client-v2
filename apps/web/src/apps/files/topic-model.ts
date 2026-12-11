@@ -46,7 +46,7 @@ type ThingKind = NonNullable<TopicItemsOpts['kinds']>[number];
 /**
  * A tag's list, by what its things are (the SDK filters: a short page may read on). Files take a
  * file's versions too (a tag on one version is a tag on the file; the row says "this version");
- * Other is another app's subjects and tags. Addresses stand on their own: tagging an address, and
+ * Other is another app's subjects, tags and records (an SDK `record` row, since 3b5b6e4). Addresses stand on their own: tagging an address, and
  * attaching to one, are first-class.
  */
 export type TopicKindFilter = 'all' | 'file' | 'folder' | 'address' | 'other';
@@ -76,7 +76,7 @@ export function topicKindOpts(filter: TopicKindFilter): {
       return { kinds: ['address'] };
     case 'other':
       // Exact, so a created subject that is a file isn't counted as another app's.
-      return { kinds: ['other', 'topic'], kindsExact: true };
+      return { kinds: ['other', 'topic', 'record'], kindsExact: true };
   }
 }
 

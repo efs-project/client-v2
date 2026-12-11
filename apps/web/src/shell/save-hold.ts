@@ -147,6 +147,14 @@ export function touchesOf(effect: SequenceProgress['effect']): Touches {
       return typeof e.descriptor === 'string'
         ? { kind: 'statements', keys: new Set([`location:${e.descriptor.toLowerCase()}`]) }
         : { kind: 'unknown' };
+    // A property statement (SDK 3b5b6e4): keyed on the role id, never on its display name.
+    case 'tags.property':
+      return typeof e.key === 'string' && typeof e.subject === 'string'
+        ? {
+            kind: 'statements',
+            keys: new Set([`property:${e.subject.toLowerCase()}:${e.key.toLowerCase()}`]),
+          }
+        : { kind: 'unknown' };
     case undefined:
       return { kind: 'unknown' };
     default: {
