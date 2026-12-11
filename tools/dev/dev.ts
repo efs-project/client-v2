@@ -360,7 +360,14 @@ async function start(
             home: `#/${new URL(humanode.projects).hash.replace(/^#[^/]*\//, '')}`,
             // Only the files network (the dev chain): a count network has no Lens.
             networks: site.networks.map((n) =>
-              n.id === NETWORK_ID ? { ...n, ...humanodeNetwork(chain.accounts.unlocked) } : n,
+              n.id === NETWORK_ID
+                ? {
+                    ...n,
+                    ...humanodeNetwork(chain.accounts.unlocked),
+                    // Start a poll's TEST gate here: the seeded poll's own contracts and scope.
+                    ...(humanode?.devTestPoll ? { devTestPoll: humanode.devTestPoll } : {}),
+                  }
+                : n,
             ),
           },
           null,

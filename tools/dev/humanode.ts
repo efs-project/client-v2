@@ -194,6 +194,16 @@ export interface HumanodeLinks {
   readonly themes: string;
   /** Hal Finney's BotKiller card: its versions (the correction) are in its Preview. */
   readonly botkiller: string;
+  /**
+   * The seeded poll's own count (its TEST-gate contracts and scope), for the app's config
+   * (`devTestPoll`): Start a poll offers it on this local chain. Only when the votes are counted on
+   * the files chain; a poll counted on a second chain isn't one the form starts (start-a-poll.md).
+   */
+  readonly devTestPoll?: {
+    readonly counter: string;
+    readonly gate: string;
+    readonly scope: string;
+  };
 }
 
 /**
@@ -229,6 +239,10 @@ export async function seedHumanode(
   const counted = count ? { count } : {};
   // The gate and the votes are on the chain that counts: the second chain, when there is one.
   const rpc = rpcTo(countChain?.rpcUrl ?? chain.rpcUrl);
+  // The view poll's own count (its TEST-gate contracts and scope): Start a poll's devTestPoll.
+  let testPoll:
+    | { readonly counter: string; readonly gate: string; readonly scope: string }
+    | undefined;
   for (const step of HUMANODE_POLLS) {
     const opened = await bio.openPoll(efs, { kind: 'file', subject: id(step) } as never, {
       lens: efs.lens.from([editorA as never]),
@@ -239,6 +253,7 @@ export async function seedHumanode(
     const scope = poll.poll.count;
     if (poll.gate.label !== 'TEST' || scope.kind !== 'counter')
       throw new Error(`humanode: ${step}'s gate is ${poll.gate.label}, not TEST`);
+    if (step === 'view-poll') testPoll = scope;
     for (const member of HUMANODE_CAST) {
       if (member.role === 'editor') continue;
       const who = persona(member.index);
@@ -267,6 +282,15 @@ export async function seedHumanode(
     start: path('start'),
     themes: path('themes'),
     botkiller: object('botkiller'),
+    ...(countChain || !testPoll
+      ? {}
+      : {
+          devTestPoll: {
+            counter: testPoll.counter.toLowerCase(),
+            gate: testPoll.gate.toLowerCase(),
+            scope: testPoll.scope.toLowerCase(),
+          },
+        }),
   };
 }
 
