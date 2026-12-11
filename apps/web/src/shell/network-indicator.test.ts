@@ -82,14 +82,37 @@ describe("the header's sentence around the network's name (drawn whole, PM 2026-
     ).toEqual({ before: '', name: 'Sepolia', after: ' · unreachable' });
   });
 
-  it('is undefined for a message with no network, and no data forges the placeholder', async () => {
+  it('is undefined for a message with no network', async () => {
     const t = await translator();
     expect(nameParts(t, { message: 'network.indicator.none', values: {} })).toBeUndefined();
+  });
+
+  it('shows a private-use character in an RPC label as written (admitted text)', async () => {
+    const t = await translator();
+    const label = `x${String.fromCodePoint(0xe000)}y`;
     const parts = nameParts(t, {
       message: 'network.indicator.verified',
-      values: { network: 'A', endpoint: `x${String.fromCodePoint(0xe000)}y` },
+      values: { network: 'A', endpoint: label },
+    });
+    expect(parts).toEqual({ before: '', name: 'A', after: ` · ${FSI}${label}${PDI}` });
+  });
+
+  it('no value forges the split: a noncharacter in a label becomes U+FFFD', async () => {
+    const t = await translator();
+    const replaced = String.fromCodePoint(0xfffd);
+    for (const nc of [0xfdd0, 0xfdef, 0xfffe, 0xffff, 0x1fffe, 0x10ffff]) {
+      const parts = nameParts(t, {
+        message: 'network.indicator.verified',
+        values: { network: 'A', endpoint: `x${String.fromCodePoint(nc)}y` },
+      });
+      expect(parts).toEqual({ before: '', name: 'A', after: ` · ${FSI}x${replaced}y${PDI}` });
+    }
+    // A label that is only the placeholder: the name still splits where the network is.
+    const parts = nameParts(t, {
+      message: 'network.indicator.verified',
+      values: { network: 'A', endpoint: String.fromCodePoint(0xfdd0) },
     });
     expect(parts?.name).toBe('A');
-    expect(parts?.after).toBe(` · ${FSI}x${String.fromCodePoint(0xfffd)}y${PDI}`);
+    expect(parts?.before).toBe('');
   });
 });
