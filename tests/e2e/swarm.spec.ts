@@ -237,14 +237,11 @@ test("Upload to Swarm, when it goes wrong (at 320 px): your Bee from Settings; t
     await page.keyboard.press('Escape');
     await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
 
-    // The rest at 320 px, the panes as tabs (Entries fronted): nothing in the dialog may scroll
+    // The rest at 320 px, the panes as tabs (Files fronted): nothing in the dialog may scroll
     // sideways (WCAG 1.4.10).
     await page.setViewportSize({ width: 320, height: 640 });
-    await press(page.getByRole('tab', { name: 'Entries' }));
-    await expect(page.getByRole('tab', { name: 'Entries' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await press(page.getByRole('tab', { name: 'Files' }));
+    await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
     await linkStep(page, 'note.txt', 'note\n');
     await press(dialog(page).locator('wa-button.efs-swarm-start'));
     const swarm = dialog(page).locator('.efs-swarm');

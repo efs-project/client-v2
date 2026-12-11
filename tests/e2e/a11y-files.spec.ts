@@ -418,7 +418,7 @@ test('A selection by keyboard: Space selects rows, the bar is reachable, its Rem
  * A phone's width: 320 px wide, the panes as tabs. `tab` is fronted by keyboard, as a person there
  * would reach it before opening a dialog from it.
  */
-async function narrow(page: Page, tab: 'Overview' | 'Entries' | 'Preview'): Promise<void> {
+async function narrow(page: Page, tab: 'Overview' | 'Wiki' | 'Files' | 'Preview'): Promise<void> {
   await page.setViewportSize({ width: 320, height: 568 });
   const it = page.getByRole('tab', { name: tab });
   await activate(page, it);
@@ -470,7 +470,7 @@ test('a long folder review at 320 px scrolls by keyboard: its words are a named 
   try {
     for (const name of names) await fileAtRoot(chain, 6, name, 'x\n');
     await start(page, chain);
-    await narrow(page, 'Entries');
+    await narrow(page, 'Files');
     for (const name of names) {
       const box = row(page, name).locator('input.efs-entry-select');
       await box.focus();
@@ -505,7 +505,7 @@ test('a long tag review at 320 px scrolls by keyboard: its words are a named reg
   try {
     await fileAtRoot(chain, 6, 'note.txt', 'note\n');
     await start(page, chain);
-    await narrow(page, 'Entries');
+    await narrow(page, 'Files');
     await activate(page, row(page, 'note.txt').locator('.efs-entry-open'));
     // At a phone's width a file opened from its row fronts the Preview.
     await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute(
@@ -544,31 +544,29 @@ test('Edit README at 320 px brings the Preview to the front with its text focuse
   );
   const text = editor(page).locator('textarea.efs-edit-text');
   const tab = (name: string) => page.getByRole('tab', { name });
-  const edit = page.locator('efs-files-overview wa-button.efs-readme-edit');
+  const edit = page.locator('efs-files-wiki wa-button.efs-readme-edit');
   try {
     await fileAtRoot(chain, 6, 'README.md', '# Hello\n\nAt the root.\n');
     await start(page, chain);
-    await narrow(page, 'Overview');
+    await narrow(page, 'Wiki');
     // From the folder: the README opens by its link, in front, in its editor, the text focused.
     await activate(page, edit);
     await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
     await expect(text).toHaveValue('# Hello\n\nAt the root.\n');
     await expect(text).toBeFocused();
     expect(await axe(page), 'editor at 320 px').toEqual([]);
-    chain.step('320 px, Overview in front: Edit README fronts the Preview, the text focused');
-    // The README already open in the Preview, the Overview in front: the same.
+    chain.step('320 px, Wiki in front: Edit README fronts the Preview, the text focused');
+    // The README already open in the Preview, the Wiki in front: the same.
     await activate(page, editor(page).locator('wa-button.efs-edit-cancel'));
     await expect(text).toHaveCount(0);
-    await activate(page, tab('Overview'));
-    await expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+    await activate(page, tab('Wiki'));
+    await expect(tab('Wiki')).toHaveAttribute('aria-selected', 'true');
     await activate(page, edit);
     await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
     await expect(text).toBeFocused();
     expect(sendRequests(chain)).toHaveLength(0);
     await chain.idle(500);
-    chain.step(
-      'README open, Overview in front: Edit README fronts the Preview again; nothing sent',
-    );
+    chain.step('README open, Wiki in front: Edit README fronts the Preview again; nothing sent');
   } finally {
     await chain.finish();
   }
@@ -598,15 +596,12 @@ test('a review open while the window narrows to a phone stays open, modal and fo
     expect(await axe(page), 'review after narrowing').toEqual([]);
     await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open');
-    // Then the panes are tabs, the review's pane (Entries) in front, and focus kept there.
-    await expect(page.getByRole('tab', { name: 'Entries' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    // Then the panes are tabs, the review's pane (Files) in front, and focus kept there.
+    await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
     await expect(remove).toBeFocused();
     expect(sendRequests(chain)).toHaveLength(0);
     await chain.idle(500);
-    chain.step('Remove reviewed; narrowed to 320 px: the review stays; Escape: Entries in front');
+    chain.step('Remove reviewed; narrowed to 320 px: the review stays; Escape: Files in front');
   } finally {
     await chain.finish();
   }

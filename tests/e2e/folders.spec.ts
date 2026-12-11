@@ -54,9 +54,9 @@ async function withNotes(chain: TestChain): Promise<void> {
 /**
  * Side by side at 1440 and 1280 px (PM, 2026-12-08: at 1280 the Preview read one word per line and
  * names broke mid-word, "README.m / d"): every name in Entries on one line, ending in an ellipsis
- * if it must, its whole text its title; Entries at least its minimum; the Preview resting as its
- * strip while nothing is previewed, else at least its own minimum; nothing scrolls sideways. Ends
- * at 1280 px, the suite's width.
+ * if it must, its whole text its title; Files at least its minimum; the Preview not shown at all
+ * while nothing is previewed (James, 2026-12-10), else at least its own minimum; nothing scrolls
+ * sideways. Ends at 1280 px, the suite's width.
  */
 async function sideBySide(page: Page, previewing: boolean): Promise<void> {
   for (const width of [1440, 1280]) {
@@ -66,10 +66,10 @@ async function sideBySide(page: Page, previewing: boolean): Promise<void> {
       .poll(() =>
         page.evaluate(() => {
           const pane = document.querySelector('efs-pane-host .efs-pane[data-view="preview"]');
-          return pane?.hasAttribute('data-resting');
+          return pane !== null;
         }),
       )
-      .toBe(!previewing);
+      .toBe(previewing);
     const m = await page.evaluate(() => {
       const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
       const width = (view: string) =>
@@ -86,7 +86,7 @@ async function sideBySide(page: Page, previewing: boolean): Promise<void> {
         };
       });
       return {
-        entries: width('entries'),
+        entries: width('files'),
         preview: width('preview'),
         names,
         sideways: document.documentElement.scrollWidth - innerWidth,
@@ -101,10 +101,10 @@ async function sideBySide(page: Page, previewing: boolean): Promise<void> {
         title: n.name,
       });
     }
-    expect(m.entries, `${width} px: Entries at least 26 rem`).toBeGreaterThanOrEqual(25.9);
+    expect(m.entries, `${width} px: Files at least 26 rem`).toBeGreaterThanOrEqual(25.9);
     if (previewing)
       expect(m.preview, `${width} px: Preview at least 18 rem`).toBeGreaterThanOrEqual(17.9);
-    else expect(m.preview, `${width} px: Preview a strip`).toBeLessThan(4);
+    else expect(m.preview, `${width} px: no Preview`).toBe(0);
     expect(m.sideways, `${width} px: nothing scrolls sideways`).toBeLessThanOrEqual(0);
   }
 }
@@ -178,10 +178,10 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     // word about the name that wasn't there.
     await expect(intro).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
     await expect(entries(page).locator('.efs-entries-not-named')).toHaveCount(0);
-    // The Overview links the same files by the same readable links (PM review 2).
-    const overview = page.locator('efs-files-overview');
-    const card = overview.locator('a.efs-view-name', { hasText: 'Intro.txt' });
-    const readme = overview.locator('.efs-readme-caption a');
+    // The Wiki links the same files by the same readable links (PM review 2).
+    const wiki = page.locator('efs-files-wiki');
+    const card = wiki.locator('a.efs-view-name', { hasText: 'Intro.txt' });
+    const readme = wiki.locator('.efs-readme-caption a');
     await expect(card).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
     await expect(readme).toHaveAttribute('href', /\/guide\/README\.md$/);
     // Each opens before the test goes back: a read still in flight when the page moves on is
@@ -195,7 +195,7 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await expect(text).toHaveText('Hello from the guide.\n');
     await go('#/guide/');
     chain.step(
-      "#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt, in Entries and on the Overview; the Overview's README and card open by their readable links",
+      "#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt, in Files and on the Wiki; the Wiki's README and card open by their readable links",
     );
 
     await press(intro);
@@ -415,8 +415,10 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     );
 
     // The site's start link is a name with a capital, loaded fresh where the panes are tabs: the
-    // path it falls to is the start page, on its Overview (PM review 5).
-    await page.setViewportSize({ width: 1024, height: 768 });
+    // path it falls to is the start page, on its Overview (PM review 5; James, 2026-12-10: the
+    // start folder opens on its poll, else its README, else its Overview; nothing is named here).
+    // At 600 px the Overview and Files are tabs (side by side from 768 px).
+    await page.setViewportSize({ width: 600, height: 768 });
     await serveConfig(page, { ...TEST_CONFIG, home: '#/Guide' });
     await page.goto('./');
     await booted(page);
@@ -613,7 +615,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     // At 320 px the icons fit: nothing scrolls sideways.
     await press(layout.locator('wa-radio[value="icons"]'));
     await page.setViewportSize({ width: 320, height: 640 });
-    await press(page.getByRole('tab', { name: 'Entries' }));
+    await press(page.getByRole('tab', { name: 'Files' }));
     await expect(list).toHaveAttribute('data-layout', 'icons');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -770,7 +772,8 @@ test('a file link opened fresh lists nothing until asked; a folder link survives
     await booted(page);
     await expect(row(page, 'todo.txt')).toBeVisible();
     await expect(page.getByText('Confirmed not present')).toHaveCount(0);
-    await expect(preview(page)).toContainText('This link is a folder');
+    // A folder's link: nothing to preview, so no Preview pane (James, 2026-12-10).
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="preview"]')).toHaveCount(0);
     // With no trail after a reload, the walk up names it (folderNames): notes/ is in the root, and
     // the name leads back down, so Root > notes. No wallet, so no reader: the name says whose.
     await expect(crumbs(page)).toHaveCount(2);
@@ -881,7 +884,8 @@ test('a folder link opened before its folder exists: Try again finds it, and the
       );
     });
     await press(outcome.getByRole('button', { name: 'Try again' }));
-    await expect(preview(page)).toContainText('This link is a folder');
+    // A folder's link: nothing to preview, so no Preview pane (James, 2026-12-10).
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="preview"]')).toHaveCount(0);
     // The trail follows the link's new answer: later/ listed, Root > later.
     await expect(row(page, 'hello.txt')).toBeVisible();
     await expect(crumbs(page)).toHaveCount(2);
@@ -921,7 +925,8 @@ test('a path link opens what its names lead to by its own link; a path leading n
     // The trail is the folders the names came through: Root, then notes.
     await expect(crumbs(page)).toHaveCount(2);
     await expect(crumbs(page).last()).toContainText('notes');
-    await expect(preview(page)).toContainText('This link is a folder');
+    // A folder's link: nothing to preview, so no Preview pane (James, 2026-12-10).
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="preview"]')).toHaveCount(0);
     chain.step('A path link to notes/: the folder by its own link, its trail Root > notes');
 
     await go(at('notes/nothing.txt'));
@@ -961,9 +966,9 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
         location.hash = h;
       }, hash);
     // One pane at a time, as on a narrow screen: the pane a link opens on is the one seen.
-    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.setViewportSize({ width: 600, height: 768 });
     await open(page, chain, './');
-    await press(page.getByRole('tab', { name: 'Entries' }));
+    await press(page.getByRole('tab', { name: 'Files' }));
     await expect(row(page, 'notes')).toBeVisible();
     chain.step('The realm root, browsed: notes/ and mine/ listed');
 
@@ -976,8 +981,8 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
       'aria-selected',
       'true',
     );
-    // Entries lists no other place under this link: it says why, with the way back.
-    await press(page.getByRole('tab', { name: 'Entries' }));
+    // Files lists no other place under this link: it says why, with the way back.
+    await press(page.getByRole('tab', { name: 'Files' }));
     await expect(entries(page).locator('.efs-entries-no-place')).toHaveText(
       "This link doesn't open a folder here, so nothing is listed. The Preview says why.",
     );
@@ -988,7 +993,7 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
 
     await press(entries(page).locator('.efs-entries-browse'));
     await expect.poll(() => new URL(page.url()).hash).toBe('#/');
-    await press(page.getByRole('tab', { name: 'Entries' }));
+    await press(page.getByRole('tab', { name: 'Files' }));
     await expect(row(page, 'notes')).toBeVisible();
     await chain.idle(500);
     chain.step('Browse the shared folder: the root listed again');
@@ -1095,7 +1100,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 320, height: 640 });
       await open(page, chain, './#/');
-      await press(page.getByRole('tab', { name: 'Entries' }));
+      await press(page.getByRole('tab', { name: 'Files' }));
       await expect(row(page, 'notes')).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),

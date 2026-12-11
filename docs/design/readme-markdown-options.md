@@ -11,7 +11,7 @@
 - **When tag (topic) and home links come to Markdown, they need an explicit EFS form, never a bare word.** `parseLink` accepts most bare words as topic paths, by design, so `[x](cars)` or `[x](javascript:alert(1))` would otherwise turn ordinary text into an in-app link. The explicit form is to be decided then (for example a leading `~efs/`, or this realm's `#<head>/…` route), and the renderer accepts nothing else as a link (PM, 2026-11-25).
 
 **Context:**
-- The File Browser's Overview pane says "When this location has a README, it will appear here."
+- The File Browser's README is its Wiki pane, shown only when the folder has one (the Overview offers "Write a README" where it has none).
 - **The feature waits on listings.** A README belongs to a location (a folder, or under the tag ruling a tag), and listings wait for that ruling, so nothing here is needed before it.
 - **Three constraints:**
   - **James's direction (2026-11-24):** the UI uses Web Awesome, Lit and Signals, "and nothing else".

@@ -259,9 +259,10 @@ same as the deployment document's) with `--rpc` pointing at it, which replaces H
 RPC, so the site contacts only this machine. `--home '#/humanode/'` is the shared path the seed
 wrote to, so http://127.0.0.1:4173/ opens on it, and `--lens-list` names the two curators (the
 addresses the seed printed) so their entries show there (any other link, `#/` included, still
-opens what it names). That is `/humanode/`: its poll's
-badge says "Test", and after a few seconds of "Reading the theme…" the folder shows the Dawn
-gradient theme in its box, below the line that says the folder's own look starts there.
+opens what it names). That is `/humanode/`, opened on its poll (the Governance pane): the poll's
+badge says "Test". In the Wiki pane, after a few seconds of "Reading the theme…", the folder's
+README shows the Dawn gradient theme in its box, below the line that says the folder's own look
+starts there. The Overview is the folder's short summary; Files lists it.
 
 **Open this site with no wallet connected.** It reads this machine's chain, but a wallet on Humanode
 Testnet 5 has the same chain id (14853), so the page takes it as on this network and saving is on:

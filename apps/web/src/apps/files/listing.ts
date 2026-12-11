@@ -167,7 +167,7 @@ export class EfsFilesListing extends EfsElement {
   declare object: ObjectKindState;
   /** "New text file": the file being written (the Preview shows its editor). */
   declare composer: Composer | undefined;
-  /** Where this pane publishes what it lists (the Overview reads the folder's README from it). */
+  /** Where this pane publishes what it lists (the other panes find its README and poll here). */
   declare shown: { set(s: ShownListing | undefined): void } | undefined;
   /** True while the Entries pane shows a tag or an address instead: nothing is read here. */
   declare suspended: { get(): boolean } | undefined;
@@ -1099,7 +1099,7 @@ export class EfsFilesListing extends EfsElement {
             ? html`<ul
               class="efs-entries"
               data-layout=${this.host.folderView.get().layout}
-              aria-label=${t('files.entries.title')}
+              aria-label=${t('files.list.title')}
             >
               ${repeat(
                 sortRows(s.rows, this.#sort.get(), nameCollator(this.host.translator.locale)),
@@ -1261,7 +1261,7 @@ export class EfsFilesListing extends EfsElement {
     return html`<div
       class="wa-stack wa-gap-s efs-listing"
       tabindex="-1"
-      aria-label=${t('files.entries.title')}
+      aria-label=${t('files.list.title')}
       @efs-restore-removed=${this.#onRestoreRemoved}
       @dragover=${(event: DragEvent) => {
         // A file dragged over a folder that can take writes: allow the drop.
