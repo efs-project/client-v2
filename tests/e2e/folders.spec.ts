@@ -5,6 +5,7 @@
 // the replay carries the result. The fixture seed's files sit at the root (efs-fixture-seed/6);
 // a test that needs docs/ makes it (withDocs).
 
+import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
@@ -12,7 +13,7 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
 import { withDocs } from './folder-support.ts';
 import { choose, press } from './press.ts';
-import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, rpcDown, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 /**
  * The name lookup's check that a parent path exists: the SDK's folder page read asking for one row
@@ -22,6 +23,22 @@ const word = (n: number) => n.toString(16).padStart(64, '0');
 const PARENT_READ = `${word(0x200)}${word(1)}${word(0xf4240)}`;
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+/** A site's home at a shared path, as `pnpm demo:humanode` configures it. */
+const HOME = '#/humanode/';
+/** The root's totals in the narrow tests (notes/ and the fixture seed's files), home or not. */
+const ROOT_COUNTS = /^\W*1 folder\W+and\W+4 files\W*\.$/;
+/** EFS_HOME_SHOTS=<dir>: the root's Overview with the site's home line, at 320 and 1440 px, goes there. */
+const HOME_SHOTS = process.env.EFS_HOME_SHOTS;
+
+/** Every request the page makes to the test chain's RPC, as it is made. */
+function countRpc(page: Page): string[] {
+  const calls: string[] = [];
+  page.on('request', (r) => {
+    if (/^(https:\/\/rpc\.example\.net|http:\/\/127\.0\.0\.1:8545)\//.test(r.url()))
+      calls.push(r.url());
+  });
+  return calls;
+}
 
 const entries = (page: Page) => page.locator('efs-files-listing');
 const row = (page: Page, name: string) =>
@@ -1108,12 +1125,52 @@ for (const scheme of ['light', 'dark'] as const) {
       await withNotes(chain);
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 320, height: 640 });
-      await open(page, chain, './#/');
+      // The site has a home (efs.config.json `home`, as `pnpm demo:humanode` sets it): the bare
+      // address would open it, so the root is asked for by its own link, `#/`.
+      await chain.attach(page);
+      await serveConfig(page, { ...TEST_CONFIG, home: HOME });
+      await serveDeployment(page, chain.deployment);
+      const rpcCalls = countRpc(page);
+      await page.goto('./#/');
+      await booted(page);
       await press(page.getByRole('tab', { name: 'Files' }));
       await expect(row(page, 'notes')).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(0);
+
+      // The root's Overview says where the site's home is (PM 2026-12-11, interim until root
+      // marks): its path, a link to the configured home as is, and who set it. Config only: no
+      // chain read, and never counted in the root's totals.
+      await chain.idle(500);
+      const before = rpcCalls.length;
+      await press(page.getByRole('tab', { name: 'Overview' }));
+      const overview = page.locator('efs-files-overview');
+      const home = overview.locator('.efs-overview-home');
+      await expect(home).toHaveText(
+        /^\s*This site's home is\W*\/humanode\/\W*\.\s*Set by this site, not by the folder\.\s*$/,
+      );
+      const homeLink = home.getByRole('link', { name: '/humanode/' });
+      await expect(homeLink).toHaveAttribute('href', HOME);
+      await expect(homeLink.locator('bdi')).toHaveAttribute('translate', 'no');
+      await expect(overview.locator('.efs-folder-summary p').last()).toHaveText(ROOT_COUNTS);
+      await expect(overview.locator('.efs-folder-summary')).not.toContainText('humanode');
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await chain.idle(500);
+      expect(rpcCalls.length).toBe(before);
+      if (HOME_SHOTS && scheme === 'light') {
+        mkdirSync(HOME_SHOTS, { recursive: true });
+        await page.screenshot({ path: `${HOME_SHOTS}/root-home-320.png` });
+        // The same at 1440 px (Overview and Files side by side), for the report; then back.
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await expect(home).toBeVisible();
+        await page.screenshot({ path: `${HOME_SHOTS}/root-home-1440.png` });
+        await page.setViewportSize({ width: 320, height: 640 });
+        await press(page.getByRole('tab', { name: 'Overview' }));
+      }
+      await press(page.getByRole('tab', { name: 'Files' }));
       await row(page, 'notes').locator('button.efs-entry-open').focus();
       await page.keyboard.press('Enter');
       await expect(row(page, 'todo.txt')).toBeVisible();
@@ -1121,6 +1178,15 @@ for (const scheme of ['light', 'dark'] as const) {
         (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
       );
       expect(violations).toEqual([]);
+
+      // Back at the root (kept in this tab's memory), the link opens the home. With the node
+      // refusing from here on, nothing more reaches the transcript.
+      await rpcDown(page);
+      await press(crumbs(page).first());
+      await expect.poll(() => new URL(page.url()).hash).toBe('#/');
+      await press(page.getByRole('tab', { name: 'Overview' }));
+      await press(page.locator('efs-files-overview a.efs-overview-home-link'));
+      await expect.poll(() => new URL(page.url()).hash).toBe(HOME);
     } finally {
       await chain.finish();
     }

@@ -76,6 +76,8 @@
   "files.overview.readmeEdit": "\u202EEdit README\u202C",
   "files.overview.readmeWriteFailed": "\u202EA README can't be started here right now. Try again, or reload.\u202C",
   "files.overview.root": "\u202EThe realm's shared folder.\u202C",
+  "files.overview.home": "\u202EThis site's home is \u202C{$home}\u202E.\u202C",
+  "files.overview.homeBy": "\u202ESet by this site, not by the folder.\u202C",
   "files.overview.byYou": "\u202EMade by you.\u202C",
   "files.overview.by": "\u202EMade by \u202C{$author}\u202E.\u202C",
   "files.overview.folders": ".input {$count :number}\n.match $count\none {{\u202E1 folder\u202C}}\n* {{{$count}\u202E folders\u202C}}",

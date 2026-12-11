@@ -76,6 +76,8 @@
   "files.overview.readmeEdit": "Edit README",
   "files.overview.readmeWriteFailed": "A README can't be started here right now. Try again, or reload.",
   "files.overview.root": "The realm's shared folder.",
+  "files.overview.home": "This site's home is {$home}.",
+  "files.overview.homeBy": "Set by this site, not by the folder.",
   "files.overview.byYou": "Made by you.",
   "files.overview.by": "Made by {$author}.",
   "files.overview.folders": ".input {$count :number}\n.match $count\none {{1 folder}}\n* {{{$count} folders}}",

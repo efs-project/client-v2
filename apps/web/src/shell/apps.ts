@@ -190,6 +190,11 @@ export interface AppHost {
    */
   readonly startLink?: ReadonlySignal<string | undefined>;
   /**
+   * The operator's home as configured (efs.config.json `home`), the EFS logo's href, unchanged:
+   * a link the app passes through, never builds. Undefined when none is set.
+   */
+  readonly home?: ReadonlySignal<string | undefined>;
+  /**
    * Where a folder's poll may be counted besides the network in view (efs.config.json
    * `countNetworks`), each with the person's RPC list in effect (Settings).
    */

@@ -4,7 +4,8 @@
 // (governance.ts), each a pane of its own shown only when there is one. What a hidden pane would
 // show is never hidden in how to make it: "Write a README" stays here.
 //
-// It reads nothing of its own: the counts are the listing the Files pane already read.
+// It reads nothing of its own: the counts are the listing the Files pane already read. At the realm
+// root it also says where the site's home is (home-line.ts), from the site's config, never counted.
 
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -12,6 +13,7 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { tRich } from '../../ui/rich.ts';
 import type { Composer } from './compose.ts';
 import { shortId } from './editor.ts';
 import {
@@ -22,6 +24,7 @@ import {
   type ShownListing,
 } from './folder-model.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
+import { homeLine } from './home-line.ts';
 import { type FolderNav, ownerOf, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
@@ -121,6 +124,39 @@ export class EfsFilesOverview extends EfsElement {
     </div>`;
   }
 
+  /**
+   * At the realm root, where the site's home is (PM 2026-12-11, interim until root marks): its
+   * path, a link to the configured home as is (the logo's), and who set it. Config only, no read.
+   * Also where the root couldn't be read: the home is still a way on.
+   */
+  #homeLine(root: boolean) {
+    if (!root) return nothing;
+    const efs = verifiedEfs(this.host.reader.get());
+    const line = homeLine(
+      this.host.home?.get(),
+      this.host.startLink?.get(),
+      efs ? rootFolder(efs).directory : undefined,
+    );
+    if (!line) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    return html`<div class="wa-stack wa-gap-3xs efs-overview-home">
+      <p>
+        ${tRich(
+          t,
+          'files.overview.home',
+          { home: line.shown },
+          {
+            home: (shown) =>
+              html`<a class="efs-overview-home-link" href=${line.href}
+                ><bdi translate="no">${shown}</bdi></a
+              >`,
+          },
+        )}
+      </p>
+      <p class="efs-quiet">${t('files.overview.homeBy')}</p>
+    </div>`;
+  }
+
   /** "Write a README": README.md, written in the Preview's editor, as "New text file" names it. */
   async #writeReadme(s: Page, route: string): Promise<void> {
     const folder = s.folder;
@@ -198,16 +234,25 @@ export class EfsFilesOverview extends EfsElement {
     if (!s) return html`<p class="efs-quiet">${t('files.overview.empty')}</p>`;
     // Never a blank pane: what the read said, in a line (Files has the details and Retry).
     if (s.phase === 'loading') return nothing;
-    if (s.phase !== 'page')
-      return html`<p class="efs-quiet efs-overview-unread" data-phase=${s.phase}>
-        ${t(
-          s.phase === 'absent'
-            ? 'files.overview.absent'
-            : s.phase === 'invalid'
-              ? 'files.overview.invalid'
-              : 'files.overview.unread',
-        )}
-      </p>`;
-    return html`<div class="wa-stack wa-gap-m">${this.#summary(s)}${this.#writeAction(s)}</div>`;
+    if (s.phase !== 'page') {
+      // The root asked for by `#/` (a failed read names no folder to compare).
+      const location = this.host.location.get();
+      const root = location.kind === 'realm' && location.link === '';
+      return html`<div class="wa-stack wa-gap-m">
+        <p class="efs-quiet efs-overview-unread" data-phase=${s.phase}>
+          ${t(
+            s.phase === 'absent'
+              ? 'files.overview.absent'
+              : s.phase === 'invalid'
+                ? 'files.overview.invalid'
+                : 'files.overview.unread',
+          )}
+        </p>
+        ${this.#homeLine(root)}
+      </div>`;
+    }
+    return html`<div class="wa-stack wa-gap-m">
+      ${this.#summary(s)}${this.#homeLine(this.#isRoot(s))}${this.#writeAction(s)}
+    </div>`;
   }
 }
