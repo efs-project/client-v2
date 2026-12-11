@@ -34,7 +34,7 @@ import { unsettled } from '../../shell/saves-state.ts';
 import { shortAccount } from '../../shell/wallet-state.ts';
 import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
-import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
+import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
@@ -915,7 +915,6 @@ export class EfsFilesListing extends EfsElement {
       class="efs-entries-layout"
       size="s"
       orientation="horizontal"
-      label=${t('files.layout.label')}
       .value=${layout}
       @change=${(event: Event) => {
         const value = (event.target as HTMLElement & { value: string }).value;
@@ -925,47 +924,170 @@ export class EfsFilesListing extends EfsElement {
         }
       }}
     >
+      <span slot="label" class="wa-visually-hidden">${t('files.layout.label')}</span>
       <wa-radio appearance="button" value="list" class="efs-entries-layout-list"
-        >${appIcon('list')} ${t('files.layout.list')}</wa-radio
+        >${appIcon('list')}<span class="wa-visually-hidden">${t('files.layout.list')}</span></wa-radio
       >
       <wa-radio appearance="button" value="icons" class="efs-entries-layout-icons"
-        >${appIcon('table-cells-large')} ${t('files.layout.icons')}</wa-radio
+        >${appIcon('table-cells-large')}<span class="wa-visually-hidden"
+          >${t('files.layout.icons')}</span
+        ></wa-radio
       >
     </wa-radio-group>`;
   }
 
+  /**
+   * Kind: a filter button with a menu, one kind at a time. While a filter is on, the button shows
+   * a dot and the kind it keeps, so the state is on screen without opening anything.
+   */
   #filter() {
     const t = this.host.translator.t.bind(this.host.translator);
-    return html`<wa-select
+    const kind = this.#kind.get();
+    const on = kind !== 'all';
+    return html`<wa-dropdown
       class="efs-entries-filter"
-      size="s"
-      label=${t('files.filter.label')}
-      .value=${this.#kind.get()}
-      @change=${(event: Event) => {
-        const value = (event.target as HTMLSelectElement).value as KindFilter;
-        if (value in KINDS) this.#kind.set(value);
+      @wa-select=${(
+        event: CustomEvent<{ item: HTMLElement & { value?: string; checked?: boolean } }>,
+      ) => {
+        const { item } = event.detail;
+        // One kind at a time: the chosen one stays checked, the others follow the state.
+        item.checked = true;
+        const value = item.value as KindFilter | undefined;
+        if (value && value in KINDS) this.#kind.set(value);
       }}
     >
+      <wa-button
+        slot="trigger"
+        size="s"
+        appearance=${on ? 'filled-outlined' : 'outlined'}
+        with-caret
+        class="efs-entries-filter-button"
+        ?data-on=${on}
+        ><span slot="start">${appIcon('filter')}</span>${
+          on
+            ? html`<span class="efs-filter-dot" aria-hidden="true"></span>${t(FILTER_LABEL[kind])}<span
+                  class="wa-visually-hidden"
+                  >, ${t('files.filter.menu')}</span
+                >`
+            : html`<span class="wa-visually-hidden">${t('files.filter.allShown')}</span>`
+        }</wa-button
+      >
+      <h3 class="efs-menu-heading">${t('files.filter.label')}</h3>
       ${(Object.keys(KINDS) as KindFilter[]).map(
-        (k) => html`<wa-option value=${k}>${t(FILTER_LABEL[k])}</wa-option>`,
+        (k) =>
+          html`<wa-dropdown-item
+            type="checkbox"
+            value=${k}
+            class="efs-filter-option"
+            .checked=${live(k === kind)}
+            >${t(FILTER_LABEL[k])}</wa-dropdown-item
+          >`,
       )}
-    </wa-select>`;
+    </wa-dropdown>`;
   }
 
+  /** Sort: a small menu button that shows the order in use ("As listed ▾"). */
   #sorter() {
     const t = this.host.translator.t.bind(this.host.translator);
-    return html`<wa-select
+    const order = this.#sort.get();
+    return html`<wa-dropdown
       class="efs-entries-sort"
-      size="s"
-      label=${t('files.sort.label')}
-      .value=${this.#sort.get()}
-      @change=${(event: Event) => {
-        const value = (event.target as HTMLSelectElement).value as SortOrder;
-        if (SORT_ORDERS.includes(value)) this.#sort.set(value);
+      @wa-select=${(
+        event: CustomEvent<{ item: HTMLElement & { value?: string; checked?: boolean } }>,
+      ) => {
+        const { item } = event.detail;
+        item.checked = true;
+        const value = SORT_ORDERS.find((o) => o === item.value);
+        if (value) this.#sort.set(value);
       }}
     >
-      ${SORT_ORDERS.map((o) => html`<wa-option value=${o}>${t(SORT_LABEL[o])}</wa-option>`)}
-    </wa-select>`;
+      <wa-button
+        slot="trigger"
+        size="s"
+        appearance="outlined"
+        with-caret
+        class="efs-entries-sort-button"
+        ><span slot="start">${appIcon('arrow-down-wide-short')}</span>${t(SORT_LABEL[order])}<span
+          class="wa-visually-hidden"
+          >, ${t('files.sort.menu')}</span
+        ></wa-button
+      >
+      <h3 class="efs-menu-heading">${t('files.sort.label')}</h3>
+      ${SORT_ORDERS.map(
+        (o) =>
+          html`<wa-dropdown-item
+            type="checkbox"
+            value=${o}
+            class="efs-sort-option"
+            .checked=${live(o === order)}
+            >${t(SORT_LABEL[o])}</wa-dropdown-item
+          >`,
+      )}
+    </wa-dropdown>`;
+  }
+
+  /**
+   * Add: one menu for what makes something here (New folder, New text file, Upload a file, Start a
+   * poll). What isn't available here stays listed, with its reason in the item, and can be reached
+   * by the arrow keys (aria-disabled; choosing it does nothing and the menu stays open).
+   */
+  #addMenu(folder: ParentRef, s: Extract<PaneState, { phase: 'page' }> | undefined) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    // No New folder at a shared path: a sub-folder shows in a view only once a lens author can
+    // mark it (contracts step 2, held). Its sub-paths are listed below.
+    const noFolder = folder.kind === 'path';
+    return html`<wa-dropdown
+      class="efs-add-menu"
+      @wa-select=${(event: CustomEvent<{ item: HTMLElement & { value?: string } }>) => {
+        const { item } = event.detail;
+        if (item.dataset.unavailable !== undefined) {
+          event.preventDefault();
+          return;
+        }
+        switch (item.value) {
+          case 'folder':
+            this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName() });
+            break;
+          case 'file':
+            this.#ask({
+              kind: 'createFile',
+              folder,
+              folderName: this.#folderName(),
+              ...(s?.unregistered ? { newPath: true } : {}),
+            });
+            break;
+          case 'upload':
+            this.querySelector<HTMLInputElement>('input.efs-upload-input')?.click();
+            break;
+          case 'poll':
+            this.#startPoll(folder, s);
+            break;
+        }
+      }}
+    >
+      <wa-button slot="trigger" size="s" variant="brand" with-caret class="efs-add"
+        ><span slot="start">${appIcon('plus')}</span>${t('files.add.button')}</wa-button
+      >
+      <wa-dropdown-item
+        value="folder"
+        class="efs-new-folder"
+        ?data-unavailable=${noFolder}
+        ><span slot="icon">${appIcon('folder-plus')}</span>${t('files.new.folder')}${
+          noFolder
+            ? html`<span class="efs-add-reason efs-no-new-folder">${t('files.path.noNewFolder')}</span>`
+            : nothing
+        }</wa-dropdown-item
+      >
+      <wa-dropdown-item value="file" class="efs-new-file"
+        ><span slot="icon">${appIcon('file')}</span>${t('files.new.textFile')}</wa-dropdown-item
+      >
+      <wa-dropdown-item value="upload" class="efs-upload"
+        ><span slot="icon">${appIcon('upload')}</span>${t('files.new.upload')}</wa-dropdown-item
+      >
+      <wa-dropdown-item value="poll" class="efs-start-poll"
+        ><span slot="icon">${appIcon('check-to-slot')}</span>${t('files.pollStart.action')}</wa-dropdown-item
+      >
+    </wa-dropdown>`;
   }
 
   #content() {
@@ -1191,47 +1313,10 @@ export class EfsFilesListing extends EfsElement {
       !s.next &&
       s.hidden + s.filtered === 0 &&
       this.#kind.get() === 'all';
-    const toolbar = html`<div class="wa-cluster wa-gap-s efs-listing-toolbar">
-      ${empty ? nothing : html`${this.#filter()} ${this.#sorter()} ${this.#layoutSwitch()}`}
+    const toolbar = html`<div class="wa-cluster wa-gap-xs efs-listing-toolbar">
       ${
         folder && writes === 'writes'
-          ? html`${
-              // No New folder at a shared path: a sub-folder shows in a view only once a lens
-              // author can mark it (contracts step 2, held). Its sub-paths are listed below.
-              folder.kind === 'path'
-                ? html`<span class="efs-quiet efs-no-new-folder">${t('files.path.noNewFolder')}</span>`
-                : html`<wa-button
-                    size="s"
-                    class="efs-new-folder"
-                    @click=${() =>
-                      this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName() })}
-                    ><span slot="start">${appIcon('plus')}</span>${t('files.new.folder')}</wa-button
-                  >`
-            }
-            <wa-button
-              size="s"
-              class="efs-new-file"
-              @click=${() =>
-                this.#ask({
-                  kind: 'createFile',
-                  folder,
-                  folderName: this.#folderName(),
-                  ...(s?.phase === 'page' && s.unregistered ? { newPath: true } : {}),
-                })}
-              ><span slot="start">${appIcon('file')}</span>${t('files.new.textFile')}</wa-button
-            >
-            <wa-button
-              size="s"
-              class="efs-upload"
-              @click=${() => this.querySelector<HTMLInputElement>('input.efs-upload-input')?.click()}
-              ><span slot="start">${appIcon('upload')}</span>${t('files.new.upload')}</wa-button
-            >
-            <wa-button
-              size="s"
-              class="efs-start-poll"
-              @click=${() => this.#startPoll(folder, s?.phase === 'page' ? s : undefined)}
-              ><span slot="start">${appIcon('check-to-slot')}</span>${t('files.pollStart.action')}</wa-button
-            >
+          ? html`${this.#addMenu(folder, s?.phase === 'page' ? s : undefined)}
             <input
               type="file"
               class="efs-upload-input"
@@ -1248,6 +1333,7 @@ export class EfsFilesListing extends EfsElement {
               >`
             : nothing
       }
+      ${empty ? nothing : html`${this.#sorter()}${this.#filter()}${this.#layoutSwitch()}`}
       ${
         folder && author
           ? html`<wa-switch
@@ -1333,6 +1419,19 @@ export class EfsFilesListing extends EfsElement {
    * just before the re-read replaced that row.
    */
   override updated(): void {
+    // The Add menu's unavailable items: aria-disabled, yet reachable by the arrow keys (a disabled
+    // wa-dropdown-item is skipped, and its reason with it). After the item's own first update,
+    // which sets aria-disabled from its `disabled`.
+    for (const item of this.querySelectorAll<HTMLElement & { updateComplete?: Promise<unknown> }>(
+      '.efs-add-menu wa-dropdown-item',
+    )) {
+      void (item.updateComplete ?? Promise.resolve()).then(() =>
+        item.setAttribute(
+          'aria-disabled',
+          item.dataset.unavailable !== undefined ? 'true' : 'false',
+        ),
+      );
+    }
     const lost = this.#focused;
     if (!lost || lost.isConnected) return;
     this.#focused = undefined;

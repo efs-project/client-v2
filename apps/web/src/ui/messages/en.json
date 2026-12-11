@@ -1338,5 +1338,9 @@
   "files.pollStart.review.choice": "{$label} (the file {$file})",
   "files.pollStart.review.who": "Who can vote",
   "files.pollStart.review.after": "Once it is saved, it shows in this folder's Governance, where people the gate lets in can vote.",
-  "files.pollStart.loadFailed": "The poll form couldn't be loaded. Check your connection, then try again."
+  "files.pollStart.loadFailed": "The poll form couldn't be loaded. Check your connection, then try again.",
+  "files.add.button": "Add",
+  "files.filter.menu": "kind filter",
+  "files.filter.allShown": "Filter by kind: all shown",
+  "files.sort.menu": "sort order"
 }
