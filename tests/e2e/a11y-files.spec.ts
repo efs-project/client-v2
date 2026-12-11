@@ -8,6 +8,8 @@ import { type Locator, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { editor, expect, preview, sendRequests } from './edit-support.ts';
 import {
+  addButton,
+  addByKeys,
   dialog,
   entries,
   fileAtRoot,
@@ -153,7 +155,7 @@ test('New folder by keyboard: the name takes focus; Enter twice before the name 
     await start(page, chain);
     expect(await axe(page), 'listing').toEqual([]);
     await slowNameCheck(page);
-    await activate(page, entries(page).locator('wa-button.efs-new-folder'));
+    await addByKeys(page, 'efs-new-folder');
     await expect(dialog(page).locator('wa-input.efs-folder-name')).toBeFocused();
     // Typed and Enter twice before the name check has even arrived (held back above): the
     // Enter waits for it, and plans once, never twice.
@@ -168,11 +170,11 @@ test('New folder by keyboard: the name takes focus; Enter twice before the name 
     await activate(page, send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(row(page, 'projects')).toBeVisible();
-    await expect(entries(page).locator('wa-button.efs-new-folder')).toBeFocused();
+    await expect(addButton(page)).toBeFocused();
     expect(await axe(page), 'after the save').toEqual([]);
     expect(sendRequests(chain)).toHaveLength(1);
     await chain.idle(500);
-    chain.step('Send by keyboard: one send; focus back on New folder');
+    chain.step('Send by keyboard: one send; focus back on Add');
   } finally {
     await chain.finish();
   }
@@ -318,10 +320,8 @@ test('Upload by keyboard: Enter on Upload opens the file chooser; the name takes
   );
   try {
     await start(page, chain);
-    const upload = entries(page).locator('wa-button.efs-upload');
-    await upload.focus();
     const chooser = page.waitForEvent('filechooser');
-    await page.keyboard.press('Enter');
+    await addByKeys(page, 'efs-upload');
     await (await chooser).setFiles({ name: 'pic.png', mimeType: 'image/png', buffer: PNG_1X1 });
     await expect(dialog(page).locator('wa-input.efs-folder-name')).toBeFocused();
     expect(await axe(page), 'upload naming').toEqual([]);
@@ -349,7 +349,7 @@ test('New text file by keyboard: Enter twice before the name check arrives write
   try {
     await start(page, chain);
     await slowNameCheck(page);
-    await activate(page, entries(page).locator('wa-button.efs-new-file'));
+    await addByKeys(page, 'efs-new-file');
     await expect(dialog(page).locator('wa-input.efs-folder-name')).toBeFocused();
     await page.keyboard.type('hello.txt');
     // Enter twice, quickly: the editor is started once, never twice.

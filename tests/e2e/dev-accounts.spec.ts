@@ -8,7 +8,7 @@ import { link } from '@efs/sdk';
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
-import { dialog, entries, row, seededRandom, send } from './folder-support.ts';
+import { addNew, dialog, entries, row, seededRandom, send } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -84,7 +84,7 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
       "In inbox/ (Adam Back's): Connect with EFS dev accounts, labelled local-only; pick Satoshi",
     );
 
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('satoshi-notes');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await press(send(page));
@@ -113,7 +113,7 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
       'Switch persona to Adam Back: satoshi-notes is "Satoshi Nakamoto · 0xf39F…2266\'s", blockable',
     );
 
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('adam-notes');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await press(send(page));

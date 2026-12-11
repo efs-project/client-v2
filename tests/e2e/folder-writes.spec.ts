@@ -20,6 +20,7 @@ import {
   sendsStarted,
 } from './edit-support.ts';
 import {
+  addNew,
   dialog,
   entries,
   fileAtRoot,
@@ -33,7 +34,7 @@ import {
   withDocs,
   withInbox,
 } from './folder-support.ts';
-import { choose, press } from './press.ts';
+import { pick, press } from './press.ts';
 import { showDetails } from './support.ts';
 
 test.skip(
@@ -47,7 +48,7 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
   const chain = await testChain('client-folder-create', 'The realm root, then a new folder.');
   try {
     await openRoot(page, chain);
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     const name = dialog(page).locator('wa-input.efs-folder-name');
     await expect(name).toBeFocused();
     // checkName, as typed: Review stays off for a refused name.
@@ -95,7 +96,7 @@ test('a name you already use here is refused with its own words, and nothing is 
     });
     await openRoot(page, chain);
     await expect(row(page, 'projects').locator('.efs-entry-whose')).toHaveText('yours');
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('projects');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await expect(dialog(page).locator('.efs-folder-refused')).toContainText(
@@ -115,7 +116,7 @@ test('a send the wallet refuses says so in the dialog; nothing is saved, and Sen
   const chain = await testChain('client-folder-refused', 'New folder, refused once in the wallet.');
   try {
     await openRoot(page, chain);
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('kept');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     chain.refuseSend(1);
@@ -146,7 +147,7 @@ test('storage lost right after a send: "couldn\'t confirm", never "nothing was s
   );
   try {
     await openRoot(page, chain);
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('lost');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await chain.breakJournalAfterSend(page);
@@ -508,7 +509,7 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
   try {
     await withDocs(chain);
     await openRoot(page, chain);
-    await press(entries(page).locator('wa-button.efs-new-file'));
+    await addNew(page, 'efs-new-file');
     await expect(dialog(page)).toContainText('New text file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('hello.txt');
     await press(dialog(page).locator('wa-button.efs-folder-write'));
@@ -537,11 +538,9 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
     await press(row(page, 'docs').locator('button.efs-entry-open'));
     await expect(page.locator('efs-files-view wa-breadcrumb-item').last()).toContainText('docs');
     // Nothing that writes in the folder is offered for the root's rows under docs/'s name.
-    await expect(
-      entries(page).locator(
-        'wa-button.efs-new-folder, wa-button.efs-new-file, wa-button.efs-upload',
-      ),
-    ).toHaveCount(0, { timeout: 2_000 });
+    await expect(entries(page).locator('wa-dropdown.efs-add-menu')).toHaveCount(0, {
+      timeout: 2_000,
+    });
     await expect(entries(page).locator('.efs-entry')).toHaveCount(0, { timeout: 2_000 });
     await expect(entries(page)).toContainText('Reading this folder\u2026');
     answer();
@@ -593,7 +592,7 @@ test('a first file at a shared path nobody registered: New text file and Write a
     const review = page.locator('wa-dialog.efs-edit-review');
 
     // New text file: the editor's review names the path it creates (PM 2026-12-09, item 8).
-    await press(entries(page).locator('wa-button.efs-new-file'));
+    await addNew(page, 'efs-new-file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('first.md');
     await press(dialog(page).locator('wa-button.efs-folder-write'));
     await editorFor(page).locator('textarea.efs-edit-text').fill('First.\n');
@@ -750,10 +749,7 @@ test('a new version of a listed file updates its row without a reload: its size,
 
     // The row lists the new size with no reload, and the sort by size uses it.
     await expect(row(page, 'small.txt')).toContainText(/\b27\W+bytes/);
-    await choose(
-      entries(page).locator('wa-select.efs-entries-sort'),
-      page.locator('wa-option[value="size"]'),
-    );
+    await pick(entries(page).locator('wa-dropdown.efs-entries-sort'), 'size');
     // A folder has no size: last. The fixture seed's own files sit at the root too
     // (efs-fixture-seed/6), so the order is read among these three names only.
     const mine = ['small.txt', 'big.txt', 'docs'];
@@ -779,7 +775,7 @@ test('New text file with a name you already use here: refused in its own words, 
     await fileAtRoot(chain, 6, 'taken.txt', 'already here\n');
     await openRoot(page, chain);
     await expect(row(page, 'taken.txt')).toBeVisible();
-    await press(entries(page).locator('wa-button.efs-new-file'));
+    await addNew(page, 'efs-new-file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('taken.txt');
     await press(dialog(page).locator('wa-button.efs-folder-write'));
     await editorFor(page).locator('textarea.efs-edit-text').fill('new words\n');
@@ -804,7 +800,7 @@ test('New text file with a name you already use here: refused in its own words, 
 
 /** At the root: New text file `name`, written with `text`, then Review (the review dialog). */
 async function writeNewFile(page: Page, name: string, text: string) {
-  await press(entries(page).locator('wa-button.efs-new-file'));
+  await addNew(page, 'efs-new-file');
   await dialog(page).locator('wa-input.efs-folder-name input').fill(name);
   await press(dialog(page).locator('wa-button.efs-folder-write'));
   await editorFor(page).locator('textarea.efs-edit-text').fill(text);
@@ -1785,7 +1781,7 @@ test("a folder named at an address: the tree keeps the address beside Root for t
 
     // A folder made right at the address shows under its node without a reload: the node is matched
     // to the save by the address's padded id, as the create names it (PM review, 2026-12-08).
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('drafts');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await press(send(page));
@@ -2390,7 +2386,7 @@ test("At someone else's address: New folder and New text file say who sees your 
     await expect(row(page, 'pet.txt')).toBeVisible();
     // Not your address: nothing of anyone else's to block here.
     await expect(row(page, 'pet.txt').locator('wa-button.efs-entry-block')).toHaveCount(0);
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('mine');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await expect(dialog(page).locator('.efs-attach-notice')).toContainText(
@@ -2404,7 +2400,7 @@ test("At someone else's address: New folder and New text file say who sees your 
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Send: one approval; mine/ shows at the address as yours');
 
-    await press(entries(page).locator('wa-button.efs-new-file'));
+    await addNew(page, 'efs-new-file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('hello.txt');
     await press(dialog(page).locator('wa-button.efs-folder-write'));
     await expect(dialog(page)).not.toHaveAttribute('open');
@@ -2451,7 +2447,7 @@ test("At your own address: writes need no notice; Block someone else's entry the
     await openRoot(page, chain);
     await goTo(page, `#/${six}`);
     await expect(row(page, 'spam.txt').locator('.efs-entry-whose')).toHaveText(/0x.+'s/);
-    await press(entries(page).locator('wa-button.efs-new-folder'));
+    await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('notes');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     // The place is named by its address, never "Root".
@@ -2815,7 +2811,7 @@ for (const [how, pressTwice] of Object.entries(DOUBLE_PRESSES)) {
     );
     try {
       await openRoot(page, chain);
-      await press(entries(page).locator('wa-button.efs-new-folder'));
+      await addNew(page, 'efs-new-folder');
       await dialog(page).locator('wa-input.efs-folder-name input').fill(name);
       await press(dialog(page).locator('wa-button.efs-folder-review'));
       await expect(send(page)).toBeVisible();

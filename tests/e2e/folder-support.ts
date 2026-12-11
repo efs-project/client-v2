@@ -15,6 +15,41 @@ export const row = (page: Page, name: string) =>
 export const dialog = (page: Page) => page.locator('efs-files-listing wa-dialog.efs-folder-save');
 export const send = (page: Page) => dialog(page).locator('wa-button.efs-folder-send');
 
+/** What the Files pane's Add menu holds, by its item's class, in the menu's order. */
+export const ADD_ITEMS = [
+  'efs-new-folder',
+  'efs-new-file',
+  'efs-upload',
+  'efs-start-poll',
+] as const;
+export type AddItem = (typeof ADD_ITEMS)[number];
+/** The Files pane's Add button (the menu's trigger). */
+export const addButton = (page: Page) =>
+  entries(page).locator('wa-dropdown.efs-add-menu > wa-button.efs-add');
+export const addItem = (page: Page, item: AddItem) =>
+  entries(page).locator(`wa-dropdown.efs-add-menu > wa-dropdown-item.${item}`);
+
+/** Chooses `item` from the Files pane's Add menu, by pointer. */
+export async function addNew(page: Page, item: AddItem): Promise<void> {
+  await press(addButton(page));
+  await expect(addItem(page, item)).toBeVisible();
+  await press(addItem(page, item));
+}
+
+/**
+ * Chooses `item` from the Add menu by keyboard: Enter on Add opens the menu with its first item
+ * focused, the arrow keys move down to `item`, Enter chooses it.
+ */
+export async function addByKeys(page: Page, item: AddItem): Promise<void> {
+  await addButton(page).focus();
+  await expect(addButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(addItem(page, ADD_ITEMS[0])).toBeFocused();
+  for (let i = 0; i < ADD_ITEMS.indexOf(item); i++) await page.keyboard.press('ArrowDown');
+  await expect(addItem(page, item)).toBeFocused();
+  await page.keyboard.press('Enter');
+}
+
 /**
  * New files and folders get a random CREATE salt, which is in the planner's reads and the signed
  * transaction: a replay can only match a recording if the page draws the same bytes. So this spec
