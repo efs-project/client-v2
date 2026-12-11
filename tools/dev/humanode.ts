@@ -308,11 +308,14 @@ export async function seedHumanode(
  * (<place words>/talk/<folded poll stem>), from the poll step's place and file name in seed.json.
  */
 async function postComments(chain: Chain, efs: import('@efs/sdk').Efs): Promise<void> {
-  const [{ createWriter, memoryJournal }, { planTextTag }, naming] = await Promise.all([
-    import('@efs/sdk/actions'),
-    import('@efs/sdk/tags'),
-    loadThreadNaming(),
-  ]);
+  const [{ createWriter, memoryJournal }, { planTextTag }, naming, { loadWordFold }] =
+    await Promise.all([
+      import('@efs/sdk/actions'),
+      import('@efs/sdk/tags'),
+      loadThreadNaming(),
+      import('@efs/sdk'),
+    ]);
+  await loadWordFold();
   const seed = loadSeed(HUMANODE_CONTENT, HUMANODE_NAMES);
   const step = (id: string) => {
     const s = seed.steps.find((x) => x.id === id);

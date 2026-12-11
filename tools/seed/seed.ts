@@ -366,6 +366,8 @@ async function main(): Promise<void> {
     realmId: string;
     chain?: { feeSchedule?: string; baseFee?: { fixed?: string } };
   };
+  // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
+  await (await import('@efs/sdk')).loadWordFold();
   const seed = loadSeed(values.content);
   const rpcText = values.rpc ?? process.env.EFS_SEED_RPC;
   if (!rpcText) stop('--rpc URL (or the EFS_SEED_RPC variable) is required');

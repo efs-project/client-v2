@@ -78,11 +78,13 @@ export async function seedArcade(
   uiRoute: (link: string) => string,
   names: ArcadeNames = DEFAULT_NAMES,
 ): Promise<ArcadeLinks> {
-  const seed = loadSeed(ARCADE_CONTENT, names);
-  const [{ createEfs, link, suggestLens }, { memoryJournal }] = await Promise.all([
+  const [{ createEfs, link, loadWordFold, suggestLens }, { memoryJournal }] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/actions'),
   ]);
+  // A non-ASCII path word is folded as the seed is read (content.ts): the fold first.
+  await loadWordFold();
+  const seed = loadSeed(ARCADE_CONTENT, names);
   const rpc = rpcTo(chain.rpcUrl);
   const curator = (index: number): CuratorSetup => {
     const account = chain.accounts.unlocked[index]?.toLowerCase();
@@ -164,10 +166,13 @@ export async function seedPack(
   /** The curators' names in the pack's text (`demo:humanode` passes its editors' persona names). */
   names: ArcadeNames = DEFAULT_NAMES,
 ): Promise<Record<string, string>> {
-  const [{ POLL_ARTIFACTS }, { memoryJournal }] = await Promise.all([
+  const [{ POLL_ARTIFACTS }, { memoryJournal }, { loadWordFold }] = await Promise.all([
     import('../seed/poll/contracts.ts'),
     import('@efs/sdk/actions'),
+    import('@efs/sdk'),
   ]);
+  // A non-ASCII path word is folded as the seed is read (content.ts): the fold first.
+  await loadWordFold();
   const rpc = rpcTo(chain.rpcUrl);
   const countRpc = countChain ? rpcTo(countChain.rpcUrl) : undefined;
   const factory = POLL_ARTIFACTS.factory.address;
