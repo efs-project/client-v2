@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ADDRESS_INPUT,
   addTo,
-  controlNames,
+  chipNames,
   lensCap,
   moveTo,
+  namesThatFit,
+  ownList,
   removeFrom,
   sameList,
   viewSource,
@@ -16,9 +18,11 @@ describe('viewSource: link > yours > site > deployment', () => {
   it('a link that carries a Lens wins over everything, for that link', () => {
     expect(viewSource({ link: [p(1)], mine: [p(2)], site: [p(3)] })).toBe('link');
   });
-  it("the person's own list wins over the site's, an empty one too", () => {
+  it("the person's own list wins over the site's; an empty one (everyone, unreadable yet) is no choice", () => {
     expect(viewSource({ mine: [p(2)], site: [p(3)] })).toBe('yours');
-    expect(viewSource({ mine: [], site: [p(3)] })).toBe('yours');
+    expect(viewSource({ mine: [], site: [p(3)] })).toBe('site');
+    expect(ownList([])).toBeUndefined();
+    expect(ownList([p(1)])).toEqual([p(1)]);
   });
   it("the site's list, else the deployment's own", () => {
     expect(viewSource({ site: [p(3)] })).toBe('site');
@@ -68,15 +72,24 @@ describe('editing the order', () => {
   });
 });
 
-describe('the control names', () => {
-  it('you first while connected, then the list without you, the rest as a count', () => {
-    expect(controlNames([p(1), p(2), p(3)], undefined)).toEqual({
-      you: false,
-      named: [p(1), p(2)],
-      more: 1,
-    });
-    expect(controlNames([p(1), p(2), p(3)], p(2))).toEqual({ you: true, named: [p(1)], more: 1 });
-    expect(controlNames([], undefined)).toEqual({ you: false, named: [], more: 0 });
+describe('the chip names', () => {
+  it('the list without you, in order', () => {
+    expect(chipNames([p(1), p(2), p(3)], undefined)).toEqual([p(1), p(2), p(3)]);
+    expect(chipNames([p(1), p(2), p(3)], p(2))).toEqual([p(1), p(3)]);
+    expect(chipNames([], undefined)).toEqual([]);
+  });
+  it('names first, as many as fit, then "+N"; always the first, none for no names', () => {
+    const fit = (count: number, room: number) =>
+      namesThatFit({ count, room, name: () => 100, gap: 10, more: () => 30 });
+    // 100 + 10 + 30 = 140: one name and "+2" fit 150; two names and "+1" need 250.
+    expect(fit(3, 150)).toBe(1);
+    expect(fit(3, 250)).toBe(2);
+    // All three need no count: 320.
+    expect(fit(3, 320)).toBe(3);
+    expect(fit(3, 319)).toBe(2);
+    // Too narrow even for one: the first, cut.
+    expect(fit(3, 20)).toBe(1);
+    expect(fit(0, 500)).toBe(0);
   });
 });
 

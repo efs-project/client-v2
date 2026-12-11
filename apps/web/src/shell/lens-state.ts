@@ -11,11 +11,13 @@
 // falls back to the default reads the person's list. Connected, "you" come first in every place
 // read (folder-model.ts placeLens, topic.ts tagLens, object-kind.ts readLens): unchanged here.
 //
-// Only `import type` from the SDK: this is startup code.
-
-import type { Efs } from '@efs/sdk';
-import { authorLabel } from '../apps/files/who.ts';
-import type { AccountNames } from '../platform/account-names.ts';
+// Nothing from the SDK, not even its types: this is startup code, and the names come from the one
+// lookup (platform/account-names.ts, through apps/files/who.ts authorLabel) where they're shown.
+//
+// An empty list means everyone (James: a blank list is everyone, newest file wins). The SDK can't
+// read that yet: everyone isn't a Lens principal, and its reads refuse an empty Lens (MISUSE "a
+// Lens names at least one principal"). So an empty list is never saved (the editor says why, and
+// Reset goes back to this site's view), and one found stored counts as no choice (ownList).
 
 export type ViewSource = 'link' | 'yours' | 'site' | 'deployment';
 
@@ -23,24 +25,31 @@ export type ViewSource = 'link' | 'yours' | 'site' | 'deployment';
 export function viewSource(o: {
   /** The link's own Lens, when it carries one. */
   readonly link?: readonly string[] | undefined;
-  /** The person's own list (Settings), when they chose one; empty is a choice. */
+  /** The person's own list (Settings), when they chose one (an empty one isn't: ownList). */
   readonly mine?: readonly string[] | undefined;
   /** This site's lens list (efs.config.json), when it has one. */
   readonly site?: readonly string[] | undefined;
 }): ViewSource {
   if (o.link) return 'link';
-  if (o.mine) return 'yours';
+  if (ownList(o.mine)) return 'yours';
   if (o.site?.length) return 'site';
   return 'deployment';
 }
 
-/** LensReader's own limit when a deployment names none (MAX_PRINCIPALS). */
-export const DEFAULT_MAX_LENS = 64;
+/**
+ * The person's own list as the SDK's default Lens takes it: undefined for none, and for an empty
+ * one, which would mean everyone, a view the SDK can't read yet (see above).
+ */
+export function ownList(mine: readonly string[] | undefined): readonly string[] | undefined {
+  return mine && mine.length > 0 ? mine : undefined;
+}
 
 /**
- * How many accounts the person's list may hold: what a view reads at most (the deployment's
- * `limits.maxLensPrincipals`), less the two every place read adds before it (you, then the
- * folder's or address's owner), so no folder's view is ever refused as too wide.
+ * How many accounts the person's list may hold: what the reader reads a view at most (the SDK's
+ * `efs.deployment.limits.maxLensPrincipals`: the deployment document's, else LensReader's
+ * MAX_PRINCIPALS, 64), less the two every place read adds before it (you, then the folder's or
+ * address's owner), so no folder's view is ever refused as too wide. No second constant here: the
+ * limit is read from the SDK instance, and without one nothing is added.
  */
 export function lensCap(maxLensPrincipals: number): number {
   return Math.max(0, maxLensPrincipals - 2);
@@ -86,32 +95,35 @@ export function sameList(a: readonly string[], b: readonly string[]): boolean {
 export const ADDRESS_INPUT = /^0x[0-9a-fA-F]{40}$/;
 
 /**
- * An account as the view control and editor name it: today who.ts authorLabel (a dev persona's
- * name and short address, else the short address, else a short id). The one call site for the
- * name lookup: a richer lookup replaces this body and nothing else.
+ * The accounts the chip names, in the list's order: the list without "you" (connected, you come
+ * first everywhere anyway, so naming you would only crowd out the names the person chose).
  */
-export function accountName(
-  efs: Efs | undefined,
-  principal: string,
-  names: AccountNames | undefined,
-): string {
-  return authorLabel(efs, principal, undefined, names);
+export function chipNames(list: readonly string[], you: string | undefined): readonly string[] {
+  return you ? removeFrom(list, you) : [...list];
 }
 
 /**
- * The accounts the control names, in order: "you" first while connected (`you` is the reader's
- * principal), then the list without them. `shown` of them by name, the rest as a count.
+ * How many of the chip's names fit in `room` (px), names first, then "+N" for the rest: as many
+ * whole names as fit with their separators and the count after them, and always at least the
+ * first (cut with an ellipsis where even it doesn't fit). `name(i)` is name i's width, `gap` a
+ * separator's, `more(n)` the width of "+n". 0 only for no names.
  */
-export function controlNames(
-  list: readonly string[],
-  you: string | undefined,
-  shown = 2,
-): { readonly you: boolean; readonly named: readonly string[]; readonly more: number } {
-  const rest = you ? removeFrom(list, you) : [...list];
-  const room = Math.max(0, shown - (you ? 1 : 0));
-  return {
-    you: you !== undefined,
-    named: rest.slice(0, room),
-    more: Math.max(0, rest.length - room),
-  };
+export function namesThatFit(o: {
+  readonly count: number;
+  readonly room: number;
+  readonly name: (i: number) => number;
+  readonly gap: number;
+  readonly more: (n: number) => number;
+}): number {
+  if (o.count === 0) return 0;
+  let used = 0;
+  let fit = 0;
+  for (let i = 0; i < o.count; i++) {
+    const width = used + (i > 0 ? o.gap : 0) + o.name(i);
+    const rest = o.count - (i + 1);
+    if (width + (rest > 0 ? o.gap + o.more(rest) : 0) > o.room) break;
+    used = width;
+    fit = i + 1;
+  }
+  return Math.max(1, fit);
 }

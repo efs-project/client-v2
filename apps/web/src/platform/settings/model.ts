@@ -200,7 +200,8 @@ export interface NetworkOverrides {
    * ids (0x and 64 hex, lowercase), first wins, as the SDK gives them (a row's author,
    * `efs.lens.principalOf` of a typed address). It replaces this site's default view (the site's
    * lens list and the deployment's own default Lens) until "Reset to this site's view" removes it.
-   * Empty is a choice too: nobody's view but yours and each place's owner. Local only.
+   * An empty one would mean everyone, which the SDK can't read yet: the editor never saves one, and
+   * one found here counts as no choice (shell/lens-state.ts ownList). Local only.
    */
   readonly lens?: readonly string[];
 }
