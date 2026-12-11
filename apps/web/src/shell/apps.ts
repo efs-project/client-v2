@@ -48,10 +48,17 @@ export interface ViewDescriptor {
    */
   readonly minRem?: number;
   /**
-   * How the view takes width side by side, as Material 3's panes do: a `list` keeps a width of its
-   * own (the fixed pane, 412 px at large widths, or its minimum if that is wider; the person can
-   * drag it) and a `reading` view takes what is left, shared with the other reading views. A
-   * reading view keeps its own text to a readable line length (app.css). Default `reading`.
+   * The widest the view takes side by side, in rem, when it can't use more (prose: a summary, a
+   * README, a poll, near its 70ch measure). None: it may take whatever the others leave. The
+   * person can still drag it up to this.
+   */
+  readonly maxRem?: number;
+  /**
+   * How the view takes width side by side, as Material 3's list-detail panes do: beside a detail
+   * (a `reading` view with no `maxRem`), a `list` keeps a width of its own (the fixed pane, 412 px,
+   * or its minimum if that is wider; the person can drag it) and the detail takes the rest; with
+   * no detail shown, the list takes the rest. The others share what is left up to their caps
+   * (shell/pane-widths.ts). Default `reading`.
    */
   readonly role?: PaneRole;
   /** Creates the view's element. Called once per pane; the element lives in `scope`. */

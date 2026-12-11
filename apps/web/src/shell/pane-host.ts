@@ -4,12 +4,13 @@
 // element is created the first time it is shown and then kept, moved between arrangements, so its
 // state survives.
 //
-// Side by side, widths follow each view's role, as Material 3's panes do: a list keeps a width of
-// its own (412 px, M3's fixed pane at large widths, or its minimum if wider) and reading views
-// share what is left (M3's flexible panes). Widths are in rem, so they follow the person's text
-// size, and the panes are laid out again when the host's width changes. Each 4px divider takes its
-// width from the panes, so it is counted wherever they are measured. A divider the person has
-// moved (by pointer or keyboard) keeps that width, in pixels, for the session.
+// Side by side, widths follow each view's role and cap (pane-widths.ts): prose views never take
+// more than their cap (`maxRem`); beside a detail, a list keeps a width of its own (412 px, M3's
+// list-detail) and the detail takes the rest; with none, the list does. Widths are in rem, so they
+// follow the person's text size, and the panes are laid out again when the host's width changes.
+// Each 4px divider takes its width from the panes, so it is counted wherever they are measured.
+// Every divider moves, by pointer or keyboard, between the floors and the cap of the panes on its
+// sides; a divider the person has moved keeps that width, in pixels, for the session.
 //
 // A view the app says has nothing to show (`hiddenViews`, the app's `hidden`) isn't shown at all:
 // no pane, no tab, and its element isn't created until it is first shown (James, 2026-12-10:
@@ -166,7 +167,8 @@ export class EfsPaneHost extends EfsElement {
 
   #fit(view: string): PaneFit {
     const descriptor = this.views?.get(view);
-    return { min: descriptor?.minRem ?? MIN_PANE_REM, role: descriptor?.role ?? 'reading' };
+    const fit = { min: descriptor?.minRem ?? MIN_PANE_REM, role: descriptor?.role ?? 'reading' };
+    return descriptor?.maxRem === undefined ? fit : { ...fit, max: descriptor.maxRem };
   }
 
   #slotFit(slot: Slot): PaneFit {
@@ -222,10 +224,15 @@ export class EfsPaneHost extends EfsElement {
 
   /**
    * start | (start | (start | end)), across `width` rem. Each divider gives the slot before it its
-   * width by role (paneWidths), or the width the person dragged it to, clamped so every slot keeps
-   * its floor; the rest is laid out again across what is left. Each divider takes its width from
-   * the slots: they are laid out in what the dividers leave. A list's side of a divider is the
-   * split's primary side, so it keeps its width while the window or another divider moves.
+   * width (paneWidths), or the width the person dragged it to, clamped so every slot keeps its
+   * floor and the slot before it its cap; the rest is laid out again across what is left. Each
+   * divider takes its width from the slots: they are laid out in what the dividers leave. The main
+   * pane (the one that takes what is left) is always the last, so when the window or a divider
+   * moves, every slot before it keeps its width and the main pane takes the difference: the host
+   * lays every split out again itself. No split has a `primary` side: Web Awesome would move its
+   * divider on a resize and say so with the event a person's move makes (`wa-reposition`), and the
+   * host took that for the person's choice (the stale widths of 2026-12-10). Web Awesome draws the
+   * start side at `position`% less half a divider.
    */
   #split(slots: readonly Slot[], width: number, depth = 0): unknown {
     const [first, ...rest] = slots;
@@ -242,25 +249,22 @@ export class EfsPaneHost extends EfsElement {
       Math.max(
         moved === undefined
           ? (paneWidths(fits, width - divider * rest.length)[0] ?? 0)
-          : moved / this.#rem(),
+          : Math.min(moved / this.#rem(), firstFit.max ?? Number.POSITIVE_INFINITY),
         firstFit.min,
       ),
       width - divider - floorRest,
     );
-    const position = width > 0 ? Math.min(100, Math.max(0, (firstWidth / width) * 100)) : 50;
+    const position =
+      width > 0 ? Math.min(100, Math.max(0, ((firstWidth + divider / 2) / width) * 100)) : 50;
     this.#rendered.set(key, position);
-    const lone = rest.length === 1 ? fits[1] : undefined;
-    const primary = firstFit.role === 'list' ? 'start' : lone?.role === 'list' ? 'end' : undefined;
-    // Web Awesome clamps its primary panel (the start one when there is none).
-    this.#clamps.set(
-      depth,
-      primary === 'end' && lone
-        ? { min: `${lone.min}rem`, max: `calc(100% - ${firstFit.min}rem - ${DIVIDER_PX}px)` }
-        : { min: `${firstFit.min}rem`, max: `calc(100% - ${floorRest}rem - ${DIVIDER_PX}px)` },
-    );
+    // Web Awesome clamps the start panel between --min and --max, by pointer and keys.
+    const room = `calc(100% - ${floorRest}rem - ${DIVIDER_PX}px)`;
+    this.#clamps.set(depth, {
+      min: `${firstFit.min}rem`,
+      max: firstFit.max === undefined ? room : `min(${firstFit.max}rem, ${room})`,
+    });
     return html`<wa-split-panel
       position=${position}
-      primary=${primary ?? nothing}
       class="efs-split"
       data-depth=${depth}
       @wa-reposition=${(event: Event) => this.#onReposition(event, key)}
@@ -272,8 +276,9 @@ export class EfsPaneHost extends EfsElement {
 
   /**
    * A divider moved. If it isn't where it was last rendered, the person moved it (a pointer or
-   * the keyboard): it keeps that width from now on. Rendering a new position fires this too, at
-   * that position, which is not a move. A nested divider's event bubbles here; only its own counts.
+   * the keyboard): it keeps that width from now on, within its floor and cap, and the splits after
+   * it are laid out again across what is left. Rendering a new position fires this too, at that
+   * position, which is not a move. A nested divider's event bubbles here; only its own counts.
    */
   #onReposition(event: Event, key: string): void {
     if (event.target !== event.currentTarget) return;
@@ -281,11 +286,13 @@ export class EfsPaneHost extends EfsElement {
     const position = split.position;
     const rendered = this.#rendered.get(key);
     if (rendered === undefined || Math.abs(position - rendered) < 0.5) return;
-    // The slot before the divider, as wide as the person made it, from the position itself: the
-    // panel's own box isn't laid out at its new width yet when this fires.
-    const px = (position / 100) * split.getBoundingClientRect().width;
+    // The slot before the divider, as wide as the person made it, from the position itself (less
+    // half a divider, as Web Awesome draws it): the panel's own box isn't laid out at its new width
+    // yet when this fires.
+    const px = (position / 100) * split.getBoundingClientRect().width - DIVIDER_PX / 2;
     this.#moved.set(key, px);
     this.#rendered.set(key, position);
+    this.requestUpdate();
   }
 
   /** After a switch, focus goes back to what had it if moving the panes dropped it. */
