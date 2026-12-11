@@ -357,6 +357,11 @@ export class EfsFilesTopic extends EfsElement {
    */
   #lens(efs: Efs, place: PlaceLink, reader: string | undefined): Lens {
     if (place.lens) return tagLens(efs, place.lens, reader);
+    return this.#ownLens(efs, place, reader);
+  }
+
+  /** The reader's own Lens here, whatever the link carries (`#lens` without the link's). */
+  #ownLens(efs: Efs, place: PlaceLink, reader: string | undefined): Lens {
     if (place.status === 'home') {
       return efs.lens.place({
         ...(reader ? { reader: reader as never } : {}),
@@ -505,11 +510,16 @@ export class EfsFilesTopic extends EfsElement {
       // (subpaths.ts). Only a tag with no path lists them here.
       if (place.status === 'topic' && !place.words && !signal.aborted)
         await this.#readChildren(efs, target, signal);
-      if (!signal.aborted) await this.#readNames(efs, first, lens, signal);
+      if (!signal.aborted) await this.#readNames(efs, first, place, lens, signal);
       if (place.status === 'topic' && !signal.aborted) {
-        const langs = readerLangs(this.host.translator.locale);
-        const segments = await readTopicName(efs, place.segments, lens, langs, signal);
-        if (!signal.aborted) this.#segments.set(segments);
+        // The tag's shown name: never read in a Lens the link brought (not the reader's), as on a
+        // word's page and in a file's Tags. A link's author chose that Lens, so a label in it would
+        // let a link name the tag its reader sees, even on the line beside the title: the words.
+        if (!place.lens) {
+          const langs = readerLangs(this.host.translator.locale);
+          const segments = await readTopicName(efs, place.segments, lens, langs, signal);
+          if (!signal.aborted) this.#segments.set(segments);
+        }
         // Yours, for "Name this tag" (to change or remove): read only when you're connected.
         if (reader && !signal.aborted) {
           const mine = await readMyLabel(efs, place.segments, reader, this.#lang(), signal);
@@ -558,7 +568,7 @@ export class EfsFilesTopic extends EfsElement {
       this.#restarted = false;
       this.#state.set(next);
       await this.#readPaths(efs, next, run.signal);
-      if (!run.signal.aborted) await this.#readNames(efs, next, lens, run.signal);
+      if (!run.signal.aborted) await this.#readNames(efs, next, place, lens, run.signal);
     } catch (error) {
       if (run.signal.aborted) return;
       console.error(error);
@@ -1015,15 +1025,22 @@ export class EfsFilesTopic extends EfsElement {
     void this.#readChildren(efs, this.#target(place), run.signal);
   }
 
-  /** Names for the shown rows' files (fileNames), each read once; a row without one keeps its id. */
+  /**
+   * Names for the shown rows' files (fileNames), each read once; a row without one keeps its id.
+   * In the list's Lens, each row's tagger's own name first. Under a Lens the link brought, the link
+   * chose those taggers and that Lens, so neither names a file: the creator's name, else the first
+   * author's in the reader's own Lens (`lens` is the list's: undefined for Unfiltered).
+   */
   async #readNames(
     efs: Efs,
     s: TopicListState,
+    place: PlaceLink,
     lens: Lens | undefined,
     signal: AbortSignal,
   ): Promise<void> {
     if (s.phase !== 'page') return;
-    const found = await readFileNames(efs, s.rows, this.#names.get(), lens, signal);
+    const names = place.lens && lens ? this.#ownLens(efs, place, readerOf(this.host)) : lens;
+    const found = await readFileNames(efs, s.rows, this.#names.get(), names, signal, !place.lens);
     if (signal.aborted || found.size === 0) return;
     this.#names.set(new Map([...this.#names.get(), ...found]));
   }
@@ -1298,7 +1315,8 @@ export class EfsFilesTopic extends EfsElement {
         ${
           isTopic
             ? tRich(t, 'files.topic.title', {
-                // A Lens the link brought (not the reader's) never relabels the title: its words.
+                // A Lens the link brought (not the reader's) never names the tag: its words (no
+                // name is read in it, #load).
                 path: place.lens ? pathParts(place.segments) : this.#shownPath(place.segments),
               })
             : t('files.home.title', { address: shownAddress })
@@ -1307,9 +1325,9 @@ export class EfsFilesTopic extends EfsElement {
       ${
         // A label or typed form shown in place of a word: the words stay beside it (they're what
         // the link holds).
-        isTopic && nameDiffers(this.#segments.get())
-          ? html`<p class="efs-quiet efs-topic-words" translate="no" dir=${place.lens ? 'auto' : 'ltr'}>
-              ${visible(place.lens ? this.#shownPath(place.segments) : pathParts(place.segments), t)}
+        isTopic && !place.lens && nameDiffers(this.#segments.get())
+          ? html`<p class="efs-quiet efs-topic-words" translate="no" dir="ltr">
+              ${visible(pathParts(place.segments), t)}
             </p>`
           : nothing
       }

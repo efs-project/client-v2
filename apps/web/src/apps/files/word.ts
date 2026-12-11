@@ -278,8 +278,10 @@ export class EfsFilesWord extends EfsElement {
     const rows = [...this.#groups.get().values()].flatMap((g) =>
       g.list.phase === 'page' ? g.list.rows.slice(0, GROUP_ROWS) : [],
     );
-    const lens = view === 'raw' ? undefined : tagLens(efs, place.lens, reader);
-    const found = await readFileNames(efs, rows, this.#names.get(), lens, signal);
+    // Not in a Lens the link brought, nor by the taggers it chose: the creator's name, else the
+    // first author's in the reader's own Lens (topic.ts #readNames).
+    const lens = view === 'raw' ? undefined : tagLens(efs, undefined, reader);
+    const found = await readFileNames(efs, rows, this.#names.get(), lens, signal, !place.lens);
     if (signal.aborted || found.size === 0) return;
     this.#names.set(new Map([...this.#names.get(), ...found]));
   }
