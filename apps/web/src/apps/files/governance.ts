@@ -45,6 +45,8 @@ export function askerName(
 export interface PlaceOutcome {
   readonly place: string;
   readonly outcome: SettingOutcome;
+  /** Read right after this person's own vote, change or take-back (EfsFilesPoll.onOutcome). */
+  readonly mine?: true;
 }
 
 /** One sink per setting (SETTING_POLLS): what its poll decided, for the place it decided it in. */
@@ -76,7 +78,29 @@ export class EfsFilesGovernance extends EfsElement {
   /** Nothing to start: the poll reads itself once shown. Kept so every pane starts alike. */
   start(_scope: OwnerScope): void {}
 
-  #onOutcome(place: string, decides: PollDecides, next: SettingOutcome | undefined): void {
+  /**
+   * Brings a setting's poll at this place into view and focuses its heading (the Wiki line's
+   * link to it, with this pane already on screen or just fronted). Nothing when it isn't here.
+   */
+  showPoll(decides: PollDecides): void {
+    const poll = this.querySelector<HTMLElement>(`efs-files-poll[data-decides="${decides}"]`);
+    const title = poll?.querySelector<HTMLElement>('.efs-poll-title');
+    if (!poll || !title) return;
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    poll.scrollIntoView({
+      block: 'start',
+      inline: 'nearest',
+      behavior: smooth ? 'smooth' : 'auto',
+    });
+    title.focus({ preventScroll: true });
+  }
+
+  #onOutcome(
+    place: string,
+    decides: PollDecides,
+    next: SettingOutcome | undefined,
+    mine: boolean,
+  ): void {
     const sink = this.settings?.[decides];
     if (!sink) return;
     const was = sink.get();
@@ -85,7 +109,7 @@ export class EfsFilesGovernance extends EfsElement {
       return;
     }
     if (was?.place === place && sameOutcome(was.outcome, next)) return;
-    sink.set({ place, outcome: next });
+    sink.set({ place, outcome: next, ...(mine ? { mine: true as const } : {}) });
   }
 
   override render() {
@@ -109,9 +133,11 @@ export class EfsFilesGovernance extends EfsElement {
             .nameOf=${(principal: string) => askerName(s.efs, principal, names)}
             .shownBy=${s.poll.author}
             .decides=${decides}
+            data-decides=${decides ?? nothing}
             .onOutcome=${
               decides !== undefined
-                ? (next: SettingOutcome | undefined) => this.#onOutcome(s.place, decides, next)
+                ? (next: SettingOutcome | undefined, mine: boolean) =>
+                    this.#onOutcome(s.place, decides, next, mine)
                 : undefined
             }
           ></efs-files-poll>`;

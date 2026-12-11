@@ -45,7 +45,7 @@ import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
-import { pollsAt, settingRow } from './polls.ts';
+import { type PollDecides, pollsAt, SETTING_POLLS, settingRow } from './polls.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
@@ -131,6 +131,13 @@ interface Shared {
    * the route moves to another link. No pane id goes into a link: the link is the place's own.
    */
   readonly asked: Signal.State<{ readonly link: string; readonly view: OpeningView } | undefined>;
+  /**
+   * Which setting's poll the Wiki's line asked to see: Governance brings it into view and focuses
+   * its heading (a new `seq` each press, so the same link pressed again does it again).
+   */
+  readonly pollAsked: Signal.State<
+    { readonly decides: PollDecides; readonly seq: number } | undefined
+  >;
   /** The folder page on screen, when it is a folder (a shared path counts; a tag's list doesn't). */
   readonly folderPage: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined>;
 }
@@ -161,8 +168,13 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   element.settings = shared.settings;
   // "The poll in Governance": the place's own link, opening on the Governance pane (a tab brought
   // forward where panes are tabs). Pressed again on the same link, it is brought forward again.
-  element.showPoll = (_decides, placeLink) => {
+  // Either way that poll is scrolled into view there and its heading focused (Governance already
+  // on screen at 1512 px and up does nothing visible otherwise: the poll may sit below another).
+  let seq = 0;
+  element.showPoll = (decides, placeLink) => {
     shared.asked.set({ link: placeLink, view: 'governance' });
+    seq += 1;
+    shared.pollAsked.set({ decides, seq });
     const where = host.location.get();
     if (where.kind !== 'realm' || !sameLink(where.link, placeLink)) host.openLink(placeLink);
     else shared.nav.frontAgain();
@@ -191,6 +203,23 @@ function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEleme
     }));
   });
   element.settings = shared.settings;
+  // The Wiki asked to see a poll: once it is rendered and its pane shown (fronted as a tab, or a
+  // new link's listing read), it is brought into view and its heading focused. Frames, not a
+  // timer, and only for a few seconds: a poll that never shows is left alone.
+  effect(scope, () => {
+    const asked = shared.pollAsked.get();
+    if (!asked) return;
+    queueMicrotask(() => shared.pollAsked.set(undefined));
+    let frames = 0;
+    const tryShow = () => {
+      if (scope.signal.aborted) return;
+      const poll = element.querySelector(`efs-files-poll[data-decides="${asked.decides}"]`);
+      const shown = poll?.querySelector('.efs-poll-title')?.getClientRects().length ?? 0;
+      if (shown > 0) element.showPoll(asked.decides);
+      else if (++frames < 300) requestAnimationFrame(tryShow);
+    };
+    requestAnimationFrame(tryShow);
+  });
   element.start(scope);
   return element;
 }
@@ -381,6 +410,9 @@ export const entry: AppEntry = {
       openTag,
       settings: settingSinks(),
       asked: state<{ readonly link: string; readonly view: OpeningView } | undefined>(undefined),
+      pollAsked: state<{ readonly decides: PollDecides; readonly seq: number } | undefined>(
+        undefined,
+      ),
       folderPage: computed(() => {
         const s = shown.get();
         return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
@@ -394,23 +426,27 @@ export const entry: AppEntry = {
         queueMicrotask(() => shared.asked.set(undefined));
     });
     canonicalLinks(host, link, scope);
-    // The folder's look changed (its poll chose another winner here, as after a vote): the Wiki,
-    // where the look is, comes into sight. Said by the winner itself, never polled.
+    // A setting's winner changed here (the look, or the front page) because of this person's own
+    // vote, change or take-back: the Wiki, where both show, comes into sight. A change a re-read
+    // found that nobody here caused (focus, the tab shown again: another window's vote) never
+    // moves a tab, focus or the scroll (PM 2026-12-10): the reader may be mid-sentence elsewhere.
     const reveal = state<RevealRequest | undefined>(undefined);
-    let lastWinner: { readonly place: string; readonly target: string } | undefined;
     let revealSeq = 0;
-    effect(scope, () => {
-      const w = shared.settings.look.get();
-      if (!w || w.outcome.phase !== 'won') return;
-      const now = { place: w.place, target: w.outcome.winner.target };
-      const changed = lookChanged(lastWinner, now);
-      lastWinner = now;
-      if (changed) {
-        revealSeq += 1;
-        const seq = revealSeq;
-        queueMicrotask(() => reveal.set({ view: 'wiki', seq }));
-      }
-    });
+    for (const { decides } of SETTING_POLLS) {
+      let lastWinner: { readonly place: string; readonly target: string } | undefined;
+      effect(scope, () => {
+        const w = shared.settings[decides].get();
+        if (w?.outcome.phase !== 'won') return;
+        const now = { place: w.place, target: w.outcome.winner.target };
+        const changed = lookChanged(lastWinner, now);
+        lastWinner = now;
+        if (changed && w.mine) {
+          revealSeq += 1;
+          const seq = revealSeq;
+          queueMicrotask(() => reveal.set({ view: 'wiki', seq }));
+        }
+      });
+    }
     // What the folder on screen has a pane for: its poll (Governance), its README (the Wiki).
     const parts = computed<FolderParts>(() => {
       const s = shown.get();

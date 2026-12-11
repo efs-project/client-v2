@@ -262,6 +262,16 @@ const WIDTH_PROPERTIES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Whether a theme's cascade layer name is ours (`efs-…`, any part of a dotted name): such a
+ * layer goes, with everything in it. A theme writing `@layer efs-folder-floor { … !important }`
+ * would join the client's wrap floor (folder-view.ts) later in order and beat it, and a sublayer
+ * (`efs-folder-floor.x`) would outrank its important rules too (PM 2026-12-10).
+ */
+export function reservedLayer(name: string): boolean {
+  return name.split('.').some((part) => /^efs-/i.test(part.trim()));
+}
+
+/**
  * A kept width, capped at its container (PM 2026-12-10: the README was cut off mid-word in a
  * narrow Wiki pane; a theme's own width must never do that): `min(value, 100%)`. Undefined: not a
  * width, or nothing to cap (auto, none, 0, a CSS-wide keyword). Null: a size by content
