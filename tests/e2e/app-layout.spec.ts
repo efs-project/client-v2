@@ -84,6 +84,20 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
     expect(await pageScroll()).toBe(0);
     chain.step('At 1440 px the page never scrolls; Files scrolls in its own pane');
 
+    // As tabs (600 px: one pane at a time), the mouse wheel over a tabbed view scrolls it (James
+    // 2026-12-11: it didn't, a body inside the tab panel holding the wheel's scroll chain).
+    await page.setViewportSize({ width: 600, height: 600 });
+    await page.getByRole('tab', { name: 'Files' }).click();
+    const panel = page.locator('efs-pane-host wa-tab-panel[active]');
+    await expect.poll(() => panel.evaluate((p) => p.scrollHeight > p.clientHeight)).toBe(true);
+    const box = await panel.boundingBox();
+    if (!box) throw new Error('tab panel not laid out');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 400);
+    await expect.poll(() => panel.evaluate((p) => p.scrollTop)).toBeGreaterThan(0);
+    expect(await pageScroll()).toBe(0);
+    chain.step('As tabs, the mouse wheel scrolls the view in front');
+
     // 1512 px: Overview | Wiki | Files, each at its ideal width or more. By default the Overview
     // (a couple of lines) is narrow and the Wiki wide (PM 2026-12-10), yet both dividers drag:
     // neither default is a cap or a floor (James: a pane that "literally can't be resized").

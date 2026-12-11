@@ -204,6 +204,15 @@ main.efs-main {
     block-size: auto;
     min-block-size: 100%;
   }
+
+  /* As a tab, the panel is the one scroller: the pane's body is plain flow, not a second scroll
+     container. A body that scrolls nothing but contains overscroll ends a wheel's scroll chain
+     there, so the panel under it never moved (James 2026-12-11: the mouse wheel didn't scroll a
+     tabbed view). */
+  .efs-pane-tabs > wa-tab-panel > .efs-pane > .efs-pane-body {
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
 }
 
 .efs-center {
