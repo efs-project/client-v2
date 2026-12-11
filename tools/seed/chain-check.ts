@@ -36,8 +36,9 @@ const KEPT = "Nothing was sent, and the state folder is kept as it is (it is the
  * Before a run sends: the node is on the deployment's chain, and it has seen the last transaction the
  * state folder records.
  * - A reset chain (or another network) is confirmed ONLY by the deployment document's genesis: the
- *   block it names (`genesis.blockNumber`) must have its hash (`genesis.blockHash`), read twice, both
- *   reads agreeing. Then the run stops, saying so.
+ *   block it names (`genesis.blockNumber`) answered with ANOTHER, non-null hash, the same one at two
+ *   reads. No block there (twice) is "can't say" (a node still syncing); two reads that disagree are
+ *   "answers inconsistently". Each stops by name, and neither ever says reset.
  * - An RPC error is read again (`tries` times, `gapMs` apart); one that persists stops with "couldn't
  *   read", never "reset".
  * - No receipt for the last recorded transaction on the right chain, asked `tries` times: the node is
@@ -69,13 +70,22 @@ export async function chainCheck(o: {
     if (!one.ok)
       return `Couldn't read block ${at} from --rpc (${over}: ${one.error}). ${KEPT} Run again when the node answers.`;
     if (one.value !== want) {
-      // A different hash is read again before it is believed: one backend's answer proves nothing.
+      // Anything but the genesis hash is read again before anything is concluded: one answer from
+      // one backend proves nothing.
       await new Promise((r) => setTimeout(r, gap));
       const two = await readTrying(() => hashAt(at), tries, gap);
       if (!two.ok)
         return `Couldn't read block ${at} from --rpc (${over}: ${two.error}). ${KEPT} Run again when the node answers.`;
+      // The two reads disagree (a hash then another, or a hash and none): the node answers
+      // inconsistently. That is not a reset, whatever either answer was.
+      if (two.value !== one.value)
+        return `This node answered block ${at} as ${one.value ?? 'no block'}, then as ${two.value ?? 'no block'}: it answers inconsistently (a balancer's backends that disagree, or a node catching up). ${KEPT} Run again, or with another RPC of this network.`;
+      // No block at that height, twice: the node can't say (still syncing). Never a reset.
+      if (two.value === null)
+        return `This node has no block ${at} yet (read twice): it may still be syncing. ${KEPT} Run again when the node is synced, or with another RPC of this network.`;
+      // The same other hash, twice: the only answer that is a reset (or another network).
       if (two.value !== want)
-        return `This node's block ${at} is ${two.value ?? 'missing'} (read twice), but the deployment document's genesis is block ${at} with hash ${g.blockHash}: this node is not on the chain the deployment was made on (a reset chain, or another network). ${KEPT} Check --rpc and --deployment.`;
+        return `This node's block ${at} is ${two.value} (read twice), but the deployment document's genesis is block ${at} with hash ${g.blockHash}: this node is not on the chain the deployment was made on (a reset chain, or another network). ${KEPT} Check --rpc and --deployment.`;
     }
   }
   if (!o.lastTx) return undefined;

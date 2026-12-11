@@ -79,12 +79,30 @@ describe('chainCheck (FIX 4)', () => {
     expect(rpc.asked).not.toContain('eth_getTransactionReceipt');
   });
 
-  it('one wrong genesis answer, then the right one: goes on', async () => {
-    const rpc = node({
-      eth_getBlockByNumber: [null, { hash: GENESIS.blockHash }],
-      eth_getTransactionReceipt: [{ status: '0x1' }],
-    });
-    expect(await check(rpc)).toBeUndefined();
+  it('no block at the genesis height, twice: cannot say (still syncing), never a reset', async () => {
+    const rpc = node({ eth_getBlockByNumber: [null] });
+    const stop = await check(rpc);
+    expect(stop).toMatch(
+      /^This node has no block 42 yet \(read twice\): it may still be syncing\. Nothing was sent, and the state folder is kept/,
+    );
+    expect(stop).not.toMatch(/reset|another network|another --state/);
+    expect(rpc.asked).not.toContain('eth_getTransactionReceipt');
+  });
+
+  it('two reads that disagree (a hash, then another; a hash, then none): answers inconsistently, never a reset', async () => {
+    const a = `0x${'ef'.repeat(32)}`;
+    const b = `0x${'12'.repeat(32)}`;
+    for (const [first, second] of [
+      [{ hash: a }, { hash: b }],
+      [{ hash: a }, null],
+      [null, { hash: GENESIS.blockHash }],
+    ]) {
+      const stop = await check(node({ eth_getBlockByNumber: [first, second] }));
+      expect(stop).toMatch(
+        /^This node answered block 42 as .*, then as .*: it answers inconsistently/,
+      );
+      expect(stop).not.toMatch(/reset|another network|another --state/);
+    }
   });
 
   it('a genesis read that keeps erroring stops as unreadable', async () => {
