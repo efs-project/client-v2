@@ -31,6 +31,7 @@ import { type NameRead, nameOf, readFileNames } from './names.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import { READ_ON_PAGES, sameCursor } from './read-again.ts';
 import { placeLink } from './target.ts';
 import {
   kindControl,
@@ -216,18 +217,29 @@ export class EfsFilesWord extends EfsElement {
         : { phase: 'unknown', reason: { code: 'CLIENT_ERROR' } as never };
       // The lens tier is read to its end, and on into everyone's until a row (or the end), as on
       // the tag's own page: a group never stops at the tiers' seam.
+      // At most READ_ON_PAGES pages (then Keep looking, `next` kept); a page that hands back its own
+      // cursor stops as failed.
       const shown = list.phase === 'page' ? list.rows.length : 0;
-      while (
+      for (
+        let pages = 1;
+        pages < READ_ON_PAGES &&
         list.phase === 'page' &&
         list.more === 'idle' &&
         list.next &&
         !isMergedCursor(list.next) &&
-        (list.inLens || list.rows.length === shown)
+        (list.inLens || list.rows.length === shown);
+        pages++
       ) {
-        const on = await read(list.next);
+        const from: TopicCursor = list.next;
+        const on = await read(from);
         if (signal.aborted) return;
         if (!on || pageReadsAgain(on)) break;
-        list = fromTopicPage(on, list);
+        const after = fromTopicPage(on, list);
+        if (after.phase === 'page' && after.next && sameCursor(after.next, from)) {
+          list = { ...list, more: 'failed' };
+          break;
+        }
+        list = after;
       }
       this.#setGroup(id, { words, list });
     }

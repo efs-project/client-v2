@@ -14,7 +14,10 @@
 //   ("Showing N so far"). "No comments yet" only for a COMPLETE read with no rows; anything else
 //   that isn't known says so. UNKNOWN says it couldn't be read (with Try again), never "none".
 // - A failed More keeps the rows shown and says so; a cursor refused or gone stale reads from the
-//   start (read-again.ts). A cursor lives only in this state: never stored, never in a link.
+//   start (read-again.ts), once: a second refusal in a row says it couldn't be read. A cursor
+//   lives only in this state: never stored, never in a link.
+// - Paged, never endless: one load or press reads at most READ_ON_PAGES pages, then stops with
+//   Keep looking (`next` kept); a page that hands back the cursor it was read from fails.
 // - Rows are (author, text record) pairs: the same text by two listed authors is two comments.
 // - A text whose authors weren't all read (authors PARTIAL) says so once, under its last row, with
 //   "Show more": textAuthorsAt from the row's authorsNext adds the further authors as rows of that
@@ -27,7 +30,13 @@
 import type { Efs, Lens } from '@efs/sdk';
 import type { LookupCursor, TextRow, TopicCursor } from '@efs/sdk/tags';
 import { withEveryone } from '../../session/lens-everyone.ts';
-import { readsAgain, unfinishedNext } from './read-again.ts';
+import {
+  NO_PROGRESS,
+  READ_ON_PAGES,
+  readsAgain,
+  sameCursor,
+  unfinishedNext,
+} from './read-again.ts';
 import type { ThreadReason, ThreadSource } from './thread-source.ts';
 
 type Author = NonNullable<TextRow['author']>;
@@ -55,6 +64,11 @@ export type ThreadState =
       readonly frontier?: bigint;
       /** COMPLETE only when the first page alone read the whole thread and the index vouched. */
       readonly coverage: 'COMPLETE' | 'PARTIAL';
+      /**
+       * The last load or press spent its page budget (READ_ON_PAGES) before anything new to show:
+       * its button says Keep looking, not More.
+       */
+      readonly unchecked?: true;
       readonly more:
         | { readonly status: 'idle' }
         | { readonly status: 'loading' }
@@ -88,15 +102,37 @@ type ReadOn =
       readonly next?: TopicCursor;
       readonly frontier?: bigint;
       readonly coverage: 'COMPLETE' | 'PARTIAL';
+      /** The page budget ran out before a page gave something to show (Keep looking). */
+      readonly unchecked?: true;
     }
   | { readonly status: 'failed'; readonly reason: ThreadReason };
+
+/**
+ * The coverage of a listing's last page. WORKAROUND, the client deciding coverage (rule 4), kept in
+ * this one place: sdk-v2 issue "coverage is never COMPLETE across a cursor chain" (sent to the SDK
+ * dev 2026-12-11). textsAt (topicItems' rule, read.js) says COMPLETE only for one call from the
+ * origin, so a page read from a cursor is always PARTIAL, and under EVERYONE the everyone tier is
+ * always read from one (the lens tier's last `next`). Until the SDK reports COMPLETE for a chain
+ * that reached its end, the end of a listing reached from a cursor counts as COMPLETE (pack note
+ * item 4: finished means no `next` after the everyone tier). A page read with no cursor keeps the
+ * SDK's own answer (PARTIAL: INDEX_PARTIAL, or an author list cut). Delete this when the SDK
+ * carries coverage across the chain: use `page.coverage`.
+ */
+export function endCoverage(
+  page: { readonly coverage: 'COMPLETE' | 'PARTIAL' },
+  fromCursor: boolean,
+): 'COMPLETE' | 'PARTIAL' {
+  return fromCursor ? 'COMPLETE' : page.coverage;
+}
 
 /**
  * Reads on from `cursor` (the start when undefined) until there is something to show: the lens
  * tier to its end, then everyone-tier pages until one gives a row, or the listing's end. An
  * everyone-tier page that ran out of its budget before a row (UNKNOWN UNFINISHED) or gave none
- * is read on from at once: neither is a failure, nor a place to stop. Resolves undefined when
- * `signal` aborted. Throws as the source does.
+ * is read on from at once: neither is a failure, nor a place to stop. At most READ_ON_PAGES pages
+ * a call: past them it stops with `next` kept (`unchecked`, Keep looking). A page whose `next` is
+ * the cursor it was read from fails (NO_PROGRESS). Resolves undefined when `signal` aborted.
+ * Throws as the source does.
  */
 async function readOn(
   source: ThreadSource,
@@ -107,22 +143,21 @@ async function readOn(
 ): Promise<ReadOn | undefined> {
   const rows: TextRow[] = [];
   let cursor = from;
-  for (;;) {
+  for (let read = 0; read < READ_ON_PAGES; read++) {
     const page = await source.textsAt(efs, q.words, opts(q, signal, cursor));
     if (signal.aborted) return undefined;
     if (page.status !== 'PRESENT') {
-      const onward = unfinishedNext(page.reason);
+      const onward = unfinishedNext<TopicCursor>(page.reason);
       if (onward === undefined) return { status: 'failed', reason: page.reason };
+      if (sameCursor(onward, cursor)) return { status: 'failed', reason: NO_PROGRESS };
       cursor = onward;
       continue;
     }
     rows.push(...page.rows);
-    // The listing is done when a page has no `next`. A page read with no cursor says itself
-    // whether the index vouched (PARTIAL: INDEX_PARTIAL). One read on from a cursor is never
-    // COMPLETE at this SDK (only a call from the origin is), and under EVERYONE the everyone tier
-    // always is one: its end is the thread's end (the lead's reading of pack note item 4).
+    // The listing is done when a page has no `next`.
     if (!page.next)
-      return { status: 'ok', rows, coverage: cursor === undefined ? page.coverage : 'COMPLETE' };
+      return { status: 'ok', rows, coverage: endCoverage(page, cursor !== undefined) };
+    if (sameCursor(page.next, cursor)) return { status: 'failed', reason: NO_PROGRESS };
     cursor = page.next;
     // The lens tier is read to its end before anything shows (its last page starts everyone's).
     if (page.tier === 'lens' || page.rows.length === 0) continue;
@@ -135,6 +170,15 @@ async function readOn(
       coverage: 'PARTIAL',
     };
   }
+  // The budget is spent: what was read shows (lens-tier rows, if any), and Keep looking reads on
+  // from where this stopped. No frontier of its own: the held one, if any, stays (continueThread).
+  return {
+    status: 'ok',
+    rows,
+    ...(cursor ? { next: cursor } : {}),
+    coverage: 'PARTIAL',
+    unchecked: true,
+  };
 }
 
 /** The first page. Resolves undefined when `signal` aborted. Throws as the source does. */
@@ -150,12 +194,18 @@ export async function startThread(
   return pageOf(mergeRows([], read.rows), read);
 }
 
-function pageOf(rows: readonly ThreadRow[], read: Extract<ReadOn, { status: 'ok' }>): Page {
+function pageOf(
+  rows: readonly ThreadRow[],
+  read: Extract<ReadOn, { status: 'ok' }>,
+  held?: bigint,
+): Page {
+  const frontier = read.frontier ?? (read.unchecked ? held : undefined);
   return {
     phase: 'page',
     rows,
     ...(read.next ? { next: read.next } : {}),
-    ...(read.next && read.frontier !== undefined ? { frontier: read.frontier } : {}),
+    ...(read.next && frontier !== undefined ? { frontier } : {}),
+    ...(read.unchecked && read.next ? { unchecked: true as const } : {}),
     // A read with more to come is never the whole thread, whatever it says; nor is one with a
     // text whose authors weren't all read.
     coverage: read.next || anyAuthorsPartial(rows) ? 'PARTIAL' : read.coverage,
@@ -168,8 +218,9 @@ const anyAuthorsPartial = (rows: readonly TextRow[]): boolean =>
   rows.some((row) => row.authors === 'PARTIAL');
 
 /**
- * "More": read on, the rows merged in (older comments, below). A failure keeps the rows and says
- * why; a cursor refused or gone stale reads from the start, replacing the rows.
+ * "More" (or Keep looking): read on, the rows merged in (older comments, below). A failure keeps
+ * the rows and says why; a cursor refused or gone stale reads from the start once, replacing the
+ * rows (startThread never restarts: a second refusal in a row is UNKNOWN, with Try again).
  */
 export async function continueThread(
   source: ThreadSource,
@@ -187,7 +238,7 @@ export async function continueThread(
   }
   // Past the SDK's de-duplication memory (dedup BOUNDED) a text may come again: mergeRows keeps
   // it from being listed twice either way.
-  return pageOf(mergeRows(state.rows, read.rows), read);
+  return pageOf(mergeRows(state.rows, read.rows), read, state.frontier);
 }
 
 /**
