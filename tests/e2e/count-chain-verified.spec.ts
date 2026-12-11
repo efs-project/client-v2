@@ -454,6 +454,12 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
           'Counted on Humanode.',
           '',
           "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.",
+          // Its discussion doesn't depend on the counter; this poll is in a home, which has no
+          // thread yet (the SDK's fileThread will give it one).
+          '',
+          'Discussion',
+          '',
+          "Discussion isn't available for polls in a personal folder yet.",
         ].join('\n'),
       );
     // Nothing to retry or connect for until the counter is there.
