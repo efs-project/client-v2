@@ -98,8 +98,23 @@ export class EfsFileVersions extends EfsElement {
     return this;
   }
 
+  /**
+   * A read cut off by leaving the page, to start again on return: the pane host moves a view
+   * between arrangements (a pane shown or hidden, a resize), and the move disconnects it. Without
+   * this a section opened just before a move stayed on Loading.
+   */
+  #resume = false;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (!this.#resume) return;
+    this.#resume = false;
+    queueMicrotask(() => void this.#load());
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#resume = this.#state.get().phase === 'loading';
     this.#controller?.abort();
     this.#catchUp.reset();
   }
