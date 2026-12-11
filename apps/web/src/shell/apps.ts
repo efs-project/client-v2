@@ -54,6 +54,11 @@ export interface ViewDescriptor {
    */
   readonly maxRem?: number;
   /**
+   * Its width by default side by side, in rem, when that is less than `maxRem`: it takes no more
+   * where the panes share the width, and the person can still drag it up to `maxRem`.
+   */
+  readonly idealRem?: number;
+  /**
    * How the view takes width side by side, as Material 3's list-detail panes do: beside a detail
    * (a `reading` view with no `maxRem`), a `list` keeps a width of its own (the fixed pane, 412 px,
    * or its minimum if that is wider; the person can drag it) and the detail takes the rest; with

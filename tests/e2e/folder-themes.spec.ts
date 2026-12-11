@@ -184,8 +184,8 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     ).toBe(true);
     chain.step('At 1440 px Files keeps its list width and the themed folder reads in the rest');
 
-    // 1512 px: the Overview, the Wiki, Governance and Files side by side. The Overview (a couple
-    // of lines) keeps its floor; the Wiki gets more, and its themed area wraps to it.
+    // 1512 px: the Overview, the Wiki, Governance and Files side by side. By default the Overview
+    // (a couple of lines) takes its floor; the Wiki gets more, and its themed area wraps to it.
     await page.setViewportSize({ width: 1512, height: 900 });
     await expect(
       page.locator('efs-pane-host wa-split-panel .efs-pane[data-view="wiki"]'),
@@ -204,6 +204,15 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(host(page)).toHaveAttribute('data-themed', '');
     await expect.poll(() => areaOverflows(page)).toBe(false);
     expect(await overflows(page)).toBe(false);
+    // Its default isn't its cap: its divider still moves, as far as the floors of the panes after
+    // it leave room (about 44 px here: Wiki and Governance 16 rem, Files 26).
+    const overviewWas = await paneWidth('overview');
+    await page
+      .locator('efs-pane-host > wa-split-panel[data-depth="0"] > [part~="divider"]')
+      .focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => paneWidth('overview')).toBeGreaterThan(overviewWas + 30);
+    await expect.poll(() => areaOverflows(page)).toBe(false);
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
     chain.step('At 1512 px the Wiki is wider than the Overview, its themed area wrapped');

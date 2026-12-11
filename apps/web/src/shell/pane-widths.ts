@@ -21,6 +21,11 @@ export interface PaneFit {
   readonly min: number;
   readonly role: PaneRole;
   readonly max?: number;
+  /**
+   * Its width by default, in rem, when it is less than its cap: where the panes share the width
+   * it takes no more than this, but the person can still drag it up to its cap (`max`).
+   */
+  readonly ideal?: number;
 }
 
 /**
@@ -55,9 +60,11 @@ export function groupFit(members: readonly PaneFit[]): PaneFit {
   const min = Math.max(0, ...members.map((p) => p.min));
   const caps = members.map((p) => p.max);
   const capped = caps.every((cap) => cap !== undefined);
-  return capped
-    ? { min, role: 'reading', max: Math.max(min, ...(caps as number[])) }
-    : { min, role: 'reading' };
+  if (!capped) return { min, role: 'reading' };
+  const max = Math.max(min, ...(caps as number[]));
+  // A tab may show any member: its default is the widest of theirs (a member with none: its cap).
+  const ideal = Math.max(min, ...members.map((p) => p.ideal ?? p.max ?? 0));
+  return ideal < max ? { min, role: 'reading', max, ideal } : { min, role: 'reading', max };
 }
 
 /**
@@ -68,6 +75,9 @@ export function groupFit(members: readonly PaneFit[]): PaneFit {
  * under its minimum, the lists give way first, down to theirs. If every pane is capped, the last
  * takes what is left anyway: no blank gap. Pure, so the rule is tested on its own.
  */
+/** What a pane takes by default where the panes share the width: its ideal, else its cap. */
+const cap = (p: PaneFit | undefined): number | undefined => p?.ideal ?? p?.max;
+
 export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
   const widths = panes.map(() => 0);
   if (panes.length === 0) return widths;
@@ -94,7 +104,7 @@ export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
     const floored = active.filter((i) => (panes[i]?.min ?? 0) > share);
     const capped = floored.length
       ? []
-      : active.filter((i) => Math.max(panes[i]?.min ?? 0, panes[i]?.max ?? share) < share);
+      : active.filter((i) => Math.max(panes[i]?.min ?? 0, cap(panes[i]) ?? share) < share);
     const settled = floored.length ? floored : capped;
     if (settled.length === 0) {
       for (const i of active) widths[i] = share;
@@ -103,7 +113,7 @@ export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
     }
     for (const i of settled) {
       const p = panes[i];
-      const w = floored.length ? (p?.min ?? 0) : Math.max(p?.min ?? 0, p?.max ?? 0);
+      const w = floored.length ? (p?.min ?? 0) : Math.max(p?.min ?? 0, cap(p) ?? 0);
       widths[i] = w;
       left -= w;
     }

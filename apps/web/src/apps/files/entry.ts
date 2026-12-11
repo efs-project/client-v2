@@ -74,11 +74,12 @@ const MIN_REM = { overview: 15, wiki: 16, governance: 16, files: 26, preview: 18
 const PROSE_MAX_REM = 42;
 
 /**
- * The Overview's cap side by side: its floor. Its summary is a couple of lines, so beside the
- * Wiki it never takes the width the folder's README needs (PM 2026-12-10: at 1512 px the themed
- * README was squeezed while the Overview had room to spare).
+ * The Overview's width by default side by side: its floor. Its summary is a couple of lines, so by
+ * default the Wiki beside it gets the width the folder's README needs (PM 2026-12-10: at 1512 px
+ * the themed README was squeezed while the Overview had room to spare). Its cap stays the prose
+ * cap: the person can drag it as wide as any prose pane.
  */
-const SUMMARY_MAX_REM = MIN_REM.overview;
+const SUMMARY_IDEAL_REM = MIN_REM.overview;
 
 /**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
@@ -398,7 +399,8 @@ export const entry: AppEntry = {
           id: 'overview',
           title: 'files.overview.title',
           minRem: MIN_REM.overview,
-          maxRem: SUMMARY_MAX_REM,
+          maxRem: PROSE_MAX_REM,
+          idealRem: SUMMARY_IDEAL_REM,
           create: (s) => overview(host, shared, s),
         },
       ],

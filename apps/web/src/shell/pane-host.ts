@@ -203,7 +203,11 @@ export class EfsPaneHost extends EfsElement {
   #fit(view: string): PaneFit {
     const descriptor = this.views?.get(view);
     const fit = { min: descriptor?.minRem ?? MIN_PANE_REM, role: descriptor?.role ?? 'reading' };
-    return descriptor?.maxRem === undefined ? fit : { ...fit, max: descriptor.maxRem };
+    if (descriptor?.maxRem === undefined) return fit;
+    const ideal = descriptor.idealRem;
+    return ideal !== undefined && ideal < descriptor.maxRem
+      ? { ...fit, max: descriptor.maxRem, ideal }
+      : { ...fit, max: descriptor.maxRem };
   }
 
   #slotFit(slot: Slot): PaneFit {

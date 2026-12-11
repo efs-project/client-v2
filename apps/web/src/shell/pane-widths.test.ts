@@ -54,6 +54,24 @@ describe('paneWidths', () => {
     expect(b).toBeCloseTo(30);
   });
 
+  it("a pane's ideal is its width by default; its cap stays what a drag may reach", () => {
+    // The File Browser at 1512 px (76.5 rem less three dividers): Overview | Wiki | Governance |
+    // Files. The Overview takes its ideal (its floor), the Wiki and Governance share what Files
+    // (the main pane, at its floor) leaves: the Wiki wider than the Overview.
+    const summary = { min: 15, role: 'reading' as const, max: 42, ideal: 15 };
+    const [o, w, g, f] = paneWidths([summary, prose(16), prose(16), list(26)], 75.75);
+    expect(o).toBe(15);
+    expect(f).toBe(26);
+    expect(w).toBeCloseTo((75.75 - 15 - 26) / 2);
+    expect(g).toBeCloseTo((75.75 - 15 - 26) / 2);
+    // At 1920 px (Overview | Wiki | Files): the Wiki at its cap, Files the rest.
+    const [o2, w2, f2] = paneWidths([summary, prose(16), list(26)], 100.5);
+    expect([o2, w2, f2]).toEqual([15, 42, 43.5]);
+    // A tab group's default is its widest member's (here the Wiki's cap), its cap unchanged.
+    expect(groupFit([summary, prose(16)])).toEqual({ min: 16, role: 'reading', max: 42 });
+    expect(groupFit([summary, summary])).toEqual({ min: 15, role: 'reading', max: 42, ideal: 15 });
+  });
+
   it('never a blank gap: with every pane capped, the last takes the rest', () => {
     expect(paneWidths([prose(15), prose(16)], 100)).toEqual([42, 58]);
     expect(paneWidths([list(20), list(20)], 70)).toEqual([35, 35]);
