@@ -109,9 +109,17 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
 
     // Where Governance is already on screen (1512 px), the front-page poll sits below the look's:
     // the question scrolls it into view and focuses its heading.
-    await page.setViewportSize({ width: 1512, height: 700 });
+    // The window is made shorter than where that poll's heading starts, measured, so it is off
+    // screen in every engine (fonts differ: at 1512×700 WebKit fits both polls).
+    await page.setViewportSize({ width: 1512, height: 900 });
     const title = poll.locator('.efs-poll-title');
     await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
+    const top = await title.evaluate((el) => {
+      // Governance scrolled to its start (an earlier step may have scrolled it).
+      for (let at = el.parentElement; at; at = at.parentElement) at.scrollTop = 0;
+      return el.getBoundingClientRect().top;
+    });
+    await page.setViewportSize({ width: 1512, height: Math.min(700, Math.floor(top) - 40) });
     await expect(title).not.toBeInViewport();
     await press(line(page).locator('.efs-front-poll'));
     await expect(title).toBeFocused();
