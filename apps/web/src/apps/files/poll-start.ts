@@ -1,6 +1,9 @@
-// "Start a poll" (docs/design/start-a-poll.md): the form, in a dialog of its own. It asks for the
-// poll's name, its question, two or more choices (each a file of the folder, as it is now) and who
-// can vote (the gate), then hands the poll file to the folder dialog (folder-save.ts, ask `poll`),
+// "Start a poll" (docs/design/start-a-poll.md): the form, in a dialog of its own. It asks what the
+// poll decides (nothing, or this folder's front page: then its name is the setting's own and its
+// choices are the folder's pages), the poll's name, its question, two or more choices (each a file
+// of the folder, as it is now) and who can vote (the gate), and says how a poll decides (the
+// leading choice applies now; votes can change), then hands the poll file to the folder dialog
+// (folder-save.ts, ask `poll`),
 // which plans it, reviews it with its place and cost, and sends it through the save banner, as
 // New text file and Upload do. The new poll then shows in Governance (polls.ts).
 //
@@ -26,7 +29,10 @@ import {
   type ChoiceFile,
   checkDraft,
   choiceCeiling,
+  draftFileName,
   draftPoll,
+  filesFor,
+  frontPageOffer,
   type GateChoices,
   gateChoices,
   moveChoice,
@@ -34,8 +40,10 @@ import {
   type PollShown,
   pollChecker,
   pollFileName,
+  type StartDecides,
   type StartGate,
 } from './poll-start-model.ts';
+import { WIKI_POLL } from './polls.ts';
 
 /** The poll is ready to review: the folder dialog takes it from here (listing.ts). */
 export const POLL_START_EVENT = 'efs-poll-start';
@@ -49,6 +57,8 @@ export interface PollStartAsk {
   /** A shared path nobody has named anything at yet: the poll registers it. */
   readonly newPath?: boolean;
   readonly files: readonly ChoiceFile[];
+  /** The folder already shows a front-page poll (`wiki.poll.json`): a second isn't offered. */
+  readonly frontPagePoll?: boolean;
 }
 
 interface Loaded {
@@ -64,6 +74,7 @@ type Scoping =
   | { readonly phase: 'failed'; readonly network: string };
 
 const emptyDraft = (): PollDraft => ({
+  decides: 'nothing',
   name: '',
   question: '',
   choices: [
@@ -151,6 +162,22 @@ export class EfsFilesPollStart extends EfsElement {
     const d = this.#draft.get();
     this.#edit({
       choices: d.choices.map((c, i) => (i === index ? { ...c, ...next } : c)),
+    });
+  }
+
+  /**
+   * What the poll decides. A front-page poll's choices are pages: a choice standing for another
+   * file is cleared (its words kept), so nothing the person can't see is handed on.
+   */
+  #setDecides(decides: StartDecides, files: readonly ChoiceFile[]): void {
+    const d = this.#draft.get();
+    if (d.decides === decides) return;
+    const allowed = new Set(filesFor(files, decides).map((f) => f.revision));
+    this.#edit({
+      decides,
+      choices: d.choices.map((c) =>
+        c.target !== undefined && !allowed.has(c.target) ? { ...c, target: undefined } : c,
+      ),
     });
   }
 
@@ -248,7 +275,7 @@ export class EfsFilesPollStart extends EfsElement {
     this.#tried.set(true);
     const ask = this.#ask.get();
     if (!ask) return;
-    const check = checkDraft(this.#draft.get(), loaded);
+    const check = checkDraft(this.#draft.get(), { ...loaded, pages: pagesOf(ask.files) });
     if (!check.ok) {
       this.#said.set(this.host.translator.t('files.pollStart.fix'));
       await this.updateComplete;
@@ -269,9 +296,10 @@ export class EfsFilesPollStart extends EfsElement {
       folder: ask.folder,
       folderName: ask.folderName,
       ...(ask.newPath ? { newPath: true } : {}),
-      name: pollFileName(draft.name),
+      name: draftFileName(draft),
       bytes,
       shown: {
+        ...(draft.decides === 'front-page' ? { decides: 'front-page' as const } : {}),
         question: poll.question,
         choices: draft.choices.map((c, i) => ({
           label: poll.choices[i]?.label ?? '',
@@ -342,9 +370,12 @@ export class EfsFilesPollStart extends EfsElement {
   #form(loaded: Loaded, ask: PollStartAsk, gates: readonly StartGate[]) {
     const t = this.host.translator.t.bind(this.host.translator);
     const d = this.#draft.get();
-    const check = checkDraft(d, loaded);
+    const check = checkDraft(d, { ...loaded, pages: pagesOf(ask.files) });
+    // The files a choice can stand for: the folder's, or its pages for a front-page poll.
+    const files = filesFor(ask.files, d.decides);
+    const offer = frontPageOffer(ask.files, ask.frontPagePoll === true);
     // The format's ceiling, and a file of its own for each choice.
-    const ceiling = choiceCeiling(loaded.bio.MAX_CHOICES, ask.files.length);
+    const ceiling = choiceCeiling(loaded.bio.MAX_CHOICES, files.length);
     const atCeiling = d.choices.length >= ceiling;
     const ready = this.host.saving.availability.get().status === 'READY';
     const scoping = this.#scoping.get();
@@ -358,21 +389,59 @@ export class EfsFilesPollStart extends EfsElement {
     if (gateValue !== d.gate) queueMicrotask(() => this.#edit({ gate: gateValue }));
     return html`<div class="wa-stack wa-gap-m efs-poll-start-form">
         <p class="efs-poll-start-intro">${t('files.pollStart.intro', { folder: ask.folderName })}</p>
-        <wa-input
-          class="efs-poll-start-name"
-          label=${t('files.pollStart.name.label')}
-          .value=${d.name}
-          autofocus
-          ?data-invalid=${nameSaid !== undefined}
-          @input=${(e: Event) => this.#edit({ name: (e.target as HTMLInputElement).value })}
-          >${
-            nameSaid
-              ? this.#hint(nameSaid)
-              : html`<span slot="hint"
-                  >${t('files.pollStart.name.hint', { file: pollFileName(d.name || '…') })}</span
-                >`
-          }</wa-input
+        <wa-radio-group
+          class="efs-poll-start-decides"
+          label=${t('files.pollStart.decides.legend')}
+          .value=${d.decides}
+          @change=${(e: Event) =>
+            this.#setDecides(
+              (e.target as HTMLInputElement).value === 'front-page' ? 'front-page' : 'nothing',
+              ask.files,
+            )}
         >
+          <wa-radio value="nothing" class="efs-poll-start-decides-nothing"
+            >${t('files.pollStart.decides.nothing')}</wa-radio
+          >
+          <wa-radio
+            value="front-page"
+            class="efs-poll-start-decides-front"
+            ?disabled=${offer !== 'ok' && d.decides !== 'front-page'}
+            >${t('files.pollStart.decides.front')}</wa-radio
+          >
+          ${
+            // Why the front page can't be chosen here, in the group's hint (a radio has none).
+            offer === 'ok'
+              ? nothing
+              : html`<span slot="hint" class="efs-poll-start-front-why"
+                  >${t(
+                    offer === 'exists'
+                      ? 'files.pollStart.decides.frontExists'
+                      : 'files.pollStart.decides.frontFewPages',
+                  )}</span
+                >`
+          }
+        </wa-radio-group>
+        ${
+          d.decides === 'front-page'
+            ? html`<p class="efs-poll-start-fixed-name">
+                ${t('files.pollStart.name.front', { file: WIKI_POLL })}
+              </p>`
+            : html`<wa-input
+                class="efs-poll-start-name"
+                label=${t('files.pollStart.name.label')}
+                .value=${d.name}
+                autofocus
+                ?data-invalid=${nameSaid !== undefined}
+                @input=${(e: Event) => this.#edit({ name: (e.target as HTMLInputElement).value })}
+                >${
+                  nameSaid
+                    ? this.#hint(nameSaid)
+                    : html`<span slot="hint"
+                        >${t('files.pollStart.name.hint', { file: pollFileName(d.name || '…') })}</span
+                      >`
+                }</wa-input
+              >`
+        }
         <wa-input
           class="efs-poll-start-question"
           label=${t('files.pollStart.question.label')}
@@ -383,7 +452,9 @@ export class EfsFilesPollStart extends EfsElement {
         >
         <fieldset class="wa-stack wa-gap-s efs-poll-start-choices">
           <legend>${t('files.pollStart.choices.legend')}</legend>
-          <p class="efs-quiet">${t('files.pollStart.choices.hint')}</p>
+          <p class="efs-quiet">
+            ${t(d.decides === 'front-page' ? 'files.pollStart.choices.hintFront' : 'files.pollStart.choices.hint')}
+          </p>
           <ol class="wa-stack wa-gap-m efs-poll-start-list">
             ${repeat(
               d.choices,
@@ -411,13 +482,13 @@ export class EfsFilesPollStart extends EfsElement {
                     ?data-invalid=${fileSaid !== undefined}
                     @change=${(e: Event) => {
                       const target = (e.target as HTMLSelectElement).value;
-                      const file = ask.files.find((f) => f.revision === target);
+                      const file = files.find((f) => f.revision === target);
                       // A choice with no words yet takes its file's name, to change or keep.
                       const label = c.label === '' && file ? file.name : c.label;
                       this.#editChoice(i, { target, label });
                     }}
                   >
-                    ${ask.files.map(
+                    ${files.map(
                       (f) =>
                         html`<wa-option value=${f.revision}
                           ><span translate="no" dir="auto">${f.name}</span></wa-option
@@ -480,7 +551,12 @@ export class EfsFilesPollStart extends EfsElement {
                 ? html`<span class="efs-quiet efs-choice-ceiling">
                     ${
                       ceiling < loaded.bio.MAX_CHOICES
-                        ? t('files.pollStart.choice.ceilingFiles', { count: ask.files.length })
+                        ? t(
+                            d.decides === 'front-page'
+                              ? 'files.pollStart.choice.ceilingPages'
+                              : 'files.pollStart.choice.ceilingFiles',
+                            { count: files.length },
+                          )
                         : t('files.pollStart.choice.ceilingMax', { count: loaded.bio.MAX_CHOICES })
                     }
                   </span>`
@@ -489,10 +565,10 @@ export class EfsFilesPollStart extends EfsElement {
           </div>
         </fieldset>
         <dl class="efs-facts efs-poll-start-facts">
-          <dt>${t('files.pollStart.decides.legend')}</dt>
-          <dd class="efs-poll-start-decides">${t('files.pollStart.decides.nothing')}</dd>
           <dt>${t('files.pollStart.standing.legend')}</dt>
-          <dd class="efs-poll-start-standing">${t('files.pollStart.standing')}</dd>
+          <dd class="efs-poll-start-standing">
+            ${t(d.decides === 'front-page' ? 'files.pollStart.standingFront' : 'files.pollStart.standing')}
+          </dd>
         </dl>
         <wa-radio-group
           class="efs-poll-start-gate"
@@ -634,4 +710,9 @@ export class EfsFilesPollStart extends EfsElement {
       ${body}
     </wa-dialog>`;
   }
+}
+
+/** The folder's pages (ChoiceFile.page), by revision: what a front-page poll may choose. */
+function pagesOf(files: readonly ChoiceFile[]): ReadonlySet<string> {
+  return new Set(files.filter((f) => f.page).map((f) => f.revision));
 }

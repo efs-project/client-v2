@@ -14,7 +14,10 @@ import {
   checkDraft,
   choiceCeiling,
   choiceFiles,
+  draftFileName,
   draftPoll,
+  filesFor,
+  frontPageOffer,
   type GateInput,
   gateChoices,
   moveChoice,
@@ -130,6 +133,7 @@ describe('gateChoices: who can vote, per network', () => {
 const rev = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
 const input: CheckInput = { checkName, checkPoll: pollChecker(encodePoll) };
 const draft = (over: Partial<PollDraft> = {}): PollDraft => ({
+  decides: 'nothing',
   name: 'lunch',
   question: 'Soup or salad?',
   choices: [
@@ -304,7 +308,7 @@ describe('the poll file, choices and their order', () => {
       { kind: 'folder', name: 'sub', target: { kind: 'folder' } },
       { kind: 'file', name: 'b.txt', target: { kind: 'file' } },
     ] as unknown as FolderRow[];
-    expect(choiceFiles(rows)).toEqual([{ name: 'a.txt', revision: rev(10) }]);
+    expect(choiceFiles(rows)).toEqual([{ name: 'a.txt', revision: rev(10), page: false }]);
   });
 
   it("the choice ceiling: the SDK's MAX_CHOICES, or the files there are", () => {
@@ -324,5 +328,56 @@ describe('the poll file, choices and their order', () => {
     expect(moveChoice(d, 0, 1).choices.map((c) => c.id)).toEqual([2, 1, 3]);
     expect(moveChoice(d, 0, -1)).toBe(d);
     expect(moveChoice(d, 2, 1)).toBe(d);
+  });
+});
+
+describe("a front-page poll: the setting's own name, pages for choices", () => {
+  const files = [
+    { name: 'welcome.md', revision: rev(1), page: true },
+    { name: 'start-here.markdown', revision: rev(2), page: true },
+    { name: 'notes.txt', revision: rev(3), page: false },
+  ];
+  const pages = new Set([rev(1), rev(2)]);
+
+  it('choiceFiles marks a Markdown file (by its name, as the Preview formats it) as a page', () => {
+    const rows = [
+      { kind: 'file', name: 'Welcome.MD', target: { kind: 'file' }, head: { record: rev(1) } },
+      { kind: 'file', name: 'a.txt', target: { kind: 'file' }, head: { record: rev(2) } },
+    ] as unknown as FolderRow[];
+    expect(choiceFiles(rows).map((f) => f.page)).toEqual([true, false]);
+  });
+
+  it('is offered with two pages, and not where the folder has one already', () => {
+    expect(frontPageOffer(files, false)).toBe('ok');
+    expect(frontPageOffer(files, true)).toBe('exists');
+    expect(frontPageOffer(files.slice(1), false)).toBe('fewPages');
+    expect(filesFor(files, 'front-page').map((f) => f.name)).toEqual([
+      'welcome.md',
+      'start-here.markdown',
+    ]);
+    expect(filesFor(files, 'nothing')).toHaveLength(3);
+  });
+
+  it('saves as wiki.poll.json with no name to check; a question may not take that name', () => {
+    const front = draft({ decides: 'front-page', name: '' });
+    expect(draftFileName(front)).toBe('wiki.poll.json');
+    expect(draftFileName(draft())).toBe('lunch.poll.json');
+    expect(checkDraft(front, { ...input, pages }).name).toBeUndefined();
+    expect(checkDraft(front, { ...input, pages }).ok).toBe(true);
+    expect(checkDraft(draft({ name: 'wiki' }), input).name).toBe('files.pollStart.name.wiki');
+    expect(en['files.pollStart.name.wiki']).toBeDefined();
+  });
+
+  it("a choice that isn't a page is refused, by name", () => {
+    const front = draft({
+      decides: 'front-page',
+      choices: [
+        { id: 1, label: 'Welcome', target: rev(1) },
+        { id: 2, label: 'Notes', target: rev(3) },
+      ],
+    });
+    const r = checkDraft(front, { ...input, pages });
+    expect(r.targets).toEqual([undefined, 'files.pollStart.choice.notPage']);
+    expect(r.ok).toBe(false);
   });
 });

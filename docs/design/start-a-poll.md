@@ -27,10 +27,25 @@ pass these four actions are one Add menu (see `file-operations.md`).
 A dialog of its own, so a long poll has room. Its pure rules live in `poll-start-model.ts`, and
 unit tests cover them.
 
-- **Name**: saved as `<name>.poll.json`, checked by the SDK's `checkName` as typed. `view` is
-  refused because `view.poll.json` is a folder's look poll (`themes.md`), which this form doesn't
-  start. A space at either end of the typed part is refused by the same SDK rule, asked of that
-  part alone.
+- **What it decides** (first, PM ruling C, 2026-12-11): "Nothing: it's a question" (a plain poll,
+  the default) or "This folder's front page" (`file-operations.md`, The front-page poll). The
+  format has no field for it: a poll decides by its name, so a front-page poll is the same
+  `efs-poll/1` file saved as `wiki.poll.json` (`polls.ts` `WIKI_POLL`), and the form shows that name
+  as a fact instead of the Name field. Its choices are the folder's pages: Markdown files by name
+  (`preview-model.ts` `isMarkdown`, the rule the Wiki and the Preview format by), each a revision as
+  it is now, which the Wiki reads as VERIFIED text in the README's place. The choice is disabled,
+  with the reason in the group's hint, where the folder already shows a front-page poll (one entry
+  per name: a second would hide behind it, or hide it) or has fewer than two pages. Switching to it
+  clears a choice's file that isn't a page (its words stay), and the check refuses a non-page
+  target by name. A look poll's choices must be existing `efs-view/1` settings files whose theme
+  paths resolve from the poll's folder (`themes.md`); the app has no way to write those or check
+  them, so "This folder's look" is left out.
+- **Name** (a plain poll): saved as `<name>.poll.json`, checked by the SDK's `checkName` as typed.
+  `view` is refused because `view.poll.json` is a folder's look poll (`themes.md`), which this form
+  doesn't start; `wiki` is refused because `wiki.poll.json` is the front-page poll, which is started
+  by choosing "This folder's front page" (with pages for choices). Before this, a plain poll named
+  `wiki` would have become the folder's front-page poll without saying so. A space at either end of
+  the typed part is refused by the same SDK rule, asked of that part alone.
 - **Question**: required.
 - **Choices**: two or more. Each one is its words plus a file in this folder. The format makes
   every choice's `target` a revision id, unique in the poll, so each choice stands for a file as it
@@ -39,11 +54,11 @@ unit tests cover them.
   buttons. Each button's name says which choice it moves ("Move up, choice 2"), focus stays on the
   moved row, and a polite status line says where the choice went. A folder with fewer than two
   files says why it can't start a poll here.
-- **What it decides**: shown as a fact ("Nothing: it's a question"), not offered as a choice. A
-  look poll's choices must be existing `efs-view/1` settings files whose theme paths resolve from
-  the poll's folder (`themes.md`). The app has no way to write those or check them, so "This
-  folder's look" is left out.
-- **Standing poll**: shown as a fact ("Always open"). `efs-poll/1` has no end time or standing
+- **Standing poll**: a fact, in plain words, since there's no field: the leading choice is the
+  result now (the most votes; with no votes the first listed; a tie, the earliest listed of those
+  tied, as `polls.ts` counts), anyone the gate lets in may vote and change their vote at any time,
+  and it never closes. For a front-page poll: "The leading choice applies now: it's this folder's
+  front page, shown in the Wiki in the README's place". `efs-poll/1` has no end time or standing
   field, so there is nothing to choose.
 - **Who can vote** (the gate): only what the SDK lists for the chain, each under its honest label.
   See the next section.
@@ -82,9 +97,10 @@ The mock (`CUSTOM`) entry and address-less entries never are.
 The form hands the folder dialog (`folder-save.ts`) a `poll` ask: the place, the file name, the
 bytes from `encodePoll`, and what the review shows. The dialog plans it at once with
 `planCreateFile` (`application/json`), the same request as New text file. The review shows "Saves
-the poll … in …", the question, each choice with the file it stands for, who can vote (and where it
+the poll … in …", what it decides (for a front-page poll), the question, each choice with the file it stands for, who can vote (and where it
 is counted), the size, the cost and the approvals. One approval sends it through the save banner.
-The listing reads it back, and Governance (`polls.ts`) shows it with its gate's mark.
+The listing reads it back, and Governance (`polls.ts`) shows it with its gate's mark; a front-page
+poll's leading page then shows in the Wiki.
 
 ## Local chains: `devTestPoll`
 
