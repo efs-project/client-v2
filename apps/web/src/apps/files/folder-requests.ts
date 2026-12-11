@@ -15,6 +15,7 @@ import type {
 import type { TagPlace, TagPlanResult, TagTarget, TopicStatementPlanResult } from '@efs/sdk/tags';
 import type { Place } from '../../shell/save-hold.ts';
 import type { MessageId } from '../../ui/i18n.ts';
+import type { TextTagPlanResult, ThreadSource } from './thread-source.ts';
 
 /** The planners the dialog needs, injected so tests can replay recorded results. */
 export type FolderPlanners = Pick<
@@ -33,7 +34,9 @@ export type FolderPlanners = Pick<
   Pick<
     typeof import('@efs/sdk/tags'),
     'planTag' | 'planDeny' | 'planUntag' | 'planLabel' | 'planSame' | 'planBroader'
-  >;
+  > &
+  /** A comment (thread-source.ts): the SDK's planTextTag, through the thread source. */
+  Pick<ThreadSource, 'planTextTag'>;
 
 export type FolderRequest =
   | { readonly kind: 'createFolder'; readonly folder: ParentRef; readonly name: string }
@@ -154,7 +157,12 @@ export type FolderRequest =
       readonly place: readonly string[];
       readonly broader: readonly string[];
       readonly remove?: boolean;
-    };
+    }
+  /**
+   * A comment under a poll (thread-source.ts): a short text tagged at the poll's thread topic,
+   * one save. A statement, like a tag: it holds no folder name.
+   */
+  | { readonly kind: 'comment'; readonly topic: readonly string[]; readonly text: string };
 
 /**
  * The path to a folder from the start of the person's view (the realm's root, by names): what a
@@ -220,6 +228,7 @@ export function placesOf(
     case 'label':
     case 'same':
     case 'broader':
+    case 'comment':
       // A tag (or a tag's name, or a link between tags) is a statement about a tag or an address, never a folder entry:
       // it holds no name.
       return [];
@@ -267,6 +276,7 @@ export function lensSource(
     case 'label':
     case 'same':
     case 'broader':
+    case 'comment':
       return { from: 'none' };
   }
 }
@@ -278,6 +288,7 @@ export function fileOf(r: FolderRequest): string | undefined {
 
 export type AnyFolderPlan =
   | TagPlanResult
+  | TextTagPlanResult
   | TopicStatementPlanResult
   /** A linked file's plan may be LOCATION_UNVERIFIED: its address didn't read back (PM D1). */
   | import('@efs/sdk/files').CreateFilePlanResult
@@ -426,6 +437,9 @@ export function planRequest(
         { topic: r.place, broader: r.broader, ...(r.remove ? { remove: true } : {}) },
         o,
       );
+    case 'comment':
+      // The writer's own statement too: no Lens decides it.
+      return planners.planTextTag(efs, writer, { topic: r.topic, text: r.text }, o);
   }
 }
 
@@ -486,6 +500,11 @@ const REFUSAL: Readonly<Record<string, MessageId>> = {
   // "Same as…" and "Under…".
   JOIN_UNCHANGED: 'files.join.unchanged',
   JOIN_NOT_STATED: 'files.join.notStated',
+  // A comment (planTextTag), refused before anything is signed.
+  TEXT_EMPTY: 'files.thread.refused.empty',
+  TEXT_TOO_LONG: 'files.thread.refused.tooLong',
+  TEXT_NOT_ALLOWED: 'files.thread.refused.notAllowed',
+  ALREADY_TAGGED: 'files.thread.refused.already',
 };
 
 /** The words for a refusal code; an unknown code is shown raw, never as success. */

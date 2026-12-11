@@ -1,0 +1,187 @@
+// A poll's comment thread as plain states (thread-source.ts says what a thread is). Pure apart from
+// the injected source, so every rule is unit-tested on the source's own shapes.
+//
+// The rules (PM 2026-12-10, comments as scaffolding):
+// - Newest first, in the order the read returns (the chain's admission order): never a time.
+// - Read in pages: an explicit More while there is a `next`, and an explicit partial state
+//   ("Showing N so far"). "No comments yet" only for a COMPLETE read with no rows; anything else
+//   that isn't known says so. UNKNOWN says it couldn't be read (with Try again), never "none".
+// - A failed More keeps the rows shown and says so; a cursor gone stale reads from the start.
+// - Rows are (author, text record) pairs: the same text by two authors is two comments.
+// - Where the poll's gate is VERIFIED_HUMANS, the default is verified humans only (a switch
+//   shows everyone); elsewhere (a local chain's TEST gate) everyone, with no marks.
+
+import type { Efs, Lens } from '@efs/sdk';
+import {
+  NOT_IN_THIS_VERSION,
+  type TextRow,
+  type TextsCursor,
+  type ThreadReason,
+  type ThreadSource,
+} from './thread-source.ts';
+
+export type ThreadState =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'unknown'; readonly reason: ThreadReason }
+  | {
+      readonly phase: 'page';
+      readonly rows: readonly TextRow[];
+      readonly next?: TextsCursor;
+      /** COMPLETE only when the first page alone read the whole thread and the index vouched. */
+      readonly coverage: 'COMPLETE' | 'PARTIAL';
+      readonly more:
+        | { readonly status: 'idle' }
+        | { readonly status: 'loading' }
+        | { readonly status: 'failed'; readonly reason: ThreadReason };
+    };
+
+type Page = Extract<ThreadState, { phase: 'page' }>;
+
+/** What a page read needs: the topic, the Lens it is read in, and its size. */
+export interface ThreadQuery {
+  readonly words: readonly string[];
+  readonly lens: Lens;
+  /** Rows a page (the SDK caps it). Undefined: the SDK's own default. */
+  readonly limit?: number;
+}
+
+const opts = (q: ThreadQuery, signal: AbortSignal, cursor?: TextsCursor) => ({
+  lens: q.lens,
+  view: 'everyone' as const,
+  ...(cursor ? { cursor } : {}),
+  ...(q.limit !== undefined ? { limit: q.limit } : {}),
+  signal,
+});
+
+/** The first page. Resolves undefined when `signal` aborted. Throws as the source does. */
+export async function startThread(
+  source: ThreadSource,
+  efs: Efs,
+  q: ThreadQuery,
+  signal: AbortSignal,
+): Promise<ThreadState | undefined> {
+  const page = await source.textsAt(efs, q.words, opts(q, signal));
+  if (signal.aborted) return undefined;
+  if (page.status !== 'PRESENT') return { phase: 'unknown', reason: page.reason };
+  return {
+    phase: 'page',
+    rows: page.rows,
+    ...(page.next ? { next: page.next } : {}),
+    // A first page with more to come is never the whole thread, whatever it says.
+    coverage: page.next ? 'PARTIAL' : page.coverage,
+    more: { status: 'idle' },
+  };
+}
+
+/**
+ * "More": the next page appended (older comments, below). A failure keeps the rows and says why;
+ * a stale cursor (retry after-replan) reads from the start, replacing the rows.
+ */
+export async function continueThread(
+  source: ThreadSource,
+  efs: Efs,
+  state: Page,
+  q: ThreadQuery,
+  signal: AbortSignal,
+): Promise<ThreadState | undefined> {
+  if (!state.next) return state;
+  const page = await source.textsAt(efs, q.words, opts(q, signal, state.next));
+  if (signal.aborted) return undefined;
+  if (page.status !== 'PRESENT') {
+    if (page.reason.retry === 'after-replan') return startThread(source, efs, q, signal);
+    return { ...state, more: { status: 'failed', reason: page.reason } };
+  }
+  return {
+    phase: 'page',
+    rows: [...state.rows, ...page.rows],
+    ...(page.next ? { next: page.next } : {}),
+    // A page reached from a cursor never proves the whole thread.
+    coverage: 'PARTIAL',
+    more: { status: 'idle' },
+  };
+}
+
+/** A row's key: its author and its text record (the same text by two people is two rows). */
+export const rowKey = (row: Pick<TextRow, 'author' | 'id'>): string =>
+  `${row.author.toLowerCase()}|${row.id.toLowerCase()}`;
+
+/** Who the list shows: verified humans only, or everyone. */
+export type ThreadFilter = 'verified' | 'everyone';
+
+/** The default: verified humans only where the poll's gate verifies humans; else everyone. */
+export function defaultFilter(gateLabel: string | undefined): ThreadFilter {
+  return gateLabel === 'VERIFIED_HUMANS' ? 'verified' : 'everyone';
+}
+
+/**
+ * The filter in effect: the person's choice (the switch), else the gate's default. Without marks
+ * (no VERIFIED_HUMANS source: a local chain) there is nothing to filter by, so everyone.
+ */
+export function filterInEffect(
+  hasMarks: boolean,
+  choice: ThreadFilter | undefined,
+  gateLabel: string | undefined,
+): ThreadFilter {
+  if (!hasMarks) return 'everyone';
+  return choice ?? defaultFilter(gateLabel);
+}
+
+/**
+ * The rows shown, in the read's order. Verified only: a row whose author's mark is "verified"
+ * (an author not yet checked shows once it is). `hidden`: rows read but not shown.
+ */
+export function shownRows(
+  rows: readonly TextRow[],
+  filter: ThreadFilter,
+  verified: (row: TextRow) => boolean,
+): { readonly rows: readonly TextRow[]; readonly hidden: number } {
+  if (filter === 'everyone') return { rows, hidden: 0 };
+  const shown = rows.filter(verified);
+  return { rows: shown, hidden: rows.length - shown.length };
+}
+
+/** The one line a thread shows about what it knows. Undefined while it is read. */
+export type ThreadNotice =
+  | { readonly id: 'files.thread.unavailable' }
+  | { readonly id: 'files.thread.unknown' }
+  | { readonly id: 'files.thread.empty' }
+  | { readonly id: 'files.thread.partial'; readonly count: number }
+  | { readonly id: 'files.thread.partialEnd'; readonly count: number }
+  | { readonly id: 'files.thread.all'; readonly count: number };
+
+/**
+ * `shown`: how many rows the list shows now (after the filter). Empty only for COMPLETE with no
+ * rows at all; a read with a `next` is "so far"; a read that ended without proving the whole
+ * (PARTIAL, no `next`) says it may not be all.
+ */
+export function threadNotice(state: ThreadState, shown: number): ThreadNotice | undefined {
+  if (state.phase === 'loading') return undefined;
+  if (state.phase === 'unknown') {
+    return state.reason.code === NOT_IN_THIS_VERSION
+      ? { id: 'files.thread.unavailable' }
+      : { id: 'files.thread.unknown' };
+  }
+  if (state.next) return { id: 'files.thread.partial', count: shown };
+  if (state.coverage !== 'COMPLETE') return { id: 'files.thread.partialEnd', count: shown };
+  if (state.rows.length === 0) return { id: 'files.thread.empty' };
+  return { id: 'files.thread.all', count: shown };
+}
+
+/** What the comment box says about the text typed so far, and whether it may go to review. */
+export interface ComposerCheck {
+  readonly bytes: number;
+  readonly max: number;
+  /** Why it can't go to review yet: nothing typed, or over the text Type's limit. */
+  readonly problem?: 'empty' | 'tooLong';
+}
+
+export function composerCheck(
+  text: string,
+  rule: Pick<ThreadSource, 'TEXT_MAX_BYTES' | 'textBytes'>,
+): ComposerCheck {
+  const bytes = rule.textBytes(text);
+  const max = rule.TEXT_MAX_BYTES;
+  if (text.length === 0) return { bytes, max, problem: 'empty' };
+  if (bytes > max) return { bytes, max, problem: 'tooLong' };
+  return { bytes, max };
+}

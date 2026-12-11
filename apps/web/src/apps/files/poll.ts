@@ -32,7 +32,7 @@
 //   one more line says "Shown here by" that account (askedBy, poll-model.ts).
 
 import type { Efs, Lens } from '@efs/sdk';
-import type { FileRef } from '@efs/sdk/files';
+import type { FileRef, ParentRef } from '@efs/sdk/files';
 import type { CountReader, OpenedPoll, VotePlanResult } from '@efs/sdk/integrations/biomapper';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -73,6 +73,7 @@ import {
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
 import { type PollDecides, pollStem, settingPoll } from './polls.ts';
+import type { ThreadSource } from './thread-source.ts';
 
 /**
  * A reviewed plan, with where it is counted as it was when planned (the count network and its
@@ -116,6 +117,8 @@ export class EfsFilesPoll extends EfsElement {
     shownBy: { attribute: false },
     decides: { attribute: false },
     onOutcome: { attribute: false },
+    folder: { attribute: false },
+    threads: { attribute: false },
   };
   declare host: AppHost;
   declare efs: Efs | undefined;
@@ -137,6 +140,9 @@ export class EfsFilesPoll extends EfsElement {
    * may bring the Wiki forward); a re-read nobody here caused (focus, another window) is not.
    */
   declare onOutcome: ((outcome: SettingOutcome | undefined, mine: boolean) => void) | undefined;
+  /** The place the poll is at: a shared path's poll has its comment thread below it (thread.ts). */
+  declare folder: ParentRef | undefined;
+  declare threads: ThreadSource | undefined;
 
   #view = state<PollView>({ phase: 'none' });
   #action = state<Action>({ phase: 'idle' });
@@ -743,6 +749,7 @@ export class EfsFilesPoll extends EfsElement {
   ) {
     const copy = gateCopy(poll.gate);
     const sentence = gateSentence(poll.gate);
+    const mark = this.#markContext(poll, elsewhere, t);
     const plain = this.#plain();
     const title =
       this.decides !== undefined
@@ -841,7 +848,7 @@ export class EfsFilesPoll extends EfsElement {
         ${this.#mark(copy, t, 'efs-poll-mark-result')}
       </div>
       <p class="efs-poll-question">${label(poll.poll.question)}</p>
-      ${this.#facts(poll, t, this.#markContext(poll, elsewhere, t))}
+      ${this.#facts(poll, t, mark)}
       ${
         sentence
           ? html`<p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>${t(sentence)}</p>`
@@ -862,6 +869,21 @@ export class EfsFilesPoll extends EfsElement {
       ${choices} ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere)}
       ${this.#status(t)}
       ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
+      ${
+        this.folder && this.threads && this.name
+          ? html`<efs-files-thread
+              .host=${this.host}
+              .efs=${this.efs}
+              .place=${this.folder}
+              .pollName=${this.name}
+              .lens=${this.lens}
+              .source=${this.threads}
+              .mark=${mark}
+              .gate=${poll.gate.label}
+              .nameOf=${this.nameOf}
+            ></efs-files-thread>`
+          : nothing
+      }
     </section>`;
   }
 

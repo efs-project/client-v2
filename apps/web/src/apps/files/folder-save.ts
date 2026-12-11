@@ -107,6 +107,7 @@ import {
   verifiedVia,
 } from './swarm-upload-model.ts';
 import type { TagPick } from './tag-picker.ts';
+import { productionThreadSource, type TextTagReview, type ThreadSource } from './thread-source.ts';
 import { pathParts } from './topic-model.ts';
 import { authorLabel } from './who.ts';
 
@@ -235,7 +236,7 @@ interface SwarmState {
 type CheckText = (text: string) => { ok: true } | { ok: false; code: number; rule: string };
 const loadCheckText = async (): Promise<CheckText> => (await import('@efs/sdk/tags')).checkText;
 
-const loadPlanners = async (): Promise<FolderPlanners> => {
+const loadPlanners = async (): Promise<Omit<FolderPlanners, 'planTextTag'>> => {
   const [files, tags] = await Promise.all([import('@efs/sdk/files'), import('@efs/sdk/tags')]);
   return {
     planTag: tags.planTag,
@@ -383,6 +384,16 @@ export type FolderAsk =
       readonly langName: string;
       readonly tag: string;
       readonly current?: string;
+    }
+  /**
+   * A comment under a poll (thread.ts): its text, already typed in the comment box, planned as
+   * soon as the dialog opens. `topic`: the thread's words; `shown`: its name ("talk/view").
+   */
+  | {
+      readonly kind: 'comment';
+      readonly topic: readonly string[];
+      readonly shown: string;
+      readonly text: string;
     }
   /**
    * "Same as…" or "Under…" another tag, picked in the dialog. A listed statement of the person's
@@ -540,8 +551,11 @@ export class EfsFolderSave extends EfsElement {
     efs: { attribute: false },
     lens: { attribute: false },
     keyOf: { attribute: false },
+    threads: { attribute: false },
   };
   declare host: AppHost;
+  /** Where a comment is planned (thread-source.ts); default: the production source. */
+  declare threads: ThreadSource | undefined;
   declare efs: Efs | undefined;
   /**
    * The chain key of a parent the person writes in (an address's padded word, read lazily by the
@@ -813,6 +827,8 @@ export class EfsFolderSave extends EfsElement {
         return { kind: 'label', place: ask.place, lang: ask.lang, text: name };
       case 'join':
         throw new Error('a join is planned from its picker');
+      case 'comment':
+        return { kind: 'comment', topic: ask.topic, text: ask.text };
       case 'location':
         throw new Error('a location is planned from its address step');
       case 'adopt':
@@ -863,9 +879,22 @@ export class EfsFolderSave extends EfsElement {
         this.#phase.set({ phase: 'plan-failed', request, code: 'NO_WALLET' });
         return;
       }
-      const plan = await planRequest(await loadPlanners(), efs, writer, request, lens, signal);
+      const planners: FolderPlanners = {
+        ...(await loadPlanners()),
+        planTextTag: (this.threads ?? productionThreadSource).planTextTag,
+      };
+      const plan = await planRequest(planners, efs, writer, request, lens, signal);
       if (signal.aborted) return;
-      if (plan.status === 'PLANNED') {
+      if (plan.kind === 'efs.textTagPlan' && plan.status !== 'PLANNED') {
+        // A comment: refused as a whole before anything is signed (its own codes), or not read.
+        if (plan.status === 'REFUSED')
+          this.#phase.set({
+            phase: 'refused',
+            request,
+            refused: [{ index: 0, code: plan.code, name: '' }],
+          });
+        else this.#phase.set({ phase: 'plan-failed', request, code: plan.reason.code });
+      } else if (plan.status === 'PLANNED') {
         void this.#checkGas(efs, plan, writer, signal);
         this.#phase.set({ phase: 'review', request, plan, writer });
       } else if (
@@ -981,12 +1010,15 @@ export class EfsFolderSave extends EfsElement {
     const review = plan.review;
     return review.kind === 'efs.tagReview'
       ? review.statements.map((x) => statementKey(review.place.id, x.thing))
-      : review.kind === 'efs.topicStatementReview'
-        ? review.purpose === 'label'
-          ? [statementKey(review.subject.id, `label:${review.lang ?? ''}`)]
-          : // The tags.same / tags.broader effect's own key (shell/save-hold.ts).
-            [statementKey(review.subject.id, `tags.${review.purpose}:${review.other?.id ?? ''}`)]
-        : undefined;
+      : review.kind === 'efs.textTagReview'
+        ? // A comment is a tag of its text record at the thread's topic (effect "tags.tag").
+          [statementKey(review.topic.id, review.record)]
+        : review.kind === 'efs.topicStatementReview'
+          ? review.purpose === 'label'
+            ? [statementKey(review.subject.id, `label:${review.lang ?? ''}`)]
+            : // The tags.same / tags.broader effect's own key (shell/save-hold.ts).
+              [statementKey(review.subject.id, `tags.${review.purpose}:${review.other?.id ?? ''}`)]
+          : undefined;
   }
 
   /** A save the SDK held back: the same save again, or another save of the same bytes. */
@@ -1381,6 +1413,37 @@ export class EfsFolderSave extends EfsElement {
               ${tRich(t, stance === 'deny' ? 'files.tag.publicDeny' : 'files.tag.public', { name, path })}
             </p>`
       }`;
+  }
+
+  /**
+   * A comment's review: its text as plain text (never markup), where it goes, what it registers,
+   * and that it is public and permanent, with the author's address.
+   */
+  #commentReview(ask: FolderAsk, r: TextTagReview) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const shown = ask.kind === 'comment' ? ask.shown : r.topic.words.join('/');
+    const n = this.host.network.get();
+    const network = 'network' in n ? n.network.definition.label : '';
+    return html`<p class="efs-comment-review-where">${t('files.thread.reviewWhere', { thread: shown })}</p>
+      <blockquote class="efs-comment-review-text">
+        <p translate="no" dir="auto">${r.text}</p>
+      </blockquote>
+      ${
+        r.newTopics.length > 0
+          ? html`<p class="efs-comment-review-creates">
+              ${t('files.thread.reviewCreates', { thread: shown })}
+            </p>`
+          : nothing
+      }
+      <p class="efs-comment-review-public">
+        ${t('files.thread.publicAs', { network, account: shortAccount(this.#addressOf(r.author)) })}
+      </p>`;
+  }
+
+  /** A principal as its address, when it is an account's (else the id as it is). */
+  #addressOf(principal: string): string {
+    const d = this.efs?.lens.displayOf(principal as never);
+    return d?.kind === 'address' ? d.address : principal;
   }
 
   /**
@@ -3261,6 +3324,8 @@ export class EfsFolderSave extends EfsElement {
           </p>
           <p class="efs-quiet efs-label-public">${t('files.label.public')}</p>`;
       }
+      case 'efs.textTagReview':
+        return this.#commentReview(ask, r);
       case 'efs.unhideReview': {
         // Your block goes; what shows at the name afterwards is the next author's, or nothing.
         const e = r.entries[0];
@@ -3314,13 +3379,15 @@ export class EfsFolderSave extends EfsElement {
                             ? 'files.hide.title'
                             : ask?.kind === 'tag'
                               ? 'files.tag.title'
-                              : ask?.kind === 'label'
-                                ? 'files.label.title'
-                                : ask?.kind === 'join'
-                                  ? ask.how === 'same'
-                                    ? 'files.join.sameTitle'
-                                    : 'files.join.underTitle'
-                                  : 'files.remove.title';
+                              : ask?.kind === 'comment'
+                                ? 'files.thread.reviewTitle'
+                                : ask?.kind === 'label'
+                                  ? 'files.label.title'
+                                  : ask?.kind === 'join'
+                                    ? ask.how === 'same'
+                                      ? 'files.join.sameTitle'
+                                      : 'files.join.underTitle'
+                                    : 'files.remove.title';
     const many = (ask?.kind === 'remove' || ask?.kind === 'move') && ask.entries.length > 1;
     const first =
       ask?.kind === 'remove' || ask?.kind === 'move' ? ask.entries[0]?.entry : undefined;
@@ -3698,11 +3765,13 @@ export class EfsFolderSave extends EfsElement {
                                           : 'files.join.underYes'
                                       : s.plan.review.kind === 'efs.tagReview'
                                         ? TAG_SEND[tagStance(s.plan.review)]
-                                        : ask.kind === 'adopt'
-                                          ? ask.back
-                                            ? 'files.adopt.backYes'
-                                            : 'files.adopt.yes'
-                                          : 'review.send',
+                                        : ask.kind === 'comment'
+                                          ? 'files.thread.post'
+                                          : ask.kind === 'adopt'
+                                            ? ask.back
+                                              ? 'files.adopt.backYes'
+                                              : 'files.adopt.yes'
+                                            : 'review.send',
                       )}</wa-button
                     >`
             }`;

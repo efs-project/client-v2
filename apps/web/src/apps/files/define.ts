@@ -15,6 +15,7 @@ import { EfsFilesPreview } from './preview.ts';
 import { EfsFilesRemoved } from './removed-list.ts';
 import { EfsFilesSubpaths } from './subpaths.ts';
 import { EfsTagPicker } from './tag-picker.ts';
+import { EfsFilesThread } from './thread.ts';
 import { EfsFilesTopic } from './topic.ts';
 import { EfsFilesTree } from './tree.ts';
 import { EfsFilesView } from './views.ts';
@@ -41,6 +42,9 @@ export function registerFilesElements(): void {
     customElements.define('efs-files-file-locations', EfsFileLocations);
   }
   if (!customElements.get('efs-files-poll')) customElements.define('efs-files-poll', EfsFilesPoll);
+  if (!customElements.get('efs-files-thread')) {
+    customElements.define('efs-files-thread', EfsFilesThread);
+  }
   if (!customElements.get('efs-files-folder-view')) {
     customElements.define('efs-files-folder-view', EfsFilesFolderView);
   }

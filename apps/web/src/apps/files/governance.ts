@@ -11,12 +11,14 @@
 // can be changed at any time). No poll has an end time, so nothing here implies one.
 
 import type { Efs, Lens } from '@efs/sdk';
+import type { ParentRef } from '@efs/sdk/files';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
 import { type SettingOutcome, sameOutcome } from './poll-model.ts';
 import { type PlacePoll, type PollDecides, SETTING_POLLS } from './polls.ts';
+import type { ThreadSource } from './thread-source.ts';
 import { authorLabel } from './who.ts';
 
 /** A poll to show: the session it is read through, which poll (pollsAt's), and its Lens. */
@@ -24,6 +26,8 @@ export interface PollSource {
   readonly efs: Efs;
   /** The place the poll is for (a folder's key): its outcome is said for this place only. */
   readonly place: string;
+  /** The place itself: a shared path's poll has a comment thread (thread.ts). */
+  readonly folder: ParentRef;
   readonly poll: PlacePoll;
   readonly lens: Lens;
 }
@@ -64,12 +68,15 @@ export class EfsFilesGovernance extends EfsElement {
     host: { attribute: false },
     sources: { attribute: false },
     settings: { attribute: false },
+    threads: { attribute: false },
   };
   declare host: AppHost;
   /** The polls to show, in order (pollsAt's); empty: nothing to show. */
   declare sources: ReadonlySignal<readonly PollSource[]>;
   /** Where each setting poll's outcome goes: the one way it leaves this pane. */
   declare settings: SettingSinks | undefined;
+  /** Where each poll's comment thread is read and planned (thread-source.ts). */
+  declare threads: ThreadSource | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -133,6 +140,8 @@ export class EfsFilesGovernance extends EfsElement {
             .nameOf=${(principal: string) => askerName(s.efs, principal, names)}
             .shownBy=${s.poll.author}
             .decides=${decides}
+            .folder=${s.folder}
+            .threads=${this.threads}
             data-decides=${decides ?? nothing}
             .onOutcome=${
               decides !== undefined

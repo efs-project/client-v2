@@ -1214,3 +1214,84 @@ efs-files-folder-view {
 .efs-poll-cost {
   margin: 0;
 }
+
+/* The poll's discussion (thread.ts): a quiet section below the poll, separated by a rule. */
+.efs-thread {
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  padding-block-start: var(--wa-space-m);
+}
+
+.efs-thread-head {
+  align-items: baseline;
+}
+
+.efs-thread-title {
+  margin: 0;
+  font-size: var(--wa-font-size-s);
+}
+
+.efs-thread-name {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-s);
+  overflow-wrap: anywhere;
+}
+
+.efs-thread-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.efs-comment {
+  padding-block: var(--wa-space-2xs);
+  padding-inline-start: var(--wa-space-s);
+  border-inline-start: var(--wa-border-width-m) solid var(--wa-color-surface-border);
+}
+
+.efs-comment:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+.efs-comment-by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  margin: 0;
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.efs-comment-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.efs-thread-refused,
+.efs-thread-reading,
+.efs-thread-hidden,
+.efs-thread-notice,
+.efs-comment-unreadable,
+.efs-comment-public,
+.efs-comment-status {
+  margin: 0;
+  font-size: var(--wa-font-size-s);
+}
+
+.efs-thread-more,
+.efs-thread-notice {
+  align-items: center;
+}
+
+.efs-comment-status:empty {
+  display: none;
+}
+
+.efs-comment-too-long {
+  color: var(--wa-color-danger-on-quiet);
+  margin: 0;
+  font-size: var(--wa-font-size-s);
+}
