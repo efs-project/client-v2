@@ -4,34 +4,37 @@ James (2026-12-10): "where is the Lens picker? How do you even specify lenses in
 
 ## The control
 
-`efs-lens-control` (`shell/lens-control.ts`, registered in `shell/define.ts`) is a compact chip, always in the shell, never only in Settings. Today it sits at the inline end of the location row (the `subheader`); the path bar that replaces that row leaves a slot for it.
+`efs-lens-control` (`shell/lens-control.ts`, registered in `shell/define.ts`) is a compact chip, always in the shell, never only in Settings. The shell renders it (`AppHost.viewControl()`); an app whose location bar has room for it says so (`AppMount.placesViewControl`) and puts it there: the File Browser's path bar, in its `.efs-pathbar-end` slot (PM ruling A, 2026-12-11). An app without one leaves it at the inline end of the shell's own location row.
 
-- It says whose view this is, by name: "View: Hal Finney, Wei Dai +1" (`Intl.ListFormat`, two names then a count). While connected it starts with "you".
-- A link that carries its own Lens wins for that link. The chip then says "This link's view: …" (outlined, brand colour), and the editor says so, with "Use my view" to open the same place without the link's Lens.
-- Below 40rem it shows its eye only; its words stay its accessible name (visually hidden text inside the button, since `wa-button` drops `aria-label`). Where the location doesn't leave room, the chip wraps to the row's end (as on a phone today, where Copy link already takes a second line); it never shrinks under its 24 px eye.
+- It says whose view this is, names first: as many of the list's names as fit, then "+N" for the rest ("Hal Finney, Wei Dai +1"). How many fit is measured (`namesThatFit` in `shell/lens-state.ts`, each name in the chip's own font) against the room the slot gives it: `min(24rem, 40%)` of the bar, less its eye and padding. A first name too long for that room ends in an ellipsis; the chip is never only an eye and never scrolls sideways (320 px included). "You" aren't named in the chip (`chipNames`): the editor says where you sit.
+- Its accessible name is the whole view, every name: "your view: Hal Finney, Wei Dai and Nick Szabo" (`Intl.ListFormat`), as visually hidden text inside the button, since `wa-button` drops `aria-label`.
+- A link that carries its own Lens wins for that link. The chip then says "this link's view: …" (outlined, brand colour), and the editor says so, with "Use my view" to open the same place without the link's Lens.
 
 ## The editor
 
 A `wa-dialog` ("Whose view you see"), rendered once inside the control and never moved while open.
 
-- One line first: "First in the list wins when two accounts disagree." Then where the list comes from (this site's, this network's default, or yours) and where "you" sit.
-- The accounts in order, numbered by the `<ol>`, each named by `apps/files/who.ts` `authorLabel` through one call site (`accountName` in `shell/lens-state.ts`), so the coming name lookup changes one function.
+- One line first: "First in the list wins when two accounts disagree."
+- Then who is read, in this order, in words, so nobody has to guess why names they didn't add are there (PM ruling B): you (while connected; "You, once you connect a wallet." otherwise), then the place's owner (whoever made the folder, or the address whose page it is), then this list, then everyone, where a view reads everyone's (a tag's list, its Everyone view; Versions; comments). A folder lists only the accounts above.
+- Where the list comes from (this site's, this network's default, or yours).
+- The accounts in order, numbered by the `<ol>`, each named by `apps/files/who.ts` `authorLabel` with the one name lookup, `platform/account-names.ts` `AccountNames` (the shell's `names` signal): "Name · 0xShort…" where it has a name, the short address otherwise. The chip uses the same lookup, names alone.
 - Reorder by keyboard (Move up, Move down; focus stays on the moved row's button, or its other one at an end; a status line says the new place) and by pointer (drag a row onto another's place).
 - Remove (focus moves to the next row's Remove, else the add field).
-- Add takes an address (`0x` and 40 hex characters; the SDK turns it into its principal). A duplicate is refused with a plain line. The list is capped at what a view can hold: the SDK's `maxLensPrincipals` (64) less two, since every place adds you and its owner; the editor says why when it is full.
+- Add takes an address (`0x` and 40 hex characters; the SDK turns it into its principal). A duplicate is refused with a plain line. The list is capped at what a view can hold: the reader's limit, read from the SDK (`efs.deployment.limits.maxLensPrincipals`, the LensReader's 64; no second constant here), less two, since every place adds you and its owner. When it is full the editor says so, naming the reader's limit of 64.
 - "Reset to this site's view" fills the draft with the site's list; Save then removes your own.
+- A list emptied to nothing means everyone, newest file first (James: a blank list is everyone). The editor says so in words. It can't be saved yet: this network's reader can't read everyone's files (the SDK refuses a Lens of no one, MISUSE "a Lens names at least one principal", and "everyone" arrives with the contracts' all-authors lists, not as a Lens principal), so the editor says that too and offers Add or Reset. An empty stored list (an older record, an import) counts as no choice: the site's list is read. Everyone still follows the list as the last source wherever a view reads everyone's, as today.
 - Where the view in front has an "Everyone" choice (a tag's list), the editor shows it too; the view's own switch stays.
 - Nothing applies until Save. Cancel or Escape drops the draft, and focus returns to the chip.
 
 ## "Add to my view"
 
-Beside an account's name: a file row's author (Files listing, Versions) and a poll's "Who asked". An icon button "Add <name> to my view", or "Remove <name> from my view" when it is already there; none beside your own name. Each press saves once (one re-read). Adding past the cap opens the editor instead.
+Beside an account's name: a file row's author (Files listing, Versions), a poll's "Who asked", and a comment's author in the Governance thread (`apps/files/thread.ts`). An icon button "Add <name> to my view", or "Remove <name> from my view" when it is already there; none beside your own name. Each press saves once (one re-read). Adding past the cap opens the editor instead.
 
 ## Where it lives, and what wins
 
 Stored in the settings record, per network: `network.overrides[<network id>].lens`, principal ids in order (`platform/settings/model.ts` `withMyLens`, `readMyLens`). A malformed stored list is dropped with an issue, never half-read. On a shared path gateway it lasts for the tab, like every setting there.
 
-Precedence, for the place in front:
+Precedence, for the place in front (an empty list of yours is no choice; see the editor):
 
 1. a link's own Lens, for that link only;
 2. your list, which replaces the whole default: the site's `lensList` and the deployment's own `defaultLensPrincipals` (so every account in it can be removed);
@@ -46,5 +49,6 @@ Saving changes the network's configuration key (`shell/reader-state.ts`), so the
 
 ## Not done here
 
-- Comments don't exist in v2 yet; Versions always lists every author's versions, so it has no Everyone switch to mirror.
+- Versions always lists every author's versions, so it has no Everyone switch to mirror.
+- An empty list can't be saved until the SDK can read everyone's files for a folder (see the editor).
 - `apps/files/dev-accounts-ui.ts` names "the default curator" from the SDK's default Lens, so with a personal list it names the first account of that list.

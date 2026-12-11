@@ -43,14 +43,7 @@ import {
 import type { DraftStore } from './drafts.ts';
 import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
 import type { EfsLensControl, LensControlModel } from './lens-control.ts';
-import {
-  addTo,
-  DEFAULT_MAX_LENS,
-  lensCap,
-  removeFrom,
-  sameList,
-  viewSource,
-} from './lens-state.ts';
+import { addTo, lensCap, ownList, removeFrom, sameList, viewSource } from './lens-state.ts';
 import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
 import type { ReaderSession } from './reader-state.ts';
@@ -476,7 +469,7 @@ export class EfsShell extends EfsElement {
   /** The person's own view on the network in view (Settings), when they chose one. */
   #myLens = computed(() => {
     const now = this.os.network.get();
-    return 'network' in now ? now.network.myLens : undefined;
+    return ownList('network' in now ? now.network.myLens : undefined);
   });
 
   /**
@@ -564,9 +557,10 @@ export class EfsShell extends EfsElement {
       list: this.#lensList,
       add: async (principal) => {
         const list = this.#lensList.get();
-        if (!list) return 'FAILED';
-        const max = this.#lensEfs.get()?.deployment.limits.maxLensPrincipals ?? DEFAULT_MAX_LENS;
-        const check = addTo(list, principal, lensCap(max));
+        const efs = this.#lensEfs.get();
+        if (!list || !efs) return 'FAILED';
+        // The reader's own limit, from the SDK (64 unless the deployment names fewer).
+        const check = addTo(list, principal, lensCap(efs.deployment.limits.maxLensPrincipals));
         if (check.status === 'DUPLICATE') return 'SAVED';
         if (check.status === 'FULL') {
           this.#openLens();
@@ -577,7 +571,14 @@ export class EfsShell extends EfsElement {
       remove: async (principal) => {
         const list = this.#lensList.get();
         if (!list) return 'FAILED';
-        return this.#saveLens(removeFrom(list, principal));
+        const next = removeFrom(list, principal);
+        // The last account out would leave an empty list (everyone), which can't be read yet: the
+        // editor opens to say so, with Reset.
+        if (next.length === 0) {
+          this.#openLens();
+          return 'FAILED';
+        }
+        return this.#saveLens(next);
       },
       open: () => this.#openLens(),
     };

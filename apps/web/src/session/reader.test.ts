@@ -189,8 +189,11 @@ describe("the person's own view (lens editor): yours > site > deployment", () =>
   it("replaces this site's whole view: the site's list and the deployment's own", () => {
     expect(principals(withLensList(doc, [site], mine))).toEqual(mine);
     expect(principals(withLensList(doc, undefined, mine))).toEqual(mine);
-    // Empty is a choice: nobody but you and each place's owner.
-    expect(principals(withLensList(doc, [site], []))).toEqual([]);
+    // Empty would mean everyone, which no Lens says (the SDK refuses an empty one): the site's view
+    // stays.
+    expect(principals(withLensList(doc, [site], []))).toEqual(
+      principals(withLensList(doc, [site], undefined)),
+    );
   });
 
   it("without one, the site's list then the deployment's; without that, the deployment's", () => {

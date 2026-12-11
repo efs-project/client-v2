@@ -29,6 +29,7 @@ import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
+import { lensToggle } from './lens-toggle.ts';
 import { placeLink } from './target.ts';
 import {
   type AuthorsMore,
@@ -444,7 +445,10 @@ export class EfsFilesThread extends EfsElement {
       data-key=${rowKey(row)}
     >
       <p class="efs-comment-by">
-        ${commentAuthor(row, this.nameOf, t)}${humanBadge(this.mark, address)}
+        ${commentAuthor(row, this.nameOf, t)}${humanBadge(this.mark, address)}${
+          // "Add to my view" beside the author, as beside a file row's and a poll's asker.
+          row.author !== undefined ? lensToggle(this.host, this.efs, row.author) : nothing
+        }
       </p>
       ${commentBody(row, t)}
       ${

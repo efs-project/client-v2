@@ -29,7 +29,9 @@ export function withLensList(
   const doc = deployment as Record<string, unknown>;
   // The person's own view (the lens editor) replaces the site's whole default, the deployment's own
   // principals included: their list is exactly whose view they read (docs/design/lens-editor.md).
-  if (mine) return { ...doc, defaultLensPrincipals: [...mine] };
+  // An empty one would mean everyone, which no Lens can say: the SDK refuses an empty Lens, so the
+  // site's view stays (shell/lens-state.ts ownList).
+  if (mine && mine.length > 0) return { ...doc, defaultLensPrincipals: [...mine] };
   if (!list?.length) return deployment;
   const own = Array.isArray(doc.defaultLensPrincipals) ? doc.defaultLensPrincipals : [];
   return {
@@ -174,7 +176,7 @@ export async function openReader(
     if (error instanceof EfsFault && error.code === 'MISUSE')
       return { status: 'DEPLOYMENT_INVALID' };
     // LIMIT at creation is the default Lens's size: only a lens list (the person's or the site's) can.
-    const listed = network.myLens?.length ?? network.definition.lensList?.length ?? 0;
+    const listed = network.myLens?.length || network.definition.lensList?.length || 0;
     if (error instanceof EfsFault && error.code === 'LIMIT' && listed > 0)
       return { status: 'LENS_LIST_TOO_LONG', listed };
     throw error;

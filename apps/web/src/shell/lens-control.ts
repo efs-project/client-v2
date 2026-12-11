@@ -1,14 +1,18 @@
-// The view control: one compact chip that says whose view this is ("View: Hal Finney, Wei Dai +1",
-// or "This link's view: …"), and its editor, a dialog (docs/design/lens-editor.md). The editor
-// lists the person's accounts in order, first wins; each moves by keyboard (Move up / Move down,
-// focus kept on the moved row) and by pointer (drag), and can be removed; an address can be added
-// (duplicates and a full view refused with a plain line); "Reset to this site's view"; and, where
-// the view on screen has it, Everyone. Changes are a draft until Save: one save, one re-read.
+// The view control: one compact chip that says whose view this is, names first, as many as fit,
+// then "+N" ("Hal Finney, Wei Dai +1"; a link's own Lens outlined in the brand colour), and its
+// editor, a dialog (docs/design/lens-editor.md). The editor says the read order in words (you while
+// connected, the place's owner, this list, then everyone where a view reads everyone's), lists the
+// person's accounts in order, first wins; each moves by keyboard (Move up / Move down, focus kept on
+// the moved row) and by pointer (drag), and can be removed; an address can be added (duplicates and
+// a full view refused with a plain line, the cap read from the SDK's reader limit); "Reset to this
+// site's view"; and, where the view on screen has it, Everyone. Changes are a draft until Save: one
+// save, one re-read. An emptied list (everyone) can't be saved yet: the SDK can't read it.
 //
-// Its own element, so it can sit wherever the shell places it (today the location row's inline end).
-// Only `import type` from the SDK: startup code.
+// Its own element, so it can sit wherever the shell places it (the path bar's inline end, through
+// AppHost.viewControl). Only `import type` from the SDK: startup code.
 
 import type { Efs } from '@efs/sdk';
+import { authorLabel } from '../apps/files/who.ts';
 import type { AccountNames } from '../platform/account-names.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../ui/element.ts';
@@ -17,15 +21,16 @@ import { appIcon } from '../ui/icons.ts';
 import type { AppLensView } from './apps.ts';
 import {
   ADDRESS_INPUT,
-  accountName,
   addTo,
-  controlNames,
+  chipNames,
   lensCap,
   moveTo,
+  namesThatFit,
   removeFrom,
   sameList,
   type ViewSource,
 } from './lens-state.ts';
+import { shortAccount } from './wallet-state.ts';
 
 /** What the control reads and does: built by the shell (shell.ts), nothing ambient. */
 export interface LensControlModel {
@@ -79,9 +84,77 @@ export class EfsLensControl extends EfsElement {
   #failed = state(false);
   /** The row being dragged (its index in the draft). */
   #dragFrom: number | undefined;
+  /** How many of the chip's names fit beside the path (namesThatFit); all until measured. */
+  #fit = state<number>(Number.POSITIVE_INFINITY);
+  #resize: ResizeObserver | undefined;
+  #measureCanvas: HTMLCanvasElement | undefined;
 
   protected override createRenderRoot() {
     return this;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // The row the chip shares (the path bar, or the shell's location row): its width decides how
+    // many names fit. Never the chip's own box, which its names size.
+    const row = this.closest('.efs-pathbar') ?? this.parentElement;
+    if (row && typeof ResizeObserver !== 'undefined') {
+      this.#resize = new ResizeObserver(() => this.#measure());
+      this.#resize.observe(row);
+    }
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#resize?.disconnect();
+    this.#resize = undefined;
+  }
+
+  protected override updated(): void {
+    this.#measure();
+  }
+
+  /**
+   * Names first, as many as fit: the chip may take the end of its row up to its cap (app.css
+   * `.efs-pathbar-end`: min(24rem, 40%)); what its eye and padding take is the chip's width less
+   * its words'. Each name is measured in the chip's own font. The room is also the words' own
+   * width cap (`--efs-lens-room`), so a first name too long for it ends in an ellipsis.
+   */
+  #measure(): void {
+    const button = this.querySelector<HTMLElement>('wa-button.efs-lens-button');
+    const words = this.querySelector<HTMLElement>('.efs-lens-text');
+    const row = this.closest('.efs-pathbar') ?? this.parentElement;
+    const names = this.#chipLabels();
+    if (!button || !words || !row || names.length === 0) return;
+    const style = getComputedStyle(words);
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    // What isn't words: the button's padding (its width less its label's) and what the label holds
+    // before them (the eye), from the label's inline start. Never the button's width less the
+    // words', which is wrong once the slot's cap squeezes the button.
+    const box = button.getBoundingClientRect();
+    const said = words.getBoundingClientRect();
+    const label = button.shadowRoot?.querySelector('[part~="label"]')?.getBoundingClientRect();
+    const rtl = style.direction === 'rtl';
+    const chrome = label
+      ? Math.max(0, box.width - label.width) +
+        Math.max(0, rtl ? label.right - said.right : said.left - label.left)
+      : Math.max(0, box.width - said.width);
+    const room = Math.max(0, Math.min(24 * rem, row.getBoundingClientRect().width * 0.4) - chrome);
+    words.style.setProperty('--efs-lens-room', `${Math.floor(room)}px`);
+    this.#measureCanvas ??= document.createElement('canvas');
+    const ctx = this.#measureCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const t = this.translator.t.bind(this.translator);
+    const width = (text: string) => ctx.measureText(text).width;
+    const fit = namesThatFit({
+      count: names.length,
+      room,
+      name: (i) => width(names[i] ?? ''),
+      gap: width(', '),
+      more: (n) => width(` ${t('lens.control.more', { more: n })}`),
+    });
+    if (fit !== this.#fit.get()) this.#fit.set(fit);
   }
 
   #dialog(): (HTMLElement & { open: boolean }) | null {
@@ -103,11 +176,19 @@ export class EfsLensControl extends EfsElement {
     if (dialog) dialog.open = false;
   }
 
+  /** An account in the editor: the one name lookup's name and its short address (who.ts). */
   #name(principal: string): string {
-    return accountName(this.model.efs.get(), principal, this.model.names.get());
+    return authorLabel(this.model.efs.get(), principal, undefined, this.model.names.get());
   }
 
-  /** The most the person's list may hold, and the view's own size it comes from. */
+  /** An account on the chip: the one lookup's name alone, else the short address, else an id. */
+  #short(principal: string): string {
+    const d = this.model.efs.get()?.lens.displayOf(principal as never);
+    if (d?.kind !== 'address') return this.#name(principal);
+    return this.model.names.get().of(d.address).name ?? shortAccount(d.address);
+  }
+
+  /** The reader's limit (the SDK's: 64 unless the deployment names fewer), and the cap from it. */
   #limits(): { readonly cap: number; readonly max: number } | undefined {
     const efs = this.model.efs.get();
     if (!efs) return undefined;
@@ -208,8 +289,9 @@ export class EfsLensControl extends EfsElement {
     else this.#failed.set(true);
   }
 
-  /** Whether Save would change anything. */
+  /** Whether Save would change anything (an emptied list can't be saved: everyone, unreadable). */
   #changed(draft: Draft): boolean {
+    if (!draft.reset && draft.list.length === 0) return false;
     const mine = this.model.source.get() === 'yours';
     if (draft.reset) return mine;
     return !sameList(draft.list, this.model.list.get() ?? []);
@@ -222,27 +304,42 @@ export class EfsLensControl extends EfsElement {
     return this.model.source.get() === 'yours' || !sameList(draft.list, site);
   }
 
-  /** The control's words: whose view, by name, as compact as the location row allows. */
-  #label(t: Translator['t']): string {
-    const app = this.model.app.get();
-    const link = app?.link;
+  /** The chip's accounts, by name, in order (chipNames): the link's Lens, else the person's view. */
+  #chipLabels(): readonly string[] {
+    const link = this.model.app.get()?.link;
     const list = link ? link.principals : this.model.list.get();
-    if (!list) return t('lens.control.loading');
-    const you = link ? undefined : this.model.you.get();
-    const parts = controlNames(list, you);
-    const named = [
-      ...(parts.you ? [t('lens.control.you')] : []),
-      ...parts.named.map((p) => this.#name(p)),
-    ];
-    const listed =
-      named.length === 0
-        ? t('lens.control.ownersOnly')
-        : new Intl.ListFormat(this.translator.locale, { type: 'unit', style: 'short' }).format(
-            named,
-          );
-    const names =
-      parts.more > 0 ? t('lens.control.more', { names: listed, more: parts.more }) : listed;
-    return t(link ? 'lens.control.link' : 'lens.control.view', { names });
+    if (!list) return [];
+    return chipNames(list, link ? undefined : this.model.you.get()).map((p) => this.#short(p));
+  }
+
+  /**
+   * The chip's words: names first, as many as fit, then "+N" (shown); then, for a screen reader,
+   * whose view it is with every name (hidden, after the shown words). A link's own Lens says so.
+   */
+  #label(t: Translator['t']): {
+    readonly shown: string;
+    readonly more: number;
+    readonly all: string;
+  } {
+    const link = this.model.app.get()?.link;
+    const list = link ? link.principals : this.model.list.get();
+    if (!list) return { shown: t('lens.control.loading'), more: 0, all: '' };
+    const names = this.#chipLabels();
+    const whose = link ? 'lens.control.link' : 'lens.control.view';
+    if (names.length === 0) {
+      const shown = t('lens.control.ownersOnly');
+      return { shown, more: 0, all: t(whose, { names: shown }) };
+    }
+    const fit = Math.min(names.length, Math.max(1, this.#fit.get()));
+    const all = new Intl.ListFormat(this.translator.locale, {
+      type: 'unit',
+      style: 'short',
+    }).format(names);
+    return {
+      shown: names.slice(0, fit).join(', '),
+      more: names.length - fit,
+      all: t(whose, { names: all }),
+    };
   }
 
   #row(principal: string, index: number, count: number, t: Translator['t']) {
@@ -351,19 +448,27 @@ export class EfsLensControl extends EfsElement {
           : nothing
       }
       <p class="efs-lens-rule"><strong>${t('lens.editor.rule')}</strong> ${t('lens.editor.intro')}</p>
+      <div class="wa-stack wa-gap-3xs efs-lens-order">
+        <p id="efs-lens-order-title">${t('lens.editor.order.title')}</p>
+        <ol aria-labelledby="efs-lens-order-title">
+          <li class="efs-lens-you">
+            ${
+              you !== undefined
+                ? t('lens.editor.order.you', { name: this.#name(you) })
+                : t('lens.editor.order.youOff')
+            }
+          </li>
+          <li>${t('lens.editor.order.owner')}</li>
+          <li>${t(draft.list.length === 0 ? 'lens.editor.order.listEmpty' : 'lens.editor.order.list')}</li>
+          <li>${t('lens.editor.order.everyone')}</li>
+        </ol>
+      </div>
       <p class="efs-quiet efs-lens-source">${t(SOURCE_LINE[source])}${
         this.model.tabOnly() ? html` ${t('lens.editor.tabOnly')}` : nothing
       }</p>
       ${
-        you !== undefined
-          ? html`<p class="efs-lens-you">
-              ${t('lens.editor.youFirst', { name: this.#name(you) })}
-            </p>`
-          : html`<p class="efs-quiet efs-lens-you">${t('lens.editor.connectNote')}</p>`
-      }
-      ${
         draft.list.length === 0
-          ? html`<p class="efs-quiet efs-lens-empty">${t('lens.editor.empty')}</p>`
+          ? html`<p class="efs-lens-empty">${t('lens.editor.empty')}</p>`
           : html`<ol class="efs-lens-list" aria-label=${t('lens.editor.listLabel')}>
               ${repeat(
                 draft.list,
@@ -440,7 +545,13 @@ export class EfsLensControl extends EfsElement {
         @click=${() => this.open()}
       >
         ${appIcon('eye')}
-        <span class="efs-lens-text" translate="no">${label}</span>
+        <span class="efs-lens-text" translate="no"
+          ><span class="efs-lens-names">${label.shown}</span>${
+            label.more > 0
+              ? html`<span class="efs-lens-more"> ${t('lens.control.more', { more: label.more })}</span>`
+              : nothing
+          }</span
+        ><span class="wa-visually-hidden">${label.all ? html`, ${label.all}` : nothing}</span>
       </wa-button>
       <wa-dialog class="efs-lens-dialog" label=${t('lens.editor.title')}>
         ${this.#body(t)}

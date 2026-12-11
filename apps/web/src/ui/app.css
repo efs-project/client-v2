@@ -538,31 +538,39 @@ efs-lens-control {
   max-inline-size: 100%;
 }
 
+.efs-lens-button::part(base) {
+  max-inline-size: 100%;
+}
+
 .efs-lens-button::part(label) {
-  max-inline-size: 22rem;
+  min-inline-size: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* Names first, as many as fit (lens-control.ts measures), then "+N": the first name is cut with an
+   ellipsis before the count is, so the chip stays one compact line at 320px too. */
+.efs-lens-text {
+  display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: var(--efs-lens-room, 100%);
+  margin-inline-start: var(--wa-space-2xs);
   white-space: nowrap;
 }
 
-.efs-lens-text {
-  margin-inline-start: var(--wa-space-2xs);
+.efs-lens-names {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* On a phone the chip keeps only its eye; its words stay its accessible name. */
-@media (max-width: 40rem) {
-  .efs-lens-button {
-    flex: none;
-  }
+.efs-lens-more {
+  flex: none;
+  white-space: pre;
+}
 
-  .efs-lens-text {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+.efs-lens-order ol {
+  margin: 0;
+  padding-inline-start: var(--wa-space-l);
 }
 
 /* "Add to my view" beside a poll's asker (rows space theirs with their actions' gap). */
