@@ -9,6 +9,7 @@ import {
   decidedCopy,
   elsewhereOf,
   gateCopy,
+  pollFacts,
   pollRow,
   readerConfigs,
   reviewWhat,
@@ -49,12 +50,14 @@ describe('gateCopy: the SDK’s label only (PM rules, 2026-12-08)', () => {
     expect(gateCopy({ ...base, currentGeneration: true })).toEqual({
       mark: 'files.poll.mark.verified',
       line: 'files.poll.gate.verified',
+      who: 'files.poll.who.verified',
       variant: 'success',
     });
     // An ended generation keeps the label and mark; its line says which generation counts.
     expect(gateCopy({ ...base, currentGeneration: false })).toEqual({
       mark: 'files.poll.mark.verified',
       line: 'files.poll.gate.verifiedEarlier',
+      who: 'files.poll.who.verifiedEarlier',
       variant: 'success',
     });
   });
@@ -78,6 +81,39 @@ describe('gateCopy: the SDK’s label only (PM rules, 2026-12-08)', () => {
   it('only UNKNOWN carries a reason', () => {
     expect(gateCopy({ label: 'CUSTOM' } as never).reason).toBeUndefined();
     expect(gateCopy({ label: 'TEST', kind: 'x', name: 'y' } as never).reason).toBeUndefined();
+  });
+});
+
+describe('pollFacts: who can vote (by the gate label), what it decides, standing', () => {
+  const verified = (currentGeneration: boolean) =>
+    ({
+      label: 'VERIFIED_HUMANS',
+      kind: 'eligibility',
+      name: 'x',
+      generation: 5n,
+      currentGeneration,
+    }) as const;
+  it('says who can vote for each label kind', () => {
+    expect(pollFacts(verified(true), 'look').who).toBe('files.poll.who.verified');
+    expect(pollFacts(verified(false), 'look').who).toBe('files.poll.who.verifiedEarlier');
+    expect(pollFacts({ label: 'TEST', kind: 'eligibility', name: 'x' }, 'look').who).toBe(
+      'files.poll.who.test',
+    );
+    expect(pollFacts({ label: 'CUSTOM' } as never, 'look').who).toBe('files.poll.who.custom');
+    expect(pollFacts({ label: 'UNKNOWN', reason: { code: 'X' } } as never, 'look').who).toBe(
+      'files.poll.who.unknown',
+    );
+  });
+  it('the view poll decides the folder’s look; a plain poll decides nothing (no line)', () => {
+    expect(pollFacts(verified(true), 'look')).toEqual({
+      who: 'files.poll.who.verified',
+      decides: 'files.poll.decides.look',
+      standing: 'files.poll.standing',
+    });
+    expect(pollFacts(verified(true), undefined)).toEqual({
+      who: 'files.poll.who.verified',
+      standing: 'files.poll.standing',
+    });
   });
 });
 

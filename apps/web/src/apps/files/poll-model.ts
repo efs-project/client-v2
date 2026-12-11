@@ -25,6 +25,7 @@ import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settin
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
+import type { PollDecides } from './polls.ts';
 import { VIEW_POLL } from './view-model.ts';
 
 export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
@@ -111,6 +112,8 @@ export interface GateCopy {
   /** The short mark beside the result and on each vote button; none for UNKNOWN. */
   readonly mark?: MessageId;
   readonly line: MessageId;
+  /** "Who can vote", in a few plain words (the poll's facts, pollFacts). */
+  readonly who: MessageId;
   readonly variant: 'success' | 'warning' | 'neutral';
   /** UNKNOWN only: the SDK's reason code for the read that failed. */
   readonly reason?: string;
@@ -125,27 +128,52 @@ export function gateCopy(label: GateLabel): GateCopy {
         line: label.currentGeneration
           ? 'files.poll.gate.verified'
           : 'files.poll.gate.verifiedEarlier',
+        who: label.currentGeneration ? 'files.poll.who.verified' : 'files.poll.who.verifiedEarlier',
         variant: 'success',
       };
     case 'TEST':
       return {
         mark: 'files.poll.mark.test',
         line: 'files.poll.gate.test',
+        who: 'files.poll.who.test',
         variant: 'warning',
       };
     case 'CUSTOM':
       return {
         mark: 'files.poll.mark.custom',
         line: 'files.poll.gate.custom',
+        who: 'files.poll.who.custom',
         variant: 'neutral',
       };
     case 'UNKNOWN':
       return {
         line: 'files.poll.gate.unknown',
+        who: 'files.poll.who.unknown',
         variant: 'neutral',
         reason: label.reason.code,
       };
   }
+}
+
+/**
+ * A poll's plain facts, shown above its question in chrome (PM 2026-12-10: the thing a vote changes
+ * is on screen beside the vote). Who asked is the poll entry's author, named by the pane; these are
+ * the other three: who can vote (the SDK's gate label, through gateCopy), what the winner decides
+ * (the view poll's: the folder's look; a plain poll's: nothing, no line), and that it is a standing
+ * poll. No poll has an end time, so none of these implies one.
+ */
+export interface PollFacts {
+  readonly who: MessageId;
+  readonly decides?: MessageId;
+  readonly standing: MessageId;
+}
+
+export function pollFacts(gate: GateLabel, decides: PollDecides | undefined): PollFacts {
+  return {
+    who: gateCopy(gate).who,
+    ...(decides === 'look' ? { decides: 'files.poll.decides.look' as const } : {}),
+    standing: 'files.poll.standing',
+  };
 }
 
 /** What the page offers the connected account, from its eligibility as the SDK read it. */

@@ -39,7 +39,7 @@ A theme can style these classes:
 Web Awesome's `--wa-*` custom properties can also be set on `.efs-view` to restyle the controls inside.
 
 Everything else stays outside the themed area:
-- the poll (question, counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which poll to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.winner` in `apps/files/entry.ts`), so a separate Vote app later is a move;
+- the poll (question, its facts: who asked, who can vote, what it decides, standing; counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which polls to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.winner` in `apps/files/entry.ts`), so a separate Vote app later is a move;
 - every review, cost and wallet dialog;
 - in the Wiki's chrome, above the area: what the poll chose, the Plain view switch, Edit README and the edge line;
 - the Overview (the folder's summary and "Write a README"), the Files pane and the Preview.
