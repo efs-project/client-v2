@@ -10,8 +10,10 @@
 // - Only "verified" is ever shown. NOT_UNIQUE, a failed or UNKNOWN read and an aborted one all
 //   show nothing, and nothing ever says "not verified": absence says nothing.
 // - Cached per count chain, generation and address (humanMarkKey): never shared across chains.
-//   Only an answer is kept (UNIQUE, NOT_UNIQUE). A failed read is not tried again for the scope
-//   that saw it fail (no read per render), and is tried again for a new one (the next poll read).
+//   Only UNIQUE is kept for good. NOT_UNIQUE is treated like a failed read (PM 2026-12-10): the
+//   account may verify in another tab meanwhile, and "Check again" then lets it vote, so its mark
+//   must be able to come without a reload. Neither is tried again for the scope that saw it (no
+//   read per render); both are tried again for a new one (the next poll read or re-read).
 // - Lazy: a read starts only when a name is rendered with its mark. The names rendered in one turn
 //   are read together, each address once (the SDK checks one account a call: they go out at once).
 // - Each read belongs to the scopes waiting for it: it is aborted once all of them are.
@@ -21,7 +23,7 @@ import type { CountReader, OpenedPoll, UniqueHumanResult } from '@efs/sdk/integr
 import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import type { BiomapperModule } from './poll-model.ts';
 
-export type HumanMark = 'verified' | 'none';
+export type HumanMark = 'verified';
 
 /** Where marks are read: a VERIFIED_HUMANS poll's count chain and generation. */
 export interface HumanSource {
@@ -168,13 +170,14 @@ export class HumanMarks {
     e.phase = 'reading';
     const settle = (status: UniqueHumanResult['status'] | undefined) => {
       if (controller.signal.aborted || this.#entries.get(e.key) !== e) return;
-      if (status === 'UNIQUE' || status === 'NOT_UNIQUE') {
+      if (status === 'UNIQUE') {
         e.phase = 'done';
         e.waiting.clear();
-        e.value.set(status === 'UNIQUE' ? 'verified' : 'none');
+        e.value.set('verified');
         return;
       }
-      // UNKNOWN, or a throw: no mark, and no read again for the scopes that saw it.
+      // NOT_UNIQUE, UNKNOWN or a throw: no mark, and no read again for the scopes that saw it; a
+      // new scope reads again (NOT_UNIQUE can become UNIQUE: the account verifies meanwhile).
       this.#entries.delete(e.key);
       for (const scope of e.waiting) {
         const keys = this.#failed.get(scope) ?? new Set<string>();

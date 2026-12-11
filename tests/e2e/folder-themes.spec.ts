@@ -127,9 +127,11 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // label), what it decides, and that it stands, with no end time anywhere.
     const poll = page.locator('efs-files-poll');
     await expect(poll.locator('.efs-poll-asked')).toHaveText(/0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}/);
+    // A test poll's votes are not people: said once, in the who line (no gate sentence).
     await expect(poll.locator('.efs-poll-who')).toHaveText(
-      'Anyone its test gate lets in · not one person, one vote',
+      'Anyone its test gate lets in, and anyone can let anyone in · its votes are not people',
     );
+    await expect(poll.locator('.efs-poll-gate')).toHaveCount(0);
     await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's look");
     await expect(poll.locator('.efs-poll-standing')).toHaveText(
       'The leading choice applies now. You can change your vote at any time.',

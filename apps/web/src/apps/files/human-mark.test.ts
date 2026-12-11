@@ -78,11 +78,35 @@ describe('humanMarkKey', () => {
     calls[1]?.answer('NOT_UNIQUE');
     await settled();
     expect(onHumanode.get()).toBe('verified');
-    expect(onOther.get()).toBe('none');
+    expect(onOther.get()).toBeUndefined();
     // Cached: asked again, no read.
     expect(marks.of(source(5234), A, scope).get()).toBe('verified');
     turns.turn();
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('NOT_UNIQUE is not kept: an account verified meanwhile gets its mark on the next read', () => {
+  it('no mark and no read again in that scope; a new scope (Check again) reads, and UNIQUE shows', async () => {
+    const { check, calls } = fakeCheck();
+    const turns = manualTurns();
+    const marks = new HumanMarks(check, turns.schedule);
+    const first = new AbortController().signal;
+    const before = marks.of(source(), A, first);
+    turns.turn();
+    calls[0]?.answer('NOT_UNIQUE');
+    await settled();
+    expect(before.get()).toBeUndefined();
+    marks.of(source(), A, first);
+    turns.turn();
+    expect(calls).toHaveLength(1);
+    // The account verifies in another tab; Check again reads the poll anew (a new scope).
+    const after = marks.of(source(), A, new AbortController().signal);
+    turns.turn();
+    expect(calls).toHaveLength(2);
+    calls[1]?.answer('UNIQUE');
+    await settled();
+    expect(after.get()).toBe('verified');
   });
 });
 
