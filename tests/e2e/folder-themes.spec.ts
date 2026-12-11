@@ -321,9 +321,15 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
       await expect(plainSwitch(page)).toBeVisible();
       await expect(page.locator('efs-files-folder-view .efs-view-plain')).toHaveCount(0);
       await inHeaderRow(page);
+      // Tab from the Wiki tab lands on Plain view. Asserted in Chromium and Linux WebKit (CI), not
+      // in WebKit on macOS: there Tab skips checkboxes unless the system's full keyboard access is
+      // on, a platform setting rather than the page's (PM 2026-12-11: the same miss on d568242
+      // with Linux WebKit green). The rest of this step runs on every engine.
       await page.getByRole('tab', { name: 'Wiki' }).focus();
       await page.keyboard.press('Tab');
-      await expect(plainSwitch(page)).toBeFocused();
+      if (!(test.info().project.name === 'webkit' && process.platform === 'darwin')) {
+        await expect(plainSwitch(page)).toBeFocused();
+      }
     }
     // The caption saying what the poll chose stays in the body, where the themed area starts.
     await expect(
