@@ -395,3 +395,31 @@ describe('twinStanding (a save the SDK held back for an earlier attempt)', () =>
     expect(twinFromReconcile({ outcome: 'UNKNOWN' })).toBe('waiting');
   });
 });
+
+describe('touchesOf for a property statement (tags.property, sdk-v2 3b5b6e4)', () => {
+  const SUBJECT = `0x${'5a'.repeat(32)}` as const;
+  const KEY = `0x${'b7'.repeat(32)}` as const;
+  it('keys on the subject and the role id, never the display name', () => {
+    const a = touchesOf({
+      kind: 'tags.property',
+      subject: SUBJECT,
+      key: KEY,
+      name: 'Title',
+      remove: false,
+    });
+    const b = touchesOf({
+      kind: 'tags.property',
+      subject: `0x${'5A'.repeat(32)}` as const,
+      key: KEY,
+      name: 'Other name',
+      remove: true,
+    });
+    expect(a).toEqual({ kind: 'statements', keys: new Set([`property:${SUBJECT}:${KEY}`]) });
+    expect(b).toEqual(a);
+  });
+  it('a malformed property effect holds everything (fail-closed)', () => {
+    expect(touchesOf({ kind: 'tags.property', subject: SUBJECT } as never)).toEqual({
+      kind: 'unknown',
+    });
+  });
+});

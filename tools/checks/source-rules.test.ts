@@ -68,6 +68,33 @@ describe('import rules', () => {
   }
 });
 
+/**
+ * SDK writers the client must not call yet (sdk-v2 3b5b6e4 pack note): the folder-mark writers file
+ * marks under a purpose word no contract knows (the ruled child-mark/1 comes with the next
+ * contracts re-vendor) and their cascade is not on SDK main; planPublishRecords publishes records of
+ * any Type, permanently, with no typed journal effect. Lift a name only when its slice lands.
+ */
+const HELD_SDK_WRITERS = [
+  'planNewFolder',
+  'planFolderMark',
+  'markAction',
+  'notThisAction',
+  'unmarkAction',
+  'planPublishRecords',
+];
+
+describe('held SDK writers', () => {
+  for (const file of sources()) {
+    const code = readFileSync(file, 'utf8');
+    if (!/['"]@efs\/sdk/.test(code)) continue;
+    it(`${rel(file)}: imports none of the held SDK writers`, () => {
+      for (const name of HELD_SDK_WRITERS) {
+        expect(code, `${rel(file)} names ${name}`).not.toMatch(new RegExp(`\\b${name}\\b`));
+      }
+    });
+  }
+});
+
 // Globals whose use during module evaluation is forbidden.
 const TRAPPED = [
   'fetch',

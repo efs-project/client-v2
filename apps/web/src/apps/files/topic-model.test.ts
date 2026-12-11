@@ -371,7 +371,10 @@ describe('the kind filter: the SDK filters, and the page says what it left out',
     expect(topicKindOpts('file')).toEqual({ kinds: ['file', 'revision'] });
     expect(topicKindOpts('folder')).toEqual({ kinds: ['folder'] });
     expect(topicKindOpts('address')).toEqual({ kinds: ['address'] });
-    expect(topicKindOpts('other')).toEqual({ kinds: ['other', 'topic'], kindsExact: true });
+    expect(topicKindOpts('other')).toEqual({
+      kinds: ['other', 'topic', 'record'],
+      kindsExact: true,
+    });
   });
 
   it('counts what the filter left out over every page, and never calls a filtered list empty', () => {
