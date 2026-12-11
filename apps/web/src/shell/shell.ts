@@ -705,6 +705,12 @@ export class EfsShell extends EfsElement {
   /**
    * <wa-page>'s skip link is `<a href="#main-content">`. Followed natively it would rewrite the
    * hash, which is the OS route; move focus to the main region ourselves instead.
+   *
+   * <main> is focusable only until focus leaves it. With a standing `tabindex="-1"` it took the
+   * focus of every click on plain text in a pane (the nearest focusable ancestor), and the keys
+   * that scroll (Page Down, Space, the arrows) then scrolled from <main>, which the app layout
+   * never scrolls, instead of the pane clicked: they did nothing (PM 2026-12-11). With focus left
+   * on the page, the browser scrolls the scroller clicked in.
    */
   #onPageClick = (event: Event) => {
     const skip = event
@@ -712,7 +718,11 @@ export class EfsShell extends EfsElement {
       .find((node) => node instanceof HTMLAnchorElement && node.part.contains('skip-to-content'));
     if (!skip) return;
     event.preventDefault();
-    this.querySelector<HTMLElement>('#efs-main')?.focus();
+    const main = this.querySelector<HTMLElement>('#efs-main');
+    if (!main) return;
+    main.tabIndex = -1;
+    main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
+    main.focus();
   };
 
   /**
@@ -827,7 +837,7 @@ export class EfsShell extends EfsElement {
               </nav>`
             : nothing
         }
-        <main id="efs-main" class="efs-main" tabindex="-1">${this.#main(slot, t)}</main>
+        <main id="efs-main" class="efs-main">${this.#main(slot, t)}</main>
       </wa-page>
       <p class="wa-visually-hidden efs-announcer" role="status" aria-live="polite">
         ${this.#announcement.get()}

@@ -30,6 +30,121 @@ const width = (page: Page, view: string) =>
     view,
   );
 
+/** A view's scroller where it is shown: its tab panel as a tab, else its pane's body. */
+const scrollOf = (page: Page, view: string) =>
+  page.evaluate((v) => {
+    const pane = document.querySelector(`efs-pane-host .efs-pane[data-view="${v}"]`);
+    const scroller = (pane?.closest('wa-tab-panel') ??
+      pane?.querySelector(':scope > .efs-pane-body')) as HTMLElement | null | undefined;
+    if (!scroller) throw new Error(`${v} is not shown`);
+    const box = scroller.getBoundingClientRect();
+    return {
+      top: scroller.scrollTop,
+      /** How far it has left to scroll down. */
+      left: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+    };
+  }, view);
+const scrollTop = async (page: Page, view: string) => (await scrollOf(page, view)).top;
+/** Where `views` are scrolled to, each. */
+const tops = (page: Page, views: readonly string[]) =>
+  Promise.all(views.map((view) => scrollTop(page, view)));
+/**
+ * Back to the top, by script: where each step starts, not what it tests. Once every smooth scroll
+ * has finished: Chromium let one still running (a Space's, say) carry on past the reset, and the
+ * next key then did nothing.
+ */
+async function toTop(page: Page, views: readonly string[]): Promise<void> {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await tops(page, views));
+      const still = now === last;
+      last = now;
+      return still;
+    })
+    .toBe(true);
+  await page.evaluate((vs) => {
+    for (const v of vs) {
+      const pane = document.querySelector(`efs-pane-host .efs-pane[data-view="${v}"]`);
+      const scroller =
+        pane?.closest('wa-tab-panel') ?? pane?.querySelector(':scope > .efs-pane-body');
+      if (scroller) scroller.scrollTop = 0;
+    }
+  }, views);
+  expect(await tops(page, views)).toEqual(views.map(() => 0));
+}
+/** How far the document scrolls, and has scrolled: 0 and 0 in the app layout. */
+const pageScrolled = (page: Page) =>
+  page.evaluate(() => ({
+    room: document.documentElement.scrollHeight - innerHeight,
+    at: scrollY,
+  }));
+
+/**
+ * The mouse wheel over `view` scrolls that view, and nothing else: not the panes in `others` (the
+ * views beside it), and, once the view is at its end, neither they nor the page take the rest.
+ */
+async function wheelScrollsOnly(page: Page, view: string, others: readonly string[]) {
+  await toTop(page, [view, ...others]);
+  const start = await scrollOf(page, view);
+  expect(start.left, `${view} has more than its pane shows`).toBeGreaterThan(0);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => scrollTop(page, view)).toBeGreaterThan(0);
+  for (const other of others) expect(await scrollTop(page, other), other).toBe(0);
+  // To its end (a notch at a time: Firefox scrolls one wheel event a page at most), and on past it.
+  await expect
+    .poll(async () => {
+      await page.mouse.wheel(0, 300);
+      return (await scrollOf(page, view)).left;
+    })
+    .toBeLessThanOrEqual(1);
+  await page.mouse.wheel(0, 400);
+  await page.mouse.wheel(0, 400);
+  // Nothing should move now, so there is no change to wait for: a short settle for a smooth
+  // scroll handed on to start (the pane beside it is never in the wheel's chain; the page is).
+  await page.waitForTimeout(400);
+  expect((await scrollOf(page, view)).left).toBeLessThanOrEqual(1);
+  for (const other of others) expect(await scrollTop(page, other), other).toBe(0);
+  expect(await pageScrolled(page)).toEqual({ room: 0, at: 0 });
+}
+
+/**
+ * The keys that scroll a page scroll `view`: after a click on its plain text (`text`), Page Down
+ * and Space; and with focus on a control in it (`tabToControl` takes it there by Tab), Page Down.
+ * Each moves it by most of a pane (over 100 px; a click may first bring the text a few px into
+ * view). `others` (the views beside it) don't move.
+ */
+async function keysScroll(
+  page: Page,
+  view: string,
+  text: Locator,
+  tabToControl: () => Promise<void>,
+  others: readonly string[],
+) {
+  for (const key of ['PageDown', ' ']) {
+    await toTop(page, [view, ...others]);
+    await press(text);
+    const clicked = await scrollTop(page, view);
+    await page.keyboard.press(key);
+    await expect
+      .poll(() => scrollTop(page, view), `${key} after a click on text`)
+      .toBeGreaterThan(clicked + 100);
+    for (const other of others) expect(await scrollTop(page, other), other).toBe(0);
+  }
+  await toTop(page, [view, ...others]);
+  await tabToControl();
+  const tabbed = await scrollTop(page, view);
+  await page.keyboard.press('PageDown');
+  await expect
+    .poll(() => scrollTop(page, view), 'PageDown on a control')
+    .toBeGreaterThan(tabbed + 100);
+  for (const other of others) expect(await scrollTop(page, other), other).toBe(0);
+  expect(await pageScrolled(page)).toEqual({ room: 0, at: 0 });
+}
+
 /** Drags a divider by `dx` CSS px with the mouse, from its middle. */
 async function drag(page: Page, handle: Locator, dx: number): Promise<void> {
   const box = await handle.boundingBox();
@@ -45,6 +160,7 @@ async function drag(page: Page, handle: Locator, dx: number): Promise<void> {
 
 test('an app, not a page: no page scroll, Files scrolls inside, every divider drags and stays', async ({
   page,
+  browserName,
 }) => {
   test.setTimeout(120_000);
   const chain = await testChain(
@@ -85,19 +201,70 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
     expect(await pageScroll()).toBe(0);
     chain.step('At 1440 px the page never scrolls; Files scrolls in its own pane');
 
-    // As tabs (600 px: one pane at a time), the mouse wheel over a tabbed view scrolls it (James
-    // 2026-12-11: it didn't, a body inside the tab panel holding the wheel's scroll chain).
+    // Scrolling by wheel and by keyboard, in every arrangement: a view scrolls itself, never the
+    // pane beside it or the page (James 2026-12-11: the wheel didn't scroll a tabbed view, a body
+    // inside the tab panel holding the wheel's scroll chain; PM 2026-12-11: nor did Page Down or
+    // Space after a click on a view's text, <main> taking that click's focus). The Wiki shows the
+    // root's README and its file list, taller than its pane at 600 px high.
+    const wiki = page.locator('efs-pane-host .efs-pane[data-view="wiki"]');
+    const wikiText = wiki.getByText('What this place holds.');
+    const editReadme = wiki.getByRole('button', { name: 'Edit README' });
+    // macOS WebKit's Tab skips buttons unless the system says otherwise; Option+Tab doesn't.
+    const tabKey = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+
+    // Tab from the Wiki's tab to Edit README: the app adds no stop between them. Firefox stops
+    // first on the tab panel itself, as it does on any box that scrolls (its own rule: a pane's
+    // body side by side is a stop there too).
+    const tabFromWikiTab = async () => {
+      await page.getByRole('tab', { name: 'Wiki' }).focus();
+      await page.keyboard.press(tabKey);
+      if (browserName === 'firefox') {
+        await expect(page.locator('efs-pane-host wa-tab-panel[name="pane-wiki"]')).toBeFocused();
+        await page.keyboard.press(tabKey);
+      }
+      await expect(editReadme).toBeFocused();
+    };
+
+    // Side by side (1440 × 600: Overview | Wiki | Files).
+    await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
+    await wheelScrollsOnly(page, 'files', ['overview', 'wiki']);
+    await wheelScrollsOnly(page, 'wiki', ['overview', 'files']);
+    await keysScroll(
+      page,
+      'wiki',
+      wikiText,
+      async () => {
+        // In from the control before it, so focus comes by Tab.
+        await editReadme.focus();
+        await page.keyboard.press(`Shift+${tabKey}`);
+        await page.keyboard.press(tabKey);
+        await expect(editReadme).toBeFocused();
+      },
+      ['overview', 'files'],
+    );
+    chain.step('Side by side, the wheel and the keys scroll the view they are in, and only it');
+
+    // As tabs beside a pane (1280 × 600: Overview and Wiki as tabs, the Wiki in front | Files).
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      page.locator('efs-pane-host .efs-split-slot > .efs-pane[data-view="files"]'),
+    ).toHaveCount(1);
+    await wheelScrollsOnly(page, 'wiki', ['files']);
+    await wheelScrollsOnly(page, 'files', ['wiki']);
+    await keysScroll(page, 'wiki', wikiText, tabFromWikiTab, ['files']);
+    chain.step(
+      'As tabs beside a pane, the wheel and the keys scroll the view in front, and only it',
+    );
+
+    // Every view a tab (600 px: one pane at a time).
     await page.setViewportSize({ width: 600, height: 600 });
+    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
+    await wheelScrollsOnly(page, 'wiki', []);
+    await keysScroll(page, 'wiki', wikiText, tabFromWikiTab, []);
     await press(page.getByRole('tab', { name: 'Files' }));
-    const panel = page.locator('efs-pane-host wa-tab-panel[active]');
-    await expect.poll(() => panel.evaluate((p) => p.scrollHeight > p.clientHeight)).toBe(true);
-    const box = await panel.boundingBox();
-    if (!box) throw new Error('tab panel not laid out');
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(0, 400);
-    await expect.poll(() => panel.evaluate((p) => p.scrollTop)).toBeGreaterThan(0);
-    expect(await pageScroll()).toBe(0);
-    chain.step('As tabs, the mouse wheel scrolls the view in front');
+    await wheelScrollsOnly(page, 'files', []);
+    chain.step('Every view a tab, the wheel and the keys scroll the view in front');
 
     // 1512 px: Overview | Wiki | Files, each at its ideal width or more. By default the Overview
     // (a couple of lines) is narrow and the Wiki wide (PM 2026-12-10), yet both dividers drag:

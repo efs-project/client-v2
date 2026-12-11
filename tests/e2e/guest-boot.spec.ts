@@ -97,4 +97,9 @@ test('the skip link moves focus to main without changing the route', async ({
   await page.keyboard.press('Enter');
   await expect(page.locator('#efs-main')).toBeFocused();
   expect(new URL(page.url()).hash).toBe('#/~efs/app/files/a/b');
+  // <main> is focusable only until focus leaves it: with a standing tabindex it took the focus of
+  // every click on a pane's text, and Page Down and Space then scrolled nothing (app-layout.spec).
+  await page.keyboard.press(tabKey);
+  await expect(page.locator('#efs-main')).not.toBeFocused();
+  await expect(page.locator('#efs-main')).not.toHaveAttribute('tabindex');
 });
