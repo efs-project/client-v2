@@ -3,6 +3,7 @@
 // the realm root's owner and the default Lens are anvil #0. Entries are prepared from Node in live
 // and record mode; the replay carries the result.
 
+import { existsSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { link } from '@efs/sdk';
 import { type Page, test } from '@playwright/test';
@@ -35,7 +36,7 @@ import {
   withInbox,
 } from './folder-support.ts';
 import { pick, press } from './press.ts';
-import { showDetails } from './support.ts';
+import { booted, showDetails } from './support.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -455,6 +456,151 @@ test('Move a file: the picker opens where it is, walks by names, and it lands in
     await expect(row(page, 'note.txt').locator('.efs-entry-whose')).toHaveCount(0);
     await expect(row(page, 'note.txt')).toBeVisible();
     chain.step('archive/ lists note.txt');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a file open by its name, renamed then moved by the person: the address follows in place, Back skips the old name, a reload opens it', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' &&
+      !existsSync('tests/e2e/transcripts/client-rename-follows-address.json'),
+    'not recorded yet: EFS_CHAIN=live runs it; the lead records its transcript',
+  );
+  const chain = await testChain(
+    'client-rename-follows-address',
+    'pm-pass.md and moving.md by anvil #6 at the shared path notes/, and archive/ by anvil #6 at the root.',
+  );
+  try {
+    await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
+      const notes = { kind: 'path' as const, words: ['notes'] };
+      const made: Record<string, string> = {};
+      for (const [name, text] of [
+        ['pm-pass.md', 'PM pass.\n'],
+        ['moving.md', 'Moving.\n'],
+      ] as const) {
+        const review = (await done(
+          await files.planCreateFile(efs, writer, {
+            folder: notes,
+            name,
+            content: new TextEncoder().encode(text),
+            lens,
+          }),
+        )) as { file: { subject: string } };
+        made[name] = review.file.subject;
+      }
+      await done(
+        await files.planCreateFolder(efs, writer, { folder: root, name: 'archive', lens }),
+      );
+      return made;
+    });
+    chain.step(
+      'anvil #6 names pm-pass.md and moving.md at notes/, and creates archive/ at the root',
+    );
+    await openRoot(page, chain);
+    const hash = () => new URL(page.url()).hash;
+    const depth = () => page.evaluate(() => history.length);
+    // The Preview's own name for the file (its heading): it follows the listing's re-read.
+    const named = preview(page).getByRole('heading', { level: 3 });
+    const settled = () => expect(page.locator('[data-reading]')).toHaveCount(0);
+
+    await page.evaluate(() => {
+      location.hash = '#/notes/';
+    });
+    await press(row(page, 'pm-pass.md').locator('a.efs-entry-open'));
+    await expect.poll(hash).toBe('#/notes/pm-pass.md');
+    await expect(preview(page)).toContainText('PM pass.');
+    await settled();
+    const opened = await depth();
+    chain.step('#/notes/, then pm-pass.md from its row: opened by its name');
+
+    // Renamed by the person: once the listing shows the new name, so does the address, in place.
+    await press(row(page, 'pm-pass.md').locator('wa-button.efs-entry-rename'));
+    await dialog(page).locator('wa-input.efs-folder-name input').fill('renamed.md');
+    await press(dialog(page).locator('wa-button.efs-folder-review'));
+    await expect(dialog(page)).toContainText(/Rename\W+pm-pass\.md\W+to\W+renamed\.md/);
+    await press(send(page));
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'renamed.md')).toBeVisible();
+    await expect.poll(hash).toBe('#/notes/renamed.md');
+    await expect(named).toHaveText('renamed.md');
+    await expect(preview(page)).toContainText('PM pass.');
+    await settled();
+    expect(await depth()).toBe(opened);
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step('Rename to renamed.md: the address is #/notes/renamed.md, no new history entry');
+
+    // Back goes to where the file was opened from, never to the old name; Forward to the new one.
+    await page.evaluate(() => history.back());
+    await expect.poll(hash).toBe('#/notes/');
+    await expect(row(page, 'renamed.md')).toBeVisible();
+    await settled();
+    await page.evaluate(() => history.forward());
+    await expect.poll(hash).toBe('#/notes/renamed.md');
+    await expect(preview(page)).toContainText('PM pass.');
+    await settled();
+    chain.step('Back: #/notes/; Forward: #/notes/renamed.md');
+
+    // Moved into a folder: files there link by their object links, so the address is that one.
+    await press(row(page, 'moving.md').locator('a.efs-entry-open'));
+    await expect.poll(hash).toBe('#/notes/moving.md');
+    await expect(preview(page)).toContainText('Moving.');
+    await settled();
+    const moving = await depth();
+    await press(row(page, 'moving.md').locator('wa-button.efs-entry-move'));
+    await expect(pickerRow(page, 'archive')).toBeVisible();
+    await press(pickerRow(page, 'archive').locator('button.efs-entry-open'));
+    await expect(picker(page)).toContainText('No folders in here.');
+    await press(moveHere(page));
+    await expect(dialog(page)).toContainText(/Move\W+moving\.md\W+to\W+archive/);
+    await press(send(page));
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'moving.md')).toHaveCount(0);
+    const movedLink = `#/${objectLink(chain.ids['moving.md'] as string)}`;
+    await expect.poll(hash).toBe(movedLink);
+    await expect(preview(page)).toContainText('Moving.');
+    await settled();
+    expect(await depth()).toBe(moving);
+    expect(sendRequests(chain)).toHaveLength(2);
+    chain.step(
+      'Move moving.md into archive/: the address is its object link, no new history entry',
+    );
+
+    await page.evaluate(() => history.back());
+    await expect.poll(hash).toBe('#/notes/renamed.md');
+    await expect(preview(page)).toContainText('PM pass.');
+    await settled();
+    chain.step('Back: #/notes/renamed.md, never #/notes/moving.md');
+
+    // A reload is a guest's until the wallet is connected again, and a name is read in the
+    // reader's own view (links.md): with #6 in their view, the guest reads #6's names at notes/,
+    // as the person who saved them does. Added through the view control, saved for this device.
+    const lens = page.locator('wa-dialog.efs-lens-dialog');
+    await press(page.locator('.efs-pathbar-end efs-lens-control wa-button.efs-lens-button'));
+    await expect(lens).toHaveAttribute('open', '');
+    await lens
+      .locator('wa-input.efs-lens-add-input input')
+      .fill('0x976EA74026E726554dB657fA54763abd0C3a0aa9');
+    await press(lens.locator('wa-button.efs-lens-add-button'));
+    await press(lens.locator('wa-button.efs-lens-save'));
+    await expect(lens).not.toHaveAttribute('open', '');
+    await expect(preview(page)).toContainText('PM pass.');
+    await settled();
+    chain.step('#6 added to the view, saved on this device');
+
+    // Loaded fresh: the renamed file by its new name, the moved one by its link.
+    await page.reload();
+    await booted(page);
+    await expect(preview(page)).toContainText('PM pass.');
+    await expect.poll(hash).toBe('#/notes/renamed.md');
+    await settled();
+    await page.evaluate(() => history.forward());
+    await expect.poll(hash).toBe(movedLink);
+    await expect(preview(page)).toContainText('Moving.');
+    await settled();
+    chain.step('Reload at #/notes/renamed.md opens it; Forward opens the moved file by its link');
   } finally {
     await chain.finish();
   }

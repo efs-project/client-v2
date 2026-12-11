@@ -56,7 +56,7 @@ import type {
   SelectedEntry,
 } from './folder-save.ts';
 import { lensToggle } from './lens-toggle.ts';
-import { pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
+import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import type { EfsFilesPollStart } from './poll-start.ts';
 import { choiceFiles } from './poll-start-model.ts';
 import { settingRow } from './polls.ts';
@@ -76,7 +76,7 @@ import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import { PlaceKeys, realmOf, writesAt } from './place-keys.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
-import { addressLinkLine, fileLink, linkState, waitsForName } from './target.ts';
+import { addressLinkLine, fileLink, followMove, linkState, waitsForName } from './target.ts';
 
 const loadReads = async (): Promise<FolderReads> => {
   const { listFolder } = await import('@efs/sdk/files');
@@ -191,6 +191,8 @@ export class EfsFilesListing extends EfsElement {
   #realm: string | undefined;
   /** How far each save touching the folder on screen has been listed again for. */
   #synced = new Map<string, 'committed' | 'final'>();
+  /** Saves whose rename or move of the open file the address has followed (once each). */
+  #followed = new Set<string>();
   /** A removal sent from here, until its save is complete (or fails). */
   #pendingRemoval: Removal | undefined;
   /** Places' chain keys, kept per network (place-keys.ts); a failed one says why writes are off. */
@@ -260,6 +262,43 @@ export class EfsFilesListing extends EfsElement {
           : [],
       );
       queueMicrotask(() => this.nav.relist(rows));
+    });
+    // The file open by its name here (`#/humanode/pm-pass.md`), renamed or moved by the person's
+    // own save: the address follows, in place (replace, so Back never returns to the dead name),
+    // at the point the Preview's name follows: this listing's re-read after the save is committed
+    // shows it (the relist above runs on the same state). A rename by another account, seen only
+    // in a re-read, is in no save of this browser's journal, so the address stays (links.md). An
+    // object link never moves.
+    effect(scope, () => {
+      const s = this.#state.get();
+      const efs = verifiedEfs(this.host.reader.get());
+      const location = this.host.location.get();
+      const opened = this.object.kind.get();
+      if (s?.phase !== 'page' || !efs || location.kind !== 'realm') return;
+      if (opened.status !== 'file' || !opened.named) return;
+      const key = this.#keyOf(s.folder);
+      if (!key) return;
+      const subject = opened.named.subject;
+      const l = linkState(location);
+      for (const p of this.host.saving.saves.get()) {
+        if (this.#followed.has(p.sequenceId)) continue;
+        if (!p.final && !(p.total > 0 && p.committed === p.total)) continue;
+        const move = moveOf(p.effect, subject, key);
+        if (!move) continue;
+        if (!showsEffect(p.effect, key, s.rows, efs.lens.principalOf(p.account as never))) continue;
+        const stays = move.toFolder.toLowerCase() === key.toLowerCase();
+        const to = followMove(l, subject, move, stays);
+        if (to === undefined) continue;
+        this.#followed.add(p.sequenceId);
+        const from = location.link;
+        queueMicrotask(() => {
+          const now = this.host.location.get();
+          if (now.kind !== 'realm' || now.link !== from) return;
+          // The new name opens the file it holds, never a lookup that may lag the save.
+          if (stays) this.nav.rememberSaved(to, subject);
+          this.host.openLink(to, { replace: true });
+        });
+      }
     });
     effect(scope, () => {
       if (this.suspended?.get()) return;

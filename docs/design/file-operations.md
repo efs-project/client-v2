@@ -259,6 +259,7 @@ They are one SDK operation: one atomic change of placement. It releases the entr
   - **The review says what the old place shows at that name afterwards** (`shownAfter`), as for a rename.
 - **Links:**
   - Object and revision links are unaffected, because a link names the file and not its place.
+  - A file open by its name at a path (`#/humanode/notes.txt`) that the person renames or moves takes the address with it, in place: the new name link, or its object link once it is in a folder (`links.md`, Links at a shared path).
   - A folder path link (under an address, once those exist) to the old place answers ABSENT_PROVEN, with the copy above.
 - **Several at once.**
   - Selecting several entries and choosing Move, or Remove, makes one review and one prompt (A1: "reorganizing 50 items is one ceremony"). `planMoveEntries` and `planRemoveEntries` take the whole selection.

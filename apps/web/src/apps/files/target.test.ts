@@ -2,6 +2,7 @@ import { link } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
 import {
   addressLinkLine,
+  followMove,
   linkState,
   placeLink,
   readableLink,
@@ -254,5 +255,31 @@ describe('addressLinkLine: what Entries says under an address with names below i
     expect(addressLinkLine(list, { status: 'pending' })).toBeUndefined();
     const place = at('guide/');
     expect(addressLinkLine(place, { status: 'pending' })).toBeUndefined();
+  });
+
+  it("follows the person's own rename or move of the file open by its name: a new name link, else the object link", () => {
+    const DIR = `0x${'d1'.repeat(32)}`;
+    const ELSEWHERE = `0x${'d2'.repeat(32)}`;
+    const object = link({ kind: 'object', subject: SUBJECT });
+    const renamed = { name: 'pm-pass.md', toFolder: DIR, toName: 'renamed.md' };
+    // Renamed where it is: the same parent, the new name (case kept); a root name stays a root name.
+    expect(followMove(at('humanode/pm-pass.md'), SUBJECT, renamed, true)).toBe(
+      'humanode/renamed.md',
+    );
+    expect(followMove(at('pm-pass.md'), SUBJECT, renamed, true)).toBe('renamed.md');
+    const suggested = `@0x${'cd'.repeat(20)}`;
+    expect(followMove(at(`${suggested}/humanode/pm-pass.md`), SUBJECT, renamed, true)).toBe(
+      `${suggested}/humanode/renamed.md`,
+    );
+    // Moved into a folder: files there link by their object links.
+    const moved = { name: 'pm-pass.md', toFolder: ELSEWHERE, toName: 'pm-pass.md' };
+    expect(followMove(at('humanode/pm-pass.md'), SUBJECT, moved, false)).toBe(object);
+    // A new name the SDK can't write as a name link: the object link.
+    const odd = { name: 'pm-pass.md', toFolder: DIR, toName: 'a/b' };
+    expect(followMove(at('humanode/pm-pass.md'), SUBJECT, odd, true)).toBe(object);
+    // The address no longer names it by its old name, or names it by its object link: unchanged.
+    expect(followMove(at('humanode/renamed.md'), SUBJECT, renamed, true)).toBeUndefined();
+    expect(followMove(at(object), SUBJECT, renamed, true)).toBeUndefined();
+    expect(followMove(at('humanode/'), SUBJECT, renamed, true)).toBeUndefined();
   });
 });
