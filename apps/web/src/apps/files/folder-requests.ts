@@ -605,3 +605,13 @@ export function folderHold(
   });
   return hold ? { hold: { kind: 'held' }, lapsed } : { lapsed };
 }
+
+/**
+ * Where the part of a name to rename ends, as file managers select it when a Rename opens: up to
+ * its last dot (`notes` of `notes.old.txt`), else all of it, also when its only dot is first
+ * (`.env`, a name that is all extension). In UTF-16 code units, as an input's selection counts.
+ */
+export function renameStemEnd(name: string): number {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? dot : name.length;
+}

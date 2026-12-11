@@ -79,6 +79,7 @@ import {
   placesOf,
   planRequest,
   refusalMessage,
+  renameStemEnd,
   type ViewPath,
   withoutIndices,
 } from './folder-requests.ts';
@@ -3887,6 +3888,16 @@ export class EfsFolderSave extends EfsElement {
         // review while it was still showing (by key or pointer), focus stays where they put it.
         if (event.target !== event.currentTarget) return;
         const phase = this.#phase.get().phase;
+        // A Rename opens with its name selected up to the last dot, as file managers do (PM
+        // 2026-12-11: the caret sat at the end, nothing selected), unless the person already
+        // typed or clicked in it while the dialog was showing.
+        if (this.#ask.get()?.kind === 'rename' && phase === 'naming' && !this.#personInput) {
+          const input = this.querySelector<HTMLElement & HTMLInputElement>(
+            'wa-input.efs-folder-name',
+          );
+          input?.setSelectionRange(0, renameStemEnd(input.value));
+          return;
+        }
         if (this.#ask.get()?.kind !== 'remove' || phase !== 'review') return;
         // Theirs only after their own key or pointer inside the dialog: a focus the browser or
         // Web Awesome placed on open (even on Remove) is never a choice, and Keep it takes it.

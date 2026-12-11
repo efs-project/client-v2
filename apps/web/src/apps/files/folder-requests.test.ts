@@ -12,6 +12,7 @@ import {
   placesOf,
   planRequest,
   refusalMessage,
+  renameStemEnd,
   withoutIndices,
 } from './folder-requests.ts';
 
@@ -744,5 +745,17 @@ describe('folderHold: the send rule', () => {
     });
     expect(folderHold({ ...base, saves: [unsettledAt(A, 'y')] }, saveHold).hold).toBeUndefined();
     expect(folderHold({ ...base, saves: [unsettledAt(B, 'x')] }, saveHold).hold).toBeUndefined();
+  });
+});
+
+describe('renameStemEnd: what a Rename selects', () => {
+  it('up to the last dot; all of a name with none, or whose only dot is first', () => {
+    expect(renameStemEnd('draft.txt')).toBe(5);
+    expect(renameStemEnd('notes.old.txt')).toBe(9);
+    expect(renameStemEnd('README')).toBe(6);
+    expect(renameStemEnd('.env')).toBe(4);
+    expect(renameStemEnd('..env')).toBe(1);
+    expect(renameStemEnd('trailing.')).toBe(8);
+    expect(renameStemEnd('')).toBe(0);
   });
 });
