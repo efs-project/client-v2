@@ -55,6 +55,7 @@ import type {
   FolderSavedDetail,
   SelectedEntry,
 } from './folder-save.ts';
+import { lensToggle } from './lens-toggle.ts';
 import { pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
@@ -777,9 +778,9 @@ export class EfsFilesListing extends EfsElement {
               >${appIcon('trash', t('files.remove.button', { name: row.name }))}</wa-button
             >
           </span>`
-        : tagTarget || block !== nothing
-          ? html`<span class="efs-entry-actions">${tag} ${block}</span>`
-          : nothing;
+        : html`<span class="efs-entry-actions">
+            ${tag} ${block} ${lensToggle(this.host, this.#efs, row.author)}
+          </span>`;
     const name = html`<span class="efs-entry-name" translate="no" dir="auto" title=${row.name}
       >${row.name}</span
     >`;

@@ -44,6 +44,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
+import { lensToggle } from './lens-toggle.ts';
 import {
   askedBy,
   type BiomapperModule,
@@ -929,7 +930,7 @@ export class EfsFilesPoll extends EfsElement {
           who
             ? html`<dt>${t('files.poll.facts.asked')}</dt>
                 <dd class="efs-poll-asked">
-                  <span translate="no" dir="auto">${who.asked}</span>${humanMark(mark, this.#authorAddress(poll))}
+                  <span translate="no" dir="auto">${who.asked}</span>${humanMark(mark, this.#authorAddress(poll))}${lensToggle(this.host, this.efs, poll.author)}
                 </dd>
                 ${
                   who.shownBy

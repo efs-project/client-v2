@@ -462,8 +462,9 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
           "Discussion isn't available for polls in a personal folder yet.",
         ].join('\n'),
       );
-    // Nothing to retry or connect for until the counter is there.
-    await expect(poll(page).getByRole('button')).toHaveCount(0);
+    // Nothing to retry or connect for until the counter is there (the asker's "Remove from my
+    // view" is the view's, not the poll's).
+    await expect(poll(page).locator('wa-button:not(.efs-lens-toggle)')).toHaveCount(0);
     expect(seen).toContain('eth_getCode');
     expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     expect(chain.walletCalls).toEqual([]);

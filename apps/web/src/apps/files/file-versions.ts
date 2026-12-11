@@ -21,6 +21,7 @@ import { readFloorReset } from '../../shell/read-floor.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
+import { lensToggle } from './lens-toggle.ts';
 import { readerOf } from './object-kind.ts';
 import {
   decisionLine,
@@ -325,6 +326,7 @@ export class EfsFileVersions extends EfsElement {
                 ></wa-button
               >`
         }
+        ${lensToggle(this.host, efs, row.author)}
       </span>
     </li>`;
   }
