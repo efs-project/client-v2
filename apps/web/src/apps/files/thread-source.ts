@@ -88,12 +88,18 @@ export type TextTagPlanResult =
 export interface TextRow {
   /** The text/1 record (shared by every author of the same text). */
   readonly id: `0x${string}`;
-  readonly author: PrincipalId;
+  /**
+   * Who says yes to this text here. Undefined ONLY with `authors: 'PARTIAL'`: the text's author
+   * list couldn't be read far enough to find a yes (the text still shows, "Author unknown").
+   */
+  readonly author: PrincipalId | undefined;
   /** The text's binding ordinal at the topic: the chain's admission order (newest first). */
   readonly entry: bigint;
   readonly text?: string;
   /** The record couldn't be read: shown as such, never dropped. */
   readonly unreadable?: true;
+  /** The text's authors weren't all read: it may have more rows than shown (the count is unconfirmed). */
+  readonly authors?: 'PARTIAL';
 }
 
 /** Continues a read: plain data, valid for the same topic, Lens and view. */
@@ -106,7 +112,16 @@ export type TextsPage =
   | {
       readonly status: 'PRESENT';
       readonly rows: readonly TextRow[];
+      /** True only when the chain said the listing ended. A short or empty page is not the end. */
+      readonly finished: boolean;
+      /** Absent only when the listing ended: a short or empty page with `next` reads on. */
       readonly next?: TextsCursor;
+      /**
+       * De-duplication of texts across pages. COMPLETE: no text repeats one already returned.
+       * BOUNDED: past the cursor's memory (256 texts by default; the client passes no
+       * dedupMemory), a text may be listed again, all its rows.
+       */
+      readonly dedup: { readonly state: 'COMPLETE' | 'BOUNDED'; readonly dropped: number };
       /**
        * COMPLETE only for a whole list read from its start that the index vouches for. A text with
        * more than 64 authors makes the page PARTIAL (not all of its rows are listed).

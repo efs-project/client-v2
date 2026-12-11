@@ -16,6 +16,7 @@ import {
   NOT_IN_THIS_VERSION,
   type TextRow,
   type TextsCursor,
+  type TextsPage,
   type ThreadReason,
   type ThreadSource,
 } from './thread-source.ts';
@@ -63,15 +64,28 @@ export async function startThread(
   const page = await source.textsAt(efs, q.words, opts(q, signal));
   if (signal.aborted) return undefined;
   if (page.status !== 'PRESENT') return { phase: 'unknown', reason: page.reason };
+  const next = nextOf(page);
   return {
     phase: 'page',
     rows: page.rows,
-    ...(page.next ? { next: page.next } : {}),
-    // A first page with more to come is never the whole thread, whatever it says.
-    coverage: page.next ? 'PARTIAL' : page.coverage,
+    ...(next ? { next } : {}),
+    // A first page with more to come is never the whole thread, whatever it says; nor is one
+    // with a text whose authors weren't all read.
+    coverage: next || !page.finished || anyAuthorsPartial(page.rows) ? 'PARTIAL' : page.coverage,
     more: { status: 'idle' },
   };
 }
+
+type Present = Extract<TextsPage, { status: 'PRESENT' }>;
+
+/** Where More reads from: offered only while the chain hasn't said the listing ended. */
+function nextOf(page: Present): TextsCursor | undefined {
+  return page.finished ? undefined : page.next;
+}
+
+/** A row whose text's authors weren't all read leaves the page's count unconfirmed. */
+const anyAuthorsPartial = (rows: readonly TextRow[]): boolean =>
+  rows.some((row) => row.authors === 'PARTIAL');
 
 /**
  * "More": the next page appended (older comments, below). A failure keeps the rows and says why;
@@ -91,10 +105,13 @@ export async function continueThread(
     if (page.reason.retry === 'after-replan') return startThread(source, efs, q, signal);
     return { ...state, more: { status: 'failed', reason: page.reason } };
   }
+  const next = nextOf(page);
   return {
     phase: 'page',
+    // Past the SDK's de-duplication memory (dedup BOUNDED) a text may come again: the on-screen
+    // guard keeps it from being listed twice either way.
     rows: appendRows(state.rows, page.rows),
-    ...(page.next ? { next: page.next } : {}),
+    ...(next ? { next } : {}),
     // A page reached from a cursor never proves the whole thread.
     coverage: 'PARTIAL',
     more: { status: 'idle' },
@@ -103,10 +120,11 @@ export async function continueThread(
 
 /**
  * A row's key: its text record and its author. Two authors of one text share the id and entry, so
- * the id alone would merge them: the same text by two people is two rows, both shown.
+ * the id alone would merge them: the same text by two people is two rows, both shown. A row with
+ * no author found (authors PARTIAL) keys on (id, unknown).
  */
 export const rowKey = (row: Pick<TextRow, 'author' | 'id'>): string =>
-  `${row.id.toLowerCase()}|${row.author.toLowerCase()}`;
+  `${row.id.toLowerCase()}|${row.author?.toLowerCase() ?? '?'}`;
 
 /**
  * The next page after the rows held. A row already held (the same text and author, if a page
@@ -123,6 +141,17 @@ export function appendRows(held: readonly TextRow[], page: readonly TextRow[]): 
     out.push(row);
   }
   return out;
+}
+
+/**
+ * Whether a row counts as a verified human's: its author is, by the poll's marks. A row with no
+ * author found (authors PARTIAL) never counts, so verified only hides it.
+ */
+export function verifiedRow(
+  row: Pick<TextRow, 'author'>,
+  verifiedAuthor: (author: NonNullable<TextRow['author']>) => boolean,
+): boolean {
+  return row.author !== undefined && verifiedAuthor(row.author);
 }
 
 /** Who the list shows: verified humans only, or everyone. */

@@ -16,6 +16,20 @@ export function commentBody(row: Pick<TextRow, 'text' | 'unreadable'>, t: Transl
 }
 
 /**
+ * Who wrote a comment: the app's name for its author, as data; "Author unknown" when the text's
+ * author list couldn't be read far enough to find one (authors PARTIAL).
+ */
+export function commentAuthor(
+  row: Pick<TextRow, 'author'>,
+  nameOf: ((principal: string) => string) | undefined,
+  t: Translator['t'],
+) {
+  return row.author === undefined
+    ? html`<span class="efs-quiet efs-comment-unknown">${t('files.thread.authorUnknown')}</span>`
+    : html`<span translate="no" dir="auto">${nameOf ? nameOf(row.author) : row.author}</span>`;
+}
+
+/**
  * Why a poll has no thread (and no comment box): it's in a home or a created folder (a topic's
  * parent can only be a topic or a word page), or its name doesn't fold to a word the chain accepts
  * (checkWord's rule, shown as the SDK words it).

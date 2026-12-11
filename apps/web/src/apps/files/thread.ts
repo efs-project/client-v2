@@ -33,6 +33,7 @@ import {
   type ThreadFilter,
   type ThreadState,
   threadNotice,
+  verifiedRow,
 } from './thread-model.ts';
 import {
   type CommentThread,
@@ -41,7 +42,7 @@ import {
   type TextRow,
   type ThreadSource,
 } from './thread-source.ts';
-import { commentBody, noThread } from './thread-view.ts';
+import { commentAuthor, commentBody, noThread } from './thread-view.ts';
 
 /** Counts thread elements, for unique heading ids. */
 let threads = 0;
@@ -193,16 +194,18 @@ export class EfsFilesThread extends EfsElement {
 
   /** The author's address, when the principal is an account's. */
   #address(row: TextRow): string | undefined {
+    if (row.author === undefined) return undefined;
     const d = this.efs?.lens.displayOf(row.author);
     return d?.kind === 'address' ? d.address.toLowerCase() : undefined;
   }
 
-  #verified = (row: TextRow): boolean => {
-    const ctx = this.mark;
-    const address = this.#address(row);
-    if (!ctx || !address) return false;
-    return ctx.marks.of(ctx.source, address, ctx.scope).get() === 'verified';
-  };
+  #verified = (row: TextRow): boolean =>
+    verifiedRow(row, (author) => {
+      const ctx = this.mark;
+      const address = this.#address({ ...row, author });
+      if (!ctx || !address) return false;
+      return ctx.marks.of(ctx.source, address, ctx.scope).get() === 'verified';
+    });
 
   /** Opens the save dialog for the text typed: its review, one approval, the banner. */
   #review(thread: Extract<CommentThread, { status: 'ok' }>, check: ComposerCheck): void {
@@ -340,7 +343,6 @@ export class EfsFilesThread extends EfsElement {
 
   #row(row: TextRow, t: Translator['t']) {
     const address = this.#address(row);
-    const name = this.nameOf ? this.nameOf(row.author) : row.author;
     return html`<li
       class="efs-comment"
       tabindex="-1"
@@ -348,7 +350,7 @@ export class EfsFilesThread extends EfsElement {
       data-key=${rowKey(row)}
     >
       <p class="efs-comment-by">
-        <span translate="no" dir="auto">${name}</span>${humanMark(this.mark, address)}
+        ${commentAuthor(row, this.nameOf, t)}${humanMark(this.mark, address)}
       </p>
       ${commentBody(row, t)}
     </li>`;

@@ -13,6 +13,7 @@ import {
   startThread,
   type ThreadState,
   threadNotice,
+  verifiedRow,
 } from './thread-model.ts';
 import {
   NOT_IN_THIS_VERSION,
@@ -23,7 +24,7 @@ import {
   type TextsPage,
   type ThreadSource,
 } from './thread-source.ts';
-import { commentBody } from './thread-view.ts';
+import { commentAuthor, commentBody } from './thread-view.ts';
 
 const efs = {} as Efs;
 const lens = { principals: [] } as unknown as Lens;
@@ -79,8 +80,15 @@ function fakeSource(
       const cut = listed.some((authors) => authors.length > AUTHORS_MAX);
       return {
         status: 'PRESENT',
-        rows: listed.flatMap((authors) => authors.slice(0, AUTHORS_MAX)),
+        // A text with more authors than were read: its rows say so (authors PARTIAL).
+        rows: listed.flatMap((authors) =>
+          authors
+            .slice(0, AUTHORS_MAX)
+            .map((r) => (authors.length > AUTHORS_MAX ? { ...r, authors: 'PARTIAL' as const } : r)),
+        ),
+        finished: !more,
         ...(more ? { next: { v: 1, at: from + limit } } : {}),
+        dedup: { state: 'COMPLETE', dropped: 0 },
         coverage: from === 0 && !more && !cut ? 'COMPLETE' : 'PARTIAL',
       };
     },
@@ -137,7 +145,9 @@ describe('the thread, page by page', () => {
       textsAt: async () => ({
         status: 'PRESENT',
         rows: [row(1)],
+        finished: false,
         next: { v: 1 },
+        dedup: { state: 'COMPLETE', dropped: 0 },
         coverage: 'COMPLETE',
       }),
     };
@@ -251,6 +261,7 @@ describe('the thread, page by page', () => {
       ),
     );
     expect(s.rows).toHaveLength(64);
+    expect(s.rows.every((r) => r.authors === 'PARTIAL')).toBe(true);
     expect(s.next).toBeUndefined();
     expect(s.coverage).toBe('PARTIAL');
     // Never "N comments" as if that were all of them.
@@ -260,6 +271,99 @@ describe('the thread, page by page', () => {
   it('a page that repeats a row already held does not list it twice', () => {
     const held = [row(9, A), row(9, B)];
     expect(appendRows(held, [row(9, B), row(8, A)])).toEqual([...held, row(8, A)]);
+  });
+
+  it('dedup BOUNDED (past its memory a text may come again): no row doubles on screen', async () => {
+    const pages: TextsPage[] = [
+      {
+        status: 'PRESENT',
+        rows: [row(9, A), row(9, B), row(8, A)],
+        finished: false,
+        next: { v: 1, at: 1 },
+        dedup: { state: 'COMPLETE', dropped: 0 },
+        coverage: 'PARTIAL',
+      },
+      {
+        // Text 9 again, with all its rows, past the cursor's memory.
+        status: 'PRESENT',
+        rows: [row(9, A), row(9, B), row(7, C)],
+        finished: true,
+        dedup: { state: 'BOUNDED', dropped: 0 },
+        coverage: 'PARTIAL',
+      },
+    ];
+    let call = 0;
+    const source: ThreadSource = {
+      ...fakeSource([]),
+      textsAt: async () => pages[call++] as TextsPage,
+    };
+    const first = page(await startThread(source, efs, { words, lens }, signal()));
+    const rest = page(await continueThread(source, efs, first, { words, lens }, signal()));
+    expect(rest.rows).toEqual([row(9, A), row(9, B), row(8, A), row(7, C)]);
+    expect(new Set(rest.rows.map(rowKey)).size).toBe(rest.rows.length);
+    // finished: no More, and still never "all" (read from a cursor).
+    expect(rest.next).toBeUndefined();
+    expect(threadNotice(rest, 4)?.id).toBe('files.thread.partialEnd');
+  });
+
+  it('More is offered only while the listing is not finished (a short page reads on)', async () => {
+    const short: TextsPage = {
+      status: 'PRESENT',
+      rows: [],
+      finished: false,
+      next: { v: 1, at: 0 },
+      dedup: { state: 'COMPLETE', dropped: 0 },
+      coverage: 'PARTIAL',
+    };
+    const source: ThreadSource = { ...fakeSource([]), textsAt: async () => short };
+    const s = page(await startThread(source, efs, { words, lens }, signal()));
+    expect(s.next).toBeDefined();
+    // Empty but not finished: never "No comments yet".
+    expect(threadNotice(s, 0)).toEqual({ id: 'files.thread.partial', count: 0 });
+    const done: TextsPage = { ...short, finished: true, next: { v: 1, at: 9 } };
+    const ended = page(
+      await startThread({ ...source, textsAt: async () => done }, efs, { words, lens }, signal()),
+    );
+    expect(ended.next).toBeUndefined();
+  });
+
+  it('a row with no author found: "Author unknown", keyed (id, unknown), hidden under verified only', async () => {
+    const lost: TextRow = { ...row(6, A, 'Who said this?'), author: undefined, authors: 'PARTIAL' };
+    const rows = [row(6, A, 'Who said this?'), lost];
+    const s = page(
+      await startThread(
+        {
+          ...fakeSource([]),
+          textsAt: async () => ({
+            status: 'PRESENT',
+            rows,
+            finished: true,
+            dedup: { state: 'COMPLETE', dropped: 0 },
+            coverage: 'COMPLETE',
+          }),
+        },
+        efs,
+        { words, lens },
+        signal(),
+      ),
+    );
+    // Any row with authors PARTIAL leaves the count unconfirmed: the partial line.
+    expect(s.coverage).toBe('PARTIAL');
+    expect(threadNotice(s, 2)).toEqual({ id: 'files.thread.partialEnd', count: 2 });
+    expect(rowKey(lost)).toBe(`${rec(6)}|?`);
+    expect(new Set(s.rows.map(rowKey)).size).toBe(2);
+    // Never verified, even where every author is.
+    const everyAuthor = (r: TextRow) => verifiedRow(r, () => true);
+    expect(everyAuthor(lost)).toBe(false);
+    expect(shownRows(s.rows, 'verified', everyAuthor)).toEqual({ rows: [rows[0]], hidden: 1 });
+    expect(shownRows(s.rows, 'everyone', everyAuthor).rows).toEqual(rows);
+    // Shown as "Author unknown", never as an empty name.
+    const t = ((id: string) => id) as never;
+    expect(commentAuthor(lost, (p) => p, t).values).toEqual(['files.thread.authorUnknown']);
+    expect(commentAuthor(rows[0] as TextRow, (p) => `name of ${p}`, t).values).toEqual([
+      `name of ${A}`,
+    ]);
+    expect(en['files.thread.authorUnknown']).toBe('Author unknown');
   });
 });
 
