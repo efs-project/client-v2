@@ -19,7 +19,9 @@ What `main` carries:
   poll's badge says "Test". The real poll counts through the Biomapper gate. Beside it, one
   plain poll (`featured.poll.json`: which project to feature first, Editor B voting for Vortex),
   so Governance shows two polls; a plain poll changes nothing (`file-operations.md`, "A plain
-  poll").
+  poll"). And the front-page poll (`wiki.poll.json` at `/humanode/`, TEST gate): two short pages
+  by Editor A at `/humanode/front-pages/` (Welcome, Start here), Editor B voting for Start here,
+  which the Wiki shows in the README's place (`file-operations.md`, "The front-page poll").
 
 ## To click around in: `pnpm demo:humanode`
 
