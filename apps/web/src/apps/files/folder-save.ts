@@ -53,6 +53,7 @@ import {
 import {
   answerCopy,
   feeScheduleCopy,
+  nonceShown,
   type SaveOutcome,
   saveMessage,
   saveOutcome,
@@ -67,6 +68,7 @@ import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
 import { tRich } from '../../ui/rich.ts';
+import { txHashLine } from '../../ui/tx-hash.ts';
 import { labelParts, type VisibleParts } from '../../ui/visible-text.ts';
 import { approvalsLine } from './approvals.ts';
 import { attachNotice } from './attach-notice.ts';
@@ -1193,14 +1195,18 @@ export class EfsFolderSave extends EfsElement {
     }
   }
 
-  #send(s: Extract<Phase, { phase: 'review' | 'sending' }>): boolean {
+  /** `passHold`: Send anyway, past an earlier request the wallet never answered (NONCE_IN_FLIGHT). */
+  #send(s: Extract<Phase, { phase: 'review' | 'sending' }>, passHold?: `0x${string}`): boolean {
     if (this.#phase.get() !== s || s.phase !== 'review') return false;
     this.#phase.set({ ...s, phase: 'sending' });
-    void this.#sendClaimed(s);
+    void this.#sendClaimed(s, passHold);
     return true;
   }
 
-  async #sendClaimed(s: Extract<Phase, { phase: 'review' | 'sending' }>): Promise<void> {
+  async #sendClaimed(
+    s: Extract<Phase, { phase: 'review' | 'sending' }>,
+    passHold?: `0x${string}`,
+  ): Promise<void> {
     markEach('efs:send');
     const { request, plan, writer } = s;
     const again = s.sent?.sequenceId;
@@ -1235,6 +1241,7 @@ export class EfsFolderSave extends EfsElement {
       this.#answered.set(undefined);
       const opts: SequenceOpts = {
         batch: this.host.saving.batch(),
+        ...(passHold ? { passHold } : {}),
         onProgress: (_now, event) => {
           if (event.kind === 'wallet-answer') this.#answered.set(answerCopy(event.reason));
         },
@@ -3767,7 +3774,11 @@ export class EfsFolderSave extends EfsElement {
             sent.outcome.kind === 'wallet-mismatch' ||
             sent.outcome.kind === 'nothing-new' ||
             sent.outcome.kind === 'resplit' ||
+            // Waits for an earlier save's ledger nonce: sent again by the person's press, or
+            // Send anyway past an unanswered request.
+            sent.outcome.kind === 'nonce-held' ||
             (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
+          const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
           // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
           const resplit = sent?.outcome.kind === 'resplit';
           const prepareAgain = sent?.outcome.kind === 'stale' || hold?.kind === 'account';
@@ -3824,6 +3835,12 @@ export class EfsFolderSave extends EfsElement {
                           : saveMessage(sent.outcome),
                       saveValues(sent.outcome, shortAccount, () => '', this.host.translator.locale),
                     )}</p>
+                    ${nonce.listed ? html`<p class="efs-nonce-listed">${t('save.nonceListed')}</p>` : nothing}
+                    ${
+                      sent.progress?.current?.txHash
+                        ? txHashLine(sent.progress.current.txHash, t)
+                        : nothing
+                    }
                     ${
                       // Every wait offers a way forward: Check again, and Send once the earlier
                       // save is final or stopped (the same save again included).
@@ -3897,42 +3914,44 @@ export class EfsFolderSave extends EfsElement {
                       ?loading=${sending}
                       .disabled=${live(sending || !canSendAgain || tooLarge || hold !== undefined)}
                       @click=${(e: Event) => {
-                        if (s.phase === 'review' && this.#send(s)) pressedOnce(e);
+                        if (s.phase === 'review' && this.#send(s, nonce.passHold)) pressedOnce(e);
                       }}
                       >${t(
                         resplit
                           ? 'saves.resplitContinue'
-                          : sent
-                            ? 'saves.sendAgain'
-                            : isRemove
-                              ? ask.kind === 'remove' && ask.hide
-                                ? 'files.remove.blockYes'
-                                : 'files.remove.yes'
-                              : ask.kind === 'unhide'
-                                ? 'files.unhide.yes'
-                                : ask.kind === 'hide'
-                                  ? 'files.hide.yes'
-                                  : ask.kind === 'label'
-                                    ? s.request.kind === 'label' && s.request.remove
-                                      ? 'files.label.remove'
-                                      : 'files.label.yes'
-                                    : ask.kind === 'join'
-                                      ? (s.request.kind === 'same' ||
-                                          s.request.kind === 'broader') &&
-                                        s.request.remove
-                                        ? 'files.join.removeMine'
-                                        : ask.how === 'same'
-                                          ? 'files.join.sameYes'
-                                          : 'files.join.underYes'
-                                      : s.plan.review.kind === 'efs.tagReview'
-                                        ? TAG_SEND[tagStance(s.plan.review)]
-                                        : ask.kind === 'comment'
-                                          ? 'files.thread.post'
-                                          : ask.kind === 'adopt'
-                                            ? ask.back
-                                              ? 'files.adopt.backYes'
-                                              : 'files.adopt.yes'
-                                            : 'review.send',
+                          : nonce.passHold
+                            ? 'saves.sendAnyway'
+                            : sent
+                              ? 'saves.sendAgain'
+                              : isRemove
+                                ? ask.kind === 'remove' && ask.hide
+                                  ? 'files.remove.blockYes'
+                                  : 'files.remove.yes'
+                                : ask.kind === 'unhide'
+                                  ? 'files.unhide.yes'
+                                  : ask.kind === 'hide'
+                                    ? 'files.hide.yes'
+                                    : ask.kind === 'label'
+                                      ? s.request.kind === 'label' && s.request.remove
+                                        ? 'files.label.remove'
+                                        : 'files.label.yes'
+                                      : ask.kind === 'join'
+                                        ? (s.request.kind === 'same' ||
+                                            s.request.kind === 'broader') &&
+                                          s.request.remove
+                                          ? 'files.join.removeMine'
+                                          : ask.how === 'same'
+                                            ? 'files.join.sameYes'
+                                            : 'files.join.underYes'
+                                        : s.plan.review.kind === 'efs.tagReview'
+                                          ? TAG_SEND[tagStance(s.plan.review)]
+                                          : ask.kind === 'comment'
+                                            ? 'files.thread.post'
+                                            : ask.kind === 'adopt'
+                                              ? ask.back
+                                                ? 'files.adopt.backYes'
+                                                : 'files.adopt.yes'
+                                              : 'review.send',
                       )}</wa-button
                     >`
             }`;

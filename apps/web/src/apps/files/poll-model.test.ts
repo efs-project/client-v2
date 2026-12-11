@@ -289,6 +289,25 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
       phase: 'failed',
     });
   });
+  it('a winner that stands for no revision (a text-only choice) is "no change", never a failure', () => {
+    // sdk-v2 fcf5779: "a winner with no target has no effect, so what the poll decides shows as it
+    // would with no poll".
+    const textOnly = {
+      status: 'PRESENT',
+      winner: { index: 0, label: 'Keep it as it is', decidedBy: 'votes' },
+    } as never;
+    const o = settingOutcome({ phase: 'shown', poll, result: textOnly });
+    expect(o).toEqual({ phase: 'no-change', label: 'Keep it as it is', question: 'Which page?' });
+    expect(
+      sameOutcome(o, { phase: 'no-change', label: 'Keep it as it is', question: 'Which page?' }),
+    ).toBe(true);
+    expect(sameOutcome(o, { phase: 'failed' })).toBe(false);
+    expect(sameOutcome(o, { phase: 'no-change', label: 'Other', question: 'Which page?' })).toBe(
+      false,
+    );
+    // Never a kept winner: a later failed read of it is said as a failure.
+    expect(keepsLastWinner(o, { phase: 'unavailable', status: 'UNKNOWN' })).toBe(false);
+  });
   it('invalid, unreadable, or counted where the site has no reader: a failure', () => {
     expect(settingOutcome({ phase: 'invalid' })).toEqual({ phase: 'failed' });
     expect(settingOutcome({ phase: 'unavailable', status: 'UNKNOWN' })).toEqual({
@@ -452,6 +471,54 @@ describe('sendOutcome: a vote is never sent again by itself', () => {
     });
     expect(sendOutcome(r('COMMITTED'), 'retract').message).toBe('files.poll.done.retract');
     expect(sendOutcome(r('REVERTED'), 'vote')).toMatchObject({ reread: true, locked: false });
+  });
+  it('every result after the wallet answered carries its hash, shown with the outcome', () => {
+    const hash = `0x${'ab'.repeat(32)}` as const;
+    expect(
+      sendOutcome(
+        { status: 'COMMITTED', txHash: hash, blockNumber: 1n, gasUsed: 1n } as VoteSendResult,
+        'vote',
+      ).txHash,
+    ).toBe(hash);
+    expect(
+      sendOutcome({ status: 'REVERTED', txHash: hash, blockNumber: 1n } as VoteSendResult, 'vote')
+        .txHash,
+    ).toBe(hash);
+    // An abort or a failed receipt read after the hash is SUBMITTED, with it (sdk-v2 9130aa8).
+    expect(
+      sendOutcome({ status: 'SUBMITTED', txHash: hash } as VoteSendResult, 'vote'),
+    ).toMatchObject({ message: 'files.poll.submitted', locked: true, txHash: hash });
+    // Not sent: no hash, none shown.
+    expect(sendOutcome(notSent('USER_REJECTED'), 'vote').txHash).toBeUndefined();
+  });
+  it('AMBIGUOUS with a hash says "check this transaction", and still locks voting', () => {
+    const hash = `0x${'cd'.repeat(32)}` as const;
+    const o = sendOutcome(
+      {
+        status: 'AMBIGUOUS',
+        reason: { code: 'RESPONSE_LOST', retry: 'after-reconcile' },
+        txHash: hash,
+      } as VoteSendResult,
+      'vote',
+    );
+    expect(o).toEqual({
+      message: 'files.poll.ambiguousTx',
+      variant: 'warning',
+      reread: false,
+      locked: true,
+      txHash: hash,
+    });
+    expect(en['files.poll.ambiguousTx']).toContain('Check this transaction');
+    // Without one: the words it had, and no hash.
+    const bare = sendOutcome(
+      {
+        status: 'AMBIGUOUS',
+        reason: { code: 'RESPONSE_LOST', retry: 'after-reconcile' },
+      } as VoteSendResult,
+      'vote',
+    );
+    expect(bare.message).toBe('files.poll.ambiguous');
+    expect(bare.txHash).toBeUndefined();
   });
   it('SUBMITTED and AMBIGUOUS lock voting until a check', () => {
     expect(sendOutcome(r('SUBMITTED'), 'vote')).toMatchObject({ locked: true, reread: false });

@@ -46,6 +46,7 @@ import {
 import {
   answerCopy,
   feeScheduleCopy,
+  nonceShown,
   type SaveOutcome,
   saveMessage,
   saveOutcome,
@@ -59,6 +60,7 @@ import { EfsElement, html, live, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
+import { txHashLine } from '../../ui/tx-hash.ts';
 import { approvalsLine } from './approvals.ts';
 import { attachNotice } from './attach-notice.ts';
 import { newFileKey } from './compose.ts';
@@ -487,9 +489,11 @@ export class EfsFileEditor extends EfsElement {
       : undefined;
   }
 
-  #progressOpts(plan: Planned, writer: EfsWriter): SequenceOpts {
+  #progressOpts(plan: Planned, writer: EfsWriter, passHold?: Hex): SequenceOpts {
     return {
       batch: this.host.saving.batch(),
+      // Send anyway, past an earlier request the wallet never answered (NONCE_IN_FLIGHT).
+      ...(passHold ? { passHold } : {}),
       onProgress: (now, event) => {
         // Said at once, before the SDK's settle wait (up to 60 s) ends.
         if (event.kind === 'wallet-answer') {
@@ -673,16 +677,16 @@ export class EfsFileEditor extends EfsElement {
    * longer the current one. A second activation before the page re-renders finds the review gone
    * (or another plan's) and is ignored, never a second save of the same edit.
    */
-  #send(plan: Planned, writer: EfsWriter, again?: Hex): boolean {
+  #send(plan: Planned, writer: EfsWriter, again?: Hex, passHold?: Hex): boolean {
     const now = this.#phase.get();
     if (now.phase !== 'review' || now.plan !== plan) return false;
     this.#phase.set({ phase: 'sending', plan, writer });
-    void this.#sendClaimed(plan, writer, again);
+    void this.#sendClaimed(plan, writer, again, passHold);
     return true;
   }
 
   /** Sends the reviewed plan; a save that wasn't sent before is continued, not started again. */
-  async #sendClaimed(plan: Planned, writer: EfsWriter, again?: Hex): Promise<void> {
+  async #sendClaimed(plan: Planned, writer: EfsWriter, again?: Hex, passHold?: Hex): Promise<void> {
     markEach('efs:send');
     // Checked again at Send, from the journal: a save may have opened (here or in another tab)
     // since the plan was made.
@@ -692,7 +696,7 @@ export class EfsFileEditor extends EfsElement {
     }
     let progress: SequenceProgress;
     try {
-      const opts = this.#progressOpts(plan, writer);
+      const opts = this.#progressOpts(plan, writer, passHold);
       progress = again
         ? await writer.resume(again, opts)
         : await writer.runSequence(plan.parts, opts);
@@ -933,10 +937,14 @@ export class EfsFileEditor extends EfsElement {
       sent.outcome.kind === 'wallet-mismatch' ||
       sent.outcome.kind === 'nothing-new' ||
       sent.outcome.kind === 'resplit' ||
+      // Waits for an earlier save's ledger nonce: sent again by the person's press (the SDK holds
+      // it again while that one is still on its way), or Send anyway past an unanswered request.
+      sent.outcome.kind === 'nonce-held' ||
       (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
     // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
     const resplit = sent?.outcome.kind === 'resplit';
     const prepareAgain = sent?.outcome.kind === 'stale';
+    const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
     return html`<wa-dialog
       class="efs-edit-review"
       label=${t('review.title')}
@@ -1038,6 +1046,8 @@ export class EfsFileEditor extends EfsElement {
                     ? t(heldMessage(held, this.#onLocalChain()))
                     : t(saveMessage(sent.outcome), values)
                 }</p>
+                ${nonce.listed ? html`<p class="efs-nonce-listed">${t('save.nonceListed')}</p>` : nothing}
+                ${sent.progress?.current?.txHash ? txHashLine(sent.progress.current.txHash, t) : nothing}
                 ${
                   // Every wait offers a way forward: Check again, and Send once the earlier save
                   // is final or stopped (the same save again included).
@@ -1093,11 +1103,22 @@ export class EfsFileEditor extends EfsElement {
                   this.#hold(sent?.sequenceId).hold !== undefined,
               )}
               @click=${(e: Event) => {
-                if (s.phase === 'review' && this.#send(s.plan, s.writer, sent?.sequenceId)) {
+                if (
+                  s.phase === 'review' &&
+                  this.#send(s.plan, s.writer, sent?.sequenceId, nonce.passHold)
+                ) {
                   pressedOnce(e);
                 }
               }}
-              >${t(resplit ? 'saves.resplitContinue' : sent ? 'saves.sendAgain' : 'review.send')}</wa-button
+              >${t(
+                resplit
+                  ? 'saves.resplitContinue'
+                  : nonce.passHold
+                    ? 'saves.sendAnyway'
+                    : sent
+                      ? 'saves.sendAgain'
+                      : 'review.send',
+              )}</wa-button
             >`
       }
     </wa-dialog>`;

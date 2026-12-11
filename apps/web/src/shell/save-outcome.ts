@@ -11,7 +11,7 @@
 // Continue is offered only when the same plan can go on: by code (a declined part, a wallet
 // switched away) or, for codes this version doesn't name, by retry "transient"/"after-reconcile".
 
-import type { Reason } from '@efs/sdk';
+import type { Hex, Reason } from '@efs/sdk';
 import type { SequenceProgress, WalletAnswerReason } from '@efs/sdk/actions';
 import type { MessageId } from '../ui/i18n.ts';
 
@@ -163,10 +163,34 @@ export type SaveOutcome =
       readonly committed: number;
       readonly total: number;
       readonly twin?: Twin;
-    };
+    }
+  /**
+   * Not sent: an earlier attempt of this journal holds the ledger nonce this save would use
+   * (NONCE_IN_FLIGHT, sdk-v2 3d1b08f + 99463f3), so only one of the two could land. `holder` is the
+   * SDK's: `unanswered` when its wallet request was never answered (a hidden prompt, a reload
+   * mid-prompt), so the wallet may still send it: "reject the earlier request in your wallet", and
+   * only then Send anyway (`passHold`). Otherwise ("pending": no receipt yet; "unchecked": its
+   * receipt couldn't be read) this one waits for it and goes again by the person's press.
+   */
+  | {
+      readonly kind: 'nonce-held';
+      readonly committed: number;
+      readonly total: number;
+      readonly holder: NonceHolder;
+    }
+  /**
+   * The part in flight has a receipt that says reverted (SequenceProgress.current.receipt, sdk-v2
+   * 3d1b08f): its transaction failed on chain, said at once, before finality. The part stays in
+   * flight until the SDK proves it EXPIRED (a reorg could still change the receipt), then Send
+   * again. Nothing to press meanwhile.
+   */
+  | { readonly kind: 'reverted'; readonly committed: number; readonly total: number };
 
 /** The earlier attempt a held-back save waits for (sdk-v2 31ee83a). */
 export type Twin = NonNullable<NonNullable<SequenceProgress['reason']>['twin']>;
+
+/** The earlier attempt that holds a save's ledger nonce (NONCE_IN_FLIGHT, sdk-v2 3d1b08f). */
+export type NonceHolder = NonNullable<NonNullable<SequenceProgress['reason']>['nonceHolder']>;
 
 /**
  * The chain refused because a head the save rests on moved: the editor's own HEAD
@@ -204,6 +228,8 @@ export const OWN_STOP_CODES = [
   'ALREADY_ATTEMPTED',
   'STALE',
   'RESPLIT',
+  // The double-send hold (sdk-v2 3d1b08f + 99463f3): said as such with `nonceHolder`.
+  'NONCE_IN_FLIGHT',
 ] as const satisfies readonly KnownReasonCode[];
 type OwnStopCode = (typeof OWN_STOP_CODES)[number];
 
@@ -256,10 +282,6 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   NO_LISTED_AUTHORS: true,
   VIEW_NAMES_EVERYONE: true,
   FOLD_UNAVAILABLE: true,
-  // REVENDOR(B): the double-send hold (pack note item 8) is a save's stop with words of its own
-  // ("reject the earlier request in your wallet", "send anyway" only when `unanswered`): said
-  // generically until it has them.
-  NONCE_IN_FLIGHT: true,
 };
 
 /**
@@ -300,6 +322,10 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
     case 'COMPLETE':
       return p.final ? { kind: 'saved' } : { kind: 'confirming' };
     case 'IN_FLIGHT':
+      // A receipt that says reverted is said at once (a report, never a stage: the SDK proves
+      // EXPIRED later). A reorg's own words come first: its part may land again.
+      if (code !== 'REORGED' && p.current?.receipt?.status === 'reverted')
+        return { kind: 'reverted', committed: p.committed, total: p.total };
       return code === 'REORGED'
         ? { kind: 'undone-checking' }
         : code === 'WALLET_DISCONNECTED' || code === 'WALLET_CHAIN_DISCONNECTED'
@@ -368,6 +394,12 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
           return twin
             ? { kind: 'held', committed: p.committed, total: p.total, twin }
             : { kind: 'held', committed: p.committed, total: p.total };
+        }
+        case 'NONCE_IN_FLIGHT': {
+          const holder = reason?.nonceHolder;
+          return holder
+            ? { kind: 'nonce-held', committed: p.committed, total: p.total, holder }
+            : otherwise(p, code, reason?.retry);
         }
         case 'CHAIN_STALLED': {
           if (partial) return otherwise(p, code, reason?.retry);
@@ -520,6 +552,8 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
   held: 'save.held',
   resplit: 'save.resplit',
   damaged: 'save.damaged',
+  'nonce-held': 'save.nonceWaiting',
+  reverted: 'save.reverted',
 };
 
 /**
@@ -556,6 +590,14 @@ export function saveMessage(o: SaveOutcome): MessageId {
   }
   if (o.kind === 'fee-schedule')
     return o.schedules.length === 0 ? 'save.feeScheduleUnknown' : 'save.feeSchedule';
+  if (o.kind === 'nonce-held') {
+    const part = o.committed > 0;
+    if (o.holder.unanswered) return part ? 'save.nonceUnansweredPart' : 'save.nonceUnanswered';
+    if (o.holder.why === 'unchecked')
+      return part ? 'save.nonceUncheckedPart' : 'save.nonceUnchecked';
+    return part ? 'save.nonceWaitingPart' : 'save.nonceWaiting';
+  }
+  if (o.kind === 'reverted' && o.committed > 0) return 'save.revertedPart';
   if (o.kind === 'resplit') {
     // Put off: a partial save is said as partial; one not started says it's waiting.
     if (o.later) return o.committed > 0 ? 'save.partial' : 'save.resplitLater';
@@ -587,6 +629,10 @@ export function saveValues(
         part: o.committed + 1,
         ...(o.parts === undefined ? {} : { parts: o.parts }),
       };
+    case 'nonce-held':
+      return { committed: o.committed, total: o.total };
+    case 'reverted':
+      return { committed: o.committed, total: o.total, part: o.committed + 1 };
     case 'gas-cap':
       return {
         committed: o.committed,
@@ -630,7 +676,14 @@ export function aboutGas(gas: bigint): number {
   return Number(gas < million ? gas : ((gas + million - 1n) / million) * million);
 }
 
-export type SaveAction = 'continue' | 'send-again' | 'reopen' | 'retry' | 'abandon';
+export type SaveAction =
+  | 'continue'
+  | 'send-again'
+  | 'reopen'
+  | 'retry'
+  | 'abandon'
+  /** Past the double-send hold, by the person's choice (`passHold`, the holder's planId). */
+  | 'send-anyway';
 
 /** What the person can do next: finish, re-send, edit again, or stop offering to continue. */
 export function saveAction(o: SaveOutcome): SaveAction | undefined {
@@ -660,9 +713,55 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
       return 'retry';
     case 'not-sent':
       return o.canRetry ? 'retry' : undefined;
+    // Never sent by itself: once the earlier save has landed (or the person rejected its request
+    // in the wallet), the person's press sends it. Past an unanswered request only by choice.
+    case 'nonce-held':
+      if (o.holder.unanswered) return 'send-anyway';
+      return o.committed > 0 ? 'continue' : 'retry';
     default:
       return undefined;
   }
+}
+
+/**
+ * A review's way past the double-send hold (NONCE_IN_FLIGHT): Send anyway, naming the holder
+ * (`passHold`, its planId), only when its wallet request was never answered; and whether the save
+ * that holds the nonce is listed in the saves banner (`listed`: the dialog says so, being modal; a
+ * banner row has Show). Nothing for any other outcome.
+ */
+export function nonceShown(
+  outcome: SaveOutcome | undefined,
+  saves: readonly SequenceProgress[] | undefined,
+): { readonly passHold?: Hex; readonly listed: boolean } {
+  if (outcome?.kind !== 'nonce-held') return { listed: false };
+  const listed = holderRow(outcome, '', saves) !== undefined;
+  return outcome.holder.unanswered ? { passHold: outcome.holder.planId, listed } : { listed };
+}
+
+/**
+ * The listed save that holds this one's ledger nonce (NONCE_IN_FLIGHT), when it is another row of
+ * this banner: Show takes the person to it. Undefined when the SDK named no save, or it isn't
+ * listed (another tab's, not read yet; or a plan sent outside a save).
+ */
+export function holderRow(
+  outcome: SaveOutcome,
+  self: string,
+  listed: readonly SequenceProgress[] | undefined,
+): string | undefined {
+  if (outcome.kind !== 'nonce-held') return undefined;
+  const id = outcome.holder.sequenceId?.toLowerCase();
+  if (!id || id === self.toLowerCase()) return undefined;
+  return listed?.find((x) => x.sequenceId.toLowerCase() === id)?.sequenceId;
+}
+
+/**
+ * Whether a save's row or outcome names a part that was sent, with its transaction's hash: the
+ * part in flight, a reverted or expired one, or a part whose answer was lost. Never once the save
+ * is complete or stopped (no part is current then).
+ */
+export function sentTx(p: SequenceProgress): string | undefined {
+  if (p.state === 'COMPLETE' || p.state === 'ABANDONED') return undefined;
+  return p.current?.txHash;
 }
 
 /** What the editor does when runSequence/resume throws instead of returning progress. */

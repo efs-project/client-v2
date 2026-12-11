@@ -41,6 +41,7 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { txHashLine } from '../../ui/tx-hash.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
@@ -105,6 +106,8 @@ type Action =
       readonly message: MessageId;
       readonly values?: Readonly<Record<string, string>>;
       readonly variant: SendOutcome['variant'];
+      /** The vote's transaction, once the wallet answered one (sdk-v2 9130aa8). */
+      readonly txHash?: string;
     };
 
 export class EfsFilesPoll extends EfsElement {
@@ -156,6 +159,8 @@ export class EfsFilesPoll extends EfsElement {
   #run: AbortController | undefined;
   /** The eligibility re-read in flight ("Check again", or back on the page): one at a time. */
   #soft: AbortController | undefined;
+  /** A vote's receipt wait (sendVote's signal): ended when the person leaves the poll. */
+  #sending: AbortController | undefined;
   /** A re-read was dropped for a vote in progress: done once that ends with nothing sent. */
   #rereadAfter = false;
   #recheck = state<Recheck>('idle');
@@ -203,6 +208,8 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   #leave(): void {
+    this.#sending?.abort();
+    this.#sending = undefined;
     this.#run?.abort();
     this.#run = undefined;
     this.#soft?.abort();
@@ -254,6 +261,10 @@ export class EfsFilesPoll extends EfsElement {
     // Another poll: the last action and its lock belong to the poll they were for.
     const [wasPoll, wasVoter] = last ?? [];
     if (wasPoll !== this.file?.subject) {
+      // A vote's receipt wait ends: the SDK answers SUBMITTED with the hash (never a throw), and
+      // voting on that poll stays locked until a read has its vote.
+      this.#sending?.abort();
+      this.#sending = undefined;
       this.#setAction({ phase: 'idle' });
       this.#confirmed = undefined;
     } else if (outcomeGoes(this.#action.get().phase, wasVoter, voter)) {
@@ -633,17 +644,21 @@ export class EfsFilesPoll extends EfsElement {
     this.#mineNext = subject;
     this.#setAction({ phase: 'sending' });
     let outcome: SendOutcome;
+    // Ends the receipt wait when the person leaves this poll (never the wallet's prompt: the SDK
+    // keeps the signal from the wallet). Once the wallet has answered, an abort is SUBMITTED with
+    // the hash, never a throw (sdk-v2 9130aa8).
+    const sending = new AbortController();
+    this.#sending = sending;
     try {
       this.#mod ??= await loadBiomapper();
-      const r = await this.#mod.sendVote(
-        efs,
-        wallet.provider,
-        plan,
-        elsewhere ? { count: elsewhere.reader } : {},
-      );
+      const r = await this.#mod.sendVote(efs, wallet.provider, plan, {
+        signal: sending.signal,
+        ...(elsewhere ? { count: elsewhere.reader } : {}),
+      });
       outcome = sendOutcome(r, plan.action, elsewhere?.network);
     } catch (error) {
-      // Thrown after the wallet may have been asked: treat it as AMBIGUOUS, never as not sent.
+      // The SDK answers every send the wallet has seen with a result (the hash once it has one);
+      // a throw is anything else (a fault before the wallet, a bug). Never said as not sent.
       console.error(error);
       outcome = {
         message: 'files.poll.ambiguous',
@@ -652,6 +667,7 @@ export class EfsFilesPoll extends EfsElement {
         locked: true,
       };
     }
+    if (this.#sending === sending) this.#sending = undefined;
     if (outcome.locked) this.#locked.set(subject);
     // The person moved to another poll meanwhile: this outcome isn't about the one shown.
     if (!this.#still(subject)) return;
@@ -660,6 +676,7 @@ export class EfsFilesPoll extends EfsElement {
       message: outcome.message,
       ...(outcome.values ? { values: outcome.values } : {}),
       variant: outcome.variant,
+      ...(outcome.txHash ? { txHash: outcome.txHash } : {}),
     });
     if (outcome.reread) await this.#read();
     // Nothing sent, or nothing to read: no later read is the person's own change.
@@ -1084,6 +1101,7 @@ export class EfsFilesPoll extends EfsElement {
         <p role="status">
           ${action.phase === 'said' ? t(action.message, action.values) : t('files.poll.ambiguous')}
         </p>
+        ${action.phase === 'said' && action.txHash ? txHashLine(action.txHash, t) : nothing}
         ${
           locked
             ? html`<div class="wa-cluster wa-gap-xs">

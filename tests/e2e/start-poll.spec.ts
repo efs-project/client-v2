@@ -114,8 +114,9 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await expect(form(page)).toContainText('Pick the file this choice stands for.');
     await expect(form(page).locator('wa-input.efs-poll-start-name')).toBeFocused();
     // A name's rule shows as typed (the SDK's checkName).
-    await form(page).locator('wa-input.efs-poll-start-name input').fill('lunch ');
-    await expect(form(page)).toContainText("A name can't start or end with a space.");
+    // (Since sdk-v2 fcf5779 names refuse only what breaks a link: an edge space is a name.)
+    await form(page).locator('wa-input.efs-poll-start-name input').fill('lunch#');
+    await expect(form(page)).toContainText("A name can't use");
     await form(page).locator('wa-input.efs-poll-start-name input').fill('lunch');
     await expect(form(page)).toContainText(/Saved here as\W+lunch\.poll\.json/);
     await form(page)
