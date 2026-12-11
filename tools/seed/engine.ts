@@ -32,6 +32,17 @@ import {
 } from './poll/count-pins.ts';
 import type { Progress, StepOut, StepRecord, TxRecord } from './progress.ts';
 
+/**
+ * For a local anvil that mines only when something is sent (the demos' fixture chain): makes the
+ * blocks finality needs (anvil's "finalized" is 64 blocks behind its head), at the same timestamp,
+ * so the chain's clock doesn't run ahead. Local chains only (RunOptions.finalityNudge).
+ */
+export const anvilFinality =
+  (...rpcs: readonly Rpc[]) =>
+  async (): Promise<void> => {
+    for (const r of rpcs) await r('anvil_mine', ['0x41', '0x0']);
+  };
+
 /** One JSON-RPC call. */
 export type Rpc = (method: string, params?: readonly unknown[]) => Promise<unknown>;
 
@@ -71,6 +82,21 @@ export interface RunOptions {
   readonly settleTimeoutMs?: number;
   /** How often a settle reads the ledger again while a save is in flight (default 5 s). */
   readonly settlePollMs?: number;
+  /**
+   * How long a step that landed may take to become final before the run stops, saying so (default 10
+   * minutes). A step is done only when final, and the next one is planned only after that (FIX 2):
+   * Humanode's node answers "finalized" from its finality gadget, 2 to 3 blocks (12 to 18 s) behind
+   * the head (Testnet 5, measured 2026-12-11), so 10 minutes is a stalled gadget, not a slow one.
+   */
+  readonly finalityTimeoutMs?: number;
+  /** How often the wait for finality reads the chain again (default 3 s). */
+  readonly finalityPollMs?: number;
+  /**
+   * A local chain that makes blocks only when something is sent (anvil, as the local demos run it):
+   * called on each read while waiting for finality, to make the blocks finality needs. Never for a
+   * real network.
+   */
+  readonly finalityNudge?: () => Promise<void>;
   /**
    * A local chain: a poll step may deploy the poll contracts it needs (GatedPoll, the TestGate) at
    * their listed addresses. Never on a real network.
@@ -113,6 +139,7 @@ type Planned = {
   readonly refused?: readonly { readonly code: string }[];
   readonly refusals?: readonly { readonly code: string }[];
   readonly reason?: unknown;
+  readonly basis?: { readonly blockNumber: bigint; readonly blockHash: string };
 };
 
 /** The codes that say a step's effect is already on chain: what a lost record looks like. */
@@ -475,6 +502,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       counted,
     );
     if (planned.status === 'UNCHANGED') {
+      // Read on the chain the poll is counted on: final there.
+      await finalAt(label, planned.basis, countRpc);
       const v: StepOut = { kind: 'vote' };
       put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
       log(`${label}: already this curator's vote (nothing to send)`);
@@ -497,6 +526,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       throw new SeedStop(
         `${label}: the vote answered ${sent.status}${'reason' in sent ? why(sent.reason) : ''}${'txHash' in sent ? ` (${sent.txHash})` : ''}. Run again: it reads the vote first and sends nothing if it landed.`,
       );
+    await finalAt(label, await receiptBlock(sent.txHash, countRpc), countRpc);
     const txs = await measure(
       [...allow, { hash: sent.txHash, gasLimit: planned.plan.gas.toString() }],
       countRpc,
@@ -519,6 +549,57 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       latest.set(step.do === 'edit' ? step.file : step.id, v.revision);
   };
 
+  const finalityMs = o.finalityTimeoutMs ?? 10 * 60_000;
+  const finalityPollMs = o.finalityPollMs ?? 3_000;
+  const minutes = (ms: number) => `${Math.round((ms / 60_000) * 10) / 10} min`;
+  /** The named stop when a landed step is not final in time (FIX 2): nothing is lost, nothing more sent. */
+  const notFinal = (label: string) =>
+    `${label} LANDED (its save is complete), but it is not final after ${minutes(finalityMs)}: the node's "finalized" block has not reached it. Nothing is lost and nothing more was sent. Run again later: the run waits for it to be final before anything else.`;
+
+  /**
+   * Waits until `at` (the block a chain read proved a step by) is final: the node's "finalized" block
+   * is at or past it, and the block at its height is still that one. A read at a final block can't
+   * be undone. Stops by name when finality doesn't come in time, or when that block was reorged out
+   * (a rerun proves the step again).
+   */
+  const finalAt = async (
+    label: string,
+    at: { readonly blockNumber: bigint; readonly blockHash: string } | undefined,
+    on: Rpc = rpc,
+  ): Promise<void> => {
+    if (!at) throw new Error(`seed: ${label}: no block to wait on`);
+    const since = Date.now();
+    for (;;) {
+      const fin = (await on('eth_getBlockByNumber', ['finalized', false])) as {
+        number?: string;
+      } | null;
+      if (fin?.number && BigInt(fin.number) >= at.blockNumber) {
+        const b = (await on('eth_getBlockByNumber', [
+          `0x${at.blockNumber.toString(16)}`,
+          false,
+        ])) as { hash?: string } | null;
+        if (b?.hash?.toLowerCase() === at.blockHash.toLowerCase()) return;
+        throw new SeedStop(
+          `${label}: the block it was read at (${at.blockNumber}, ${at.blockHash}) is no longer the chain's. Nothing more was sent. Run again: it reads the chain again.`,
+        );
+      }
+      if (Date.now() - since > finalityMs) throw new SeedStop(notFinal(label));
+      await o.finalityNudge?.();
+      await new Promise((r) => setTimeout(r, finalityPollMs));
+    }
+  };
+
+  /** The block a mined transaction is in. */
+  const receiptBlock = async (hash: string, on: Rpc) => {
+    const r = (await on('eth_getTransactionReceipt', [hash])) as {
+      blockNumber?: string;
+      blockHash?: string;
+    } | null;
+    if (!r?.blockNumber || !r.blockHash)
+      throw new SeedStop(`no receipt for ${hash} yet: run again`);
+    return { blockNumber: BigInt(r.blockNumber), blockHash: r.blockHash };
+  };
+
   /**
    * Settles a save: reconcile until it is no longer in flight, resuming one that stopped part-way.
    * - "landed": the save is COMPLETE (its progress says what it made).
@@ -532,15 +613,27 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   const settle = async (
     key: CuratorKey,
     sequenceId: string,
+    label: string,
     first?: Progressed,
   ): Promise<Settled> => {
     const w = writers[key];
     const until = Date.now() + (o.settleTimeoutMs ?? 10 * 60_000);
     let resumed = false;
+    let completeSince: number | undefined;
     let p: Progressed | undefined = first;
     for (;;) {
       p ??= (await w.reconcileSequence(sequenceId as never)) as Progressed;
-      if (p.state === 'COMPLETE') return { kind: 'landed', p };
+      if (p.state === 'COMPLETE') {
+        // Landed: done only once every part's admission is at a finalized block (FIX 2).
+        if (p.final) return { kind: 'landed', p };
+        completeSince ??= Date.now();
+        if (Date.now() - completeSince > finalityMs) throw new SeedStop(notFinal(label));
+        await o.finalityNudge?.();
+        await new Promise((r) => setTimeout(r, finalityPollMs));
+        p = undefined;
+        continue;
+      }
+      completeSince = undefined;
       if (p.state === 'ABANDONED') {
         if (p.committed === 0) return { kind: 'refused', why: 'abandoned with nothing landed' };
         throw new SeedStop(
@@ -556,8 +649,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         const a = (await w.abandon(sequenceId as never)) as Progressed;
         if (a.state === 'ABANDONED')
           return { kind: 'refused', why: why(p.reason).replace(/^: /, '') || 'STALE' };
-        if (a.state === 'COMPLETE') return { kind: 'landed', p: a };
-        p = a; // a part is still in flight: settle it first
+        p = a; // COMPLETE after all (settled above), or a part still in flight: settle it first
+        if (a.state === 'COMPLETE') continue;
       } else if ((p.state === 'PARTIAL' || p.state === 'NOT_STARTED') && !resumed) {
         log(
           `  resuming save ${sequenceId.slice(0, 10)}… (${p.committed} of ${p.total} parts landed)`,
@@ -715,7 +808,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           log(`${label}: settling the save started earlier`);
           rec = { ...rec, sequenceId };
           put(step.id, rec);
-          const end = await settle(step.by, sequenceId);
+          const end = await settle(step.by, sequenceId, label);
           if (end.kind === 'landed') {
             finish(step, digest, outputsOf(rec, end.p, label), rec, rec.txs ?? [], false);
             log(`${label}: saved (settled)`);
@@ -732,6 +825,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
 
       const planned = await plan(step);
       if (planned.status === 'UNCHANGED' && step.do === 'adopt') {
+        await finalAt(label, planned.basis);
         const v: StepOut = { kind: 'adopt' };
         put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
         remember(step, v);
@@ -742,6 +836,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         const codes = (planned.refused ?? planned.refusals ?? []).map((r) => r.code);
         const landed = rec ? landedAs(step, rec, planned) : undefined;
         if (landed && rec?.state === 'started') {
+          await finalAt(label, planned.basis);
           finish(step, digest, landed, rec, rec.txs ?? [], false);
           log(`${label}: already on chain as its record says (${codes.join(', ')}): saved`);
           return;
@@ -783,10 +878,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       const sent: StartedRecord = { ...started, sequenceId: result.sequenceId, txs };
       rec = sent;
       put(step.id, sent);
-      const end: Settled =
-        result.state === 'COMPLETE'
-          ? { kind: 'landed', p: result }
-          : await settle(step.by, result.sequenceId, result);
+      const end = await settle(step.by, result.sequenceId, label, result);
       if (end.kind === 'refused') {
         refusals++;
         if (refusals > MAX_REFUSALS)

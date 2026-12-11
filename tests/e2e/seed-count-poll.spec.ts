@@ -22,7 +22,7 @@ import { test } from '@playwright/test';
 import { countChainPort } from '../../tools/dev/count-chain.ts';
 import { anvilWallet, rpcTo } from '../../tools/dev/demo.ts';
 import { parseSeed } from '../../tools/seed/content.ts';
-import { type CuratorSetup, runSeed, SeedStop } from '../../tools/seed/engine.ts';
+import { anvilFinality, type CuratorSetup, runSeed, SeedStop } from '../../tools/seed/engine.ts';
 import { POLL_ARTIFACTS } from '../../tools/seed/poll/contracts.ts';
 import { type CountPins, countPins } from '../../tools/seed/poll/count-pins.ts';
 import { memoryProgress } from '../../tools/seed/progress.ts';
@@ -194,6 +194,10 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
         curators,
         progress: o.progress ?? memoryProgress(),
         localChain: true,
+        // Steps are done only when final: the files chain's blocks for it are mined on the spot
+        // (nothing is ever sent to the count chain, so it is never mined).
+        finalityNudge: anvilFinality(rpc),
+        finalityPollMs: 50,
         log: (l) => lines.push(l),
         ...(o.count === null
           ? {}

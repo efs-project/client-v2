@@ -305,3 +305,25 @@ export async function chainListing(
   }
   return out;
 }
+
+/**
+ * How many actions each step's save carried, from the journals (a step's save that published a
+ * registration record again carries one more than the undisturbed run's).
+ */
+export async function actionsOf(c: SeedChain): Promise<Record<string, number>> {
+  const { readdirSync, readFileSync, existsSync } = await import('node:fs');
+  const files: string[] = [];
+  for (const k of ['a', 'b']) {
+    const dir = join(c.state, `journal-${k}`, 'sequences');
+    if (existsSync(dir)) for (const f of readdirSync(dir)) files.push(join(dir, f));
+  }
+  const out: Record<string, number> = {};
+  for (const [id, r] of Object.entries(await progressOf(c))) {
+    if (!r.sequenceId) continue;
+    const file = files.find((f) => f.includes(r.sequenceId?.slice(2) as string));
+    if (!file) continue;
+    const rec = JSON.parse(readFileSync(file, 'utf8')) as { parts: { actions: unknown[] }[] };
+    out[id] = rec.parts.reduce((n, p) => n + p.actions.length, 0);
+  }
+  return out;
+}

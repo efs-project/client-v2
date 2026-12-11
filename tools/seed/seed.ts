@@ -24,6 +24,9 @@
 //     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
 //     --head NAME               the chain's head in the printed links (default: its short name in
 //                               serve:network's presets, else the chain number)
+//     --finality-timeout-min N  how long a step that landed may take to be final before the run stops,
+//                               saying so (default 10; a step is done only when final, and the next one
+//                               is planned only then)
 //     --count-rpc URL           or EFS_SEED_COUNT_RPC: the chain a Biomapper poll step is counted on
 //                               (Humanode mainnet, 5234), read-only: nothing is ever sent there, a
 //                               vote step is refused, and the counter, gate and BiomapperLog are the
@@ -351,6 +354,7 @@ export const SEED_OPTIONS = {
   symbol: { type: 'string' },
   head: { type: 'string' },
   'count-rpc': { type: 'string' },
+  'finality-timeout-min': { type: 'string', default: '10' },
   [LIVE_FLAG]: { type: 'boolean', default: false },
 } as const;
 
@@ -398,6 +402,8 @@ export async function runCli(
   if (url.username || url.password)
     stop('--rpc carries credentials before the host: not supported. Nothing was fetched or sent.');
   const loopback = isLoopback(url);
+  const finalityMinutes = Number(values['finality-timeout-min']);
+  if (!(finalityMinutes > 0)) stop('--finality-timeout-min is a number of minutes, above 0');
   const rpc = rpcTo(url.href);
   const chainId = Number(BigInt((await rpc('eth_chainId')) as string));
   if (chainId !== deployment.chainId)
@@ -753,6 +759,7 @@ export async function runCli(
       progress,
       log: (l) => console.log(l),
       localChain: loopback,
+      finalityTimeoutMs: finalityMinutes * 60_000,
       ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
       ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
     });

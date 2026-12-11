@@ -112,6 +112,19 @@ describe('the node double (tools/testing/node-double.ts)', () => {
     );
   });
 
+  it('staleCalls every: a balancer, where only every n-th listed call reaches the backend behind', async () => {
+    head = 100;
+    await withDouble({ staleCalls: { blocks: 2, every: 2, methods: ['eth_call'] } }, async (d) => {
+      const at = async () => (await call(d, 'eth_call', [{}, 'latest'])).result?.params?.[1];
+      expect([await at(), await at(), await at(), await at()]).toEqual([
+        '0x62',
+        'latest',
+        '0x62',
+        'latest',
+      ]);
+    });
+  });
+
   it('unknownHashAsLatest: a call at a block hash is answered from the newest state', async () => {
     await withDouble({ unknownHashAsLatest: { times: 1 } }, async (d) => {
       expect(

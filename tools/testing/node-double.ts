@@ -25,10 +25,12 @@ export interface Lies {
    * answers null for a transaction mined after it. `times`: how many calls lie (each call of a
    * batch counts), then the lie turns itself off. `until`: it turns off at the first call of this
    * method (that call is answered truly), e.g. "eth_estimateGas" for a stale plan read under an
-   * honest estimate.
+   * honest estimate. `every`: a balancer, where only every n-th listed call reaches the backend
+   * behind (the others an up-to-date one); 1 (the default) is every call.
    */
   staleCalls?: {
     readonly blocks?: number;
+    readonly every?: number;
     readonly stuckAt?: number;
     readonly methods: readonly string[];
     readonly times?: number;
@@ -105,6 +107,7 @@ export async function startNodeDouble(o: {
 }): Promise<NodeDouble> {
   let lies: Lies = o.lies ?? {};
   let staleLeft = Number.POSITIVE_INFINITY;
+  let staleSeen = 0;
   let hashLeft = Number.POSITIVE_INFINITY;
   let errors = new Set<string>();
   let frozenAt: bigint | undefined;
@@ -135,6 +138,7 @@ export async function startNodeDouble(o: {
   const set = (next: Lies) => {
     lies = next;
     staleLeft = next.staleCalls?.times ?? Number.POSITIVE_INFINITY;
+    staleSeen = 0;
     hashLeft =
       typeof next.unknownHashAsLatest === 'object'
         ? next.unknownHashAsLatest.times
@@ -192,7 +196,12 @@ export async function startNodeDouble(o: {
     const at = BLOCK_ARG[req.method];
 
     // Lie: a backend behind.
-    if (stale && staleLeft > 0 && stale.methods.includes(req.method)) {
+    if (
+      stale &&
+      staleLeft > 0 &&
+      stale.methods.includes(req.method) &&
+      staleSeen++ % (stale.every ?? 1) === 0
+    ) {
       staleLeft--;
       if (req.method === 'eth_getTransactionReceipt') {
         const r = await forward();

@@ -13,6 +13,7 @@ import { test } from '@playwright/test';
 import { CHAIN_MODE } from './chain.ts';
 import { expect } from './edit-support.ts';
 import {
+  actionsOf,
   chainListing,
   curatorKeys,
   lastTxBlockOf,
@@ -28,7 +29,9 @@ test.skip(({ browserName }) => browserName !== 'chromium', 'no page: Chromium on
 test.describe.configure({ mode: 'serial' });
 
 /** The undisturbed run: what every disturbed run must end with. */
-let baseline: { listing: unknown; sends: { a: number; b: number } } | undefined;
+let baseline:
+  | { listing: unknown; sends: { a: number; b: number }; actions: Record<string, number> }
+  | undefined;
 
 const finished = (r: { code: number | null; out: string }) => {
   if (r.code !== 0) throw new Error(`the seed did not finish (exit ${r.code}):\n${r.out}`);
@@ -43,6 +46,7 @@ test.beforeAll(async () => {
     baseline = {
       listing: await chainListing(c, { outputs: await progressOf(c) }),
       sends: await sendsOf(c),
+      actions: await actionsOf(c),
     };
   } finally {
     await c.stop();
@@ -90,6 +94,59 @@ test('a step planned on a stale head is refused; the rerun goes back to the plan
     const after = (await progressOf(c)).f2;
     expect(after?.state).toBe('done');
     expect(after?.out).toEqual(landed);
+    await sameAsBaseline(c);
+  } finally {
+    await c.stop();
+  }
+});
+
+test('a stale plan read right after the step before it landed: no repeat of a registration record, no stop (FIX 2)', async () => {
+  test.setTimeout(600_000);
+  // The lie, for the whole run: a balancer, where every other call reaches a backend 12 blocks (12 s)
+  // behind the head, and finality is 12 blocks behind it too. The SDK's own check that a save reads
+  // back can reach the up-to-date backend, and a step planned at once after the one before it landed
+  // then reads, in part, a chain without it.
+  const c = await startSeedChain({
+    staleCalls: { blocks: 12, every: 2, methods: ['eth_call'] },
+    finalizedLag: 12,
+  });
+  try {
+    // The deployment itself is older than the lie (a fresh chain's is not).
+    await c.rpc('anvil_mine', ['0x20', '0x0']);
+    const r = await runSeedCli(c);
+    finished(r);
+    // No layer had to stop anything: no plan was refused (by the SDK or the chain), none re-planned.
+    expect(r.out).not.toMatch(/refused as planned|already on chain/);
+    // The seed waited: each step was final before the next was planned, so no stale read could miss
+    // it. Each save carried exactly the undisturbed run's actions: f2 did not publish the path's
+    // word page that f1 had just registered, and B's adoption of A's edit found the edit.
+    expect(r.out).not.toMatch(/NOT_A_REVISION/);
+    expect(await actionsOf(c)).toEqual(baseline?.actions);
+    expect(c.double.calls.some((x) => x.lie === 'stale')).toBe(true);
+    await sameAsBaseline(c);
+  } finally {
+    await c.stop();
+  }
+});
+
+test('a step that landed but does not become final stops by name, and the rerun settles it (FIX 2)', async () => {
+  test.setTimeout(600_000);
+  // Finality stalls before anything is sent.
+  const c = await startSeedChain({ freezeFinality: true });
+  try {
+    const r = await runSeedCli(c, { extra: ['--finality-timeout-min', '0.2'] });
+    expect(r.code, r.out).toBe(1);
+    // The seed's own stop: the first save landed, is complete, and is not final. Nothing more sent.
+    expect(r.out).toMatch(
+      /\[2\/13\] f1 \(file, curator a\) LANDED \(its save is complete\), but it is not final after 0\.2 min: .* Nothing is lost and nothing more was sent\. Run again later/,
+    );
+    expect(await sendsOf(c)).toEqual({ a: 1, b: 0 });
+    expect((await progressOf(c)).f1?.state).toBe('started');
+    // Finality comes back: the rerun settles f1 from its journal (never sends it again) and finishes.
+    c.double.lie({});
+    const rerun = await runSeedCli(c);
+    finished(rerun);
+    expect(rerun.out).toMatch(/f1 \(file, curator a\): settling the save started earlier/);
     await sameAsBaseline(c);
   } finally {
     await c.stop();
