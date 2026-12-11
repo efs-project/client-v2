@@ -16,8 +16,7 @@ What `main` carries:
   gate, and both curators voting for Dawn gradient. The poll's badge says "Test". The real poll
   counts through the Biomapper gate. Beside it, one plain poll (`featured.poll.json`: which
   project to feature first, Editor B voting for Vortex), so Governance shows two polls; a plain
-  poll changes nothing (`file-operations.md`, "A plain poll"). Its two steps aren't in the
-  pack's gas reference yet: re-record it with a rehearsal (`--write-gas-reference`).
+  poll changes nothing (`file-operations.md`, "A plain poll").
 
 ## To click around in: `pnpm demo:humanode`
 
@@ -308,15 +307,18 @@ keys above, which nobody else holds.
 
 At Humanode's 715,000 gwei a gas, from the gas references re-recorded on the contracts dev's
 Testnet 5-shaped chain (`EFS/shots/2026-12-10-testnet5-rehearsal/`: shanghai, chain 14853, each pack
-from a fresh copy, 2026-12-10):
+from a fresh copy, 2026-12-10; the rehearsal pack again with its plain poll, the same day):
 
 | Pack | Curator A writes | A with 25% margin | Curator B writes | B with 25% margin | Votes (A, B) |
 |---|---|---|---|---|---|
-| `humanode-library-rehearsal` | 41,536.2255 eHMND | 51,920.2819 eHMND | 17,729.1779 eHMND | 22,161.4724 eHMND | 89.9034, 77.6684 eHMND |
+| `humanode-library-rehearsal` | 43,602.9394 eHMND | 54,503.6743 eHMND | 17,729.1265 eHMND | 22,161.4081 eHMND | 89.9034, 77.6684 + 57.0220 eHMND |
 | `humanode-library` | 39,457.7455 eHMND | 49,322.1819 eHMND | 17,729.2123 eHMND | 22,161.5153 eHMND | none |
 | `humanode-library-live` | 39,457.7455 eHMND + the poll step | 49,322.1819 eHMND + the poll step | 17,729.2123 eHMND | 22,161.5153 eHMND | none (people vote from the page) |
 
-So for the rehearsal pack, Curator A spends 41,626.1289 eHMND in all, writes and vote together.
+So for the rehearsal pack, Curator A spends 43,692.8428 eHMND in all, writes and vote together, and
+must hold 44,429.1934 eHMND. Its writes include the plain poll (`featured-poll`, 2,066.6968 eHMND).
+Curator B votes twice: 77.6684 eHMND in the view poll (the TEST-gate allow and the vote), then
+57.0220 eHMND in the plain poll (the vote alone: the gate already lets B in, the scope being the same).
 
 **The live pack** extends `humanode-library` and has no reference of its own: `--plan` prices its 36
 library steps from the library's reference (a step a pack inherits takes the figure of the pack it
@@ -324,12 +326,13 @@ comes from, when the step is the same in both). Its own poll step can't be measu
 mainnet, so Curator A's figures say "not counting view-poll (no figure)" on their own lines, and the
 real run refuses a curator holding less than the priced must-hold, saying it leaves that step out.
 The closest measured write is the rehearsal's own poll file, also one transaction by Curator A:
-2,906,869 gas, 2,078.4114 eHMND (gas limit 3,918,745, 2,801.9027 eHMND). With it, Curator A writes
+2,906,857 gas, 2,078.4028 eHMND (gas limit 3,918,730, 2,801.8920 eHMND). With it, Curator A writes
 about 41,536 eHMND and must hold about 42,260 eHMND when the poll step is sent.
 
-**What to send for the live run:** Curator A **51,920.2819 eHMND** (the rehearsal row's figure with
-the 25% margin) and Curator B **22,161.5153 eHMND** (the library row's with the margin). A's writes
-figure alone (41,536) is not enough: at the poll step A must hold about 42,260.
+**What to send for the live run:** Curator A **51,920.1853 eHMND** (the library row's writes plus
+that poll file, with the 25% margin; the rehearsal row is more, since it also has the plain poll)
+and Curator B **22,161.5153 eHMND** (the library row's with the margin). A's writes figure alone
+(41,536) is not enough: at the poll step A must hold about 42,260.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.
