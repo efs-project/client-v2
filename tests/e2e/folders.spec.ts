@@ -273,7 +273,7 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await go('#/guide/intro.txt');
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     await expect(entries(page).locator('.efs-entries-not-named')).toHaveText(
-      /Nothing is named\W+intro\.txt\W+at\W+\/guide\//,
+      /Nothing in your view is named\W+intro\.txt\W+at\W+\/guide\//,
     );
     expect(hash()).toBe('#/guide/intro.txt');
     await chain.idle(500);
@@ -346,7 +346,9 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     // named notes there; the sub-path shows, and says why. The address is never the sub-path's
     // (PM 2026-12-11: an absence is never written into the address).
     await open(page, chain, './#/files/notes');
-    await expect(notNamed).toHaveText(/Nothing is named\W+notes\W+at\W+\/files\/\W+so this is/);
+    await expect(notNamed).toHaveText(
+      /Nothing in your view is named\W+notes\W+at\W+\/files\/\W+so this is/,
+    );
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     expect(hash()).toBe('#/files/notes');
     await settled();
@@ -356,7 +358,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
 
     // A tag link without its slash: the same.
     await go('#/cars/tesla');
-    await expect(notNamed).toHaveText(/Nothing is named\W+tesla\W+at\W+\/cars\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+tesla\W+at\W+\/cars\//);
     expect(hash()).toBe('#/cars/tesla');
     await settled();
     chain.step('#/cars/tesla: cars/tesla/ shows, the address kept');
@@ -373,7 +375,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
 
     // A hidden name: hidden for the reader, so the sub-path shows, said not named there.
     await go('#/guide/Gone.txt');
-    await expect(notNamed).toHaveText(/Nothing is named\W+Gone\.txt\W+at\W+\/guide\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+Gone\.txt\W+at\W+\/guide\//);
     expect(hash()).toBe('#/guide/Gone.txt');
     await settled();
     chain.step(
@@ -386,7 +388,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     const suggested = suggestLens({ principals: [chain.ids.p6, chain.ids.p0] } as never);
     const notApplied = page.locator('.efs-suggested-not-applied');
     await go(`#/${link({ kind: 'place', name: { parent: guide, name: 'Mine.txt' }, suggested })}`);
-    await expect(notNamed).toHaveText(/Nothing is named\W+Mine\.txt\W+at\W+\/guide\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+Mine\.txt\W+at\W+\/guide\//);
     expect(hash()).toMatch(/^#\/@[^/]+\/guide\/Mine\.txt$/);
     // The sub-path shown below it is said as at that place: its tag lists read in the suggestion,
     // its named entries don't, and the second line says exactly that.
@@ -429,7 +431,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     expect(hash()).toBe('#/zzfresh/place');
     await page.unroute('**/*', parentDown);
     await press(outcome.getByRole('button', { name: 'Try again' }));
-    await expect(notNamed).toHaveText(/Nothing is named\W+place\W+at\W+\/zzfresh\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+place\W+at\W+\/zzfresh\//);
     expect(hash()).toBe('#/zzfresh/place');
     await settled();
     chain.step(
@@ -445,7 +447,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     expect(hash()).toBe('#/guide/Nope.txt');
     await page.unroute('**/*', down);
     await press(outcome.getByRole('button', { name: 'Try again' }));
-    await expect(notNamed).toHaveText(/Nothing is named\W+Nope\.txt\W+at\W+\/guide\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+Nope\.txt\W+at\W+\/guide\//);
     expect(hash()).toBe('#/guide/Nope.txt');
     await settled();
     chain.step(

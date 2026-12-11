@@ -132,7 +132,9 @@ test('a name nothing has in your view: the address stays the name link, the page
     // A name nobody has: the address stays as given, the sentence shows, and the path below.
     // Its listing proved nobody registered that path, so Copy link gives the name link.
     await go('#/humanode/nobody.md');
-    await expect(notNamed(page)).toHaveText(/Nothing is named\W+nobody\.md\W+at\W+\/humanode\//);
+    await expect(notNamed(page)).toHaveText(
+      /Nothing in your view is named\W+nobody\.md\W+at\W+\/humanode\//,
+    );
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     await expect(crumbs(page).last()).toContainText('nobody.md');
     expect(hash(page)).toBe('#/humanode/nobody.md');
@@ -150,7 +152,9 @@ test('a name nothing has in your view: the address stays the name link, the page
     await settled();
     await page.goForward();
     await expect.poll(() => hash(page)).toBe('#/humanode/nobody.md');
-    await expect(notNamed(page)).toHaveText(/Nothing is named\W+nobody\.md\W+at\W+\/humanode\//);
+    await expect(notNamed(page)).toHaveText(
+      /Nothing in your view is named\W+nobody\.md\W+at\W+\/humanode\//,
+    );
     await settled();
     chain.step('Back: /humanode/; Forward: #/humanode/nobody.md, saying so again');
 
@@ -213,11 +217,15 @@ test('a name nothing has in your view: the address stays the name link, the page
     // the address kept. The listing proved nobody registered humanode/x.md/: Copy link gives the
     // name link.
     await go('#/humanode/x.md');
-    await expect(notNamed(page)).toHaveText(/Nothing is named\W+x\.md\W+at\W+\/humanode\//);
+    await expect(notNamed(page)).toHaveText(
+      /Nothing in your view is named\W+x\.md\W+at\W+\/humanode\//,
+    );
     await settled();
     await page.reload();
     await booted(page);
-    await expect(notNamed(page)).toHaveText(/Nothing is named\W+x\.md\W+at\W+\/humanode\//);
+    await expect(notNamed(page)).toHaveText(
+      /Nothing in your view is named\W+x\.md\W+at\W+\/humanode\//,
+    );
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     expect(hash(page)).toBe('#/humanode/x.md');
     await settled();
