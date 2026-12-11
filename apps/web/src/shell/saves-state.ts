@@ -49,6 +49,12 @@ export interface Draft {
 export interface SavesSession {
   readonly state: ReadonlySignal<SavesState>;
   /**
+   * True once a check of the deployment in view has finished, whatever it found (the other
+   * drives' count included): what `state` and `elsewhere` say is then the journal's answer, not
+   * "not read yet". False again while another deployment comes into view and is checked.
+   */
+  readonly checked: ReadonlySignal<boolean>;
+  /**
    * Re-reads open saves (after an unconfirmed send, "Check again", or before a new send, so a
    * save from another tab counts). `settle: false` reads the journal only, with no chain reads.
    * Resolves with how the check went once it (or a later one) has finished, or 'timeout' after
@@ -168,6 +174,7 @@ export function createSavesSession(
   }: SavesSessionOptions = {},
 ): SavesSession {
   const current = state<SavesState>({ status: 'IDLE' });
+  const checked = state(false);
   const reopening = state<Draft | undefined>(undefined);
   const later = state<ReadonlySet<string>>(new Set());
   let run: OwnerScope | undefined;
@@ -333,6 +340,7 @@ export function createSavesSession(
           found(new Set());
           finish(id, 'read');
           setElsewhere([]);
+          checked.set(true);
           return;
         }
         if (mine.signal.aborted) return;
@@ -386,6 +394,7 @@ export function createSavesSession(
         // Open records outside this deployment's: counted per drive, from the journal alone.
         if (all.length <= listed.length) {
           setElsewhere([]);
+          checked.set(true);
           return;
         }
         try {
@@ -403,6 +412,7 @@ export function createSavesSession(
           // next check.
           if (!mine.signal.aborted) console.warn("couldn't count other drives' saves", error);
         }
+        if (!mine.signal.aborted) checked.set(true);
       } catch (error) {
         if (mine.signal.aborted) return;
         if (isFault(error, 'JOURNAL_UNAVAILABLE')) {
@@ -414,11 +424,13 @@ export function createSavesSession(
           publish();
           if (open.length > 0) schedule(efs);
           finish(id, 'no-journal');
+          checked.set(true);
           return;
         }
         console.error(error);
         current.set({ status: 'LOAD_FAILED' });
         finish(id, 'failed');
+        checked.set(true);
       }
     })();
   };
@@ -455,6 +467,7 @@ export function createSavesSession(
       setElsewhere([]);
       setContents(new Map());
       open = [];
+      checked.set(false);
       if (efs) check(efs);
       else {
         run?.dispose();
@@ -469,6 +482,7 @@ export function createSavesSession(
 
   return {
     state: current,
+    checked,
     reopening,
     later,
     putOff(sequenceId) {

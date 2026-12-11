@@ -978,6 +978,17 @@ span.efs-entry-open {
   color: var(--wa-color-warning-on-quiet, var(--wa-color-text-normal));
 }
 
+/* A row the saves banner holds from the first paint, until the journal has been read
+   (shell/banner-hint.ts): as tall as a one-line row, drawn as nothing. The message paragraph has no
+   text, so it is given one line's height; hidden, it is out of the accessibility tree too. */
+.efs-save-held {
+  visibility: hidden;
+
+  & .efs-save-message {
+    min-block-size: 1lh;
+  }
+}
+
 /* Show (on a listing's row) moves focus to the save's row here: mark where it went, for a pointer
    too (only Show makes it focusable, until focus leaves it). */
 .efs-save:focus {

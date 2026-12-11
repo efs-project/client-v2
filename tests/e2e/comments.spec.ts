@@ -17,7 +17,13 @@ import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect as baseExpect } from './edit-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import {
+  booted,
+  pressAcrossBannerFill,
+  serveConfig,
+  serveDeployment,
+  TEST_CONFIG,
+} from './support.ts';
 
 const CASE = 'client-comments';
 const expect = CHAIN_MODE === 'record' ? baseExpect.configure({ timeout: 180_000 }) : baseExpect;
@@ -264,6 +270,13 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     chain.step('anvil #2 posts the same text from Node (the record exists: a tag only)');
     await page.reload();
     await booted(page);
+    // The comment is still confirming, so the banner lists it again. Connect is pressed at once,
+    // across the banner's filling: its row is held from the first paint (banner-hint.ts), so the
+    // button stays put and the click holds.
+    await pressAcrossBannerFill(page, page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet \(Local\)/);
+    await page.keyboard.press('Escape');
+    await expect(wallet).not.toHaveAttribute('open');
     if (await tab.isVisible()) await press(tab);
     await expect(comments(page)).toHaveCount(2);
     await expect(comments(page).locator('.efs-comment-text')).toHaveText([TEXT, TEXT]);

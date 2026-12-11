@@ -20,6 +20,7 @@ import {
   type FolderViewOptions,
   readPlainViews,
   realmOf,
+  withBannerRows,
   withMyLens,
 } from '../platform/settings/model.ts';
 import {
@@ -40,6 +41,7 @@ import {
   type AppMount,
   resolveLayout,
 } from './apps.ts';
+import { bannerRowsOf, followBannerHint, lastingRows, readerGaveUp } from './banner-hint.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
 import type { EfsLensControl, LensControlModel } from './lens-control.ts';
@@ -126,6 +128,14 @@ export class EfsShell extends EfsElement {
   #initialView = innerWidth < MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
   /** Keeps the page's scroll-padding clear of its sticky stack (WCAG 2.4.11; sticky-inset.ts). */
   #stickyInset: { remeasure(): void } | undefined;
+  /**
+   * Rows the saves banner holds, empty, from the first paint until the journal has been read
+   * (banner-hint.ts): the settings record's hint, read once as the shell connects. Only ever goes
+   * down to 0, never back up: it is for this page's start alone.
+   */
+  #reserve = state(0);
+  /** The hint is read at the first connect only (a reconnected shell is past its start). */
+  #reserveRead = false;
 
   protected override createRenderRoot() {
     return this;
@@ -163,6 +173,32 @@ export class EfsShell extends EfsElement {
       clearTimeout(this.#recheck);
       this.#recheck = undefined;
     });
+    // Room for the saves banner from the first paint, when the hint says a reload lists saves
+    // again (never on a shared IPFS path gateway: nothing is stored or saved there). Held until
+    // the journal has been read, or the reader gives up without a verified session.
+    if (!this.#reserveRead) {
+      this.#reserveRead = true;
+      this.#reserve.set(this.hosting.shared ? 0 : bannerRowsOf(this.os.settings.get()));
+    }
+    effect(this.#shellScope, () => {
+      if (this.#reserve.get() === 0) return;
+      // Signal writes happen outside the effect's own evaluation.
+      if (this.saves.checked.get() || readerGaveUp(this.reader.state.get()))
+        queueMicrotask(() => this.#reserve.set(0));
+    });
+    if (!this.hosting.shared) {
+      followBannerHint(
+        this.#shellScope,
+        computed(() =>
+          lastingRows(
+            this.saves,
+            () => elsewhereLines(this.saves.elsewhere.get(), this.#drives.get()).length,
+          ),
+        ),
+        computed(() => bannerRowsOf(this.os.settings.get())),
+        (rows) => this.os.updateSettings((s) => ({ ...s, saving: withBannerRows(s.saving, rows) })),
+      );
+    }
     // Reconnected, <wa-page> is already here and no render may follow; else updated() starts it.
     const page = this.querySelector('wa-page');
     if (page) this.#stickyInset = followStickyInset(page, this.#shellScope);
@@ -905,6 +941,7 @@ export class EfsShell extends EfsElement {
     const mount = slot?.status === 'ready' ? slot.mount : undefined;
     const title: MessageId | undefined = slot && 'app' in slot ? slot.app.title : undefined;
     const saves = this.saves.state.get();
+    const reserve = this.#reserve.get();
     // The saves banner scrolls away with the page (PM, 2026-12-04): sticky, it grew to 508 of a
     // 720 px screen after a few saves. A save that needs the person says so on its row too.
     return html`<wa-page
@@ -917,6 +954,8 @@ export class EfsShell extends EfsElement {
         <span slot="skip-to-content">${t('shell.skipLink')}</span>
         ${
           // Rendered only when there is something to show: <wa-page> keeps an empty banner hidden.
+          // While it holds room from the first paint (banner-hint.ts), it is there already, empty.
+          reserve > 0 ||
           saves.status === 'READY' ||
           saves.status === 'LOAD_FAILED' ||
           elsewhereLines(this.saves.elsewhere.get(), this.#drives.get()).length > 0
@@ -930,6 +969,7 @@ export class EfsShell extends EfsElement {
                 .batch=${this.os.settings.get().saving.bundle ? 'auto' : 'never'}
                 .translator=${this.translator}
                 .openRoute=${this.#openRoute}
+                .reserve=${reserve}
                 @efs-request-wallet=${() => this.#requestWallet()}
               ></efs-saves-banner>`
             : nothing

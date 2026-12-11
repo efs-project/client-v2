@@ -93,6 +93,23 @@ describe('createSavesSession', () => {
     expect(await session.contentOf([part('11'), part('22')] as never)).toBe(contents.get(A));
   });
 
+  it('says when the journal has been read (banner-hint.ts holds rows until then), and again per deployment', async () => {
+    const { reader, session } = setup([{}], [progress({})]);
+    expect(session.checked.get()).toBe(false);
+    reader.set(verified);
+    await vi.waitFor(() => expect(session.checked.get()).toBe(true));
+    expect(session.state.get().status).toBe('READY');
+    // Another deployment: not read yet, until its own check finishes.
+    reader.set({ ...verified, efs: {} as Efs });
+    await tick();
+    await vi.waitFor(() => expect(session.checked.get()).toBe(true));
+    // A browser that never saved: read, and nothing in it.
+    const never = setup([], []);
+    never.reader.set(verified);
+    await vi.waitFor(() => expect(never.session.checked.get()).toBe(true));
+    expect(never.session.state.get()).toEqual({ status: 'IDLE' });
+  });
+
   it('waits for a verified session before reading anything', async () => {
     const { session, journal } = setup([{}], []);
     await tick();

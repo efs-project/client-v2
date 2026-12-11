@@ -90,6 +90,7 @@ export class EfsSavesBanner extends EfsElement {
     batch: { attribute: false },
     translator: { attribute: false },
     openRoute: { attribute: false },
+    reserve: { attribute: false },
   };
   declare saves: SavesSession;
   /** The site's drives: another drive's open saves are one line each, linking to it. */
@@ -107,6 +108,11 @@ export class EfsSavesBanner extends EfsElement {
    * already shown: the address bar spells the reader's default network without the head.
    */
   declare openRoute: ((route: string) => void) | undefined;
+  /**
+   * Rows to hold room for until the journal has been read (banner-hint.ts): the rows listed so far
+   * fill it, and the rest are drawn empty, the height of a one-line row each.
+   */
+  declare reserve: number | undefined;
 
   /** The save whose action is running (its buttons show progress). */
   #busy = state<string | undefined>(undefined);
@@ -492,7 +498,17 @@ export class EfsSavesBanner extends EfsElement {
       </section>`;
     }
     const elsewhere = elsewhereLines(this.saves.elsewhere.get(), this.drives ?? []);
-    if (s.status !== 'READY' && elsewhere.length === 0) return nothing;
+    const listed = (s.status === 'READY' ? s.saves.length : 0) + elsewhere.length;
+    const held = Math.max(0, (this.reserve ?? 0) - listed);
+    if (listed === 0) {
+      // Only held room: no landmark, nothing to read (a screen reader never hears an empty
+      // banner), and nothing drawn in it.
+      return held > 0
+        ? html`<div class="wa-stack wa-gap-2xs efs-saves efs-saves-held" aria-hidden="true">
+            ${this.#heldRows(held)}
+          </div>`
+        : nothing;
+    }
     return html`<section class="wa-stack wa-gap-2xs efs-saves" aria-label=${t('saves.label')}>
       ${
         s.status === 'READY'
@@ -506,7 +522,28 @@ export class EfsSavesBanner extends EfsElement {
           : nothing
       }
       ${elsewhere.map((line) => this.#elsewhere(line, t))}
+      ${this.#heldRows(held)}
     </section>`;
+  }
+
+  /**
+   * Empty rows, each as tall as a one-line row ("Saved · confirming"): the same callout, icon and
+   * message paragraph, with no text, hidden (app.css `.efs-save-held`) and out of the
+   * accessibility tree. No live region: the shell's announcer says what arrives.
+   */
+  #heldRows(count: number) {
+    return Array.from(
+      { length: count },
+      () => html`<wa-callout
+        variant="success"
+        size="small"
+        class="efs-save-held"
+        aria-hidden="true"
+      >
+        <span slot="icon">${appIcon('circle-check')}</span>
+        <div class="wa-split wa-gap-s efs-save-row"><p class="efs-save-message"></p></div>
+      </wa-callout>`,
+    );
   }
 
   /**

@@ -354,6 +354,14 @@ export interface UserSettings {
      * bundling misbehaves.
      */
     readonly bundle: boolean;
+    /**
+     * Not a choice: a hint, kept so the first paint can hold room for the saves banner
+     * (shell/banner-hint.ts). How many rows the banner listed that a reload lists again (open saves
+     * and other drives' lines), as last counted in this browser. Absent means none. Written only
+     * once something was saved (the journal exists), never on a shared IPFS path gateway, and never
+     * exported or imported.
+     */
+    readonly bannerRows?: number;
   };
   /** How each view shows a place, the person's own choice on this device (`views.folder`). */
   readonly views: {
@@ -996,6 +1004,17 @@ function readFolderView(raw: unknown, issues: SettingsIssue[]): FolderViewOption
   };
 }
 
+/** `saving` with the banner hint set to `rows`, or without it when that is no count above 0. */
+export function withBannerRows<S extends Record<string, unknown>>(
+  saving: S,
+  rows: unknown,
+): S & { readonly bannerRows?: number } {
+  const { bannerRows: _old, ...rest } = saving;
+  return typeof rows === 'number' && Number.isSafeInteger(rows) && rows > 0
+    ? { ...(rest as S), bannerRows: rows }
+    : (rest as S);
+}
+
 /** Validate stored settings. Unknown top-level fields are carried through untouched. */
 export function readSettings(raw: unknown): SettingsRead {
   if (raw === undefined) return { status: 'OK', settings: DEFAULT_SETTINGS, issues: [] };
@@ -1057,8 +1076,9 @@ export function readSettings(raw: unknown): SettingsRead {
     },
     // Only an explicit true turns it on.
     content: { ...content, publisherLocations: content.publisherLocations === true },
-    // Only an explicit false turns it off.
-    saving: { ...saving, bundle: saving.bundle !== false },
+    // Only an explicit false turns it off. A banner hint that isn't a count is dropped, unsaid:
+    // it's no choice of the person's, and the next count writes it again.
+    saving: withBannerRows({ ...saving, bundle: saving.bundle !== false }, saving.bannerRows),
   };
   if (raw.schema !== SETTINGS_SCHEMA) {
     if (typeof raw.schema === 'string' && raw.schema.startsWith('efs-settings/')) {

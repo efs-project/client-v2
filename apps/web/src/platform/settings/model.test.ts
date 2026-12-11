@@ -28,6 +28,7 @@ import {
   swarmNodeOf,
   versionsPageOf,
   walletChainOf,
+  withBannerRows,
   withMyLens,
 } from './model.ts';
 
@@ -318,6 +319,18 @@ describe('readSettings saving', () => {
     // An older record with no saving section: on, and nothing to say.
     const older = readSettings({ schema: 'efs-settings/1' });
     expect(older.status === 'OK' && older.issues).toEqual([]);
+  });
+
+  it("the saves banner's row hint is kept as a count above 0; anything else is dropped, unsaid", () => {
+    const kept = readSettings({ schema: 'efs-settings/1', saving: { bannerRows: 2 } });
+    expect(kept.status === 'OK' && kept.settings.saving.bannerRows).toBe(2);
+    for (const value of [0, -1, 1.5, '2', null]) {
+      const read = readSettings({ schema: 'efs-settings/1', saving: { bannerRows: value } });
+      expect(read.status === 'OK' && 'bannerRows' in read.settings.saving).toBe(false);
+      expect(read.status === 'OK' && read.issues).toEqual([]);
+    }
+    expect(withBannerRows({ bundle: true, bannerRows: 3 }, 0)).toEqual({ bundle: true });
+    expect(withBannerRows({ bundle: false }, 1)).toEqual({ bundle: false, bannerRows: 1 });
   });
 });
 

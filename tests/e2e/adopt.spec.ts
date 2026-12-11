@@ -19,7 +19,7 @@ import {
   start,
 } from './edit-support.ts';
 import { press } from './press.ts';
-import { reloadWithSaves, showDetails } from './support.ts';
+import { reloadHoldingBanner, showDetails } from './support.ts';
 
 const dialog = (page: Page) =>
   page.locator('efs-files-folder-save.efs-preview-tag-dialog wa-dialog');
@@ -131,7 +131,9 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
 
     await chain.editAs?.(0, 'Changed by the author.\n');
     chain.step('Elsewhere: #0 edits readme.txt again');
-    await reloadWithSaves(page);
+    // The confirming save is listed again after the reload, and the banner's row was held for it
+    // from the first paint: the header doesn't move when it fills (banner-hint.ts).
+    await reloadHoldingBanner(page, 1);
     // A guest again (the wallet connects only on a click): the default view has #0's new text.
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Changed by the author.\n');
     await connect(page, chain);

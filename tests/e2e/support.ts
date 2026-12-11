@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { createRpcReplay, type RpcReplay, type RpcTranscript } from '@efs/sdk/testing';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { press } from './press.ts';
 
 const DIST = process.env.EFS_DIST ?? 'apps/web/dist';
@@ -155,6 +155,56 @@ export async function reloadWithSaves(page: Page): Promise<void> {
   await page.reload();
   await booted(page);
   await expect(page.locator('efs-saves-banner .efs-save').first()).toBeVisible();
+}
+
+/** The saves banner's listed rows (a held, empty row is `.efs-save-held`, never `.efs-save`). */
+const bannerRows = (page: Page) => page.locator('efs-saves-banner .efs-save');
+
+/**
+ * Reloads a page whose browser still has `rows` saves open, and checks the saves banner moves
+ * nothing when it fills (banner-hint.ts): right after boot, before the journal is read, it holds
+ * `rows` empty rows that no screen reader hears (no "Saves" region, nothing in the accessibility
+ * tree), and the header's top then is its top once the banner lists the saves again.
+ */
+export async function reloadHoldingBanner(page: Page, rows: number): Promise<void> {
+  await page.reload();
+  await booted(page);
+  const header = page.locator('header.efs-header');
+  const first = await header.evaluate((el) => ({
+    top: el.getBoundingClientRect().top,
+    listed: document.querySelectorAll('efs-saves-banner .efs-save').length,
+    held: document.querySelectorAll('efs-saves-banner .efs-save-held').length,
+    region: document.querySelectorAll('efs-saves-banner section').length,
+    // Each held row hidden, out of the accessibility tree, with no text.
+    heard: [...document.querySelectorAll('efs-saves-banner .efs-save-held')].filter(
+      (row) =>
+        getComputedStyle(row).visibility !== 'hidden' ||
+        row.closest('[aria-hidden="true"]') === null ||
+        (row.textContent ?? '').trim() !== '',
+    ).length,
+  }));
+  // Measured before the journal was read, or this proves nothing.
+  expect(first.listed, 'the banner listed saves already at boot').toBe(0);
+  await expect(bannerRows(page)).toHaveCount(rows);
+  await expect(page.locator('efs-saves-banner .efs-save-held')).toHaveCount(0);
+  const filled = await header.evaluate((el) => el.getBoundingClientRect().top);
+  expect(filled, "the header's top at boot, then once the banner filled").toBe(first.top);
+  expect(first).toMatchObject({ held: rows, region: 0, heard: 0 });
+}
+
+/**
+ * The race CI lost (run 48751058397): the mouse goes down on `target` right after boot, before the
+ * journal is read; the banner then fills; the mouse comes up. Were the page pushed down meanwhile,
+ * the mouse-up would land elsewhere and the click be lost. Call right after booted().
+ */
+export async function pressAcrossBannerFill(page: Page, target: Locator): Promise<void> {
+  expect(await bannerRows(page).count(), 'the banner listed saves already at mouse-down').toBe(0);
+  const box = await target.boundingBox();
+  if (!box) throw new Error('the target has no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(bannerRows(page).first()).toBeVisible();
+  await page.mouse.up();
 }
 
 /** The SDK's recorded fixtures: a real chain's deployment document and JSON-RPC transcripts. */
