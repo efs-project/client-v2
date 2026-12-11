@@ -176,11 +176,11 @@ importers:
         specifier: 2.5.14
         version: 2.5.14
       '@efs/fixture':
-        specifier: file:vendor/efs-fixture-0.0.0-032f237.tgz
-        version: file:vendor/efs-fixture-0.0.0-032f237.tgz(typescript@7.0.2)
+        specifier: file:vendor/efs-fixture-0.0.0-2fad908.tgz
+        version: file:vendor/efs-fixture-0.0.0-2fad908.tgz(typescript@7.0.2)
       '@efs/sdk':
-        specifier: file:vendor/efs-sdk-0.0.0-032f237.tgz
-        version: file:vendor/efs-sdk-0.0.0-032f237.tgz(typescript@7.0.2)
+        specifier: file:vendor/efs-sdk-0.0.0-2fad908.tgz
+        version: file:vendor/efs-sdk-0.0.0-2fad908.tgz(typescript@7.0.2)
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
@@ -212,8 +212,8 @@ importers:
         specifier: 3.15.0
         version: 3.15.0(@floating-ui/utils@0.2.12)(@types/node@24.13.6)(@types/react@19.3.0)
       '@efs/sdk':
-        specifier: file:../../vendor/efs-sdk-0.0.0-032f237.tgz
-        version: file:vendor/efs-sdk-0.0.0-032f237.tgz(typescript@7.0.2)
+        specifier: file:../../vendor/efs-sdk-0.0.0-2fad908.tgz
+        version: file:vendor/efs-sdk-0.0.0-2fad908.tgz(typescript@7.0.2)
       '@lit-labs/signals':
         specifier: 0.3.0
         version: 0.3.0
@@ -311,13 +311,13 @@ packages:
     resolution: {integrity: sha512-WyOx8cJQ+FQus4Mm4uPIZA64gbk3Wxh0so5Lcii0aJifqwoVOlfFtorjLE0Hen4OYyHZMXDWqMmaQemBhgxFRQ==}
     engines: {node: '>=14'}
 
-  '@efs/fixture@file:vendor/efs-fixture-0.0.0-032f237.tgz':
-    resolution: {integrity: sha512-y+4eP9B4gfaOkWRW4JWterNoX3ElVzoAlLoAhwUdZO0PJushgEWwHYQykl99LtF0Cb+ak4Q3FOoI0e7pTUsBsQ==, tarball: file:vendor/efs-fixture-0.0.0-032f237.tgz}
+  '@efs/fixture@file:vendor/efs-fixture-0.0.0-2fad908.tgz':
+    resolution: {integrity: sha512-LiT4ogftUJxoQCJYcUaDQII2JEnxmM0hLUlF0fFLWDQub2cawVk4IcIfv3ZPIeabpQ1EGbyt/Dh9JqViZMxi9g==, tarball: file:vendor/efs-fixture-0.0.0-2fad908.tgz}
     version: 0.0.0
     engines: {node: '>=22.12'}
 
-  '@efs/sdk@file:vendor/efs-sdk-0.0.0-032f237.tgz':
-    resolution: {integrity: sha512-jD3u0wzgxAvaHE7tiKE7NqEWBUMj1isYkXimlmZxVwrQh/cUdTSaqXcEt0fNwIuPaiMe40OMa+LD2SqCbfoqsw==, tarball: file:vendor/efs-sdk-0.0.0-032f237.tgz}
+  '@efs/sdk@file:vendor/efs-sdk-0.0.0-2fad908.tgz':
+    resolution: {integrity: sha512-BxhbA6HW53nNjr6FOv9heHEC4TBGpIdmNBbEt3Za9E9fBYUOWyq3tdnbGH3r85YeT7AhZ4AWHbdKfQtFrM6Gzg==, tarball: file:vendor/efs-sdk-0.0.0-2fad908.tgz}
     version: 0.0.0
     engines: {node: '>=22.12'}
 
@@ -1136,7 +1136,7 @@ snapshots:
 
   '@ctrl/tinycolor@4.1.0': {}
 
-  '@efs/fixture@file:vendor/efs-fixture-0.0.0-032f237.tgz(typescript@7.0.2)':
+  '@efs/fixture@file:vendor/efs-fixture-0.0.0-2fad908.tgz(typescript@7.0.2)':
     dependencies:
       viem: 2.58.4(typescript@7.0.2)
     transitivePeerDependencies:
@@ -1146,7 +1146,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@efs/sdk@file:vendor/efs-sdk-0.0.0-032f237.tgz(typescript@7.0.2)':
+  '@efs/sdk@file:vendor/efs-sdk-0.0.0-2fad908.tgz(typescript@7.0.2)':
     dependencies:
       '@noble/hashes': 1.8.0
       viem: 2.58.4(typescript@7.0.2)
