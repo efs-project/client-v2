@@ -8,6 +8,11 @@ export interface Persona {
   readonly address: string;
   /** Anvil #0: it deployed the test chain and wrote its sample files (the picker says so). */
   readonly deployer?: true;
+  /**
+   * A mode's role for it, said in the picker (DevAccount.role): an editor in the site's default
+   * view, or someone outside it.
+   */
+  readonly role?: 'editor' | 'outside';
 }
 
 export const PERSONAS: readonly Persona[] = [

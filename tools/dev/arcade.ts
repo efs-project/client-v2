@@ -161,6 +161,8 @@ export async function seedPack(
   chain: Chain,
   dir: string,
   countChain?: LocalCountChain,
+  /** The curators' names in the pack's text (`demo:humanode` passes its editors' persona names). */
+  names: ArcadeNames = DEFAULT_NAMES,
 ): Promise<Record<string, string>> {
   const [{ POLL_ARTIFACTS }, { memoryJournal }] = await Promise.all([
     import('../seed/poll/contracts.ts'),
@@ -200,7 +202,7 @@ export async function seedPack(
   const { outputs } = await runSeed({
     rpcUrl: chain.rpcUrl,
     deployment: chain.deployment,
-    seed: loadSeed(dir, DEFAULT_NAMES),
+    seed: loadSeed(dir, names),
     curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
     progress: memoryProgress(),
     localChain: true,

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PERSONAS } from '../dev/personas.ts';
 import { fileOfStep, loadSeed, parseSeed, svgProblem } from './content.ts';
 
 const TEXTS: Record<string, string> = {
@@ -169,6 +170,19 @@ describe('media types', () => {
     expect(svgProblem('<svg><foreignObject/></svg>')).toMatch(/foreignObject/);
     expect(svgProblem('<svg><style>@import "x.css";</style></svg>')).toMatch(/imports/);
   });
+});
+
+describe('what `pnpm seed:network` publishes names nobody real', () => {
+  // James 2026-12-11: v1's persona names are for the local demo only (tools/dev/humanode.ts). A
+  // pack as seed:network loads it (no name override) carries none of them, in any text it sends.
+  const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
+  for (const pack of ['humanode-library-live', 'humanode-library-rehearsal', 'arcade'])
+    it(pack, () => {
+      const seed = loadSeed(dir(pack));
+      const sent = JSON.stringify({ names: seed.names, steps: seed.steps });
+      expect(sent).toContain('Editor A');
+      for (const p of PERSONAS) expect(sent, p.name).not.toContain(p.name);
+    });
 });
 
 describe('the live demo pack (PM 2026-12-09)', () => {

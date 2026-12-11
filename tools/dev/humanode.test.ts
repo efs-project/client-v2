@@ -1,16 +1,136 @@
 import { describe, expect, it } from 'vitest';
-import { humanodePersonas } from './humanode.ts';
+import { loadSeed } from '../seed/content.ts';
+import {
+  EDITOR_A,
+  EDITOR_B,
+  HUMANODE_CAST,
+  HUMANODE_CONTENT,
+  HUMANODE_NAMES,
+  HUMANODE_POLLS,
+  type HumanodePoll,
+  humanodeNetwork,
+  humanodePersonas,
+} from './humanode.ts';
 import { PERSONAS } from './personas.ts';
 
+// dev.ts marks anvil #0 as the deployer before choosing the mode's accounts.
+const ready = PERSONAS.map((p, i) => (i === 0 ? { ...p, deployer: true as const } : p));
+const listed = humanodePersonas(ready);
+
 describe("the Humanode demo's dev accounts", () => {
-  it('lists the two editors, the Visitor and the Deployer, by those names, and nobody else', () => {
-    // dev.ts marks anvil #0 as the deployer before choosing the mode's accounts.
-    const ready = PERSONAS.map((p, i) => (i === 0 ? { ...p, deployer: true as const } : p));
-    const listed = humanodePersonas(ready);
-    expect(listed.map((p) => p.name)).toEqual(['Editor A', 'Editor B', 'Visitor', 'Deployer']);
-    expect(listed.map((p) => p.address)).toEqual([1, 3, 2, 0].map((i) => PERSONAS[i]?.address));
-    // "Deployer", with the mark that says it wrote the sample files; never "owns the root".
-    expect(listed.filter((p) => p.deployer).map((p) => p.name)).toEqual(['Deployer']);
+  it("lists nine of v1's personas by name, in v1's order, and nobody else", () => {
+    expect(listed.map((p) => p.name)).toEqual([
+      'Satoshi Nakamoto',
+      'Hal Finney',
+      'Joseph Lubin',
+      'Wei Dai',
+      'David Chaum',
+      'Phil Zimmermann',
+      'Adam Back',
+      'Tim May',
+      'James Carnley',
+    ]);
+    expect(listed.map((p) => p.address)).toEqual(
+      [0, 1, 2, 3, 4, 5, 6, 7, 19].map((i) => PERSONAS[i]?.address),
+    );
+    for (const p of listed) expect(p.name).not.toMatch(/Editor|Visitor|Deployer/);
+  });
+
+  it('gives each its role: Satoshi deployed the chain, the editors are the lens list, the rest are outside it', () => {
+    const role = (name: string) => {
+      const p = listed.find((x) => x.name === name);
+      return p?.deployer ? 'deployer' : p?.role;
+    };
+    expect(role('Satoshi Nakamoto')).toBe('deployer');
+    expect(listed.find((p) => p.name === 'Satoshi Nakamoto')?.role).toBeUndefined();
+    expect(role('Hal Finney')).toBe('editor');
+    expect(role('Wei Dai')).toBe('editor');
+    for (const name of [
+      'Joseph Lubin',
+      'David Chaum',
+      'Phil Zimmermann',
+      'Adam Back',
+      'Tim May',
+      'James Carnley',
+    ])
+      expect(role(name)).toBe('outside');
+    // The editors are exactly the site's lens list (what "in this site's default view" claims).
+    const unlocked = PERSONAS.slice(0, 10).map((p) => p.address);
+    expect(humanodeNetwork(unlocked).lensList).toEqual(
+      listed.filter((p) => p.role === 'editor').map((p) => p.address.toLowerCase()),
+    );
+    // "Deployed", never "owns the root".
     for (const p of listed) expect(p.name).not.toMatch(/root|owner/i);
+  });
+
+  it("names the pack's curators after the editors: the text says whose view it is", () => {
+    expect(HUMANODE_NAMES).toEqual({ a: 'Hal Finney', b: 'Wei Dai' });
+    const seed = loadSeed(HUMANODE_CONTENT, HUMANODE_NAMES);
+    const readme = seed.steps.find((s) => s.id === 'projects-readme');
+    expect(readme && 'text' in readme ? readme.text : '').toContain('as Hal Finney sees them');
+    expect(JSON.stringify(seed.steps)).not.toMatch(/Editor [AB]/);
+  });
+});
+
+/** The winner's index by the SDK's rule (poll-model.ts): most votes, a tie to the earliest. */
+const shown = (counts: readonly number[]) => counts.indexOf(Math.max(...counts));
+
+/** Each poll's seeded votes: seed.json's (the editors') and the cast's, by persona index. */
+function seededVotes(): Record<HumanodePoll, Map<number, number>> {
+  const out = Object.fromEntries(
+    HUMANODE_POLLS.map((p) => [p, new Map<number, number>()]),
+  ) as Record<HumanodePoll, Map<number, number>>;
+  const seed = loadSeed(HUMANODE_CONTENT, HUMANODE_NAMES);
+  for (const s of seed.steps)
+    if (s.do === 'vote')
+      out[s.poll as HumanodePoll].set(s.by === 'a' ? EDITOR_A : EDITOR_B, s.choice);
+  for (const m of HUMANODE_CAST)
+    for (const poll of HUMANODE_POLLS) {
+      const choice = m.votes?.[poll];
+      if (choice === undefined) continue;
+      expect(out[poll].has(m.index), `#${m.index} votes twice in ${poll}`).toBe(false);
+      out[poll].set(m.index, choice);
+    }
+  return out;
+}
+
+const tally = (votes: Map<number, number>, choices: number) => {
+  const counts = new Array<number>(choices).fill(0);
+  for (const c of votes.values()) counts[c] = (counts[c] ?? 0) + 1;
+  return counts;
+};
+
+describe("the Humanode demo's seeded votes", () => {
+  const votes = seededVotes();
+
+  it('view poll: (Night grid, Dawn gradient, Paper) = (1, 2, 2), so Dawn gradient shows', () => {
+    const counts = tally(votes['view-poll'], 3);
+    expect(counts).toEqual([1, 2, 2]);
+    expect(shown(counts)).toBe(1);
+  });
+
+  it('one more vote for either theme not shown changes the look', () => {
+    // One more Paper: Paper leads alone.
+    expect(shown([1, 2, 3])).toBe(2);
+    // One more Night grid: a three-way tie, which Night grid (the first choice) wins.
+    expect(shown([2, 2, 2])).toBe(0);
+    // Both from the seeded tally, not from a copy of it.
+    const counts = tally(votes['view-poll'], 3);
+    expect(shown(counts.map((n, i) => (i === 2 ? n + 1 : n)))).toBe(2);
+    expect(shown(counts.map((n, i) => (i === 0 ? n + 1 : n)))).toBe(0);
+  });
+
+  it('view poll: the editors, Chaum, Zimmermann and Back voted; Satoshi, Lubin, May and Carnley did not', () => {
+    const name = (i: number) => PERSONAS[i]?.name;
+    expect([...votes['view-poll'].keys()].map(name).sort()).toEqual(
+      ['Adam Back', 'David Chaum', 'Hal Finney', 'Phil Zimmermann', 'Wei Dai'].sort(),
+    );
+  });
+
+  it('the plain poll: four or five votes over at least three choices', () => {
+    const featured = votes['featured-poll'];
+    expect(featured.size).toBeGreaterThanOrEqual(4);
+    expect(featured.size).toBeLessThanOrEqual(5);
+    expect(new Set(featured.values()).size).toBeGreaterThanOrEqual(3);
   });
 });

@@ -244,7 +244,7 @@ async function start(
     i === 0 ? { ...p, deployer: true as const } : p,
   );
   // The arcade rehearsal shows its two editors only by the names given (never a real person's).
-  // The Humanode library lists only its two editors and a Visitor, by those names.
+  // The Humanode library lists its cast (humanode.ts): nine of v1's personas, each with its role.
   const personas =
     demo === 'arcade'
       ? arcadePersonas(ready, names)
@@ -414,7 +414,7 @@ EFS dev is running for this worktree.
   Edit me:  ${fileLink ?? '(the fixture seeded no readme.txt)'}
 
 Easiest: Connect, choose "EFS dev accounts" and pick any persona (${
-    demo === 'humanode' ? 'Editor A, Editor B or Visitor' : 'Satoshi Nakamoto, Hal Finney…'
+    demo === 'humanode' ? 'Hal Finney, Wei Dai, James Carnley…' : 'Satoshi Nakamoto, Hal Finney…'
   }).
 No keys or wallet needed; the local chain signs for them.
 
@@ -426,7 +426,7 @@ Or add this network to your wallet:
 
 Import this account (${
     demo === 'humanode'
-      ? "it wrote the fixture's readme; the library's files are Editor A's and Editor B's"
+      ? "Satoshi Nakamoto: it wrote the fixture's readme; the library's files are Hal Finney's and Wei Dai's"
       : 'it authored the seeded files, so your edits show in the default view'
   }):
   Address:     ${account.address}
@@ -459,28 +459,30 @@ The Humanode library is in (local chain only). Start here:
 
   ${links.projects}
 
-That is the shared path /humanode/ (nobody owns it: the site's lens list, Editor A and
-Editor B, decides whose entries show); the app opens there (${uiUrl}).
+That is the shared path /humanode/ (nobody owns it: the site's lens list, Hal Finney and
+Wei Dai, decides whose entries show); the app opens there (${uiUrl}).
 Other places:
-  /humanode/getting-started/ (Editor B's guides):       ${links.start}
-  /humanode/themes/ (the three themes):                 ${links.themes}
-  A's BotKiller card (its versions are in the Preview): ${links.botkiller}
+  /humanode/getting-started/ (Wei Dai's guides):         ${links.start}
+  /humanode/themes/ (the three themes):                  ${links.themes}
+  Hal Finney's BotKiller card (versions in the Preview): ${links.botkiller}
 
 What to try:
-  1. The folder opens on its poll (the Governance pane): the Test badge, A's vote for Dawn
-     gradient and B's for Paper, a tie, so Dawn gradient (listed first) is shown; a vote for
-     Paper or for Night grid changes the look. Its README (the Wiki pane) wears the theme,
-     with the line that says the poll chose it; Plain view there turns the theme off on this
-     device. Below it, a plain poll (featured.poll.json: Vortex leads with B's vote) that
-     changes nothing.
-  2. Open botkiller.md: Earlier revisions has A's first version (the correction is the latest).
-  3. /humanode/getting-started/: A's BotKiller, Biomapper and Vortex cards, linked in by B,
-     open as files. Back at /humanode/, Files ends with "Paths under this one" (raw: anyone
-     can add one; the view doesn't filter it).
-  4. Connect (EFS dev accounts) as Editor A, Editor B or Visitor (${links.visitor}), and try:
-     a new text file, an edit, an upload, a tag, "Use this version" on a card, and a vote.
-     All three can vote or change their vote through the TEST gate (the Visitor was let in
-     at start); a different winner changes the theme.
+  1. The folder opens on its poll (the Governance pane): the Test badge and five votes, Night
+     grid 1, Dawn gradient 2 (Hal Finney, Phil Zimmermann), Paper 2 (Wei Dai, Adam Back): a
+     tie, so Dawn gradient (listed first) is shown. One more vote for Paper makes Paper win;
+     one more for Night grid makes a three-way tie, which Night grid (first) wins. Its README
+     (the Wiki pane) wears the theme, with the line that says the poll chose it; Plain view
+     there turns the theme off on this device. Below it, a plain poll (featured.poll.json:
+     four votes, Vortex leads) that changes nothing.
+  2. Open botkiller.md: Earlier revisions has Hal Finney's first version (the correction is the
+     latest).
+  3. /humanode/getting-started/: Hal Finney's BotKiller, Biomapper and Vortex cards, linked in
+     by Wei Dai, open as files. Back at /humanode/, Files ends with "Paths under this one"
+     (raw: anyone can add one; the view doesn't filter it).
+  4. Connect (EFS dev accounts) as anyone listed, and try: a new text file, an edit, an upload,
+     a tag, "Use this version" on a card, and a vote. All nine can vote or change their vote
+     through the TEST gate (let in at start). Satoshi Nakamoto, Joseph Lubin, Tim May and
+     James Carnley have not voted on the theme yet; a different winner changes the look.
   The chain is fresh on every start: nothing you do here is kept, and nothing leaves this machine.`;
 }
 

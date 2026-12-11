@@ -3,18 +3,24 @@
 // rehearsal/ (it extends humanode-library), seeded by the same engine as `pnpm seed:network`
 // (seedPack: the poll contracts, GatedPoll and the TEST gate, go on the dev chain first).
 //
-// Who: Editor A and Editor B on anvil's unlocked accounts #1 and #3 (the seed's curators), a
-// Visitor on #2, and the Deployer on #0 (it deployed the chain and wrote the fixture's sample
-// files). In this mode the dev wallet lists only those four, by those names: nobody real is named,
-// and nobody is called verified (the poll counts through the TEST gate, labelled Test).
-// The Visitor is let through the TEST gate here (the gate lets anyone allow anyone), so it can vote
-// from the app; the editors were let through by their seeded votes.
+// Who (HUMANODE_CAST): v1's cypherpunk personas (personas.ts), by name, each with the role the
+// Connect list says. Hal Finney (#1) and Wei Dai (#3) are the seed's curators and the site's lens
+// list, and the pack's text names them ("as Hal Finney sees them"); Satoshi Nakamoto (#0) deployed
+// the chain and wrote the fixture's sample files; Joseph Lubin (#2), David Chaum (#4), Phil
+// Zimmermann (#5), Adam Back (#6), Tim May (#7) and James Carnley (#19: anvil unlocks only #0 to
+// #9, so dev.ts impersonates him) are not in the default view. Everyone but the editors is let
+// through the TEST gate at start (the gate lets anyone allow anyone), so all nine can vote from
+// the app; the editors were let through by their seeded votes.
+//
+// The old rule "nobody real is named" (arcade.ts) now holds for the live pack and hosted configs
+// only: James, 2026-12-11, for this local demo. Nobody is called verified (the poll counts
+// through the TEST gate, labelled Test).
 
 import { resolve } from 'node:path';
 
-import { DEFAULT_NAMES, type LocalCountChain, seedPack } from './arcade.ts';
+import { type LocalCountChain, seedPack } from './arcade.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
-import type { Persona } from './personas.ts';
+import { PERSONAS, type Persona } from './personas.ts';
 
 /** The pack: the library, its three themes, and the view poll with both editors' votes. */
 export const HUMANODE_CONTENT = resolve(
@@ -25,16 +31,62 @@ export const HUMANODE_CONTENT = resolve(
   'humanode-library-rehearsal',
 );
 
-/** Anvil's unlocked accounts: the deployer, the seed's curators (seedPack) and the Visitor. */
+/** Anvil's accounts: the deployer and the seed's curators (seedPack). */
 export const DEPLOYER = 0;
 export const EDITOR_A = 1;
-const VISITOR = 2;
 export const EDITOR_B = 3;
+
+/** The rehearsal pack's two polls, by their step ids in seed.json. */
+export const HUMANODE_POLLS = ['view-poll', 'featured-poll'] as const;
+export type HumanodePoll = (typeof HUMANODE_POLLS)[number];
+
+/** One account in this mode: a persona (its index in PERSONAS), its role, and what it seeds. */
+export interface CastMember {
+  readonly index: number;
+  /** The Connect list's line for it. The deployer's line comes from dev.ts's mark instead. */
+  readonly role?: 'editor' | 'outside';
+  /**
+   * Votes seeded at start, poll step id to choice index, besides the editors' own (seed.json's
+   * vote steps). A later seeded step (comments) gets a field of its own here.
+   */
+  readonly votes?: Readonly<Partial<Record<HumanodePoll, number>>>;
+}
+
+/**
+ * The cast, in the Connect list's order (v1's). The view poll's seeded tally (Night grid, Dawn
+ * gradient, Paper) is (1, 2, 2): Hal Finney for Dawn gradient and Wei Dai for Paper (seed.json),
+ * then Chaum, Zimmermann and Back. A tie goes to the earliest tied choice, so Dawn gradient shows;
+ * one more Paper makes Paper win, and one more Night grid makes a three-way tie that Night grid
+ * (the first choice) wins. Satoshi, Lubin, May and Carnley have no view-poll vote: theirs is the
+ * person at the keyboard's to cast. The plain poll (Botkiller, Biomapper, Vortex): Wei Dai for
+ * Vortex (seed.json), then Chaum, Zimmermann and Back over all three.
+ */
+export const HUMANODE_CAST: readonly CastMember[] = [
+  { index: DEPLOYER },
+  { index: EDITOR_A, role: 'editor' },
+  { index: 2, role: 'outside' },
+  { index: EDITOR_B, role: 'editor' },
+  { index: 4, role: 'outside', votes: { 'view-poll': 0, 'featured-poll': 1 } },
+  { index: 5, role: 'outside', votes: { 'view-poll': 1, 'featured-poll': 0 } },
+  { index: 6, role: 'outside', votes: { 'view-poll': 2, 'featured-poll': 2 } },
+  { index: 7, role: 'outside' },
+  { index: 19, role: 'outside' },
+];
+
+/** A persona's name and address (lowercase), by its index. */
+export function persona(index: number): Persona {
+  const p = PERSONAS[index];
+  if (!p) throw new Error(`no dev account #${index}`);
+  return { name: p.name, address: p.address.toLowerCase() };
+}
+
+/** The pack's curator names in this mode: the editors' persona names ("as Hal Finney sees them"). */
+export const HUMANODE_NAMES = { a: persona(EDITOR_A).name, b: persona(EDITOR_B).name } as const;
 
 /**
  * The site's network entry for the demo: the two editors as the site's default lens list (the
  * community stand-ins; PM 2026-12-09: "add the dao address to the default lens list"), and the
- * Deployer as this site's default OS maintainer.
+ * deployer as this site's default OS maintainer.
  */
 export function humanodeNetwork(unlocked: readonly string[]): {
   readonly lensList: readonly string[];
@@ -49,21 +101,16 @@ export function humanodeNetwork(unlocked: readonly string[]): {
 }
 
 /**
- * The dev wallet's accounts in this mode: the two editors, the Visitor and the Deployer, and nobody
- * else. "Deployer", never "owns the root": under the shared-paths model nobody owns a place (PM).
+ * The dev wallet's accounts in this mode: the cast, by their persona names, each with its role,
+ * and nobody else. The deployer keeps dev.ts's mark ("Deployed this test chain…"), never "owns
+ * the root": under the shared-paths model nobody owns a place (PM).
  */
 export function humanodePersonas(personas: readonly Persona[]): readonly Persona[] {
-  const at = (i: number, name: string): Persona => {
-    const p = personas[i];
-    if (!p) throw new Error(`no dev account #${i}`);
-    return { ...p, name };
-  };
-  return [
-    at(EDITOR_A, DEFAULT_NAMES.a),
-    at(EDITOR_B, DEFAULT_NAMES.b),
-    at(VISITOR, 'Visitor'),
-    at(DEPLOYER, 'Deployer'),
-  ];
+  return HUMANODE_CAST.map(({ index, role }) => {
+    const p = personas[index];
+    if (!p) throw new Error(`no dev account #${index}`);
+    return role ? { ...p, role } : p;
+  });
 }
 
 interface Chain {
@@ -73,24 +120,26 @@ interface Chain {
 }
 
 export interface HumanodeLinks {
-  /** The shared path /humanode/: Editor A's cards, README and view poll, wearing its theme. */
+  /** The shared path /humanode/: Hal Finney's cards, README and view poll, wearing its theme. */
   readonly projects: string;
-  /** /humanode/getting-started/: Editor B's guides, linking A's cards. */
+  /** /humanode/getting-started/: Wei Dai's guides, linking Hal Finney's cards. */
   readonly start: string;
   /** /humanode/themes/: the three themes' files. */
   readonly themes: string;
-  /** A's BotKiller card: its versions (the correction) are in its Preview. */
+  /** Hal Finney's BotKiller card: its versions (the correction) are in its Preview. */
   readonly botkiller: string;
-  readonly visitor: string;
 }
 
-/** Seeds the pack on the local dev chain and lets the Visitor vote. Returns what to open. */
+/**
+ * Seeds the pack on the local dev chain, lets the cast through the TEST gate and casts their
+ * votes (HUMANODE_CAST). Returns what to open.
+ */
 export async function seedHumanode(
   chain: Chain,
   uiRoute: (link: string) => string,
   countChain?: LocalCountChain,
 ): Promise<HumanodeLinks> {
-  const ids = await seedPack(chain, HUMANODE_CONTENT, countChain);
+  const ids = await seedPack(chain, HUMANODE_CONTENT, countChain, HUMANODE_NAMES);
   const [{ createEfs, link }, bio, { allowInTestGate }] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/integrations/biomapper'),
@@ -105,31 +154,50 @@ export async function seedHumanode(
   // A path step's id is its path (`/humanode/themes/`): its link is its words.
   const path = (step: string) => uiRoute(id(step).replace(/^\//, ''));
 
-  // The Visitor, through the TEST gate, for this poll's scope (as the seed lets each editor).
   const editorA = chain.accounts.unlocked[EDITOR_A]?.toLowerCase();
-  const visitor = chain.accounts.unlocked[VISITOR]?.toLowerCase();
-  if (!editorA || !visitor) throw new Error('humanode: no anvil accounts #1 and #2');
+  if (!editorA) throw new Error('humanode: no anvil account #1');
   const efs = createEfs({ rpcs: [chain.rpcUrl], deployment: chain.deployment as never });
-  const counts = countChain
-    ? [bio.createCountReader({ chainId: countChain.chainId, rpcs: [countChain.rpcUrl] })]
-    : [];
-  const opened = await bio.openPoll(efs, { kind: 'file', subject: id('view-poll') } as never, {
-    lens: efs.lens.from([editorA as never]),
-    ...(counts.length > 0 ? { counts } : {}),
-  });
-  if (opened.status !== 'PRESENT') throw new Error(`humanode: the poll reads ${opened.status}`);
-  const count = opened.poll.poll.count;
-  if (opened.poll.gate.label !== 'TEST' || count.kind !== 'counter')
-    throw new Error(`humanode: the poll's gate is ${opened.poll.gate.label}, not TEST`);
-  // The gate is on the chain that counts: the second chain, when there is one.
+  const count = countChain
+    ? bio.createCountReader({ chainId: countChain.chainId, rpcs: [countChain.rpcUrl] })
+    : undefined;
+  const counted = count ? { count } : {};
+  // The gate and the votes are on the chain that counts: the second chain, when there is one.
   const rpc = rpcTo(countChain?.rpcUrl ?? chain.rpcUrl);
-  await allowInTestGate(rpc, anvilWallet(rpc, visitor), visitor, count.scope, visitor);
+  for (const step of HUMANODE_POLLS) {
+    const opened = await bio.openPoll(efs, { kind: 'file', subject: id(step) } as never, {
+      lens: efs.lens.from([editorA as never]),
+      ...(count ? { counts: [count] } : {}),
+    });
+    if (opened.status !== 'PRESENT') throw new Error(`humanode: ${step} reads ${opened.status}`);
+    const poll = opened.poll;
+    const scope = poll.poll.count;
+    if (poll.gate.label !== 'TEST' || scope.kind !== 'counter')
+      throw new Error(`humanode: ${step}'s gate is ${poll.gate.label}, not TEST`);
+    for (const member of HUMANODE_CAST) {
+      if (member.role === 'editor') continue;
+      const who = persona(member.index);
+      const wallet = anvilWallet(rpc, who.address);
+      await allowInTestGate(rpc, wallet, who.address, scope.scope, who.address);
+      const choice = member.votes?.[step];
+      if (choice === undefined) continue;
+      const planned = await bio.planVote(
+        efs,
+        { account: who.address as never, poll, choice },
+        counted,
+      );
+      if (planned.status === 'UNCHANGED') continue;
+      if (planned.status !== 'PLANNED')
+        throw new Error(`humanode: ${who.name}'s vote in ${step} is ${planned.status}`);
+      const sent = await bio.sendVote(efs, wallet as never, planned.plan, counted);
+      if (sent.status !== 'COMMITTED')
+        throw new Error(`humanode: ${who.name}'s vote in ${step} answered ${sent.status}`);
+    }
+  }
 
   return {
     projects: path('projects'),
     start: path('start'),
     themes: path('themes'),
     botkiller: object('botkiller'),
-    visitor,
   };
 }
