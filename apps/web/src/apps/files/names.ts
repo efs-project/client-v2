@@ -37,7 +37,9 @@ export function nameKey(row: Pick<TopicRow, 'thing' | 'decider'>): string {
 
 /**
  * Names for the rows not in `known` yet, by nameKey. The row's Lens decider is its tagger; public
- * and Raw rows have none.
+ * and Raw rows have none. `byTagger` false: no tagger is passed, so a name is the creator's, else
+ * the first author's in `lens` (a list read in a Lens the link brought: the link chose its taggers,
+ * so their names for a file aren't read; namesOfList).
  */
 export async function readFileNames(
   efs: Efs,
@@ -45,6 +47,7 @@ export async function readFileNames(
   known: ReadonlyMap<string, NameRead>,
   lens: Lens | undefined,
   signal: AbortSignal,
+  byTagger = true,
 ): Promise<Map<string, NameRead>> {
   const out = new Map<string, NameRead>();
   const wanted = new Map<string, TopicRow>();
@@ -61,7 +64,7 @@ export async function readFileNames(
       efs,
       batch.map(([, row]) => ({
         file: row.thing,
-        ...(row.decider.kind === 'lens' ? { tagger: row.decider.author } : {}),
+        ...(byTagger && row.decider.kind === 'lens' ? { tagger: row.decider.author } : {}),
       })),
       { ...(lens ? { lens } : {}), signal },
     ).catch(() => undefined);
