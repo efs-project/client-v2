@@ -36,8 +36,8 @@ export const DEPLOYER = 0;
 export const EDITOR_A = 1;
 export const EDITOR_B = 3;
 
-/** The rehearsal pack's two polls, by their step ids in seed.json. */
-export const HUMANODE_POLLS = ['view-poll', 'featured-poll'] as const;
+/** The rehearsal pack's three polls (look, featured project, front page), by their step ids in seed.json. */
+export const HUMANODE_POLLS = ['view-poll', 'featured-poll', 'wiki-poll'] as const;
 export type HumanodePoll = (typeof HUMANODE_POLLS)[number];
 
 /** One account in this mode: a persona (its index in PERSONAS), its role, and what it seeds. */
