@@ -172,6 +172,7 @@ test('only the expected custom elements are registered', async ({ page }) => {
     'efs-files-removed',
     'efs-files-subpaths',
     'efs-files-tag-picker',
+    'efs-files-thread',
     'efs-files-topic',
     'efs-files-tree',
     'efs-files-view',
