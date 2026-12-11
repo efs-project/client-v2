@@ -245,16 +245,16 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   /**
-   * Back on the page (another tab, another window): an account the gate refused, or whose
-   * eligibility couldn't be read, is read again, so one that verified meanwhile gets its Vote
-   * buttons without a reload. Focus and visibilitychange often fire together: one read.
+   * Back on the page (the tab shown again, or the window focused; never a timer): the poll is read
+   * again (PM 2026-12-10), so a vote from another window shows here without a reload, and an
+   * account that verified meanwhile gets its Vote buttons. What is shown stays while it is read
+   * (no flash); a setting poll then follows nextOutcome. Focus and visibilitychange often fire
+   * together: one read.
    */
   #onReturn = (): void => {
     if (document.visibilityState !== 'visible') return;
     const v = this.#view.get();
     if (v.phase !== 'shown' || v.result.status !== 'PRESENT') return;
-    const e = v.result.voter?.eligibility;
-    if (e === undefined || e === 'ELIGIBLE') return;
     void this.#reread('return');
   };
 
@@ -385,6 +385,10 @@ export class EfsFilesPoll extends EfsElement {
     if (next?.phase !== 'shown' || next.result.status !== 'PRESENT') {
       // Keep the poll, its winner and any message shown; only the first read says "unavailable".
       if (why === 'check') this.#recheck.set('failed');
+      // Back on the page, a setting poll follows its rule (nextOutcome): a failure for now keeps
+      // the winner and says so; a read that says something else replaces it.
+      else if (this.decides !== undefined)
+        this.#settle(next ?? { phase: 'unavailable', status: 'UNKNOWN' });
       return;
     }
     const after = next.result.voter?.eligibility;

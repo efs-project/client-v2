@@ -78,6 +78,15 @@ export function pageToRead(i: Omit<FrontPageInput, 'page'>): PollWinner | undefi
   return placeWinner(i.outcome, i.place);
 }
 
+/**
+ * While the place waits (its poll, or a new winner's page, being read), the page it last showed
+ * there stays, its line too (PM 2026-12-10: no flash to the README or a spinner between winners).
+ * `last` is what the same place showed before; anything but waiting replaces it.
+ */
+export function holdLastPage(next: FrontPage, last: FrontPage | undefined): FrontPage {
+  return next.show === 'waiting' && last?.show === 'page' ? last : next;
+}
+
 /** What the Wiki shows in the README's place, and why. */
 export function frontPage(i: FrontPageInput): FrontPage {
   if (!i.poll) return { show: 'readme' };
