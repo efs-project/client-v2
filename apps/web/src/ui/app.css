@@ -104,7 +104,7 @@ efs-shell {
   padding: var(--wa-space-s);
 }
 
-/* The Files location bar: the breadcrumb, Copy link and what it says, and the suggested-view line. */
+/* The Files location bar (views.ts): the path bar, then the suggested-view lines under it. */
 efs-files-view {
   display: flex;
   flex: 1 1 auto;
@@ -120,8 +120,68 @@ efs-files-view .efs-suggested-not-applied {
   margin: 0;
 }
 
-efs-files-view .efs-copy-link-url {
+/* The path bar: the breadcrumb (or the link being edited) takes the row, its buttons and the lens
+   control's box at the inline end. Its own width decides what folds into "…" (views.ts). */
+.efs-pathbar {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+}
+
+/* The bar's empty area is a place to click to type a link (views.ts), so it looks like one. */
+.efs-pathbar-crumbs {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  cursor: text;
+}
+
+.efs-pathbar-crumbs wa-breadcrumb {
+  display: block;
+}
+
+/* A long name wraps rather than widening the bar past the screen (no horizontal scroll at 320px). */
+.efs-pathbar wa-breadcrumb-item {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+.efs-pathbar wa-breadcrumb-item::part(label) {
+  min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+/* The lens control's place ("View: …", views.ts): nothing until it holds something. */
+.efs-pathbar-end:empty {
+  display: none;
+}
+
+/* Editing: the input takes the row, Go beside it; the label is for screen readers only. */
+.efs-pathbar-form {
+  flex: 1 1 0;
+  display: flex;
+  align-items: start;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+}
+
+.efs-pathbar-input {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.efs-pathbar-input::part(form-control-label) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.efs-pathbar-error {
+  color: var(--wa-color-danger-on-quiet);
 }
 
 /* The shell's main region is full-bleed; panes own their gutters. */

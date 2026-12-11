@@ -1,5 +1,9 @@
-// The File Browser's location bar: a breadcrumb of the folders opened in this tab, Copy link, and
-// whether the link's Lens is the sender's suggested view. The Entries pane is listing.ts, the navigation pane (the folder tree) tree.ts, the Overview overview.ts.
+// The File Browser's location bar (the path bar): at rest, a breadcrumb of the place on screen
+// (each segment a link; the middle ones collapse into a "…" menu where the bar is narrow), Copy
+// link and an edit button; editing, the place's link as text, with Go. Under it, whether the
+// link's Lens is the sender's suggested view. A typed link is checked by the SDK's parser
+// (path-bar.ts) before anything opens. The Entries pane is listing.ts, the navigation pane (the
+// folder tree) tree.ts, the Overview overview.ts.
 
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute, formatSharedRoute } from '../../boot/route.ts';
@@ -10,10 +14,10 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
-import type { CopyState } from './fingerprint.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import type { FolderNav } from './navigation.ts';
+import { type TypedLink, typedLink } from './path-bar.ts';
 import { linkState, placeLink, withoutLens } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { wordShown } from './topic-model.ts';
@@ -21,8 +25,39 @@ import { authorLabel } from './who.ts';
 
 export type FilesViewKind = 'location';
 
-/** Breadcrumbs longer than this collapse their middle into a "…" item (never drop a folder). */
+/**
+ * Breadcrumbs longer than this collapse their middle into a "…" menu (never drop a folder),
+ * keeping the first and the last two; where the bar is narrow (NARROW_REM), all but the first
+ * and the last.
+ */
 const BREADCRUMB_MAX = 4;
+/** Narrower than this, the bar shows only the first and last crumbs, with "…" between. */
+const NARROW_REM = 30;
+
+/** The edit state: the text the input opened with, and what the last Go said about it. */
+interface Editing {
+  readonly text: string;
+  readonly error?: Extract<TypedLink, { kind: 'invalid' }>['why'];
+  /** Opened because Copy link failed: the link is selected here to copy by hand. */
+  readonly copyFailed?: true;
+}
+
+const INVALID = {
+  empty: 'files.location.empty',
+  'not-link': 'files.location.invalid',
+  'too-long': 'files.location.tooLong',
+} as const;
+
+/** A plain click: one a modifier or another button doesn't send to a new tab or window. */
+const plainClick = (e: MouseEvent): boolean =>
+  e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+interface WaInput extends HTMLElement {
+  value: string;
+  select(): void;
+  setCustomValidity(message: string): void;
+  readonly updateComplete: Promise<unknown>;
+}
 
 /** One crumb. Its place in the bar is its index. */
 interface Crumb {
@@ -31,6 +66,8 @@ interface Crumb {
   /** A data value (a name, an id): shown as written, untranslated. */
   readonly data: boolean;
   readonly go: (() => void) | undefined;
+  /** The link `go` opens (the SDK's), for the crumb's href: a real link, to open in a new tab. */
+  readonly link?: string;
   /** Whose name it is, when it isn't the reader's own (a walked folder's name). */
   readonly by?: string;
   /** A walked name an older entry could still outrank: shown with "?", not as final. */
@@ -57,18 +94,46 @@ export class EfsFilesView extends EfsElement {
   /** The path above a folder opened by its link (folder-trail-state.ts). */
   declare trail: TrailState | undefined;
 
-  /** The last Copy link: which address, and whether the clipboard took it. */
-  #copied = state<{ readonly url: string; readonly state: CopyState } | undefined>(undefined);
+  /** The edit state; undefined at rest. */
+  #editing = state<Editing | undefined>(undefined);
+
+  /** Whether the bar is narrower than NARROW_REM: then every middle crumb folds into "…". */
+  #narrow = state(false);
+  #observer: ResizeObserver | undefined;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // The bar's own width, not the window's: the drawer button beside it and the page's gutters
+    // take their share. Folding changes only the bar's height, so this never feeds back.
+    this.#observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentBoxSize[0]?.inlineSize ?? 0;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      this.#narrow.set(width > 0 && width < NARROW_REM * rem);
+    });
+    this.#observer.observe(this);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#observer?.disconnect();
+    this.#observer = undefined;
+  }
 
   protected override createRenderRoot() {
     return this;
   }
 
+  /** The link of the root (0) or a folder on the trail. */
+  #depthLink(depth: number): string {
+    const folder = depth > 0 ? this.nav.path.get()[depth - 1]?.folder : undefined;
+    return folder ? link({ kind: 'object', subject: folder.directory as never }) : '';
+  }
+
   /** Back to the root (0) or a folder on the trail, by its link: the URL always says where. */
   #go(depth: number): void {
-    const folder = depth > 0 ? this.nav.path.get()[depth - 1]?.folder : undefined;
+    const to = this.#depthLink(depth);
     this.nav.back(depth);
-    this.host.openLink(folder ? link({ kind: 'object', subject: folder.directory as never }) : '');
+    this.host.openLink(to);
   }
 
   /** A tag's words (each opens its own tag), or an address. The first crumb says which it is. */
@@ -91,6 +156,7 @@ export class EfsFilesView extends EfsElement {
         name: visible(wordShown(word), t),
         depth: i + 1,
         data: true,
+        link: placeLink(place.segments.slice(0, i + 1)),
         go: () => {
           // The place's words, already folded by the SDK's parse: its link, with the trailing `/`.
           const words = place.segments.slice(0, i + 1);
@@ -169,6 +235,7 @@ export class EfsFilesView extends EfsElement {
         crumbs.push({
           name: visible(wordShown(words[i] ?? ''), t),
           data: true,
+          link: placeLink(words),
           go: () => {
             this.nav.back(0);
             this.host.openLink(placeLink(words));
@@ -179,6 +246,7 @@ export class EfsFilesView extends EfsElement {
       crumbs.push({
         name: shortId(base.address),
         data: true,
+        link: link({ kind: 'home', address: base.address, names: [] }),
         go: () => {
           this.nav.back(0);
           this.host.openLink(link({ kind: 'home', address: base.address, names: [] }));
@@ -190,6 +258,7 @@ export class EfsFilesView extends EfsElement {
       crumbs.push({
         name: shortId(address),
         data: true,
+        link: link({ kind: 'home', address: address as never, names: [] }),
         go: () => this.host.openLink(link({ kind: 'home', address: address as never, names: [] })),
       });
     } else {
@@ -198,6 +267,7 @@ export class EfsFilesView extends EfsElement {
       crumbs.push({
         name: drive?.label ?? t('files.location.root'),
         data: drive !== undefined,
+        link: this.#depthLink(0),
         go: () => this.#go(0),
         drive: true,
       });
@@ -212,6 +282,7 @@ export class EfsFilesView extends EfsElement {
         crumbs.push({
           name: f.name?.text ?? shortId(directory),
           data: true,
+          link: link({ kind: 'object', subject: directory as never }),
           go: () => this.host.openLink(link({ kind: 'object', subject: directory as never })),
           ...(by ? { by } : {}),
           ...(f.name && !f.name.settled ? { unsettled: true } : {}),
@@ -225,6 +296,7 @@ export class EfsFilesView extends EfsElement {
       crumbs.push({
         name: (step.name || named?.text) ?? shortId(step.folder.directory),
         data: true,
+        link: this.#depthLink(i + 1),
         go: () => this.#go(i + 1),
         ...(by ? { by } : {}),
         ...(named && !named.settled ? { unsettled: true } : {}),
@@ -237,7 +309,12 @@ export class EfsFilesView extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const place = this.place?.get();
     const crumbs: Crumb[] = place
-      ? this.#placeCrumbs(place).map(({ name, data, go }) => ({ name, data, go }))
+      ? this.#placeCrumbs(place).map((c) => ({
+          name: c.name,
+          data: c.data,
+          go: c.go,
+          ...('link' in c ? { link: c.link } : {}),
+        }))
       : this.#folderCrumbs();
     const last = crumbs.length - 1;
     const label = (c: Crumb, at: number) => {
@@ -264,64 +341,99 @@ export class EfsFilesView extends EfsElement {
           >${c.name}</span
         >${marks}`;
     };
-    // The last crumb is the place on screen (wa-breadcrumb marks it aria-current="page").
-    // The drive menu sits in the root crumb's end slot: its clicks are its own, never the crumb's.
+    // The last crumb is the place on screen (wa-breadcrumb marks it aria-current="page"). Each
+    // crumb with a link is a link (its href the route, so it opens in a new tab too); a plain
+    // click goes through the crumb's own `go`, which also moves the trail. The drive menu in the
+    // root crumb's end slot is its own: its clicks are never the crumb's.
+    const location = this.host.location.get();
+    const href = (to: string | undefined) =>
+      to !== undefined && location.kind === 'realm'
+        ? formatRealmRoute(location.realm, to)
+        : nothing;
     const fromMenu = (e: Event) =>
       e.composedPath().some((n) => n instanceof Element && n.localName === 'wa-dropdown');
-    const item = (c: Crumb, at: number) =>
-      at === last
-        ? html`<wa-breadcrumb-item>${label(c, at)}${this.#driveMenu(c)}</wa-breadcrumb-item>`
-        : c.go
-          ? html`<wa-breadcrumb-item
-              class=${c.above ? 'efs-crumb-above efs-crumb-retry' : nothing}
-              @click=${(e: Event) => {
-                if (!fromMenu(e)) c.go?.();
-              }}
-              >${label(c, at)}${this.#driveMenu(c)}</wa-breadcrumb-item
-            >`
-          : // Words, not a place to go ("…", "Loop"): a wa-breadcrumb-item renders its label as a
-            // button, so the words go in its start slot and the empty button is hidden (app.css):
-            // nothing announces a button that does nothing.
-            html`<wa-breadcrumb-item class="efs-crumb-above efs-crumb-text"
-              ><span slot="start" class="efs-crumb-words">${label(c, at)}</span></wa-breadcrumb-item
-            >`;
-    if (crumbs.length <= BREADCRUMB_MAX) {
-      return html`<wa-breadcrumb label=${t('files.location.label')}>
+    const item = (c: Crumb, at: number) => {
+      if (at === last) {
+        return html`<wa-breadcrumb-item
+          href=${href(this.#shownLink())}
+          @click=${(e: MouseEvent) => {
+            // The place already on screen: nothing to open.
+            if (!fromMenu(e) && plainClick(e)) e.preventDefault();
+          }}
+          >${label(c, at)}${this.#driveMenu(c)}</wa-breadcrumb-item
+        >`;
+      }
+      if (c.go) {
+        return html`<wa-breadcrumb-item
+          class=${c.above ? 'efs-crumb-above efs-crumb-retry' : nothing}
+          href=${href(c.link)}
+          @click=${(e: MouseEvent) => {
+            if (fromMenu(e) || !plainClick(e)) return;
+            e.preventDefault();
+            c.go?.();
+          }}
+          >${label(c, at)}${this.#driveMenu(c)}</wa-breadcrumb-item
+        >`;
+      }
+      // Words, not a place to go ("…", "Loop"): a wa-breadcrumb-item renders its label as a
+      // button, so the words go in its start slot and the empty button is hidden (app.css):
+      // nothing announces a button that does nothing.
+      return html`<wa-breadcrumb-item class="efs-crumb-above efs-crumb-text"
+        ><span slot="start" class="efs-crumb-words">${label(c, at)}</span></wa-breadcrumb-item
+      >`;
+    };
+    // What folds into "…" (never dropped: the menu lists them): where the bar is narrow, every
+    // crumb between the first and the last; else, on a long path, all but the first and last two.
+    const narrow = this.#narrow.get();
+    const fold =
+      narrow && crumbs.length > 2
+        ? { from: 1, to: last }
+        : crumbs.length > BREADCRUMB_MAX
+          ? { from: 1, to: last - 1 }
+          : undefined;
+    if (!fold) {
+      return html`<wa-breadcrumb label=${t('files.location.path')}>
         ${crumbs.map(item)}
       </wa-breadcrumb>`;
     }
-    // First, "…" (every folder in between, as a menu), then the last two: nothing is dropped.
-    const middle = crumbs.slice(1, -2);
-    // A menu option says it all in text: the name, "?" if not settled, and whose name it is.
+    return html`<wa-breadcrumb label=${t('files.location.path')}>
+      ${item(crumbs[0] as Crumb, 0)}${this.#more(crumbs, fold.from, fold.to)}
+      ${crumbs.slice(fold.to).map((c, i) => item(c, fold.to + i))}
+    </wa-breadcrumb>`;
+  }
+
+  /**
+   * "…": the crumbs folded away, as a menu (Web Awesome's breadcrumb dropdown), each opening its
+   * place. A menu option says it all in text: the name, "?" if not settled, and whose name it is.
+   */
+  #more(crumbs: readonly Crumb[], from: number, to: number) {
+    const t = this.host.translator.t.bind(this.host.translator);
     const option = (c: Crumb) =>
       c.above
         ? c.above.hidden
         : html`${c.name}${c.unsettled ? '?' : ''}${
             c.by ? ` (${t('files.location.namedBy', { author: c.by })})` : ''
           }`;
-    return html`<wa-breadcrumb label=${t('files.location.label')}>
-      ${item(crumbs[0] as Crumb, 0)}
-      <wa-breadcrumb-item>
-        <wa-select
-          size="s"
-          class="efs-breadcrumb-more"
-          label=${t('files.location.more')}
-          placeholder="…"
-          @change=${(event: Event) => {
-            const at = Number((event.target as HTMLSelectElement).value);
-            if (Number.isInteger(at)) crumbs[at]?.go?.();
-          }}
+    return html`<wa-breadcrumb-item class="efs-crumb-more">
+      <wa-dropdown
+        @wa-select=${(e: CustomEvent<{ item: Element }>) => {
+          const at = Number((e.detail.item as HTMLElement & { value?: string }).value);
+          if (Number.isInteger(at)) crumbs[at]?.go?.();
+        }}
+      >
+        <wa-button slot="trigger" size="s" appearance="plain" class="efs-crumb-more-button"
+          >${appIcon('ellipsis', t('files.location.more'))}</wa-button
         >
-          ${middle.map(
-            (c, i) =>
-              html`<wa-option value=${String(i + 1)} ?disabled=${!c.go}
-                ><span translate=${c.above ? nothing : 'no'} dir="auto">${option(c)}</span></wa-option
-              >`,
-          )}
-        </wa-select>
-      </wa-breadcrumb-item>
-      ${crumbs.slice(-2).map((c, i) => item(c, crumbs.length - 2 + i))}
-    </wa-breadcrumb>`;
+        ${crumbs.slice(from, to).map(
+          (c, i) =>
+            html`<wa-dropdown-item value=${String(from + i)} ?disabled=${!c.go}
+              ><span translate=${c.above ? nothing : 'no'} dir="auto"
+                >${option(c)}</span
+              ></wa-dropdown-item
+            >`,
+        )}
+      </wa-dropdown>
+    </wa-breadcrumb-item>`;
   }
 
   /**
@@ -391,52 +503,197 @@ export class EfsFilesView extends EfsElement {
   }
 
   /**
-   * Copy link: the address of what is open, always with its chain head (`#sep/…`, else the chain
-   * number), so it opens on the same chain for anyone, whatever their default network. The
-   * address bar leaves the head out on the reader's own default; a copy never does.
+   * The place's link as it is shared: the address of what is open, always with its chain head
+   * (`#sep/…`, else the chain number), so it opens on the same chain for anyone, whatever their
+   * default network. The address bar leaves the head out on the reader's own default; a copy never
+   * does. Undefined with no network to read with (none set up, or one this site doesn't).
    */
-  #copyLink() {
+  #sharedLink(): string | undefined {
     const location = this.host.location.get();
-    if (location.kind !== 'realm' || !('network' in this.host.network.get())) return nothing;
+    const shown = this.#shownLink();
+    if (location.kind !== 'realm' || shown === undefined) return undefined;
+    if (!('network' in this.host.network.get())) return undefined;
+    return new URL(formatSharedRoute(location.realm, shown), window.location.href).href;
+  }
+
+  /**
+   * The link of what the reader sees (undefined outside a realm link): at a name link with `@`
+   * the suggestion isn't applied (the page says so), so no link the bar writes carries it; a place
+   * link keeps it, its tag lists read in it (PM ruling).
+   */
+  #shownLink(): string | undefined {
+    const location = this.host.location.get();
+    if (location.kind !== 'realm') return undefined;
+    return linkState(location).status === 'named'
+      ? (withoutLens(location.link) ?? location.link)
+      : location.link;
+  }
+
+  /** The bar at rest: the breadcrumb, Copy link and the edit button. */
+  #atRest() {
     const t = this.host.translator.t.bind(this.host.translator);
-    // What the reader sees: at a name link with `@` the suggestion isn't applied (the page says
-    // so), so the copy leaves it out; a place link keeps it, its tag lists read in it (PM ruling).
-    const shown =
-      linkState(location).status === 'named'
-        ? (withoutLens(location.link) ?? location.link)
-        : location.link;
-    const url = new URL(formatSharedRoute(location.realm, shown), window.location.href).href;
-    const last = this.#copied.get();
-    const copy = last?.url === url ? last.state : 'idle';
-    const onCopy = () => {
-      const done = (state: CopyState) => this.#copied.set({ url, state });
-      // The clipboard needs a secure context and the person's click; anything else says so.
-      if (!navigator.clipboard) {
-        done('failed');
-        return;
-      }
-      navigator.clipboard.writeText(url).then(
-        () => done('copied'),
-        () => done('failed'),
-      );
+    const shared = this.#sharedLink();
+    // A click on the bar's empty area (not a crumb or a menu) edits the link, as in a file manager.
+    const onEmpty = (e: MouseEvent) => {
+      const target = e.target as Element;
+      if (target === e.currentTarget || target.localName === 'wa-breadcrumb') this.#edit();
     };
-    return html`<wa-button size="s" appearance="plain" class="efs-copy-link" @click=${onCopy}
-        ><span slot="start">${appIcon('copy')}</span>${t('files.location.copyLink')}</wa-button
-      >${
-        copy === 'idle'
-          ? html`<span role="status" class="efs-copy-link-status"></span>`
-          : copy === 'copied'
-            ? html`<span role="status" class="efs-quiet efs-copy-link-status"
-                >${t('files.location.linkCopied')}</span
-              >`
-            : html`<span role="status" class="efs-quiet efs-copy-link-status"
-                >${t('files.location.linkCopyFailed')}
-                <code translate="no" dir="ltr" class="efs-copy-link-url">${url}</code></span
-              >`
-      }`;
+    return html`<div class="efs-pathbar-crumbs" @click=${onEmpty}>${this.#breadcrumb()}</div>
+      ${
+        // No built-in tooltip: it names the button by aria-labelledby, which left it unnamed in
+        // Chromium (3.15). The icon turns to a check, and the outcome is announced.
+        shared === undefined
+          ? nothing
+          : html`<wa-copy-button
+              class="efs-copy-link"
+              value=${shared}
+              copy-label=${t('files.location.copyLink')}
+              success-label=${t('files.location.linkCopied')}
+              error-label=${t('files.location.linkCopyFailed')}
+              tooltip="none"
+              @wa-error=${() => this.#edit({ copyFailed: true })}
+            ></wa-copy-button>`
+      }
+      <wa-button
+        size="s"
+        appearance="plain"
+        id="efs-pathbar-edit"
+        class="efs-pathbar-edit"
+        @click=${() => this.#edit()}
+        >${appIcon('pencil', t('files.location.edit'))}</wa-button
+      >
+      <wa-tooltip for="efs-pathbar-edit" placement="bottom">${t('files.location.edit')}</wa-tooltip>`;
+  }
+
+  /** The bar editing: the link as text, Go (or Enter); Escape or leaving it goes back. */
+  #editor(editing: Editing) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const hint = editing.error
+      ? html`<span slot="hint" class="efs-pathbar-error" role="alert">${t(INVALID[editing.error])}</span>`
+      : editing.copyFailed
+        ? html`<span slot="hint">${t('files.location.copyFailedNote')}</span>`
+        : nothing;
+    return html`<form
+      class="efs-pathbar-form"
+      novalidate
+      @submit=${(e: Event) => this.#submit(e)}
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.#cancel(true);
+      }}
+      @focusout=${() => this.#leftEditor()}
+    >
+      <wa-input
+        class="efs-pathbar-input"
+        size="s"
+        label=${t('files.location.editLabel')}
+        .value=${editing.text}
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        enterkeyhint="go"
+        inputmode="url"
+        translate="no"
+        dir="ltr"
+        @input=${() => {
+          if (!this.#editing.get()?.error) return;
+          this.#input()?.setCustomValidity('');
+          this.#editing.set({ text: this.#input()?.value ?? '' });
+        }}
+        >${hint}</wa-input
+      >
+      <wa-button
+        type="submit"
+        size="s"
+        variant="brand"
+        class="efs-pathbar-go"
+        @pointerdown=${(e: PointerEvent) => {
+          // Keeps the input focused (a press on Go is no blur: some browsers never focus a button).
+          e.preventDefault();
+        }}
+        >${t('files.location.go')}<span slot="end">${appIcon('arrow-right')}</span></wa-button
+      >
+    </form>`;
+  }
+
+  #input(): WaInput | null {
+    return this.querySelector<WaInput>('wa-input.efs-pathbar-input');
+  }
+
+  /** Edits the link: the place's own, selected (a Copy that failed leaves it there to copy). */
+  #edit(o: { readonly copyFailed?: true } = {}): void {
+    if (this.#editing.get()) return;
+    this.#editing.set({ text: this.#sharedLink() ?? window.location.href, ...o });
+    void this.#focusInput();
+  }
+
+  async #focusInput(): Promise<void> {
+    await this.updateComplete;
+    const input = this.#input();
+    if (!input) return;
+    await input.updateComplete;
+    input.focus();
+    input.select();
+  }
+
+  /** Back to the breadcrumb, opening nothing; Escape gives focus back to the edit button. */
+  #cancel(refocus: boolean): void {
+    if (!this.#editing.get()) return;
+    this.#editing.set(undefined);
+    if (refocus) void this.#focusEdit();
+  }
+
+  async #focusEdit(): Promise<void> {
+    await this.updateComplete;
+    this.querySelector<HTMLElement>('wa-button.efs-pathbar-edit')?.focus();
+  }
+
+  /**
+   * Focus left the editor: back to the breadcrumb once it's gone for good (never while the
+   * window itself is in the background: a person switching windows to copy something comes back).
+   */
+  #leftEditor(): void {
+    setTimeout(() => {
+      if (!this.#editing.get() || !document.hasFocus()) return;
+      if (this.querySelector('form.efs-pathbar-form')?.matches(':focus-within')) return;
+      this.#cancel(false);
+    });
+  }
+
+  /** Go: the typed link, checked first; one that isn't a link says so and keeps the text. */
+  #submit(e: Event): void {
+    e.preventDefault();
+    const input = this.#input();
+    const text = input?.value ?? '';
+    const location = this.host.location.get();
+    const typed = typedLink(
+      text,
+      location.kind === 'realm' ? location.realm : undefined,
+      window.location.href,
+    );
+    if (typed.kind === 'invalid') {
+      const t = this.host.translator.t.bind(this.host.translator);
+      input?.setCustomValidity(t(INVALID[typed.why]));
+      this.#editing.set({ text, error: typed.why });
+      return;
+    }
+    this.#editing.set(undefined);
+    this.host.openRoute(typed.route);
+    void this.#focusEdit();
   }
 
   override render() {
-    return html`${this.#breadcrumb()}${this.#copyLink()}${this.#suggested()}`;
+    const t = this.host.translator.t.bind(this.host.translator);
+    const editing = this.#editing.get();
+    return html`<nav class="efs-pathbar" aria-label=${t('files.location.label')}>
+        ${editing ? this.#editor(editing) : this.#atRest()}
+        <div class="efs-pathbar-end">
+          <!-- The lens control ("View: …", another builder's) goes here: the bar's inline end, at
+               rest and editing alike. app.css hides this box while it is empty. -->
+        </div>
+      </nav>
+      ${this.#suggested()}`;
   }
 }

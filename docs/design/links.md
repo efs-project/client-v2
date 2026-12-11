@@ -100,7 +100,7 @@ default fold; PM 2026-12-09):
 
 - **The address bar** leaves the head out on the reader's default network (`#/…`), gives a chain
   number as its short name, and puts the SDK's canonical form in place (replace, not push).
-- **Copy link** (the Files location bar) always writes the head, so the link opens on the same
+- **Copy link** (the Files location bar, `shell.md`, The path bar) always writes the head, so the link opens on the same
   chain for anyone, whatever their default network. Drafts and the save banner key files by the
   same headed form, so changing the default network never loses an unsaved edit.
 - Links the dev and seed tools print, and `--home` for `site:bake`/`serve:network`, carry the head

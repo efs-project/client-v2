@@ -47,13 +47,25 @@ Dependency direction: `boot → shell → apps → ui → state/platform`.
 | Slot | Content |
 |---|---|
 | `header` | EFS logo (v1's diamond and "/EFS/", inline SVG in the theme's brand colour, `ui/logo.ts`), the active app's title, the network indicator, the settings button |
-| `subheader` | the active app's location bar (the File Browser puts its breadcrumb here) |
+| `subheader` | the active app's location bar (the File Browser puts its path bar here) |
 | `navigation` | the active app's navigation view (the File Browser puts its tree here). `<wa-page>` turns it into a drawer on narrow screens, so there is no second copy and no media query. |
 | default (`<main>`) | the pane host |
 
 Our own `<header>`, `<nav>` and `<main>` elements are slotted (`<wa-page>` adds none), and there is one skip link.
 
 The shell knows nothing about files. It renders whatever the active app provides for its location bar, navigation and panes.
+
+### The path bar (the File Browser's location bar)
+
+James, 2026-12-11: "I really want the path bar"; his reference is v1's location bar (an address field and Go). `apps/files/views.ts`, one `<nav>` landmark named "Location":
+
+- **At rest:** a `wa-breadcrumb` (named "Path") of the place on screen, the last segment the current place (`aria-current="page"`). Each segment with a place to go is a link (`href` its route, so it opens in a new tab too); a plain click goes through the segment's own step, which also moves the folder trail. Names are data (`translate="no"`). Then Copy link (a `wa-copy-button`: the link with its chain head, `links.md`; the icon turns to a check and the outcome is announced; its built-in tooltip is off, since it names the button by `aria-labelledby` and left it unnamed in Chromium) and an edit button (a pencil, "Type a link", with a `wa-tooltip`). A long path (over four segments) folds its middle into a "…" `wa-dropdown` (Web Awesome's breadcrumb dropdown), keeping the first and the last two; where the bar is under 30rem wide (its own width, a `ResizeObserver`: the drawer button and gutters take their share) every segment between the first and the last folds. The menu lists exactly the folded segments, so nothing is dropped. A long name wraps rather than widening the bar: no horizontal scroll at 320px.
+- **Editing:** press the pencil, or click the bar's empty area. The bar becomes a `wa-input` ("Link to open", its label for screen readers only) holding the place's link as Copy link writes it, all selected, and Go (or Enter). Escape goes back to the breadcrumb without opening anything and gives focus back to the pencil; so does leaving the field (not while the window itself is in the background, so a person can switch windows to copy something). Go keeps the field focused (a press on it is no blur). A refused copy opens the editor with the link selected and says so, to copy by hand.
+- **What it accepts** is what the app's links accept (`links.md`), and only the router and the SDK's parser decide (`apps/files/path-bar.ts`): a copied link or any http(s) address whose fragment is a route, a fragment as the address bar writes it (`#/humanode/`, `#sep/~efs/o/0x…`), or a bare link (`humanode/README.md`, `~efs/o/0x…`) on the network in view. The link after the head goes through `linkState`, the same parse the File Browser opens every link with; it opens through the shell's `openRoute` (`AppHost`), which leaves a link to the place already shown alone. Anything else says so under the field (the input's hint, `role="alert"`, the input marked invalid), keeps the text, and opens nothing.
+- **No keyboard shortcut.** Ctrl/Cmd+L (and Alt+D, F6) are the browser's own address bar: taking them would fight it. The pencil is in the tab order right after the breadcrumb.
+- **The lens control's place:** an empty `.efs-pathbar-end` box at the bar's inline end, at rest and editing alike (hidden while empty), for the "View: …" control.
+
+`tests/e2e/path-bar.spec.ts`: the breadcrumb and its links, a segment opening its place, editing with Enter and Go, a refused link, Escape and leaving, Copy link (Chromium's real clipboard) and a refused copy, and at 320px no horizontal scroll and the "…" menu.
 
 ## Apps and views
 
