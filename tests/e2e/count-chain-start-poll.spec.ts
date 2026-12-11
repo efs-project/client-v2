@@ -21,7 +21,7 @@ import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const PACK = new URL('./theme-pack/', import.meta.url).pathname;
-const COUNT_LABEL = 'Humanode (local stand-in)';
+const COUNT_LABEL = 'Humanode (Local)';
 const FILES_LABEL = TEST_CONFIG.networks[0]?.label as string;
 /** Anvil #0 on both chains (the same mnemonic): a dev account here. */
 const SATOSHI = { name: 'Satoshi Nakamoto', address: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266' };
@@ -157,7 +157,7 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
     const sendsAtVote = chain.rpcSends.length;
     await press(review.locator('wa-button.efs-poll-send'));
     await expect(poll.locator('.efs-poll-outcome')).toContainText(
-      /Your vote is counted on\s*.?Humanode \(local stand-in\)/,
+      /Your vote is counted on\s*.?Humanode \(Local\)/,
     );
     await expect(poll.locator('.efs-poll-choice[data-index="1"]')).toContainText('1 vote');
     await expect(poll.locator('.efs-poll-choice[data-index="1"] .efs-poll-yours')).toBeVisible();

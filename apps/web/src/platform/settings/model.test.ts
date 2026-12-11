@@ -852,7 +852,7 @@ describe('devTestPoll: a local chain TEST-gate poll contracts, on a local test c
   it("a count network's own: kept for a local one, applied while its RPCs in effect are local", () => {
     const count = (url: string) => ({
       id: 'humanode-local',
-      label: 'Humanode (local stand-in)',
+      label: 'Humanode (Local)',
       chainId: 26001994,
       rpcs: [{ url }],
       devTestPoll: { counter: COUNTER, gate: GATE, scope: SCOPE },
