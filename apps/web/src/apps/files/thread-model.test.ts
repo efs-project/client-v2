@@ -1,13 +1,14 @@
 import type { Efs, Lens, PrincipalId } from '@efs/sdk';
 import type { TextRow, TextsOpts, TextsPage, TopicCursor } from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
+import { nothing } from '../../ui/element.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import { refusalMessage } from './folder-requests.ts';
+import { humanBadge, type MarkContext } from './human-mark-view.ts';
 import {
   appendRows,
   composerCheck,
   continueThread,
-  defaultFilter,
   filterInEffect,
   morePeopleRows,
   rowKey,
@@ -400,24 +401,44 @@ describe('the thread, page by page', () => {
 });
 
 describe('who the thread shows', () => {
+  const VERIFIED = `0x${'5'.repeat(40)}`;
+  const OTHER = `0x${'6'.repeat(40)}`;
   const rows = [row(3, A), row(2, B), row(1, A)];
   const verified = (r: TextRow) => r.author === A;
 
-  it('VERIFIED_HUMANS: verified humans only by default; the switch shows everyone', () => {
-    expect(defaultFilter('VERIFIED_HUMANS')).toBe('verified');
-    const def = filterInEffect(true, undefined, 'VERIFIED_HUMANS');
-    expect(shownRows(rows, def, verified)).toEqual({ rows: [rows[0], rows[2]], hidden: 1 });
-    const everyone = filterInEffect(true, 'everyone', 'VERIFIED_HUMANS');
-    expect(shownRows(rows, everyone, verified)).toEqual({ rows, hidden: 0 });
+  it('VERIFIED_HUMANS: everyone by default; the switch ("Verified humans only") lists theirs only', () => {
+    const def = filterInEffect(true, undefined);
+    expect(def).toBe('everyone');
+    expect(shownRows(rows, def, verified)).toEqual({ rows, hidden: 0 });
+    const only = filterInEffect(true, 'verified');
+    expect(shownRows(rows, only, verified)).toEqual({ rows: [rows[0], rows[2]], hidden: 1 });
     // And back again.
-    expect(filterInEffect(true, 'verified', 'VERIFIED_HUMANS')).toBe('verified');
+    expect(filterInEffect(true, 'everyone')).toBe('everyone');
+    expect(en['files.thread.verifiedOnly']).toBe('Verified humans only');
   });
 
   it('a local chain (TEST gate, no marks): everyone, and nothing to switch', () => {
-    expect(defaultFilter('TEST')).toBe('everyone');
-    expect(filterInEffect(false, undefined, 'TEST')).toBe('everyone');
+    expect(filterInEffect(false, undefined)).toBe('everyone');
     // Even a choice made elsewhere can't filter without marks.
-    expect(filterInEffect(false, 'verified', 'VERIFIED_HUMANS')).toBe('everyone');
+    expect(filterInEffect(false, 'verified')).toBe('everyone');
+  });
+
+  it('a verified author gets a small visible "Verified" mark; anyone else, nothing', () => {
+    const marks = { [VERIFIED]: 'verified', [OTHER]: 'not-verified' } as Record<string, string>;
+    const ctx = {
+      marks: { of: (_s: unknown, account: string) => ({ get: () => marks[account] }) },
+      source: { network: 'Humanode' },
+      scope: new AbortController().signal,
+      t: (id: string) => id,
+    } as unknown as MarkContext;
+    const badge = humanBadge(ctx, VERIFIED);
+    expect(badge).not.toBe(nothing);
+    expect((badge as { values: unknown[] }).values).toContain('files.human.verified');
+    expect(en['files.human.verified']).toBe('Verified');
+    expect(humanBadge(ctx, OTHER)).toBe(nothing);
+    // Not checked yet, or no source at all (a local chain): nothing.
+    expect(humanBadge(ctx, `0x${'9'.repeat(40)}`)).toBe(nothing);
+    expect(humanBadge(undefined, VERIFIED)).toBe(nothing);
   });
 });
 

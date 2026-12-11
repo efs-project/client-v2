@@ -1160,8 +1160,20 @@ efs-files-folder-view {
   color: var(--wa-color-success-on-quiet);
 }
 
+/* A comment author's visible "Verified" (human-mark-view.ts humanBadge): the same colour as the
+   icon-only mark, 5.49:1 at least on every surface (enough for small text, 4.5:1), in a small
+   size after the name, never broken from its icon. */
+.efs-human-badge {
+  margin-inline-start: var(--wa-space-xs);
+  color: var(--wa-color-success-on-quiet);
+  font-size: var(--wa-font-size-xs);
+  font-weight: var(--wa-font-weight-semibold);
+  white-space: nowrap;
+}
+
 @media (prefers-contrast: more) {
-  .efs-human-mark-icon {
+  .efs-human-mark-icon,
+  .efs-human-badge {
     color: var(--wa-color-text-normal);
   }
 }

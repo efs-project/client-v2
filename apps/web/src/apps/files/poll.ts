@@ -145,8 +145,8 @@ export class EfsFilesPoll extends EfsElement {
   declare threads: ThreadSourceLoader | undefined;
 
   #view = state<PollView>({ phase: 'none' });
-  /** The poll's marks and gate as last shown, for its thread (#thread). */
-  #threadAt: { readonly mark: MarkContext | undefined; readonly gate: string } | undefined;
+  /** The poll's marks as last shown, for its thread (#thread). */
+  #threadAt: { readonly mark: MarkContext | undefined } | undefined;
   #action = state<Action>({ phase: 'idle' });
   /** After SUBMITTED or AMBIGUOUS: that poll's subject, with no vote there until a fresh read. */
   #locked = state<string | undefined>(undefined);
@@ -653,12 +653,9 @@ export class EfsFilesPoll extends EfsElement {
     const v = this.#view.get();
     if (v.phase === 'none') return nothing;
     if (v.phase === 'shown') {
-      // What the thread takes from the poll: its marks and its gate, as last read.
+      // What the thread takes from the poll: its marks, as last read.
       const t = this.host.translator.t.bind(this.host.translator);
-      this.#threadAt = {
-        mark: this.#markContext(v.poll, v.elsewhere, t),
-        gate: v.poll.gate.label,
-      };
+      this.#threadAt = { mark: this.#markContext(v.poll, v.elsewhere, t) };
     }
     return html`${this.#body(v)}${this.#thread()}`;
   }
@@ -903,7 +900,6 @@ export class EfsFilesPoll extends EfsElement {
       .lens=${this.lens}
       .loadSource=${this.threads}
       .mark=${at.mark}
-      .gate=${at.gate}
       .nameOf=${this.nameOf}
     ></efs-files-thread>`;
   }

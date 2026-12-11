@@ -15,6 +15,22 @@ export interface MarkContext {
 }
 
 /**
+ * The small visible mark a comment's author gets (thread.ts, James's rules review): the icon and
+ * the word "Verified", only for a verified human, nothing otherwise (no source, not an address,
+ * not verified or not checked yet). It sits after the name, so the line only grows at its end
+ * when the answer arrives. Which chain said so is in its title, as for the icon-only mark.
+ */
+export function humanBadge(ctx: MarkContext | undefined, account: string | undefined) {
+  if (!ctx || !isAccount(account)) return nothing;
+  if (ctx.marks.of(ctx.source, account, ctx.scope).get() !== 'verified') return nothing;
+  return html`<span
+    class="efs-human-badge"
+    title=${ctx.t('files.human.title', { network: ctx.source.network })}
+    >${appIcon('user-check')} ${ctx.t('files.human.verified')}</span
+  >`;
+}
+
+/**
  * The mark beside a name: nothing at all without a source (no VERIFIED_HUMANS poll, so a local
  * chain never has one) or for something that isn't an address. Otherwise a slot of the icon's
  * size, kept whether or not it fills, so the line never moves when the answer arrives; it holds

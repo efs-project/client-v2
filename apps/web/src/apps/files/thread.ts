@@ -8,9 +8,9 @@
 //   from the start vouched for it, and "couldn't be read" (with Try again) otherwise.
 // - A comment's text is an on-chain text record of at most 255 bytes, fetched from nowhere else:
 //   it is shown without a click, as plain text (never markup), in a translate="no" element.
-// - The verified-human mark beside each author is the poll's own (the same HumanMarks, source and
-//   scope). Where the poll's gate is VERIFIED_HUMANS the list shows verified humans only by
-//   default, with a visible switch to everyone; elsewhere (a local chain) everyone, no marks.
+// - Everyone's comments are shown. Where the poll's gate is VERIFIED_HUMANS a verified author
+//   carries a small "Verified" mark (the poll's own HumanMarks, source and scope), and a switch,
+//   "Verified humans only", off by default, lists theirs only; elsewhere (a local chain) no marks.
 // - A text whose authors weren't all read (authors PARTIAL) says it was posted by more people than
 //   shown; a row with no author found says "Author unknown". No read-on (textAuthorsAt) yet.
 // - Posting is the normal save: the comment box only checks the length (the source's textBytes);
@@ -26,7 +26,7 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
-import { humanMark, type MarkContext } from './human-mark-view.ts';
+import { humanBadge, type MarkContext } from './human-mark-view.ts';
 import { placeLink } from './target.ts';
 import {
   type ComposerCheck,
@@ -67,7 +67,6 @@ export class EfsFilesThread extends EfsElement {
     lens: { attribute: false },
     loadSource: { attribute: false },
     mark: { attribute: false },
-    gate: { attribute: false },
     nameOf: { attribute: false },
   };
   declare host: AppHost;
@@ -82,8 +81,6 @@ export class EfsFilesThread extends EfsElement {
   declare loadSource: ThreadSourceLoader | undefined;
   /** The poll's verified-human marks: undefined without a VERIFIED_HUMANS gate. */
   declare mark: MarkContext | undefined;
-  /** The poll's gate label (the SDK's): decides the default filter. */
-  declare gate: string | undefined;
   /** How the app names a principal (askerName). */
   declare nameOf: ((principal: string) => string) | undefined;
 
@@ -91,7 +88,7 @@ export class EfsFilesThread extends EfsElement {
   /** The source once loaded (the comment box counts with its textBytes). */
   #source = state<ThreadSource | undefined>(undefined);
   #state = state<ThreadState>({ phase: 'loading' });
-  /** The person's choice; undefined: the gate's default. */
+  /** The person's choice; undefined: everyone (the default on every gate). */
   #filter = state<ThreadFilter | undefined>(undefined);
   #text = state('');
   #said = state<Said>(undefined);
@@ -217,7 +214,7 @@ export class EfsFilesThread extends EfsElement {
   }
 
   #filterNow(): ThreadFilter {
-    return filterInEffect(this.mark !== undefined, this.#filter.get(), this.gate);
+    return filterInEffect(this.mark !== undefined, this.#filter.get());
   }
 
   /** The author's address, when the principal is an account's. */
@@ -398,7 +395,7 @@ export class EfsFilesThread extends EfsElement {
       data-key=${rowKey(row)}
     >
       <p class="efs-comment-by">
-        ${commentAuthor(row, this.nameOf, t)}${humanMark(this.mark, address)}
+        ${commentAuthor(row, this.nameOf, t)}${humanBadge(this.mark, address)}
       </p>
       ${commentBody(row, t)}
       ${morePeople ? morePeopleLine(t) : nothing}

@@ -8,8 +8,10 @@
 //   that isn't known says so. UNKNOWN says it couldn't be read (with Try again), never "none".
 // - A failed More keeps the rows shown and says so; a cursor gone stale reads from the start.
 // - Rows are (author, text record) pairs: the same text by two authors is two comments.
-// - Where the poll's gate is VERIFIED_HUMANS, the default is verified humans only (a switch
-//   shows everyone); elsewhere (a local chain's TEST gate) everyone, with no marks.
+// - Everyone's comments are shown by default (James's rules review). Where the poll's gate is
+//   VERIFIED_HUMANS, verified authors carry a small "Verified" mark and a switch ("Verified humans
+//   only", off by default) lists theirs only; elsewhere (a local chain's TEST gate) no marks and
+//   no switch.
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { TextRow, TextsPage, TopicCursor } from '@efs/sdk/tags';
@@ -151,22 +153,14 @@ export function verifiedRow(
 /** Who the list shows: verified humans only, or everyone. */
 export type ThreadFilter = 'verified' | 'everyone';
 
-/** The default: verified humans only where the poll's gate verifies humans; else everyone. */
-export function defaultFilter(gateLabel: string | undefined): ThreadFilter {
-  return gateLabel === 'VERIFIED_HUMANS' ? 'verified' : 'everyone';
-}
-
 /**
- * The filter in effect: the person's choice (the switch), else the gate's default. Without marks
- * (no VERIFIED_HUMANS source: a local chain) there is nothing to filter by, so everyone.
+ * The filter in effect: the person's choice (the switch), else everyone, on every gate (James's
+ * rules review). Without marks (no VERIFIED_HUMANS source: a local chain) there is nothing to
+ * filter by, so everyone whatever was chosen.
  */
-export function filterInEffect(
-  hasMarks: boolean,
-  choice: ThreadFilter | undefined,
-  gateLabel: string | undefined,
-): ThreadFilter {
+export function filterInEffect(hasMarks: boolean, choice: ThreadFilter | undefined): ThreadFilter {
   if (!hasMarks) return 'everyone';
-  return choice ?? defaultFilter(gateLabel);
+  return choice ?? 'everyone';
 }
 
 /**
