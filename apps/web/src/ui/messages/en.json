@@ -1110,6 +1110,8 @@
   "saves.replaceYes": "Replace my newer edit",
   "saves.replaceNo": "Keep my newer edit",
   "saves.dismiss": "Dismiss",
+  "saves.showAll": "Show all",
+  "saves.showLess": "Show less",
   "saves.loadFailed": "Couldn't check your unfinished saves. Try again reloads the page.",
   "saves.otherAccount": "This save was started by {$account}. Switch your wallet to that account to continue.",
   "files.edit.start": "Edit",

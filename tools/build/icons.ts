@@ -26,6 +26,7 @@ export const APP_ICONS = [
   'circle-check',
   'circle-exclamation',
   'circle-info',
+  'clock',
   'copy',
   'download',
   'ellipsis',

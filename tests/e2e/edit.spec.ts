@@ -25,6 +25,7 @@ import {
 import { press } from './press.ts';
 import {
   booted,
+  headerTop,
   replayRpc,
   serveConfig,
   serveDeployment,
@@ -124,12 +125,15 @@ test('a reload mid-flight is settled from the ledger, wallet-free: Saved · conf
       'Load 2: pin, openFile, readBytes; the saves check: pendingSequences, reconcileSequence',
     );
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');
+    const confirming = await headerTop(page);
     // Finality: 64 more blocks on anvil, then the banner's next check.
     await chain.control?.mine(64);
     await page.clock.fastForward(12_000);
     chain.step('After 12 s: reconcileSequence finds the block finalized');
     await expect(save(page, 'saved')).toContainText('Saved');
     await expect(save(page, 'confirming')).toHaveCount(0);
+    // The row turned Saved on its own and gained its ×: one row's height still, nothing moved.
+    expect(await headerTop(page), "the header's top, confirming then Saved").toBe(confirming);
     // From the reload to Saved, the wallet was asked nothing at all (not only no second send).
     expect(chain.walletCalls.slice(before), 'no wallet request after the reload').toEqual([]);
     expect(sends(chain), 'the save was sent exactly once').toHaveLength(1);

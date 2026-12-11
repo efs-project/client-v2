@@ -36,6 +36,22 @@ import type { SavesSession } from './saves-state.ts';
 import { shortAccount } from './wallet-state.ts';
 import type { WriterSession } from './writer-state.ts';
 
+/**
+ * A secondary button's label (Stop, Discard, Not now) that gives way to its icon where the banner
+ * is narrow (app.css: under 24rem, a phone), so a row's buttons keep to one line and the row its
+ * one height. The label stays the button's accessible name.
+ */
+function narrowIcon(icon: 'ban' | 'clock', label: string) {
+  return html`<span class="efs-save-narrow-icon">${appIcon(icon)}</span
+    ><span class="efs-save-label">${label}</span>`;
+}
+
+/** Marks a row's text cut by its fixed two lines (`data-overflow`; app.css shows "Show all"). */
+function markOverflow(text: Element): void {
+  if (!(text instanceof HTMLElement) || text.hasAttribute('data-open')) return;
+  text.toggleAttribute('data-overflow', text.scrollHeight > text.clientHeight + 1);
+}
+
 /** Asks the shell for the wallet dialog (Connect, or Switch network). */
 export const REQUEST_WALLET_EVENT = 'efs-request-wallet';
 
@@ -110,7 +126,7 @@ export class EfsSavesBanner extends EfsElement {
   declare openRoute: ((route: string) => void) | undefined;
   /**
    * Rows to hold room for until the journal has been read (banner-hint.ts): the rows listed so far
-   * fill it, and the rest are drawn empty, the height of a one-line row each.
+   * fill it, and the rest are drawn empty, each as tall as every row (app.css `.efs-save-row`).
    */
   declare reserve: number | undefined;
 
@@ -128,6 +144,52 @@ export class EfsSavesBanner extends EfsElement {
   #damaged = state<ReadonlySet<string>>(new Set());
   /** The save whose Stop or Discard the SDK refused while a part was in flight: checked first. */
   #checkingChain = state<string | undefined>(undefined);
+  /** Rows whose text the person opened in full ("Show all"), by lowercase id. */
+  #open = state<ReadonlySet<string>>(new Set());
+  /**
+   * Marks each row's text that its two lines cut (`data-overflow`), so its "Show all" shows: as
+   * the banner's width changes, and after each render (the text changes, its box doesn't).
+   */
+  #overflow =
+    typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver((entries) => {
+          for (const entry of entries) markOverflow(entry.target);
+        });
+
+  override updated(): void {
+    for (const text of this.querySelectorAll('.efs-save-text')) {
+      this.#overflow?.observe(text);
+      markOverflow(text);
+    }
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#overflow?.disconnect();
+  }
+
+  /**
+   * "Show all" / "Show less" for a row's text, shown only while its two lines cut it
+   * (app.css): the full text then opens in the row, at the person's press. Screen readers have
+   * it all along (the cut is visual only).
+   */
+  #more(id: string, open: boolean, t: Translator['t']) {
+    const key = id.toLowerCase();
+    return html`<button
+      type="button"
+      class="efs-save-more"
+      aria-expanded=${open ? 'true' : 'false'}
+      @click=${() => {
+        const next = new Set(this.#open.get());
+        if (open) next.delete(key);
+        else next.add(key);
+        this.#open.set(next);
+      }}
+    >
+      ${t(open ? 'saves.showLess' : 'saves.showAll')}
+    </button>`;
+  }
 
   protected override createRenderRoot() {
     return this;
@@ -323,6 +385,7 @@ export class EfsSavesBanner extends EfsElement {
           : 'send-again'
         : saveAction(outcome);
     const notice = this.#notices.get().get(p.sequenceId);
+    const open = this.#open.get().has(p.sequenceId.toLowerCase());
     const done = outcome.kind === 'saved';
     // The network is deciding: nothing to press, and stopping would be refused (a part is in flight).
     const settling =
@@ -361,9 +424,29 @@ export class EfsSavesBanner extends EfsElement {
       <span slot="icon"
         >${appIcon(variant === 'success' ? 'circle-check' : 'triangle-exclamation')}</span
       >
-      <div class="wa-split wa-gap-s efs-save-row">
-        <p class="efs-save-message" id=${`efs-save-${p.sequenceId}`}>${message}</p>
-        <div class="wa-cluster wa-gap-xs">
+      <div class="efs-save-row">
+        <div class="efs-save-text" ?data-open=${open}>
+          <p class="efs-save-message" id=${`efs-save-${p.sequenceId}`}>${message}</p>
+          ${noticeLines(p.notices).map(
+            (line) => html`<p class="efs-quiet efs-save-notice">${t(line.id, line.values)}</p>`,
+          )}
+          ${
+            outcome.kind === 'funds' || outcome.kind === 'funds-late'
+              ? faucetLine(
+                  'network' in this.network ? this.network.network.definition : undefined,
+                  'funds',
+                  t,
+                )
+              : nothing
+          }
+          ${
+            outcome.kind === 'funds-late' && local
+              ? html`<p class="efs-save-wait">${t('save.fundsWaitLocal')}</p>`
+              : nothing
+          }
+        </div>
+        ${this.#more(p.sequenceId, open, t)}
+        <div class="efs-save-actions">
           ${this.#primary(p, action, t, asking)}
           ${
             asking
@@ -373,7 +456,7 @@ export class EfsSavesBanner extends EfsElement {
                   class="efs-save-not-now"
                   ?disabled=${this.#busy.get() !== undefined}
                   @click=${() => this.saves.putOff(p.sequenceId)}
-                  >${t('save.notNow')}</wa-button
+                  >${narrowIcon('clock', t('save.notNow'))}</wa-button
                 >`
               : nothing
           }
@@ -385,7 +468,7 @@ export class EfsSavesBanner extends EfsElement {
                   class="efs-save-stop"
                   ?disabled=${this.#busy.get() !== undefined}
                   @click=${() => this.#notice(p.sequenceId, { kind: 'confirm-abandon' })}
-                  >${t(damaged ? 'saves.discard' : 'saves.abandon')}</wa-button
+                  >${narrowIcon('ban', t(damaged ? 'saves.discard' : 'saves.abandon'))}</wa-button
                 >`
               : nothing
           }
@@ -402,23 +485,6 @@ export class EfsSavesBanner extends EfsElement {
           }
         </div>
       </div>
-      ${noticeLines(p.notices).map(
-        (line) => html`<p class="efs-quiet efs-save-notice">${t(line.id, line.values)}</p>`,
-      )}
-      ${
-        outcome.kind === 'funds' || outcome.kind === 'funds-late'
-          ? faucetLine(
-              'network' in this.network ? this.network.network.definition : undefined,
-              'funds',
-              t,
-            )
-          : nothing
-      }
-      ${
-        outcome.kind === 'funds-late' && local
-          ? html`<p class="efs-save-wait">${t('save.fundsWaitLocal')}</p>`
-          : nothing
-      }
       ${
         this.#checkingChain.get() === p.sequenceId.toLowerCase()
           ? html`<p role="status" class="efs-save-checking-chain">${t('save.checkingChain')}</p>`
@@ -488,11 +554,13 @@ export class EfsSavesBanner extends EfsElement {
       return html`<section class="efs-saves" aria-label=${t('saves.label')}>
         <wa-callout variant="danger" size="small">
           <span slot="icon">${appIcon('circle-exclamation')}</span>
-          <div class="wa-split wa-gap-s efs-save-row">
-            <p>${t('saves.loadFailed')}</p>
-            <wa-button size="s" @click=${() => location.reload()}
-              ><span slot="start">${appIcon('rotate-right')}</span>${t('outcome.retry')}</wa-button
-            >
+          <div class="efs-save-row">
+            <div class="efs-save-text"><p>${t('saves.loadFailed')}</p></div>
+            <div class="efs-save-actions">
+              <wa-button size="s" @click=${() => location.reload()}
+                ><span slot="start">${appIcon('rotate-right')}</span>${t('outcome.retry')}</wa-button
+              >
+            </div>
           </div>
         </wa-callout>
       </section>`;
@@ -527,9 +595,10 @@ export class EfsSavesBanner extends EfsElement {
   }
 
   /**
-   * Empty rows, each as tall as a one-line row ("Saved · confirming"): the same callout, icon and
-   * message paragraph, with no text, hidden (app.css `.efs-save-held`) and out of the
-   * accessibility tree. No live region: the shell's announcer says what arrives.
+   * Empty rows, each as tall as every row (app.css `.efs-save-row`: two lines of text and a
+   * button's height, whatever the row holds): the same callout, icon and row, with no text,
+   * hidden (`.efs-save-held`) and out of the accessibility tree. No live region: the shell's
+   * announcer says what arrives.
    */
   #heldRows(count: number) {
     return Array.from(
@@ -541,7 +610,10 @@ export class EfsSavesBanner extends EfsElement {
         aria-hidden="true"
       >
         <span slot="icon">${appIcon('circle-check')}</span>
-        <div class="wa-split wa-gap-s efs-save-row"><p class="efs-save-message"></p></div>
+        <div class="efs-save-row">
+          <div class="efs-save-text"></div>
+          <div class="efs-save-actions"></div>
+        </div>
       </wa-callout>`,
     );
   }
@@ -558,9 +630,14 @@ export class EfsSavesBanner extends EfsElement {
       data-drive=${line.id}
     >
       <span slot="icon">${appIcon('hard-drive')}</span>
-      <p class="efs-save-message">
-        <a href=${line.route}>${t('saves.elsewhere', { count: line.open, chain: line.label })}</a>
-      </p>
+      <div class="efs-save-row">
+        <div class="efs-save-text">
+          <p class="efs-save-message">
+            <a href=${line.route}>${t('saves.elsewhere', { count: line.open, chain: line.label })}</a>
+          </p>
+        </div>
+        <div class="efs-save-actions"></div>
+      </div>
     </wa-callout>`;
   }
 }

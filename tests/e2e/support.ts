@@ -193,6 +193,13 @@ export async function reloadHoldingBanner(page: Page, rows: number): Promise<voi
 }
 
 /**
+ * The header's top: what the saves banner above it pushes down. A row that changes state on its
+ * own must leave it where it was (every row is one height, app.css `.efs-save-row`).
+ */
+export const headerTop = (page: Page): Promise<number> =>
+  page.locator('header.efs-header').evaluate((el) => el.getBoundingClientRect().top);
+
+/**
  * The race CI lost (run 48751058397): the mouse goes down on `target` right after boot, before the
  * journal is read; the banner then fills; the mouse comes up. Were the page pushed down meanwhile,
  * the mouse-up would land elsewhere and the click be lost. Call right after booted().

@@ -22,7 +22,7 @@ import {
   start,
 } from './edit-support.ts';
 import { press } from './press.ts';
-import { serveConfig, serveDeployment } from './support.ts';
+import { headerTop, serveConfig, serveDeployment } from './support.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -164,9 +164,14 @@ test('a part declined mid-save: "You declined part 2", Continue finishes it, eac
     chain.step('Send: part 1 approved and sent; part 2 declined (4001)');
     const declined = save(page, 'declined');
     await expect(declined).toContainText(/You declined part .*2.* in your wallet/);
+    const partial = await headerTop(page);
     await press(declined.locator('wa-button.efs-save-continue'));
     chain.step('Continue: resume sends part 2');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');
+    // Partially saved with Continue and Stop, then confirming with no buttons: one height.
+    expect(await headerTop(page), "the header's top, Partially saved then confirming").toBe(
+      partial,
+    );
     expect(sendRequests(chain)).toHaveLength(3);
     if (CHAIN_MODE !== 'replay') expect(chain.broadcasts, 'each part once').toHaveLength(2);
     // Wait for the page's reads after the save to settle, so the recording holds them all.
@@ -474,6 +479,7 @@ test('a funds refusal resent too close to its deadline waits for EXPIRED, then S
       'This save is too close to its deadline to send again as it is. Checking that it never went out; then you can send it again.',
     );
     await expect(late.locator('wa-button')).toHaveCount(0);
+    const settling = await headerTop(page);
     // An endpoint that isn't on this computer: no test-chain wait line.
     await expect(late.locator('.efs-save-wait')).toHaveCount(0);
     expect(sendRequests(chain), 'the wallet was not asked again').toHaveLength(1);
@@ -485,6 +491,8 @@ test('a funds refusal resent too close to its deadline waits for EXPIRED, then S
     chain.step("After 5 s: the banner's check proves it never went out (EXPIRED)");
     const expired = save(page, 'expired');
     await expect(expired).toContainText("This save didn't go through in time. Nothing was saved.");
+    // On its own, the row went from nothing to press to Send again and Stop: one height still.
+    expect(await headerTop(page), "the header's top, checking then Send again").toBe(settling);
     await press(expired.locator('wa-button.efs-save-continue', { hasText: 'Send again' }));
     chain.step('Send again: resume plans the part afresh and sends it');
     await expect(save(page, 'confirming')).toContainText('Saved · confirming');

@@ -978,15 +978,126 @@ span.efs-entry-open {
   color: var(--wa-color-warning-on-quiet, var(--wa-color-text-normal));
 }
 
+/* Every row of the saves banner is one height, whatever it holds and however it changes on its
+   own (PM, 2026-12-11: confirming, Saved with its ×, Partially saved with Continue and Stop, in
+   flight; fee notices; another drive's line; a held row): a row that grew or shrank would move the
+   page under a click. The row's text is exactly two lines; its buttons, one button's height,
+   reserved when it has none. Side by side where the banner is wide; stacked (text, then buttons)
+   below 40rem. Text longer than its two lines is cut there, with "Show all" over the end of the
+   second line to open it in full (a press, so the person moves the page); focus inside it (a
+   faucet link) opens it too. Rem-based: at 200% text the same layout, twice the size. */
+/* The banner's host is a flex row (wa-page's banner slot): a size container has no width of its
+   own to give it, so it takes the full width. */
+.efs-saves {
+  container: efs-saves / inline-size;
+  inline-size: 100%;
+}
+
+.efs-save-row {
+  display: grid;
+  grid-template-areas:
+    "text"
+    "actions";
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wa-space-xs);
+}
+
+.efs-save-text {
+  grid-area: text;
+  block-size: 2lh;
+  overflow: hidden;
+
+  & > p {
+    margin: 0;
+  }
+
+  &[data-open],
+  &:focus-within {
+    block-size: auto;
+  }
+
+  /* Open, its last line keeps room for "Show less". */
+  &[data-open] {
+    padding-block-end: 1lh;
+  }
+}
+
+/* Over the end of the text's last line, only while its two lines cut it (or it is open). */
+.efs-save-more {
+  grid-area: text;
+  align-self: end;
+  justify-self: end;
+  display: none;
+  min-block-size: 24px;
+  padding-inline: var(--wa-space-s) 0;
+  border: 0;
+  background: linear-gradient(to right, transparent, var(--wa-color-fill-quiet) var(--wa-space-s));
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:dir(rtl) {
+    background: linear-gradient(to left, transparent, var(--wa-color-fill-quiet) var(--wa-space-s));
+  }
+
+  &:focus-visible {
+    outline: var(--wa-focus-ring);
+    outline-offset: var(--wa-focus-ring-offset);
+  }
+}
+
+.efs-save-text[data-overflow] + .efs-save-more,
+.efs-save-text[data-open] + .efs-save-more {
+  display: inline-block;
+}
+
+/* One button's height (wa-button size="s": the same formula at the same font size), reserved. */
+.efs-save-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--wa-space-xs);
+  font-size: var(--wa-font-size-s);
+  min-block-size: var(--wa-form-control-height);
+}
+
+/* Stop (or Discard) gives way to its icon on a phone, so Continue and it keep to one line; its
+   words stay its name. */
+.efs-save-narrow-icon {
+  display: none;
+}
+
+@container efs-saves (max-width: 24rem) {
+  .efs-save-narrow-icon {
+    display: inline-block;
+  }
+
+  .efs-save-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container efs-saves (min-width: 40rem) {
+  .efs-save-row {
+    grid-template-areas: "text actions";
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+
 /* A row the saves banner holds from the first paint, until the journal has been read
-   (shell/banner-hint.ts): as tall as a one-line row, drawn as nothing. The message paragraph has no
-   text, so it is given one line's height; hidden, it is out of the accessibility tree too. */
+   (shell/banner-hint.ts): the same row, empty, so the same height; drawn as nothing, and hidden,
+   out of the accessibility tree too. */
 .efs-save-held {
   visibility: hidden;
-
-  & .efs-save-message {
-    min-block-size: 1lh;
-  }
 }
 
 /* Show (on a listing's row) moves focus to the save's row here: mark where it went, for a pointer
