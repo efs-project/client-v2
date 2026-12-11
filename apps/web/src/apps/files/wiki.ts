@@ -27,7 +27,7 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
-import type { MessageId } from '../../ui/i18n.ts';
+import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import {
   type ListingState,
@@ -37,7 +37,7 @@ import {
   type ShownListing,
   settingLens,
 } from './folder-model.ts';
-import { type FrontPage, frontPage, type PageRead, pageToRead } from './front-page.ts';
+import { type FrontPage, frontPage, type PageRead, pageToRead, placeWinner } from './front-page.ts';
 import type { SettingSinks } from './governance.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
@@ -190,15 +190,8 @@ export class EfsFilesWiki extends EfsElement {
       const s = this.#page();
       const w = this.settings?.look.get();
       const here = s ? parentKey(s.folder) : undefined;
-      const won =
-        w &&
-        here &&
-        w.place === here &&
-        w.outcome.phase === 'won' &&
-        s &&
-        settingRow(s.rows, 'look')
-          ? w.outcome.winner
-          : undefined;
+      // A stale winner (its poll's last read failed for now) still applies: no flash (placeWinner).
+      const won = here && s && settingRow(s.rows, 'look') ? placeWinner(w, here) : undefined;
       const key = efs && won && here ? `${here}|${won.target}|${reduceMotion}` : undefined;
       if (key === this.#viewKey) return;
       this.#viewKey = key;
@@ -461,6 +454,11 @@ export class EfsFilesWiki extends EfsElement {
     const look = view.phase !== 'none' && settingRow(s.rows, 'look') !== undefined;
     const frontLine = this.#frontLine(s, front);
     const t = this.host.translator.t.bind(this.host.translator);
+    const folder = parentKey(s.folder);
+    // The look's poll kept its last winner through a read that failed for now: said, with Try again.
+    const w = this.settings?.look.get();
+    const lookStale =
+      look && w?.place === folder && w.outcome.phase === 'won' ? w.outcome.stale : undefined;
     const line = !look
       ? undefined
       : view.phase === 'loading'
@@ -484,8 +482,26 @@ export class EfsFilesWiki extends EfsElement {
               </p>`
             : nothing
       }
+      ${
+        lookStale && !plain
+          ? html`<p class="efs-view-stale" role="status">
+              ${this.#staleNote(t('files.view.stale'), lookStale.retry, t)}
+            </p>`
+          : nothing
+      }
       ${frontLine}
     </div>`;
+  }
+
+  /**
+   * Said after a setting's line when its poll's last read failed for now (PM 2026-12-10): the
+   * winner shown is what the chain last told us, with Try again (the poll's own full read).
+   */
+  #staleNote(text: string, retry: () => void, t: Translator['t']) {
+    return html`<span class="efs-quiet efs-setting-stale"
+      >${text}
+      <wa-button size="s" appearance="plain" @click=${retry}>${t('files.poll.tryAgain')}</wa-button></span
+    >`;
   }
 
   /** A link to a setting's poll: the place's own link, its Governance pane brought forward. */
@@ -545,6 +561,7 @@ export class EfsFilesWiki extends EfsElement {
               >`
             : nothing
         }
+        ${front.stale ? this.#staleNote(t('files.wiki.front.stale'), front.stale.retry, t) : nothing}
       </p>`;
     }
     const why =
