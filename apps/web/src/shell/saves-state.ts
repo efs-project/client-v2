@@ -17,6 +17,7 @@ import type { SequenceProgress } from '@efs/sdk/actions';
 import type { OwnerScope } from '../platform/scope.ts';
 import { effect } from '../state/effect.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
+import type { DriveSaves } from './drives.ts';
 import { type ReaderState, verifiedEfs } from './reader-state.ts';
 import { isFault } from './save-outcome.ts';
 
@@ -73,6 +74,18 @@ export interface SavesSession {
   /** Sends that threw before anything could be confirmed, until a check shows their save. */
   readonly unconfirmed: ReadonlySignal<readonly Unconfirmed[]>;
   markUnconfirmed(u: Unconfirmed): void;
+  /**
+   * Open saves on the site's other drives (networks), counted from this browser's journal at each
+   * check, with no chain reads: the banner's "N open on <chain>". Drives with none are left out.
+   */
+  readonly elsewhere: ReadonlySignal<readonly DriveSaves[]>;
+}
+
+/** Another drive whose open saves are counted (`elsewhere`): its id, and its SDK instance. */
+export interface OtherDrive {
+  readonly id: string;
+  /** For journal reads only (ReaderSession.journalEfs): never pinned for this. */
+  efs(signal: AbortSignal): Promise<Efs | undefined>;
 }
 
 /** How a check went: the journal (and chain) answered, the journal is off here, or not. */
@@ -103,6 +116,20 @@ export interface SavesSessionOptions {
   readonly settleEveryMs?: number;
   /** False on a shared IPFS path gateway: the journal there can't be trusted, so it's never opened. */
   readonly enabled?: boolean;
+  /** The site's drives other than the one in view, at the time of a check. */
+  readonly otherDrives?: () => readonly OtherDrive[];
+}
+
+/**
+ * What this tab knows about one deployment's saves beyond the journal: kept while another drive
+ * is in view, so going back finds its "Saved" rows, its drafts and its paused sends as they were.
+ */
+interface DriveMemory {
+  readonly watched: Set<Hex>;
+  readonly finals: Map<Hex, SequenceProgress>;
+  readonly tracked: Map<Hex, { readonly progress: SequenceProgress; readonly at: number }>;
+  readonly drafts: Map<Hex, Draft>;
+  readonly unconfirmed: readonly Unconfirmed[];
 }
 
 /**
@@ -129,6 +156,7 @@ export function createSavesSession(
     confirmEveryMs = 12_000,
     settleEveryMs = 4_000,
     enabled = true,
+    otherDrives = () => [],
   }: SavesSessionOptions = {},
 ): SavesSession {
   const current = state<SavesState>({ status: 'IDLE' });
@@ -145,6 +173,16 @@ export function createSavesSession(
   /** Progress handed over by `track`, with the generation it arrived in. */
   const tracked = new Map<Hex, { readonly progress: SequenceProgress; readonly at: number }>();
   let generation = 0;
+  /** Each deployment's memory while another drive is in view (by its SDK instance). */
+  const memory = new WeakMap<Efs, DriveMemory>();
+  const elsewhere = state<readonly DriveSaves[]>([]);
+  const setElsewhere = (next: readonly DriveSaves[]): void => {
+    const now = elsewhere.get();
+    const same =
+      now.length === next.length &&
+      now.every((c, i) => c.drive === next[i]?.drive && c.open === next[i]?.open);
+    if (!same) elsewhere.set(next);
+  };
   /** The open saves, in display order. */
   let open: SequenceProgress[] = [];
   const unconfirmed = state<readonly Unconfirmed[]>([]);
@@ -237,13 +275,15 @@ export function createSavesSession(
         mine.defer(() => journal.close());
         const unresolved = [...watched].filter((id) => !finals.has(id));
         // Cheap and non-creating: most visitors have never saved anything.
-        if ((await journal.openSequences()).length === 0 && unresolved.length === 0) {
+        const all = await journal.openSequences();
+        if (all.length === 0 && unresolved.length === 0) {
           if (mine.signal.aborted) return;
           open = merge([], since);
           publish();
           schedule(efs);
           found(new Set());
           finish(id, 'read');
+          setElsewhere([]);
           return;
         }
         if (mine.signal.aborted) return;
@@ -290,6 +330,26 @@ export function createSavesSession(
           ]),
         );
         finish(id, 'read');
+        // Open records outside this deployment's: counted per drive, from the journal alone.
+        if (all.length <= listed.length) {
+          setElsewhere([]);
+          return;
+        }
+        try {
+          const counts = await Promise.all(
+            otherDrives().map(async (d): Promise<DriveSaves> => {
+              const other = await d.efs(mine.signal);
+              if (!other || other === efs) return { drive: d.id, open: 0 };
+              const pending = await openJournal(other, { journal }).pendingSequences();
+              return { drive: d.id, open: pending.filter(needsAttention).length };
+            }),
+          );
+          if (!mine.signal.aborted) setElsewhere(counts.filter((c) => c.open > 0));
+        } catch (error) {
+          // The drive in view's saves are shown already; the other drives' lines wait for the
+          // next check.
+          if (!mine.signal.aborted) console.warn("couldn't count other drives' saves", error);
+        }
       } catch (error) {
         if (mine.signal.aborted) return;
         if (isFault(error, 'JOURNAL_UNAVAILABLE')) {
@@ -313,15 +373,33 @@ export function createSavesSession(
   effect(scope, () => {
     const efs = enabled ? verifiedEfs(reader.get()) : undefined;
     if (efs === active) return;
+    const left = active;
     active = efs;
     queueMicrotask(() => {
       if (scope.signal.aborted) return;
-      // Another deployment's saves are not this one's.
+      // Another deployment's saves are not this one's: what this tab knew of the one left is
+      // kept with its SDK instance (the reader pool keeps that instance for a drive gone back to),
+      // and the one shown now gets its own back, or nothing.
+      if (left) {
+        memory.set(left, {
+          watched: new Set(watched),
+          finals: new Map(finals),
+          tracked: new Map(tracked),
+          drafts: new Map(drafts),
+          unconfirmed: unconfirmed.get(),
+        });
+      }
+      const back = efs ? memory.get(efs) : undefined;
       watched.clear();
       finals.clear();
       tracked.clear();
       drafts.clear();
-      unconfirmed.set([]);
+      for (const id of back?.watched ?? []) watched.add(id);
+      for (const [id, p] of back?.finals ?? []) finals.set(id, p);
+      for (const [id, t] of back?.tracked ?? []) tracked.set(id, t);
+      for (const [id, d] of back?.drafts ?? []) drafts.set(id, d);
+      unconfirmed.set(back?.unconfirmed ?? []);
+      setElsewhere([]);
       open = [];
       if (efs) check(efs);
       else {
@@ -360,6 +438,7 @@ export function createSavesSession(
       });
     },
     unconfirmed,
+    elsewhere,
     markUnconfirmed(u) {
       unconfirmed.set([...unconfirmed.get(), u]);
       if (u.sequenceId) watched.add(u.sequenceId);

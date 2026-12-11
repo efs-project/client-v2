@@ -1,7 +1,9 @@
-// The tab's reader session: one SDK instance for the effective network, opened lazily and
-// pinned before anything is read through it. It is rebuilt whenever the network or the user's
-// endpoint lists change (creation does no I/O; the SDK caches nothing across instances yet).
-// Created by boot and passed explicitly; there is no module-level instance.
+// The tab's reader sessions: one SDK instance per network (drive) visited, opened lazily and
+// pinned before anything is read through it, and kept in a small pool, so going back to a drive
+// is instant (no second open or pin). `state` is always the network in view's; the others wait
+// and read nothing. A network's session is rebuilt when its endpoint lists change (creation does
+// no I/O; the SDK caches nothing across instances). Created by boot and passed explicitly; there
+// is no module-level instance.
 //
 // Only `import type` from the SDK appears here: the SDK itself loads with session/reader.ts,
 // a lazy chunk, so it never enters the startup set.
@@ -12,7 +14,7 @@ import { CARRIERS, gatewaysOf } from '../platform/settings/carriers.ts';
 import type { EffectiveNetwork } from '../platform/settings/model.ts';
 import type { ReaderOpen } from '../session/reader.ts';
 import { effect } from '../state/effect.ts';
-import { type ReadonlySignal, state } from '../state/signals.ts';
+import { computed, type ReadonlySignal, type Signal, state } from '../state/signals.ts';
 import { createGatewayActivity, type GatewayActivity } from './gateway-activity.ts';
 import type { NetworkState } from './network-state.ts';
 
@@ -30,6 +32,7 @@ export type ReaderState =
   | { readonly status: 'LOAD_FAILED' };
 
 export interface ReaderSession {
+  /** The network in view's session. */
   readonly state: ReadonlySignal<ReaderState>;
   /** The gateway requests its reads have made (the Preview's progress and failure words). */
   readonly gateways: GatewayActivity;
@@ -39,6 +42,13 @@ export interface ReaderSession {
    * same page can never succeed.
    */
   retry(): void;
+  /**
+   * An SDK instance for `network`, for work that reads only this browser's save journal (the
+   * saves banner's "N open on <chain>"): the pool's own when it holds one, else one opened for
+   * this call and not kept. Never pinned here, so nothing is asked of the network's RPC.
+   * Undefined when it can't be opened (its deployment document is missing or refused).
+   */
+  journalEfs(network: EffectiveNetwork, signal: AbortSignal): Promise<Efs | undefined>;
 }
 
 type Loader = () => Promise<typeof import('../session/reader.ts')>;
@@ -48,7 +58,19 @@ export interface ReaderSessionOptions {
   readonly reload?: () => void;
   /** The person's "also fetch from publishers' own addresses" setting. */
   readonly publisherLocations?: ReadonlySignal<boolean>;
+  /** How many sessions the pool keeps (default READER_POOL_CAP). */
+  readonly cap?: number;
 }
+
+/**
+ * How many networks' sessions the pool keeps, the one in view included. Each holds an SDK
+ * instance with its in-memory caches: verified bytes up to 32 MiB each (the SDK's memoryByteStore
+ * default), so four bound a tab at about 128 MiB of them, and sites set up one to three networks
+ * today. Raise it when a site lists more that people move between: a drive pushed out is only
+ * opened and pinned again when it is next opened, nothing worse. The session in view is never
+ * pushed out.
+ */
+export const READER_POOL_CAP = 4;
 
 /** Everything the SDK is configured from, so an unrelated settings change doesn't rebuild it. */
 function configKey(network: EffectiveNetwork): string {
@@ -64,6 +86,29 @@ function configKey(network: EffectiveNetwork): string {
   ]);
 }
 
+/** One network's session in the pool. */
+interface Entry {
+  /** Its configuration (configKey and the publisher setting): a change is a new session. */
+  readonly key: string;
+  readonly network: EffectiveNetwork;
+  readonly publisher: boolean;
+  readonly state: Signal.State<ReaderState>;
+  /** Owns its open and pin: disposed when it is pushed out or opened again. */
+  run: OwnerScope;
+  /** When it was last in view (larger is later): the pool pushes out the oldest first. */
+  used: number;
+}
+
+/** What the network in view asks of the pool. */
+interface Wanted {
+  readonly key: string;
+  readonly network: EffectiveNetwork;
+  readonly publisher: boolean;
+}
+
+const OFF: ReaderState = { status: 'OFF' };
+const OPENING: ReaderState = { status: 'OPENING' };
+
 export function createReaderSession(
   network: ReadonlySignal<NetworkState>,
   base: string,
@@ -72,63 +117,107 @@ export function createReaderSession(
     load = () => import('../session/reader.ts'),
     reload = () => location.reload(),
     publisherLocations = { get: () => false },
+    cap = READER_POOL_CAP,
   }: ReaderSessionOptions = {},
 ): ReaderSession {
-  const current = state<ReaderState>({ status: 'OFF' });
   const gateways = createGatewayActivity();
-  let key: string | undefined;
-  let active: { network: EffectiveNetwork; publisher: boolean; run: OwnerScope } | undefined;
+  const entries = state<ReadonlyMap<string, Entry>>(new Map());
+  let tick = 0;
 
-  const pin = async (efs: Efs, run: OwnerScope): Promise<void> => {
-    current.set({ status: 'PINNING', efs });
+  const wanted = computed<Wanted | undefined>(
+    () => {
+      const now = network.get();
+      if (now.status !== 'CONFIGURED') return undefined;
+      const publisher = publisherLocations.get();
+      return { key: `${configKey(now.network)}|${publisher}`, network: now.network, publisher };
+    },
+    { equals: (a, b) => a?.key === b?.key },
+  );
+
+  // The network in view's session, read straight from the pool: a drive kept there is in view
+  // the moment its route is, never for a moment the one left behind. One not opened yet is
+  // OPENING until the effect below starts it.
+  const current = computed<ReaderState>(() => {
+    const w = wanted.get();
+    if (!w) return OFF;
+    return entries.get().get(w.key)?.state.get() ?? OPENING;
+  });
+
+  const pin = async (entry: Entry, efs: Efs, run: OwnerScope): Promise<void> => {
+    entry.state.set({ status: 'PINNING', efs });
     const result = await efs.pin({ signal: run.signal });
-    if (!run.signal.aborted) current.set({ status: 'PINNED', efs, pin: result });
+    if (!run.signal.aborted) entry.state.set({ status: 'PINNED', efs, pin: result });
   };
 
-  const open = (next: EffectiveNetwork, publisher: boolean): void => {
-    active?.run.dispose();
+  const open = (entry: Entry): void => {
+    entry.run.dispose();
     const run = scope.child();
-    active = { network: next, publisher, run };
-    current.set({ status: 'OPENING' });
+    entry.run = run;
+    entry.state.set(OPENING);
     void (async () => {
       try {
         const module = await load();
-        const opened = await module.openReader(next, base, run.signal, fetch, {
-          publisherLocations: publisher,
+        const opened = await module.openReader(entry.network, base, run.signal, fetch, {
+          publisherLocations: entry.publisher,
           watchGateways: gateways.watch,
         });
         if (run.signal.aborted) return;
         if (opened.status !== 'READY') {
-          current.set(opened);
+          entry.state.set(opened);
           return;
         }
-        await pin(opened.efs, run);
+        await pin(entry, opened.efs, run);
       } catch (error) {
         if (run.signal.aborted) return;
         console.error(error);
-        current.set({ status: 'LOAD_FAILED' });
+        entry.state.set({ status: 'LOAD_FAILED' });
       }
     })();
   };
 
-  const close = (): void => {
-    active?.run.dispose();
-    active = undefined;
-    current.set({ status: 'OFF' });
+  /** The session for `w`, opened if the pool has none; then the pool is kept within its cap. */
+  const show = (w: Wanted): void => {
+    const pool = new Map(entries.get());
+    let entry = pool.get(w.key);
+    if (!entry) {
+      entry = {
+        key: w.key,
+        network: w.network,
+        publisher: w.publisher,
+        state: state<ReaderState>(OPENING),
+        run: scope.child(),
+        used: 0,
+      };
+      pool.set(w.key, entry);
+      open(entry);
+    }
+    const inView = entry;
+    inView.used = ++tick;
+    const drop = (e: Entry) => {
+      e.run.dispose();
+      pool.delete(e.key);
+    };
+    // The same network under an older configuration (its endpoints changed): never read again.
+    for (const e of [...pool.values()]) {
+      if (e !== inView && e.network.definition.id === w.network.definition.id) drop(e);
+    }
+    const oldestFirst = [...pool.values()]
+      .filter((e) => e !== inView)
+      .sort((a, b) => a.used - b.used);
+    while (pool.size > Math.max(1, cap)) {
+      const oldest = oldestFirst.shift();
+      if (!oldest) break;
+      drop(oldest);
+    }
+    entries.set(pool);
   };
 
   effect(scope, () => {
-    const now = network.get();
-    const next = now.status === 'CONFIGURED' ? now.network : undefined;
-    const publisher = publisherLocations.get();
-    const nextKey = next ? `${configKey(next)}|${publisher}` : undefined;
-    if (nextKey === key) return;
-    key = nextKey;
-    // Signal writes happen outside the effect's own evaluation.
+    const w = wanted.get();
+    if (!w) return;
+    // Signal writes happen outside the effect's own evaluation; a newer route gets its own run.
     queueMicrotask(() => {
-      if (scope.signal.aborted) return;
-      if (next) open(next, publisher);
-      else close();
+      if (!scope.signal.aborted && wanted.get()?.key === w.key) show(w);
     });
   });
 
@@ -141,16 +230,32 @@ export function createReaderSession(
         reload();
         return;
       }
-      if (!active) return;
+      const w = wanted.get();
+      const entry = w ? entries.get().get(w.key) : undefined;
+      if (!entry) return;
       if (now.status === 'PINNED' && now.pin.status === 'UNKNOWN') {
-        const { run } = active;
-        pin(now.efs, run).catch((error: unknown) => {
+        const { run } = entry;
+        pin(entry, now.efs, run).catch((error: unknown) => {
           if (run.signal.aborted) return;
           console.error(error);
-          current.set({ status: 'LOAD_FAILED' });
+          entry.state.set({ status: 'LOAD_FAILED' });
         });
       } else if (now.status !== 'OPENING' && now.status !== 'PINNING' && now.status !== 'OFF') {
-        open(active.network, active.publisher);
+        open(entry);
+      }
+    },
+    async journalEfs(net, signal) {
+      for (const e of entries.get().values()) {
+        const s = e.state.get();
+        if (e.network.definition.id === net.definition.id && 'efs' in s) return s.efs;
+      }
+      try {
+        const module = await load();
+        const opened = await module.openReader(net, base, signal, fetch);
+        return opened.status === 'READY' ? opened.efs : undefined;
+      } catch (error) {
+        if (!signal.aborted) console.warn('could not open a network for its saves', error);
+        return undefined;
       }
     },
   };

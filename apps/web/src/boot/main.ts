@@ -20,6 +20,7 @@ import { memorySettingsStore, openSettingsStore } from '../platform/settings/sto
 import { registerShellElements } from '../shell/define.ts';
 import { chooseDevAccount, defaultCurators } from '../shell/dev-accounts-ui.ts';
 import { createDraftStore } from '../shell/drafts.ts';
+import { drivesOf } from '../shell/drives.ts';
 import { createOsState } from '../shell/os-state.ts';
 import { createReaderSession, verifiedEfs } from '../shell/reader-state.ts';
 import { createSavesSession } from '../shell/saves-state.ts';
@@ -128,7 +129,8 @@ async function boot(): Promise<void> {
     scope.dispose();
     return;
   }
-  // Opens the SDK (a lazy chunk) only when a usable network is configured.
+  // Opens the SDK (a lazy chunk) only when a usable network is configured; each network visited
+  // keeps its pinned session in a small pool, so going back to a drive is instant.
   const reader = createReaderSession(os.network, document.baseURI, scope, {
     publisherLocations: computed(() => os.settings.get().content.publisherLocations),
   });
@@ -188,7 +190,15 @@ async function boot(): Promise<void> {
   shell.writer = createWriterSession(reader.state, wallet.state, os.network, {
     sharedGateway: hosting.shared,
   });
-  shell.saves = createSavesSession(reader.state, scope, { enabled: !hosting.shared });
+  // The other drives' open saves are counted from the journal too ("N open on <chain>"), each
+  // through its own SDK instance, never pinned for it.
+  shell.saves = createSavesSession(reader.state, scope, {
+    enabled: !hosting.shared,
+    otherDrives: () =>
+      drivesOf(os.config.get(), os.settings.get(), os.network.get())
+        .filter((d) => !d.drive.inView)
+        .map((d) => ({ id: d.drive.id, efs: (signal) => reader.journalEfs(d.network, signal) })),
+  });
   // Unsaved edits, in this tab's memory only.
   shell.drafts = createDraftStore();
   shell.hosting = hosting;

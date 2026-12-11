@@ -5,7 +5,12 @@ import type { EffectiveNetwork, NetworkDefinition } from '../platform/settings/m
 import type { ReaderOpen } from '../session/reader.ts';
 import { state } from '../state/signals.ts';
 import type { NetworkState } from './network-state.ts';
-import { createReaderSession, type ReaderState, verifiedEfs } from './reader-state.ts';
+import {
+  createReaderSession,
+  READER_POOL_CAP,
+  type ReaderState,
+  verifiedEfs,
+} from './reader-state.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -197,6 +202,147 @@ describe('createReaderSession', () => {
     await tick();
     expect(verifiedEfs(session.state.get())).toBe(fast.efs);
     expect(slow.pin).not.toHaveBeenCalled();
+    scope.dispose();
+  });
+});
+
+/** A configured network that is its own drive: its own id, chain and deployment. */
+function drive(id: string, rpcUrl = `https://${id}.example/`): NetworkState {
+  const definition: NetworkDefinition = {
+    ...DEFINITION,
+    id,
+    label: id,
+    deployment: `deployments/${id}.json`,
+  };
+  const network: EffectiveNetwork = {
+    definition,
+    rpcs: [{ url: rpcUrl, enabled: true }],
+    ipfsGateways: [],
+    arweaveGateways: [],
+    swarmGateways: [],
+    customized: { rpcs: false, gateways: false },
+  };
+  return { status: 'CONFIGURED', network, endpointLabel: new URL(rpcUrl).origin };
+}
+
+/** A pool over drives whose SDK instances (one per open) are kept by network id, with their aborts. */
+function pool(cap?: number) {
+  const network = state<NetworkState>({ status: 'NONE' });
+  const scope = createScope();
+  const made: { id: string; efs: Efs; pin: ReturnType<typeof vi.fn>; signal: AbortSignal }[] = [];
+  const openReader = vi.fn(async (n: EffectiveNetwork, _b: string, signal: AbortSignal) => {
+    const { efs, pin } = fakeEfs([]);
+    made.push({ id: n.definition.id, efs, pin, signal });
+    return { status: 'READY', efs } as ReaderOpen;
+  });
+  const session = createReaderSession(network, 'https://site.example/', scope, {
+    load: async () => ({
+      openReader,
+      withLensList: (d: unknown) => d,
+      ALLOWED_LOCATION_SCHEMES: ['ipfs', 'ar', 'bzz', 'data', 'web3'],
+    }),
+    ...(cap === undefined ? {} : { cap }),
+  });
+  const opens = (id: string) => made.filter((m) => m.id === id);
+  const go = async (id: string) => {
+    network.set(drive(id));
+    await tick();
+    await tick();
+  };
+  return { network, scope, session, openReader, made, opens, go };
+}
+
+describe('the reader pool', () => {
+  it('states its cap, with its reason beside it', () => {
+    expect(READER_POOL_CAP).toBe(4);
+  });
+
+  it('keeps a drive pinned: going back is in view at once, with no second open or pin', async () => {
+    const { network, session, opens, go, scope } = pool();
+    await go('a');
+    const a = opens('a')[0];
+    expect(verifiedEfs(session.state.get())).toBe(a?.efs);
+    await go('b');
+    expect(verifiedEfs(session.state.get())).toBe(opens('b')[0]?.efs);
+    // Back to a: the same instance, in view in the same task (no OPENING in between).
+    network.set(drive('a'));
+    expect(verifiedEfs(session.state.get())).toBe(a?.efs);
+    await tick();
+    expect(opens('a')).toHaveLength(1);
+    expect(a?.pin).toHaveBeenCalledTimes(1);
+    scope.dispose();
+  });
+
+  it('a drive never opened is OPENING at once, never the drive left behind', async () => {
+    const { network, session, go, scope } = pool();
+    await go('a');
+    network.set(drive('b'));
+    expect(session.state.get()).toEqual({ status: 'OPENING' });
+    scope.dispose();
+  });
+
+  it('pushes out the drive longest out of view beyond its cap, and aborts its session', async () => {
+    const { opens, go, scope } = pool(2);
+    await go('a');
+    await go('b');
+    await go('a');
+    await go('c');
+    // b was out of view longest (a came back after it): b goes, a stays.
+    expect(opens('b')[0]?.signal.aborted).toBe(true);
+    expect(opens('a')[0]?.signal.aborted).toBe(false);
+    await go('a');
+    expect(opens('a')).toHaveLength(1);
+    await go('b');
+    expect(opens('b')).toHaveLength(2);
+    scope.dispose();
+  });
+
+  it('never pushes out the drive in view, even at a cap of one', async () => {
+    const { session, opens, go, scope } = pool(1);
+    await go('a');
+    await go('b');
+    expect(opens('a')[0]?.signal.aborted).toBe(true);
+    expect(verifiedEfs(session.state.get())).toBe(opens('b')[0]?.efs);
+    scope.dispose();
+  });
+
+  it('a drive whose endpoints change is opened again, and its old session aborted', async () => {
+    const { network, opens, go, scope } = pool();
+    await go('a');
+    network.set(drive('a', 'https://other.example/'));
+    await tick();
+    await tick();
+    expect(opens('a')).toHaveLength(2);
+    expect(opens('a')[0]?.signal.aborted).toBe(true);
+    scope.dispose();
+  });
+
+  it('a drive left mid-open keeps opening in the pool, and is in view pinned when back', async () => {
+    const { network, session, opens, go, scope } = pool();
+    network.set(drive('a'));
+    await tick();
+    await go('b');
+    await tick();
+    expect(opens('a')[0]?.signal.aborted).toBe(false);
+    network.set(drive('a'));
+    expect(verifiedEfs(session.state.get())).toBe(opens('a')[0]?.efs);
+    scope.dispose();
+  });
+
+  it("journalEfs: the pool's instance when it holds the drive, else one opened and not kept", async () => {
+    const { session, opens, go, openReader, scope } = pool();
+    await go('a');
+    const a = drive('a') as Extract<NetworkState, { status: 'CONFIGURED' }>;
+    const b = drive('b') as Extract<NetworkState, { status: 'CONFIGURED' }>;
+    const signal = new AbortController().signal;
+    expect(await session.journalEfs(a.network, signal)).toBe(opens('a')[0]?.efs);
+    expect(openReader).toHaveBeenCalledTimes(1);
+    const other = await session.journalEfs(b.network, signal);
+    expect(other).toBe(opens('b')[0]?.efs);
+    // Opened for the journal only: never pinned, never kept.
+    expect(opens('b')[0]?.pin).not.toHaveBeenCalled();
+    await session.journalEfs(b.network, signal);
+    expect(opens('b')).toHaveLength(2);
     scope.dispose();
   });
 });

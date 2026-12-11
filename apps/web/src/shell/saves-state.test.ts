@@ -414,3 +414,95 @@ describe('createSavesSession', () => {
     expect(needsAttention(progress({ state: 'COMPLETE', final: false }))).toBe(true);
   });
 });
+
+describe('other drives (networks)', () => {
+  const efsA = { name: 'a' } as unknown as Efs;
+  const efsB = { name: 'b' } as unknown as Efs;
+  const pinned = (efs: Efs): ReaderState => ({
+    status: 'PINNED',
+    efs,
+    pin: { kind: 'efs.pin', status: 'VERIFIED' } as never,
+  });
+
+  /** Drive a in view; b's saves are in the same journal, read through b's own instance. */
+  function twoDrives(records: unknown[], onA: SequenceProgress[], onB: SequenceProgress[]) {
+    const reader = state<ReaderState>({ status: 'OFF' });
+    const journal = { openSequences: vi.fn(async () => records), close: vi.fn() };
+    const views = new Map(
+      [
+        [efsA, onA],
+        [efsB, onB],
+      ].map(([efs, listed]) => [
+        efs,
+        {
+          pendingSequences: vi.fn(async () => listed as SequenceProgress[]),
+          // Only a listed save is found again (the chain read, in this fake).
+          reconcileSequence: vi.fn(async (id: string) => {
+            const p = (listed as SequenceProgress[]).find((l) => l.sequenceId === id);
+            if (!p) throw new Error(`no sequence ${id} in this fake journal`);
+            return p;
+          }),
+        },
+      ]),
+    );
+    const bEfs = vi.fn(async () => efsB);
+    const session = createSavesSession(reader, createScope(), {
+      loadJournal: async () => ({ indexedDbJournal: () => journal }) as never,
+      loadActions: async () => ({ openJournal: (efs: Efs) => views.get(efs) }) as never,
+      otherDrives: () => [{ id: 'b', efs: bEfs }],
+    });
+    return { reader, session, views, bEfs };
+  }
+
+  it("counts another drive's open saves from the journal, with no chain reads", async () => {
+    const mine = progress({ sequenceId: `0x${'01'.repeat(32)}`, state: 'PARTIAL' });
+    const there = [
+      progress({ sequenceId: `0x${'02'.repeat(32)}`, state: 'PARTIAL' }),
+      progress({ sequenceId: `0x${'03'.repeat(32)}`, state: 'NOT_STARTED' }),
+    ];
+    const { reader, session, views, bEfs } = twoDrives([{}, {}, {}], [mine], there);
+    reader.set(pinned(efsA));
+    await vi.waitFor(() => expect(session.elsewhere.get()).toEqual([{ drive: 'b', open: 2 }]));
+    // The drive in view keeps its own full list.
+    expect(session.state.get()).toEqual({ status: 'READY', saves: [mine] });
+    expect(bEfs).toHaveBeenCalledTimes(1);
+    expect(views.get(efsB)?.reconcileSequence).not.toHaveBeenCalled();
+  });
+
+  it('asks no other drive anything when every open save is the one in view', async () => {
+    const mine = progress({ state: 'PARTIAL' });
+    const { reader, session, bEfs } = twoDrives([{}], [mine], []);
+    reader.set(pinned(efsA));
+    await vi.waitFor(() => expect(session.state.get().status).toBe('READY'));
+    await tick();
+    expect(bEfs).not.toHaveBeenCalled();
+    expect(session.elsewhere.get()).toEqual([]);
+  });
+
+  it("going back to a drive finds this tab's memory of its saves: drafts and paused sends", async () => {
+    // Saves this fake journal doesn't hold are "not found again" (a warning, by design).
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { reader, session } = twoDrives([], [], []);
+    reader.set(pinned(efsA));
+    await tick();
+    await tick();
+    const p = progress({ state: 'PARTIAL' });
+    const draft = { route: '#/x', link: 'x', text: 'my edit' };
+    session.track(p, draft);
+    // A send that threw, its save not found yet: saving that file stays paused on drive a.
+    const sent = `0x${'09'.repeat(32)}` as const;
+    session.markUnconfirmed({ file: '0xfile', sequenceId: sent });
+    reader.set(pinned(efsB));
+    await tick();
+    await tick();
+    // Another deployment's saves are not this one's.
+    expect(session.draftOf(p.sequenceId)).toBeUndefined();
+    expect(session.unconfirmed.get()).toEqual([]);
+    reader.set(pinned(efsA));
+    await tick();
+    await tick();
+    expect(session.draftOf(p.sequenceId)).toEqual(draft);
+    expect(session.unconfirmed.get()).toEqual([{ file: '0xfile', sequenceId: sent }]);
+    warn.mockRestore();
+  });
+});
