@@ -135,6 +135,8 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
       'The leading choice applies now. You can change your vote at any time.',
     );
     await expect(poll).not.toContainText(/\b(ends|ended|closes|closed|deadline)\b/i);
+    // No verified-human mark beside who asked: a TEST gate on a local chain never has one.
+    await expect(poll.locator('.efs-human-mark')).toHaveCount(0);
     expect(
       await page.evaluate(
         () =>
