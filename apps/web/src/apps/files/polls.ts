@@ -3,19 +3,91 @@
 // pane is shown, and the view a folder's link opens on), so where polls live is decided here only.
 //
 // The convention (a client convention, not a protocol rule; PM 2026-12-10): a poll is a file entry
-// named `<something>.poll.json`. The one named exactly VIEW_POLL (`view.poll.json`) is the view
-// poll: its winner is the folder's look (themes.md). Every other is a plain poll: its question,
-// choices, counts and vote, and it changes nothing. The Governance pane is built around the list,
-// never around "the poll".
+// named `<something>.poll.json`. A few exact names are setting polls (SETTING_POLLS): the winner
+// of one is one of the place's settings, the same way for each (the same file format, reader and
+// Lens rule; no votes or a tie: the first choice). `view.poll.json` decides the folder's look
+// (themes.md); `wiki.poll.json` its front page, the page the Wiki shows in place of the README.
+// Every other is a plain poll: its question, choices, counts and vote, and it changes nothing.
+// The place's Lens shows one entry per name, so two polls can never claim the same setting. The
+// Governance pane is built around the list, never around "the poll".
 
 import type { FileRef, FolderRow } from '@efs/sdk/files';
+import type { MessageId } from '../../ui/i18n.ts';
 import { VIEW_POLL } from './view-model.ts';
 
 /** A poll file's name ends so; something must come before it. */
 export const POLL_SUFFIX = '.poll.json';
 
-/** What a poll's winner changes: the folder's look (its view poll), or nothing (a plain poll). */
-export type PollDecides = 'look';
+/** The front-page poll: its winner (a revision of a Markdown file) is what the Wiki shows. */
+export const WIKI_POLL = 'wiki.poll.json';
+
+/** What a setting poll's winner is: the folder's look, or its front page. */
+export type PollDecides = 'look' | 'front-page';
+
+/** One setting a poll can decide. A new one is a row here, and a consumer that reads its winner. */
+export interface SettingPoll {
+  readonly decides: PollDecides;
+  /** The place's own file entry by exactly this name is the poll. */
+  readonly name: string;
+  /** Its title in Governance. */
+  readonly title: MessageId;
+  /** "What it decides", among its facts. */
+  readonly what: MessageId;
+  /** Why the winner is the one that applies: most votes, a tie, or no votes. */
+  readonly decided: Readonly<Record<'votes' | 'tie' | 'no-votes', MessageId>>;
+  /**
+   * Its one quiet line when it isn't shown in full: in the folder's own words ('folder', the
+   * look's, as before), or naming its file as a plain poll's does ('named').
+   */
+  readonly notices: 'folder' | 'named';
+}
+
+/** The setting polls, in the order Governance shows them (before the plain polls). */
+export const SETTING_POLLS: readonly SettingPoll[] = [
+  {
+    decides: 'look',
+    name: VIEW_POLL,
+    title: 'files.poll.title',
+    what: 'files.poll.decides.look',
+    decided: {
+      votes: 'files.poll.decided.votes',
+      tie: 'files.poll.decided.tie',
+      'no-votes': 'files.poll.decided.none',
+    },
+    notices: 'folder',
+  },
+  {
+    decides: 'front-page',
+    name: WIKI_POLL,
+    title: 'files.poll.frontPage.title',
+    what: 'files.poll.decides.frontPage',
+    decided: {
+      votes: 'files.poll.frontPage.decided.votes',
+      tie: 'files.poll.frontPage.decided.tie',
+      'no-votes': 'files.poll.frontPage.decided.none',
+    },
+    notices: 'named',
+  },
+];
+
+/** A setting's row. */
+export function settingPoll(decides: PollDecides): SettingPoll {
+  const row = SETTING_POLLS.find((s) => s.decides === decides);
+  if (!row) throw new Error(`no setting poll for ${decides}`);
+  return row;
+}
+
+/**
+ * A place's own file entry for a setting's poll (by its exact name), from the rows the listing
+ * read in the place Lens: the one entry that may decide the setting there.
+ */
+export function settingRow(
+  rows: readonly FolderRow[],
+  decides: PollDecides,
+): FolderRow | undefined {
+  const name = settingPoll(decides).name;
+  return rows.find((r) => r.kind === 'file' && r.target?.kind === 'file' && r.name === name);
+}
 
 /** One poll at a place: its entry, and what its winner decides, if anything. */
 export interface PlacePoll {
@@ -24,7 +96,7 @@ export interface PlacePoll {
   /** Whose entry the place shows at that name: the poll's asker. */
   readonly author: FolderRow['author'];
   readonly file: FileRef;
-  /** Set for the view poll only: its winner is the folder's look. */
+  /** Set for a setting poll only (SETTING_POLLS): the setting its winner is. */
   readonly decides?: PollDecides;
 }
 
@@ -34,11 +106,12 @@ export function pollStem(name: string): string {
 }
 
 /**
- * The polls at a place, in the order shown: the view poll first, then the others by name (code
- * point order, the same in every language). Empty: the place has no poll (Governance stays hidden).
+ * The polls at a place, in the order shown: the setting polls first (in SETTING_POLLS' order),
+ * then the plain polls by name (code point order, the same in every language). Empty: the place
+ * has no poll (Governance stays hidden).
  *
  * `rows`: the place's own entries as the Files listing read them, in the place Lens (the read the
- * listing and the view poll already use; nothing more is read here).
+ * listing and the setting polls already use; nothing more is read here).
  */
 export function pollsAt(rows: readonly FolderRow[]): readonly PlacePoll[] {
   // WHERE polls are looked for: the place's own entries. The PM may move them to a `governance/`
@@ -46,30 +119,30 @@ export function pollsAt(rows: readonly FolderRow[]): readonly PlacePoll[] {
   // order and every caller stay as they are. (Those entries aren't in the place's listing, so the
   // move also hands this function that sub-folder's listing, read in the same place Lens.)
   const listed = rows;
-  const polls = listed.flatMap((r): PlacePoll[] =>
-    r.kind === 'file' &&
-    r.target?.kind === 'file' &&
-    r.name.endsWith(POLL_SUFFIX) &&
-    r.name.length > POLL_SUFFIX.length
-      ? [
-          {
-            name: r.name,
-            author: r.author,
-            file: r.target,
-            ...(r.name === VIEW_POLL ? { decides: 'look' as const } : {}),
-          },
-        ]
-      : [],
-  );
+  const polls = listed.flatMap((r): PlacePoll[] => {
+    if (
+      r.kind !== 'file' ||
+      r.target?.kind !== 'file' ||
+      !r.name.endsWith(POLL_SUFFIX) ||
+      r.name.length <= POLL_SUFFIX.length
+    )
+      return [];
+    const setting = SETTING_POLLS.find((s) => s.name === r.name);
+    return [
+      {
+        name: r.name,
+        author: r.author,
+        file: r.target,
+        ...(setting ? { decides: setting.decides } : {}),
+      },
+    ];
+  });
+  // A setting poll ranks by its row in the table; every plain poll after them.
+  const rank = (p: PlacePoll): number =>
+    p.decides === undefined
+      ? SETTING_POLLS.length
+      : SETTING_POLLS.findIndex((s) => s.decides === p.decides);
   return polls.sort((a, b) =>
-    a.decides !== b.decides
-      ? a.decides === 'look'
-        ? -1
-        : 1
-      : a.name < b.name
-        ? -1
-        : a.name > b.name
-          ? 1
-          : 0,
+    rank(a) !== rank(b) ? rank(a) - rank(b) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
   );
 }
