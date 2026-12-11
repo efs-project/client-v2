@@ -318,14 +318,24 @@ main.efs-main {
 /* The network's name is drawn whole: a local chain's "(Local)" must never be cut away, so it
    can't read as the real network (PM 2026-12-11). Only the words around it (" · Local anvil",
    " · connecting to …") end in an ellipsis, each at most 20ch. The spaces are kept (pre), as an
-   inline-block would drop its leading one. */
+   inline-block would drop its leading one.
+   The indicator is one width in every state: those words always take 20ch, and the spinner the
+   icon's 1.25em. The wallet button sits just before it in the header's end-aligned cluster, so
+   any change of width moved Connect: by 76 px as "connecting to Example RPC…" became "Example
+   RPC" (a press across that moment lost its mouse-up, CI run 48784631069). */
 .efs-network-text {
   white-space: nowrap;
 }
 
+.efs-network-indicator > [slot="start"] {
+  display: inline-flex;
+  justify-content: center;
+  inline-size: 1.25em;
+}
+
 .efs-network-rest {
   display: inline-block;
-  max-inline-size: 20ch;
+  inline-size: 20ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: pre;

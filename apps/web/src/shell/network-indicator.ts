@@ -3,9 +3,10 @@
 // network settings, where the details are.
 
 import { EfsElement, html, nothing } from '../ui/element.ts';
-import type { MessageId, Translator } from '../ui/i18n.ts';
+import type { Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import type { AppIcon } from '../ui/wa/icon-ids.ts';
+import type { IndicatorMessage } from './indicator-states.ts';
 import { type NetworkState, networkName } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
 
@@ -22,7 +23,8 @@ type Variant = 'neutral' | 'success' | 'warning' | 'danger';
 export interface IndicatorView {
   readonly variant: Variant;
   readonly icon: AppIcon;
-  readonly message: MessageId;
+  /** One of INDICATOR_STATES' messages (indicator-states.ts), each drawn in the same box. */
+  readonly message: IndicatorMessage;
   readonly values: Readonly<Record<string, string>>;
   /** True while the session is still opening or pinning. */
   readonly busy?: boolean;
