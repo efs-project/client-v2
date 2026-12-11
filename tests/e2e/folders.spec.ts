@@ -294,6 +294,10 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     });
     chain.step('anvil #0 names guide/Gone.txt and removes it; anvil #6 names guide/Mine.txt');
     const hash = () => new URL(page.url()).hash;
+    // Each step ends once every view's reads have answered (writes.md): the path's own (its names,
+    // then "Also called"), and the folder tree's, which reads the drive's root the first time a
+    // path shows. Moving on sooner leaves a read to start in one run and not another.
+    const settled = () => expect(page.locator('[data-reading]')).toHaveCount(0);
     const go = (to: string) =>
       page.evaluate((h) => {
         location.hash = h;
@@ -307,6 +311,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await expect.poll(hash).toBe('#/files/notes/');
     await expect(notNamed).toHaveText(/Nothing is named\W+notes\W+at\W+\/files\/\W+so this is/);
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
+    await settled();
     chain.step(
       '#/files/notes (an old form, a path nobody registered): files/notes/ opens, saying nothing is named notes at /files/',
     );
@@ -315,6 +320,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await go('#/cars/tesla');
     await expect.poll(hash).toBe('#/cars/tesla/');
     await expect(notNamed).toHaveText(/Nothing is named\W+tesla\W+at\W+\/cars\//);
+    await settled();
     chain.step('#/cars/tesla: cars/tesla/ opens');
 
     // A word the grammar refuses, without the slash: a name at the root, not there, and no path
@@ -324,12 +330,14 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
       /Nothing named\W+Straße\W+is on this path/,
     );
     await expect.poll(hash).toBe('#/Stra%C3%9Fe');
+    await settled();
     chain.step('#/Straße: no name Straße at the root, and no path of that word: said so');
 
     // A hidden name: hidden for the reader, so the sub-path opens, said not named there.
     await go('#/guide/Gone.txt');
     await expect.poll(hash).toBe('#/guide/gone.txt/');
     await expect(notNamed).toHaveText(/Nothing is named\W+Gone\.txt\W+at\W+\/guide\//);
+    await settled();
     chain.step(
       '#/guide/Gone.txt (removed by #0): guide/gone.txt/ opens, saying Gone.txt is not there',
     );
@@ -349,6 +357,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     );
     await expect(row(page, 'Mine.txt')).toHaveCount(0);
     await expect(text).toHaveCount(0);
+    await settled();
     chain.step(
       "#/@[#6, #0]/guide/Mine.txt: not applied; in the reader's view Mine.txt isn't there, so guide/mine.txt/ (the @ kept), saying so",
     );
@@ -357,12 +366,18 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await go('#/guide/');
     await expect(notNamed).toHaveCount(0);
     await expect(row(page, 'Mine.txt')).toHaveCount(0);
-    await press(
-      page.locator('efs-files-tree wa-tree-item[data-action="path"][data-open="guide/mine.txt"]'),
+    // The opened paths sit under the drive's root, never beside it.
+    const placed = page.locator(
+      'efs-files-tree wa-tree-item.efs-drive-in-view wa-tree-item[data-action="path"][data-open="guide/mine.txt"]',
     );
+    await expect(page.locator('efs-files-tree wa-tree > wa-tree-item.efs-tree-path')).toHaveCount(
+      0,
+    );
+    await press(placed);
     await expect.poll(hash).toBe('#/guide/mine.txt/');
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     await expect(notNamed).toHaveCount(0);
+    await settled();
     chain.step("#/guide/, then the tree's /guide/mine.txt/: no line about the name either time");
 
     // A name under a path nobody registered, the parent's read refused by the node: Try again, the
@@ -378,6 +393,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await press(outcome.getByRole('button', { name: 'Try again' }));
     await expect.poll(hash).toBe('#/zzfresh/place/');
     await expect(notNamed).toHaveText(/Nothing is named\W+place\W+at\W+\/zzfresh\//);
+    await settled();
     chain.step(
       "#/zzfresh/place with the parent's read refused: Try again, the link kept; once it answers, zzfresh/place/",
     );
@@ -393,6 +409,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await press(outcome.getByRole('button', { name: 'Try again' }));
     await expect.poll(hash).toBe('#/guide/nope.txt/');
     await expect(notNamed).toHaveText(/Nothing is named\W+Nope\.txt\W+at\W+\/guide\//);
+    await settled();
     chain.step(
       '#/guide/Nope.txt with the node refusing reads: Try again, the link kept; once it answers, guide/nope.txt/',
     );
@@ -409,6 +426,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
       'true',
     );
     await chain.idle(500);
+    await settled();
     chain.step('The start link #/Guide, loaded fresh: guide/ on its Overview');
   } finally {
     await chain.finish();

@@ -111,7 +111,16 @@ export class EfsFilesTree extends EfsElement {
     // The trail: every folder on it opens (and is read), so the folder on screen shows selected.
     // Only once the person browses: until then the tree reads nothing.
     effect(scope, () => {
-      const keys = trailKeys(this.nav.path.get(), this.nav.base.get());
+      // A shared path is shown under its drive's root (render), so the root opens for it: read
+      // once per session, when a path is first shown (by updated(), as any open unread node is),
+      // never again by moving between paths. A failed read waits for the person's Try again, so
+      // which reads happen never depends on when a path changes.
+      const base = this.nav.base.get();
+      if (base?.kind === 'path') {
+        if (this.nav.browsing.get()) queueMicrotask(() => this.#setExpanded(ROOT, true));
+        return;
+      }
+      const keys = trailKeys(this.nav.path.get(), base);
       if (!keys || !this.nav.browsing.get()) return;
       queueMicrotask(() => {
         const open = new Set(this.#expanded.get());
@@ -151,6 +160,16 @@ export class EfsFilesTree extends EfsElement {
   override updated(): void {
     const nodes = this.#nodes.get();
     const due = [...this.#expanded.get()].filter((k) => this.#placed.has(k) && !nodes.has(k));
+    // While an open node it shows is unread, or a read or "More" runs: `data-reading` on the
+    // element, as the other views have it, so anything waiting for it to settle (a test) waits for
+    // exactly this.
+    const busy = [...nodes.values()].some(
+      (n) => n.phase === 'loading' || (n.phase === 'page' && n.more.status === 'loading'),
+    );
+    this.toggleAttribute(
+      'data-reading',
+      verifiedEfs(this.host.reader.get()) !== undefined && (due.length > 0 || busy),
+    );
     if (due.length > 0)
       queueMicrotask(() => {
         for (const key of due) this.#read(key);
@@ -336,12 +355,16 @@ export class EfsFilesTree extends EfsElement {
     label: string,
     current: string | undefined,
     icon: 'folder' | 'house' | 'hard-drive' = 'folder',
+    /** More nodes under this one, after its folders: the root's opened shared paths. */
+    below: readonly unknown[] = [],
   ): unknown {
     const t = this.host.translator.t.bind(this.host.translator);
     this.#placed.set(key, at);
     const view = treeView(this.#nodes.get().get(key));
     const expanded = this.#expanded.get().has(key);
     const own = (e: Event) => e.target === e.currentTarget;
+    // A folder read with no folders of its own is a leaf, unless something else sits below it.
+    const leaf = (v: ReturnType<typeof treeView>) => v.leaf && below.length === 0;
     let tail: unknown = nothing;
     switch (view.tail.kind) {
       case 'loading':
@@ -387,7 +410,7 @@ export class EfsFilesTree extends EfsElement {
       data-key=${key}
       data-name=${label}
       class=${icon === 'hard-drive' ? 'efs-tree-folder efs-drive efs-drive-in-view' : 'efs-tree-folder'}
-      ?expanded=${expanded && !view.leaf}
+      ?expanded=${expanded && !leaf(view)}
       ?selected=${key === current}
       @wa-expand=${(e: Event) => {
         if (!own(e)) return;
@@ -398,7 +421,7 @@ export class EfsFilesTree extends EfsElement {
         // A node read as a leaf loses its expander, and Web Awesome reports that as a collapse:
         // the person didn't close it, so it stays open. Otherwise a root with no folders in a
         // guest's Lens stays shut, and never read again, once connecting shows the person's own.
-        if (own(e) && !treeView(this.#nodes.get().get(key)).leaf) this.#setExpanded(key, false);
+        if (own(e) && !leaf(treeView(this.#nodes.get().get(key)))) this.#setExpanded(key, false);
       }}
     >
       ${appIcon(icon)}
@@ -414,13 +437,16 @@ export class EfsFilesTree extends EfsElement {
           current,
         );
       })}
-      ${tail}
+      ${tail} ${below}
     </wa-tree-item>`;
   }
 
   /**
-   * A shared path the person opened, beside the root: it opens the path, and holds the opened paths
-   * below it. Always shown open: it lists only what was opened here, never a read.
+   * A shared path the person opened, under its drive's root (never beside it): one node per opened
+   * path, labelled with its words below the opened path above it (pathForest). It opens the path,
+   * and holds the opened paths below it. Shown open when it holds any: it lists only what was
+   * opened here, never a read. (A place's own sub-folders, once a place can list them, go here
+   * beside `node.children`.)
    */
   #pathItem(node: PathNode, current: string | undefined): unknown {
     const key = pathKey(node.path.words);
@@ -538,7 +564,14 @@ export class EfsFilesTree extends EfsElement {
       @wa-selection-change=${this.#onSelect}
     >
       ${before.map((d) => this.#driveItem(d))}
-      ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, rootName, current, 'hard-drive')}
+      ${this.#item(
+        ROOT,
+        { folder: rootFolder(efs), path: [] },
+        rootName,
+        current,
+        'hard-drive',
+        pathForest(this.nav.paths.get()).map((node) => this.#pathItem(node, current)),
+      )}
       ${this.nav.homes
         .get()
         .map((home) =>
@@ -550,7 +583,6 @@ export class EfsFilesTree extends EfsElement {
             'house',
           ),
         )}
-      ${pathForest(this.nav.paths.get()).map((node) => this.#pathItem(node, current))}
       ${walked ? this.#above(walked, current) : nothing}
       ${after.map((d) => this.#driveItem(d))}
     </wa-tree>`;

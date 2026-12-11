@@ -138,14 +138,18 @@ async function reset(): Promise<void> {
   console.log('State cleared. The next pnpm dev starts a fresh chain.');
 }
 
+/** The files network's name in the Humanode demos (a local chain, never the real Testnet 5). */
+const HUMANODE_FILES_LABEL = 'Humanode Testnet 5 (local stand-in)';
+
 function devConfig(
   chainId: number,
   ledger: string,
   rpcUrl: string,
   devAccounts: readonly Persona[],
   countRpcUrl?: string,
+  /** The files network's name (the drive's, the tree root's); else "Local dev chain N". */
+  label = `Local dev chain ${chainId}`,
 ): { readonly config: unknown; readonly label: string } {
-  const label = `Local dev chain ${chainId}`;
   return {
     label,
     config: {
@@ -265,6 +269,8 @@ async function start(
     chain.rpcUrl,
     personas,
     countChain?.rpcUrl,
+    // The Humanode demos stand in for Humanode Testnet 5, named as the count chain's stand-in is.
+    demo === 'humanode' ? HUMANODE_FILES_LABEL : undefined,
   );
   const files = new Map<string, string>([
     ['/efs.config.json', JSON.stringify(config, null, 2)],
