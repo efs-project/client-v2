@@ -1636,6 +1636,7 @@ export class EfsFilesPreview extends EfsElement {
         .efs=${efs}
         .subject=${target.subject}
         .lens=${this.#viewLens(efs, link)}
+        .lensFromLink=${link.lens !== undefined}
         .edits=${this.tagEdits}
       ></efs-files-file-tags>
       <efs-files-file-versions
