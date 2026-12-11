@@ -19,13 +19,6 @@ import type { OwnerScope } from '../platform/scope.ts';
 /** The custom property on the root that app.css turns into `scroll-padding-block-start`. */
 export const STICKY_INSET = '--efs-sticky-inset';
 
-/**
- * Dispatched (bubbling) by whatever puts a part into the stack or takes one out where neither the
- * page nor a part already in it changes size: the pane host, when the panes change arrangement
- * (a tab strip coming or going).
- */
-export const STICKY_STACK_EVENT = 'efs-sticky-stack';
-
 /** The parts of the stack, top to bottom; each sticks just under the ones before it. */
 function stackOf(page: Element): Element[] {
   // <wa-page>'s own banner, header and subheader parts are what stick (and what it measures for
@@ -56,9 +49,10 @@ function sizeOf(parts: Iterable<Element>): number {
  * summed), so any of them changing size measures again, in the frame it changes. `settle` is for
  * the owner to call after rendering (a render may have put in a part, or changed one only for a
  * moment): it brings in any new part and has the observer measure the whole stack at the next
- * frame, whatever changed or didn't. A {@link STICKY_STACK_EVENT} from inside the page does the
- * same. Focus moving within the page measures at once too, since the browser scrolls the control
- * into view before the next frame, then settles.
+ * frame, whatever changed or didn't. The tab strip comes and goes with the panes' arrangement,
+ * which changes only as the width does, and the observer reports the page's new size. Focus moving
+ * within the page measures at once too, since the browser scrolls the control into view before
+ * the next frame, then settles.
  */
 export function followStickyInset(page: Element, scope: OwnerScope): { settle(): void } {
   const root = document.documentElement;
@@ -91,7 +85,6 @@ export function followStickyInset(page: Element, scope: OwnerScope): { settle():
     observer.observe(page);
   };
   observer.observe(page);
-  page.addEventListener(STICKY_STACK_EVENT, settle, { signal: scope.signal });
   page.addEventListener(
     'focusin',
     () => {
