@@ -1,20 +1,32 @@
-// The File Browser app: the OS's first app. Its default layout reproduces v1's three panes
-// (overview / entries / preview) as plain data, so a configurable layout later is a settings
-// change. Loaded lazily by the shell; everything it starts belongs to the scope it is given.
+// The File Browser app: the OS's first app. Its panes, in order (James, 2026-12-10: dedicated
+// panes for anything important): Overview, Wiki, Governance, Files, Preview, as plain data, so a
+// configurable layout later is a settings change. Each pane is one ViewDescriptor whose element
+// loads its own data, so a pane defined by a folder's config could stand in for a built-in one
+// later. A pane with nothing to show isn't shown (`hidden`). Loaded lazily by the shell;
+// everything it starts belongs to the scope it is given.
 
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppEntry, AppHost, AppMount, PaneLayout, ViewDescriptor } from '../../shell/apps.ts';
+import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { type Composer, createComposer } from './compose.ts';
 import { registerFilesElements } from './define.ts';
-import type { ShownListing } from './folder-model.ts';
+import {
+  type ListingState,
+  lookLens,
+  notFolder,
+  readmeRow,
+  type ShownListing,
+} from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
-import { openingView } from './link-view.ts';
+import type { EfsFilesGovernance, PlaceWinner, PollSource } from './governance.ts';
+import { type FolderParts, openingView } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
-import { createFolderNav, type FolderNav, landedFromStart } from './navigation.ts';
-import { type ObjectKindState, objectKindState } from './object-kind.ts';
+import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
+import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
+import { pollRow } from './poll-model.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
@@ -23,22 +35,35 @@ import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
 import type { EfsFilesTree } from './tree.ts';
 import type { EfsFilesView, FilesViewKind } from './views.ts';
+import type { EfsFilesWiki } from './wiki.ts';
 import type { EfsFilesWord } from './word.ts';
 
+/** The panes, by their stable ids, in order. */
 const DEFAULT_LAYOUT: PaneLayout = {
-  panes: [{ view: 'overview' }, { view: 'entries' }, { view: 'preview' }],
+  panes: [
+    { view: 'overview' },
+    { view: 'wiki' },
+    { view: 'governance' },
+    { view: 'files' },
+    { view: 'preview' },
+  ],
 };
 
 /**
- * Minimum widths side by side, in rem. Entries: a file name of about 24 characters on one line with
- * its kind and size beside it. 15 + 26 + 18 = 59 rem and two 4px dividers fit beside the navigation
- * at 1280 px, not at 1024 px, where the panes are tabs. Entries is the list (it keeps its own width); the Overview and
- * the Preview read, and share what is left (pane-host.ts, Material 3's fixed and flexible panes).
+ * Minimum widths side by side, in rem. Files: a file name of about 24 characters on one line with
+ * its kind and size beside it. Where they don't all fit, the first ones share a pane as tabs
+ * (pane-widths.ts): at 1280 px beside the navigation (about 61 rem), Overview, Wiki and Governance
+ * share one (16 rem, their widest) beside Files (26) and the Preview (18), with two 4px dividers;
+ * Overview and Files alone sit side by side down to 1024 px.
  */
-const PREVIEW_RESTS: ReadonlySet<string> = new Set(['preview']);
-const NOTHING_RESTS: ReadonlySet<string> = new Set();
+const MIN_REM = { overview: 15, wiki: 16, governance: 16, files: 26, preview: 18 } as const;
 
-const MIN_REM = { overview: 15, entries: 26, preview: 18 } as const;
+/**
+ * The prose panes' cap side by side, in rem: a 70ch line (app.css) and the pane's padding. Never
+ * more than they can use (James, 2026-12-10: Files sat narrow beside empty space): Files beside
+ * the Preview keeps 412 px and the Preview takes the rest; without a Preview, Files does.
+ */
+const PROSE_MAX_REM = 42;
 
 /**
  * What the panes share: where the person is, the route's link, what kind of thing it names, and
@@ -51,10 +76,10 @@ interface Shared {
   readonly link: ReadonlySignal<LinkState>;
   readonly object: ObjectKindState;
   readonly composer: Composer;
-  /** What the Entries pane lists now: the Overview finds the folder's README in it. */
+  /** What the Files pane lists now: the other panes find the folder's README and poll in it. */
   readonly shown: Signal.State<ShownListing | undefined>;
   /**
-   * The tag or address the Entries pane lists instead of a folder: the route's, or the one a row
+   * The tag or address the Files pane lists instead of a folder: the route's, or the one a row
    * was opened from while that row's link is open (the list stays beside its Preview).
    */
   readonly place: ReadonlySignal<PlaceLink | undefined>;
@@ -68,11 +93,16 @@ interface Shared {
   readonly tagEdits: ReadonlySignal<number>;
   /** Opens a tag's own list: for one word, the plain tag rather than its word's page. */
   readonly openTag: (words: readonly string[]) => void;
-  /** Set by the Overview while the folder on screen shows its theme. */
-  readonly themed: Signal.State<boolean>;
+  /**
+   * What the folder's poll chose, for the place it chose it in: set by the Governance pane, read
+   * by the Wiki for its theme. The one way between the two.
+   */
+  readonly winner: Signal.State<PlaceWinner | undefined>;
+  /** The folder page on screen, when it is a folder (a shared path counts; a tag's list doesn't). */
+  readonly folderPage: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined>;
 }
 
-/** The Overview pane: the folder's README, or its summary. */
+/** The Overview pane: the folder's short summary, and "Write a README" where it has none. */
 function overview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   const element = document.createElement('efs-files-overview') as EfsFilesOverview;
   element.host = host;
@@ -81,7 +111,42 @@ function overview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement
   element.place = shared.place;
   element.trail = shared.trail;
   element.composer = shared.composer;
-  element.themed = shared.themed;
+  element.start(scope);
+  return element;
+}
+
+/** The Wiki pane: the folder's README, in its own area, in the look its poll chose. */
+function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
+  const element = document.createElement('efs-files-wiki') as EfsFilesWiki;
+  element.host = host;
+  element.nav = shared.nav;
+  element.shown = shared.shown;
+  element.place = shared.place;
+  element.winner = shared.winner;
+  element.start(scope);
+  return element;
+}
+
+/**
+ * The Governance pane: the folder's poll, handed only what it shows (which poll, read where) and
+ * where its winner goes, so a separate Vote app later is a move.
+ */
+function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
+  const element = document.createElement('efs-files-governance') as EfsFilesGovernance;
+  element.host = host;
+  element.source = computed<PollSource | undefined>(() => {
+    const s = shared.folderPage.get();
+    const efs = verifiedEfs(host.reader.get());
+    const row = s ? pollRow(s.rows) : undefined;
+    if (!s || !efs || row?.target?.kind !== 'file') return undefined;
+    return {
+      efs,
+      place: parentKey(s.folder),
+      file: row.target,
+      lens: lookLens(efs, s.folder, s.rows, readerOf(host)),
+    };
+  });
+  element.winner = shared.winner;
   element.start(scope);
   return element;
 }
@@ -113,7 +178,7 @@ function tree(host: AppHost, nav: FolderNav, trail: TrailState, scope: OwnerScop
 }
 
 /**
- * The Entries pane: a folder's listing, a tag's (or an address's) list, or a word's page (a
+ * The Files pane: a folder's listing, a tag's (or an address's) list, or a word's page (a
  * one-word tag). All stay mounted; the listing reads nothing while it's hidden.
  */
 function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
@@ -191,11 +256,17 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   element.composer = shared.composer;
   element.tagEdits = shared.tagEdits;
   element.openTag = shared.openTag;
-  const link = shared.link;
-  element.target = link;
-  // Shared links are normalized (e.g. uppercase hex) to the SDK's canonical form, in place; so are
-  // tag paths, folded by the SDK (a typed /Cars/Tesla shows as /cars/tesla), so a copied link is
-  // the canonical one.
+  element.target = shared.link;
+  element.start(scope);
+  return element;
+}
+
+/**
+ * Shared links are normalized (e.g. uppercase hex) to the SDK's canonical form, in place; so are
+ * tag paths, folded by the SDK (a typed /Cars/Tesla shows as /cars/tesla), so a copied link is the
+ * canonical one. The app's, not a pane's: a tag's link is normalized with no Preview shown.
+ */
+function canonicalLinks(host: AppHost, link: ReadonlySignal<LinkState>, scope: OwnerScope): void {
   effect(scope, () => {
     const now = link.get();
     const location = host.location.get();
@@ -208,8 +279,6 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
       queueMicrotask(() => host.openLink(canonical, { replace: true }));
     }
   });
-  element.start(scope);
-  return element;
 }
 
 export const entry: AppEntry = {
@@ -253,20 +322,34 @@ export const entry: AppEntry = {
       const canonical = p.canonical;
       queueMicrotask(() => plain.set(canonical));
     });
+    const shown = state<ShownListing | undefined>(undefined);
     const shared: Shared = {
       nav,
       trail,
       link,
       object,
       composer,
-      shown: state<ShownListing | undefined>(undefined),
+      shown,
       place,
       opened,
       plain,
       tagEdits: watchTagSaves(host, scope),
       openTag,
-      themed: state(false),
+      winner: state<PlaceWinner | undefined>(undefined),
+      folderPage: computed(() => {
+        const s = shown.get();
+        return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
+      }),
     };
+    canonicalLinks(host, link, scope);
+    // What the folder on screen has a pane for: its poll (Governance), its README (the Wiki).
+    const parts = computed<FolderParts>(() => {
+      const s = shown.get();
+      if (notFolder(place.get())) return 'plain';
+      if (!s || s.phase === 'loading') return 'pending';
+      if (s.phase !== 'page') return 'plain';
+      return pollRow(s.rows) ? 'poll' : readmeRow(s.rows) ? 'readme' : 'plain';
+    });
     // A new file is written where it was started: leaving that place ends the composer (its text
     // stays kept, and the folder's listing offers it back).
     effect(scope, () => {
@@ -283,15 +366,36 @@ export const entry: AppEntry = {
           id: 'overview',
           title: 'files.overview.title',
           minRem: MIN_REM.overview,
+          maxRem: PROSE_MAX_REM,
           create: (s) => overview(host, shared, s),
         },
       ],
       [
-        'entries',
+        'wiki',
         {
-          id: 'entries',
-          title: 'files.entries.title',
-          minRem: MIN_REM.entries,
+          id: 'wiki',
+          title: 'files.wiki.title',
+          minRem: MIN_REM.wiki,
+          maxRem: PROSE_MAX_REM,
+          create: (s) => wiki(host, shared, s),
+        },
+      ],
+      [
+        'governance',
+        {
+          id: 'governance',
+          title: 'files.governance.title',
+          minRem: MIN_REM.governance,
+          maxRem: PROSE_MAX_REM,
+          create: (s) => governance(host, shared, s),
+        },
+      ],
+      [
+        'files',
+        {
+          id: 'files',
+          title: 'files.list.title',
+          minRem: MIN_REM.files,
           role: 'list',
           create: (s) => entries(host, shared, s),
         },
@@ -320,8 +424,9 @@ export const entry: AppEntry = {
       ),
       location: view(host, 'location', nav, place, trail),
       navigation: tree(host, nav, trail, scope),
-      // A link opens on what it names, also on a phone (link-view.ts): a folder on its Entries, a
-      // file on its Preview, the operator's start folder on its Overview.
+      // A link opens on what it names, also on a phone (link-view.ts): a folder on its Files, a
+      // file on its Preview, the operator's start folder on its poll, else its README, else its
+      // Overview.
       linkView: computed(() => {
         const l = link.get();
         const where = host.location.get();
@@ -344,22 +449,38 @@ export const entry: AppEntry = {
             start !== undefined &&
             where.kind === 'realm' &&
             (sameLink(where.link, start) || landedFromStart(nav.startAt.get(), start, where.link)),
+          parts: parts.get(),
         });
       }),
       frontAgain: nav.fronts,
-      // Nothing to preview: no new file being written, and no link, a tag's or an address's
-      // (listed in Entries), or a folder's (the Preview would only say it is a folder). The
-      // same cases as the Preview's own "Select an entry" and "This link is a folder". The
-      // Preview then rests as a strip and the Overview reads in its width.
-      resting: computed(() => {
-        if (composer.current.get()) return NOTHING_RESTS;
+      // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a README at
+      // a folder, Governance without a poll (a tag's or an address's list has neither), and the
+      // Preview with nothing to preview: no new file being written, and no link, a tag's or an
+      // address's (listed in Files), or a folder's (the Preview would only say it is a folder);
+      // the same cases as its own "Select an entry" and "This link is a folder". Nor while a link
+      // is still being resolved (`pending`): shown then hidden again on every folder opened, it
+      // flashed, and moving the panes twice cut off the reads their views had started. It shows
+      // while the banner reopens a draft ("Review changes"), which it takes.
+      hidden: computed(() => {
+        const hidden = new Set<string>();
+        const s = shared.folderPage.get();
+        if (!s || !readmeRow(s.rows)) hidden.add('wiki');
+        if (!s || !pollRow(s.rows)) hidden.add('governance');
         const l = link.get();
-        const resting =
+        const kind = shared.object.kind.get().status;
+        const nothingToPreview =
           l.status === 'none' ||
           l.status === 'topic' ||
           (l.status === 'home' && l.names.length === 0) ||
-          (l.status === 'target' && shared.object.kind.get().status === 'folder');
-        return resting ? PREVIEW_RESTS : NOTHING_RESTS;
+          (l.status === 'target' && (kind === 'folder' || kind === 'pending'));
+        if (
+          nothingToPreview &&
+          !composer.current.get() &&
+          host.saving.reopening.get() === undefined
+        ) {
+          hidden.add('preview');
+        }
+        return hidden;
       }),
     };
   },

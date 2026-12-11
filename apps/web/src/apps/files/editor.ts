@@ -306,7 +306,7 @@ export class EfsFileEditor extends EfsElement {
 
   /**
    * The text takes focus as the editor opens. On a phone the editor can open in a pane tab that
-   * is still being brought to the front (Edit README from the Overview); a hidden textarea can't
+   * is still being brought to the front (Edit README from the Wiki); a hidden textarea can't
    * take focus, so it does once it is shown, unless the person has put focus somewhere since.
    */
   override firstUpdated(): void {

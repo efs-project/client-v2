@@ -122,7 +122,7 @@ export interface FolderNav {
    */
   relist(rows: readonly { readonly subject: string; readonly name: string }[]): void;
   /**
-   * The Overview's "Edit README": the Preview opens its editor on this file (its subject,
+   * The Wiki's "Edit README": the Preview opens its editor on this file (its subject,
    * lowercase) once it shows it as verified text it can edit (edit-ask.ts). `from` is the route's
    * link the ask was made at. One at a time, this tab.
    */

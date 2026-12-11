@@ -1,4 +1,4 @@
-// Which links in a markdown file may be links (markdown-view.ts), shared by the Overview's README
+// Which links in a markdown file may be links (markdown-view.ts), shared by the Wiki's README
 // and the Preview: https: opens apart; an EFS object or revision link the SDK parses opens in the
 // app, in this realm; anything else stays text.
 

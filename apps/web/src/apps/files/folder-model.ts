@@ -21,6 +21,8 @@ import type {
   ParentRef,
 } from '@efs/sdk/files';
 import { ownerOf } from './navigation.ts';
+import { pollRow } from './poll-model.ts';
+import type { PlaceLink } from './topic.ts';
 
 /** The realm's shared root folder, from the pinned deployment: the stand-in start. */
 export function rootFolder(efs: Efs): FolderRef {
@@ -39,6 +41,41 @@ export function placeLens(efs: Efs, folder: ParentRef, reader: string | undefine
     ...(owner ? { owner } : {}),
     base: efs.lens.default,
   });
+}
+
+/**
+ * The tag or address shown in Files when it isn't shown as a folder: a tag that is also a shared
+ * path (its words) is a folder here, with its README, poll and look (PM 2026-12-09).
+ */
+export function notFolder(place: PlaceLink | undefined): PlaceLink | undefined {
+  return place?.status === 'topic' && place.words ? undefined : place;
+}
+
+/** The folder's README: README.md first, else a readme.md in any case. Files only. */
+export function readmeRow(rows: readonly FolderRow[]): FolderRow | undefined {
+  const files = rows.filter((r) => r.kind === 'file' && r.target?.kind === 'file');
+  return (
+    files.find((r) => r.name === 'README.md') ??
+    files.find((r) => r.name.toLowerCase() === 'readme.md')
+  );
+}
+
+/**
+ * The Lens a folder's look is read in: the poll file itself, its choices and the theme they name.
+ * At a shared path anyone may name a `view.poll.json` or a `themes/paper.css`, so all of it is read
+ * from the one author whose poll entry the folder shows (PM 2026-12-09): the poll's content and
+ * what it names can never come from two authors. In a folder or a home, the place's Lens.
+ */
+export function lookLens(
+  efs: Efs,
+  folder: ParentRef,
+  rows: readonly FolderRow[],
+  reader: string | undefined,
+): Lens {
+  const author = pollRow(rows)?.author;
+  return folder.kind === 'path' && author
+    ? efs.lens.from([author])
+    : placeLens(efs, folder, reader);
 }
 
 /** The SDK read the listing needs, injected so tests can replay recorded results. */

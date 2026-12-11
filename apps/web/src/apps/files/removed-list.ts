@@ -68,9 +68,15 @@ export class EfsFilesRemoved extends EfsElement {
     return this;
   }
 
+  /**
+   * Its read stops when it leaves the page, and starts again when it comes back: the pane host
+   * moves a view between arrangements (a pane shown or hidden), and the move disconnects it. The
+   * key guard alone kept it on Loading for good (2026-12-10).
+   */
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#controller?.abort();
+    this.#loaded = undefined;
   }
 
   override updated(): void {

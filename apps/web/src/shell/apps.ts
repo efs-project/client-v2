@@ -48,10 +48,17 @@ export interface ViewDescriptor {
    */
   readonly minRem?: number;
   /**
-   * How the view takes width side by side, as Material 3's panes do: a `list` keeps a width of its
-   * own (the fixed pane, 412 px at large widths, or its minimum if that is wider; the person can
-   * drag it) and a `reading` view takes what is left, shared with the other reading views. A
-   * reading view keeps its own text to a readable line length (app.css). Default `reading`.
+   * The widest the view takes side by side, in rem, when it can't use more (prose: a summary, a
+   * README, a poll, near its 70ch measure). None: it may take whatever the others leave. The
+   * person can still drag it up to this.
+   */
+  readonly maxRem?: number;
+  /**
+   * How the view takes width side by side, as Material 3's list-detail panes do: beside a detail
+   * (a `reading` view with no `maxRem`), a `list` keeps a width of its own (the fixed pane, 412 px,
+   * or its minimum if that is wider; the person can drag it) and the detail takes the rest; with
+   * no detail shown, the list takes the rest. The others share what is left up to their caps
+   * (shell/pane-widths.ts). Default `reading`.
    */
   readonly role?: PaneRole;
   /** Creates the view's element. Called once per pane; the element lives in `scope`. */
@@ -222,7 +229,7 @@ export interface AppMount {
   /** Slotted into the shell's navigation region (the File Browser's tree goes here). */
   readonly navigation?: HTMLElement;
   /**
-   * The view that shows what a realm link names (the File Browser's Preview, or its Entries for a
+   * The view that shows what a realm link names (the File Browser's Preview, or its Files for a
    * folder link). Where panes are tabs (narrow screens), arriving by a link brings this view to
    * the front, once: a signal lets the app say which view only after it knows (undefined: not yet).
    */
@@ -234,12 +241,12 @@ export interface AppMount {
    */
   readonly frontAgain?: ReadonlySignal<number>;
   /**
-   * The views with nothing to show now (the File Browser's Preview while a folder or nothing is
-   * open): side by side each rests as a narrow strip with its title, and its width goes to the
-   * reading views. As tabs, every view keeps its tab. A divider the person has moved stays where
-   * they put it (except beside a resting view, which stays a strip until it has something again).
+   * The views with nothing to show now (the File Browser's Wiki without a README, its Governance
+   * without a poll, its Preview while nothing is previewed): not shown at all, no pane and no tab,
+   * and a view's element is created only when it is first shown. The other panes share the width.
+   * An app never hides how to make what a hidden view would show (the Overview's "Write a README").
    */
-  readonly resting?: ReadonlySignal<ReadonlySet<string>>;
+  readonly hidden?: ReadonlySignal<ReadonlySet<string>>;
   /**
    * What the app shows now, by the name it gives it on screen (a folder's, a file's, a tag's):
    * the shell titles the tab "<name> · EFS". Undefined: just "EFS". Plain text the app has already

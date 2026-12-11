@@ -10,7 +10,7 @@ import { setFiles } from './sdk-files-stub.ts';
 
 customElements.define('efs-files-folder-view', EfsFilesFolderView);
 
-/** The folder area as the Overview fills it (overview.ts), with `theme` adopted (or none). */
+/** The folder area as the Wiki fills it (wiki.ts), with `theme` adopted (or none). */
 async function mount(theme: CSSStyleSheet | undefined): Promise<void> {
   const view = document.querySelector('efs-files-folder-view') as EfsFilesFolderView;
   view.content = html`<article class="efs-readme">

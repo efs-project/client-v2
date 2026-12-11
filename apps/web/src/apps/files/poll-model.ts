@@ -7,7 +7,7 @@
 // - The poll is the folder's own file entry named VIEW_POLL (view-model.ts), read in the folder's
 //   Lens (the same place Lens as its README): whoever curates the folder's default view publishes it.
 // - The winner (most votes; a tie goes to the earliest tied choice; no votes, the first choice) is
-//   the folder's view settings file (efs-view/1): the Overview applies its theme (view-model.ts).
+//   the folder's view settings file (efs-view/1): the Wiki applies its theme (view-model.ts).
 
 import type { FolderRow } from '@efs/sdk/files';
 import type {

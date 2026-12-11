@@ -131,6 +131,81 @@ main.efs-main {
   min-block-size: calc(100dvh - var(--header-height, 0px) - var(--subheader-height, 0px));
 }
 
+/* An app, not a page (James, 2026-12-10: "The UI shouldn't scroll down"): the page is exactly the
+   screen's height, and each pane (or tab panel, where panes are tabs) and the navigation tree
+   scroll on their own. --efs-app-block is what the banner, header and location bar leave (heights
+   <wa-page> measures), never under 16rem: on a short screen with a tall saves banner the page may
+   still scroll. Only where there is room for it: under 30rem wide (a phone) or 30rem tall (a
+   landscape phone, or 200% zoom on a laptop) the page scrolls as a document, with the sticky stack
+   and tab strip below, so content reflows (WCAG 1.4.10). */
+@media (min-width: 30rem) and (min-height: 30rem) {
+  wa-page.efs-page {
+    --efs-app-block: max(
+      16rem,
+      calc(
+        100dvh -
+        var(--banner-height, 0px) -
+        var(--header-height, 0px) -
+        var(--subheader-height, 0px)
+      )
+    );
+  }
+
+  main.efs-main {
+    block-size: var(--efs-app-block);
+    min-block-size: 0;
+  }
+
+  /* The navigation tree: as tall as the main region at most, so a long tree scrolls in place
+     (Web Awesome's own cap counts the banner, which scrolls away, as if it stuck). */
+  wa-page.efs-page::part(menu) {
+    max-block-size: var(--efs-app-block);
+    overscroll-behavior: contain;
+  }
+
+  /* Web Awesome leaves a split's one row `auto` (set inline, hence !important): a nested split's
+     row then grows to its tallest pane's content and the page scrolls. One row, the split's own
+     height, so each pane's body scrolls instead. */
+  wa-split-panel.efs-split {
+    grid-template-rows: minmax(0, 1fr) !important;
+  }
+
+  .efs-pane {
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  .efs-pane-body {
+    min-block-size: 0;
+    overscroll-behavior: contain;
+  }
+
+  /* As tabs: the strip on top, and the active panel scrolling under it. */
+  .efs-pane-tabs {
+    block-size: 100%;
+  }
+
+  .efs-pane-tabs::part(base) {
+    block-size: 100%;
+  }
+
+  .efs-pane-tabs::part(body) {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .efs-pane-tabs > wa-tab-panel {
+    block-size: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .efs-pane-tabs > wa-tab-panel > .efs-pane {
+    block-size: auto;
+    min-block-size: 100%;
+  }
+}
+
 .efs-center {
   align-items: center;
   justify-content: center;
@@ -186,7 +261,7 @@ efs-pane-host {
   max-inline-size: 100%;
 }
 
-/* The pane tabs (Overview, Entries, Preview) fit side by side at 320px, so none is half-hidden
+/* The pane tabs (Overview, Files, Preview) fit side by side at 320px, so none is half-hidden
    under a scroll button (Overview read "erview", PM 2026-11-27): Web Awesome pads a tab 1.5em a
    side, 324px for the three against a 272px strip; at 0.75em they take about 252px. Larger text
    still scrolls the strip, with the active tab kept in view. */
@@ -260,6 +335,8 @@ html {
   flex: 1;
   padding: var(--wa-space-m);
   overflow: auto;
+  /* Nothing sticks inside a pane; a focused control scrolls clear of the pane's edge. */
+  scroll-padding-block: var(--wa-space-xs);
 }
 
 /* As tabs, the tab already names the pane: its title stays only for screen readers' headings. */
@@ -270,19 +347,6 @@ html {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* A pane with nothing to show, side by side (the File Browser's Preview while a folder is open):
-   a strip with its title written down it, never a column of one word per line (PM, 2026-12-08).
-   Its view stays in place and keeps working; only its body is hidden. */
-.efs-pane[data-resting] > .efs-pane-title {
-  writing-mode: vertical-rl;
-  border-block-end: 0;
-  white-space: nowrap;
-}
-
-.efs-pane[data-resting] > .efs-pane-body {
-  display: none;
 }
 
 /* ---------- shared bits ---------- */
@@ -867,14 +931,16 @@ wa-dialog.efs-folder-save wa-button::part(base) {
   list-style: none;
 }
 
-/* A folder's poll and what it chose sit in the Overview's chrome, outside the folder's own area. */
+/* A folder's poll, in the Governance pane; what it chose is said in the Wiki's chrome, outside the
+   folder's own area. */
 efs-files-poll {
   display: block;
   /* The poll reads as text does: its choices and bars stop at a readable line length. */
   max-inline-size: 70ch;
 }
 
-efs-files-overview > * + * {
+efs-files-overview > * + *,
+efs-files-wiki > * + * {
   margin-block-start: var(--wa-space-s);
 }
 
@@ -920,7 +986,7 @@ efs-files-folder-view[data-themed] {
   margin-block-start: var(--wa-space-m);
 }
 
-/* The folder's own area, plain: its parts spaced like the rest of the Overview. */
+/* The folder's own area, plain: its parts spaced like the rest of the Wiki. */
 .efs-view {
   display: grid;
   gap: var(--wa-space-m);

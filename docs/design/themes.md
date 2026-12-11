@@ -20,7 +20,7 @@ Which settings file applies:
 
 ## The theme surface
 
-The themed area is the Overview's folder content: the README, the folder summary and the "In this folder" list. These elements render in their own shadow root (`efs-files-folder-view`), with:
+The themed area is the Wiki pane's folder content (`apps/files/wiki.ts`): the README and the "In this folder" list. The Wiki is shown only while the folder has a README (James, 2026-12-10: dedicated panes for anything important, and a pane with nothing to show is not shown); the folder's summary is the Overview's, outside the themed area. These elements render in their own shadow root (`efs-files-folder-view`), with:
 - the page's own stylesheets linked again inside it;
 - the theme adopted last, there only.
 
@@ -30,7 +30,6 @@ A theme can style these classes:
 |---|---|
 | `.efs-view` | The whole area: a grid with a gap |
 | `.efs-readme`, `.efs-readme-body`, `.efs-readme-caption` | The README and its caption |
-| `.efs-folder-summary` | The summary shown when there is no README |
 | `.efs-view-list-section`, `.efs-view-list-title` | The list's section and its heading |
 | `.efs-view-list` | The list (`<ul>`) |
 | `.efs-view-item[data-kind="file"]`, `.efs-view-item[data-kind="folder"]` | One entry |
@@ -39,11 +38,11 @@ A theme can style these classes:
 
 Web Awesome's `--wa-*` custom properties can also be set on `.efs-view` to restyle the controls inside.
 
-Everything else stays outside the themed area, in the Overview's chrome:
-- the poll (question, counts, gate badge, vote buttons, costs);
+Everything else stays outside the themed area:
+- the poll (question, counts, gate badge, vote buttons, costs), in a pane of its own, Governance (`apps/files/governance.ts`), shown only while the folder has a poll. It is handed which poll to show and where its winner goes, and nothing else of the File Browser; the winner reaches the Wiki's theme through one signal (`Shared.winner` in `apps/files/entry.ts`), so a separate Vote app later is a move;
 - every review, cost and wallet dialog;
-- the Plain view switch;
-- the Entries pane and the README's edit buttons.
+- in the Wiki's chrome, above the area: what the poll chose, the Plain view switch, Edit README and the edge line;
+- the Overview (the folder's summary and "Write a README"), the Files pane and the Preview.
 
 Files are never hidden by the client. A theme can lay the list out however it likes, but it must keep every entry readable (the HumanodeCon themes keep at least 7:1 contrast).
 
@@ -97,14 +96,14 @@ Everything rendered inside the shadow root is the theme's to style, including a 
 
 ## Plain view
 
-The **Plain view** switch sits in chrome above the folder area whenever the folder has a poll. It turns the theme off for that folder only.
+The **Plain view** switch sits in the Wiki's chrome above the folder area whenever the folder has a poll. It turns the theme off for that folder only.
 - The choice is kept in the local settings record (per network, at most 256 folders).
 - It makes no chain write, no wallet prompt and costs no HMND.
 - It is always reachable, because the theme can't style it.
 
 ## Width (the wide view)
 
-A theme doesn't change the panes' widths (James, 2026-12-10: the 70% themed Overview was too wide). As for any folder, Entries keeps its list width and the Overview reads in what is left while the Preview rests (`shell/pane-host.ts`, `docs/design/shell.md`); the box is the same element, never moved to another parent, so its shadow root, sheet and confinement are untouched. A divider the person has moved, by pointer or keyboard, stays where they put it. Where panes are tabs (narrow screens) nothing changes.
+A theme doesn't change the panes' widths (James, 2026-12-10: the 70% themed Overview was too wide). As for any folder, the Wiki is a prose pane, never wider than 42rem, and Files (or the Preview, with a file open) takes the rest (`shell/pane-widths.ts`, `docs/design/shell.md`); the box stays inside the Wiki's element, never moved to another parent by a theme, so its shadow root, sheet and confinement are untouched. A divider the person has moved, by pointer or keyboard, stays where they put it. Where panes are tabs (narrow screens) nothing changes.
 
 ## Residual risk (accepted, PM 2026-12-08)
 
@@ -124,6 +123,6 @@ An image inside the box can still *paint* look-alike text or badges. It stays cl
 - `tests/e2e/folder-themes.spec.ts` runs the real app with a view poll seeded on the fixture chain. It checks:
   - the theme in the folder area only, with the TEST mark in chrome;
   - Plain view on and off, remembered across a reload, with no wallet call and nothing sent;
-  - the wide view at 1440 px (Entries at its list width, the same themed or plain), a divider moved by the keyboard staying put, and no sideways scroll at 1024 px.
+  - the wide view at 1440 px (Files at its list width, the same themed or plain; Governance a pane of its own), a divider moved by the keyboard staying put, no sideways scroll at 1024 px, and the start link opening on Governance.
 - `apps/files/theme-rules.test.ts` covers each declaration rule, the function allowlist, the path rules, moving-image detection and the settings parser.
 - The plain-view setting's storage is covered in `platform/settings/model.test.ts`.
