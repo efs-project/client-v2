@@ -251,3 +251,28 @@ export function motionProperty(property: string): boolean {
     name.startsWith('animation') || name.startsWith('transition') || name === 'scroll-behavior'
   );
 }
+
+/** The widths a theme may set: each capped at its container's, so the folder's area wraps. */
+const WIDTH_PROPERTIES: ReadonlySet<string> = new Set([
+  'width',
+  'min-width',
+  'inline-size',
+  'min-inline-size',
+  'flex-basis',
+]);
+
+/**
+ * A kept width, capped at its container (PM 2026-12-10: the README was cut off mid-word in a
+ * narrow Wiki pane; a theme's own width must never do that): `min(value, 100%)`. Undefined: not a
+ * width, or nothing to cap (auto, none, 0, a CSS-wide keyword). Null: a size by content
+ * (min-content, max-content, fit-content, stretch, content), which can be wider than the pane and
+ * can't be capped: refused.
+ */
+export function cappedWidth(property: string, value: string): string | null | undefined {
+  if (!WIDTH_PROPERTIES.has(property.toLowerCase())) return undefined;
+  const v = value.trim();
+  if (/^(auto|none|0|0px|initial|inherit|unset|revert|revert-layer)$/i.test(v)) return undefined;
+  if (/(^|[^\w-])(min-content|max-content|fit-content|stretch|content)([^\w-]|$)/i.test(v))
+    return null;
+  return `min(${v}, 100%)`;
+}

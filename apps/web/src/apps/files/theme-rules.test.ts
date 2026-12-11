@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cappedWidth,
   declarationVerdict,
   motionProperty,
   onlyDataImages,
@@ -250,5 +251,28 @@ describe('view settings (efs-view/1)', () => {
     expect(pathNames('/themes/night.css')).toBeUndefined();
     expect(pathNames('themes//night.css')).toBeUndefined();
     expect(pathNames('themes/./night.css')).toBeUndefined();
+  });
+});
+
+describe('cappedWidth: a theme never makes the area wider than its pane', () => {
+  it('caps a width at its container', () => {
+    expect(cappedWidth('width', '900px')).toBe('min(900px, 100%)');
+    expect(cappedWidth('min-width', '40rem')).toBe('min(40rem, 100%)');
+    expect(cappedWidth('inline-size', 'calc(100% + 2rem)')).toBe('min(calc(100% + 2rem), 100%)');
+    expect(cappedWidth('min-inline-size', '70ch')).toBe('min(70ch, 100%)');
+    expect(cappedWidth('flex-basis', '600px')).toBe('min(600px, 100%)');
+  });
+
+  it('leaves what needs no cap, and other properties', () => {
+    for (const v of ['auto', 'none', '0', 'inherit'])
+      expect(cappedWidth('width', v)).toBeUndefined();
+    expect(cappedWidth('max-width', '900px')).toBeUndefined();
+    expect(cappedWidth('height', '900px')).toBeUndefined();
+  });
+
+  it('refuses a size by content, which can be wider than the pane', () => {
+    for (const v of ['max-content', 'min-content', 'fit-content', 'fit-content(30rem)', 'stretch'])
+      expect(cappedWidth('min-width', v)).toBeNull();
+    expect(cappedWidth('flex-basis', 'content')).toBeNull();
   });
 });

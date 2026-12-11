@@ -228,6 +228,53 @@ test.describe('folder themes', () => {
     expect(outside.map(String)).toEqual([]);
   });
 
+  test("the area wraps to a narrow pane: a theme's widths are capped, its grid never wider than the box", async ({
+    page,
+  }) => {
+    await openHarness(page, { csp: false });
+    // A Wiki pane's width at 1280 and 1512 px (about 16 rem), and a theme like the Humanode
+    // library's Paper (a grid, an index of entries with sizes at the right) plus fixed widths.
+    await page.evaluate(() => {
+      const host = document.querySelector('efs-files-folder-view') as HTMLElement;
+      host.style.inlineSize = '16rem';
+    });
+    const r = await applyTheme(
+      page,
+      `.efs-view { display: grid; gap: 1.25rem; padding: 1.5rem 1.5rem 1.5rem 3rem; width: 900px; }
+       .efs-readme { min-width: 40rem; letter-spacing: 0.06em; overflow-wrap: normal !important; }
+       .efs-view-list-section { min-inline-size: max-content; }
+       .efs-view-item { display: grid; grid-template-columns: 1fr auto auto; gap: 1rem; }
+       .efs-view-name-text { flex-basis: 600px; }`,
+    );
+    expect(r.text).toContain('min(900px, 100%)');
+    expect(r.text).toContain('min(40rem, 100%)');
+    expect(r.text).not.toContain('max-content');
+    // A long word in the README, as a narrow pane would cut it.
+    await page.evaluate(() => {
+      const root = document.querySelector('efs-files-folder-view')?.shadowRoot;
+      const p = root?.querySelector('.efs-readme-body p');
+      if (p) p.textContent = 'Humanode-projects-in-the-Humanode-ecosystem-as-Editor-A-sees-them.';
+    });
+    const sizes = await page.evaluate(() => {
+      const host = document.querySelector('efs-files-folder-view') as HTMLElement;
+      const view = host.shadowRoot?.querySelector('.efs-view') as HTMLElement;
+      const right = host.getBoundingClientRect().right;
+      const widest = Math.max(
+        ...[...(host.shadowRoot?.querySelectorAll('.efs-view *') ?? [])].map(
+          (el) => el.getBoundingClientRect().right,
+        ),
+      );
+      return {
+        host: [host.scrollWidth, host.clientWidth],
+        view: [view.scrollWidth, view.clientWidth],
+        past: widest - right,
+      };
+    });
+    expect(sizes.host[0]).toBeLessThanOrEqual(sizes.host[1] as number);
+    expect(sizes.view[0]).toBeLessThanOrEqual(sizes.view[1] as number);
+    expect(sizes.past).toBeLessThanOrEqual(1);
+  });
+
   test('cursor and filter with url() are dropped; without url() they stay', async ({ page }) => {
     const outside = await openHarness(page, { csp: false });
     const r = await applyTheme(

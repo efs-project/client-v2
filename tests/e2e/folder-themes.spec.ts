@@ -43,6 +43,15 @@ const wikiShare = (page: Page) =>
     if (!host || !pane) return 0;
     return pane.getBoundingClientRect().width / host.getBoundingClientRect().width;
   });
+/** Whether the folder's area (the host, and the area inside it) is wider than its box: a theme's
+    text cut off at the pane's edge instead of wrapping (PM 2026-12-10, at 1280 and 1512 px). */
+const areaOverflows = (page: Page) =>
+  page.evaluate(() => {
+    const host = document.querySelector('efs-files-folder-view');
+    const view = host?.shadowRoot?.querySelector('.efs-view');
+    if (!host || !view) return 'missing';
+    return host.scrollWidth > host.clientWidth || view.scrollWidth > view.clientWidth;
+  });
 /** Whether the page scrolls sideways. */
 const overflows = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
@@ -90,10 +99,12 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
   try {
     await chain.seedPack(PACK);
     chain.step('Editor A seeds the theme gallery: README, themes/, and its view poll (TEST)');
+    await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, chain);
     // At 1280 px the Overview and the Wiki share a pane as tabs, beside Governance and Files (the
-    // link is the folder's, so Files is the pane it opens on): the Wiki's tab shows the folder.
-    await press(page.getByRole('tab', { name: 'Wiki' }));
+    // link is the folder's, so Files is the pane it opens on): the folder has a README, so the
+    // Wiki is the tab in front (PM 2026-12-10), the folder's area in it.
+    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
 
     // Themed: the curator's first choice, inside the folder's area only.
     await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
@@ -148,6 +159,8 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
             ?.contains(document.querySelector('efs-files-poll')),
       ),
     ).toBe(true);
+    // Themed, the area wraps to its pane: nothing in it is wider than its box.
+    await expect.poll(() => areaOverflows(page)).toBe(false);
     chain.step('Bold themes the folder area; the poll (TEST) and the switch are in chrome');
 
     // Wide: with nothing previewed (the link is the folder's), Files keeps its list width and the
@@ -170,6 +183,30 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
       ),
     ).toBe(true);
     chain.step('At 1440 px Files keeps its list width and the themed folder reads in the rest');
+
+    // 1512 px: the Overview, the Wiki, Governance and Files side by side. The Overview (a couple
+    // of lines) keeps its floor; the Wiki gets more, and its themed area wraps to it.
+    await page.setViewportSize({ width: 1512, height: 900 });
+    await expect(
+      page.locator('efs-pane-host wa-split-panel .efs-pane[data-view="wiki"]'),
+    ).toBeVisible();
+    const paneWidth = (view: string) =>
+      page.evaluate(
+        (view) =>
+          document
+            .querySelector(`efs-pane-host wa-split-panel .efs-pane[data-view="${view}"]`)
+            ?.getBoundingClientRect().width ?? 0,
+        view,
+      );
+    await expect
+      .poll(async () => (await paneWidth('wiki')) - (await paneWidth('overview')))
+      .toBeGreaterThan(8);
+    await expect(host(page)).toHaveAttribute('data-themed', '');
+    await expect.poll(() => areaOverflows(page)).toBe(false);
+    expect(await overflows(page)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
+    chain.step('At 1512 px the Wiki is wider than the Overview, its themed area wrapped');
 
     // Plain view: off for this folder, at once, with nothing sent and no wallet asked.
     const wallet = chain.walletCalls.length;

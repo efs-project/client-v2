@@ -13,10 +13,18 @@
 //   again without it and cleaned from the start.
 // - Declarations: theme-rules.ts declarationVerdict. url() in an image property becomes a data: URL
 //   of verified image bytes (`resolveImage`), else the declaration goes.
+// - Widths (width, min-width, inline-size, min-inline-size, flex-basis) are capped at their
+//   container's, `min(value, 100%)`; a size by content goes (theme-rules.ts cappedWidth).
 // - prefers-reduced-motion: reduce drops @keyframes and every animation and transition.
 // Nothing here fetches: images come through `resolveImage`, which reads through the SDK.
 
-import { declarationVerdict, motionProperty, onlyDataImages, rewriteUrls } from './theme-rules.ts';
+import {
+  cappedWidth,
+  declarationVerdict,
+  motionProperty,
+  onlyDataImages,
+  rewriteUrls,
+} from './theme-rules.ts';
 import { THEME_MAX_IMAGES, themeUrlPath } from './view-model.ts';
 
 export interface ThemeOptions {
@@ -75,7 +83,18 @@ export async function buildTheme(text: string, o: ThemeOptions): Promise<Theme> 
         continue;
       }
       const verdict = declarationVerdict(name, value);
-      if (verdict.kind === 'keep') continue;
+      if (verdict.kind === 'keep') {
+        // A width is capped at its container's (theme-rules.ts cappedWidth); one the browser won't
+        // take capped, or a size by content, goes.
+        const capped = cappedWidth(name, value);
+        if (capped === undefined) continue;
+        if (capped !== null) style.setProperty(name, capped, priority);
+        if (capped === null || !/min\(/i.test(style.getPropertyValue(name))) {
+          style.removeProperty(name);
+          dropped++;
+        }
+        continue;
+      }
       if (verdict.kind === 'drop') {
         style.removeProperty(name);
         dropped++;
