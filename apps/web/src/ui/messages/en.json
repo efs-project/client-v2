@@ -772,7 +772,7 @@
   "files.poll.facts.standing": "Standing poll",
   "files.poll.who.verified": "Open to every verified human · one person, one vote",
   "files.poll.who.verifiedEarlier": "Open to humans verified in an earlier Biomapper generation · one person, one vote",
-  "files.poll.who.test": "Anyone its test gate lets in, and anyone can let anyone in · its votes are not people",
+  "files.poll.who.test": "Anyone can let anyone vote (a test gate) · its votes are not people",
   "files.poll.who.custom": "Set by a gate this app doesn't know",
   "files.poll.who.unknown": "Couldn't check who can vote",
   "files.poll.decides.look": "This folder's look",
