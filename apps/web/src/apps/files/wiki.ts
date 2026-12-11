@@ -37,7 +37,14 @@ import {
   type ShownListing,
   settingLens,
 } from './folder-model.ts';
-import { type FrontPage, frontPage, type PageRead, pageToRead, placeWinner } from './front-page.ts';
+import {
+  type FrontPage,
+  frontPage,
+  holdLastPage,
+  type PageRead,
+  pageToRead,
+  placeWinner,
+} from './front-page.ts';
 import type { SettingSinks } from './governance.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
@@ -123,6 +130,8 @@ export class EfsFilesWiki extends EfsElement {
   #view = state<FolderViewState>({ phase: 'none' });
   #viewKey: string | undefined;
   #viewRun: AbortController | undefined;
+  /** The folder the view was read for: a new winner there keeps the theme while it is read. */
+  #viewHere: string | undefined;
   /** The plain-view switch is being saved (a local setting). */
   #savingPlain = state(false);
   /** prefers-reduced-motion: reduce, followed live (a change reads the theme again). */
@@ -131,6 +140,8 @@ export class EfsFilesWiki extends EfsElement {
   #frontRead = state<PageRead | undefined>(undefined);
   #pageKey: string | undefined;
   #pageRun: AbortController | undefined;
+  /** The last front page shown, and where: held while a new winner's page is read. */
+  #frontLast: { readonly place: string; readonly front: FrontPage } | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -197,6 +208,7 @@ export class EfsFilesWiki extends EfsElement {
       this.#viewKey = key;
       this.#viewRun?.abort();
       if (!key || !efs || !won || !s) {
+        this.#viewHere = undefined;
         queueMicrotask(() => this.#view.set({ phase: 'none' }));
         return;
       }
@@ -204,7 +216,11 @@ export class EfsFilesWiki extends EfsElement {
       this.#viewRun = run;
       const folder = s.folder;
       const lens = settingLens(efs, s.folder, s.rows, readerOf(this.host), 'look');
-      queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
+      // A new winner for the same folder: its theme stays until the next one is read (no flash to
+      // the default look between); another folder starts with the spinner.
+      const hold = this.#viewHere === here && this.#view.get().phase === 'themed';
+      this.#viewHere = here;
+      if (!hold) queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
       loadView({
         efs,
         target: won.target,
@@ -327,7 +343,11 @@ export class EfsFilesWiki extends EfsElement {
   /** What the README's place shows now (front-page.ts). */
   #front(): FrontPage | undefined {
     const input = this.#frontInput();
-    return input ? frontPage({ ...input, page: this.#frontRead.get() }) : undefined;
+    if (!input) return undefined;
+    const last = this.#frontLast?.place === input.place ? this.#frontLast.front : undefined;
+    const front = holdLastPage(frontPage({ ...input, page: this.#frontRead.get() }), last);
+    this.#frontLast = { place: input.place, front };
+    return front;
   }
 
   #read(efs: Efs | undefined, subject: string | undefined, lens: Lens | undefined): void {

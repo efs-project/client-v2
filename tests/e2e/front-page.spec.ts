@@ -117,6 +117,57 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
     await expect(line(page)).toHaveAttribute('data-front', 'page');
     chain.step('Plain view shows the README');
 
+    // Another window votes (from Node: a fifth account for Welcome, a 1-1 tie, so the first
+    // choice wins). Back on this window, the poll is read again with no reload; Guide stays shown
+    // while it is read (never the README or a spinner), then Welcome replaces it.
+    await chain.actAs?.(5, async ({ efs, account, rpc, wallet }) => {
+      const [bio, { allowInTestGate }] = await Promise.all([
+        import('@efs/sdk/integrations/biomapper'),
+        import('../../tools/seed/poll/contracts.ts'),
+      ]);
+      const author = ((await rpc('eth_accounts')) as string[])[1]?.toLowerCase() as string;
+      const opened = await bio.openPoll(
+        efs,
+        { kind: 'file', subject: chain.ids['pack.wiki-poll'] } as never,
+        { lens: efs.lens.from([author as never]) },
+      );
+      if (opened.status !== 'PRESENT') throw new Error(`openPoll: ${opened.status}`);
+      const count = opened.poll.poll.count as { kind: string; scope?: string };
+      if (count.kind === 'counter' && count.scope)
+        await allowInTestGate(rpc, wallet, account, count.scope, account);
+      const planned = await bio.planVote(efs, {
+        account: account as never,
+        poll: opened.poll,
+        choice: 0,
+      });
+      if (planned.status !== 'PLANNED') throw new Error(`planVote: ${planned.status}`);
+      const sent = await bio.sendVote(efs, wallet as never, planned.plan);
+      if (sent.status !== 'COMMITTED') throw new Error(`sendVote: ${sent.status}`);
+    });
+    await expect(line(page)).toContainText(/Front page:.*Guide/);
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { frontSeen: string[] }).frontSeen = seen;
+      new MutationObserver(() => {
+        const at = document.querySelector('efs-files-wiki .efs-front-line');
+        seen.push(at?.getAttribute('data-front') ?? 'gone');
+      }).observe(document.querySelector('efs-files-wiki') as Node, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+      });
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect(line(page)).toContainText(/Front page:.*Welcome/);
+    await expect(area(page).locator('.efs-front-page .efs-readme-body')).toContainText(
+      'The first page a visitor sees',
+    );
+    const seen = await page.evaluate(
+      () => (window as unknown as { frontSeen: string[] }).frontSeen,
+    );
+    expect(seen.filter((s) => s !== 'page')).toEqual([]);
+    chain.step('Another window’s vote shows on coming back to this one, with no flash between');
+
     // A wiki.poll.json that isn't a poll: the README, and the line that it couldn't be read.
     await open(page, chain, 'broken');
     await expect(line(page)).toHaveAttribute('data-front', 'poll-unreadable');
