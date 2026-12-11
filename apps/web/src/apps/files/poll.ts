@@ -1,5 +1,7 @@
-// A folder's view poll (poll-model.ts), in the Governance pane (governance.ts): the question, the
+// One poll at a place (poll-model.ts), in the Governance pane (governance.ts): the question, the
 // gate's label as the SDK decided it, the counts and the winner, the person's own vote, and voting.
+// The same element shows the folder's view poll and a plain poll (polls.ts): only the view poll
+// (`decides`) has a winner that leaves it; a plain poll is called by its name and changes nothing.
 //
 // - Reads nothing until the folder has a poll entry; the integration loads only then.
 // - The winner (the SDK's: no votes or a tie is the curator's first choice) is handed to the
@@ -49,6 +51,7 @@ import {
   loadBiomapper,
   type PollView,
   pollFacts,
+  pollNotice,
   readerConfigs,
   reviewWhat,
   type SendOutcome,
@@ -59,7 +62,7 @@ import {
   voterOffer,
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
-import type { PollDecides } from './polls.ts';
+import { type PollDecides, pollStem } from './polls.ts';
 
 /** The choice the poll's count picked: its target revision and its label. */
 export interface PollWinner {
@@ -104,16 +107,19 @@ export class EfsFilesPoll extends EfsElement {
     efs: { attribute: false },
     file: { attribute: false },
     lens: { attribute: false },
+    name: { attribute: false },
     asked: { attribute: false },
     decides: { attribute: false },
     onWinner: { attribute: false },
   };
   declare host: AppHost;
   declare efs: Efs | undefined;
-  /** The folder's poll entry. */
+  /** The poll's entry at the place. */
   declare file: FileRef | undefined;
-  /** The folder's place Lens: the poll is read where its README is. */
+  /** The Lens the poll is read in (pollLens: at a shared path, its own author's). */
   declare lens: Lens | undefined;
+  /** The entry's name at the place ("lunch.poll.json"): a plain poll is called by it. */
+  declare name: string | undefined;
   /** Who asked: the poll entry's author, as the Governance pane names them. */
   declare asked: string | undefined;
   /** What the poll's winner decides (the view poll: the folder's look); undefined: nothing. */
@@ -568,38 +574,35 @@ export class EfsFilesPoll extends EfsElement {
     this.#refocus();
   }
 
+  /** A plain poll's name as shown (it decides nothing); undefined for the view poll. */
+  #plain(): string | undefined {
+    return this.decides === undefined && this.name ? pollStem(this.name) : undefined;
+  }
+
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const v = this.#view.get();
+    if (v.phase === 'none') return nothing;
+    if (v.phase === 'shown') return this.#shown(v.poll, v.result, t, v.elsewhere);
+    // One quiet line for this poll alone: the others at the place still show.
+    const notice = pollNotice(v, this.#plain() === undefined ? undefined : this.name);
+    const line = t(notice.id, notice.values);
     switch (v.phase) {
-      case 'none':
-        return nothing;
       case 'reading':
         return html`<p class="efs-quiet efs-poll-reading" role="status">
-          <wa-spinner></wa-spinner> ${t('files.poll.reading')}
+          <wa-spinner></wa-spinner> ${line}
         </p>`;
       case 'invalid':
-        return html`<p class="efs-quiet efs-poll-invalid">${t('files.poll.invalid')}</p>`;
+        return html`<p class="efs-quiet efs-poll-invalid">${line}</p>`;
       case 'other-chain':
-        return html`<p class="efs-quiet efs-poll-other">
-          ${t(
-            v.noRpc === 'off'
-              ? 'files.poll.otherChainNoRpc'
-              : v.noRpc === 'none'
-                ? 'files.poll.otherChainAddRpc'
-                : 'files.poll.otherChain',
-            { network: v.network },
-          )}
-        </p>`;
+        return html`<p class="efs-quiet efs-poll-other">${line}</p>`;
       case 'unavailable':
         return html`<p class="efs-quiet efs-poll-unavailable">
-          ${t('files.poll.unavailable')}
+          ${line}
           <wa-button size="s" appearance="plain" @click=${() => void this.#read()}
             >${t('files.poll.tryAgain')}</wa-button
           >
         </p>`;
-      case 'shown':
-        return this.#shown(v.poll, v.result, t, v.elsewhere);
     }
   }
 
@@ -664,6 +667,9 @@ export class EfsFilesPoll extends EfsElement {
     elsewhere: Elsewhere | undefined,
   ) {
     const copy = gateCopy(poll.gate);
+    const plain = this.#plain();
+    const title =
+      plain === undefined ? t('files.poll.title') : t('files.poll.plain.title', { name: plain });
     const action = this.#action.get();
     const locked = this.#isLocked();
     const busy =
@@ -711,7 +717,7 @@ export class EfsFilesPoll extends EfsElement {
                   value=${String(Number(count))}
                 ></meter>
                 <div class="wa-cluster wa-gap-xs efs-poll-choice-foot">
-                  ${winner ? html`<span class="efs-poll-shown">${t('files.poll.shown')}</span>` : nothing}
+                  ${winner ? html`<span class="efs-poll-shown">${t(plain === undefined ? 'files.poll.shown' : 'files.poll.plain.leading')}</span>` : nothing}
                   ${yours ? html`<span class="efs-poll-yours">${appIcon('circle-check')} ${t('files.poll.yours')}</span>` : nothing}
                   ${
                     canVote && !yours
@@ -732,7 +738,7 @@ export class EfsFilesPoll extends EfsElement {
             })}
           </ol>
           <p class="efs-quiet efs-poll-decided">
-            ${t('files.poll.total', { count: Number(result.total) })} ${t(decidedCopy(result.winner.decidedBy))}
+            ${t('files.poll.total', { count: Number(result.total) })} ${t(decidedCopy(result.winner.decidedBy, plain !== undefined))}
           </p>`
         : notDeployed
           ? html`<p class="efs-quiet efs-poll-not-deployed">
@@ -751,9 +757,9 @@ export class EfsFilesPoll extends EfsElement {
               >${t('files.poll.tryAgain')}</wa-button
             >
           </p>`;
-    return html`<section class="wa-stack wa-gap-s efs-poll" aria-label=${t('files.poll.title')}>
+    return html`<section class="wa-stack wa-gap-s efs-poll" aria-label=${title}>
       <div class="wa-cluster wa-gap-xs efs-poll-head">
-        <h3 class="efs-poll-title" tabindex="-1">${t('files.poll.title')}</h3>
+        <h3 class="efs-poll-title" tabindex="-1">${title}</h3>
         ${this.#mark(copy, t, 'efs-poll-mark-result')}
       </div>
       <p class="efs-poll-question">${label(poll.poll.question)}</p>

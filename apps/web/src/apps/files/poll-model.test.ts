@@ -10,6 +10,7 @@ import {
   elsewhereOf,
   gateCopy,
   pollFacts,
+  pollNotice,
   pollRow,
   readerConfigs,
   reviewWhat,
@@ -117,6 +118,39 @@ describe('pollFacts: who can vote (by the gate label), what it decides, standing
   });
 });
 
+describe('pollNotice: one quiet line for the poll that isn’t shown, and for it alone', () => {
+  it('the view poll keeps its lines', () => {
+    expect(pollNotice({ phase: 'invalid' })).toEqual({ id: 'files.poll.invalid', retry: false });
+    expect(pollNotice({ phase: 'unavailable', status: 'UNKNOWN' })).toEqual({
+      id: 'files.poll.unavailable',
+      retry: true,
+    });
+    expect(pollNotice({ phase: 'other-chain', network: 'Humanode', noRpc: 'off' })).toEqual({
+      id: 'files.poll.otherChainNoRpc',
+      values: { network: 'Humanode' },
+      retry: false,
+    });
+  });
+  it('a bad or unreadable plain poll names its own file, and says nothing of the folder’s look', () => {
+    expect(pollNotice({ phase: 'invalid' }, 'lunch.poll.json')).toEqual({
+      id: 'files.poll.plain.invalid',
+      values: { name: 'lunch.poll.json' },
+      retry: false,
+    });
+    expect(pollNotice({ phase: 'unavailable', status: 'UNKNOWN' }, 'lunch.poll.json')).toEqual({
+      id: 'files.poll.plain.unavailable',
+      values: { name: 'lunch.poll.json' },
+      retry: true,
+    });
+    expect(pollNotice({ phase: 'reading' }, 'lunch').id).toBe('files.poll.plain.reading');
+    for (const noRpc of [false, 'off', 'none'] as const)
+      expect(pollNotice({ phase: 'other-chain', network: 'H', noRpc }, 'lunch')).toMatchObject({
+        id: expect.stringMatching(/^files\.poll\.plain\.otherChain/),
+        values: { name: 'lunch', network: 'H' },
+      });
+  });
+});
+
 describe('viewOfOpen', () => {
   it('leaves PRESENT to be counted, and names every other state', () => {
     expect(viewOfOpen({ status: 'PRESENT' } as never)).toBeUndefined();
@@ -143,6 +177,11 @@ describe('decidedCopy', () => {
     expect(decidedCopy('votes')).toBe('files.poll.decided.votes');
     expect(decidedCopy('tie')).toBe('files.poll.decided.tie');
     expect(decidedCopy('no-votes')).toBe('files.poll.decided.none');
+  });
+  it('a plain poll’s winner only leads: it is never called the folder’s look', () => {
+    expect(decidedCopy('votes', true)).toBe('files.poll.plain.decided.votes');
+    expect(decidedCopy('tie', true)).toBe('files.poll.plain.decided.tie');
+    expect(decidedCopy('no-votes', true)).toBe('files.poll.plain.decided.none');
   });
 });
 

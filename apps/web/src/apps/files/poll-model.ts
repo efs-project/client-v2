@@ -306,13 +306,81 @@ export function sendsWherePlanned(
   return elsewhere.chainId === planChain && elsewhere.reader.chainId === planChain;
 }
 
-/** Why the winner is the one shown. */
-export function decidedCopy(decidedBy: 'votes' | 'tie' | 'no-votes'): MessageId {
+/**
+ * Why the winner is the one shown: the view poll's is the folder's look; a plain poll's (`plain`)
+ * only leads, and changes nothing.
+ */
+export function decidedCopy(decidedBy: 'votes' | 'tie' | 'no-votes', plain = false): MessageId {
+  if (plain)
+    return decidedBy === 'votes'
+      ? 'files.poll.plain.decided.votes'
+      : decidedBy === 'tie'
+        ? 'files.poll.plain.decided.tie'
+        : 'files.poll.plain.decided.none';
   return decidedBy === 'votes'
     ? 'files.poll.decided.votes'
     : decidedBy === 'tie'
       ? 'files.poll.decided.tie'
       : 'files.poll.decided.none';
+}
+
+/** The one quiet line a poll shows when it isn't shown in full. */
+export interface PollNotice {
+  readonly id: MessageId;
+  readonly values?: { readonly network?: string; readonly name?: string };
+  /** Whether "Try again" goes beside it (a read that failed now). */
+  readonly retry: boolean;
+}
+
+/**
+ * The quiet line for a poll that is reading, can't be counted, is counted where this site has no
+ * reader, or couldn't be read: one line for that poll alone, so the others at the place still
+ * show. The view poll's says what that means for the folder's look, as before; a plain poll's
+ * (`plain`: its file name, "lunch.poll.json") names it.
+ */
+export function pollNotice(
+  view: Exclude<PollView, { phase: 'shown' } | { phase: 'none' }>,
+  plain?: string,
+): PollNotice {
+  const named = plain === undefined ? {} : { name: plain };
+  switch (view.phase) {
+    case 'reading':
+      return plain === undefined
+        ? { id: 'files.poll.reading', retry: false }
+        : { id: 'files.poll.plain.reading', values: named, retry: false };
+    case 'invalid':
+      return plain === undefined
+        ? { id: 'files.poll.invalid', retry: false }
+        : { id: 'files.poll.plain.invalid', values: named, retry: false };
+    case 'other-chain': {
+      const values = { ...named, network: view.network };
+      if (plain === undefined)
+        return {
+          id:
+            view.noRpc === 'off'
+              ? 'files.poll.otherChainNoRpc'
+              : view.noRpc === 'none'
+                ? 'files.poll.otherChainAddRpc'
+                : 'files.poll.otherChain',
+          values,
+          retry: false,
+        };
+      return {
+        id:
+          view.noRpc === 'off'
+            ? 'files.poll.plain.otherChainNoRpc'
+            : view.noRpc === 'none'
+              ? 'files.poll.plain.otherChainAddRpc'
+              : 'files.poll.plain.otherChain',
+        values,
+        retry: false,
+      };
+    }
+    case 'unavailable':
+      return plain === undefined
+        ? { id: 'files.poll.unavailable', retry: true }
+        : { id: 'files.poll.plain.unavailable', values: named, retry: true };
+  }
 }
 
 /**

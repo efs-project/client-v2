@@ -91,6 +91,7 @@ export class EfsFilesGovernance extends EfsElement {
           .efs=${s.efs}
           .file=${s.poll.file}
           .lens=${s.lens}
+          .name=${s.poll.name}
           .asked=${askerName(s.efs, s.poll.author, names)}
           .decides=${s.poll.decides}
           .onWinner=${

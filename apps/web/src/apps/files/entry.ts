@@ -14,8 +14,8 @@ import { type Composer, createComposer } from './compose.ts';
 import { registerFilesElements } from './define.ts';
 import {
   type ListingState,
-  lookLens,
   notFolder,
+  pollLens,
   readmeRow,
   type ShownListing,
 } from './folder-model.ts';
@@ -143,7 +143,7 @@ function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEleme
       efs,
       place,
       poll,
-      lens: lookLens(efs, s.folder, s.rows, readerOf(host)),
+      lens: pollLens(efs, s.folder, poll.author, readerOf(host)),
     }));
   });
   element.winner = shared.winner;
