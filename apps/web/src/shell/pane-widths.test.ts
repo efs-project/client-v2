@@ -1,11 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { arrangePanes, groupFit, LIST_REM, paneWidths } from './pane-widths.ts';
+import { arrangePanes, groupFit, LIST_REM, type PaneFit, paneWidths } from './pane-widths.ts';
 
 const reading = (min = 16) => ({ min, role: 'reading' as const });
 const list = (min = 20) => ({ min, role: 'list' as const });
+/** A prose pane (the Overview, the Wiki, Governance): capped near its measure, 42 rem. */
+const prose = (min = 16) => ({ min, role: 'reading' as const, max: 42 });
+
+/** A 4px divider at 16px to the rem. */
+const DIVIDER = 0.25;
+/**
+ * The File Browser's main region beside the navigation (about 19 rem) at each window width, in
+ * rem: 1280, 1440, 1920 and 2560 px.
+ */
+const MAIN = { 1280: 61, 1440: 72, 1920: 101, 2560: 141 } as const;
+
+/** The widths side by side as the pane host lays them out: arranged, then what dividers leave. */
+function laidOut(
+  panes: readonly PaneFit[],
+  width: number,
+): { slots: number[][]; widths: number[] } {
+  const slots = arrangePanes(panes, width, DIVIDER);
+  const fits = slots.map((slot) => groupFit(slot.map((i) => panes[i] as PaneFit)));
+  return { slots, widths: paneWidths(fits, width - DIVIDER * (slots.length - 1)) };
+}
+
+const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
 
 describe('paneWidths', () => {
-  it('a list keeps its own width and the reading panes share the rest', () => {
+  it('beside a detail, a list keeps its own width and the others share the rest', () => {
     const [a, b, c] = paneWidths([reading(16), list(26), reading(18)], 100);
     expect(b).toBe(26); // its minimum, wider than 412 dp (25.75 rem)
     expect(a).toBeCloseTo((100 - 26) / 2);
@@ -13,7 +35,7 @@ describe('paneWidths', () => {
     expect(paneWidths([reading(), list(20)], 80)[1]).toBe(LIST_REM);
   });
 
-  it('the list gives way, down to its minimum, before a reading pane falls under its own', () => {
+  it('the list gives way, down to its minimum, before another pane falls under its own', () => {
     const [a, b, c] = paneWidths([reading(16), list(20), reading(18)], 56);
     expect(b).toBe(22); // 25.75 asked, 56 - 16 - 18 left
     // 34 left: the Preview's minimum (18) is more than half, so it gets that and the other 16.
@@ -21,56 +43,126 @@ describe('paneWidths', () => {
     expect(c).toBeCloseTo(18);
   });
 
-  it('with no reading pane, the last list takes what is left', () => {
-    expect(paneWidths([list(20), list(20)], 70)).toEqual([LIST_REM, 70 - LIST_REM]);
+  it('a prose pane never takes more than its cap: the main pane takes what it leaves', () => {
+    // With a detail: the list at its own width, the detail the rest.
+    expect(paneWidths([prose(15), list(26), reading(18)], 140)).toEqual([42, 26, 72]);
+    // With no detail, the list is the main pane.
+    expect(paneWidths([prose(15), list(26)], 140)).toEqual([42, 98]);
+    // Under the cap, equal shares.
+    const [a, b] = paneWidths([prose(15), list(26)], 60);
+    expect(a).toBeCloseTo(30);
+    expect(b).toBeCloseTo(30);
+  });
+
+  it('never a blank gap: with every pane capped, the last takes the rest', () => {
+    expect(paneWidths([prose(15), prose(16)], 100)).toEqual([42, 58]);
+    expect(paneWidths([list(20), list(20)], 70)).toEqual([35, 35]);
+  });
+});
+
+describe('the File Browser at 1280, 1440, 1920 and 2560 px', () => {
+  // Overview, Wiki, Governance, Files, Preview (apps/files/entry.ts).
+  const five = [prose(15), prose(16), prose(16), list(26), reading(18)];
+  const noPreview = [prose(15), prose(16), prose(16), list(26)];
+  const plain = [prose(15), list(26)];
+
+  it('with a file open, Files keeps 412 px (its 26 rem floor) and the Preview the rest', () => {
+    const at1280 = laidOut(five, MAIN[1280]);
+    expect(at1280.slots).toEqual([[0, 1, 2], [3], [4]]);
+    expect(at1280.widths).toEqual([16.5, 26, 18]);
+    const at1440 = laidOut(five, MAIN[1440]);
+    expect(at1440.slots).toEqual([[0, 1, 2], [3], [4]]);
+    expect(at1440.widths).toEqual([22.75, 26, 22.75]);
+    const at1920 = laidOut(five, MAIN[1920]);
+    expect(at1920.slots).toEqual([[0], [1], [2], [3], [4]]);
+    expect(at1920.widths).toEqual([18.5, 18.5, 18.5, 26, 18.5]);
+    const at2560 = laidOut(five, MAIN[2560]);
+    expect(at2560.widths).toEqual([28.5, 28.5, 28.5, 26, 28.5]);
+    // The Overview and Files alone with a file open: the Overview capped, the Preview the rest.
+    expect(laidOut([prose(15), list(26), reading(18)], MAIN[2560]).widths).toEqual([42, 26, 72.5]);
+  });
+
+  it('with no file open, Files takes what the prose panes leave', () => {
+    expect(laidOut(noPreview, MAIN[1280]).slots).toEqual([[0, 1], [2], [3]]);
+    expect(laidOut(noPreview, MAIN[1280]).widths).toEqual([17.25, 17.25, 26]);
+    const at1920 = laidOut(noPreview, MAIN[1920]);
+    expect(at1920.slots).toEqual([[0], [1], [2], [3]]);
+    expect(at1920.widths[3]).toBe(26);
+    for (const w of at1920.widths.slice(0, 3)) expect(w).toBeCloseTo(74.25 / 3);
+    for (const w of laidOut(noPreview, MAIN[2560]).widths) expect(w).toBeCloseTo(140.25 / 4);
+    // Only the Overview: capped, and Files the rest, from 1920 px up.
+    expect(laidOut(plain, MAIN[1440]).widths).toEqual([35.875, 35.875]);
+    expect(laidOut(plain, MAIN[1920]).widths).toEqual([42, 58.75]);
+    expect(laidOut(plain, MAIN[2560]).widths).toEqual([42, 98.75]);
+  });
+
+  it('every width fills the main region exactly: no blank gap, nothing past it', () => {
+    for (const width of Object.values(MAIN)) {
+      for (const panes of [five, noPreview, plain]) {
+        const { slots, widths } = laidOut(panes, width);
+        if (slots.length < 2) continue;
+        expect(sum(widths) + DIVIDER * (slots.length - 1)).toBeCloseTo(width);
+        for (const [i, slot] of slots.entries()) {
+          expect(widths[i]).toBeGreaterThanOrEqual(
+            Math.max(...slot.map((p) => (panes[p] as PaneFit).min)),
+          );
+        }
+      }
+    }
   });
 });
 
 describe('arrangePanes', () => {
   // The File Browser's: Overview, Wiki, Governance, Files, Preview.
   const five = [reading(15), reading(16), reading(16), list(26), reading(18)];
-  /** A 4px divider at 16px to the rem. */
-  const divider = 0.25;
 
   it('every pane its own where they all fit, dividers counted', () => {
-    expect(arrangePanes(five, 100, divider)).toEqual([[0], [1], [2], [3], [4]]);
+    expect(arrangePanes(five, 100, DIVIDER)).toEqual([[0], [1], [2], [3], [4]]);
     // 91 rem of minimums and four dividers (1 rem): 91.5 is short, 92 fits.
-    expect(arrangePanes(five, 92, divider)).toEqual([[0], [1], [2], [3], [4]]);
-    expect(arrangePanes(five, 91.5, divider)).toEqual([[0, 1], [2], [3], [4]]);
+    expect(arrangePanes(five, 92, DIVIDER)).toEqual([[0], [1], [2], [3], [4]]);
+    expect(arrangePanes(five, 91.5, DIVIDER)).toEqual([[0, 1], [2], [3], [4]]);
   });
 
   it('the first panes share one tabbed pane, the fewest that make the rest fit', () => {
     // 1440 px beside the navigation: about 72 rem.
-    expect(arrangePanes(five, 72, divider)).toEqual([[0, 1, 2], [3], [4]]);
-    expect(arrangePanes(five, 85, divider)).toEqual([[0, 1], [2], [3], [4]]);
+    expect(arrangePanes(five, 72, DIVIDER)).toEqual([[0, 1, 2], [3], [4]]);
+    expect(arrangePanes(five, 85, DIVIDER)).toEqual([[0, 1], [2], [3], [4]]);
     // 1280 px: about 61 rem. The Overview, Wiki and Governance as tabs; Files and the Preview
     // keep their own (16 + 26 + 18 and two dividers: 60.5).
-    expect(arrangePanes(five, 61, divider)).toEqual([[0, 1, 2], [3], [4]]);
-    expect(arrangePanes(five, 60.25, divider)).toEqual([[0, 1, 2, 3], [4]]);
+    expect(arrangePanes(five, 61, DIVIDER)).toEqual([[0, 1, 2], [3], [4]]);
+    expect(arrangePanes(five, 60.25, DIVIDER)).toEqual([[0, 1, 2, 3], [4]]);
   });
 
   it('a folder with nothing but its Overview and Files: side by side at 1280 px', () => {
-    expect(arrangePanes([reading(15), list(26)], 61, divider)).toEqual([[0], [1]]);
-    expect(arrangePanes([reading(15), list(26), reading(18)], 61, divider)).toEqual([
+    expect(arrangePanes([reading(15), list(26)], 61, DIVIDER)).toEqual([[0], [1]]);
+    expect(arrangePanes([reading(15), list(26), reading(18)], 61, DIVIDER)).toEqual([
       [0],
       [1],
       [2],
     ]);
     // 1024 px (about 46 rem): Overview and Files fit; with the Preview, they are all tabs but it.
-    expect(arrangePanes([reading(15), list(26)], 46, divider)).toEqual([[0], [1]]);
-    expect(arrangePanes([reading(15), list(26), reading(18)], 46, divider)).toEqual([[0, 1], [2]]);
+    expect(arrangePanes([reading(15), list(26)], 46, DIVIDER)).toEqual([[0], [1]]);
+    expect(arrangePanes([reading(15), list(26), reading(18)], 46, DIVIDER)).toEqual([[0, 1], [2]]);
   });
 
   it('every pane a tab where not even one group and the rest fit, or before measuring', () => {
-    expect(arrangePanes(five, 40, divider)).toEqual([[0, 1, 2, 3, 4]]);
-    expect(arrangePanes(five, 0, divider)).toEqual([[0, 1, 2, 3, 4]]);
-    expect(arrangePanes([reading()], 10, divider)).toEqual([[0]]);
-    expect(arrangePanes([], 10, divider)).toEqual([[]]);
+    expect(arrangePanes(five, 40, DIVIDER)).toEqual([[0, 1, 2, 3, 4]]);
+    expect(arrangePanes(five, 0, DIVIDER)).toEqual([[0, 1, 2, 3, 4]]);
+    expect(arrangePanes([reading()], 10, DIVIDER)).toEqual([[0]]);
+    expect(arrangePanes([], 10, DIVIDER)).toEqual([[]]);
   });
 
   it("a group's floor is its widest member's, and it reads", () => {
     expect(groupFit([reading(16), reading(18)])).toEqual({ min: 18, role: 'reading' });
     expect(groupFit([list(26)])).toEqual({ min: 26, role: 'list' });
     expect(groupFit([reading(15), list(26)])).toEqual({ min: 26, role: 'reading' });
+  });
+});
+
+describe('groupFit caps', () => {
+  it('a group is capped only when every member is, at the widest cap', () => {
+    expect(groupFit([prose(15), prose(16)])).toEqual({ min: 16, role: 'reading', max: 42 });
+    expect(groupFit([prose(15), list(26)])).toEqual({ min: 26, role: 'reading' });
+    expect(groupFit([prose(15)])).toEqual(prose(15));
   });
 });

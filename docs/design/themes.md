@@ -103,7 +103,7 @@ The **Plain view** switch sits in the Wiki's chrome above the folder area whenev
 
 ## Width (the wide view)
 
-A theme doesn't change the panes' widths (James, 2026-12-10: the 70% themed Overview was too wide). As for any folder, Files keeps its list width and the Wiki reads in its share of what is left (`shell/pane-host.ts`, `docs/design/shell.md`); the box stays inside the Wiki's element, never moved to another parent by a theme, so its shadow root, sheet and confinement are untouched. A divider the person has moved, by pointer or keyboard, stays where they put it. Where panes are tabs (narrow screens) nothing changes.
+A theme doesn't change the panes' widths (James, 2026-12-10: the 70% themed Overview was too wide). As for any folder, the Wiki is a prose pane, never wider than 42rem, and Files (or the Preview, with a file open) takes the rest (`shell/pane-widths.ts`, `docs/design/shell.md`); the box stays inside the Wiki's element, never moved to another parent by a theme, so its shadow root, sheet and confinement are untouched. A divider the person has moved, by pointer or keyboard, stays where they put it. Where panes are tabs (narrow screens) nothing changes.
 
 ## Residual risk (accepted, PM 2026-12-08)
 
