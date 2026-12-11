@@ -13,10 +13,13 @@ What `main` carries:
   step sends nothing: the first entry named at a path registers its words. Its gas reference too.
 - `tools/seed/content/humanode-library-rehearsal/`: extends the library with the view poll
   (`view.poll.json` at `/humanode/`, the three themes as its choices) counted through the TEST
-  gate, and both curators voting for Dawn gradient. The poll's badge says "Test". The real poll
-  counts through the Biomapper gate. Beside it, one plain poll (`featured.poll.json`: which
-  project to feature first, Editor B voting for Vortex), so Governance shows two polls; a plain
-  poll changes nothing (`file-operations.md`, "A plain poll").
+  gate, Editor A voting for Dawn gradient and Editor B for Paper: a tie, so Dawn gradient (listed
+  before Paper) applies. One more vote for Paper makes Paper win; one for Night grid makes a
+  three-way tie, which shows Night grid; so any vote for a theme not shown changes the look. The
+  poll's badge says "Test". The real poll counts through the Biomapper gate. Beside it, one
+  plain poll (`featured.poll.json`: which project to feature first, Editor B voting for Vortex),
+  so Governance shows two polls; a plain poll changes nothing (`file-operations.md`, "A plain
+  poll").
 
 ## To click around in: `pnpm demo:humanode`
 
@@ -254,9 +257,9 @@ cast rpc anvil_setBalance 0xADDRESS_B 0xd3c21bcecceda1000000 --rpc-url http://12
 pnpm seed:network --deployment efs-deployment.json --rpc http://127.0.0.1:8545/ --content tools/seed/content/humanode-library-rehearsal --demo-keys
 ```
 
-It sends every step in order, the two votes last. On the TEST gate each voter first lets itself vote
-(the gate lets anyone allow anyone; the seed sends it from the voter), then votes. Running it again
-resumes and never sends a step twice.
+It sends every step in order, each vote after its poll. On the TEST gate each voter first lets
+itself vote (the gate lets anyone allow anyone; the seed sends it from the voter), then votes.
+Running it again resumes and never sends a step twice.
 
 ## 5. Bake the site and open it
 
@@ -275,8 +278,9 @@ wrote to, so http://127.0.0.1:4173/ opens on it, and `--lens-list` names the two
 addresses the seed printed) so their entries show there (any other link, `#/` included, still
 opens what it names). That is `/humanode/`, opened on its poll (the Governance pane): the poll's
 badge says "Test". In the Wiki pane, after a few seconds of "Reading the theme…", the folder's
-README shows the Dawn gradient theme in its box, below the line that says the folder's own look
-starts there. The Overview is the folder's short summary; Files lists it.
+README shows the Dawn gradient theme in its box (the two votes tie, Dawn gradient and Paper, so
+the one listed first applies), below the line that says the folder's own look starts there. The
+Overview is the folder's short summary; Files lists it.
 
 **Open this site with no wallet connected.** It reads this machine's chain, but a wallet on Humanode
 Testnet 5 has the same chain id (14853), so the page takes it as on this network and saving is on:
@@ -307,16 +311,17 @@ keys above, which nobody else holds.
 
 At Humanode's 715,000 gwei a gas, from the gas references re-recorded on the contracts dev's
 Testnet 5-shaped chain (`EFS/shots/2026-12-10-testnet5-rehearsal/`: shanghai, chain 14853, each pack
-from a fresh copy, 2026-12-10; the rehearsal pack again with its plain poll, the same day):
+from a fresh copy, 2026-12-10; the rehearsal pack again with its plain poll and its final votes,
+the same day):
 
 | Pack | Curator A writes | A with 25% margin | Curator B writes | B with 25% margin | Votes (A, B) |
 |---|---|---|---|---|---|
-| `humanode-library-rehearsal` | 43,602.9394 eHMND | 54,503.6743 eHMND | 17,729.1265 eHMND | 22,161.4081 eHMND | 89.9034, 77.6684 + 57.0220 eHMND |
+| `humanode-library-rehearsal` | 43,602.8365 eHMND | 54,503.5456 eHMND | 17,729.1694 eHMND | 22,161.4617 eHMND | 89.9034, 77.6684 + 57.0220 eHMND |
 | `humanode-library` | 39,457.7455 eHMND | 49,322.1819 eHMND | 17,729.2123 eHMND | 22,161.5153 eHMND | none |
 | `humanode-library-live` | 39,457.7455 eHMND + the poll step | 49,322.1819 eHMND + the poll step | 17,729.2123 eHMND | 22,161.5153 eHMND | none (people vote from the page) |
 
-So for the rehearsal pack, Curator A spends 43,692.8428 eHMND in all, writes and vote together, and
-must hold 44,429.1934 eHMND. Its writes include the plain poll (`featured-poll`, 2,066.6968 eHMND).
+So for the rehearsal pack, Curator A spends 43,692.7399 eHMND in all, writes and vote together, and
+must hold 44,429.0926 eHMND. Its writes include the plain poll (`featured-poll`, 2,066.7054 eHMND).
 Curator B votes twice: 77.6684 eHMND in the view poll (the TEST-gate allow and the vote), then
 57.0220 eHMND in the plain poll (the vote alone: the gate already lets B in, the scope being the same).
 
@@ -326,10 +331,10 @@ comes from, when the step is the same in both). Its own poll step can't be measu
 mainnet, so Curator A's figures say "not counting view-poll (no figure)" on their own lines, and the
 real run refuses a curator holding less than the priced must-hold, saying it leaves that step out.
 The closest measured write is the rehearsal's own poll file, also one transaction by Curator A:
-2,906,857 gas, 2,078.4028 eHMND (gas limit 3,918,730, 2,801.8920 eHMND). With it, Curator A writes
+2,906,881 gas, 2,078.4200 eHMND (gas limit 3,918,760, 2,801.9134 eHMND). With it, Curator A writes
 about 41,536 eHMND and must hold about 42,260 eHMND when the poll step is sent.
 
-**What to send for the live run:** Curator A **51,920.1853 eHMND** (the library row's writes plus
+**What to send for the live run:** Curator A **51,920.2068 eHMND** (the library row's writes plus
 that poll file, with the 25% margin; the rehearsal row is more, since it also has the plain poll)
 and Curator B **22,161.5153 eHMND** (the library row's with the margin). A's writes figure alone
 (41,536) is not enough: at the poll step A must hold about 42,260.
