@@ -28,14 +28,25 @@ import {
   type ShownListing,
 } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
-import type { EfsFilesGovernance, PlaceWinner, PollSource } from './governance.ts';
-import { type FolderParts, folderTabs, lookChanged, openingView } from './link-view.ts';
+import {
+  type EfsFilesGovernance,
+  type PollSource,
+  type SettingSinks,
+  settingSinks,
+} from './governance.ts';
+import {
+  type FolderParts,
+  folderTabs,
+  lookChanged,
+  type OpeningView,
+  openingView,
+} from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
 import { IDEAL_REM, MIN_REM, PROSE_MAX_REM } from './pane-fits.ts';
-import { pollsAt } from './polls.ts';
+import { pollsAt, settingRow } from './polls.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
@@ -87,10 +98,16 @@ interface Shared {
   /** Opens a tag's own list: for one word, the plain tag rather than its word's page. */
   readonly openTag: (words: readonly string[]) => void;
   /**
-   * What the folder's poll chose, for the place it chose it in: set by the Governance pane, read
-   * by the Wiki for its theme. The one way between the two.
+   * What each of the folder's setting polls decided (polls.ts SETTING_POLLS: the look, the front
+   * page), for the place it decided it in: set by the Governance pane, read by the Wiki for its
+   * theme and its front page. The one way between the two.
    */
-  readonly winner: Signal.State<PlaceWinner | undefined>;
+  readonly settings: SettingSinks;
+  /**
+   * A pane asked for on a link (the Wiki's "the poll in Governance"): that link opens on it, until
+   * the route moves to another link. No pane id goes into a link: the link is the place's own.
+   */
+  readonly asked: Signal.State<{ readonly link: string; readonly view: OpeningView } | undefined>;
   /** The folder page on screen, when it is a folder (a shared path counts; a tag's list doesn't). */
   readonly folderPage: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined>;
 }
@@ -108,21 +125,32 @@ function overview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement
   return element;
 }
 
-/** The Wiki pane: the folder's README, in its own area, in the look its poll chose. */
+/**
+ * The Wiki pane: the folder's README (or the front page its poll chose), in its own area, in the
+ * look its poll chose.
+ */
 function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   const element = document.createElement('efs-files-wiki') as EfsFilesWiki;
   element.host = host;
   element.nav = shared.nav;
   element.shown = shared.shown;
   element.place = shared.place;
-  element.winner = shared.winner;
+  element.settings = shared.settings;
+  // "The poll in Governance": the place's own link, opening on the Governance pane (a tab brought
+  // forward where panes are tabs). Pressed again on the same link, it is brought forward again.
+  element.showPoll = (_decides, placeLink) => {
+    shared.asked.set({ link: placeLink, view: 'governance' });
+    const where = host.location.get();
+    if (where.kind !== 'realm' || !sameLink(where.link, placeLink)) host.openLink(placeLink);
+    else shared.nav.frontAgain();
+  };
   element.start(scope);
   return element;
 }
 
 /**
  * The Governance pane: the folder's polls (pollsAt), handed only what it shows (which polls, read
- * where) and where the view poll's winner goes, so a separate Vote app later is a move.
+ * where) and where each setting poll's outcome goes, so a separate Vote app later is a move.
  */
 function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   const element = document.createElement('efs-files-governance') as EfsFilesGovernance;
@@ -139,7 +167,7 @@ function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEleme
       lens: pollLens(efs, s.folder, poll.author, readerOf(host)),
     }));
   });
-  element.winner = shared.winner;
+  element.settings = shared.settings;
   element.start(scope);
   return element;
 }
@@ -328,12 +356,20 @@ export const entry: AppEntry = {
       plain,
       tagEdits: watchTagSaves(host, scope),
       openTag,
-      winner: state<PlaceWinner | undefined>(undefined),
+      settings: settingSinks(),
+      asked: state<{ readonly link: string; readonly view: OpeningView } | undefined>(undefined),
       folderPage: computed(() => {
         const s = shown.get();
         return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
       }),
     };
+    // A pane asked for on a link lasts while that link is shown: another link forgets it.
+    effect(scope, () => {
+      const ask = shared.asked.get();
+      const where = host.location.get();
+      if (ask && (where.kind !== 'realm' || !sameLink(where.link, ask.link)))
+        queueMicrotask(() => shared.asked.set(undefined));
+    });
     canonicalLinks(host, link, scope);
     // The folder's look changed (its poll chose another winner here, as after a vote): the Wiki,
     // where the look is, comes into sight. Said by the winner itself, never polled.
@@ -341,9 +377,9 @@ export const entry: AppEntry = {
     let lastWinner: { readonly place: string; readonly target: string } | undefined;
     let revealSeq = 0;
     effect(scope, () => {
-      const w = shared.winner.get();
-      if (!w) return;
-      const now = { place: w.place, target: w.winner.target };
+      const w = shared.settings.look.get();
+      if (!w || w.outcome.phase !== 'won') return;
+      const now = { place: w.place, target: w.outcome.winner.target };
       const changed = lookChanged(lastWinner, now);
       lastWinner = now;
       if (changed) {
@@ -448,6 +484,15 @@ export const entry: AppEntry = {
         const l = link.get();
         const where = host.location.get();
         const start = host.startLink?.get();
+        // A pane the person asked for on this link (the Wiki's "the poll in Governance").
+        const ask = shared.asked.get();
+        if (
+          ask &&
+          where.kind === 'realm' &&
+          sameLink(where.link, ask.link) &&
+          !composer.current.get()
+        )
+          return ask.view;
         return openingView({
           composing: Boolean(composer.current.get()),
           // An address with names below it (`#/0x…/Docs/a.txt`) is not that address's list: it
@@ -470,17 +515,18 @@ export const entry: AppEntry = {
         });
       }),
       frontAgain: nav.fronts,
-      // Where they are tabs, at a folder with a README the Wiki shows before the Overview; else at
-      // one with a poll, Governance does (link-view.ts).
+      // Where they are tabs, at a folder with a README (or a front-page poll) the Wiki shows before
+      // the Overview; else at one with a poll, Governance does (link-view.ts).
       tabDefault: computed<TabDefault | undefined>(() => {
         const s = shared.folderPage.get();
-        return s
-          ? folderTabs(parentKey(s.folder), Boolean(readmeRow(s.rows)), pollsAt(s.rows).length > 0)
-          : undefined;
+        if (!s) return undefined;
+        const wiki = readmeRow(s.rows) ?? settingRow(s.rows, 'front-page');
+        return folderTabs(parentKey(s.folder), Boolean(wiki), pollsAt(s.rows).length > 0);
       }),
       reveal,
-      // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a README at
-      // a folder, Governance without a poll (a tag's or an address's list has neither), and the
+      // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a README (or
+      // a front-page poll) at a folder, Governance without a poll (a tag's or an address's list
+      // has neither), and the
       // Preview with nothing to preview: no new file being written, and no link, a tag's or an
       // address's (listed in Files), or a folder's (the Preview would only say it is a folder);
       // the same cases as its own "Select an entry" and "This link is a folder". Nor while a link
@@ -490,7 +536,8 @@ export const entry: AppEntry = {
       hidden: computed(() => {
         const hidden = new Set<string>();
         const s = shared.folderPage.get();
-        if (!s || !readmeRow(s.rows)) hidden.add('wiki');
+        // The Wiki: a README, or a front page chosen by a poll (its line says so when it can't be).
+        if (!s || (!readmeRow(s.rows) && !settingRow(s.rows, 'front-page'))) hidden.add('wiki');
         if (!s || pollsAt(s.rows).length === 0) hidden.add('governance');
         const l = link.get();
         const kind = shared.object.kind.get().status;

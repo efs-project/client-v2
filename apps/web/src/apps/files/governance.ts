@@ -1,9 +1,10 @@
 // The Governance pane: the folder's polls (polls.ts's pollsAt decides which; each is a poll.ts), on
 // their own (James, 2026-12-10: dedicated panes for anything important). Self-contained, so a
 // separate Vote app later is a move, not a rewrite: it is handed which polls to show (`sources`)
-// and where to say what the view poll won (`winner`), and reaches into nothing else of the File
-// Browser (its tree or listing). Each poll reads and counts itself; only the view poll's winner
-// leaves the pane, and it reaches the Wiki's theme only through `winner`.
+// and where to say what each setting poll decided (`settings`, one sink per setting), and reaches
+// into nothing else of the File Browser (its tree or listing). Each poll reads and counts itself;
+// only a setting poll's outcome leaves the pane (the look's and the front page's, for the Wiki),
+// and only through its setting's sink.
 //
 // With each poll, in chrome (outside the folder's themed look): who asked, who can
 // vote, what it decides, and that it is a standing poll (the leading choice applies now; a vote
@@ -12,16 +13,16 @@
 import type { Efs, Lens } from '@efs/sdk';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
-import type { ReadonlySignal, Signal } from '../../state/signals.ts';
+import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
-import type { PollWinner } from './poll.ts';
-import type { PlacePoll } from './polls.ts';
+import { type SettingOutcome, sameOutcome } from './poll-model.ts';
+import { type PlacePoll, type PollDecides, SETTING_POLLS } from './polls.ts';
 import { authorLabel } from './who.ts';
 
 /** A poll to show: the session it is read through, which poll (pollsAt's), and its Lens. */
 export interface PollSource {
   readonly efs: Efs;
-  /** The place the poll is for (a folder's key): its winner is said for this place only. */
+  /** The place the poll is for (a folder's key): its outcome is said for this place only. */
   readonly place: string;
   readonly poll: PlacePoll;
   readonly lens: Lens;
@@ -40,23 +41,33 @@ export function askerName(
   return authorLabel(efs, author, undefined, names);
 }
 
-/** What a place's poll chose, for that place. */
-export interface PlaceWinner {
+/** What a place's setting poll decided, for that place: its winner, or that it failed. */
+export interface PlaceOutcome {
   readonly place: string;
-  readonly winner: PollWinner;
+  readonly outcome: SettingOutcome;
+}
+
+/** One sink per setting (SETTING_POLLS): what its poll decided, for the place it decided it in. */
+export type SettingSinks = Readonly<Record<PollDecides, Signal.State<PlaceOutcome | undefined>>>;
+
+/** A sink for every setting in the table, each empty. */
+export function settingSinks(): SettingSinks {
+  return Object.fromEntries(
+    SETTING_POLLS.map((s) => [s.decides, state<PlaceOutcome | undefined>(undefined)]),
+  ) as unknown as SettingSinks;
 }
 
 export class EfsFilesGovernance extends EfsElement {
   static override properties = {
     host: { attribute: false },
     sources: { attribute: false },
-    winner: { attribute: false },
+    settings: { attribute: false },
   };
   declare host: AppHost;
   /** The polls to show, in order (pollsAt's); empty: nothing to show. */
   declare sources: ReadonlySignal<readonly PollSource[]>;
-  /** Where the winner goes: the one way it leaves this pane. */
-  declare winner: Signal.State<PlaceWinner | undefined> | undefined;
+  /** Where each setting poll's outcome goes: the one way it leaves this pane. */
+  declare settings: SettingSinks | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -65,16 +76,16 @@ export class EfsFilesGovernance extends EfsElement {
   /** Nothing to start: the poll reads itself once shown. Kept so every pane starts alike. */
   start(_scope: OwnerScope): void {}
 
-  #onWinner(place: string, next: PollWinner | undefined): void {
-    const sink = this.winner;
+  #onOutcome(place: string, decides: PollDecides, next: SettingOutcome | undefined): void {
+    const sink = this.settings?.[decides];
     if (!sink) return;
     const was = sink.get();
     if (next === undefined) {
       if (was?.place === place) sink.set(undefined);
       return;
     }
-    if (was?.place === place && was.winner.target === next.target) return;
-    sink.set({ place, winner: next });
+    if (was?.place === place && sameOutcome(was.outcome, next)) return;
+    sink.set({ place, outcome: next });
   }
 
   override render() {
@@ -87,21 +98,24 @@ export class EfsFilesGovernance extends EfsElement {
       ${repeat(
         sources,
         (s) => `${s.place}|${s.poll.file.subject}`,
-        (s) => html`<efs-files-poll
-          .host=${this.host}
-          .efs=${s.efs}
-          .file=${s.poll.file}
-          .lens=${s.lens}
-          .name=${s.poll.name}
-          .nameOf=${(principal: string) => askerName(s.efs, principal, names)}
-          .shownBy=${s.poll.author}
-          .decides=${s.poll.decides}
-          .onWinner=${
-            s.poll.decides === 'look'
-              ? (next: PollWinner | undefined) => this.#onWinner(s.place, next)
-              : undefined
-          }
-        ></efs-files-poll>`,
+        (s) => {
+          const decides = s.poll.decides;
+          return html`<efs-files-poll
+            .host=${this.host}
+            .efs=${s.efs}
+            .file=${s.poll.file}
+            .lens=${s.lens}
+            .name=${s.poll.name}
+            .nameOf=${(principal: string) => askerName(s.efs, principal, names)}
+            .shownBy=${s.poll.author}
+            .decides=${decides}
+            .onOutcome=${
+              decides !== undefined
+                ? (next: SettingOutcome | undefined) => this.#onOutcome(s.place, decides, next)
+                : undefined
+            }
+          ></efs-files-poll>`;
+        },
       )}
     </div>`;
   }

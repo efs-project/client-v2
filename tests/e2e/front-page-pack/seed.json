@@ -1,0 +1,93 @@
+{
+  "schema": "efs-seed/1",
+  "about": "TEST ONLY (tests/e2e/front-page.spec.ts): a folder with a README, two pages and its front-page poll (wiki.poll.json, TEST gate) with one vote for the second page, so that page is the front page; and a folder whose wiki.poll.json is not a poll, so its README shows with the line that its front-page poll couldn't be read.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "voted",
+      "by": "a",
+      "do": "folder",
+      "name": "Front page voted"
+    },
+    {
+      "id": "voted-readme",
+      "by": "a",
+      "do": "file",
+      "in": "voted",
+      "name": "README.md",
+      "text": "README.md"
+    },
+    {
+      "id": "welcome",
+      "by": "a",
+      "do": "file",
+      "in": "voted",
+      "name": "welcome.md",
+      "text": "welcome.md"
+    },
+    {
+      "id": "guide",
+      "by": "a",
+      "do": "file",
+      "in": "voted",
+      "name": "guide.md",
+      "text": "guide.md"
+    },
+    {
+      "id": "wiki-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "voted",
+      "name": "wiki.poll.json",
+      "question": "Which page should greet visitors?",
+      "choices": [
+        {
+          "label": "Welcome",
+          "target": "welcome"
+        },
+        {
+          "label": "Guide",
+          "target": "guide"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "wiki-poll",
+      "choice": 1
+    },
+    {
+      "id": "broken",
+      "by": "a",
+      "do": "folder",
+      "name": "Front page broken"
+    },
+    {
+      "id": "broken-readme",
+      "by": "a",
+      "do": "file",
+      "in": "broken",
+      "name": "README.md",
+      "text": "README.md"
+    },
+    {
+      "id": "broken-poll",
+      "by": "a",
+      "do": "file",
+      "in": "broken",
+      "name": "wiki.poll.json",
+      "text": "not-a-poll.json",
+      "mediaType": "application/json"
+    }
+  ]
+}

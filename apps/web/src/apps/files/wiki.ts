@@ -10,8 +10,12 @@
 // - It reads nothing until the person browses (the listing publishes nothing before that).
 // - Links: https: opens apart; an EFS object or revision link (parsed by the SDK) opens in the
 //   app; anything else (topic and home paths included, which plain words can be) is text.
-// - The theme: the winner of the folder's poll, handed over by the Governance pane through the one
-//   `winner` signal (governance.ts); this pane never reaches into the poll.
+// - The theme: the winner of the folder's view poll, handed over by the Governance pane through
+//   its setting's sink (governance.ts `settings.look`); this pane never reaches into the poll.
+// - The front page: the winner of the folder's `wiki.poll.json` (`settings['front-page']`), a
+//   revision of a Markdown file, shown in the README's place through the README's own read and
+//   formatting, with one line above it in chrome saying it was chosen by vote (front-page.ts). A
+//   front-page poll that can't be read shows the README and says so; Plain view shows the README.
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FolderRow } from '@efs/sdk/files';
@@ -27,22 +31,24 @@ import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import {
   type ListingState,
-  lookLens,
   notFolder,
   placeLens,
   readmeRow,
   type ShownListing,
+  settingLens,
 } from './folder-model.ts';
-import type { PlaceWinner } from './governance.ts';
+import { type FrontPage, frontPage, type PageRead, pageToRead } from './front-page.ts';
+import type { SettingSinks } from './governance.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
 import { type FolderNav, parentKey } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
-import { pollRow } from './poll-model.ts';
+import type { PollWinner } from './poll-model.ts';
+import { type PollDecides, settingRow } from './polls.ts';
 import { type PreviewReads, runPreview } from './preview-model.ts';
-import { fileLink } from './target.ts';
+import { fileLink, parentLink } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { loadView } from './view-load.ts';
 import type { PlainWhy } from './view-model.ts';
@@ -90,7 +96,8 @@ export class EfsFilesWiki extends EfsElement {
     nav: { attribute: false },
     shown: { attribute: false },
     place: { attribute: false },
-    winner: { attribute: false },
+    settings: { attribute: false },
+    showPoll: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -98,8 +105,13 @@ export class EfsFilesWiki extends EfsElement {
   declare shown: ReadonlySignal<ShownListing | undefined>;
   /** A tag or an address shown in Files instead of a folder: no folder's README then. */
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
-  /** What the folder's poll chose (the Governance pane's), for the place it chose it in. */
-  declare winner: ReadonlySignal<PlaceWinner | undefined> | undefined;
+  /** What the folder's setting polls decided (the Governance pane's), each for its place. */
+  declare settings: SettingSinks | undefined;
+  /**
+   * Shows a setting's poll in the Governance pane: the place's own link, with that pane brought to
+   * the front (entry.ts). Undefined: the link only.
+   */
+  declare showPoll: ((decides: PollDecides, placeLink: string) => void) | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
   #loaded: string | undefined;
@@ -115,6 +127,10 @@ export class EfsFilesWiki extends EfsElement {
   #savingPlain = state(false);
   /** prefers-reduced-motion: reduce, followed live (a change reads the theme again). */
   #reduceMotion = state(false);
+  /** The front page the folder's poll chose, read for `#pageKey` (front-page.ts). */
+  #frontRead = state<PageRead | undefined>(undefined);
+  #pageKey: string | undefined;
+  #pageRun: AbortController | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -172,9 +188,17 @@ export class EfsFilesWiki extends EfsElement {
       const reduceMotion = this.#reduceMotion.get();
       const efs = verifiedEfs(this.host.reader.get());
       const s = this.#page();
-      const w = this.winner?.get();
+      const w = this.settings?.look.get();
       const here = s ? parentKey(s.folder) : undefined;
-      const won = w && here && w.place === here && s && pollRow(s.rows) ? w.winner : undefined;
+      const won =
+        w &&
+        here &&
+        w.place === here &&
+        w.outcome.phase === 'won' &&
+        s &&
+        settingRow(s.rows, 'look')
+          ? w.outcome.winner
+          : undefined;
       const key = efs && won && here ? `${here}|${won.target}|${reduceMotion}` : undefined;
       if (key === this.#viewKey) return;
       this.#viewKey = key;
@@ -186,7 +210,7 @@ export class EfsFilesWiki extends EfsElement {
       const run = new AbortController();
       this.#viewRun = run;
       const folder = s.folder;
-      const lens = lookLens(efs, s.folder, s.rows, readerOf(this.host));
+      const lens = settingLens(efs, s.folder, s.rows, readerOf(this.host), 'look');
       queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
       loadView({
         efs,
@@ -218,9 +242,24 @@ export class EfsFilesWiki extends EfsElement {
     // Brought into sight because the look changed (after a vote): the folder's area, if it is off
     // screen in this pane, is scrolled into view.
     this.addEventListener(PANE_REVEAL_EVENT, () => this.#showArea(), { signal: scope.signal });
+    // The front page the folder's poll chose: its revision, read as the README is.
+    effect(scope, () => {
+      const efs = verifiedEfs(this.host.reader.get());
+      const input = this.#frontInput();
+      const won = input ? pageToRead(input) : undefined;
+      const key = efs && won ? won.target.toLowerCase() : undefined;
+      if (key === this.#pageKey) return;
+      this.#pageKey = key;
+      this.#pageRun?.abort();
+      if (!efs || !won) return;
+      const run = new AbortController();
+      this.#pageRun = run;
+      queueMicrotask(() => this.#readPage(efs, won, run));
+    });
     scope.signal.addEventListener('abort', () => {
       this.#run?.abort();
       this.#viewRun?.abort();
+      this.#pageRun?.abort();
     });
   }
 
@@ -245,6 +284,57 @@ export class EfsFilesWiki extends EfsElement {
       });
     });
     io.observe(area);
+  }
+
+  /** What front-page.ts decides from, for the folder on screen (no page read): none off a folder. */
+  #frontInput(): Omit<Parameters<typeof frontPage>[0], 'page'> | undefined {
+    const s = this.#page();
+    if (!s) return undefined;
+    const place = parentKey(s.folder);
+    return {
+      place,
+      poll: settingRow(s.rows, 'front-page') !== undefined,
+      outcome: this.settings?.['front-page'].get(),
+      plain: this.host.plainViews.get().has(place),
+    };
+  }
+
+  /** The winning page's text, through the README's read (VERIFIED text only, formatted). */
+  #readPage(efs: Efs, won: PollWinner, run: AbortController): void {
+    const target = won.target;
+    this.#frontRead.set({ target, phase: 'reading' });
+    const notShown = () => {
+      if (!run.signal.aborted) this.#frontRead.set({ target, phase: 'not-shown' });
+    };
+    loadReads()
+      .then((reads) =>
+        runPreview(reads, efs, { kind: 'revision', recordId: target as never }, run.signal, (p) => {
+          if (run.signal.aborted) return;
+          if (p.phase === 'too-large' || p.phase === 'not-present') notShown();
+          else if (p.phase === 'read') {
+            const c = p.content;
+            if (c?.kind === 'text')
+              this.#frontRead.set({
+                target,
+                phase: 'shown',
+                blocks: parseMarkdown(c.text),
+                truncated: c.truncated,
+              });
+            else notShown();
+          }
+        }),
+      )
+      .catch((error: unknown) => {
+        if (run.signal.aborted) return;
+        console.error(error);
+        notShown();
+      });
+  }
+
+  /** What the README's place shows now (front-page.ts). */
+  #front(): FrontPage | undefined {
+    const input = this.#frontInput();
+    return input ? frontPage({ ...input, page: this.#frontRead.get() }) : undefined;
   }
 
   #read(efs: Efs | undefined, subject: string | undefined, lens: Lens | undefined): void {
@@ -317,19 +407,32 @@ export class EfsFilesWiki extends EfsElement {
     const edge = theme
       ? html`<p class="efs-quiet efs-view-edge">${t('files.view.edge')}</p>`
       : nothing;
-    return html`${this.#viewBar(s, view, plain)}${this.#editAction(s)}${edge}
-      <efs-files-folder-view .content=${this.#content(s)} .theme=${theme}></efs-files-folder-view>`;
+    const front = this.#front();
+    // Edit README only while the README is what the area shows (not under a voted front page).
+    const readmeShown = front === undefined || front.show === 'readme';
+    return html`${this.#viewBar(s, view, plain, front)}${readmeShown ? this.#editAction(s) : nothing}${edge}
+      <efs-files-folder-view .content=${this.#content(s, front)} .theme=${theme}></efs-files-folder-view>`;
   }
 
   /**
-   * The switch that views this folder plain, for the pane's header (ViewDescriptor
-   * `headerActions`): chrome, never in the folder's own area. Shown whenever the view bar says
-   * what the folder's poll chose.
+   * Whether the Wiki says what a setting poll chose (its look, its front page): then its view bar
+   * shows, and the Plain view switch in the pane's header with it.
+   */
+  #settingShown(s: Page, view: FolderViewState, front: FrontPage | undefined): boolean {
+    const look = view.phase !== 'none' && settingRow(s.rows, 'look') !== undefined;
+    const frontPoll = front !== undefined && !(front.show === 'readme' && front.why === undefined);
+    return look || frontPoll;
+  }
+
+  /**
+   * The switch that views this folder plain (no theme, and its README in place of a front page
+   * chosen by vote), for the pane's header (ViewDescriptor `headerActions`): chrome, never in the
+   * folder's own area. Shown whenever the view bar says what the folder's setting polls chose.
    */
   headerActions() {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = readerNotice(this, this.host, t) ? undefined : this.#page();
-    if (!s || this.#view.get().phase === 'none' || !pollRow(s.rows)) return nothing;
+    if (!s || !this.#settingShown(s, this.#view.get(), this.#front())) return nothing;
     const folder = parentKey(s.folder);
     const plain = this.host.plainViews.get().has(folder);
     return html`<label class="efs-view-plain">
@@ -349,12 +452,18 @@ export class EfsFilesWiki extends EfsElement {
     </label>`;
   }
 
-  /** What the folder's poll chose (chrome; its plain-view switch is in the pane's header). */
-  #viewBar(s: Page, view: FolderViewState, plain: boolean) {
-    if (view.phase === 'none' || !pollRow(s.rows)) return nothing;
+  /**
+   * What the folder's setting polls chose (its look, its front page), in chrome; its Plain view
+   * switch is in the pane's header. Shown while either poll is there.
+   */
+  #viewBar(s: Page, view: FolderViewState, plain: boolean, front: FrontPage | undefined) {
+    if (!this.#settingShown(s, view, front)) return nothing;
+    const look = view.phase !== 'none' && settingRow(s.rows, 'look') !== undefined;
+    const frontLine = this.#frontLine(s, front);
     const t = this.host.translator.t.bind(this.host.translator);
-    const line =
-      view.phase === 'loading'
+    const line = !look
+      ? undefined
+      : view.phase === 'loading'
         ? html`<wa-spinner></wa-spinner> ${t('files.view.loading', { label: view.label })}`
         : plain
           ? t('files.view.plainOn', { label: view.label })
@@ -362,7 +471,7 @@ export class EfsFilesWiki extends EfsElement {
             ? t('files.view.themed', { label: view.label })
             : t('files.view.notUsed', { label: view.label });
     return html`<div class="wa-stack wa-gap-2xs efs-view-bar" data-phase=${view.phase}>
-      <p class="efs-view-caption" role="status">${line}</p>
+      ${line === undefined ? nothing : html`<p class="efs-view-caption" role="status">${line}</p>`}
       ${
         view.phase === 'plain' && !plain
           ? html`<p class="efs-quiet efs-view-why">
@@ -375,7 +484,78 @@ export class EfsFilesWiki extends EfsElement {
               </p>`
             : nothing
       }
+      ${frontLine}
     </div>`;
+  }
+
+  /** A link to a setting's poll: the place's own link, its Governance pane brought forward. */
+  #pollLink(s: Page, decides: PollDecides, text: unknown, cls: string) {
+    const location = this.host.location.get();
+    if (location.kind !== 'realm') return text;
+    const placeLink = parentLink(s.folder);
+    return html`<a
+      class=${cls}
+      href=${formatRealmRoute(location.realm, placeLink)}
+      @click=${(event: MouseEvent) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        if (!this.showPoll) return;
+        event.preventDefault();
+        this.showPoll(decides, placeLink);
+      }}
+      >${text}</a
+    >`;
+  }
+
+  /**
+   * The one chrome line about the front page (front-page.ts): chosen by vote (the question, linked
+   * to the poll in Governance, and the page's own link), or why the README is shown instead.
+   */
+  #frontLine(s: Page, front: FrontPage | undefined) {
+    if (!front || (front.show === 'readme' && front.why === undefined)) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    const location = this.host.location.get();
+    const seePoll = this.#pollLink(
+      s,
+      'front-page',
+      t('files.wiki.front.seePoll'),
+      'efs-front-poll',
+    );
+    const state = front.show === 'readme' ? front.why : front.show;
+    // Waiting: said once, in the README's place (#frontBody).
+    if (front.show === 'waiting') return nothing;
+    if (front.show === 'page') {
+      const pageLink = link({ kind: 'revision', recordId: front.winner.target as never });
+      const question = html`<span translate="no" dir="auto">${front.winner.question}</span>`;
+      return html`<p class="efs-front-line" data-front=${state} role="status">
+        ${t('files.wiki.front.chosen', { label: front.winner.label })}
+        ${this.#pollLink(s, 'front-page', question, 'efs-front-poll')}
+        <span aria-hidden="true">·</span>
+        ${
+          location.kind === 'realm'
+            ? html`<a
+                class="efs-front-page-link"
+                href=${formatRealmRoute(location.realm, pageLink)}
+                @click=${(event: MouseEvent) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+                    return;
+                  event.preventDefault();
+                  this.host.openLink(pageLink);
+                }}
+                >${t('files.wiki.front.open')}</a
+              >`
+            : nothing
+        }
+      </p>`;
+    }
+    const why =
+      front.why === 'plain'
+        ? t('files.wiki.front.plain')
+        : front.why === 'page-unreadable'
+          ? t('files.wiki.front.pageUnreadable', { label: front.winner.label })
+          : t('files.wiki.front.pollUnreadable');
+    return html`<p class="efs-quiet efs-front-line" data-front=${state} role="status">
+      ${why} ${front.why === 'plain' ? nothing : seePoll}
+    </p>`;
   }
 
   /** The README's link, as its Files row links it (readable at a shared path). */
@@ -415,9 +595,28 @@ export class EfsFilesWiki extends EfsElement {
     </div>`;
   }
 
-  /** The folder's own area: its README, then its entries (the theme's surface). */
-  #content(s: Page) {
-    return html`${this.#readmeBody(s)}${this.#list(s)}`;
+  /**
+   * The folder's own area: its README (or the front page its poll chose, in the README's place and
+   * through the README's formatting), then its entries (the theme's surface).
+   */
+  #content(s: Page, front: FrontPage | undefined) {
+    return html`${this.#frontBody(s, front)}${this.#list(s)}`;
+  }
+
+  /** The README's place: the front page, a wait for it, or the README itself. */
+  #frontBody(s: Page, front: FrontPage | undefined) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    if (front?.show === 'waiting')
+      return html`<p class="efs-quiet" role="status"><wa-spinner></wa-spinner> ${t('files.wiki.front.reading')}</p>`;
+    if (front?.show === 'page')
+      return html`<section
+        class="wa-stack wa-gap-s efs-readme efs-front-page"
+        aria-label=${t('files.wiki.front.region')}
+      >
+        <div class="efs-readme-body" translate="no" dir="auto">${renderMarkdown(front.blocks, this.#resolve)}</div>
+        ${front.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
+      </section>`;
+    return this.#readmeBody(s);
   }
 
   /**
