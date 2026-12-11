@@ -6,10 +6,12 @@
 //   no index service is set up. Lens counts wait for the SDK (only the global figure is shown).
 // - A path no suggestion matches is said to be new ("Nobody has used /cars/teslaa yet"), so a
 //   typo is visible before it becomes permanent; the review then names every tag it creates.
-// - Words are folded as the SDK folds them (its interim fold, sdk-v2 e229ea3): "Notes" saves as
-//   notes, and the picker says so ("Saved as /notes"), never changing a word silently. One the
-//   chain's grammar refuses is named; a non-ASCII word a ruling could change (École, straße) is
-//   refused until the tag text rule is chosen (checkStableWord), with Review off.
+// - Words are folded as the SDK folds them (efs/fold/1, loaded on demand): "Notes" saves as
+//   notes, and the picker says so ("Saved as /notes"), never changing a word silently. A word the
+//   fold refuses for one character names it ("Word 2: U+202E is not allowed"); one the chain's
+//   grammar refuses is named with its rule; either way Review stays off.
+// - Each suggestion shows its shown name (topicName: a label or a typed spelling) with its words
+//   beside it when they differ; choosing one picks its words.
 // - Reads are debounced and one at a time; a newer word cancels an older read.
 
 import type { Efs } from '@efs/sdk';
@@ -19,12 +21,23 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
-import { visible } from '../../ui/visible-text.ts';
+import { type VisibleParts, visible } from '../../ui/visible-text.ts';
+import {
+  nameDiffers,
+  namesLens,
+  pathKey,
+  readerLangs,
+  readShownNames,
+  shownParts,
+} from './names.ts';
 import { aboutCount, badWord, pathParts, type TopicView, wordShown } from './topic-model.ts';
 import {
+  type CharRefusal,
+  charRefusalLine,
   foldTyped,
   foldUnavailableLine,
   isFoldNotLoaded,
+  refusedChar,
   savedAs,
   savedAsLine,
   wordFoldReady,
@@ -40,12 +53,19 @@ const SUGGESTIONS = 8;
 /** What the person has chosen so far: the words (when they are a valid path) and the stance. */
 export interface TagPick {
   readonly words: readonly string[] | undefined;
+  /**
+   * The words as typed, when `words` is set: what the planner is given (it folds them itself, and
+   * keeps a spelling that differs, typed names). Choosing a suggestion types its words.
+   */
+  readonly typed?: readonly string[];
   readonly stance: 'tag' | 'deny';
 }
 
 interface Suggestion {
   readonly words: readonly string[];
   readonly about: bigint;
+  /** Its shown name (topicName: a label or a typed spelling), when it differs from the words. */
+  readonly shown?: VisibleParts;
 }
 
 type Suggestions =
@@ -100,6 +120,8 @@ export class EfsTagPicker extends EfsElement {
   #stance = state<'tag' | 'deny'>('tag');
   #suggestions = state<Suggestions>({ phase: 'idle' });
   #refused = state<{ word: string; code: number; rule: string } | undefined>(undefined);
+  /** A word the fold refuses for one character (a bidi control, a tag character): it is named. */
+  #charRefused = state<CharRefusal | undefined>(undefined);
   /** A word that can't be written until the tag text rule is chosen (checkStableWord). */
   #unstable = state<string | undefined>(undefined);
   /** The path as it will be saved, when folding changed what was typed. */
@@ -142,19 +164,30 @@ export class EfsTagPicker extends EfsElement {
       return;
     }
     this.#fold.set('ready');
+    // A character the fold refuses is named first (word N, the character); else the grammar's.
+    const char = refusedChar(typed);
+    this.#charRefused.set(char);
     const refused =
-      this.#checkWord && words.length > 0 ? badWord(words, this.#checkWord) : undefined;
+      !char && this.#checkWord && words.length > 0 ? badWord(words, this.#checkWord) : undefined;
     this.#refused.set(
       refused ? { word: refused.word, code: refused.code, rule: refused.rule } : undefined,
     );
-    const unstable = refused ? undefined : words.find((w) => !checkStableWord(w).ok);
+    const unstable = refused || char ? undefined : words.find((w) => !checkStableWord(w).ok);
     this.#unstable.set(unstable);
     const valid =
-      words.length > 0 && this.#checkWord !== undefined && !refused && unstable === undefined;
+      words.length > 0 &&
+      this.#checkWord !== undefined &&
+      !char &&
+      !refused &&
+      unstable === undefined;
     this.#folded.set(valid ? savedAs(typed, words) : undefined);
     this.dispatchEvent(
       new CustomEvent<TagPick>(TAG_PICK_EVENT, {
-        detail: { words: valid ? words : undefined, stance: this.#stance.get() },
+        detail: {
+          words: valid ? words : undefined,
+          ...(valid ? { typed } : {}),
+          stance: this.#stance.get(),
+        },
         bubbles: true,
         composed: true,
       }),
@@ -181,6 +214,7 @@ export class EfsTagPicker extends EfsElement {
   /** Typed words the fold can't fold yet: nothing to save; load the fold, then check again. */
   #notFolded(): void {
     this.#refused.set(undefined);
+    this.#charRefused.set(undefined);
     this.#unstable.set(undefined);
     this.#folded.set(undefined);
     this.#cancelLookUp();
@@ -241,6 +275,26 @@ export class EfsTagPicker extends EfsElement {
         if (path?.status === 'PRESENT') rows.push({ words: path.words, about: aboutCount(row) });
       }
       this.#suggestions.set({ phase: 'shown', word, rows });
+      // Then each place's shown name (names.ts), in the client's default Lens without everyone:
+      // the words stay beside it, and choosing one picks its words.
+      const names = await readShownNames(
+        efs,
+        rows.map((r) => r.words),
+        new Map(),
+        namesLens(efs, undefined),
+        readerLangs(this.translator.locale),
+        controller.signal,
+      );
+      if (controller.signal.aborted || names.size === 0) return;
+      this.#suggestions.set({
+        phase: 'shown',
+        word,
+        rows: rows.map((r) => {
+          const segments = names.get(pathKey(r.words));
+          const shown = nameDiffers(segments) ? shownParts(segments, r.words) : undefined;
+          return shown ? { ...r, shown } : r;
+        }),
+      });
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error(error);
@@ -262,6 +316,7 @@ export class EfsTagPicker extends EfsElement {
     const t = this.translator.t.bind(this.translator);
     const s = this.#suggestions.get();
     const refused = this.#refused.get();
+    const char = this.#charRefused.get();
     const unstable = this.#unstable.get();
     const folded = this.#folded.get();
     // The words as they'll be saved (folded), which the suggestions were looked up by.
@@ -269,6 +324,7 @@ export class EfsTagPicker extends EfsElement {
     const isNew =
       words.length > 0 &&
       !refused &&
+      !char &&
       unstable === undefined &&
       ((s.phase === 'shown' && s.word === words.at(-1) && !isSuggested(words, s.rows)) ||
         (s.phase === 'unused' && s.word === words.at(-1)));
@@ -285,6 +341,7 @@ export class EfsTagPicker extends EfsElement {
           this.#changed();
         }}
       ></wa-input>
+      ${char ? charRefusalLine(t, char) : nothing}
       ${
         refused
           ? html`<p class="efs-tag-refused" role="alert">
@@ -320,7 +377,12 @@ export class EfsTagPicker extends EfsElement {
                     (r) => html`<li class="efs-entry efs-tag-suggestion">
                       <button type="button" class="efs-entry-open" @click=${() => this.#choose(r.words)}>
                         ${appIcon('tag')}
-                        <span class="efs-entry-name" translate="no" dir="auto">${visible(pathParts(r.words), t)}</span>
+                        <span class="efs-entry-name" translate="no" dir="auto">${visible(r.shown ?? pathParts(r.words), t)}</span>
+                        ${
+                          r.shown
+                            ? html`<span class="efs-quiet efs-tag-words" translate="no" dir="ltr">${visible(pathParts(r.words), t)}</span>`
+                            : nothing
+                        }
                       </button>
                       <span class="efs-entry-meta efs-quiet">
                         ${t('files.tag.aboutEveryone', { count: Number(r.about) })}

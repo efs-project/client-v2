@@ -22,7 +22,13 @@ import type {
   RetrievalCheck,
   RevisionRef,
 } from '@efs/sdk/files';
-import type { TagPlace, TagReview, TagTarget, TextTagReview } from '@efs/sdk/tags';
+import type {
+  TagPlace,
+  TagReview,
+  TagTarget,
+  TextTagReview,
+  TypedLabelReview,
+} from '@efs/sdk/tags';
 import { markEach } from '../../platform/marks.ts';
 import { type Carrier, carrierOf, gatewaysOf } from '../../platform/settings/carriers.ts';
 import {
@@ -94,6 +100,7 @@ import {
   type LocatorCheck,
   type SdkLocatorRules,
 } from './link-model.ts';
+import { readMyLabel } from './names.ts';
 import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
@@ -114,6 +121,12 @@ import { loadThreadSource, type ThreadSource } from './thread-source.ts';
 import { pathParts } from './topic-model.ts';
 import { walletAsk } from './wallet-ask.ts';
 import { authorLabel } from './who.ts';
+import {
+  type CharRefusal,
+  charRefusalLine,
+  charRefusalOf,
+  reviewNamingLines,
+} from './word-fold.ts';
 
 export const FOLDER_SAVED_EVENT = 'efs-folder-saved';
 /** The dialog closed and the control that opened it is gone: its pane should take focus. */
@@ -495,6 +508,8 @@ type Phase =
       readonly phase: 'plan-failed';
       readonly request: FolderRequest;
       readonly code: string;
+      /** A word the planner refused for one character (MISUSE, TypedWordRefusal): it is named. */
+      readonly char?: CharRefusal;
       /** UNSUPPORTED_PROFILE: the deployment's fee schedule and the chain's, said by name. */
       readonly feeSchedule?: { readonly document: string; readonly schedules: readonly string[] };
     }
@@ -590,6 +605,12 @@ export class EfsFolderSave extends EfsElement {
   #pick = state<PickerSelection | undefined>(undefined);
   /** The tag being chosen in the tag picker: its words (once valid) and its stance. */
   #tagPick = state<TagPick | undefined>(undefined);
+  /**
+   * For a review whose save rewrites your typed spelling of a word (typedLabels `replaces`): your
+   * spelling there now, by word (your "und" label, read for the review); null when it couldn't be
+   * read. Cleared with each plan.
+   */
+  #typedBefore = state<ReadonlyMap<string, string | null>>(new Map());
   /** The destination's name as picked, for the move review. */
   #moveLabel = '';
   /** Plans made since this opening (shown as data-plans; see #plan). */
@@ -928,7 +949,9 @@ export class EfsFolderSave extends EfsElement {
         else this.#phase.set({ phase: 'plan-failed', request, code: plan.reason.code });
       } else if (plan.status === 'PLANNED') {
         void this.#checkGas(efs, plan, writer, signal);
+        this.#typedBefore.set(new Map());
         this.#phase.set({ phase: 'review', request, plan, writer });
+        void this.#readTypedBefore(efs, plan, signal);
       } else if (
         plan.status === 'LOCATION_UNVERIFIED' &&
         (request.kind === 'createFile' ||
@@ -1018,9 +1041,12 @@ export class EfsFolderSave extends EfsElement {
         request.content.verify !== false &&
         isHttps(request.content.locator) &&
         (error as { code?: unknown }).code === 'MISUSE';
+      // A word refused for a character (the SDK's TypedWordRefusal): named, never a code.
+      const char = charRefusalOf(error);
       this.#phase.set({
         phase: 'plan-failed',
         request,
+        ...(char ? { char } : {}),
         code:
           code === 'INTO_ITSELF'
             ? 'INTO_ITSELF'
@@ -1135,6 +1161,27 @@ export class EfsFolderSave extends EfsElement {
    * the parts the SDK flags (never on prague or osaka). Says nothing on any failure: the send
    * estimates again and refuses for itself. Stops with the dialog's own signal.
    */
+  /**
+   * A review that rewrites your typed spelling of a word says from what: your "und" label on the
+   * word's page now (labelOf in a Lens of just you), one word after another.
+   */
+  async #readTypedBefore(efs: Efs, plan: Planned, signal: AbortSignal): Promise<void> {
+    const review = plan.review as { readonly typedLabels?: readonly TypedLabelReview[] };
+    const words = (review.typedLabels ?? [])
+      .filter((k) => k.write && k.replaces)
+      .map((k) => k.word);
+    const reader = readerOf(this.host);
+    if (words.length === 0 || !reader) return;
+    const found = new Map<string, string | null>();
+    for (const word of words) {
+      // The language a typed form is kept under (the SDK's TYPED_LANG, BCP 47 "undetermined").
+      const text = await readMyLabel(efs, [word], reader, 'und', signal);
+      if (signal.aborted) return;
+      found.set(word, typeof text === 'string' ? text : null);
+    }
+    this.#typedBefore.set(found);
+  }
+
   async #checkGas(efs: Efs, plan: Planned, writer: EfsWriter, signal: AbortSignal): Promise<void> {
     this.#gasCheck.set(undefined);
     try {
@@ -1297,10 +1344,12 @@ export class EfsFolderSave extends EfsElement {
     const ready = reader && words !== undefined && !self;
     const plan = (remove: boolean) => {
       if (!words || self) return;
+      // The other tag as typed: the planner folds it, and keeps a spelling that differs.
+      const other = this.#tagPick.get()?.typed ?? words;
       void this.#plan(
         ask.how === 'same'
-          ? { kind: 'same', place: ask.place, other: words, ...(remove ? { remove } : {}) }
-          : { kind: 'broader', place: ask.place, broader: words, ...(remove ? { remove } : {}) },
+          ? { kind: 'same', place: ask.place, other, ...(remove ? { remove } : {}) }
+          : { kind: 'broader', place: ask.place, broader: other, ...(remove ? { remove } : {}) },
       );
     };
     return html`<efs-files-tag-picker
@@ -1384,13 +1433,15 @@ export class EfsFolderSave extends EfsElement {
               class="efs-tag-review"
               ?disabled=${!pick?.words}
               @click=${() => {
-                const words = this.#tagPick.get()?.words;
-                if (!words) return;
+                const pick = this.#tagPick.get();
+                if (!pick?.words) return;
+                // As typed: the planner folds, and keeps a spelling that differs (typed names).
                 void this.#plan({
                   kind: 'tag',
-                  place: words,
+                  place: pick.typed ?? pick.words,
+                  words: pick.words,
                   targets: ask.targets,
-                  stance: this.#tagPick.get()?.stance ?? 'tag',
+                  stance: pick.stance,
                 });
               }}
               >${t('files.save.review')}</wa-button
@@ -1424,6 +1475,17 @@ export class EfsFolderSave extends EfsElement {
           ? 'files.tag.reviewDeny'
           : 'files.tag.reviewUntag';
     return html`<p class="efs-tag-says">${tRich(t, line, { name, path })}</p>
+      ${
+        r.place.kind === 'topic'
+          ? reviewNamingLines(
+              t,
+              r.place.words,
+              r.place.typed,
+              r.typedLabels,
+              this.#typedBefore.get(),
+            )
+          : nothing
+      }
       ${
         r.newTopics.length > 0
           ? html`<p class="efs-tag-creates">
@@ -3402,6 +3464,7 @@ export class EfsFolderSave extends EfsElement {
                 args,
               )}
             </p>
+            ${reviewNamingLines(t, r.other?.words ?? [], r.other?.typed, r.typedLabels, this.#typedBefore.get())}
             <p class="efs-quiet efs-label-public">
               ${t(same ? 'files.join.samePublic' : 'files.join.underPublic')}
             </p>`;
@@ -3637,7 +3700,7 @@ export class EfsFolderSave extends EfsElement {
               <span slot="icon"
                 >${appIcon(noWallet ? 'wallet' : unchanged ? 'circle-info' : 'circle-exclamation')}</span
               >
-              <p>${message}</p>
+              ${s.char ? charRefusalLine(t, s.char) : html`<p>${message}</p>`}
             </wa-callout>
             <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}
               >${t('review.cancel')}</wa-button

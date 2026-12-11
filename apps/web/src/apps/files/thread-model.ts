@@ -108,15 +108,15 @@ type ReadOn =
   | { readonly status: 'failed'; readonly reason: ThreadReason };
 
 /**
- * The coverage of a listing's last page. WORKAROUND, the client deciding coverage (rule 4), kept in
- * this one place: sdk-v2 issue "coverage is never COMPLETE across a cursor chain" (sent to the SDK
- * dev 2026-12-11). textsAt (topicItems' rule, read.js) says COMPLETE only for one call from the
- * origin, so a page read from a cursor is always PARTIAL, and under EVERYONE the everyone tier is
- * always read from one (the lens tier's last `next`). Until the SDK reports COMPLETE for a chain
- * that reached its end, the end of a listing reached from a cursor counts as COMPLETE (pack note
- * item 4: finished means no `next` after the everyone tier). A page read with no cursor keeps the
- * SDK's own answer (PARTIAL: INDEX_PARTIAL, or an author list cut). Delete this when the SDK
- * carries coverage across the chain: use `page.coverage`.
+ * The coverage of a listing's last page. TEMPORARY: it goes when the SDK reports COMPLETE across a
+ * cursor chain (PM ruling 2026-12-11: the SDK seals a "vouched" bit into the cursor), since
+ * TypeScript in the client must not decide coverage (rule 4). Until then, and only here: textsAt
+ * (topicItems' rule) says COMPLETE only for one call from the origin, so a page read from a cursor
+ * is always PARTIAL, and under EVERYONE the everyone tier is always read from one (the lens tier's
+ * last `next`); the end of a listing reached from a cursor counts as COMPLETE (pack note item 4:
+ * finished means no `next` after the everyone tier). A page read with no cursor keeps the SDK's
+ * own answer (PARTIAL: INDEX_PARTIAL, or an author list cut). Removal is one deletion: this
+ * function, and its one call in readOn becomes `page.coverage`.
  */
 export function endCoverage(
   page: { readonly coverage: 'COMPLETE' | 'PARTIAL' },

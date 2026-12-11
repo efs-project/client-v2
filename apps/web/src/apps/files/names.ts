@@ -3,13 +3,19 @@
 // - A file in a tag: its tagger's own name for it (their home or a folder they made), else its
 //   creator's, else the first Lens author's (`fileNames`). A row with no name shows its short id,
 //   never "no name": a null name from a read that wasn't complete isn't proven absent.
-// - A tag's words: a path-level label from the Lens, else the word's label in the reader's
-//   language, else the word itself (`topicName`). The words stay one click away: the link holds
-//   them.
+// - A tag's shown name (PM ruling, typed names, sdk-v2 2b1535d): each segment as the SDK's
+//   topicName gives it, never a reader of our own: a label in the reader's languages, else the
+//   writer's own typed spelling ("Music" for music, the "und" label), else the word (`source`
+//   "label", "typed" or "word"). A label or typed form is text (labelParts, direction isolated
+//   like a file name); a word is shown as words are (wordParts). Names are never read from
+//   everyone: the Lens's listed authors only. The stored words stay reachable: a link holds them,
+//   and where a shown name differs the words are said beside it (a title or a words line).
 // Reads are batched (fileNames takes at most 32 files a call) and run one after another.
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FileNameRow, SegmentName, TopicRow } from '@efs/sdk/tags';
+import { withoutEveryone } from '../../session/lens-everyone.ts';
+import { labelParts, type VisibleParts, wordParts } from '../../ui/visible-text.ts';
 
 const loadTags = async () => import('@efs/sdk/tags');
 
@@ -148,4 +154,62 @@ export async function readTopicName(
     signal,
   }).catch(() => undefined);
   return answer?.status === 'PRESENT' ? answer.segments : undefined;
+}
+
+/**
+ * The Lens a tag's name is read in: the given one (else the client's default) without the
+ * everyone token, since names are never read from everyone. Undefined when it lists nobody (the
+ * token alone): the words are the names, and nothing is read.
+ */
+export function namesLens(efs: Efs, lens: Lens | undefined): Lens | undefined {
+  return withoutEveryone(lens ?? efs.lens.default);
+}
+
+/** A tag path's key in a map of shown names: its words, joined. */
+export const pathKey = (words: readonly string[]): string => words.join('/');
+
+/**
+ * Each path's segments as named (topicName), read once per path and one after another (replays
+ * keep one order): null where they couldn't be read (the words show). Nothing is read without a
+ * Lens that lists someone.
+ */
+export async function readShownNames(
+  efs: Efs,
+  paths: readonly (readonly string[])[],
+  known: ReadonlyMap<string, readonly SegmentName[] | null>,
+  lens: Lens | undefined,
+  langs: readonly string[],
+  signal: AbortSignal,
+): Promise<Map<string, readonly SegmentName[] | null>> {
+  const out = new Map<string, readonly SegmentName[] | null>();
+  if (!lens) return out;
+  for (const words of paths) {
+    const key = pathKey(words);
+    if (known.has(key) || out.has(key) || words.length === 0) continue;
+    const segments = await readTopicName(efs, words, lens, langs, signal);
+    if (signal.aborted) return out;
+    out.set(key, segments && segments.length === words.length ? segments : null);
+  }
+  return out;
+}
+
+/** Whether any segment shows a name that isn't its word (then the words are said beside it). */
+export function nameDiffers(segments: readonly SegmentName[] | null | undefined): boolean {
+  return segments?.some((x) => x.source !== 'word' && x.name !== x.word) ?? false;
+}
+
+/**
+ * A tag path as shown: "/" and each segment, a label or typed form as text (labelParts: a name's
+ * spaces, joiners and marks are its own), a word as words are (wordParts). Undefined when the
+ * segments don't match the words (the caller shows the words).
+ */
+export function shownParts(
+  segments: readonly SegmentName[] | null | undefined,
+  words: readonly string[],
+): VisibleParts | undefined {
+  if (!segments || segments.length !== words.length) return undefined;
+  return segments.flatMap((x) => [
+    '/',
+    ...(x.source === 'word' ? wordParts(x.name) : labelParts(x.name)),
+  ]);
 }
