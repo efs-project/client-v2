@@ -41,13 +41,17 @@ export function openingView(o: Opening): OpeningView | undefined {
 }
 
 /**
- * Which tab shows first at a folder (`place`, its key) where its panes share one as tabs: the
- * Wiki before the Overview when it has a README, the Wiki having something to show (PM
- * 2026-12-10: at 1440 px the folder's themed README sat behind the Overview's tab); else the
- * Overview, the first, as before. A tab the person chooses there stands while they stay.
+ * Which tab shows first at a folder (`place`, its key) where its panes share one as tabs, the
+ * person having chosen none there (PM 2026-12-11): the Wiki before the Overview when it has a
+ * README, also when it has a poll (the poll one tab away; PM 2026-12-10: at 1440 px the folder's
+ * themed README sat behind the Overview's tab); else Governance before the Overview when it has a
+ * poll; else the Overview, the first. The operator's start folder opens on its poll anyway
+ * (openingView). A tab the person chooses there stands while they stay.
  */
-export function folderTabs(place: string, readme: boolean): TabDefault {
-  return readme ? { place, prefer: { view: 'wiki', over: 'overview' } } : { place };
+export function folderTabs(place: string, readme: boolean, poll: boolean): TabDefault {
+  if (readme) return { place, prefer: { view: 'wiki', over: 'overview' } };
+  if (poll) return { place, prefer: { view: 'governance', over: 'overview' } };
+  return { place };
 }
 
 /**

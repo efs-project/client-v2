@@ -17,7 +17,9 @@ export const MIN_REM = { overview: 12, wiki: 16, governance: 14, files: 16, prev
  * Governance, 19: a poll. Files, 21: a name of about 18 characters with its kind and size; it
  * takes what the others leave. Preview, 20: it too takes the rest. Beside the navigation: at 1440
  * px (72 rem) Overview and Wiki share a pane beside Governance and Files; at 1728 px (90 rem) all
- * four have their own. With a file open, Files and the Preview each have one from 1440 px.
+ * four have their own. With a file open, Files and the Preview each have one wherever the reading
+ * panes' shared one (16, the Wiki's floor), Files (16) and the Preview (14) fit at their floors:
+ * from 1032 px, squeezed below 1440 px (PM 2026-12-11).
  */
 export const IDEAL_REM = {
   overview: 17,

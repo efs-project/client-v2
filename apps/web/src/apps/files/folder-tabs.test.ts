@@ -9,7 +9,7 @@ const none = new Set<string>();
 
 describe('the tab a shared pane shows first at a folder', () => {
   it('with a README: the Wiki, where it shares a pane with the Overview', () => {
-    const { prefer } = folderTabs('folder-a', true);
+    const { prefer } = folderTabs('folder-a', true, false);
     expect(frontTab({ slot: SHARED, chosen: [], prefer, chosenHere: none })).toBe('wiki');
     expect(frontTab({ slot: ALL, chosen: [], prefer, chosenHere: none })).toBe('wiki');
     // An Overview chosen at another folder is no choice here.
@@ -17,7 +17,7 @@ describe('the tab a shared pane shows first at a folder', () => {
   });
 
   it('without one: the Overview, the first, as before', () => {
-    const { prefer } = folderTabs('folder-b', false);
+    const { prefer } = folderTabs('folder-b', false, false);
     expect(prefer).toBeUndefined();
     expect(frontTab({ slot: SHARED, chosen: [], prefer, chosenHere: none })).toBe('overview');
     expect(frontTab({ slot: ['overview', 'files'], chosen: [], chosenHere: none })).toBe(
@@ -26,7 +26,7 @@ describe('the tab a shared pane shows first at a folder', () => {
   });
 
   it("the person's choice there stands; a view a link brought to the front stays in front", () => {
-    const { prefer } = folderTabs('folder-a', true);
+    const { prefer } = folderTabs('folder-a', true, false);
     const here = new Set(['overview']);
     expect(frontTab({ slot: SHARED, chosen: ['overview'], prefer, chosenHere: here })).toBe(
       'overview',
@@ -37,6 +37,52 @@ describe('the tab a shared pane shows first at a folder', () => {
     expect(frontTab({ slot: ['governance', 'files'], chosen: [], prefer, chosenHere: none })).toBe(
       'governance',
     );
+  });
+});
+
+describe('the tab in front at a folder with a poll (PM 2026-12-11)', () => {
+  it('with a README too: the Wiki, the poll one tab away', () => {
+    const { prefer } = folderTabs('folder-c', true, true);
+    expect(
+      frontTab({ slot: ['overview', 'wiki', 'governance'], chosen: [], prefer, chosenHere: none }),
+    ).toBe('wiki');
+  });
+
+  it('without a README: Governance, before the Overview', () => {
+    const { prefer } = folderTabs('folder-d', false, true);
+    expect(
+      frontTab({ slot: ['overview', 'governance'], chosen: [], prefer, chosenHere: none }),
+    ).toBe('governance');
+    // The Overview chosen at another folder is no choice here; chosen here, it stands.
+    expect(
+      frontTab({
+        slot: ['overview', 'governance'],
+        chosen: ['overview'],
+        prefer,
+        chosenHere: none,
+      }),
+    ).toBe('governance');
+    expect(
+      frontTab({
+        slot: ['overview', 'governance'],
+        chosen: ['overview'],
+        prefer,
+        chosenHere: new Set(['overview']),
+      }),
+    ).toBe('overview');
+  });
+
+  it("the operator's start folder opens on its poll, a README or not", () => {
+    // openingView brings Governance to the front (chosen), which no prefer overrides.
+    const { prefer } = folderTabs('start', true, true);
+    expect(
+      frontTab({
+        slot: ['overview', 'wiki', 'governance'],
+        chosen: ['governance'],
+        prefer,
+        chosenHere: none,
+      }),
+    ).toBe('governance');
   });
 });
 

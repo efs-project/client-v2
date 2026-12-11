@@ -3,13 +3,14 @@
 // reading pane with no cap, the Preview) where there is one, with the list beside it at a width of
 // its own, 412 dp, as Material 3's list-detail layout has it; else the list itself. Whatever is
 // left after the caps goes to the main pane, never to a blank gap (James, 2026-12-10: Files was
-// narrow beside a large empty space). A pane stands alone only where every pane then on screen
-// gets its ideal width (PM 2026-12-10: at 1512 px the four panes sat at their minimums, the Wiki
-// narrowest of any width and the dividers stuck); where they don't all fit at their ideals, the
-// first ones share one pane as tabs, so the later ones (the app puts its list and its detail last)
-// keep a pane of their own the longest; too narrow even for that, every pane is a tab. A minimum
-// is only how far a drag may go, never what the default layout is built from. In rem, so every
-// width follows the person's text size. Pure: no DOM.
+// narrow beside a large empty space). A reading pane stands alone only where every pane then on
+// screen gets its ideal width (PM 2026-12-10: at 1512 px the four panes sat at their minimums, the
+// Wiki narrowest of any width and the dividers stuck); where they don't all fit at their ideals,
+// the first ones share one pane as tabs. The panes the person works in (the app puts its list and
+// its detail last) keep a pane of their own while every pane fits at its floor, the reading panes'
+// shared one giving way first (PM 2026-12-11: at 1280 px a file open put Files behind the Wiki's
+// tab); below their floors they join the tabs too, and too narrow even for that, every pane is a
+// tab. In rem, so every width follows the person's text size. Pure: no DOM.
 
 import type { PaneRole } from './apps.ts';
 
@@ -41,10 +42,19 @@ export const idealOf = (p: PaneFit | undefined): number => p?.ideal ?? p?.min ??
 /**
  * The panes' arrangement across `width` rem, where each divider between two slots takes `divider`
  * rem: groups of pane indices, in order. A group of one is a pane of its own; a larger group is
- * one pane showing its members as tabs. The fewest panes are grouped: the first k share a pane
- * (needing the widest ideal of theirs), for the smallest k with every slot at its ideal and every
- * divider free to move `travel` rem each way. One group of every pane when nothing else fits (or
- * the width isn't known yet, 0).
+ * one pane showing its members as tabs. The reading panes are the capped ones the app puts first
+ * (the File Browser's Overview, Wiki and Governance; at least the first pane); the ones after them
+ * (its Files and Preview) are what the person works in. In turn (PM 2026-12-11):
+ * 1. The first k share a pane (needing the widest ideal of theirs), for the smallest k up to the
+ *    reading panes with every slot at its ideal and every divider free to move `travel` rem each
+ *    way.
+ * 2. Else the reading panes share one pane and the shortage comes out of it, down to its floor,
+ *    then out of the others (paneWidths), wherever every slot fits at its floor. Ideals decide
+ *    who has a pane of its own; floors are the last resort before a pane the person works in goes
+ *    behind a tab.
+ * 3. Else the narrow layout: the fewest first panes beyond the reading ones share a pane, at
+ *    their floors.
+ * One group of every pane when nothing else fits (or the width isn't known yet, 0).
  */
 export function arrangePanes(
   panes: readonly PaneFit[],
@@ -54,15 +64,31 @@ export function arrangePanes(
 ): number[][] {
   const all = panes.map((_, i) => i);
   if (panes.length <= 1 || width <= 0) return [all];
-  for (let k = 1; k < panes.length; k += 1) {
-    const fits = [groupFit(panes.slice(0, k)), ...panes.slice(k)];
-    const needed = fits.reduce((sum, p) => sum + idealOf(p), 0) + (fits.length - 1) * divider;
-    if (needed > width) continue;
-    // A divider shown can move: `travel` rem each way from where it starts, or it isn't shown.
+  const grouped = (k: number) => [all.slice(0, k), ...all.slice(k).map((i) => [i])];
+  const fitsOf = (k: number) => [groupFit(panes.slice(0, k)), ...panes.slice(k)];
+  const total = (fits: readonly PaneFit[], of: (p: PaneFit) => number) =>
+    fits.reduce((sum, p) => sum + of(p), 0) + (fits.length - 1) * divider;
+  const leading = panes.findIndex((p) => p.max === undefined);
+  const reading = Math.max(1, leading === -1 ? panes.length : leading);
+  // 1. At their ideals, every divider free both ways.
+  for (let k = 1; k <= Math.min(reading, panes.length - 1); k += 1) {
+    const fits = fitsOf(k);
+    if (total(fits, idealOf) > width) continue;
     const moves = dividerTravel(fits, width, divider);
     if (moves.every((m) => m.shrink >= travel - EPSILON && m.grow >= travel - EPSILON)) {
-      return [all.slice(0, k), ...all.slice(k).map((i) => [i])];
+      return grouped(k);
     }
+  }
+  // 2. Squeezed: the reading panes as one, every slot at least its floor. Not gated on travel:
+  // every divider moves `travel` rem one way at 1280, 1366 and 1440 px (pane-fits tests); within
+  // a few rem of the floors it moves less rather than put Files or the Preview behind a tab.
+  if (reading < panes.length && total(fitsOf(reading), (p) => p.min) <= width) {
+    return grouped(reading);
+  }
+  // 3. Narrow: the panes the person works in join the tabs too, the fewest that fit at floors.
+  const from = reading < panes.length ? reading + 1 : 1;
+  for (let k = from; k < panes.length; k += 1) {
+    if (total(fitsOf(k), (p) => p.min) <= width) return grouped(k);
   }
   return [all];
 }
@@ -151,13 +177,18 @@ const cap = (p: PaneFit | undefined): number | undefined =>
  * at least its ideal (its minimum where they don't all fit at their ideals) and a capped one at
  * most its ideal (else its cap); the uncapped ones take what the caps leave. Where a pane would
  * fall under its floor, the lists give way first, down to their minimums. If every pane is
- * capped, the last takes what is left anyway: no blank gap. Pure, so the rule is tested on its own.
+ * capped, the last takes what is left anyway: no blank gap. Where the ideals don't all fit but the
+ * floors do, the shortage comes out of the capped panes first (squeezed, below). Pure, so the rule
+ * is tested on its own.
  */
 export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
   const widths = panes.map(() => 0);
   if (panes.length === 0) return widths;
   const detail = panes.some((p) => p.role !== 'list' && p.max === undefined);
   const fixed = panes.map((p) => detail && p.role === 'list');
+  const ideals = panes.reduce((sum, p) => sum + idealOf(p), 0);
+  const floors = panes.reduce((sum, p) => sum + p.min, 0);
+  if (ideals > width && floors <= width) return squeezed(panes, width);
   // Each pane's floor here: its ideal where every pane fits at its ideal, else its minimum.
   const atIdeal = panes.reduce((sum, p) => sum + idealOf(p), 0) <= width;
   const floor = (p: PaneFit | undefined) => (atIdeal ? idealOf(p) : (p?.min ?? 0));
@@ -201,5 +232,30 @@ export function paneWidths(panes: readonly PaneFit[], width: number): number[] {
   // Every pane capped (no main pane): the last takes the rest, so nothing is left blank.
   const last = panes.length - 1;
   if (left > 0) widths[last] = (widths[last] ?? 0) + left;
+  return widths;
+}
+
+/**
+ * The panes' widths where their ideals don't all fit but their floors do (PM 2026-12-11): each
+ * starts at its ideal and the shortage comes out of the capped (reading) panes first, then the
+ * uncapped reading panes (the Preview; the last first), then the lists (Files), each down to its
+ * floor.
+ */
+function squeezed(panes: readonly PaneFit[], width: number): number[] {
+  const widths = panes.map(idealOf);
+  let short = widths.reduce((sum, w) => sum + w, 0) - width;
+  const indices = panes.map((_, i) => i);
+  const order = [
+    ...indices.filter((i) => panes[i]?.max !== undefined),
+    ...indices.filter((i) => panes[i]?.max === undefined && panes[i]?.role !== 'list').reverse(),
+    ...indices.filter((i) => panes[i]?.max === undefined && panes[i]?.role === 'list'),
+  ];
+  for (const i of order) {
+    if (short <= 0) break;
+    const give = Math.min((widths[i] ?? 0) - (panes[i]?.min ?? 0), short);
+    if (give <= 0) continue;
+    widths[i] = (widths[i] ?? 0) - give;
+    short -= give;
+  }
   return widths;
 }

@@ -367,6 +367,14 @@ async function open(page: Page, chain: TestChain): Promise<void> {
   await serveDeployment(page, chain.deployment);
   await page.goto(`./#/${objectLink(chain.ids.place as string)}`);
   await booted(page);
+  // At the suite's 1280 px the folder's Overview, Wiki and Governance share a pane as tabs, and a
+  // folder with a README opens on its Wiki, the poll one tab away (PM 2026-12-11): the person
+  // chooses Governance to see it.
+  await press(page.getByRole('tab', { name: 'Governance' }));
+  await expect(page.getByRole('tab', { name: 'Governance' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 }
 
 const poll = (page: Page) => page.locator('efs-files-poll');

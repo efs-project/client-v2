@@ -1,6 +1,7 @@
 // Shows an app's panes. Each view the app names is a pane of its own where the panes fit side by
 // side, in nested <wa-split-panel>s (keyboard-resizable dividers); where they don't, the first
-// ones share one pane as tabs, and narrower still every pane is a tab (pane-widths.ts). Each view
+// (reading) ones share one pane as tabs, squeezed down to their floors before the list or the
+// detail joins them, and narrower still every pane is a tab (pane-widths.ts). Each view
 // element is created the first time it is shown and then kept, moved between arrangements, so its
 // state survives.
 //

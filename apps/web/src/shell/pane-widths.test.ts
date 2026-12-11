@@ -183,6 +183,38 @@ describe('arrangePanes', () => {
     expect(dividerTravel([stuck, b, c], 80, DIVIDER)[0]).toEqual({ shrink: 0, grow: 25 });
   });
 
+  describe('the panes the person works in (PM 2026-12-11)', () => {
+    // Two capped reading panes, then a list and a detail: ideals 17 + 30 + 21 + 20.
+    const a = { min: 12, role: 'reading' as const, max: 42, ideal: 17 };
+    const b = { min: 16, role: 'reading' as const, max: 42, ideal: 30 };
+    const files = { min: 16, role: 'list' as const, ideal: 21 };
+    const detail = { min: 14, role: 'reading' as const, ideal: 20 };
+    const four = [a, b, files, detail];
+
+    it('1. the reading panes share one while the ideals do not all fit', () => {
+      // 88 rem of ideals and three dividers: 88.75 fits; under it the reading panes share one.
+      expect(arrangePanes(four, 88.75, DIVIDER, 4)).toEqual([[0], [1], [2], [3]]);
+      expect(arrangePanes(four, 72, DIVIDER, 4)).toEqual([[0, 1], [2], [3]]);
+    });
+
+    it('2. squeezed: the list and the detail keep their own panes while every floor fits', () => {
+      // 30 + 21 + 20 and two dividers is 71.5; under it, down to 16 + 16 + 14 + 0.5 = 46.5.
+      for (const width of [71, 62, 50, 46.5]) {
+        expect(arrangePanes(four, width, DIVIDER, 4), `${width} rem`).toEqual([[0, 1], [2], [3]]);
+      }
+      // The shortage out of the reading panes' shared one first, then the detail, then the list.
+      const fits = [groupFit([a, b]), files, detail];
+      expect(paneWidths(fits, 61.5)).toEqual([20.5, 21, 20]);
+      expect(paneWidths(fits, 54)).toEqual([16, 21, 17]);
+      expect(paneWidths(fits, 49)).toEqual([16, 19, 14]);
+    });
+
+    it('3. below the floors, the list joins the tabs: the narrow layout', () => {
+      expect(arrangePanes(four, 46.25, DIVIDER, 4)).toEqual([[0, 1, 2], [3]]);
+      expect(arrangePanes(four, 29, DIVIDER, 4)).toEqual([[0, 1, 2, 3]]);
+    });
+  });
+
   it('every pane a tab where not even one group and the rest fit, or before measuring', () => {
     expect(arrangePanes(five, 40, DIVIDER)).toEqual([[0, 1, 2, 3, 4]]);
     expect(arrangePanes(five, 0, DIVIDER)).toEqual([[0, 1, 2, 3, 4]]);

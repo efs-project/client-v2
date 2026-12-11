@@ -468,10 +468,13 @@ export const entry: AppEntry = {
         });
       }),
       frontAgain: nav.fronts,
-      // At a folder with a README, the Wiki shows before the Overview where they are tabs.
+      // Where they are tabs, at a folder with a README the Wiki shows before the Overview; else at
+      // one with a poll, Governance does (link-view.ts).
       tabDefault: computed<TabDefault | undefined>(() => {
         const s = shared.folderPage.get();
-        return s ? folderTabs(parentKey(s.folder), Boolean(readmeRow(s.rows))) : undefined;
+        return s
+          ? folderTabs(parentKey(s.folder), Boolean(readmeRow(s.rows)), pollsAt(s.rows).length > 0)
+          : undefined;
       }),
       reveal,
       // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a README at

@@ -36,10 +36,15 @@ function laidOut(panes: readonly PaneFit[], px: number) {
   const fits = slots.map((slot) => groupFit(slot.map((i) => panes[i] as PaneFit)));
   return {
     slots,
+    fits,
     widths: splitWidths(fits, width, DIVIDER),
     travel: dividerTravel(fits, width, DIVIDER),
   };
 }
+
+/** Whether every slot shown fits at its ideal (else the layout is squeezed). */
+const idealsFit = (fits: readonly PaneFit[], px: number) =>
+  fits.reduce((sum, f) => sum + (f.ideal ?? f.min), 0) + (fits.length - 1) * DIVIDER <= MAIN(px);
 
 describe('the File Browser by default at 1280, 1440, 1512, 1728 and 1920 px', () => {
   it('a folder: the Overview shares the Wiki only where the four do not fit at their ideals', () => {
@@ -65,11 +70,12 @@ describe('the File Browser by default at 1280, 1440, 1512, 1728 and 1920 px', ()
     }
   });
 
-  it('every divider shown moves at least 4 rem each way, a file open or not', () => {
+  it('every divider shown moves at least 4 rem each way where the ideals fit, a file open or not', () => {
     for (const panes of [FOLDER, FILE_OPEN]) {
       for (const px of WIDTHS) {
-        const { slots, travel } = laidOut(panes, px);
+        const { slots, fits, travel } = laidOut(panes, px);
         expect(travel).toHaveLength(slots.length - 1);
+        if (!idealsFit(fits, px)) continue;
         for (const [i, move] of travel.entries()) {
           const at = `${panes.length} panes, ${px} px, divider ${i}`;
           expect(move.shrink, at).toBeGreaterThanOrEqual(TRAVEL);
@@ -85,14 +91,66 @@ describe('the File Browser by default at 1280, 1440, 1512, 1728 and 1920 px', ()
     }
   });
 
-  it('with a file open, Files and the Preview keep a pane each from 1440 px', () => {
+  it('with a file open, Files and the Preview keep a pane each wherever the floors fit', () => {
     const slots = Object.fromEntries(WIDTHS.map((px) => [px, laidOut(FILE_OPEN, px).slots]));
     expect(slots).toEqual({
-      1280: [[0, 1, 2, 3], [4]],
+      // Squeezed (PM 2026-12-11): the reading panes share one, Files and the Preview their own.
+      1280: [[0, 1, 2], [3], [4]],
       1440: [[0, 1, 2], [3], [4]],
       1512: [[0, 1, 2], [3], [4]],
       1728: [[0, 1, 2], [3], [4]],
       1920: [[0, 1], [2], [3], [4]],
     });
+  });
+});
+
+describe('squeezed (PM 2026-12-11): a README, a poll and a file open at 1280, 1366 and 1440 px', () => {
+  const SQUEEZED = [1280, 1366, 1440] as const;
+
+  it('Files and the Preview each have a pane; the reading panes share one at least 16 rem wide', () => {
+    for (const px of SQUEEZED) {
+      const { slots, widths } = laidOut(FILE_OPEN, px);
+      expect(slots, `${px} px`).toEqual([[0, 1, 2], [3], [4]]);
+      expect(widths[0], `${px} px: the reading panes`).toBeGreaterThanOrEqual(MIN_REM.wiki);
+      expect(widths[1], `${px} px: Files`).toBeGreaterThanOrEqual(MIN_REM.files);
+      expect(widths[2], `${px} px: the Preview`).toBeGreaterThanOrEqual(MIN_REM.preview);
+    }
+  });
+
+  it('the shortage comes out of the reading panes first: Files and the Preview keep their ideals', () => {
+    // 62 rem beside the navigation at 1280 px: 71 rem of ideals and two dividers, 9.5 short.
+    expect(idealsFit(laidOut(FILE_OPEN, 1280).fits, 1280)).toBe(false);
+    expect(laidOut(FILE_OPEN, 1280).widths).toEqual([20.5, 21, 20]);
+    expect(laidOut(FILE_OPEN, 1366).widths).toEqual([25.875, 21, 20]);
+    // 1440 px: the ideals fit; the Preview takes what is left.
+    expect(laidOut(FILE_OPEN, 1440).widths).toEqual([30, 21, 20.5]);
+  });
+
+  it('then out of the Preview, then Files, each down to its floor', () => {
+    const fits = [groupFit(FILE_OPEN.slice(0, 3)), FILES, PREVIEW];
+    // 16 + 21 + 20, two dividers: 57.5 rem; 3 less comes out of the Preview, 8 less out of Files too.
+    expect(splitWidths(fits, 54.5, DIVIDER)).toEqual([16, 21, 17]);
+    expect(splitWidths(fits, 49.5, DIVIDER)).toEqual([16, 19, 14]);
+  });
+
+  it('squeezed, every divider shown still moves at least 4 rem one way', () => {
+    for (const px of SQUEEZED) {
+      const { travel } = laidOut(FILE_OPEN, px);
+      for (const [i, move] of travel.entries()) {
+        const at = `${px} px, divider ${i}`;
+        expect(Math.max(move.shrink, move.grow), at).toBeGreaterThanOrEqual(TRAVEL);
+      }
+    }
+  });
+
+  it('below the floors (1024 px, 46 rem): Files joins the tabs, the Preview keeps its own pane', () => {
+    // The reading panes at 16, Files at 16 and the Preview at 14, two dividers: 46.5 rem.
+    const { slots, widths, travel } = laidOut(FILE_OPEN, 1024);
+    expect(slots).toEqual([[0, 1, 2, 3], [4]]);
+    expect(widths).toEqual([30, 15.75]);
+    expect(travel).toEqual([{ shrink: 14, grow: 1.75 }]);
+    // A folder with no file open stays squeezed there: Files keeps its pane and its ideal.
+    expect(laidOut(FOLDER, 1024).slots).toEqual([[0, 1, 2], [3]]);
+    expect(laidOut(FOLDER, 1024).widths).toEqual([24.75, 21]);
   });
 });

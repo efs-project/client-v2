@@ -54,9 +54,11 @@ async function withNotes(chain: TestChain): Promise<void> {
 /**
  * Side by side at 1440 and 1280 px (PM, 2026-12-08: at 1280 the Preview read one word per line and
  * names broke mid-word, "README.m / d"): every name in Entries on one line, ending in an ellipsis
- * if it must, its whole text its title; Files at least its minimum; the Preview not shown at all
- * while nothing is previewed (James, 2026-12-10), else at least its own minimum; nothing scrolls
- * sideways. Ends at 1280 px, the suite's width.
+ * if it must, its whole text its title; the Preview not shown at all while nothing is previewed
+ * (James, 2026-12-10); nothing scrolls sideways. The folders here have no README and no poll, so
+ * the Overview, Files and the Preview fit at their ideals at both widths (apps/files/pane-fits.ts,
+ * shell/pane-widths.ts rule 1): Files at least its ideal (21 rem) and the Preview at least its own
+ * (20 rem), each in a pane of its own. Ends at 1280 px, the suite's width.
  */
 async function sideBySide(page: Page, previewing: boolean): Promise<void> {
   for (const width of [1440, 1280]) {
@@ -101,9 +103,12 @@ async function sideBySide(page: Page, previewing: boolean): Promise<void> {
         title: n.name,
       });
     }
-    expect(m.entries, `${width} px: Files at least 26 rem`).toBeGreaterThanOrEqual(25.9);
+    expect(m.entries, `${width} px: Files at least its ideal, 21 rem`).toBeGreaterThanOrEqual(20.9);
     if (previewing)
-      expect(m.preview, `${width} px: Preview at least 18 rem`).toBeGreaterThanOrEqual(17.9);
+      expect(
+        m.preview,
+        `${width} px: the Preview at least its ideal, 20 rem`,
+      ).toBeGreaterThanOrEqual(19.9);
     else expect(m.preview, `${width} px: no Preview`).toBe(0);
     expect(m.sideways, `${width} px: nothing scrolls sideways`).toBeLessThanOrEqual(0);
   }
@@ -417,8 +422,9 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     // The site's start link is a name with a capital, loaded fresh where the panes are tabs: the
     // path it falls to is the start page, on its Overview (PM review 5; James, 2026-12-10: the
     // start folder opens on its poll, else its README, else its Overview; nothing is named here).
-    // At 600 px the Overview and Files are tabs (side by side from 768 px).
-    await page.setViewportSize({ width: 600, height: 768 });
+    // At a phone's 412 px the Overview and Files are tabs: not even their floors fit (12 and 16
+    // rem; at 600 px they now sit side by side, squeezed: shell/pane-widths.ts, PM 2026-12-11).
+    await page.setViewportSize({ width: 412, height: 768 });
     await serveConfig(page, { ...TEST_CONFIG, home: '#/Guide' });
     await page.goto('./');
     await booted(page);
@@ -965,8 +971,9 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
       page.evaluate((h) => {
         location.hash = h;
       }, hash);
-    // One pane at a time, as on a narrow screen: the pane a link opens on is the one seen.
-    await page.setViewportSize({ width: 600, height: 768 });
+    // One pane at a time, as on a phone (412 px: not even the Overview's and Files' floors fit
+    // side by side): the pane a link opens on is the one seen.
+    await page.setViewportSize({ width: 412, height: 768 });
     await open(page, chain, './');
     await press(page.getByRole('tab', { name: 'Files' }));
     await expect(row(page, 'notes')).toBeVisible();
