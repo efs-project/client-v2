@@ -457,19 +457,22 @@ export const entry: AppEntry = {
       // a folder, Governance without a poll (a tag's or an address's list has neither), and the
       // Preview with nothing to preview: no new file being written, and no link, a tag's or an
       // address's (listed in Files), or a folder's (the Preview would only say it is a folder);
-      // the same cases as its own "Select an entry" and "This link is a folder". It shows while
-      // the banner reopens a draft ("Review changes"), which it takes.
+      // the same cases as its own "Select an entry" and "This link is a folder". Nor while a link
+      // is still being resolved (`pending`): shown then hidden again on every folder opened, it
+      // flashed, and moving the panes twice cut off the reads their views had started. It shows
+      // while the banner reopens a draft ("Review changes"), which it takes.
       hidden: computed(() => {
         const hidden = new Set<string>();
         const s = shared.folderPage.get();
         if (!s || !readmeRow(s.rows)) hidden.add('wiki');
         if (!s || !pollRow(s.rows)) hidden.add('governance');
         const l = link.get();
+        const kind = shared.object.kind.get().status;
         const nothingToPreview =
           l.status === 'none' ||
           l.status === 'topic' ||
           (l.status === 'home' && l.names.length === 0) ||
-          (l.status === 'target' && shared.object.kind.get().status === 'folder');
+          (l.status === 'target' && (kind === 'folder' || kind === 'pending'));
         if (
           nothingToPreview &&
           !composer.current.get() &&
