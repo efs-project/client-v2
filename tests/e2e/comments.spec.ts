@@ -35,7 +35,7 @@ const OTHER_INDEX = 2;
 const TOPIC = ['humanode', 'talk', 'featured'];
 const TEXT = 'Botkiller first: it is the one people ask about.';
 /** The files network's name, as `pnpm demo:humanode` sets it (tools/dev/dev.ts). */
-const LABEL = 'Humanode Testnet 5 (local stand-in)';
+const LABEL = 'Humanode Testnet (Local)';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -170,7 +170,7 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       await type(page, TEXT);
       // Connecting changes the voter: the poll reads again, in full.
       await press(thread(page).locator('wa-button.efs-comment-connect'));
-      await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet 5/);
+      await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet \(Local\)/);
       await page.keyboard.press('Escape');
       await expect(wallet).not.toHaveAttribute('open');
       await expect.poll(() => pollReads(page)).toBeGreaterThan(0);
@@ -282,7 +282,7 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     await expect(reviewButton(page).or(connect)).toBeVisible();
     if (await connect.isVisible()) {
       await press(connect);
-      await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet 5/);
+      await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet \(Local\)/);
       await page.keyboard.press('Escape');
     }
     // Connected, every poll reads this account's vote and gate: each says it (its yours line),

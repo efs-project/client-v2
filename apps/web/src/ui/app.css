@@ -225,10 +225,21 @@ main.efs-main {
   margin: var(--wa-space-l);
 }
 
-.efs-network-indicator::part(label) {
-  max-inline-size: 28ch;
+/* The network's name is drawn whole: a local chain's "(Local)" must never be cut away, so it
+   can't read as the real network (PM 2026-12-11). Only the words around it (" · Local anvil",
+   " · connecting to …") end in an ellipsis, each at most 20ch. The spaces are kept (pre), as an
+   inline-block would drop its leading one. */
+.efs-network-text {
+  white-space: nowrap;
+}
+
+.efs-network-rest {
+  display: inline-block;
+  max-inline-size: 20ch;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: pre;
+  vertical-align: bottom;
 }
 
 /* A public test network says so beside its name, outside the label's ellipsis. The outline is

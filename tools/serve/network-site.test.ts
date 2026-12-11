@@ -269,10 +269,10 @@ describe('network site', () => {
         rpcs: [...COUNT_PRESETS['humanode-mainnet'].rpcs, { url: 'http://127.0.0.1:8545/' }],
       };
       expect(siteFiles(testnet5({ countNetwork: mixed }))).toHaveProperty('error');
-      // A local stand-in with a dev id (demo:humanode:two-chains) is baked.
+      // A local count chain with a dev id (demo:humanode:two-chains) is baked.
       const standIn = {
         id: 'humanode-local',
-        label: 'Humanode (local stand-in)',
+        label: 'Humanode (Local)',
         chainId: 3_133_702,
         rpcs: [{ url: 'http://127.0.0.1:8547/' }],
       };

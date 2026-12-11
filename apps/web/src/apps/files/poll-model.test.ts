@@ -613,12 +613,12 @@ describe('count networks: a poll counted on another chain (James 2026-12-08)', (
     // A local chain counting its own poll: nothing to say (and never a made-up name).
     expect(countedOn({ chainId: 31337 }, 31337)).toBeUndefined();
     // One name per chain in a panel: the site's label when the SDK has none, as countNetworkName.
-    const nets = [net(3133702, ['http://127.0.0.1:9/'], 'Humanode (local stand-in)')];
+    const nets = [net(3133702, ['http://127.0.0.1:9/'], 'Humanode (Local)')];
     expect(countedOn({ chainId: 3133702 }, 3133701, nets)).toEqual({
       id: 'files.poll.countedOn',
       values: { network: countNetworkName({ chainId: 3133702 }, nets) },
     });
-    expect(countNetworkName({ chainId: 3133702 }, nets)).toBe('Humanode (local stand-in)');
+    expect(countNetworkName({ chainId: 3133702 }, nets)).toBe('Humanode (Local)');
   });
 });
 

@@ -1,6 +1,6 @@
 import type { PinResult } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
-import { indicatorView, noDeploymentAt } from './network-indicator.ts';
+import { indicatorView, nameParts, noDeploymentAt } from './network-indicator.ts';
 import type { NetworkState } from './network-state.ts';
 import type { ReaderState } from './reader-state.ts';
 
@@ -54,5 +54,42 @@ describe('no EFS deployment at this address (sdk-v2 ec8f7e7)', () => {
       noDeploymentAt(pinned({ status: 'UNKNOWN', reason: { code: 'BEHIND' } } as never)),
     ).toBeUndefined();
     expect(noDeploymentAt({ status: 'OPENING' })).toBeUndefined();
+  });
+});
+
+describe("the header's sentence around the network's name (drawn whole, PM 2026-12-11)", () => {
+  const FSI = String.fromCodePoint(0x2068);
+  const PDI = String.fromCodePoint(0x2069);
+  const translator = async () => {
+    const { loadTranslator } = await import('../ui/i18n.ts');
+    return (await loadTranslator('en')).t;
+  };
+
+  it('splits a message at the name, dropping only the isolates around it', async () => {
+    const t = await translator();
+    expect(
+      nameParts(t, {
+        message: 'network.indicator.verified',
+        values: { network: 'Humanode Testnet (Local)', endpoint: 'Local anvil' },
+      }),
+    ).toEqual({
+      before: '',
+      name: 'Humanode Testnet (Local)',
+      after: ` · ${FSI}Local anvil${PDI}`,
+    });
+    expect(
+      nameParts(t, { message: 'network.indicator.unreachable', values: { network: 'Sepolia' } }),
+    ).toEqual({ before: '', name: 'Sepolia', after: ' · unreachable' });
+  });
+
+  it('is undefined for a message with no network, and no data forges the placeholder', async () => {
+    const t = await translator();
+    expect(nameParts(t, { message: 'network.indicator.none', values: {} })).toBeUndefined();
+    const parts = nameParts(t, {
+      message: 'network.indicator.verified',
+      values: { network: 'A', endpoint: `x${String.fromCodePoint(0xe000)}y` },
+    });
+    expect(parts?.name).toBe('A');
+    expect(parts?.after).toBe(` · ${FSI}x${String.fromCodePoint(0xfffd)}y${PDI}`);
   });
 });

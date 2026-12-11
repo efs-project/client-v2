@@ -22,7 +22,7 @@ import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const PACK = new URL('./theme-pack/', import.meta.url).pathname;
-const LABEL = 'Humanode (local stand-in)';
+const LABEL = 'Humanode (Local)';
 /** Anvil #0 on both chains (the same mnemonic): a dev account here. */
 const SATOSHI = { name: 'Satoshi Nakamoto', address: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266' };
 
@@ -74,7 +74,7 @@ test('a poll counted on another chain is read there, says where by its one name,
 
     // Read there with no wallet; named by the config's label (the SDK names no dev chain).
     await expect(poll(page).locator('.efs-poll-counted')).toHaveText(
-      /Counted on\s*.?Humanode \(local stand-in\).?\./,
+      /Counted on\s*.?Humanode \(Local\).?\./,
     );
     await expect(poll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
     await expect(poll(page)).not.toContainText(/Verified unique humans/);
@@ -141,7 +141,7 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     await expect(review.locator('.efs-poll-cost')).toContainText('HMND');
     // Votes are public: said before the wallet is asked, by where the vote is recorded.
     await expect(review.locator('.efs-poll-review-public')).toHaveText(
-      /^Your vote is recorded on\s*.?Humanode \(local stand-in\).?\s*with your address\. You can change it later\.$/,
+      /^Your vote is recorded on\s*.?Humanode \(Local\).?\s*with your address\. You can change it later\.$/,
     );
     await expect(review.locator('.efs-poll-review-switch')).toContainText(LABEL);
     // An http RPC is never handed to a wallet to add: no add, so two prompts, said as two.
@@ -151,7 +151,7 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     await press(review.locator('wa-button.efs-poll-send'));
 
     const outcome = poll(page).locator('.efs-poll-outcome');
-    await expect(outcome).toContainText(/Your vote is counted on\s*.?Humanode \(local stand-in\)/);
+    await expect(outcome).toContainText(/Your vote is counted on\s*.?Humanode \(Local\)/);
     await expect(outcome).toContainText(/still on/);
     await expect(poll(page).locator('.efs-poll-choice[data-index="1"]')).toContainText('1 vote');
     await expect(

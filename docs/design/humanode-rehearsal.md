@@ -113,7 +113,7 @@ pnpm demo:humanode:two-chains
 - **The config.** The generated `efs.config.json` lists the second chain under `countNetworks`,
   with its RPC and HMND as the currency. Settings shows it under "Where polls are counted", where
   the person can add, order and turn off its RPCs. That list is never browsable as a network.
-- **What the poll shows.** It says "Counted on Humanode (local stand-in)": the config's label, as
+- **What the poll shows.** It says "Counted on Humanode (Local)": the config's label, as
   the SDK names no dev chain. On the real 5234 it would be the SDK's "Humanode". It stays marked
   Test, because the node is local and the gate is the TEST gate: never "Verified unique humans".
   With every RPC for it turned off, the poll says to turn one on; with none listed, to add one.
