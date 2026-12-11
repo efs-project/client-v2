@@ -15,6 +15,8 @@ import {
   pinCheckRefusal,
 } from './count-pins.ts';
 
+const HASH = `0x${'ab'.repeat(32)}`;
+
 describe("a count chain's pins (PM 2026-12-09)", () => {
   it("are the SDK's for Humanode mainnet: GatedPoll, the BiomapperGate, and the log it asks", async () => {
     const pins = (await countPins(5234)) as CountPins;
@@ -55,19 +57,29 @@ describe("a count chain's pins (PM 2026-12-09)", () => {
     const calls: unknown[][] = [];
     const rpc = async (method: string, params: readonly unknown[] = []) => {
       calls.push([method, ...params]);
-      if (method === 'eth_blockNumber') return '0x10';
+      if (method === 'eth_getBlockByNumber')
+        return params[0] === 'finalized' ? { number: '0x10', hash: HASH, timestamp: '0x1' } : null;
       return code[params[0] as string] ?? '0x';
     };
     const check = await checkCountPins(rpc, pins);
     expect(check.ok).toBe(false);
-    expect(calls.slice(1).every((c) => c[2] === '0x10')).toBe(true);
+    // The finalized block, then each code by that block's hash (FIX 6).
+    expect(calls[0]).toEqual(['eth_getBlockByNumber', 'finalized', false]);
+    expect(
+      calls
+        .slice(1)
+        .every(
+          (c) =>
+            JSON.stringify(c[2]) === JSON.stringify({ blockHash: HASH, requireCanonical: true }),
+        ),
+    ).toBe(true);
     expect(check.rows.map((r) => [r.name, r.found === undefined, r.ok])).toEqual([
       ['counter', true, false],
       ['gate', false, false],
       ['log', true, false],
     ]);
     const text = describePinCheck(pins, check).join('\n');
-    expect(text).toContain('read at block 16');
+    expect(text).toContain('read at its finalized block 16');
     expect(text).toMatch(/REFUSED counter 0xa2e2.*no code here/);
     expect(text).toMatch(/REFUSED gate\s+0xb16a.*pinned 0x33e4/);
   });
@@ -129,7 +141,8 @@ describe("a count chain's pins (PM 2026-12-09)", () => {
         found: name === 'counter' ? undefined : pins[name].codehash,
         ok: name !== 'counter',
       }));
-      expect(pinCheckRefusal(poll, pins, { ok: false, block: 1n, rows })).toMatch(
+      const at = { number: 1n, hash: HASH, timestamp: 1n };
+      expect(pinCheckRefusal(poll, pins, { ok: false, block: 1n, at, rows })).toMatch(
         /are not the pinned ones \(no counter code\)/,
       );
       const read = { ok: true as const, generation: 7n, block: 9n, scope: '0x07' };

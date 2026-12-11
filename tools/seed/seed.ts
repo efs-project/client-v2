@@ -672,10 +672,11 @@ export async function runCli(
       g = await readCountGeneration(
         createEfs({ rpcs: [url.href], deployment: deployment as never }),
         bio.createCountReader({ chainId: count.chainId, rpcs: [count.url.href] }),
+        check.at,
       ).catch((e: Error) => ({ ok: false as const, why: `it couldn't be read (${e.message})` }));
       if (g.ok)
         console.log(
-          `  Generation ${g.generation} (read at block ${g.block}) from the log ${g.log}: the poll's scope is ${g.scope}. The poll step reads it again when it runs.`,
+          `  Generation ${g.generation} (read at the count chain's finalized block ${g.block}) from the log ${g.log}: the poll's scope is ${g.scope}. The poll step reads it again, at the finalized block then, when it runs, and logs it before it sends.`,
         );
     }
     for (const step of counted) {

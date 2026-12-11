@@ -300,15 +300,20 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     const pins = o.countPins ?? (await countPins(chainId));
     refuse(countedPollRefusal(step, chainId, pins));
     if (!pins) throw new Error('unreachable');
+    // The pins and the generation at the count chain's finalized block (FIX 6), the same one.
     const check = await reading('the pinned contracts', () => checkCountPins(countRpc, pins));
     for (const line of describePinCheck(pins, check)) log(line);
     refuse(pinCheckRefusal(step, pins, check));
     if (!countReader) throw new SeedStop(`no reader for chain ${chainId}. ${nothingSent()}`);
-    const g = await reading("Biomapper's generation", () => readCountGeneration(efs, countReader));
+    const g = await reading("Biomapper's generation", () =>
+      readCountGeneration(efs, countReader, check.at),
+    );
     refuse(generationRefusal(step, pins, g));
     if (!g.ok) throw new Error('unreachable');
     const scope = g.scope;
-    log(`  generation ${g.generation} (read at block ${g.block}), scope ${scope}`);
+    log(
+      `  generation ${g.generation} (read at the count chain's finalized block ${g.block}), scope ${scope}`,
+    );
     const bytes = bio.encodePoll({
       format: bio.POLL_FORMAT,
       question: step.question,

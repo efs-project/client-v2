@@ -148,19 +148,36 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
   try {
     const rpc = rpcTo(files.rpcUrl);
     const countRpc = rpcTo(counts.rpcUrl);
+    // The seed reads the count chain at its finalized block (FIX 6), 64 blocks behind anvil's head:
+    // each code change here is made final at once (65 blocks, no time step), unless a test says not.
+    const setCode = async (address: string, code: string, final = true) => {
+      await countRpc('anvil_setCode', [address, code]);
+      await countRpc('anvil_mine', [final ? '0x41' : '0x1', '0x0']);
+    };
+    const finalizedAt = async () =>
+      BigInt(
+        ((await countRpc('eth_getBlockByNumber', ['finalized', false])) as { number: string })
+          .number,
+      );
     const pins = (await countPins(HUMANODE)) as CountPins;
     expect(pins.counter.address).toBe('0xa2e2791f822607072ee58ca8f4b1acb88dac9de8');
     expect(pins.gate.address).toBe('0xb16a3a4a25b9e120239648f54633b7dbdb452154');
     expect(pins.log.address).toBe('0x877bb6c2d22918563c4688e68b62c2f678cc0bfd');
     // The counter and the gate hold their pinned code; the log a stand-in (any other code).
-    await countRpc('anvil_setCode', [
-      pins.counter.address,
-      POLL_ARTIFACTS.contracts.GatedPoll.runtime as string,
-    ]);
-    await countRpc('anvil_setCode', [pins.gate.address, gateRuntime(pins.log.address)]);
+    await setCode(pins.counter.address, POLL_ARTIFACTS.contracts.GatedPoll.runtime as string);
+    await setCode(pins.gate.address, gateRuntime(pins.log.address));
     const standIn = POLL_ARTIFACTS.contracts.TestGate.runtime as string;
-    await countRpc('anvil_setCode', [pins.log.address, standIn]);
-    const countBlock = await countRpc('eth_blockNumber');
+    await setCode(pins.log.address, standIn);
+    // Nothing is ever sent to the count chain: its curators' nonces stay 0.
+    const countNonces = async () =>
+      Promise.all(
+        [1, 3].map(async (i) =>
+          countRpc('eth_getTransactionCount', [
+            files.accounts.unlocked[i]?.toLowerCase(),
+            'latest',
+          ]),
+        ),
+      );
 
     const curator = (index: number): CuratorSetup => {
       const account = (files.accounts.unlocked[index] as string).toLowerCase();
@@ -255,12 +272,9 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     expect(progress.get('poll')?.state).not.toBe('done');
 
     // No code at the counter: refused as well, and said so.
-    await countRpc('anvil_setCode', [pins.counter.address, '0x']);
+    await setCode(pins.counter.address, '0x');
     expect(await stopped(run({ progress }))).toMatch(/\(no counter code, other log code\)/);
-    await countRpc('anvil_setCode', [
-      pins.counter.address,
-      POLL_ARTIFACTS.contracts.GatedPoll.runtime as string,
-    ]);
+    await setCode(pins.counter.address, POLL_ARTIFACTS.contracts.GatedPoll.runtime as string);
 
     // Humanode's real BiomapperLog runtime at the log (tests/e2e/fixtures, from sdk-v2 06aaa7d): the
     // SDK's own pins all hold. It is a proxy whose implementation is not on this anvil, so its
@@ -269,7 +283,7 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
       resolve(import.meta.dirname, 'fixtures', 'biomapperlog-5234.runtime.hex'),
       'utf8',
     ).trim();
-    await countRpc('anvil_setCode', [pins.log.address, realLog]);
+    await setCode(pins.log.address, realLog);
     lines.length = 0;
     expect(await stopped(run({ progress }))).toMatch(
       /Biomapper's generation on chain 5234: it couldn't be read \(.*\)\. Nothing was sent\./,
@@ -283,7 +297,7 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     const logAnswering = (head: bigint) =>
       `0x7f${head.toString(16).padStart(64, '0')}60005260206000f3`;
     const withLog = async (code: string): Promise<CountPins> => {
-      await countRpc('anvil_setCode', [pins.log.address, code]);
+      await setCode(pins.log.address, code);
       return {
         ...pins,
         log: { address: pins.log.address, codehash: keccak256(code as `0x${string}`) },
@@ -301,8 +315,8 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     // but the SDK reads the generation from the gate's log, 0x877b…, so the step refuses it.
     const elsewhere = `0x${'4e'.repeat(20)}`;
     const answers = logAnswering(0x1a2b3cn);
-    await countRpc('anvil_setCode', [elsewhere, answers]);
-    await countRpc('anvil_setCode', [pins.log.address, answers]);
+    await setCode(elsewhere, answers);
+    await setCode(pins.log.address, answers);
     expect(
       await stopped(
         run({
@@ -324,11 +338,16 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     const bio = await import('@efs/sdk/integrations/biomapper');
     const scope = bio.scopeOfGeneration(GENERATION);
     const livePins = await withLog(logAnswering(GENERATION));
+    // A newer generation at the head that is not final yet (FIX 6): the poll is scoped to the
+    // finalized one, and the pins are checked there too.
+    await setCode(pins.log.address, logAnswering(GENERATION + 1n), false);
+    const final = await finalizedAt();
     lines.length = 0;
     await run({ progress, pins: livePins });
     expect(lines.join('\n')).toContain(
-      `generation ${GENERATION} (read at block ${BigInt(countBlock as string)}), scope ${scope}`,
+      `generation ${GENERATION} (read at the count chain's finalized block ${final}), scope ${scope}`,
     );
+    expect(lines.join('\n')).toContain(`read at its finalized block ${final}`);
     const done = progress.get('poll');
     expect(done?.state).toBe('done');
     const out = done?.out as { kind: 'file'; revision: string };
@@ -444,7 +463,7 @@ test('a Biomapper poll counted on a read-only 5234: the pins are checked before 
     expect(await rpc('eth_blockNumber')).toBe(filesBefore);
 
     // Nothing was ever sent to the count chain.
-    expect(await countRpc('eth_blockNumber')).toBe(countBlock);
+    expect(await countNonces()).toEqual(['0x0', '0x0']);
   } finally {
     counts.stop();
     await files.stop();
