@@ -14,16 +14,26 @@ const PLACEHOLDER = /[\uE000-\uE0FF]/gu;
 
 export type RichValues = Readonly<Record<string, string | number | VisibleParts>>;
 
-/** `t(id, values)` as page content, with each parts argument rendered (pills for hidden code points). */
-export function tRich(t: Translator['t'], id: MessageId, values: RichValues) {
+/**
+ * `t(id, values)` as page content, with each parts argument rendered (pills for hidden code points).
+ * `wrap` puts a parts argument, rendered, inside an element of the caller's (a link), by its key.
+ */
+export function tRich(
+  t: Translator['t'],
+  id: MessageId,
+  values: RichValues,
+  wrap?: Readonly<Record<string, (shown: unknown) => unknown>>,
+) {
   const plain: Record<string, string | number> = {};
   const rich: VisibleParts[] = [];
+  const keys: string[] = [];
   for (const [key, value] of Object.entries(values)) {
     if (typeof value === 'string') plain[key] = value.replace(PLACEHOLDER, '�');
     else if (typeof value === 'number') plain[key] = value;
     else {
       plain[key] = String.fromCodePoint(FIRST + rich.length);
       rich.push(value);
+      keys.push(key);
     }
   }
   const text = t(id, plain);
@@ -32,8 +42,11 @@ export function tRich(t: Translator['t'], id: MessageId, values: RichValues) {
   for (const m of text.matchAll(PLACEHOLDER)) {
     const at = m.index ?? 0;
     out.push(text.slice(last, at));
-    const parts = rich[(m[0].codePointAt(0) ?? FIRST) - FIRST];
-    out.push(parts ? visible(parts, t) : '�');
+    const index = (m[0].codePointAt(0) ?? FIRST) - FIRST;
+    const parts = rich[index];
+    const around = wrap?.[keys[index] ?? ''];
+    const shown = parts ? visible(parts, t) : '�';
+    out.push(parts && around ? around(shown) : shown);
     last = at + m[0].length;
   }
   out.push(text.slice(last));

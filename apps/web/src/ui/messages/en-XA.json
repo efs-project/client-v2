@@ -76,6 +76,8 @@
   "files.overview.readmeEdit": "⟦Éðíţ ŔÉÁÐṀÉ····⟧",
   "files.overview.readmeWriteFailed": "⟦Á ŔÉÁÐṀÉ çáñ'ţ ƀé šţáŕţéð ĥéŕé ŕíĝĥţ ñóŵ. Ţŕý áĝáíñ, óŕ ŕéļóáð.···················⟧",
   "files.overview.root": "⟦Ţĥé ŕéáļɱ'š šĥáŕéð ƒóļðéŕ.········⟧",
+  "files.overview.home": "⟦Ţĥíš šíţé'š ĥóɱé íš ······⟧{$home}⟦.·⟧",
+  "files.overview.homeBy": "⟦Šéţ ƀý ţĥíš šíţé, ñóţ ƀý ţĥé ƒóļðéŕ.···········⟧",
   "files.overview.byYou": "⟦Ṁáðé ƀý ýóú.····⟧",
   "files.overview.by": "⟦Ṁáðé ƀý ···⟧{$author}⟦.·⟧",
   "files.overview.folders": ".input {$count :number}\n.match $count\none {{⟦1 ƒóļðéŕ···⟧}}\n* {{{$count}⟦ ƒóļðéŕš···⟧}}",

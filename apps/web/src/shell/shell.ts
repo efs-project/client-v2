@@ -499,6 +499,10 @@ export class EfsShell extends EfsElement {
       gateways: this.reader.gateways,
       location,
       startLink,
+      home: computed(() => {
+        const config = this.os.config.get();
+        return config.status === 'OK' ? config.config.home : undefined;
+      }),
       countNetworks: this.#countNetworks,
       navigate: (rest, options) => this.#go(formatRoute(app.id, rest), options?.replace),
       openLink: (link, options) => {
