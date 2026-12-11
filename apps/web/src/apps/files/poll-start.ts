@@ -1,0 +1,637 @@
+// "Start a poll" (docs/design/start-a-poll.md): the form, in a dialog of its own. It asks for the
+// poll's name, its question, two or more choices (each a file of the folder, as it is now) and who
+// can vote (the gate), then hands the poll file to the folder dialog (folder-save.ts, ask `poll`),
+// which plans it, reviews it with its place and cost, and sends it through the save banner, as
+// New text file and Upload do. The new poll then shows in Governance (polls.ts).
+//
+// - The gates on offer, the format's limits and the file's bytes are the SDK's (poll-start-model.ts):
+//   nothing about the protocol is decided here.
+// - The draft stays while the dialog is closed and opened again for the same folder (a review the
+//   person cancelled, to change a word), and is cleared once its save is handed on.
+// - The SDK and its Biomapper integration load when the dialog first opens, never at startup.
+
+import type { NameCheck } from '@efs/sdk';
+import type { ParentRef } from '@efs/sdk/files';
+import { devTestPollOf, onLocalChain } from '../../platform/settings/model.ts';
+import type { AppHost } from '../../shell/apps.ts';
+import { verifiedEfs } from '../../shell/reader-state.ts';
+import { state } from '../../state/signals.ts';
+import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
+import type { MessageId } from '../../ui/i18n.ts';
+import { appIcon } from '../../ui/icons.ts';
+import type { FolderAsk } from './folder-save.ts';
+import { type BiomapperModule, loadBiomapper } from './poll-model.ts';
+import {
+  type CheckPoll,
+  type ChoiceFile,
+  checkDraft,
+  choiceCeiling,
+  draftPoll,
+  type GateChoices,
+  gateChoices,
+  moveChoice,
+  type PollDraft,
+  type PollShown,
+  pollChecker,
+  pollFileName,
+  type StartGate,
+} from './poll-start-model.ts';
+
+/** The poll is ready to review: the folder dialog takes it from here (listing.ts). */
+export const POLL_START_EVENT = 'efs-poll-start';
+
+/** Where the poll goes, and the files its choices can stand for. */
+export interface PollStartAsk {
+  readonly folder: ParentRef;
+  /** The place's chain key (lowercase): a draft is kept per place. */
+  readonly key: string;
+  readonly folderName: string;
+  /** A shared path nobody has named anything at yet: the poll registers it. */
+  readonly newPath?: boolean;
+  readonly files: readonly ChoiceFile[];
+}
+
+interface Loaded {
+  readonly bio: BiomapperModule;
+  readonly checkName: (name: string) => NameCheck;
+  readonly checkPoll: CheckPoll;
+}
+
+/** Reading Biomapper's generation for a gate's scope, or why it couldn't be read. */
+type Scoping =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'reading'; readonly network: string }
+  | { readonly phase: 'failed'; readonly network: string };
+
+const emptyDraft = (): PollDraft => ({
+  name: '',
+  question: '',
+  choices: [
+    { id: 1, label: '', target: undefined },
+    { id: 2, label: '', target: undefined },
+  ],
+  gate: undefined,
+});
+
+export class EfsFilesPollStart extends EfsElement {
+  static override properties = {
+    host: { attribute: false },
+  };
+  declare host: AppHost;
+
+  #ask = state<PollStartAsk | undefined>(undefined);
+  #open = state(false);
+  #draft = state<PollDraft>(emptyDraft());
+  /** The person pressed Review: every field's problem shows from then on. */
+  #tried = state(false);
+  #loaded = state<Loaded | undefined>(undefined);
+  /** The SDK's poll code couldn't be loaded (offline, say): said, with Close. */
+  #loadFailed = state(false);
+  #scoping = state<Scoping>({ phase: 'idle' });
+  /** Said politely after a move or a removal (role=status). */
+  #said = state('');
+  #nextId = 3;
+  /** The poll handed on when the dialog has closed (after its own focus return). */
+  #handing: FolderAsk | undefined;
+  #reading: AbortController | undefined;
+
+  protected override createRenderRoot() {
+    return this;
+  }
+
+  /** Opens the form for `ask` (from a click). A draft for the same place is kept. */
+  open(ask: PollStartAsk): void {
+    const was = this.#ask.get();
+    if (!was || was.key !== ask.key) this.#reset();
+    this.#ask.set(ask);
+    this.#scoping.set({ phase: 'idle' });
+    this.#said.set('');
+    this.#open.set(true);
+    if (!this.#loaded.get()) {
+      this.#loadFailed.set(false);
+      Promise.all([loadBiomapper(), import('@efs/sdk')])
+        .then(async ([bio, sdk]) => {
+          this.#loaded.set({
+            bio,
+            checkName: sdk.checkName,
+            checkPoll: pollChecker(bio.encodePoll),
+          });
+          // The form came after the dialog opened (its autofocus had nothing to focus then).
+          await this.updateComplete;
+          if (this.#open.get()) {
+            this.querySelector<HTMLElement>('wa-input.efs-poll-start-name')?.focus();
+          }
+        })
+        .catch((error: unknown) => {
+          console.error(error);
+          this.#loadFailed.set(true);
+        });
+    }
+  }
+
+  /** The realm changed: what was drafted was for another network. */
+  dismiss(): void {
+    this.#reading?.abort();
+    this.#open.set(false);
+    this.#reset();
+    this.#ask.set(undefined);
+  }
+
+  #reset(): void {
+    this.#draft.set(emptyDraft());
+    this.#nextId = 3;
+    this.#tried.set(false);
+  }
+
+  #edit(next: Partial<PollDraft>): void {
+    this.#draft.set({ ...this.#draft.get(), ...next });
+  }
+
+  #editChoice(index: number, next: { label?: string; target?: string }): void {
+    const d = this.#draft.get();
+    this.#edit({
+      choices: d.choices.map((c, i) => (i === index ? { ...c, ...next } : c)),
+    });
+  }
+
+  /** The gates this network offers (the SDK's lists, or a local chain's config). */
+  #gates(bio: BiomapperModule): GateChoices {
+    const n = this.host.network.get();
+    if (!('network' in n)) return { kind: 'none', why: 'noCounter' };
+    return gateChoices({
+      chainId: n.network.definition.chainId,
+      local: onLocalChain(n.network),
+      devTestPoll: devTestPollOf(n.network),
+      countNetworks: (this.host.countNetworks?.get() ?? [])
+        .filter((c) => c.rpcs.length > 0)
+        .map((c) => ({ id: c.definition.id, chainId: c.definition.chainId })),
+      counters: bio.KNOWN_COUNTERS,
+      gates: bio.KNOWN_GATES,
+    });
+  }
+
+  /** A chain's name for the person: the count network's label, the SDK's, or this network's. */
+  #networkName(bio: BiomapperModule, gate: StartGate): string {
+    if (gate.countNetwork) {
+      const c = (this.host.countNetworks?.get() ?? []).find(
+        (x) => x.definition.id === gate.countNetwork,
+      );
+      if (c) return c.definition.label;
+    }
+    const n = this.host.network.get();
+    return (
+      bio.biomapperChain(gate.chainId)?.name ??
+      ('network' in n ? n.network.definition.label : String(gate.chainId))
+    );
+  }
+
+  /** Who can vote through `gate`, in words (the SDK's label, and its name for the gate). */
+  #who(bio: BiomapperModule, gate: StartGate): PollShown['who'] {
+    if (gate.label === 'VERIFIED_HUMANS')
+      return {
+        id: 'files.pollStart.gate.verified',
+        values: { network: this.#networkName(bio, gate) },
+      };
+    return gate.name
+      ? { id: 'files.pollStart.gate.testNamed', values: { name: gate.name } }
+      : { id: 'files.pollStart.gate.test', values: {} };
+  }
+
+  /** The gate's scope: the config's, or Biomapper's current generation from the gate's own log. */
+  async #scope(bio: BiomapperModule, gate: StartGate): Promise<string | undefined> {
+    if (gate.scope.kind === 'fixed') return gate.scope.scope;
+    const efs = verifiedEfs(this.host.reader.get());
+    const network = this.#networkName(bio, gate);
+    if (!efs) {
+      this.#scoping.set({ phase: 'failed', network });
+      return undefined;
+    }
+    this.#reading?.abort();
+    const reading = new AbortController();
+    this.#reading = reading;
+    this.#scoping.set({ phase: 'reading', network });
+    try {
+      const counts = gate.countNetwork
+        ? (this.host.countNetworks?.get() ?? []).find((c) => c.definition.id === gate.countNetwork)
+        : undefined;
+      const count = counts
+        ? bio.createCountReader({
+            chainId: counts.definition.chainId,
+            rpcs: counts.rpcs.map((e) => e.url),
+          })
+        : undefined;
+      const g = await bio.currentGeneration(efs, {
+        log: gate.scope.log as `0x${string}`,
+        ...(count ? { count } : {}),
+      });
+      if (reading.signal.aborted) return undefined;
+      // The generation must come from the gate's own log, on the chain the poll is counted on.
+      if (
+        g.status !== 'PRESENT' ||
+        g.chainId !== gate.chainId ||
+        g.log.toLowerCase() !== gate.scope.log
+      ) {
+        this.#scoping.set({ phase: 'failed', network });
+        return undefined;
+      }
+      this.#scoping.set({ phase: 'idle' });
+      return bio.scopeOfGeneration(g.generation);
+    } catch (error) {
+      console.error(error);
+      if (!reading.signal.aborted) this.#scoping.set({ phase: 'failed', network });
+      return undefined;
+    }
+  }
+
+  /** Review: every field checked; then the poll's file, handed to the folder dialog. */
+  async #review(loaded: Loaded, gates: readonly StartGate[]): Promise<void> {
+    this.#tried.set(true);
+    const ask = this.#ask.get();
+    if (!ask) return;
+    const check = checkDraft(this.#draft.get(), loaded);
+    if (!check.ok) {
+      this.#said.set(this.host.translator.t('files.pollStart.fix'));
+      await this.updateComplete;
+      this.querySelector<HTMLElement>('[data-invalid]')?.focus();
+      return;
+    }
+    const draft = this.#draft.get();
+    const gate = gates.find((g) => g.key === draft.gate);
+    if (!gate) return;
+    const scope = await this.#scope(loaded.bio, gate);
+    if (scope === undefined || this.#draft.get() !== draft || !this.#open.get()) return;
+    const poll = draftPoll(draft, gate, scope);
+    const bytes = loaded.bio.encodePoll(poll);
+    const fileOf = (target: string | undefined) =>
+      ask.files.find((f) => f.revision === target)?.name ?? '';
+    this.#handing = {
+      kind: 'poll',
+      folder: ask.folder,
+      folderName: ask.folderName,
+      ...(ask.newPath ? { newPath: true } : {}),
+      name: pollFileName(draft.name),
+      bytes,
+      shown: {
+        question: poll.question,
+        choices: draft.choices.map((c, i) => ({
+          label: poll.choices[i]?.label ?? '',
+          file: fileOf(c.target),
+        })),
+        who: this.#who(loaded.bio, gate),
+        ...(gate.countNetwork ? { countedOn: this.#networkName(loaded.bio, gate) } : {}),
+      },
+    };
+    this.#open.set(false);
+  }
+
+  /** Moves a choice up or down; focus stays on the same button of the moved row. */
+  async #move(index: number, by: -1 | 1): Promise<void> {
+    const before = this.#draft.get();
+    const after = moveChoice(before, index, by);
+    if (after === before) return;
+    this.#draft.set(after);
+    const moved = after.choices[index + by];
+    if (!moved) return;
+    const t = this.host.translator.t.bind(this.host.translator);
+    this.#said.set(
+      t('files.pollStart.choice.moved', {
+        label: moved.label.trim() || t('files.pollStart.choice.which', { n: index + by + 1 }),
+        n: index + by + 1,
+      }),
+    );
+    await this.updateComplete;
+    const row = this.querySelector(`[data-choice="${moved.id}"]`);
+    // At an end its own button is off: the other one takes focus.
+    const want = row?.querySelector<HTMLElement & { disabled?: boolean }>(
+      by < 0 ? 'wa-button.efs-choice-up' : 'wa-button.efs-choice-down',
+    );
+    const other = row?.querySelector<HTMLElement>(
+      by < 0 ? 'wa-button.efs-choice-down' : 'wa-button.efs-choice-up',
+    );
+    (want && !want.disabled ? want : other)?.focus();
+  }
+
+  async #remove(index: number): Promise<void> {
+    const d = this.#draft.get();
+    if (d.choices.length <= 2) return;
+    this.#edit({ choices: d.choices.filter((_, i) => i !== index) });
+    this.#said.set(this.host.translator.t('files.pollStart.choice.removed'));
+    await this.updateComplete;
+    // The row that took its place, else the one before it.
+    const rows = this.querySelectorAll<HTMLElement>('[data-choice] wa-input');
+    (rows[index] ?? rows[index - 1])?.focus();
+  }
+
+  async #add(): Promise<void> {
+    const d = this.#draft.get();
+    const id = this.#nextId++;
+    this.#edit({ choices: [...d.choices, { id, label: '', target: undefined }] });
+    await this.updateComplete;
+    this.querySelector<HTMLElement>(`[data-choice="${id}"] wa-input`)?.focus();
+  }
+
+  #hint(said: MessageId | undefined) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    return said
+      ? html`<span slot="hint" class="efs-field-error"
+          >${appIcon('circle-exclamation')} ${t(said)}</span
+        >`
+      : nothing;
+  }
+
+  #form(loaded: Loaded, ask: PollStartAsk, gates: readonly StartGate[]) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const d = this.#draft.get();
+    const check = checkDraft(d, loaded);
+    // The format's ceiling, and a file of its own for each choice.
+    const ceiling = choiceCeiling(loaded.bio.MAX_CHOICES, ask.files.length);
+    const atCeiling = d.choices.length >= ceiling;
+    const ready = this.host.saving.availability.get().status === 'READY';
+    const scoping = this.#scoping.get();
+    // A field's problem shows as typed; that one is needed waits for Review.
+    const tried = this.#tried.get();
+    const shown = (m: MessageId | undefined) =>
+      tried || !(m?.endsWith('.required') || m?.endsWith('Required')) ? m : undefined;
+    const nameSaid = shown(check.name);
+    const questionSaid = shown(check.question);
+    const gateValue = d.gate ?? (gates.length === 1 ? gates[0]?.key : undefined);
+    if (gateValue !== d.gate) queueMicrotask(() => this.#edit({ gate: gateValue }));
+    return html`<div class="wa-stack wa-gap-m efs-poll-start-form">
+        <p class="efs-poll-start-intro">${t('files.pollStart.intro', { folder: ask.folderName })}</p>
+        <wa-input
+          class="efs-poll-start-name"
+          label=${t('files.pollStart.name.label')}
+          .value=${d.name}
+          autofocus
+          ?data-invalid=${nameSaid !== undefined}
+          @input=${(e: Event) => this.#edit({ name: (e.target as HTMLInputElement).value })}
+          >${
+            nameSaid
+              ? this.#hint(nameSaid)
+              : html`<span slot="hint"
+                  >${t('files.pollStart.name.hint', { file: pollFileName(d.name || '…') })}</span
+                >`
+          }</wa-input
+        >
+        <wa-input
+          class="efs-poll-start-question"
+          label=${t('files.pollStart.question.label')}
+          .value=${d.question}
+          ?data-invalid=${questionSaid !== undefined}
+          @input=${(e: Event) => this.#edit({ question: (e.target as HTMLInputElement).value })}
+          >${this.#hint(questionSaid)}</wa-input
+        >
+        <fieldset class="wa-stack wa-gap-s efs-poll-start-choices">
+          <legend>${t('files.pollStart.choices.legend')}</legend>
+          <p class="efs-quiet">${t('files.pollStart.choices.hint')}</p>
+          <ol class="wa-stack wa-gap-m efs-poll-start-list">
+            ${repeat(
+              d.choices,
+              (c) => c.id,
+              (c, i) => {
+                const n = i + 1;
+                const labelSaid = shown(check.labels[i]);
+                const fileSaid = shown(check.targets[i]);
+                const which = t('files.pollStart.choice.which', { n });
+                return html`<li class="wa-stack wa-gap-xs efs-poll-start-choice" data-choice=${c.id}>
+                  <wa-input
+                    class="efs-choice-label"
+                    label=${t('files.pollStart.choice.label', { n })}
+                    .value=${c.label}
+                    ?data-invalid=${labelSaid !== undefined}
+                    @input=${(e: Event) =>
+                      this.#editChoice(i, { label: (e.target as HTMLInputElement).value })}
+                    >${this.#hint(labelSaid)}</wa-input
+                  >
+                  <wa-select
+                    class="efs-choice-file"
+                    label=${t('files.pollStart.choice.file', { n })}
+                    placeholder=${t('files.pollStart.choice.pick')}
+                    .value=${c.target ?? ''}
+                    ?data-invalid=${fileSaid !== undefined}
+                    @change=${(e: Event) => {
+                      const target = (e.target as HTMLSelectElement).value;
+                      const file = ask.files.find((f) => f.revision === target);
+                      // A choice with no words yet takes its file's name, to change or keep.
+                      const label = c.label === '' && file ? file.name : c.label;
+                      this.#editChoice(i, { target, label });
+                    }}
+                  >
+                    ${ask.files.map(
+                      (f) =>
+                        html`<wa-option value=${f.revision}
+                          ><span translate="no" dir="auto">${f.name}</span></wa-option
+                        >`,
+                    )}
+                    ${this.#hint(fileSaid)}
+                  </wa-select>
+                  <div class="wa-cluster wa-gap-2xs efs-poll-start-choice-actions">
+                    <wa-button
+                      size="s"
+                      appearance="plain"
+                      class="efs-choice-up"
+                      ?disabled=${i === 0}
+                      @click=${() => void this.#move(i, -1)}
+                      >${appIcon('arrow-up')}<span class="efs-choice-action-text"
+                        >${t('files.pollStart.choice.up')}<span class="wa-visually-hidden">
+                          ${which}</span
+                        ></span
+                      ></wa-button
+                    >
+                    <wa-button
+                      size="s"
+                      appearance="plain"
+                      class="efs-choice-down"
+                      ?disabled=${i === d.choices.length - 1}
+                      @click=${() => void this.#move(i, 1)}
+                      >${appIcon('arrow-down')}<span class="efs-choice-action-text"
+                        >${t('files.pollStart.choice.down')}<span class="wa-visually-hidden">
+                          ${which}</span
+                        ></span
+                      ></wa-button
+                    >
+                    <wa-button
+                      size="s"
+                      appearance="plain"
+                      class="efs-choice-remove"
+                      ?disabled=${d.choices.length <= 2}
+                      @click=${() => void this.#remove(i)}
+                      >${appIcon('xmark')}<span class="efs-choice-action-text"
+                        >${t('files.pollStart.choice.remove')}<span class="wa-visually-hidden">
+                          ${which}</span
+                        ></span
+                      ></wa-button
+                    >
+                  </div>
+                </li>`;
+              },
+            )}
+          </ol>
+          <div class="wa-cluster wa-gap-s">
+            <wa-button
+              size="s"
+              class="efs-choice-add"
+              ?disabled=${atCeiling}
+              @click=${() => void this.#add()}
+              ><span slot="start">${appIcon('plus')}</span>${t('files.pollStart.choice.add')}</wa-button
+            >
+            ${
+              atCeiling
+                ? html`<span class="efs-quiet efs-choice-ceiling">
+                    ${
+                      ceiling < loaded.bio.MAX_CHOICES
+                        ? t('files.pollStart.choice.ceilingFiles', { count: ask.files.length })
+                        : t('files.pollStart.choice.ceilingMax', { count: loaded.bio.MAX_CHOICES })
+                    }
+                  </span>`
+                : nothing
+            }
+          </div>
+        </fieldset>
+        <dl class="efs-facts efs-poll-start-facts">
+          <dt>${t('files.pollStart.decides.legend')}</dt>
+          <dd class="efs-poll-start-decides">${t('files.pollStart.decides.nothing')}</dd>
+          <dt>${t('files.pollStart.standing.legend')}</dt>
+          <dd class="efs-poll-start-standing">${t('files.pollStart.standing')}</dd>
+        </dl>
+        <wa-radio-group
+          class="efs-poll-start-gate"
+          label=${t('files.pollStart.gate.legend')}
+          .value=${gateValue ?? ''}
+          ?data-invalid=${tried && gateValue === undefined}
+          @change=${(e: Event) =>
+            this.#edit({ gate: (e.target as HTMLInputElement).value || undefined })}
+        >
+          ${gates.map((g) => {
+            const who = this.#who(loaded.bio, g);
+            return html`<wa-radio value=${g.key} class="efs-poll-start-gate-option"
+              >${t(who.id, who.values)}${
+                g.countNetwork
+                  ? html` ${t('files.pollStart.gate.countedOn', {
+                      network: this.#networkName(loaded.bio, g),
+                    })}`
+                  : nothing
+              }</wa-radio
+            >`;
+          })}
+          ${tried && gateValue === undefined ? this.#hint(check.gate) : nothing}
+        </wa-radio-group>
+        ${
+          scoping.phase === 'reading'
+            ? html`<p class="wa-cluster wa-gap-xs" role="status">
+                <wa-spinner></wa-spinner>${t('files.pollStart.gate.reading', {
+                  network: scoping.network,
+                })}
+              </p>`
+            : scoping.phase === 'failed'
+              ? html`<wa-callout variant="danger" size="small" class="efs-poll-start-scope-failed">
+                  <span slot="icon">${appIcon('circle-exclamation')}</span>
+                  <p>${t('files.pollStart.gate.generationFailed', { network: scoping.network })}</p>
+                </wa-callout>`
+              : nothing
+        }
+        ${
+          ready
+            ? nothing
+            : html`<wa-callout variant="neutral" size="small">
+                <span slot="icon">${appIcon('wallet')}</span>
+                <p>${t('files.save.connect')}</p>
+              </wa-callout>`
+        }
+      </div>
+      <wa-button slot="footer" appearance="outlined" @click=${() => this.#open.set(false)}
+        >${t('review.cancel')}</wa-button
+      >
+      ${
+        ready
+          ? html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-poll-start-review"
+              ?loading=${scoping.phase === 'reading'}
+              @click=${() => void this.#review(loaded, gates)}
+              >${t('files.save.review')}</wa-button
+            >`
+          : html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-poll-start-connect"
+              @click=${() => this.host.saving.requestWallet()}
+              >${t('files.save.connectButton')}</wa-button
+            >`
+      }`;
+  }
+
+  /** Why no poll can be started here, with only Close. */
+  #cannot(message: MessageId, values: Readonly<Record<string, string | number>> = {}) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    return html`<wa-callout variant="neutral" size="small" class="efs-poll-start-cannot">
+        <span slot="icon">${appIcon('circle-info')}</span>
+        <p>${t(message, values)}</p>
+      </wa-callout>
+      <wa-button slot="footer" variant="brand" @click=${() => this.#open.set(false)}
+        >${t('files.save.close')}</wa-button
+      >`;
+  }
+
+  override render() {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const ask = this.#ask.get();
+    const open = this.#open.get() && ask !== undefined;
+    const loaded = this.#loaded.get();
+    let body: unknown = nothing;
+    if (open && ask) {
+      if (!loaded && this.#loadFailed.get()) {
+        body = this.#cannot('files.pollStart.loadFailed');
+      } else if (!loaded) {
+        body = html`<p class="wa-cluster wa-gap-xs" role="status">
+          <wa-spinner></wa-spinner>${t('files.save.planning')}
+        </p>`;
+      } else {
+        const gates = this.#gates(loaded.bio);
+        body =
+          gates.kind === 'none'
+            ? this.#cannot(
+                gates.why === 'noGate'
+                  ? 'files.pollStart.none.noGate'
+                  : 'files.pollStart.none.noCounter',
+              )
+            : ask.files.length < 2
+              ? this.#cannot('files.pollStart.fewFiles')
+              : this.#form(loaded, ask, gates.gates);
+      }
+    }
+    return html`<wa-dialog
+      class="efs-poll-start"
+      label=${t('files.pollStart.title')}
+      ?open=${open}
+      @wa-hide=${(event: Event) => {
+        if (event.target !== event.currentTarget) return;
+        this.#reading?.abort();
+        this.#scoping.set({ phase: 'idle' });
+        this.#open.set(false);
+      }}
+      @wa-after-hide=${(event: Event) => {
+        if (event.target !== event.currentTarget) return;
+        const handing = this.#handing;
+        this.#handing = undefined;
+        if (!handing) return;
+        // The draft is handed on: a new poll starts empty. After the dialog's own focus return,
+        // so the folder dialog gives focus back to Start a poll when it closes.
+        this.#reset();
+        setTimeout(() =>
+          this.dispatchEvent(
+            new CustomEvent<FolderAsk>(POLL_START_EVENT, {
+              detail: handing,
+              bubbles: true,
+              composed: true,
+            }),
+          ),
+        );
+      }}
+    >
+      <p class="wa-visually-hidden" role="status">${this.#said.get()}</p>
+      ${body}
+    </wa-dialog>`;
+  }
+}

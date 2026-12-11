@@ -1,0 +1,328 @@
+import { checkName } from '@efs/sdk';
+import type { FolderRow } from '@efs/sdk/files';
+import {
+  encodePoll,
+  KNOWN_COUNTERS,
+  KNOWN_GATES,
+  MAX_CHOICES,
+  parsePoll,
+} from '@efs/sdk/integrations/biomapper';
+import { describe, expect, it } from 'vitest';
+import en from '../../ui/messages/en.json' with { type: 'json' };
+import {
+  type CheckInput,
+  checkDraft,
+  choiceCeiling,
+  choiceFiles,
+  draftPoll,
+  type GateInput,
+  gateChoices,
+  moveChoice,
+  type PollDraft,
+  pollChecker,
+} from './poll-start-model.ts';
+
+const SDK = { counters: KNOWN_COUNTERS, gates: KNOWN_GATES };
+const base: GateInput = {
+  chainId: 31337,
+  local: false,
+  devTestPoll: undefined,
+  countNetworks: [],
+  ...SDK,
+};
+const TEST_POLL = {
+  counter: `0x${'9a'.repeat(20)}`,
+  gate: `0x${'1c'.repeat(20)}`,
+  scope: `0x${'0'.repeat(63)}1`,
+};
+
+describe('gateChoices: who can vote, per network', () => {
+  it("a local chain offers the config's TEST gate, with its scope, and nothing the SDK lists", () => {
+    const r = gateChoices({ ...base, local: true, devTestPoll: TEST_POLL });
+    expect(r).toEqual({
+      kind: 'gates',
+      gates: [
+        {
+          key: `31337|${TEST_POLL.gate}`,
+          chainId: 31337,
+          counter: TEST_POLL.counter,
+          gate: TEST_POLL.gate,
+          label: 'TEST',
+          scope: { kind: 'fixed', scope: TEST_POLL.scope },
+        },
+      ],
+    });
+  });
+
+  it('a local chain whose config names no poll contracts has no counter, so none', () => {
+    expect(gateChoices({ ...base, local: true })).toEqual({ kind: 'none', why: 'noCounter' });
+    // Even with a real network's id: a local node is never offered the real chain's gates.
+    expect(gateChoices({ ...base, chainId: 5234, local: true })).toEqual({
+      kind: 'none',
+      why: 'noCounter',
+    });
+  });
+
+  it('Humanode mainnet (5234): exactly its Verified humans gate, counted by its counter', () => {
+    const r = gateChoices({ ...base, chainId: 5234 });
+    if (r.kind !== 'gates') throw new Error(r.why);
+    const counter = KNOWN_COUNTERS.find((c) => c.chainId === 5234)?.address.toLowerCase();
+    const listed = KNOWN_GATES.filter(
+      (g) => g.chainId === 5234 && g.kind === 'eligibility' && g.address,
+    );
+    expect(r.gates.map((g) => g.gate)).toEqual(listed.map((g) => g.address?.toLowerCase()));
+    expect(r.gates.map((g) => g.label)).toEqual(['VERIFIED_HUMANS']);
+    expect(r.gates[0]?.counter).toBe(counter);
+    // Its scope is Biomapper's generation, read from the gate's own log when the poll starts.
+    expect(r.gates[0]?.scope).toEqual({
+      kind: 'generation',
+      log: listed[0]?.log?.address.toLowerCase(),
+    });
+    // The BiomapperLog itself (a biomapper-log gate) is no counter's gate: never offered.
+    expect(r.gates.some((g) => g.gate === '0x877bb6c2d22918563c4688e68b62c2f678cc0bfd')).toBe(
+      false,
+    );
+  });
+
+  it("Humanode Testnet 5 (14853): its Biomapper gate, under the SDK's own label: Test", () => {
+    const r = gateChoices({ ...base, chainId: 14853 });
+    if (r.kind !== 'gates') throw new Error(r.why);
+    expect(r.gates.map((g) => [g.label, g.name])).toEqual([
+      ['TEST', KNOWN_GATES.find((g) => g.address === r.gates[0]?.gate)?.name],
+    ]);
+  });
+
+  it("Testnet 5 with Humanode mainnet as a count network: each chain's gates, mainnet's named", () => {
+    const r = gateChoices({
+      ...base,
+      chainId: 14853,
+      countNetworks: [{ id: 'humanode-mainnet', chainId: 5234 }],
+    });
+    if (r.kind !== 'gates') throw new Error(r.why);
+    expect(r.gates.map((g) => [g.chainId, g.label, g.countNetwork])).toEqual([
+      [14853, 'TEST', undefined],
+      [5234, 'VERIFIED_HUMANS', 'humanode-mainnet'],
+    ]);
+  });
+
+  it('a network with no counter (Sepolia), and one with a counter but no gate, say why', () => {
+    expect(gateChoices({ ...base, chainId: 11155111 })).toEqual({
+      kind: 'none',
+      why: 'noCounter',
+    });
+    expect(
+      gateChoices({
+        ...base,
+        chainId: 77,
+        counters: [
+          {
+            chainId: 77,
+            address: `0x${'77'.repeat(20)}`,
+            codehash: `0x${'0'.repeat(64)}`,
+            name: 'x',
+          },
+        ],
+      }),
+    ).toEqual({ kind: 'none', why: 'noGate' });
+  });
+});
+
+const rev = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+const input: CheckInput = { checkName, checkPoll: pollChecker(encodePoll) };
+const draft = (over: Partial<PollDraft> = {}): PollDraft => ({
+  name: 'lunch',
+  question: 'Soup or salad?',
+  choices: [
+    { id: 1, label: 'Soup', target: rev(1) },
+    { id: 2, label: 'Salad', target: rev(2) },
+  ],
+  gate: 'g',
+  ...over,
+});
+
+describe('checkDraft: the form, field by field, by the SDK', () => {
+  it('a full draft passes', () => {
+    expect(checkDraft(draft(), input)).toEqual({
+      name: undefined,
+      question: undefined,
+      labels: [undefined, undefined],
+      targets: [undefined, undefined],
+      gate: undefined,
+      ok: true,
+    });
+  });
+
+  it('empty fields say they are needed; a blank question is empty', () => {
+    const r = checkDraft(
+      draft({
+        name: '',
+        question: '   ',
+        choices: [
+          { id: 1, label: '', target: undefined },
+          { id: 2, label: 'Salad', target: rev(2) },
+        ],
+        gate: undefined,
+      }),
+      input,
+    );
+    expect(r).toMatchObject({
+      name: 'files.pollStart.name.required',
+      question: 'files.pollStart.question.required',
+      labels: ['files.pollStart.choice.labelRequired', undefined],
+      targets: ['files.pollStart.choice.fileRequired', undefined],
+      gate: 'files.pollStart.gate.required',
+      ok: false,
+    });
+  });
+
+  it("the name is the SDK's checkName on <name>.poll.json; view is the look poll's", () => {
+    expect(checkDraft(draft({ name: ' lunch' }), input).name).toBe('files.name.rule.space');
+    expect(checkDraft(draft({ name: 'lunch ' }), input).name).toBe('files.name.rule.space');
+    expect(checkDraft(draft({ name: 'a/b' }), input).name).toBe(
+      'files.name.rule.reservedCharacter',
+    );
+    expect(checkDraft(draft({ name: 'view' }), input).name).toBe('files.pollStart.name.view');
+    expect(checkDraft(draft({ name: 'x'.repeat(300) }), input).name).toBe(
+      'files.name.rule.tooLong',
+    );
+  });
+
+  it("too long is the SDK's word, never a copied number: past it, refused; at it, kept", () => {
+    // Find the SDK's own edge by asking it (the format's limit is in UTF-8 bytes).
+    const longest = (make: (n: number) => PollDraft, field: 'question' | 'labels') => {
+      let n = 1;
+      while (n < 100_000) {
+        const r = checkDraft(make(n), input);
+        const said = field === 'question' ? r.question : r.labels[0];
+        if (said) return n - 1;
+        n++;
+      }
+      throw new Error('no limit found');
+    };
+    const q = longest((n) => draft({ question: 'q'.repeat(n) }), 'question');
+    expect(checkDraft(draft({ question: 'q'.repeat(q + 1) }), input).question).toBe(
+      'files.pollStart.question.tooLong',
+    );
+    const l = longest(
+      (n) =>
+        draft({
+          choices: [
+            { id: 1, label: 'l'.repeat(n), target: rev(1) },
+            { id: 2, label: 'B', target: rev(2) },
+          ],
+        }),
+      'labels',
+    );
+    expect(l).toBeGreaterThan(0);
+    // The same text parses back from the bytes the SDK writes at the edge.
+    const at = draft({ question: 'q'.repeat(q) });
+    expect(checkDraft(at, input).ok).toBe(true);
+    const bytes = encodePoll(
+      draftPoll(
+        at,
+        {
+          key: 'k',
+          chainId: 31337,
+          counter: TEST_POLL.counter,
+          gate: TEST_POLL.gate,
+          label: 'TEST',
+          scope: { kind: 'fixed', scope: TEST_POLL.scope },
+        },
+        TEST_POLL.scope,
+      ),
+    );
+    expect(parsePoll(bytes).ok).toBe(true);
+  });
+
+  it('two choices for one file: the later one says so', () => {
+    const r = checkDraft(
+      draft({
+        choices: [
+          { id: 1, label: 'Soup', target: rev(1) },
+          { id: 2, label: 'Salad', target: rev(1) },
+        ],
+      }),
+      input,
+    );
+    expect(r.targets).toEqual([undefined, 'files.pollStart.choice.fileRepeated']);
+    expect(r.ok).toBe(false);
+  });
+
+  it('one choice is not a poll (the SDK refuses fewer than two)', () => {
+    const r = checkDraft(draft({ choices: [{ id: 1, label: 'Soup', target: rev(1) }] }), input);
+    expect(r.ok).toBe(false);
+  });
+
+  it('every message it names is in the catalog', () => {
+    const ids = [
+      'files.pollStart.name.required',
+      'files.pollStart.name.view',
+      'files.pollStart.question.required',
+      'files.pollStart.question.tooLong',
+      'files.pollStart.choice.labelRequired',
+      'files.pollStart.choice.labelTooLong',
+      'files.pollStart.choice.fileRequired',
+      'files.pollStart.choice.fileRepeated',
+      'files.pollStart.gate.required',
+    ];
+    for (const id of ids) expect(Object.hasOwn(en, id), id).toBe(true);
+  });
+});
+
+describe('the poll file, choices and their order', () => {
+  it('draftPoll trims and counts through the gate picked, in the scope given', () => {
+    const poll = draftPoll(
+      draft({ question: '  Soup or salad?  ' }),
+      {
+        key: 'k',
+        chainId: 5234,
+        counter: '0xc',
+        gate: '0xg',
+        label: 'VERIFIED_HUMANS',
+        scope: { kind: 'generation', log: '0xl' },
+      },
+      rev(9),
+    );
+    expect(poll.question).toBe('Soup or salad?');
+    expect(poll.count).toEqual({
+      kind: 'counter',
+      chainId: 5234,
+      counter: '0xc',
+      gate: '0xg',
+      scope: rev(9),
+    });
+  });
+
+  it("choiceFiles: the folder's files by the revision shown; folders and unread heads left out", () => {
+    const rows = [
+      {
+        kind: 'file',
+        name: 'a.txt',
+        target: { kind: 'file' },
+        head: { record: rev(10).toUpperCase().replace('0X', '0x') },
+      },
+      { kind: 'folder', name: 'sub', target: { kind: 'folder' } },
+      { kind: 'file', name: 'b.txt', target: { kind: 'file' } },
+    ] as unknown as FolderRow[];
+    expect(choiceFiles(rows)).toEqual([{ name: 'a.txt', revision: rev(10) }]);
+  });
+
+  it("the choice ceiling: the SDK's MAX_CHOICES, or the files there are", () => {
+    expect(choiceCeiling(MAX_CHOICES, 3)).toBe(3);
+    expect(choiceCeiling(MAX_CHOICES, 10_000)).toBe(MAX_CHOICES);
+  });
+
+  it('moveChoice moves one place, and never past either end', () => {
+    const d = draft({
+      choices: [
+        { id: 1, label: 'A', target: rev(1) },
+        { id: 2, label: 'B', target: rev(2) },
+        { id: 3, label: 'C', target: rev(3) },
+      ],
+    });
+    expect(moveChoice(d, 2, -1).choices.map((c) => c.id)).toEqual([1, 3, 2]);
+    expect(moveChoice(d, 0, 1).choices.map((c) => c.id)).toEqual([2, 1, 3]);
+    expect(moveChoice(d, 0, -1)).toBe(d);
+    expect(moveChoice(d, 2, 1)).toBe(d);
+  });
+});

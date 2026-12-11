@@ -1,0 +1,124 @@
+# Start a poll
+
+Polls came only from the seed until now. "Start a poll" lets a person start one from the app, in a
+folder they can write in, as part of the voting workflow James asked for (2026-12-10): start,
+review, one approval, then the poll shows in Governance, where people vote on it.
+
+The poll file is the SDK's, made by `encodePoll` from `@efs/sdk/integrations/biomapper`
+(`efs-poll/1`). The client gathers what the person wrote and hands it on. It never encodes the poll,
+computes an id or copies a limit (rule 4).
+
+## Where it is
+
+In the Files pane's actions, beside New folder, New text file and Upload a file. Since the toolbar
+pass these four actions are one Add menu (see `file-operations.md`).
+
+- **A poll is a new file in this folder** (`<name>.poll.json`, which `polls.ts` lists in
+  Governance). Its home is with the other actions that make a file here, through the same review,
+  approval and banner.
+- **The Files pane always shows.** Governance is hidden when it is empty, so a "Start a poll" there
+  would be missing in exactly the folders that need it. The Overview describes a folder and has no
+  actions for its contents.
+- **It shows only where writes are** (`writesAt`), like the other actions. On a shared IPFS path
+  gateway the app is read-only, so the action isn't there.
+
+## The form (`efs-files-poll-start`, `poll-start.ts`)
+
+A dialog of its own, so a long poll has room. Its pure rules live in `poll-start-model.ts`, and
+unit tests cover them.
+
+- **Name**: saved as `<name>.poll.json`, checked by the SDK's `checkName` as typed. `view` is
+  refused because `view.poll.json` is a folder's look poll (`themes.md`), which this form doesn't
+  start. A space at either end of the typed part is refused by the same SDK rule, asked of that
+  part alone.
+- **Question**: required.
+- **Choices**: two or more. Each one is its words plus a file in this folder. The format makes
+  every choice's `target` a revision id, unique in the poll, so each choice stands for a file as it
+  is now (its HEAD revision). Picking a file fills in empty words with the file's name, which the
+  person can change. Choices are added, removed (never below two) and moved up or down with
+  buttons. Each button's name says which choice it moves ("Move up, choice 2"), focus stays on the
+  moved row, and a polite status line says where the choice went. A folder with fewer than two
+  files says why it can't start a poll here.
+- **What it decides**: shown as a fact ("Nothing: it's a question"), not offered as a choice. A
+  look poll's choices must be existing `efs-view/1` settings files whose theme paths resolve from
+  the poll's folder (`themes.md`). The app has no way to write those or check them, so "This
+  folder's look" is left out.
+- **Standing poll**: shown as a fact ("Always open"). `efs-poll/1` has no end time or standing
+  field, so there is nothing to choose.
+- **Who can vote** (the gate): only what the SDK lists for the chain, each under its honest label.
+  See the next section.
+
+**Limits come from the format.** Question and label sizes are checked by asking the SDK's
+`encodePoll` about a stand-in poll that changes only the field being checked. Its `MAX_QUESTION`
+and `MAX_LABEL` aren't exported, so this is how the form learns them without copying them. The
+whole draft is then checked the same way. The choice ceiling is the SDK's `MAX_CHOICES`, or the
+folder's file count when that is lower. Problems show as the person types ("needed" waits for
+Review). Review checks every field and moves focus to the first one that needs a change.
+
+The draft is kept while the dialog is closed and opened again for the same place, for example
+after cancelling the review to change a word. It is cleared once the poll goes to the review, and
+when the realm changes.
+
+## Gates per network (`gateChoices`)
+
+| Network | Gate offered | Where it comes from |
+|---|---|---|
+| A local test chain whose config names `devTestPoll` | **Test** ("anyone can let anyone vote, so its votes are not people") | The config's counter, gate and scope. The SDK lists the TEST gate by code hash only, with no address, and no counter on a local chain. |
+| A local test chain without it (plain `pnpm dev`) | none: "no poll counter this app knows" | No poll contracts there. |
+| Humanode Testnet 5 (14853) | **Test**, named by the SDK ("BiomapperGate (Testnet 5)") | `KNOWN_COUNTERS` and `KNOWN_GATES` for 14853 (its eligibility gate is labelled TEST). |
+| Humanode mainnet (5234) | **Verified humans**, checked on Humanode | `KNOWN_COUNTERS` and `KNOWN_GATES` for 5234. |
+| A files chain with a `countNetworks` entry (for example Sepolia counted on Humanode) | The count network's gates, "Counted on" its name | The same lists, for the count network's chain. |
+| A chain with a counter but no listed gate | none: "its poll counter has no gate this app knows" | |
+| Any other chain (Sepolia alone, say) | none: "no poll counter this app knows" | |
+
+A Biomapper gate's scope is Biomapper's current generation (`currentGeneration` with the gate's own
+`log`, read through a count reader when the votes are counted elsewhere, then `scopeOfGeneration`).
+It is read when Review is pressed. If it can't be read, or it comes from another log or chain, the
+form says so and nothing goes to the review. Only `eligibility` gates with an address are offered.
+The mock (`CUSTOM`) entry and address-less entries never are.
+
+## Save
+
+The form hands the folder dialog (`folder-save.ts`) a `poll` ask: the place, the file name, the
+bytes from `encodePoll`, and what the review shows. The dialog plans it at once with
+`planCreateFile` (`application/json`), the same request as New text file. The review shows "Saves
+the poll … in …", the question, each choice with the file it stands for, who can vote (and where it
+is counted), the size, the cost and the approvals. One approval sends it through the save banner.
+The listing reads it back, and Governance (`polls.ts`) shows it with its gate's mark.
+
+## Local chains: `devTestPoll`
+
+`efs.config.json` may give a network `devTestPoll: { counter, gate, scope }`, meaning a local chain's
+GatedPoll, TestGate and scope. Like `devAccounts` and `devVersionsPage`, it is kept only for a
+network whose RPCs are all on this computer, and offered only while every RPC in effect still is
+(`devTestPollOf`). A hosted config can never set it. `pnpm demo:humanode` writes it from the seeded
+poll's own count, so a new poll uses the same gate and scope the seed let its people through. The
+two-chain demo doesn't write it: its votes are counted on the second chain, which the form doesn't
+offer on a local chain.
+
+## Tests
+
+- Unit: `poll-start-model.test.ts` covers gates per network (local with and without `devTestPoll`,
+  5234 Verified humans, 14853 Test, a count network, Sepolia none, a counter with no gate), every
+  field's check (found by asking the SDK), the poll a draft makes, choice files, the ceiling and
+  moves. `model.test.ts` covers `devTestPoll` kept or dropped.
+- e2e: `start-poll.spec.ts` (live in Chromium, plus replay once its transcript `client-start-poll`
+  is recorded). On a local RPC with `devTestPoll`, from `chain.testPollGate()`, which deploys the
+  poll contracts and lets anvil #6 in at TEST_SCOPE. It covers: the form's checks and focus, the
+  single TEST gate, a repeated file refused, remove, move up by keyboard, the review, one send,
+  Governance shows the poll, and a vote counts.
+
+## Gaps in the SDK (reported)
+
+- No address for the TEST gate and no local counter in `KNOWN_GATES` / `KNOWN_COUNTERS`, hence the
+  config field. Today those CREATE2 addresses live only in this repo's seed tools.
+- `MAX_QUESTION` / `MAX_LABEL` aren't exported, and there is no structured "check this poll"
+  (which field, which limit), hence the stand-in probes.
+- No text-only choice: every choice must be a revision, so a plain question still needs a file per
+  answer.
+- No "poll count for this gate" helper (the scope rule: a fixed scope or the current generation).
+- No check, before publishing, that a gate's or counter's code matches what the SDK pins. The seed
+  checks it with viem. The client relies on the SDK's read path refusing an unknown gate when the
+  poll opens.
+- No helper to let an account through the TEST gate, so a new TEST poll can be voted on only by
+  accounts already let in at its scope.

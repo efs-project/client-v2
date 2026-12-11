@@ -1,0 +1,346 @@
+// "Start a poll" (docs/design/start-a-poll.md), as plain data: which gates a poll started here can
+// count through, what the form's fields say, and the poll file it makes. Pure: the SDK's lists,
+// its poll check and its name check are handed in, so every rule here is tested without a chain.
+//
+// Nothing here is a protocol rule of its own (rule 4):
+// - The gates are the SDK's (KNOWN_COUNTERS and KNOWN_GATES for the chain), or, on a local test
+//   chain, the config's `devTestPoll` (the SDK lists no counter there, and the TEST gate by its code
+//   only). The label a published poll shows is the SDK's, read from the chain (openPoll), never
+//   the one offered here.
+// - A field is too long only when the SDK's own poll check (encodePoll) refuses it: no limit is
+//   copied here. The choice count's ceiling is the SDK's MAX_CHOICES.
+// - The file's bytes are the SDK's (encodePoll); its name is the client's convention for a plain
+//   poll (`<name>.poll.json`, polls.ts), checked with the SDK's checkName.
+
+import type { NameCheck } from '@efs/sdk';
+import type { FolderRow } from '@efs/sdk/files';
+import type {
+  KnownCounter,
+  KnownGate,
+  PollChoice,
+  PollFile,
+} from '@efs/sdk/integrations/biomapper';
+import type { DevTestPoll } from '../../platform/settings/model.ts';
+import type { MessageId } from '../../ui/i18n.ts';
+import { nameRuleMessage } from './folder-requests.ts';
+import { POLL_SUFFIX } from './polls.ts';
+import { VIEW_POLL } from './view-model.ts';
+
+/** One gate a poll started here can count through, with the counter on its chain. */
+export interface StartGate {
+  /** Stable for the form: `<chainId>|<gate>`. */
+  readonly key: string;
+  /** The chain the votes are counted on. */
+  readonly chainId: number;
+  readonly counter: string;
+  readonly gate: string;
+  /** The SDK's label for this gate (KnownGate.label); a local chain's TestGate is TEST. */
+  readonly label: 'TEST' | 'VERIFIED_HUMANS';
+  /** The SDK's name for the gate (KnownGate.name); none for a local chain's TestGate. */
+  readonly name?: string;
+  /**
+   * The poll's scope: the config's for a local TestGate; for a Biomapper gate, Biomapper's current
+   * generation, read from the gate's own log (`log`) when the poll is started.
+   */
+  readonly scope:
+    | { readonly kind: 'fixed'; readonly scope: string }
+    | { readonly kind: 'generation'; readonly log: string };
+  /** The count network it is on (its config id), when that isn't the network in view. */
+  readonly countNetwork?: string;
+}
+
+/** The gates on offer, or why there are none. */
+export type GateChoices =
+  | { readonly kind: 'gates'; readonly gates: readonly StartGate[] }
+  /**
+   * noCounter: the SDK lists no poll counter for any chain this site counts on (a local chain with
+   * no `devTestPoll` too). noGate: a counter, but no gate this app can start a poll with.
+   */
+  | { readonly kind: 'none'; readonly why: 'noCounter' | 'noGate' };
+
+export interface GateInput {
+  /** The network in view's chain. */
+  readonly chainId: number;
+  /** True while every RPC in effect is on this computer (onLocalChain). */
+  readonly local: boolean;
+  /** The local chain's TEST-gate contracts (devTestPollOf), if the config names them. */
+  readonly devTestPoll: DevTestPoll | undefined;
+  /** The count networks with an RPC on (config order). */
+  readonly countNetworks: readonly { readonly id: string; readonly chainId: number }[];
+  /** The SDK's lists. */
+  readonly counters: readonly KnownCounter[];
+  readonly gates: readonly KnownGate[];
+}
+
+/**
+ * The gates "Start a poll" offers. A local chain: the config's TestGate, or none. A real network:
+ * exactly what the SDK lists for the network in view and for each count network, a counter
+ * (KNOWN_COUNTERS) beside each gate it can count through: an `eligibility` gate (the counter's
+ * seam; a BiomapperLog itself is not one) with an address and its log, labelled VERIFIED_HUMANS
+ * or TEST. A gate the SDK lists by code only (no address: the TestGate anywhere) isn't offered off
+ * a local chain: the SDK doesn't say where it is.
+ */
+export function gateChoices(input: GateInput): GateChoices {
+  if (input.local) {
+    const t = input.devTestPoll;
+    if (!t) return { kind: 'none', why: 'noCounter' };
+    return {
+      kind: 'gates',
+      gates: [
+        {
+          key: `${input.chainId}|${t.gate}`,
+          chainId: input.chainId,
+          counter: t.counter,
+          gate: t.gate,
+          label: 'TEST',
+          scope: { kind: 'fixed', scope: t.scope },
+        },
+      ],
+    };
+  }
+  const chains: { readonly chainId: number; readonly countNetwork?: string }[] = [
+    { chainId: input.chainId },
+  ];
+  for (const n of input.countNetworks)
+    if (!chains.some((c) => c.chainId === n.chainId))
+      chains.push({ chainId: n.chainId, countNetwork: n.id });
+  const gates: StartGate[] = [];
+  let counted = false;
+  for (const c of chains) {
+    const counter = input.counters.find((k) => k.chainId === c.chainId);
+    if (!counter) continue;
+    counted = true;
+    for (const g of input.gates) {
+      if (g.chainId !== c.chainId || !g.address || !g.log || g.kind !== 'eligibility') continue;
+      if (g.label !== 'TEST' && g.label !== 'VERIFIED_HUMANS') continue;
+      const gate = g.address.toLowerCase();
+      gates.push({
+        key: `${c.chainId}|${gate}`,
+        chainId: c.chainId,
+        counter: counter.address.toLowerCase(),
+        gate,
+        label: g.label,
+        name: g.name,
+        scope: { kind: 'generation', log: g.log.address.toLowerCase() },
+        ...(c.countNetwork ? { countNetwork: c.countNetwork } : {}),
+      });
+    }
+  }
+  if (gates.length > 0) return { kind: 'gates', gates };
+  return { kind: 'none', why: counted ? 'noGate' : 'noCounter' };
+}
+
+/** A file of the folder a choice can stand for: its name and the revision the place shows. */
+export interface ChoiceFile {
+  readonly name: string;
+  /** The HEAD revision the place Lens shows (the choice's target), lowercase. */
+  readonly revision: string;
+}
+
+/**
+ * The files a choice can stand for: the folder's file entries as listed (the place Lens), each by
+ * the revision it shows now. A poll's choices are revisions (the format's: a file's HEAD could move
+ * after people vote), so each is the version on screen when the poll is started.
+ */
+export function choiceFiles(rows: readonly FolderRow[]): readonly ChoiceFile[] {
+  return rows.flatMap((r) =>
+    r.kind === 'file' && r.target?.kind === 'file' && r.head
+      ? [{ name: r.name, revision: r.head.record.toLowerCase() }]
+      : [],
+  );
+}
+
+export interface DraftChoice {
+  /** Stable for the form (keyed rows, focus), never written. */
+  readonly id: number;
+  readonly label: string;
+  /** The revision it stands for (ChoiceFile.revision), once picked. */
+  readonly target: string | undefined;
+}
+
+export interface PollDraft {
+  /** The poll's name, without `.poll.json`. */
+  readonly name: string;
+  readonly question: string;
+  readonly choices: readonly DraftChoice[];
+  /** The gate picked (StartGate.key). */
+  readonly gate: string | undefined;
+}
+
+/** What each field says now; `ok` only when every field passes and the SDK takes the poll. */
+export interface DraftCheck {
+  readonly name: MessageId | undefined;
+  readonly question: MessageId | undefined;
+  readonly labels: readonly (MessageId | undefined)[];
+  readonly targets: readonly (MessageId | undefined)[];
+  readonly gate: MessageId | undefined;
+  readonly ok: boolean;
+}
+
+/** Whether the SDK's poll check (encodePoll) takes `poll`. */
+export type CheckPoll = (poll: PollFile) => boolean;
+
+/** The SDK's poll check, as a yes or no: encodePoll throws (MISUSE) for anything but a poll. */
+export function pollChecker(encodePoll: (poll: PollFile) => Uint8Array): CheckPoll {
+  return (poll) => {
+    try {
+      encodePoll(poll);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+}
+
+// Stand-ins the SDK's check is asked about one field at a time: each passes the format, so a
+// refusal is the field's own. They are never written anywhere.
+const word = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as PollChoice['target'];
+const address = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as `0x${string}`;
+const STAND_IN_COUNT: PollFile['count'] = {
+  kind: 'counter',
+  chainId: 1,
+  counter: address(1),
+  gate: address(2),
+  scope: word(0),
+};
+const standIn = (over: Partial<Pick<PollFile, 'question' | 'choices'>>): PollFile => ({
+  format: 'efs-poll/1',
+  question: over.question ?? 'Q',
+  choices: over.choices ?? [
+    { label: 'A', target: word(1) },
+    { label: 'B', target: word(2) },
+  ],
+  count: STAND_IN_COUNT,
+});
+
+/** The poll file's entry name for a draft's name. */
+export const pollFileName = (name: string): string => `${name}${POLL_SUFFIX}`;
+
+/** A field's text as written to the poll: without the spaces around it. */
+const clean = (text: string): string => text.trim();
+
+export interface CheckInput {
+  readonly checkName: (name: string) => NameCheck;
+  readonly checkPoll: CheckPoll;
+}
+
+/**
+ * Checks a draft field by field. Empty fields say they're needed; a field the SDK refuses says
+ * it's too long for a poll (the format's limits are the SDK's: none is copied here). A choice must
+ * stand for a file, and two can't stand for the same one (the format refuses a repeated target).
+ */
+export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
+  const stem = draft.name;
+  let name: MessageId | undefined;
+  if (stem === '') name = 'files.pollStart.name.required';
+  // The view poll's name is the folder's look poll (themes.md), which this form doesn't start.
+  else if (pollFileName(stem) === VIEW_POLL) name = 'files.pollStart.name.view';
+  else {
+    // A space at either end of the name the person typed sits inside the file's name, where the
+    // SDK wouldn't see it as an edge: the SDK's own rule, asked of the typed part alone.
+    const typed = input.checkName(stem);
+    const edge =
+      typed.status === 'INVALID' && nameRuleMessage(typed.rule) === 'files.name.rule.space';
+    const check = edge ? typed : input.checkName(pollFileName(stem));
+    if (check.status === 'INVALID') name = nameRuleMessage(check.rule);
+    else if (check.status !== 'VALID') name = 'files.name.rule.character';
+  }
+  const q = clean(draft.question);
+  const question: MessageId | undefined =
+    q === ''
+      ? 'files.pollStart.question.required'
+      : input.checkPoll(standIn({ question: q }))
+        ? undefined
+        : 'files.pollStart.question.tooLong';
+  const labels = draft.choices.map((c): MessageId | undefined => {
+    const label = clean(c.label);
+    if (label === '') return 'files.pollStart.choice.labelRequired';
+    return input.checkPoll(
+      standIn({
+        choices: [
+          { label, target: word(1) },
+          { label: 'B', target: word(2) },
+        ],
+      }),
+    )
+      ? undefined
+      : 'files.pollStart.choice.labelTooLong';
+  });
+  const seen = new Set<string>();
+  const targets = draft.choices.map((c): MessageId | undefined => {
+    if (!c.target) return 'files.pollStart.choice.fileRequired';
+    if (seen.has(c.target)) return 'files.pollStart.choice.fileRepeated';
+    seen.add(c.target);
+    return undefined;
+  });
+  const gate: MessageId | undefined =
+    draft.gate === undefined ? 'files.pollStart.gate.required' : undefined;
+  const fields =
+    name === undefined &&
+    question === undefined &&
+    gate === undefined &&
+    labels.every((m) => m === undefined) &&
+    targets.every((m) => m === undefined);
+  // Last, the whole poll as the SDK will see it (with a stand-in count): what the fields can't say
+  // one at a time (the choice count, say) is refused here.
+  const ok =
+    fields &&
+    input.checkPoll(
+      standIn({
+        question: q,
+        choices: draft.choices.map((c) => ({
+          label: clean(c.label),
+          target: c.target as PollChoice['target'],
+        })),
+      }),
+    );
+  return { name, question, labels, targets, gate, ok };
+}
+
+/** A poll as its review shows it: the words the form wrote, and who can vote, in words. */
+export interface PollShown {
+  readonly question: string;
+  /** Each choice's words and the name of the file it stands for, in order. */
+  readonly choices: readonly { readonly label: string; readonly file: string }[];
+  readonly who: { readonly id: MessageId; readonly values: Readonly<Record<string, string>> };
+  /** The count network's name, when the votes are counted on another network. */
+  readonly countedOn?: string;
+}
+
+/** The poll a checked draft makes, counted through `gate` in `scope`. */
+export function draftPoll(draft: PollDraft, gate: StartGate, scope: string): PollFile {
+  return {
+    format: 'efs-poll/1',
+    question: clean(draft.question),
+    choices: draft.choices.map((c) => ({
+      label: clean(c.label),
+      target: c.target as PollChoice['target'],
+    })),
+    count: {
+      kind: 'counter',
+      chainId: gate.chainId,
+      counter: gate.counter as `0x${string}`,
+      gate: gate.gate as `0x${string}`,
+      scope: scope as `0x${string}`,
+    },
+  };
+}
+
+/**
+ * How many choices the form allows: the SDK's ceiling (MAX_CHOICES), and no more than the files
+ * there are to stand for (two choices can't stand for one file).
+ */
+export function choiceCeiling(maxChoices: number, files: number): number {
+  return Math.min(maxChoices, files);
+}
+
+/** The draft with choice `index` moved by `by` (−1 up, +1 down); unchanged at either end. */
+export function moveChoice(draft: PollDraft, index: number, by: -1 | 1): PollDraft {
+  const to = index + by;
+  if (index < 0 || to < 0 || to >= draft.choices.length || index >= draft.choices.length)
+    return draft;
+  const choices = [...draft.choices];
+  const [moved] = choices.splice(index, 1);
+  choices.splice(to, 0, moved as DraftChoice);
+  return { ...draft, choices };
+}
