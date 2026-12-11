@@ -630,7 +630,7 @@ test('a first file at a shared path nobody registered: New text file and Write a
   }
 });
 
-test('README from the Overview: Write a README where there is none, saved, shown; then Edit README opens it in the editor, also from a cold Preview', async ({
+test('README from the Overview and the Wiki: Write a README where there is none, saved, shown in the Wiki; then Edit README opens it in the editor, also from a cold Preview', async ({
   page,
 }) => {
   const chain = await testChain('client-readme-actions', 'notes/ by anvil #6 at the root.');
@@ -642,7 +642,10 @@ test('README from the Overview: Write a README where there is none, saved, shown
     await openRoot(page, chain);
     await press(row(page, 'notes').locator('button.efs-entry-open'));
     const overview = page.locator('efs-files-overview');
-    await expect(overview.locator('wa-button.efs-readme-edit')).toHaveCount(0);
+    const wiki = page.locator('efs-files-wiki');
+    // No README: no Wiki pane (James, 2026-12-10), and Write a README in the Overview.
+    await expect(wiki).toHaveCount(0);
+    await expect(page.locator('wa-button.efs-readme-edit')).toHaveCount(0);
 
     // Write: README.md, named already, in the Preview's editor (no dialog).
     await press(overview.locator('wa-button.efs-readme-write'));
@@ -675,17 +678,19 @@ test('README from the Overview: Write a README where there is none, saved, shown
     await expect(review).toContainText(/Creates\W+README\.md\W+in/);
     await press(review.locator('wa-button.efs-review-send'));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
-    // Saved: it opens by its own link, formatted, and the Overview shows it with Edit README.
+    // Saved: it opens by its own link, formatted, and the Wiki shows it with Edit README (at
+    // 1280 px a tab beside the Overview, with the Preview open).
     await expect(
       preview(page).locator('.efs-preview-markdown').getByRole('heading', { name: 'Notes' }),
     ).toBeVisible();
-    await expect(overview.locator('.efs-readme-body')).toContainText('What this is for.');
+    await expect(wiki.locator('.efs-readme-body')).toContainText('What this is for.');
     await expect(overview.locator('wa-button.efs-readme-write')).toHaveCount(0);
     expect(sendRequests(chain)).toHaveLength(1);
-    chain.step('Review and send: README.md opens by its link; the Overview shows it');
+    chain.step('Review and send: README.md opens by its link; the Wiki shows it');
 
     // Edit: the README already open in the Preview opens in its editor, with its text.
-    await press(overview.locator('wa-button.efs-readme-edit'));
+    await press(page.getByRole('tab', { name: 'Wiki' }));
+    await press(wiki.locator('wa-button.efs-readme-edit'));
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
       '# Notes\n\nWhat this is for.\n',
     );
@@ -698,8 +703,8 @@ test('README from the Overview: Write a README where there is none, saved, shown
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveCount(0);
     await press(page.locator('efs-files-view wa-breadcrumb-item').first());
     await press(row(page, 'notes').locator('button.efs-entry-open'));
-    await expect(preview(page).locator('.efs-preview-markdown')).toHaveCount(0);
-    await press(overview.locator('wa-button.efs-readme-edit'));
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="preview"]')).toHaveCount(0);
+    await press(wiki.locator('wa-button.efs-readme-edit'));
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
       '# Notes\n\nWhat this is for.\n',
     );
@@ -1961,8 +1966,9 @@ test("a folder opened by its link whose names reach the root but lead elsewhere 
 });
 
 const overview = (page: Page) => page.locator('efs-files-overview');
+const wiki = (page: Page) => page.locator('efs-files-wiki');
 
-test("the Overview shows a folder's README formatted (verified text only), links kept safe; without one, its summary", async ({
+test("the Wiki shows a folder's README formatted (verified text only), links kept safe; the Overview its summary", async ({
   page,
 }) => {
   const chain = await testChain(
@@ -2001,10 +2007,11 @@ test("the Overview shows a folder's README formatted (verified text only), links
     await expect(overview(page).locator('.efs-folder-summary')).toContainText(
       "The realm's shared folder.",
     );
-    chain.step('The root has no README: the Overview shows its summary');
+    await expect(wiki(page)).toHaveCount(0);
+    chain.step('The root has no README: the Overview shows its summary, and there is no Wiki');
 
     await press(row(page, 'guide').locator('button.efs-entry-open'));
-    const body = overview(page).locator('.efs-readme-body');
+    const body = wiki(page).locator('.efs-readme-body');
     await expect(body.locator('h3')).toHaveText('Welcome');
     await expect(body.locator('strong')).toHaveText('notes');
     await expect(body.locator('li')).toHaveCount(2);
@@ -2013,11 +2020,15 @@ test("the Overview shows a folder's README formatted (verified text only), links
     await expect(external).toHaveAttribute('rel', 'noopener noreferrer');
     // Raw HTML stays text; a javascript: link stays text.
     await expect(body).toContainText('<script>alert(1)</script>');
-    await expect(overview(page).locator('script')).toHaveCount(0);
+    await expect(wiki(page).locator('script')).toHaveCount(0);
     await expect(body.locator('a', { hasText: 'not a link' })).toHaveCount(0);
-    await expect(overview(page).locator('.efs-readme-caption')).toContainText('README.md');
+    await expect(wiki(page).locator('.efs-readme-caption')).toContainText('README.md');
+    // The Overview stays a short summary: the README is the Wiki's.
+    await expect(overview(page).locator('.efs-folder-summary')).toContainText('guide');
+    await expect(overview(page).locator('.efs-readme-body')).toHaveCount(0);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-overview')
+      .include('efs-files-wiki')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);

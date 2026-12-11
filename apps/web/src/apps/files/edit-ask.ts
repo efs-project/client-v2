@@ -1,4 +1,4 @@
-// The Overview's "Edit README" (FolderNav.editOnOpen), as the Preview follows it: the editor opens
+// The Wiki's "Edit README" (FolderNav.editOnOpen), as the Preview follows it: the editor opens
 // once the link's own file is shown, settled, as text this view can edit. The ask waits while the
 // route is still where it was made (the link hasn't moved yet) and while the file is opening or
 // reading; it ends on anything else, so an ask can never open an editor later, unprompted. Pure,

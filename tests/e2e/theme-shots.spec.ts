@@ -1,5 +1,5 @@
 // Theme screenshots for James (PM, 2026-11-27): cypher and paper, light and dark, 320 px and
-// desktop, a folder view (Guides/: its entries, and on a desktop its README in the Overview) and a
+// desktop, a folder view (Guides/: its entries, and on a desktop its README in the Wiki) and a
 // file preview (getting-started.txt), on `pnpm demo`'s seed with the dev personas, so nothing
 // personal shows.
 //
@@ -79,8 +79,8 @@ test('theme screenshots: cypher and paper, light and dark, 320 px and desktop @c
             await pickTheme(page, theme);
           }
           await expect(page.locator('html')).toHaveClass(new RegExp(`\\bwa-${mode}\\b`));
-          // The folder's entries (at phone width a folder link fronts the Entries tab; on a
-          // desktop the README Overview, the entries and the Preview sit side by side).
+          // The folder's entries (at phone width a folder link fronts the Files tab; on a
+          // desktop the Overview, the Wiki, Files and the Preview share the width).
           await expect(row(page, 'getting-started.txt')).toBeVisible();
           await page.screenshot({ path: `${OUT}${theme}-${mode}-${size}-folder.png` });
 

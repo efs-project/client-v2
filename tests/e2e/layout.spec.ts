@@ -31,18 +31,24 @@ for (const [width, height] of VIEWPORTS) {
     ).toBeLessThanOrEqual(0);
     const host = page.locator('efs-pane-host');
     const toggle = page.locator('[data-toggle-nav]');
-    if (width >= 1280) {
-      // Wide: navigation beside the panes, all three panes side by side.
+    // With nothing open only the Overview and Files have something to show (the other panes
+    // aren't shown): side by side wherever both fit at their minimums (768 px up), else tabs.
+    if (width >= 768) {
       await expect(host.locator('wa-split-panel').first()).toBeVisible();
       await expect(host.locator('wa-tab-group')).toHaveCount(0);
+    } else {
+      await expect(host.locator('wa-tab-group')).toBeVisible();
+    }
+    await expect(host.locator('.efs-pane')).toHaveCount(2);
+    if (width >= 1280) {
+      // Wide: navigation beside the panes.
       await expect(toggle).toBeHidden();
       const main = await page.getByRole('main').boundingBox();
       const nav = await page.getByRole('navigation', { name: 'App navigation' }).boundingBox();
       if (!main || !nav) throw new Error('layout boxes missing');
       expect(nav.x + nav.width).toBeLessThanOrEqual(main.x + 1);
     } else {
-      // Narrow: panes become tabs; navigation moves behind a toggle.
-      await expect(host.locator('wa-tab-group')).toBeVisible();
+      // Narrow: navigation moves behind a toggle.
       await expect(toggle).toBeVisible();
       await press(toggle);
       await expect(page.getByRole('navigation', { name: 'App navigation' })).toBeVisible();
@@ -129,7 +135,7 @@ for (const width of [320, 1280] as const) {
     if (width === 320) {
       const tabs = await paneTabs(page);
       expect(tabs?.scrollButtons, 'the three tabs fit: no scroll buttons').toBe(0);
-      expect(tabs?.tabs.map((t) => t.label)).toEqual(['Overview', 'Entries', 'Preview']);
+      expect(tabs?.tabs.map((t) => t.label)).toEqual(['Overview', 'Files', 'Preview']);
       for (const tab of tabs?.tabs ?? []) {
         expect(tab.inside, `${tab.label}${tab.active ? ' (active)' : ''}: wholly inside`).toBe(
           true,
@@ -158,15 +164,22 @@ for (const width of [320, 1280] as const) {
   });
 }
 
-test('narrow panes switch by tab and keep each view mounted', async ({ page }) => {
+test('narrow panes switch by tab and keep each view mounted; a pane with nothing to show has no tab', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('./#/~efs/app/files/');
   await booted(page);
-  await press(page.getByRole('tab', { name: 'Preview' }));
-  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
-  const preview = page.getByRole('tabpanel', { name: 'Preview' });
-  await expect(preview).toBeVisible();
-  await expect(preview.getByRole('heading', { name: 'Preview' })).toBeAttached();
+  // Nothing open: nothing to preview, no README, no poll (James, 2026-12-10).
+  await expect(page.getByRole('tab')).toHaveText(['Overview', 'Files']);
+  await expect(page.locator('efs-files-preview, efs-files-wiki, efs-files-governance')).toHaveCount(
+    0,
+  );
+  await press(page.getByRole('tab', { name: 'Files' }));
+  await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+  const files = page.getByRole('tabpanel', { name: 'Files' });
+  await expect(files).toBeVisible();
+  await expect(files.getByRole('heading', { name: 'Files' })).toBeAttached();
   await press(page.getByRole('tab', { name: 'Overview' }));
   await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
     'aria-selected',
@@ -242,7 +255,7 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
   await serveDeployment(page, chain.deployment);
   await page.goto('./');
   await booted(page);
-  await press(page.locator('efs-pane-host wa-tab', { hasText: 'Entries' }));
+  await press(page.locator('efs-pane-host wa-tab', { hasText: 'Files' }));
   const listing = page.locator('efs-files-listing');
   await expect(listing.locator('.efs-entry').first()).toBeVisible();
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
