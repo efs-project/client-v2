@@ -228,21 +228,22 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await settled(page);
     chain.step('Cars/Tesla: folded to cars/tesla, and the address bar shows the canonical link');
 
-    // A word the grammar refuses even after the fold (a capital in a word with other letters).
-    await go(page, '#/Straße/');
-    const invalid = preview(page).locator('.efs-preview-invalid');
-    await expect(invalid).toHaveAttribute('data-rule', 'bad-word');
-    await expect(invalid.locator('p')).toHaveText(
-      /^\s*This link names a tag with a word the network doesn't accept:\s+Straße\s+\(a capital letter or a space, in a word that isn't all plain letters\)\s*$/,
+    // The word fold (efs/fold/1, sdk-v2 fcf5779): a non-ASCII word needs the fold's data, loaded
+    // on demand when the link is read; then Straße folds to strasse, and the address bar says so.
+    await go(page, '#/Straße/Tesla/');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/strasse/tesla/');
+    await expect(topic(page).locator('.efs-topic-title')).toHaveText(
+      /Everything tagged\W+\/strasse\/tesla/,
     );
-    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('Straße');
-    chain.step('Straße: refused by the link grammar, the word and the reason named; nothing read');
+    await settled(page);
+    chain.step('Straße/Tesla: the fold loaded on demand, folded, the canonical link shown');
 
     // The word as the link spelled it can hold what broke the rule. A lowercase word with a bidi
-    // override and a zero-width joiner is refused for the characters themselves (sdk-v2 754f6d2:
-    // parseLink runs the chain's word grammar): they are shown, never applied, and the sentence
-    // reads in order.
+    // override and a zero-width joiner is refused by the fold (bidi-control): the characters are
+    // shown, never applied, and the sentence reads in order.
     await go(page, '#/a%E2%80%AEb%E2%80%8Dc/');
+    const invalid = preview(page).locator('.efs-preview-invalid');
+    await expect(invalid).toHaveAttribute('data-rule', 'bad-word');
     // Each hidden code point is its own pill element (read as "hidden character U+202E").
     const pills = invalid.locator('bdi.efs-bad-word .efs-hidden-char');
     await expect(pills).toHaveCount(2);
@@ -253,11 +254,11 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     const said = (await invalid.locator('p').textContent()) ?? '';
     expect(said).not.toMatch(/[\u202E\u200D]/);
     expect(said.replace(/\s+/g, ' ').trim()).toBe(
-      "This link names a tag with a word the network doesn't accept: aU+202EbU+200Dc (a character a tag word can't hold)",
+      "This link names a tag with a word the network doesn't accept: aU+202EbU+200Dc (this app's rule for tag words refused it)",
     );
     // Never a word page for a word the chain can't hold.
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
-    chain.step('a, U+202E, b, U+200D, c: refused for the characters, shown as U+ codes, in order');
+    chain.step('a, U+202E, b, U+200D, c: refused by the fold, shown as U+ codes, in order');
 
     // The list release's word rules (sdk-v2 59bb9fb): a word's ASCII is only a–z, 0–9, - _ and .
     // (so c++ is refused), and a word can't end with a dot or start with a hyphen.
@@ -292,6 +293,41 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await expect(word.locator('efs-outcome, .efs-word-invalid')).toHaveCount(0);
     await chain.idle(500);
     chain.step('vitalik.eth: a tag, said not to be an address; nothing tagged');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('the word fold loads on demand: an ASCII link never fetches it; a cold load of a non-ASCII tag link opens', async ({
+  page,
+}) => {
+  const chain = await testChain('client-tags-fold', 'No tags.');
+  try {
+    // The fold's two lazy chunks (the SDK's fold and its data): fetched only for a non-ASCII word.
+    const fold: string[] = [];
+    page.on('request', (r) => {
+      if (/\/(word-fold|fold-data)-[^/]*\.js$/.test(new URL(r.url()).pathname)) fold.push(r.url());
+    });
+    await open(page, chain, './#/cars/tesla/');
+    await expect(topic(page).locator('.efs-topic-title')).toHaveText(
+      /Everything tagged\W+\/cars\/tesla/,
+    );
+    await settled(page);
+    expect(fold).toEqual([]);
+    chain.step('cars/tesla/: an ASCII tag link opens with no fold chunk fetched');
+
+    // A new document (not a hash change): the link is read before anything loaded the fold.
+    await page.goto('about:blank');
+    await page.goto('./#/École/notes/');
+    await booted(page);
+    await expect(topic(page).locator('.efs-topic-title')).toHaveText(
+      /Everything tagged\W+\/école\/notes/,
+    );
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/%C3%A9cole/notes/');
+    expect(fold.length).toBeGreaterThan(0);
+    await expect(preview(page).locator('.efs-preview-invalid')).toHaveCount(0);
+    await settled(page);
+    chain.step('École/notes/ cold: the fold loaded on demand, the tag opens, its link canonical');
   } finally {
     await chain.finish();
   }
@@ -526,20 +562,26 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
     // recording always holds it. Without this wait, a slow run sent it and a fast one didn't
     // (a replay miss on Firefox in CI 45944700804).
     await settled(page);
-    // A word the grammar refuses (it isn't folded: not all ASCII) is named, and Review stays off.
+    // A non-ASCII word: the fold's data loads on demand, then it folds (efs/fold/1, sdk-v2
+    // fcf5779), and the picker says what it is saved as.
     await fillTagPath(d, 'Straße');
+    await expect(d.locator('.efs-tag-folded')).toContainText(/Saved as\W+\/strasse/);
+    await expect(d.locator('wa-button.efs-tag-review')).not.toHaveAttribute('disabled');
+    await settled(page);
+    // A word the grammar refuses is named, and Review stays off.
+    await fillTagPath(d, 'c++');
     await expect(d.locator('.efs-tag-refused')).toContainText(/rule\W+3/);
     await expect(d.locator('wa-button.efs-tag-review')).toHaveAttribute('disabled', '');
-    // A word a ruling on the tag text rule could change waits for that ruling.
     // A word with a bidi override is refused, and the override is one pill, never applied.
     await fillTagPath(d, 'a\u202Eb');
     await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveCount(1);
     await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveText('U+202E');
-    await fillTagPath(d, 'École');
-    await expect(d.locator('.efs-tag-unstable')).toContainText(
-      /This word can't be used until the tag text rule is chosen:\W+École/,
-    );
     await expect(d.locator('wa-button.efs-tag-review')).toHaveAttribute('disabled', '');
+    // École folds to école: saved as such (the tag text rule is ruled; nothing waits on it now).
+    await fillTagPath(d, 'École');
+    await expect(d.locator('.efs-tag-folded')).toContainText(/Saved as\W+\/école/);
+    await expect(d.locator('.efs-tag-unstable')).toHaveCount(0);
+    await settled(page);
     await page.waitForFunction(() => document.getAnimations().length === 0);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-folder-save.efs-preview-tag-dialog')

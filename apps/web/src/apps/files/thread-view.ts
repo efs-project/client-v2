@@ -67,9 +67,11 @@ export function morePeopleLine(
  * (checkWord's rule, shown as the SDK words it).
  */
 export function noThread(
-  thread: Extract<CommentThread, { status: 'personal' | 'refused' }>,
+  thread: Extract<CommentThread, { status: 'personal' | 'refused' | 'foldUnavailable' }>,
   t: Translator['t'],
 ) {
+  if (thread.status === 'foldUnavailable')
+    return html`<p class="efs-quiet efs-thread-fold-unavailable">${t('files.fold.unavailable')}</p>`;
   return thread.status === 'personal'
     ? html`<p class="efs-quiet efs-thread-personal">${t('files.thread.personal')}</p>`
     : html`<p class="efs-quiet efs-thread-refused">

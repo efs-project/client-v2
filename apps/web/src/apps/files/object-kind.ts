@@ -25,7 +25,7 @@
 
 import type { Efs, HomeLink, Lens, PathLink, Reason, SubjectId } from '@efs/sdk';
 import type { FolderRef, HomeRef, OpenResult, PathOpen, PathRef } from '@efs/sdk/files';
-import { acceptSuggestedLens, link as linkOf } from '@efs/sdk/links';
+import { link as linkOf } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
@@ -35,7 +35,7 @@ import { LENS_TOO_WIDE } from '../../ui/outcome.ts';
 import { placeLens, rootFolder } from './folder-model.ts';
 import { lookUpName } from './name-lookup.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
-import { type LinkState, linkState, placeLink, sameLink } from './target.ts';
+import { fileLensOf, type LinkState, linkState, placeLink, sameLink } from './target.ts';
 
 export type ObjectKind =
   /** Not an object link (a revision link, the realm root, an app route): nothing to resolve. */
@@ -361,11 +361,14 @@ export function objectKindState(
         // applies a suggestion itself, so it is passed as `lens`, alone (no reader, no base). With
         // none, openPath's own: you first, then the start folder's creator, then the default. The
         // Lens comes back with the answer, and the file opens in it.
+        // The token is left out (file reads don't take it yet); a suggestion of everyone alone
+        // opens in the reader's own view.
+        const suggested = l.suggested ? fileLensOf(l.suggested).lens : undefined;
         const answer = await openPath(
           efs,
           l,
-          l.suggested
-            ? { signal, lens: acceptSuggestedLens(l.suggested) }
+          suggested
+            ? { signal, lens: suggested }
             : { signal, ...(reader ? { reader: reader as never } : {}), base: efs.lens.default },
         );
         if (signal.aborted) return;

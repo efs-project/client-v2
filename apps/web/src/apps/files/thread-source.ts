@@ -24,6 +24,7 @@ import type {
   TextsPage,
   TopicPlace,
 } from '@efs/sdk/tags';
+import { withFold } from './word-fold.ts';
 
 /** The reason a thread read says UNKNOWN with (the SDK's Reason fits it; the client's own too). */
 export interface ThreadReason {
@@ -96,11 +97,28 @@ export type CommentThread =
    * Not at a shared place: a home or a created folder. A topic's parent can only be another topic
    * or a word page (the contracts' rule), so <place>/talk/<word> can't exist under one.
    */
-  | { readonly status: 'personal' };
+  | { readonly status: 'personal' }
+  /** The poll's name has a non-ASCII character and the word fold's data couldn't be loaded. */
+  | { readonly status: 'foldUnavailable' };
+
+/**
+ * A poll's thread, with the word fold's data loaded first when its name needs it (on demand:
+ * foldWord can't fold a non-ASCII word before): see commentThread.
+ */
+export async function commentThreadOf(
+  naming: ThreadNaming,
+  place: ParentRef,
+  pollFileName: string,
+  load?: () => Promise<void>,
+): Promise<CommentThread> {
+  const r = await withFold(() => commentThread(naming, place, pollFileName), load);
+  return r.ok ? r.value : { status: 'foldUnavailable' };
+}
 
 /**
  * A poll's thread: `<place words>/talk/<folded poll stem>`. Only a shared place (a topic path) can
  * have one; the client never folds (foldWord does) and never judges the word (checkWord does).
+ * Throws FOLD_NOT_LOADED as foldWord does: call it through commentThreadOf.
  */
 export function commentThread(
   naming: ThreadNaming,

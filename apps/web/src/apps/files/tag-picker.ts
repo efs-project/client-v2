@@ -13,7 +13,7 @@
 // - Reads are debounced and one at a time; a newer word cancels an older read.
 
 import type { Efs } from '@efs/sdk';
-import { checkStableWord, foldWord } from '@efs/sdk/links';
+import { checkStableWord } from '@efs/sdk/links';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
@@ -21,6 +21,14 @@ import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { aboutCount, badWord, pathParts, type TopicView, wordShown } from './topic-model.ts';
+import {
+  foldTyped,
+  foldUnavailableLine,
+  isFoldNotLoaded,
+  savedAs,
+  savedAsLine,
+  wordFoldReady,
+} from './word-fold.ts';
 
 const loadTags = async () => import('@efs/sdk/tags');
 
@@ -96,6 +104,8 @@ export class EfsTagPicker extends EfsElement {
   #unstable = state<string | undefined>(undefined);
   /** The path as it will be saved, when folding changed what was typed. */
   #folded = state<readonly string[] | undefined>(undefined);
+  /** The word fold's data: loading for a non-ASCII word (on demand), or failed (FOLD_UNAVAILABLE). */
+  #fold = state<'ready' | 'loading' | 'failed'>('ready');
   #timer: ReturnType<typeof setTimeout> | undefined;
   #controller: AbortController | undefined;
   #checkWord: ((w: string) => { ok: true } | { ok: false; code: number; rule: string }) | undefined;
@@ -121,12 +131,17 @@ export class EfsTagPicker extends EfsElement {
   #changed(): void {
     const typed = typedWords(this.#text.get());
     // As the SDK will save them: folded (a word it can't fold stays as typed, for the grammar).
-    // The link grammar's own fold, already loaded with the app (a lazy import of it would split
-    // the startup chunks, and WebKit then can't recover a failed app chunk by reloading).
-    const words = typed.map((w) => {
-      const f = foldWord(w);
-      return f.ok ? f.word : w;
-    });
+    // A non-ASCII word needs the fold's data (its own chunk, loaded on demand): until it is
+    // loaded nothing can be saved, and once it is, this runs again on what is typed then.
+    let words: string[];
+    try {
+      words = foldTyped(typed);
+    } catch (error) {
+      if (!isFoldNotLoaded(error)) throw error;
+      this.#notFolded();
+      return;
+    }
+    this.#fold.set('ready');
     const refused =
       this.#checkWord && words.length > 0 ? badWord(words, this.#checkWord) : undefined;
     this.#refused.set(
@@ -136,7 +151,7 @@ export class EfsTagPicker extends EfsElement {
     this.#unstable.set(unstable);
     const valid =
       words.length > 0 && this.#checkWord !== undefined && !refused && unstable === undefined;
-    this.#folded.set(valid && words.some((w, i) => w !== typed[i]) ? words : undefined);
+    this.#folded.set(valid ? savedAs(typed, words) : undefined);
     this.dispatchEvent(
       new CustomEvent<TagPick>(TAG_PICK_EVENT, {
         detail: { words: valid ? words : undefined, stance: this.#stance.get() },
@@ -161,6 +176,28 @@ export class EfsTagPicker extends EfsElement {
       this.#timer = undefined;
       void this.#lookUp(last);
     }, 300);
+  }
+
+  /** Typed words the fold can't fold yet: nothing to save; load the fold, then check again. */
+  #notFolded(): void {
+    this.#refused.set(undefined);
+    this.#unstable.set(undefined);
+    this.#folded.set(undefined);
+    this.#cancelLookUp();
+    this.#suggestions.set({ phase: 'idle' });
+    this.dispatchEvent(
+      new CustomEvent<TagPick>(TAG_PICK_EVENT, {
+        detail: { words: undefined, stance: this.#stance.get() },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    if (this.#fold.get() !== 'ready') return;
+    this.#fold.set('loading');
+    void wordFoldReady().then((failed) => {
+      this.#fold.set(failed ? 'failed' : 'ready');
+      if (!failed) this.#changed();
+    });
   }
 
   /** Drops a lookup still waiting or reading: its word is no longer the one typed. */
@@ -263,13 +300,8 @@ export class EfsTagPicker extends EfsElement {
             </p>`
           : nothing
       }
-      ${
-        folded
-          ? html`<p class="efs-tag-folded" role="status">
-              ${tRich(t, 'files.tag.savedAs', { path: pathParts(folded) })}
-            </p>`
-          : nothing
-      }
+      ${folded ? savedAsLine(t, folded) : nothing}
+      ${this.#fold.get() === 'failed' ? foldUnavailableLine(t) : nothing}
       ${
         isNew
           ? html`<p class="efs-tag-new" role="status">${tRich(t, 'files.tag.new', { path: pathParts(words) })}</p>`

@@ -19,6 +19,7 @@ import type {
   TextTagPlanResult,
   TopicStatementPlanResult,
 } from '@efs/sdk/tags';
+import { plannerLens } from '../../session/lens-everyone.ts';
 import type { Place } from '../../shell/save-hold.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import type { ThreadSource } from './thread-source.ts';
@@ -336,10 +337,12 @@ export function planRequest(
   efs: Efs,
   writer: EfsWriter,
   r: FolderRequest,
-  lens: Lens,
+  viewLens: Lens,
   signal: AbortSignal,
 ): Promise<AnyFolderPlan> {
   const o = { signal };
+  // Never the everyone token alone: the view's listed authors, else the writer (item 5).
+  const lens = plannerLens(viewLens, writer.principal);
   switch (r.kind) {
     case 'createFolder':
       return planners.planCreateFolder(efs, writer, { folder: r.folder, name: r.name, lens }, o);

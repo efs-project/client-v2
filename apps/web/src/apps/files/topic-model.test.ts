@@ -21,6 +21,7 @@ import {
   fromSynonyms,
   fromTopicPage,
   isMergedCursor,
+  pageReadsAgain,
   pathText,
   rowWho,
   sections,
@@ -100,6 +101,37 @@ describe('fromTopicPage: the page laws', () => {
     expect(after).toMatchObject({ phase: 'page', more: 'failed' });
     if (after.phase !== 'page') throw new Error('page');
     expect(after.rows).toHaveLength(1);
+  });
+
+  it('an everyone page out of its budget (UNFINISHED) is no failure: Keep looking reads on from it', () => {
+    const next = { v: 1, at: 'on' };
+    const unfinished = {
+      ...unknown,
+      reason: { code: 'UNFINISHED', retry: 'transient', next },
+    } as unknown as TopicPage;
+    const s = fromTopicPage(unfinished);
+    expect(s).toMatchObject({ phase: 'page', rows: [], finished: false, next });
+    expect(emptyLine(s)).toBe('noneYet');
+    const first = fromTopicPage(page([row(1, { kind: 'public' })])) as Extract<
+      TopicListState,
+      { phase: 'page' }
+    >;
+    expect(fromTopicPage(unfinished, first)).toMatchObject({
+      rows: first.rows,
+      next,
+      more: 'idle',
+    });
+  });
+
+  it('a refused or stale cursor reads the list again from the start', () => {
+    const refused = (code: string, retry = 'never') => ({
+      status: 'UNKNOWN',
+      reason: { code, retry },
+    });
+    expect(pageReadsAgain(refused('CURSOR_REFUSED'))).toBe(true);
+    expect(pageReadsAgain(refused('BASIS_STALE', 'transient'))).toBe(true);
+    expect(pageReadsAgain(refused('RPC_UNAVAILABLE', 'transient'))).toBe(false);
+    expect(pageReadsAgain({ status: 'PRESENT' })).toBe(false);
   });
 
   it('a bounded de-duplication is remembered for the rest of the list', () => {

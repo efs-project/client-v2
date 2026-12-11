@@ -11,14 +11,16 @@ import { describe, expect, it } from 'vitest';
 import { withEveryone } from '../../session/lens-everyone.ts';
 import { nothing } from '../../ui/element.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
+import { fromEveryoneMark, strangersMark } from './everyone-mark.ts';
 import { refusalMessage } from './folder-requests.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
 import {
   addAuthors,
-  appendRows,
   composerCheck,
   continueThread,
   filterInEffect,
+  listedRows,
+  mergeRows,
   morePeopleRows,
   readMoreAuthors,
   rowKey,
@@ -46,9 +48,11 @@ const row = (n: number, author = A, text = `comment ${n}`): TextRow => ({
 });
 
 // The SDK's page shapes (@efs/sdk/tags TextsPage), with the parts these tests don't read filled in.
+// The tests' Lens is the everyone token alone, so their pages are the everyone tier's unless a test
+// says otherwise (fakeSource's lensTexts).
 const PRESENT_BASE = {
   kind: 'efs.textsPage',
-  tier: 'lens',
+  tier: 'everyone',
   place: rec(0),
   other: 0,
   basis: {} as never,
@@ -56,7 +60,7 @@ const PRESENT_BASE = {
 } as const;
 const UNKNOWN_BASE = {
   kind: 'efs.textsPage',
-  tier: 'lens',
+  tier: 'everyone',
   place: rec(0),
   evidence: {} as never,
 } as const;
@@ -78,13 +82,16 @@ const who = (n: number) => `0x${(0x1000 + n).toString(16).padStart(64, '0')}` as
  * The fake source (tests only), in the SDK's final shape (sdk-v2 draft #45): one row per (text,
  * author who says yes), newest text first; `limit` counts TEXTS a page (default 20), and a page
  * holds every row of each text it lists (up to 64 authors a text, past that PARTIAL); COMPLETE only
- * for a first page that holds the whole thread.
+ * on the listing's last page, when no text's authors were cut. The first `lensTexts` texts are the
+ * lens tier (pages of their own; its last page's `next` starts the everyone tier), the rest the
+ * everyone tier.
  */
 function fakeSource(
   rows: readonly TextRow[],
   o: {
     fail?: (cursor: TopicCursor | undefined) => TextsPage | undefined;
     failAuthors?: (cursor: LookupCursor | undefined) => LookupPage<PrincipalId> | undefined;
+    lensTexts?: number;
   } = {},
 ): ThreadSource & { calls: TextsOpts[] } {
   const calls: TextsOpts[] = [];
@@ -108,11 +115,15 @@ function fakeSource(
       if (failed) return failed;
       const from = atOf(opts.cursor) ?? 0;
       const limit = opts.limit ?? 20;
-      const listed = texts.slice(from, from + limit);
-      const more = from + limit < texts.length;
+      const lensTexts = o.lensTexts ?? 0;
+      const tier = from < lensTexts ? 'lens' : 'everyone';
+      const end = tier === 'lens' ? Math.min(from + limit, lensTexts) : from + limit;
+      const listed = texts.slice(from, end);
+      const more = end < texts.length;
       const cut = listed.some((authors) => authors.length > AUTHORS_MAX);
       return {
         ...PRESENT_BASE,
+        tier,
         status: 'PRESENT',
         // A text with more authors than were read: its rows say so (authors PARTIAL).
         rows: listed.flatMap((authors) =>
@@ -127,9 +138,9 @@ function fakeSource(
           ),
         ),
         finished: !more,
-        ...(more ? { next: cur(from + limit) } : {}),
+        ...(more ? { next: cur(end) } : {}),
         dedup: { state: 'COMPLETE', dropped: 0 },
-        coverage: from === 0 && !more && !cut ? 'COMPLETE' : 'PARTIAL',
+        coverage: !more && !cut ? 'COMPLETE' : 'PARTIAL',
       };
     },
     // A text's authors from a cursor, `limit` a call (default 64), in the read's order.
@@ -192,12 +203,37 @@ describe('the thread, page by page', () => {
     ]);
   });
 
-  it('a thread read to its end from a cursor is never said to be all of it', async () => {
+  it('a thread read to its end says what its last page says (pack note item 4)', async () => {
     const source = fakeSource(thread);
     let s = page(await startThread(source, efs, { words, lens, limit: 3 }, signal()));
     s = page(await continueThread(source, efs, s, { words, lens, limit: 3 }, signal()));
-    expect(s.coverage).toBe('PARTIAL');
-    expect(threadNotice(s, 5)).toEqual({ id: 'files.thread.partialEnd', count: 5 });
+    expect(s.next).toBeUndefined();
+    expect(s.coverage).toBe('COMPLETE');
+    expect(threadNotice(s, 5)).toEqual({ id: 'files.thread.all', count: 5 });
+    // One call from the origin whose index couldn't vouch (PARTIAL, INDEX_PARTIAL): may not be all.
+    const partial = fakeSource(thread);
+    const last = partial.textsAt;
+    partial.textsAt = async (...a) => {
+      const p = await last(...a);
+      return p.status === 'PRESENT' && !p.next ? { ...p, coverage: 'PARTIAL' } : p;
+    };
+    const q = page(await startThread(partial, efs, { words, lens }, signal()));
+    expect(threadNotice(q, 5)).toEqual({ id: 'files.thread.partialEnd', count: 5 });
+    // An empty thread under EVERYONE: the lens tier's end, then everyone's (read on from a
+    // cursor, which the SDK never calls COMPLETE): "No comments yet".
+    const empty = fakeSource([], { lensTexts: 0 });
+    empty.textsAt = async (_e, _t, o) => ({
+      ...PRESENT_BASE,
+      status: 'PRESENT',
+      tier: o.cursor ? 'everyone' : 'lens',
+      rows: [],
+      finished: o.cursor !== undefined,
+      ...(o.cursor ? {} : { next: cur(0) }),
+      dedup: { state: 'COMPLETE', dropped: 0 },
+      coverage: 'PARTIAL',
+    });
+    const none = page(await startThread(empty, efs, { words, lens }, signal()));
+    expect(threadNotice(none, 0)).toEqual({ id: 'files.thread.empty' });
   });
 
   it('a first page with a next is partial even if the read says COMPLETE', async () => {
@@ -331,7 +367,7 @@ describe('the thread, page by page', () => {
 
   it('a page that repeats a row already held does not list it twice', () => {
     const held = [row(9, A), row(9, B)];
-    expect(appendRows(held, [row(9, B), row(8, A)])).toEqual([...held, row(8, A)]);
+    expect(mergeRows(held, [row(9, B), row(8, A)])).toEqual([...held, row(8, A)]);
   });
 
   it('dedup BOUNDED (past its memory a text may come again): no row doubles on screen', async () => {
@@ -364,29 +400,38 @@ describe('the thread, page by page', () => {
     const rest = page(await continueThread(source, efs, first, { words, lens }, signal()));
     expect(rest.rows).toEqual([row(9, A), row(9, B), row(8, A), row(7, C)]);
     expect(new Set(rest.rows.map(rowKey)).size).toBe(rest.rows.length);
-    // finished: no More, and still never "all" (read from a cursor).
+    // Finished: no More. Its end was read on from a cursor, which the SDK never calls COMPLETE:
+    // the end of the listing is the end of the thread.
     expect(rest.next).toBeUndefined();
-    expect(threadNotice(rest, 4)?.id).toBe('files.thread.partialEnd');
+    expect(threadNotice(rest, 4)?.id).toBe('files.thread.all');
   });
 
-  it('More is offered only while the listing is not finished (a short page reads on)', async () => {
+  it('a short or empty page is read on from at once; the listing ends only with no next', async () => {
     const short: TextsPage = {
       ...PRESENT_BASE,
       status: 'PRESENT',
       rows: [],
       finished: false,
-      next: cur(0),
+      next: cur(1),
       dedup: { state: 'COMPLETE', dropped: 0 },
       coverage: 'PARTIAL',
     };
-    const source: ThreadSource = { ...fakeSource([]), textsAt: async () => short };
+    const withRow: TextsPage = { ...short, rows: [row(3)], next: cur(2) };
+    const pages = [short, short, withRow];
+    let call = 0;
+    const source: ThreadSource = {
+      ...fakeSource([]),
+      textsAt: async () => pages[Math.min(call++, pages.length - 1)] as TextsPage,
+    };
     const s = page(await startThread(source, efs, { words, lens }, signal()));
+    // Two empty pages read past without a stop; the third gave a row, and has a next: More.
+    expect(call).toBe(3);
+    expect(s.rows.map((r) => r.entry)).toEqual([3n]);
     expect(s.next).toBeDefined();
-    // Empty but not finished: never "No comments yet".
-    expect(threadNotice(s, 0)).toEqual({ id: 'files.thread.partial', count: 0 });
-    const done: TextsPage = { ...short, finished: true, next: cur(9) };
+    expect(threadNotice(s, 1)).toEqual({ id: 'files.thread.partial', count: 1 });
+    const { next: _n, ...last } = { ...short, finished: true };
     const ended = page(
-      await startThread({ ...source, textsAt: async () => done }, efs, { words, lens }, signal()),
+      await startThread({ ...source, textsAt: async () => last }, efs, { words, lens }, signal()),
     );
     expect(ended.next).toBeUndefined();
   });
@@ -660,5 +705,130 @@ describe('"Show more": a text\'s further authors (textAuthorsAt)', () => {
     expect(
       await readMoreAuthors(source, efs, words, last(s.rows, rec(2)), gone.signal),
     ).toBeUndefined();
+  });
+});
+
+describe('one ordered thread: the lens tier, then everyone (pack note item 2)', () => {
+  const D = `0x${'d'.repeat(64)}` as PrincipalId;
+  const mine = { principals: [A] } as unknown as Lens;
+  const stranger = (n: number, author: PrincipalId): TextRow => ({
+    ...row(n, author),
+    fromEveryone: true,
+  });
+  // Lens tier: A's texts 8 and 5. Everyone tier: 9 by C, 8 by B (a stranger's yes to A's text 8),
+  // 8 by D, 6 by C, then 4 by B.
+  const lensRows = [row(8, A), row(5, A)];
+  const everyoneRows = [
+    stranger(9, C),
+    stranger(8, B),
+    stranger(8, D),
+    stranger(6, C),
+    stranger(4, B),
+  ];
+  // The fake groups texts by adjacent id: 9, 8 (B and D), then 6 and 4.
+
+  it('reads the lens tier to its end first, then merges by entry, newest first', async () => {
+    const source = fakeSource([...lensRows, ...everyoneRows], { lensTexts: 2 });
+    const q = { words, lens: mine, limit: 1 };
+    const first = page(await startThread(source, efs, q, signal()));
+    // Lens pages (8, then 5), then everyone's first page (9): one press.
+    expect(source.calls.map((c) => atOf(c.cursor))).toEqual([undefined, 1, 2]);
+    const lenses = source.calls.map((c) => c.lens as Lens);
+    expect(lenses.every((l) => l.principals.at(-1) === 'everyone')).toBe(true);
+    expect(lenses[0]?.principals).toEqual([A, 'everyone']);
+    // Everyone's frontier is 9: A's 8 and 5 wait below it (a stranger's newer text may come).
+    expect(first.frontier).toBe(9n);
+    expect(listedRows(first).map((r) => r.entry)).toEqual([9n]);
+    expect(first.rows.map((r) => r.entry)).toEqual([9n, 8n, 5n]);
+    const second = page(await continueThread(source, efs, first, q, signal()));
+    // B's and D's yes to text 8 fold into A's row, behind the mark.
+    expect(listedRows(second).map((r) => [r.entry, r.author, r.strangers])).toEqual([
+      [9n, C, undefined],
+      [8n, A, [B, D]],
+    ]);
+    let s = second;
+    while (s.next) s = page(await continueThread(source, efs, s, q, signal()));
+    expect(s.frontier).toBeUndefined();
+    expect(listedRows(s).map((r) => [r.entry, r.author, r.fromEveryone ?? false])).toEqual([
+      [9n, C, true],
+      [8n, A, false],
+      [6n, C, true],
+      [5n, A, false],
+      [4n, B, true],
+    ]);
+    expect(s.coverage).toBe('COMPLETE');
+  });
+
+  it('fold-in: a stranger is folded once, into the first lens row of the text; others stay rows', () => {
+    const held = mergeRows([], [row(8, A), row(8, C), row(5, A)]);
+    const merged = mergeRows(held, [stranger(8, B), stranger(8, B), stranger(7, D)]);
+    expect(merged.map((r) => [r.entry, r.author, r.strangers])).toEqual([
+      [8n, A, [B]],
+      [8n, C, undefined],
+      [7n, D, undefined],
+      [5n, A, undefined],
+    ]);
+    // A stranger's row with no author found (authors PARTIAL) is never folded: it stays a row.
+    const lost: TextRow = { ...stranger(8, B), author: undefined, authors: 'PARTIAL' };
+    expect(mergeRows(held, [lost]).filter((r) => r.entry === 8n)).toHaveLength(3);
+    // Strangers' rows of a text no lens row shows: one row each, never folded together.
+    expect(mergeRows([], [stranger(6, B), stranger(6, D)])).toHaveLength(2);
+  });
+
+  it('an everyone page that ran out of its budget (UNFINISHED) is read on from, not a failure', async () => {
+    let call = 0;
+    const source = fakeSource([stranger(3, B)], {
+      fail: (c) =>
+        c === undefined && call++ === 0
+          ? {
+              ...UNKNOWN_BASE,
+              status: 'UNKNOWN',
+              reason: { code: 'UNFINISHED', retry: 'transient', next: cur(0) },
+            }
+          : undefined,
+    });
+    const s = page(await startThread(source, efs, { words, lens }, signal()));
+    expect(s.rows.map((r) => r.entry)).toEqual([3n]);
+    expect(source.calls.map((c) => atOf(c.cursor))).toEqual([undefined, 0]);
+  });
+
+  it('a refused cursor (CURSOR_REFUSED) or a stale basis reads again from the start', async () => {
+    for (const code of ['CURSOR_REFUSED', 'BASIS_STALE'] as const) {
+      let refuse = false;
+      const source = fakeSource(
+        [5, 4, 3].map((n) => stranger(n, B)),
+        {
+          fail: (c) =>
+            refuse && c
+              ? { ...UNKNOWN_BASE, status: 'UNKNOWN', reason: { code, retry: 'never' } }
+              : undefined,
+        },
+      );
+      const first = page(await startThread(source, efs, { words, lens, limit: 1 }, signal()));
+      const second = page(
+        await continueThread(source, efs, first, { words, lens, limit: 1 }, signal()),
+      );
+      refuse = true;
+      const again = page(
+        await continueThread(source, efs, second, { words, lens, limit: 1 }, signal()),
+      );
+      expect(again.rows.map((r) => r.entry)).toEqual([5n]);
+      expect(source.calls.at(-1)?.cursor).toBeUndefined();
+    }
+  });
+});
+
+describe('the "from everyone" mark (PM ruling)', () => {
+  const t = ((id: string, v?: { count?: number }) => (v ? `${id}:${v.count}` : id)) as never;
+  it('is one quiet wording, and strangers sit behind it, named when opened', () => {
+    expect(en['files.mark.fromEveryone']).toBe('from everyone');
+    expect(fromEveryoneMark(t).values).toEqual(['files.mark.fromEveryone']);
+    expect(strangersMark(undefined, (p) => p, t)).toBe(nothing);
+    expect(strangersMark([], (p) => p, t)).toBe(nothing);
+    const shown = strangersMark([B, C], (p) => `name ${p.slice(2, 4)}`, t) as {
+      values: unknown[];
+    };
+    expect(shown.values[0]).toBe('files.mark.alsoFromEveryone:2');
+    expect(en['files.mark.alsoFromEveryone']).toContain('{{and {$count} more from everyone}}');
   });
 });

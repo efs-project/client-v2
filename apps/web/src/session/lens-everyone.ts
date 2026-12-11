@@ -32,6 +32,24 @@ export const withEveryone = (lens: Lens): Lens => ({ principals: [...authorsOf(l
  * a read or a planner that needs an author must then name one itself (the writer, item 5).
  */
 export const withoutEveryone = (lens: Lens): Lens | undefined => {
+  // No token: the Lens itself, never a copy (the SDK marks the object acceptSuggestedLens returns
+  // as a suggestion, and a copy would lose that mark).
+  if (!endsWithEveryone(lens)) return lens.principals.length > 0 ? lens : undefined;
   const authors = authorsOf(lens);
   return authors.length > 0 ? { principals: authors } : undefined;
 };
+
+/**
+ * A planner's Lens (pack note item 5): it must list at least one author, since a write stands on
+ * what its Lens's listed authors said, and a Lens that is the token alone is MISUSE. The token is
+ * left out; a view that is the token alone plans with the writer.
+ */
+export const plannerLens = (lens: Lens, writer: PrincipalId): Lens =>
+  withoutEveryone(lens) ?? { principals: [writer] };
+
+/**
+ * A file read's Lens (pack note item 6): never the token until the SDK reads everyone's files
+ * (S3b). The token is left out; undefined when nothing is left, and the read then uses its own
+ * default (the reader first, then the site's view), as for a link with no Lens.
+ */
+export const fileReadLens = (lens: Lens): Lens | undefined => withoutEveryone(lens);

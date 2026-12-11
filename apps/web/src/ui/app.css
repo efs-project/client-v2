@@ -1725,6 +1725,21 @@ efs-files-folder-view {
   overflow-wrap: anywhere;
 }
 
+.efs-from-everyone {
+  font-weight: var(--wa-font-weight-normal);
+}
+
+.efs-strangers > summary {
+  min-block-size: 24px;
+  display: list-item;
+  cursor: pointer;
+}
+
+.efs-strangers-list {
+  margin: 0;
+  padding-inline-start: var(--wa-space-m);
+}
+
 .efs-comment-text {
   margin: 0;
   white-space: pre-wrap;

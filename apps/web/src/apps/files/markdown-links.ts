@@ -13,7 +13,9 @@ export function resolveMarkdownLink(host: AppHost, href: string): MarkdownLink |
   if (location.kind !== 'realm') return undefined;
   // Only explicit object and revision links: other forms the grammar accepts (topic and home
   // paths, which plain words can be) stay text here.
-  const parsed = parseLink(href);
+  // No fold: a word is never an object or revision link, so none is needed (and the fold's data
+  // isn't loaded for a markdown link).
+  const parsed = parseLink(href, { fold: null });
   if (parsed.status !== 'OK') return undefined;
   if (parsed.target.kind !== 'object' && parsed.target.kind !== 'revision') return undefined;
   return {

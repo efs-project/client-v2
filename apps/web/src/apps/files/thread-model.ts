@@ -2,12 +2,20 @@
 // the injected source, so every rule is unit-tested on the source's own shapes.
 //
 // The rules (PM 2026-12-10, comments as scaffolding):
-// - Newest first, in the order the read returns (the chain's admission order): never a time.
+// - One ordered thread (pack note item 2): read in the reader's Lens with EVERYONE last, so the
+//   listed authors' texts come first (the lens tier, read to its end before anything shows), then
+//   everyone else's (the everyone tier, each row `fromEveryone`). Rows from both are shown newest
+//   first by `entry` (one chain-wide binding ordinal; order, never a time). While the everyone
+//   tier is still being read, a row older than the last one it gave waits below its frontier: a
+//   stranger's newer text may still come before it.
+// - A stranger's yes to a text the lens tier showed has the same `entry`: it is folded into that
+//   text's first lens row (`strangers`, behind its "from everyone" mark), not a row of its own.
 // - Read in pages: an explicit More while there is a `next`, and an explicit partial state
 //   ("Showing N so far"). "No comments yet" only for a COMPLETE read with no rows; anything else
 //   that isn't known says so. UNKNOWN says it couldn't be read (with Try again), never "none".
-// - A failed More keeps the rows shown and says so; a cursor gone stale reads from the start.
-// - Rows are (author, text record) pairs: the same text by two authors is two comments.
+// - A failed More keeps the rows shown and says so; a cursor refused or gone stale reads from the
+//   start (read-again.ts). A cursor lives only in this state: never stored, never in a link.
+// - Rows are (author, text record) pairs: the same text by two listed authors is two comments.
 // - A text whose authors weren't all read (authors PARTIAL) says so once, under its last row, with
 //   "Show more": textAuthorsAt from the row's authorsNext adds the further authors as rows of that
 //   text, keyed (id, author); a further authorsNext keeps the button, a failure says so.
@@ -17,17 +25,34 @@
 //   no switch.
 
 import type { Efs, Lens } from '@efs/sdk';
-import type { LookupCursor, TextRow, TextsPage, TopicCursor } from '@efs/sdk/tags';
+import type { LookupCursor, TextRow, TopicCursor } from '@efs/sdk/tags';
 import { withEveryone } from '../../session/lens-everyone.ts';
+import { readsAgain, unfinishedNext } from './read-again.ts';
 import type { ThreadReason, ThreadSource } from './thread-source.ts';
+
+type Author = NonNullable<TextRow['author']>;
+
+/**
+ * A thread row: the SDK's row, and for a lens row the authors outside the Lens who said yes to
+ * the same text (folded in from the everyone tier, in the order read).
+ */
+export interface ThreadRow extends TextRow {
+  readonly strangers?: readonly Author[];
+}
 
 export type ThreadState =
   | { readonly phase: 'loading' }
   | { readonly phase: 'unknown'; readonly reason: ThreadReason }
   | {
       readonly phase: 'page';
-      readonly rows: readonly TextRow[];
+      /** Every row read, newest first by entry (listedRows: those shown now). */
+      readonly rows: readonly ThreadRow[];
       readonly next?: TopicCursor;
+      /**
+       * While the everyone tier is still being read: the entry of the last row it gave. A row
+       * older than it waits (listedRows), since a stranger's newer text may still come first.
+       */
+      readonly frontier?: bigint;
       /** COMPLETE only when the first page alone read the whole thread and the index vouched. */
       readonly coverage: 'COMPLETE' | 'PARTIAL';
       readonly more:
@@ -55,6 +80,63 @@ const opts = (q: ThreadQuery, signal: AbortSignal, cursor?: TopicCursor) => ({
   signal,
 });
 
+/** One read on, as far as the thread can show something new: see readOn. */
+type ReadOn =
+  | {
+      readonly status: 'ok';
+      readonly rows: readonly TextRow[];
+      readonly next?: TopicCursor;
+      readonly frontier?: bigint;
+      readonly coverage: 'COMPLETE' | 'PARTIAL';
+    }
+  | { readonly status: 'failed'; readonly reason: ThreadReason };
+
+/**
+ * Reads on from `cursor` (the start when undefined) until there is something to show: the lens
+ * tier to its end, then everyone-tier pages until one gives a row, or the listing's end. An
+ * everyone-tier page that ran out of its budget before a row (UNKNOWN UNFINISHED) or gave none
+ * is read on from at once: neither is a failure, nor a place to stop. Resolves undefined when
+ * `signal` aborted. Throws as the source does.
+ */
+async function readOn(
+  source: ThreadSource,
+  efs: Efs,
+  q: ThreadQuery,
+  signal: AbortSignal,
+  from?: TopicCursor,
+): Promise<ReadOn | undefined> {
+  const rows: TextRow[] = [];
+  let cursor = from;
+  for (;;) {
+    const page = await source.textsAt(efs, q.words, opts(q, signal, cursor));
+    if (signal.aborted) return undefined;
+    if (page.status !== 'PRESENT') {
+      const onward = unfinishedNext(page.reason);
+      if (onward === undefined) return { status: 'failed', reason: page.reason };
+      cursor = onward;
+      continue;
+    }
+    rows.push(...page.rows);
+    // The listing is done when a page has no `next`. A page read with no cursor says itself
+    // whether the index vouched (PARTIAL: INDEX_PARTIAL). One read on from a cursor is never
+    // COMPLETE at this SDK (only a call from the origin is), and under EVERYONE the everyone tier
+    // always is one: its end is the thread's end (the lead's reading of pack note item 4).
+    if (!page.next)
+      return { status: 'ok', rows, coverage: cursor === undefined ? page.coverage : 'COMPLETE' };
+    cursor = page.next;
+    // The lens tier is read to its end before anything shows (its last page starts everyone's).
+    if (page.tier === 'lens' || page.rows.length === 0) continue;
+    const last = page.rows.at(-1);
+    return {
+      status: 'ok',
+      rows,
+      next: page.next,
+      ...(last ? { frontier: last.entry } : {}),
+      coverage: 'PARTIAL',
+    };
+  }
+}
+
 /** The first page. Resolves undefined when `signal` aborted. Throws as the source does. */
 export async function startThread(
   source: ThreadSource,
@@ -62,26 +144,23 @@ export async function startThread(
   q: ThreadQuery,
   signal: AbortSignal,
 ): Promise<ThreadState | undefined> {
-  const page = await source.textsAt(efs, q.words, opts(q, signal));
-  if (signal.aborted) return undefined;
-  if (page.status !== 'PRESENT') return { phase: 'unknown', reason: page.reason };
-  const next = nextOf(page);
-  return {
-    phase: 'page',
-    rows: page.rows,
-    ...(next ? { next } : {}),
-    // A first page with more to come is never the whole thread, whatever it says; nor is one
-    // with a text whose authors weren't all read.
-    coverage: next || !page.finished || anyAuthorsPartial(page.rows) ? 'PARTIAL' : page.coverage,
-    more: { status: 'idle' },
-  };
+  const read = await readOn(source, efs, q, signal);
+  if (!read) return undefined;
+  if (read.status === 'failed') return { phase: 'unknown', reason: read.reason };
+  return pageOf(mergeRows([], read.rows), read);
 }
 
-type Present = Extract<TextsPage, { status: 'PRESENT' }>;
-
-/** Where More reads from: offered only while the chain hasn't said the listing ended. */
-function nextOf(page: Present): TopicCursor | undefined {
-  return page.finished ? undefined : page.next;
+function pageOf(rows: readonly ThreadRow[], read: Extract<ReadOn, { status: 'ok' }>): Page {
+  return {
+    phase: 'page',
+    rows,
+    ...(read.next ? { next: read.next } : {}),
+    ...(read.next && read.frontier !== undefined ? { frontier: read.frontier } : {}),
+    // A read with more to come is never the whole thread, whatever it says; nor is one with a
+    // text whose authors weren't all read.
+    coverage: read.next || anyAuthorsPartial(rows) ? 'PARTIAL' : read.coverage,
+    more: { status: 'idle' },
+  };
 }
 
 /** A row whose text's authors weren't all read leaves the page's count unconfirmed. */
@@ -89,8 +168,8 @@ const anyAuthorsPartial = (rows: readonly TextRow[]): boolean =>
   rows.some((row) => row.authors === 'PARTIAL');
 
 /**
- * "More": the next page appended (older comments, below). A failure keeps the rows and says why;
- * a stale cursor (retry after-replan) reads from the start, replacing the rows.
+ * "More": read on, the rows merged in (older comments, below). A failure keeps the rows and says
+ * why; a cursor refused or gone stale reads from the start, replacing the rows.
  */
 export async function continueThread(
   source: ThreadSource,
@@ -100,23 +179,15 @@ export async function continueThread(
   signal: AbortSignal,
 ): Promise<ThreadState | undefined> {
   if (!state.next) return state;
-  const page = await source.textsAt(efs, q.words, opts(q, signal, state.next));
-  if (signal.aborted) return undefined;
-  if (page.status !== 'PRESENT') {
-    if (page.reason.retry === 'after-replan') return startThread(source, efs, q, signal);
-    return { ...state, more: { status: 'failed', reason: page.reason } };
+  const read = await readOn(source, efs, q, signal, state.next);
+  if (!read) return undefined;
+  if (read.status === 'failed') {
+    if (readsAgain(read.reason)) return startThread(source, efs, q, signal);
+    return { ...state, more: { status: 'failed', reason: read.reason } };
   }
-  const next = nextOf(page);
-  return {
-    phase: 'page',
-    // Past the SDK's de-duplication memory (dedup BOUNDED) a text may come again: the on-screen
-    // guard keeps it from being listed twice either way.
-    rows: appendRows(state.rows, page.rows),
-    ...(next ? { next } : {}),
-    // A page reached from a cursor never proves the whole thread.
-    coverage: 'PARTIAL',
-    more: { status: 'idle' },
-  };
+  // Past the SDK's de-duplication memory (dedup BOUNDED) a text may come again: mergeRows keeps
+  // it from being listed twice either way.
+  return pageOf(mergeRows(state.rows, read.rows), read);
 }
 
 /**
@@ -128,20 +199,46 @@ export const rowKey = (row: Pick<TextRow, 'author' | 'id'>): string =>
   `${row.id.toLowerCase()}|${row.author?.toLowerCase() ?? '?'}`;
 
 /**
- * The next page after the rows held. A row already held (the same text and author, if a page
- * boundary ever repeats one) isn't listed twice: it is the same row, and a repeated key would
- * break the list. Distinct authors of one text are distinct keys, so none is dropped.
+ * The rows held with a read's rows merged in, newest first by entry (a stable sort: at one entry,
+ * the lens tier's rows, then the order read).
+ * - A row already held (the same text and author, if a read ever repeats one) isn't listed twice.
+ * - A stranger's row (fromEveryone, with an author) for a text a lens row shows (the same entry)
+ *   is folded into the first such lens row's `strangers`, once each.
  */
-export function appendRows(held: readonly TextRow[], page: readonly TextRow[]): TextRow[] {
+export function mergeRows(held: readonly ThreadRow[], read: readonly TextRow[]): ThreadRow[] {
+  const out: ThreadRow[] = [...held];
   const seen = new Set(held.map(rowKey));
-  const out = [...held];
-  for (const row of page) {
+  const lensAt = new Map<bigint, number>();
+  out.forEach((r, i) => {
+    if (!r.fromEveryone && !lensAt.has(r.entry)) lensAt.set(r.entry, i);
+  });
+  for (const row of read) {
+    const at = row.fromEveryone && row.author !== undefined ? lensAt.get(row.entry) : undefined;
+    if (at !== undefined && row.author !== undefined) {
+      const lens = out[at] as ThreadRow;
+      const author = row.author.toLowerCase();
+      const strangers = lens.strangers ?? [];
+      if (!strangers.some((s) => s.toLowerCase() === author))
+        out[at] = { ...lens, strangers: [...strangers, row.author] };
+      continue;
+    }
     const key = rowKey(row);
     if (seen.has(key)) continue;
     seen.add(key);
+    if (!row.fromEveryone && !lensAt.has(row.entry)) lensAt.set(row.entry, out.length);
     out.push(row);
   }
-  return out;
+  // Array.prototype.sort is stable: equal entries keep the order above.
+  return out.sort((a, b) => (a.entry === b.entry ? 0 : a.entry > b.entry ? -1 : 1));
+}
+
+/**
+ * The rows listed now: every row read, or, while the everyone tier is still being read, those
+ * down to its frontier (an older row waits for More: a stranger's newer text may come first).
+ */
+export function listedRows(state: Page): readonly ThreadRow[] {
+  const f = state.frontier;
+  return f === undefined ? state.rows : state.rows.filter((r) => r.entry >= f);
 }
 
 /**
@@ -224,7 +321,7 @@ export type AuthorsMore =
 export type AuthorsPage =
   | {
       readonly status: 'ok';
-      readonly authors: readonly NonNullable<TextRow['author']>[];
+      readonly authors: readonly Author[];
       readonly next?: LookupCursor;
     }
   | { readonly status: 'failed'; readonly reason: ThreadReason };
@@ -261,26 +358,26 @@ export async function readMoreAuthors(
  * read: PARTIAL goes, and a row with no author found gives way to the authors now read.
  */
 export function addAuthors(
-  rows: readonly TextRow[],
+  rows: readonly ThreadRow[],
   id: TextRow['id'],
   page: Extract<AuthorsPage, { status: 'ok' }>,
-): TextRow[] {
+): ThreadRow[] {
   const same = (r: TextRow) => r.id.toLowerCase() === id.toLowerCase();
   const last = rows.findLastIndex(same);
   const template = rows[last];
   if (!template) return [...rows];
-  const { authors: _a, authorsNext: _n, ...base } = template;
+  const { authors: _a, authorsNext: _n, strangers: _s, ...base } = template;
   const tail = page.next ? { authors: 'PARTIAL' as const, authorsNext: page.next } : {};
   const seen = new Set(rows.map(rowKey));
-  const added: TextRow[] = [];
+  const added: ThreadRow[] = [];
   for (const author of page.authors) {
-    const r: TextRow = { ...base, author, ...tail };
+    const r: ThreadRow = { ...base, author, ...tail };
     if (seen.has(rowKey(r))) continue;
     seen.add(rowKey(r));
     added.push(r);
   }
   const anyAuthor = added.length > 0 || rows.some((r) => same(r) && r.author !== undefined);
-  const out: TextRow[] = [];
+  const out: ThreadRow[] = [];
   rows.forEach((r, i) => {
     if (same(r)) {
       if (!(r.author === undefined && anyAuthor)) {

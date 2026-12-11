@@ -17,6 +17,7 @@ import {
   THEME_MAX_BYTES,
   VIEW_SETTINGS_MAX_BYTES,
 } from './view-model.ts';
+import { withFold } from './word-fold.ts';
 
 export type ViewLoad =
   | { readonly phase: 'themed'; readonly theme: Theme }
@@ -50,14 +51,20 @@ export async function from(
     import('@efs/sdk'),
     import('@efs/sdk/tags'),
   ]);
-  const words = [...folder.words];
-  for (const name of names.slice(0, -1)) {
-    // Folded as a link's words are, then the chain's grammar: a name it refuses is no sub-path.
-    const folded = foldWord(name);
-    if (!folded.ok || !checkWord(folded.word).ok) return undefined;
-    words.push(folded.word);
-  }
-  return { from: { kind: 'path', words }, names: names.slice(-1) };
+  // Folded as a link's words are, then the chain's grammar: a name it refuses is no sub-path. A
+  // non-ASCII name needs the fold's data first (loaded on demand); one that can't be loaded is no
+  // sub-path either (the theme is then unreadable, said as such).
+  const subPath = await withFold(() => {
+    const words = [...folder.words];
+    for (const name of names.slice(0, -1)) {
+      const folded = foldWord(name);
+      if (!folded.ok || !checkWord(folded.word).ok) return undefined;
+      words.push(folded.word);
+    }
+    return words;
+  });
+  if (!subPath.ok || !subPath.value) return undefined;
+  return { from: { kind: 'path', words: subPath.value }, names: names.slice(-1) };
 }
 
 export async function loadView(i: ViewLoadInput): Promise<ViewLoad> {

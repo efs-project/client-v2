@@ -27,6 +27,7 @@ import { networkName } from '../../shell/network-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
+import { fromEveryoneMark, strangersMark } from './everyone-mark.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
@@ -38,19 +39,21 @@ import {
   composerCheck,
   continueThread,
   filterInEffect,
+  listedRows,
   morePeopleRows,
   readMoreAuthors,
   rowKey,
   shownRows,
   startThread,
   type ThreadFilter,
+  type ThreadRow,
   type ThreadState,
   threadNotice,
   verifiedRow,
 } from './thread-model.ts';
 import {
   type CommentThread,
-  commentThread,
+  commentThreadOf,
   loadThreadNaming,
   type TextRow,
   type ThreadSource,
@@ -170,7 +173,7 @@ export class EfsFilesThread extends EfsElement {
     try {
       const [naming, source] = await Promise.all([loadThreadNaming(), loadSource()]);
       if (run.signal.aborted) return;
-      const thread = commentThread(naming, place, pollName);
+      const thread = await commentThreadOf(naming, place, pollName);
       this.#source.set(source);
       this.#thread.set(thread);
       if (thread.status !== 'ok') return;
@@ -330,7 +333,9 @@ export class EfsFilesThread extends EfsElement {
         ${thread?.status === 'ok' ? this.#placeName(thread) : nothing}
       </div>
       ${
-        thread?.status === 'personal' || thread?.status === 'refused'
+        thread?.status === 'personal' ||
+        thread?.status === 'refused' ||
+        thread?.status === 'foldUnavailable'
           ? noThread(thread, t)
           : thread?.status === 'ok'
             ? html`${this.#list(t)}${this.#composer(thread, t)}`
@@ -369,7 +374,9 @@ export class EfsFilesThread extends EfsElement {
       </p>`;
     const filter = this.#filterNow();
     const { rows, hidden } =
-      s.phase === 'page' ? shownRows(s.rows, filter, this.#verified) : { rows: [], hidden: 0 };
+      s.phase === 'page'
+        ? shownRows(listedRows(s), filter, this.#verified)
+        : { rows: [], hidden: 0 };
     const notice = threadNotice(s, rows.length);
     const more = morePeopleRows(rows);
     const values = notice && 'count' in notice ? { count: notice.count } : undefined;
@@ -441,20 +448,21 @@ export class EfsFilesThread extends EfsElement {
       }`;
   }
 
-  #row(row: TextRow, morePeople: boolean, t: Translator['t']) {
+  #row(row: ThreadRow, morePeople: boolean, t: Translator['t']) {
     const address = this.#address(row);
+    const nameOf = (p: string) => (this.nameOf ? this.nameOf(p) : p);
     return html`<li
       class="efs-comment"
       tabindex="-1"
       data-account=${address ?? ''}
       data-key=${rowKey(row)}
     >
-      <p class="efs-comment-by">
+      <div class="efs-comment-by">
         ${commentAuthor(row, this.nameOf, t)}${humanBadge(this.mark, address)}${
           // "Add to my view" beside the author, as beside a file row's and a poll's asker.
           row.author !== undefined ? lensToggle(this.host, this.efs, row.author) : nothing
-        }
-      </p>
+        }${row.fromEveryone ? fromEveryoneMark(t) : nothing}${strangersMark(row.strangers, nameOf, t)}
+      </div>
       ${commentBody(row, t)}
       ${
         morePeople

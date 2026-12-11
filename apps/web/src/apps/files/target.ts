@@ -22,10 +22,11 @@ import type {
 } from '@efs/sdk';
 import type { ParentRef, PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
+import { fileReadLens } from '../../session/lens-everyone.ts';
 import type { AppLocation } from '../../shell/apps.ts';
 import type { ObjectKind } from './object-kind.ts';
 import type { PreviewTarget } from './preview-model.ts';
-import { isFoldNotLoaded } from './word-fold.ts';
+import { foldNow } from './word-fold.ts';
 
 export type LinkState =
   /** No link (an app route, or a realm's root). */
@@ -81,9 +82,14 @@ export type LinkState =
   | { readonly status: 'invalid'; readonly rule: Exclude<LinkRule, 'bad-word'> }
   /**
    * A link with a non-ASCII word, and the word fold's data (efs/fold/1, its own chunk) couldn't be
-   * loaded, so the SDK can't read it yet: said so, never read as something else (word-fold.ts).
+   * loaded, so the SDK can't read it: said so, never read as something else (word-fold.ts).
    */
   | { readonly status: 'invalid'; readonly rule: 'fold-unavailable' }
+  /**
+   * A link with a non-ASCII word, read once the word fold's data has loaded (on demand, the first
+   * such link only): a short step, as a read's. linkState runs again when it settles.
+   */
+  | { readonly status: 'loading' }
   /**
    * A tag (a topic: a path of words, `cars/tesla`), folded by the SDK's interim fold (sdk-v2
    * e229ea3: an all-ASCII word is trimmed, spaces become `_`, A–Z become a–z; any other word stays
@@ -117,15 +123,11 @@ export type LinkState =
  */
 export function sameLink(a: string, b: string): boolean {
   if (a === b) return true;
-  let pa: LinkParse | PlaceLinkParse;
-  let pb: LinkParse | PlaceLinkParse;
-  try {
-    pa = parse(a);
-    pb = parse(b);
-  } catch (error) {
-    if (isFoldNotLoaded(error)) return false;
-    throw error;
-  }
+  // Until the fold's data loads (on demand), two links with a non-ASCII word are told apart by
+  // their text alone.
+  const both = foldNow(() => [parse(a), parse(b)] as const);
+  if (both.status !== 'ok') return false;
+  const [pa, pb] = both.value;
   if (pa.status === 'INVALID' || pb.status === 'INVALID') return false;
   if (pa.canonical === pb.canonical) return true;
   // `humanode` (a name first) and `humanode/` (the place) are one start link: a name link counts
@@ -284,20 +286,29 @@ export function addressLinkLine(
 }
 
 export function waitsForName(l: LinkState, kind: ObjectKind): boolean {
-  return l.status === 'named' && kind.status === 'pending';
+  // A link read once the word fold loads names nothing yet either.
+  return (l.status === 'named' && kind.status === 'pending') || l.status === 'loading';
+}
+
+/**
+ * A link's suggested Lens for what reads files (a home's entries, a file and what is planned from
+ * it): accepted as the sender's view, the everyone token left out (pack note item 6: file reads
+ * don't take it yet). A Lens of the token alone leaves nothing: the reader's own view then.
+ */
+export function fileLensOf(suggested: Parameters<typeof acceptSuggestedLens>[0]): {
+  readonly lens?: Lens;
+} {
+  const lens = fileReadLens(acceptSuggestedLens(suggested));
+  return lens ? { lens } : {};
 }
 
 export function linkState(location: AppLocation): LinkState {
   if (location.kind !== 'realm' || location.link === '') return { status: 'none' };
-  let parsed: LinkParse | PlaceLinkParse;
-  try {
-    parsed = parse(location.link);
-  } catch (error) {
-    // The app loads the fold before it mounts (apps/registry.ts); only a failed load leaves a
-    // non-ASCII word unfoldable here.
-    if (isFoldNotLoaded(error)) return { status: 'invalid', rule: 'fold-unavailable' };
-    throw error;
-  }
+  // A non-ASCII word, and the fold's data not loaded yet: it loads (once), and this runs again.
+  const now = foldNow(() => parse(location.link));
+  if (now.status === 'failed') return { status: 'invalid', rule: 'fold-unavailable' };
+  if (now.status === 'loading') return { status: 'loading' };
+  const parsed = now.value;
   if (parsed.status === 'INVALID') {
     return parsed.rule === 'bad-word'
       ? { status: 'invalid', rule: 'bad-word', word: parsed.word, detail: parsed.detail }
@@ -306,6 +317,7 @@ export function linkState(location: AppLocation): LinkState {
   const { target, canonical } = parsed;
   if (target.kind === 'place') {
     const lens = target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {};
+    // (A place's Lens is the tag lists' (below): they take the everyone token.)
     const suggested = target.suggested ? { suggested: target.suggested } : {};
     const sub = target.place?.kind === 'path' ? target.place.words : undefined;
     if (target.name) {
@@ -343,9 +355,7 @@ export function linkState(location: AppLocation): LinkState {
       status: 'home',
       address: target.address,
       names: target.names,
-      ...(target.suggested
-        ? { lens: acceptSuggestedLens(target.suggested), suggested: target.suggested }
-        : {}),
+      ...(target.suggested ? { ...fileLensOf(target.suggested), suggested: target.suggested } : {}),
       canonical,
     };
   }
@@ -356,7 +366,7 @@ export function linkState(location: AppLocation): LinkState {
   return {
     status: 'target',
     target: { kind: 'file', subject: target.subject },
-    ...(target.suggested ? { lens: acceptSuggestedLens(target.suggested) } : {}),
+    ...(target.suggested ? fileLensOf(target.suggested) : {}),
     canonical,
   };
 }
