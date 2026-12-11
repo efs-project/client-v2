@@ -4,7 +4,7 @@
 // no chain, and nothing here reads one.
 
 import { mkdirSync } from 'node:fs';
-import AxeBuilder from '@axe-core/playwright';
+import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { press } from './press.ts';
 import { booted, rpcDown, serveConfig } from './support.ts';
