@@ -179,9 +179,15 @@ describe('place links (PM 2026-12-09)', () => {
 
   it('never reads an address the home grammar refused as words, nor as a name at the top level (PM review 1)', () => {
     const address = `0x${'ab'.repeat(20)}`;
-    for (const rest of ['%20Notes/a.txt', '%20Notes/', 'Notes%20/a.txt']) {
+    // files-name/3 as the chain has it (sdk-v2 fcf5779): "." and ".." are the names refused.
+    for (const rest of ['./a.txt', '../a.txt', 'Notes/..']) {
       const l = at(`${address}/${rest}`);
       expect(l.status, rest).toBe('invalid');
+    }
+    // A space at either end is now part of a name: still the home grammar, names case kept.
+    for (const rest of ['%20Notes/a.txt', 'Notes%20/a.txt']) {
+      const l = at(`${address}/${rest}`);
+      expect(l.status, rest).toBe('home');
     }
   });
 

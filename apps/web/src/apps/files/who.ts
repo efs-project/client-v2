@@ -4,6 +4,7 @@
 
 import type { Address, Efs, Lens } from '@efs/sdk';
 import { type AccountNames, NO_NETWORK_NAMES } from '../../platform/account-names.ts';
+import { authorsOf } from '../../session/lens-everyone.ts';
 import { shortAccount } from '../../shell/wallet-state.ts';
 
 /** "0x0000…2266": enough to tell ids apart, in full in the title. */
@@ -47,7 +48,7 @@ export function curatorsOf(
   you: string,
 ): string[] {
   const me = reader ? efs.lens.principalOf(reader as Address).toLowerCase() : undefined;
-  return lens.principals.map((p) => {
+  return authorsOf(lens).map((p) => {
     if (p.toLowerCase() === me) return you;
     const d = efs.lens.displayOf(p);
     if (d.kind === 'principal') return shortId(d.id);

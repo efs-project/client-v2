@@ -10,6 +10,7 @@
 
 import type { Efs, Lens, Reason } from '@efs/sdk';
 import type { ThingTagRow, ThingTagsPage, TopicCursor } from '@efs/sdk/tags';
+import { withEveryone } from '../../session/lens-everyone.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { CatchUpRetry } from '../../shell/catch-up.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
@@ -164,8 +165,9 @@ export class EfsFileTags extends EfsElement {
     try {
       const { lensTagsOf, topicPath } = await loadTags();
       const page = await lensTagsOf(efs, subject as never, {
-        view: 'everyone',
-        ...(this.lens ? { lens: this.lens } : {}),
+        // S2: `view` is gone (MISUSE); the reader's Lens with EVERYONE last, always (not the Lens
+        // picker's "everyone" choice): their authors' tags, then everyone else's.
+        lens: withEveryone(this.lens ?? efs.lens.default),
         ...(cursor ? { cursor } : {}),
         signal,
       });

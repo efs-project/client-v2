@@ -23,7 +23,6 @@ import type {
   TagTarget,
   TopicPlace,
   TopicRow,
-  TopicView,
 } from '@efs/sdk/tags';
 import type { AccountNames } from '../../platform/account-names.ts';
 import { markOnce } from '../../platform/marks.ts';
@@ -78,7 +77,10 @@ import {
   TOPIC_VIEWS,
   type TopicKindFilter,
   type TopicListState,
+  type TopicView,
   topicKindOpts,
+  topicLensOpts,
+  topicReadOpts,
   viaLine,
   wordShown,
 } from './topic-model.ts';
@@ -427,8 +429,9 @@ export class EfsFilesTopic extends EfsElement {
         tags
           .placeCount(efs, target, { ...(below ? { below: true } : {}), signal })
           .catch(() => undefined);
+      // S2: `view` is gone but for raw; the Lens decides (topicReadOpts): Mine the Lens alone,
+      // Everyone the Lens with EVERYONE last. Names, synonyms and the rest read the Lens alone.
       const opts = {
-        ...(lens ? { lens } : {}),
         ...(rollup ? { below: true } : {}),
         ...topicKindOpts(this.#kind.get()),
         signal,
@@ -437,9 +440,11 @@ export class EfsFilesTopic extends EfsElement {
       const [next, here, deeper] = await Promise.all([
         merge
           ? tags
-              .topicItemsMerged(efs, target, { view: merge, ...opts })
+              .topicItemsMerged(efs, target, { ...topicLensOpts(merge, lens), ...opts })
               .then((p) => fromMergedPage(p))
-          : tags.topicItems(efs, target, { view, ...opts }).then((p) => fromTopicPage(p)),
+          : tags
+              .topicItems(efs, target, { ...topicReadOpts(view, lens), ...opts })
+              .then((p) => fromTopicPage(p)),
         count(false),
         rollup ? count(true) : Promise.resolve(undefined),
       ]);
@@ -508,7 +513,6 @@ export class EfsFilesTopic extends EfsElement {
     try {
       const { topicItems, topicItemsMerged } = await loadTags();
       const opts = {
-        ...(lens ? { lens } : {}),
         ...(below ? { below: true } : {}),
         // The filter is part of the listing (its cursor): the same one, page after page.
         ...topicKindOpts(this.#kind.get()),
@@ -520,7 +524,7 @@ export class EfsFilesTopic extends EfsElement {
         merge && isMergedCursor(s.next)
           ? fromMergedPage(
               await topicItemsMerged(efs, this.#target(place), {
-                view: merge,
+                ...topicLensOpts(merge, lens),
                 ...opts,
                 cursor: s.next,
               }),
@@ -529,7 +533,11 @@ export class EfsFilesTopic extends EfsElement {
           : isMergedCursor(s.next)
             ? undefined
             : fromTopicPage(
-                await topicItems(efs, this.#target(place), { view, ...opts, cursor: s.next }),
+                await topicItems(efs, this.#target(place), {
+                  ...topicReadOpts(view, lens),
+                  ...opts,
+                  cursor: s.next,
+                }),
                 s,
               );
       if (run.signal.aborted || !next) return;

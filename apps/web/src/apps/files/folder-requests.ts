@@ -529,9 +529,9 @@ const NAME_RULE: Readonly<Record<NameRule, MessageId>> = {
   'reserved-character': 'files.name.rule.reservedCharacter',
   'excluded-character': 'files.name.rule.character',
   'malformed-utf8': 'files.name.rule.character',
-  'trailing-dot': 'files.name.rule.trailingDot',
-  'leading-whitespace': 'files.name.rule.space',
-  'trailing-whitespace': 'files.name.rule.space',
+  // files-name/3 as the chain has it (sdk-v2 fcf5779): "." and ".." alone; a name may now end in a
+  // dot and start or end with white space.
+  'dot-segment': 'files.name.rule.dotSegment',
 };
 
 export function nameRuleMessage(rule: NameRule): MessageId {

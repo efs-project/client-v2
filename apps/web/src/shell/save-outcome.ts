@@ -247,6 +247,19 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   // Named since sdk-v2 8d7002c: a notice a send still goes with (the node's tip was over the
   // ceiling, and the save offered the ceiling), never a stop.
   TIP_OVER_CEILING: true,
+  // Named since sdk-v2 fcf5779. Reads' answers, never a save's stop: the everyone token's reads
+  // (EVERYONE_NOT_YET, UNFINISHED, CURSOR_REFUSED, NO_LISTED_AUTHORS, VIEW_NAMES_EVERYONE) and
+  // the word fold's chunk (FOLD_UNAVAILABLE; a planner can stop on it, said generically).
+  EVERYONE_NOT_YET: true,
+  UNFINISHED: true,
+  CURSOR_REFUSED: true,
+  NO_LISTED_AUTHORS: true,
+  VIEW_NAMES_EVERYONE: true,
+  FOLD_UNAVAILABLE: true,
+  // REVENDOR(B): the double-send hold (pack note item 8) is a save's stop with words of its own
+  // ("reject the earlier request in your wallet", "send anyway" only when `unanswered`): said
+  // generically until it has them.
+  NONCE_IN_FLIGHT: true,
 };
 
 /**

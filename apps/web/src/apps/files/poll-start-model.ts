@@ -247,7 +247,11 @@ export function pollChecker(encodePoll: (poll: PollFile) => Uint8Array): CheckPo
 
 // Stand-ins the SDK's check is asked about one field at a time: each passes the format, so a
 // refusal is the field's own. They are never written anywhere.
-const word = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as PollChoice['target'];
+// REVENDOR(B): since sdk-v2 fcf5779 the poll file's size (MAX_POLL_BYTES) is its only limit, and
+// a real count (key, label, scope) is longer than STAND_IN_COUNT: a draft at the edge passes here
+// and encodePoll then refuses the real poll. The last check should use the real count.
+const word = (n: number) =>
+  `0x${n.toString(16).padStart(64, '0')}` as NonNullable<PollChoice['target']>;
 const address = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as `0x${string}`;
 const STAND_IN_COUNT: PollFile['count'] = {
   kind: 'counter',
@@ -299,12 +303,9 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
   // The wiki poll's is its front-page poll: started by choosing that, with pages for choices.
   else if (pollFileName(stem) === WIKI_POLL) name = 'files.pollStart.name.wiki';
   else {
-    // A space at either end of the name the person typed sits inside the file's name, where the
-    // SDK wouldn't see it as an edge: the SDK's own rule, asked of the typed part alone.
-    const typed = input.checkName(stem);
-    const edge =
-      typed.status === 'INVALID' && nameRuleMessage(typed.rule) === 'files.name.rule.space';
-    const check = edge ? typed : input.checkName(pollFileName(stem));
+    // The SDK's own rule on the file's name (files-name/3 admits spaces at either end since
+    // sdk-v2 fcf5779, so the typed part needs no check of its own).
+    const check = input.checkName(pollFileName(stem));
     if (check.status === 'INVALID') name = nameRuleMessage(check.rule);
     else if (check.status !== 'VALID') name = 'files.name.rule.character';
   }
@@ -355,7 +356,7 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
         question: q,
         choices: draft.choices.map((c) => ({
           label: clean(c.label),
-          target: c.target as PollChoice['target'],
+          target: c.target as NonNullable<PollChoice['target']>,
         })),
       }),
     );
@@ -381,7 +382,7 @@ export function draftPoll(draft: PollDraft, gate: StartGate, scope: string): Pol
     question: clean(draft.question),
     choices: draft.choices.map((c) => ({
       label: clean(c.label),
-      target: c.target as PollChoice['target'],
+      target: c.target as NonNullable<PollChoice['target']>,
     })),
     count: {
       kind: 'counter',

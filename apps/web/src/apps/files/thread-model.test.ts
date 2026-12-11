@@ -8,6 +8,7 @@ import type {
   TopicCursor,
 } from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
+import { withEveryone } from '../../session/lens-everyone.ts';
 import { nothing } from '../../ui/element.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import { refusalMessage } from './folder-requests.ts';
@@ -47,7 +48,7 @@ const row = (n: number, author = A, text = `comment ${n}`): TextRow => ({
 // The SDK's page shapes (@efs/sdk/tags TextsPage), with the parts these tests don't read filled in.
 const PRESENT_BASE = {
   kind: 'efs.textsPage',
-  view: 'everyone',
+  tier: 'lens',
   place: rec(0),
   other: 0,
   basis: {} as never,
@@ -55,7 +56,7 @@ const PRESENT_BASE = {
 } as const;
 const UNKNOWN_BASE = {
   kind: 'efs.textsPage',
-  view: 'everyone',
+  tier: 'lens',
   place: rec(0),
   evidence: {} as never,
 } as const;
@@ -181,11 +182,13 @@ describe('the thread, page by page', () => {
     );
     expect(third.rows.map((r) => r.entry)).toEqual([5n, 4n, 3n, 2n, 1n]);
     expect(third.next).toBeUndefined();
-    // Every read is the Everyone view, in the Lens given, carrying the cursor it was handed.
-    expect(source.calls.map((c) => [c.view, c.lens, c.limit, atOf(c.cursor)])).toEqual([
-      ['everyone', lens, 2, undefined],
-      ['everyone', lens, 2, 2],
-      ['everyone', lens, 2, 4],
+    // Every read is in the Lens given with EVERYONE last (S2: no `view`), carrying the cursor it
+    // was handed.
+    const everyone = withEveryone(lens);
+    expect(source.calls.map((c) => [c.lens, c.limit, atOf(c.cursor)])).toEqual([
+      [everyone, 2, undefined],
+      [everyone, 2, 2],
+      [everyone, 2, 4],
     ]);
   });
 

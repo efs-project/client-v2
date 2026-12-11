@@ -6,7 +6,7 @@ const page = (o: { rows?: number; finished?: boolean; denied?: number } = {}): T
   ({
     kind: 'efs.thingTagsPage',
     status: 'PRESENT',
-    view: 'everyone',
+    tier: 'lens',
     thing: '0x01',
     rows: Array.from({ length: o.rows ?? 0 }, (_, i) => ({
       topic: `0x${String(i).padStart(64, '0')}`,

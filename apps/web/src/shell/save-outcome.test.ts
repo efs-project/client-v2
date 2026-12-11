@@ -147,6 +147,7 @@ const R = {
       planId: `0x${'0d'.repeat(32)}`,
       stage: 'SUBMITTED',
       sequenceId: `0x${'02'.repeat(32)}`,
+      relation: 'same-save',
     },
   },
 } as const;
