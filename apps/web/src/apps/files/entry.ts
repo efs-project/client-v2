@@ -226,6 +226,7 @@ function view(
   nav: FolderNav,
   place: ReadonlySignal<PlaceLink | undefined>,
   trail: TrailState,
+  listed?: ReadonlySignal<ShownListing | undefined>,
 ): HTMLElement {
   const element = document.createElement('efs-files-view') as EfsFilesView;
   element.kind = kind;
@@ -233,6 +234,7 @@ function view(
   element.nav = nav;
   element.place = place;
   element.trail = trail;
+  element.listed = listed;
   return element;
 }
 
@@ -549,7 +551,7 @@ export const entry: AppEntry = {
           nameFor: (subject) => nav.nameFor(subject),
         }),
       ),
-      location: view(host, 'location', nav, place, trail),
+      location: view(host, 'location', nav, place, trail, shown),
       // The path bar holds the shell's view control at its inline end (views.ts).
       placesViewControl: true,
       navigation: tree(host, nav, trail, scope),

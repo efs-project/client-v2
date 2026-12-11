@@ -46,7 +46,7 @@ default fold; PM 2026-12-09):
 |---|---|
 | `#/humanode/` | the shared path `humanode/` (a tag that is also a path): its named entries, its look, its sub-paths |
 | `#/humanode/README.md` | the file named `README.md` at `humanode/`, case kept; the address bar keeps this link |
-| `#/humanode/getting-started` | a name first: when nothing at `humanode/` is named that in the reader's view, the sub-path `humanode/getting-started/` is shown below it, and the address stays `#/humanode/getting-started` (PM 2026-12-11). Copy link there gives the place link with its slash |
+| `#/humanode/getting-started` | a name first: when nothing at `humanode/` is named that in the reader's view, the sub-path `humanode/getting-started/` is shown below it, and the address stays `#/humanode/getting-started` (PM 2026-12-11). Copy link there gives the place link with its slash once the listing has proved the place registered |
 | `#/notes` | the same at the realm's root: a name there first (a folder opens by its own link), else the path `notes/` below it, the address kept |
 
 - **A place is written with its trailing `/`**: the address bar, Copy link, the location bar's
@@ -73,9 +73,9 @@ default fold; PM 2026-12-09):
   (`#/humanode/getting-started`, where `getting-started/` is a real place). The lookup's answer
   can't prove it: the SDK's not-found answer (`resolvePath`'s `ABSENT_PROVEN`, "Segment `segment`
   (0-based) has no entry under this Lens") speaks of the name's segment only, never of the
-  sub-path, and proving the place would take another read. The place link with its slash is still
-  what Copy link (and the last crumb) writes there, the unambiguous link to pass on; the address
-  bar keeps what was typed.
+  sub-path, and proving the place would take another read. The address bar keeps what was typed;
+  the last crumb is the place's link with its slash; Copy link goes by what the page has proved
+  (below).
 - **A suggested view isn't applied at a shared path yet** (PM ruling, 2026-12-09). For a name link
   (`#/@…/guide/Mine.txt`) the name lookup, the file, the listing, the look and every write use the
   reader's own place Lens, as for any path, and the page says so in place of "The sender's
@@ -86,9 +86,17 @@ default fold; PM 2026-12-09):
   the sub-path shown below a name not found, which the page says as at that place); its named
   entries don't, and the page says that too. Object links (`#/@…/~efs/o/…`) are unchanged. Copy
   link copies what the reader sees: at a name link, the link without the `@`; at a place link, the
-  link as given (its tag lists read in it); at a name not found, the sub-path's place link, as
-  given. A suggestion makes a link another link: `#/@…/guide/`
+  link as given (its tag lists read in it). A suggestion makes a link another link: `#/@…/guide/`
   is never the start page `#/guide/`.
+- **Copy link at a name not found** (PM 2026-12-11) gives what the page has proved, from the
+  listing's own read of the sub-path below it (no read of its own, `copyLink` in `target.ts`):
+  the sub-path's place link with its slash (as given, like any place link) only once that read
+  proved it a registered place (`#/humanode/getting-started`); the name link as in the address
+  (without a suggested view, as at any name link) while that read proves it absent (nobody
+  registered it: `#/humanode/nobody.md`, or Tim May's `x.md` before he connects), hasn't answered
+  yet, or can't answer. It is never decided from a read that hasn't answered. Once the name is
+  found (a Connect), the name link, as at any file found by name. The last crumb is the sub-path's
+  place link in every case: a step in the path, not the thing to pass on.
 - **A file the app itself just saved at a path** opens by its readable link with the file it holds
   (its subject), never a fresh name lookup that may still lag the save. The tab keeps that until
   the lookup's answer is set (a run cut short leaves it for the next), or until the person goes to

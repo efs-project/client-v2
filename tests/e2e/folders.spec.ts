@@ -192,8 +192,9 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
 
     // Without its slash, guide is a name first: nothing at the root has it, so the sub-path is
     // shown below it. The address stays as typed: the lookup's answer says nothing about the
-    // sub-path, though guide/ is a registered place (PM 2026-12-11). Copy link gives the place
-    // shown, by its link with the slash: the unambiguous link to pass on.
+    // sub-path, though guide/ is a registered place (PM 2026-12-11). Once the listing's own read
+    // has proved it registered (its rows show), Copy link gives the place by its link with the
+    // slash: the unambiguous link to pass on.
     await open(page, chain, './#/guide');
     const intro = row(page, 'Intro.txt').locator('a.efs-entry-open');
     await expect(intro).toBeVisible();
