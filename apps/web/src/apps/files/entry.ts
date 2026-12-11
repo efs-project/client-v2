@@ -17,7 +17,7 @@ import { type ObjectKindState, objectKindState } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
-import { watchTagSaves } from './tag-edits.ts';
+import { watchMarkSaves, watchTagSaves } from './tag-edits.ts';
 import { type LinkState, linkState, placeLink, sameLink, shownLink } from './target.ts';
 import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
@@ -66,6 +66,8 @@ interface Shared {
   readonly plain: Signal.State<string | undefined>;
   /** Moves each time a tag save from this tab settles: tag lists read again (tag-edits.ts). */
   readonly tagEdits: ReadonlySignal<number>;
+  /** Moves each time a folder mark save from this tab settles: folder lists read again. */
+  readonly markEdits: ReadonlySignal<number>;
   /** Opens a tag's own list: for one word, the plain tag rather than its word's page. */
   readonly openTag: (words: readonly string[]) => void;
   /** Set by the Overview while the folder on screen shows its theme. */
@@ -103,11 +105,18 @@ function view(
 }
 
 /** The navigation pane: the folder tree, following the trail. */
-function tree(host: AppHost, nav: FolderNav, trail: TrailState, scope: OwnerScope): HTMLElement {
+function tree(
+  host: AppHost,
+  nav: FolderNav,
+  trail: TrailState,
+  markEdits: ReadonlySignal<number>,
+  scope: OwnerScope,
+): HTMLElement {
   const element = document.createElement('efs-files-tree') as EfsFilesTree;
   element.host = host;
   element.nav = nav;
   element.trail = trail;
+  element.marks = markEdits;
   element.start(scope);
   return element;
 }
@@ -133,9 +142,10 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     return p?.status === 'topic' && !p.words;
   });
   list.suspended = tagged;
-  // A shared path's sub-paths: raw (every author's), in their own group below its entries.
+  // A shared path's folders (the SDK's subFolders under the place Lens), below its entries.
   const subpaths = document.createElement('efs-files-subpaths') as EfsFilesSubpaths;
   subpaths.host = host;
+  subpaths.marks = shared.markEdits;
   subpaths.path = computed(() => {
     const p = shared.place.get();
     return p?.status === 'topic' && p.words ? { kind: 'path', words: p.words } : undefined;
@@ -253,6 +263,7 @@ export const entry: AppEntry = {
       const canonical = p.canonical;
       queueMicrotask(() => plain.set(canonical));
     });
+    const markEdits = watchMarkSaves(host, scope);
     const shared: Shared = {
       nav,
       trail,
@@ -264,6 +275,7 @@ export const entry: AppEntry = {
       opened,
       plain,
       tagEdits: watchTagSaves(host, scope),
+      markEdits,
       openTag,
       themed: state(false),
     };
@@ -319,7 +331,7 @@ export const entry: AppEntry = {
         }),
       ),
       location: view(host, 'location', nav, place, trail),
-      navigation: tree(host, nav, trail, scope),
+      navigation: tree(host, nav, trail, markEdits, scope),
       // A link opens on what it names, also on a phone (link-view.ts): a folder on its Entries, a
       // file on its Preview, the operator's start folder on its Overview.
       linkView: computed(() => {

@@ -15,15 +15,18 @@
 //   starts the tree again (the Lens changed).
 // - Like the listing, it reads nothing until the person browses (a file link opened fresh costs
 //   only the file's reads): the root opens then, or when the person opens it themselves.
+// - A shared path's node lists the folders the person's view shows there (the SDK's subFolders,
+//   marked only, under the place Lens), read when it opens; the path on screen opens itself. A
+//   folder mark save from this tab that settles reads the opened paths again (`marks`).
 
 import type { Efs } from '@efs/sdk';
-import type { HomeRef, ParentRef } from '@efs/sdk/files';
+import type { HomeRef, ParentRef, PathRef } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { state } from '../../state/signals.ts';
+import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import {
@@ -39,6 +42,12 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import {
+  fromSubfoldersPage,
+  groupedRows,
+  type SubfoldersState,
+  VIEW_GROUPS,
+} from './subfolders-model.ts';
 import { placeLink } from './target.ts';
 import {
   chainKey,
@@ -75,11 +84,21 @@ export class EfsFilesTree extends EfsElement {
     host: { attribute: false },
     nav: { attribute: false },
     trail: { attribute: false },
+    marks: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
   /** The path above a folder opened by its link (folder-trail-state.ts): the tree's "above" node. */
   declare trail: TrailState | undefined;
+  /** Moves each time a folder mark save from this tab settles: opened paths read again. */
+  declare marks: ReadonlySignal<number> | undefined;
+
+  /** Each opened shared path's folders, by its node key (pathKey). */
+  #pathFolders = state<ReadonlyMap<string, SubfoldersState>>(new Map());
+  /** Shared path nodes the person closed (one with opened paths below it starts open). */
+  #closed = state<ReadonlySet<string>>(new Set());
+  /** Each rendered path node's words, by its key. */
+  #pathWords = new Map<string, PathRef>();
 
   #nodes = state<ReadonlyMap<string, ListingState>>(new Map());
   #expanded = state<ReadonlySet<string>>(new Set());
@@ -140,6 +159,24 @@ export class EfsFilesTree extends EfsElement {
           });
       }
     });
+    // The shared path on screen opens its node (and is read, in updated()).
+    effect(scope, () => {
+      const base = this.nav.base.get();
+      if (base?.kind !== 'path') return;
+      const key = pathKey(base.words);
+      queueMicrotask(() => this.#setExpanded(key, true));
+    });
+    // A folder mark save settled: every path read so far reads again.
+    let edits: number | undefined;
+    effect(scope, () => {
+      const now = this.marks?.get() ?? 0;
+      const first = edits === undefined;
+      edits = now;
+      if (first) return;
+      queueMicrotask(() => {
+        for (const key of this.#pathFolders.get().keys()) this.#readPath(key, true);
+      });
+    });
     scope.signal.addEventListener('abort', () => {
       for (const run of this.#runs.values()) run.abort();
     });
@@ -150,10 +187,56 @@ export class EfsFilesTree extends EfsElement {
   override updated(): void {
     const nodes = this.#nodes.get();
     const due = [...this.#expanded.get()].filter((k) => this.#placed.has(k) && !nodes.has(k));
-    if (due.length > 0)
+    const paths = this.#pathFolders.get();
+    const duePaths = [...this.#expanded.get()].filter(
+      (k) => this.#pathWords.has(k) && !paths.has(k),
+    );
+    if (due.length > 0 || duePaths.length > 0)
       queueMicrotask(() => {
         for (const key of due) this.#read(key);
+        for (const key of duePaths) this.#readPath(key);
       });
+  }
+
+  /** Reads a shared path node's folders (once; again with `force`, or `more` for its next page). */
+  #readPath(key: string, force = false, more = false): void {
+    const efs = verifiedEfs(this.host.reader.get());
+    const path = this.#pathWords.get(key);
+    if (!efs || !path) return;
+    const now = this.#pathFolders.get().get(key);
+    if (!force && !more && now !== undefined && now.phase !== 'unknown') return;
+    const page = more && now?.phase === 'page' && now.next ? now : undefined;
+    if (more && !page) return;
+    this.#runs.get(key)?.abort();
+    const run = new AbortController();
+    this.#runs.set(key, run);
+    if (page) this.#setPath(key, { ...page, more: 'loading' });
+    else if (now?.phase !== 'page') this.#setPath(key, { phase: 'loading' });
+    const reader = readerOf(this.host);
+    import('@efs/sdk/tags')
+      .then(({ subFolders }) =>
+        subFolders(efs, path.words, {
+          lens: placeLens(efs, path, reader),
+          groups: VIEW_GROUPS,
+          counts: false,
+          ...(page?.next ? { cursor: page.next } : {}),
+          signal: run.signal,
+        }),
+      )
+      .then((result) => {
+        if (!run.signal.aborted) this.#setPath(key, fromSubfoldersPage(result, false, page));
+      })
+      .catch((error: unknown) => {
+        if (run.signal.aborted) return;
+        console.error(error);
+        this.#setPath(key, page ? { ...page, more: 'failed' } : { phase: 'unknown' });
+      });
+  }
+
+  #setPath(key: string, s: SubfoldersState): void {
+    const next = new Map(this.#pathFolders.get());
+    next.set(key, s);
+    this.#pathFolders.set(next);
   }
 
   #restart(efs: Efs | undefined): void {
@@ -161,6 +244,7 @@ export class EfsFilesTree extends EfsElement {
     this.#runs.clear();
     this.#placed.clear();
     this.#nodes.set(new Map());
+    this.#pathFolders.set(new Map());
     if (!efs) return;
     this.#placed.set(ROOT, { folder: rootFolder(efs), path: [] });
     if (this.#expanded.get().has(ROOT)) this.#read(ROOT);
@@ -302,6 +386,8 @@ export class EfsFilesTree extends EfsElement {
       // An action, not a place: do it, and keep the folder on screen selected.
       (item as HTMLElement & { selected: boolean }).selected = false;
       if (action === 'more') this.#more(key);
+      else if (action === 'path-more') this.#readPath(key, false, true);
+      else if (action === 'path-retry') this.#readPath(key, true);
       else if (action === 'retry') this.#read(key, true);
       else if (action === 'retry-trail') this.trail?.retry();
       else if (action === 'home' && open)
@@ -417,23 +503,92 @@ export class EfsFilesTree extends EfsElement {
 
   /**
    * A shared path the person opened, beside the root: it opens the path, and holds the opened paths
-   * below it. Always shown open: it lists only what was opened here, never a read.
+   * below it and the folders the person's view shows there (read when it opens). Each such folder
+   * is a path node of its own, read in turn when opened.
    */
   #pathItem(node: PathNode, current: string | undefined): unknown {
+    const t = this.host.translator.t.bind(this.host.translator);
     const key = pathKey(node.path.words);
+    this.#pathWords.set(key, node.path);
     const label = node.words.join('/');
+    const s = this.#pathFolders.get().get(key);
+    // An opened path one word below is already a child: a folder of that word isn't listed twice.
+    const opened = new Set(node.children.flatMap((c) => (c.words.length === 1 ? c.words : [])));
+    const marked =
+      s?.phase === 'page' ? groupedRows(s.rows).marked.filter((r) => !opened.has(r.word)) : [];
+    const leaf =
+      node.children.length === 0 && s?.phase === 'page' && s.finished && s.rows.length === 0;
+    const expanded =
+      !leaf &&
+      !this.#closed.get().has(key) &&
+      (this.#expanded.get().has(key) || node.children.length > 0);
+    const own = (e: Event) => e.target === e.currentTarget;
+    const reading =
+      s === undefined || s.phase === 'loading'
+        ? html`<wa-tree-item disabled class="efs-tree-reading"
+            ><wa-spinner></wa-spinner> ${t('files.list.loading')}</wa-tree-item
+          >`
+        : nothing;
+    const tail =
+      s?.phase === 'unknown'
+        ? html`<wa-tree-item data-key=${key} data-action="path-retry" class="efs-tree-retry"
+            >${t('files.tree.failed')}</wa-tree-item
+          >`
+        : s?.phase === 'page' && s.more === 'failed'
+          ? html`<wa-tree-item data-key=${key} data-action="path-more" class="efs-tree-more"
+              >${t('files.tree.moreFailed')}</wa-tree-item
+            >`
+          : s?.phase === 'page' && s.next
+            ? html`<wa-tree-item data-key=${key} data-action="path-more" class="efs-tree-more"
+                >${s.more === 'loading' ? html`<wa-spinner></wa-spinner>` : nothing}
+                ${t('files.tree.more')}</wa-tree-item
+              >`
+            : nothing;
     return html`<wa-tree-item
       class="efs-tree-folder efs-tree-path"
       data-key=${key}
       data-action="path"
       data-open=${node.path.words.join('/')}
-      ?expanded=${node.children.length > 0}
+      ?expanded=${expanded}
       ?selected=${key === current}
+      @wa-expand=${(e: Event) => {
+        if (!own(e)) return;
+        this.#setClosed(key, false);
+        this.#setExpanded(key, true);
+        this.#readPath(key);
+      }}
+      @wa-collapse=${(e: Event) => {
+        // A node read as a leaf loses its expander, which Web Awesome reports as a collapse.
+        if (!own(e) || leaf) return;
+        this.#setClosed(key, true);
+        this.#setExpanded(key, false);
+      }}
     >
       ${appIcon('folder')}
       <span class="efs-tree-label" translate="no" dir="auto">${`/${label}/`}</span>
+      ${reading}
       ${node.children.map((c) => this.#pathItem(c, current))}
+      ${marked.map((r) =>
+        this.#pathItem(
+          {
+            path: { kind: 'path', words: [...node.path.words, r.word] },
+            words: [r.word],
+            children: [],
+          },
+          current,
+        ),
+      )}
+      ${tail}
     </wa-tree-item>`;
+  }
+
+  #setClosed(key: string, closed: boolean): void {
+    const now = this.#closed.get();
+    if (now.has(key) === closed) return;
+    const next = new Set(now);
+    if (closed) next.add(key);
+    else next.delete(key);
+    this.#closed.set(next);
   }
 
   /** The "above" node's own label: what's above the walked path, in words. */

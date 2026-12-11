@@ -12,7 +12,14 @@ import type {
   ParentRef,
   RevisionRef,
 } from '@efs/sdk/files';
-import type { TagPlace, TagPlanResult, TagTarget, TopicStatementPlanResult } from '@efs/sdk/tags';
+import type {
+  FolderAct,
+  FolderPlanResult as MarkPlanResult,
+  TagPlace,
+  TagPlanResult,
+  TagTarget,
+  TopicStatementPlanResult,
+} from '@efs/sdk/tags';
 import type { Place } from '../../shell/save-hold.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
@@ -32,7 +39,14 @@ export type FolderPlanners = Pick<
 > &
   Pick<
     typeof import('@efs/sdk/tags'),
-    'planTag' | 'planDeny' | 'planUntag' | 'planLabel' | 'planSame' | 'planBroader'
+    | 'planTag'
+    | 'planDeny'
+    | 'planUntag'
+    | 'planLabel'
+    | 'planSame'
+    | 'planBroader'
+    | 'planNewFolder'
+    | 'planFolderMark'
   >;
 
 export type FolderRequest =
@@ -154,6 +168,17 @@ export type FolderRequest =
       readonly place: readonly string[];
       readonly broader: readonly string[];
       readonly remove?: boolean;
+    }
+  /**
+   * A folder mark (contracts folder-marks.md): the person's own statement of whether the folder
+   * at `path` shows in its parent. `newFolder`: New folder at a shared path, and Pin ("show this
+   * folder here"): register the path if needed, pin it, and mark the levels above. `notThis`,
+   * `unhide`, `unmark` (Unpin): planFolderMark. The writer's own statement: no Lens decides it.
+   */
+  | {
+      readonly kind: 'mark';
+      readonly act: 'newFolder' | FolderAct;
+      readonly path: readonly string[];
     };
 
 /**
@@ -223,6 +248,10 @@ export function placesOf(
       // A tag (or a tag's name, or a link between tags) is a statement about a tag or an address, never a folder entry:
       // it holds no name.
       return [];
+    case 'mark':
+      // A folder mark's save names no effect the client can key (the SDK's `folders.*` effects
+      // make no SequenceEffect), so it holds, and is held by, every unsettled save: fail-closed.
+      return undefined;
     case 'newVersion':
     case 'adopt':
       // A new version (or another one chosen) names no folder entry: it is held by its file (fileOf).
@@ -267,6 +296,7 @@ export function lensSource(
     case 'label':
     case 'same':
     case 'broader':
+    case 'mark':
       return { from: 'none' };
   }
 }
@@ -279,6 +309,8 @@ export function fileOf(r: FolderRequest): string | undefined {
 export type AnyFolderPlan =
   | TagPlanResult
   | TopicStatementPlanResult
+  /** A folder mark: REFUSED carries one `code` (UNCHANGED, NOT_STATED), never a list. */
+  | MarkPlanResult
   /** A linked file's plan may be LOCATION_UNVERIFIED: its address didn't read back (PM D1). */
   | import('@efs/sdk/files').CreateFilePlanResult
   /** A new version: also BASE_CHANGED (the file moved on since it was opened). */
@@ -426,6 +458,11 @@ export function planRequest(
         { topic: r.place, broader: r.broader, ...(r.remove ? { remove: true } : {}) },
         o,
       );
+    case 'mark':
+      // The writer's own statement, from their own heads read raw: no Lens decides it.
+      return r.act === 'newFolder'
+        ? planners.planNewFolder(efs, writer, { path: r.path }, o)
+        : planners.planFolderMark(efs, writer, { path: r.path, act: r.act }, o);
   }
 }
 
@@ -486,6 +523,9 @@ const REFUSAL: Readonly<Record<string, MessageId>> = {
   // "Same as…" and "Under…".
   JOIN_UNCHANGED: 'files.join.unchanged',
   JOIN_NOT_STATED: 'files.join.notStated',
+  // A folder mark (planNewFolder, planFolderMark answer with these codes, named apart).
+  MARK_UNCHANGED: 'files.mark.unchanged',
+  MARK_NOT_STATED: 'files.mark.notStated',
 };
 
 /** The words for a refusal code; an unknown code is shown raw, never as success. */

@@ -1192,10 +1192,21 @@ export class EfsFilesListing extends EfsElement {
       ${
         folder && writes === 'writes'
           ? html`${
-              // No New folder at a shared path: a sub-folder shows in a view only once a lens
-              // author can mark it (contracts step 2, held). Its sub-paths are listed below.
+              // At a shared path a new folder is a path below it, pinned in the person's own view
+              // (planNewFolder: folder-marks.md 7.3); its folders are listed below the entries.
               folder.kind === 'path'
-                ? html`<span class="efs-quiet efs-no-new-folder">${t('files.path.noNewFolder')}</span>`
+                ? html`<wa-button
+                    size="s"
+                    class="efs-new-folder"
+                    @click=${() =>
+                      this.#ask({
+                        kind: 'mark',
+                        act: 'newFolder',
+                        path: folder.words,
+                        name: this.#folderName(),
+                      })}
+                    ><span slot="start">${appIcon('plus')}</span>${t('files.new.folder')}</wa-button
+                  >`
                 : html`<wa-button
                     size="s"
                     class="efs-new-folder"

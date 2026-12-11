@@ -111,11 +111,12 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     await expect(topic(page).locator('.efs-topic-count')).toHaveText(/About\W+2\W+tagged things/);
     // A tag with words is a shared path: its crumbs are its words, never "Tag" (PM 2026-12-09).
     await expect(crumbs(page)).toHaveText(['cars', 'tesla']);
-    // Paths under this one (raw, every author's): model_y, with its count.
-    const child = page.locator('efs-files-subpaths [data-section="subpaths"] .efs-subpath');
-    await expect(child).toHaveCount(1);
-    await expect(child).toContainText('/cars/tesla/model_y');
-    await expect(child).toContainText(/about\W+1\W+tagged thing/);
+    // Folders here (subFolders, folder-marks.md): model_y is registered (b.txt's tag) but nobody
+    // in the view shows it as a folder, so it is listed only under "Show all folders".
+    const folders = page.locator('efs-files-subpaths');
+    const child = folders.locator('.efs-subfolder[data-word="model_y"]');
+    await expect(folders.locator('[data-section="subfolders"]')).toBeVisible();
+    await expect(child).toHaveCount(0);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-topic')
       .withTags(AXE_TAGS)
@@ -176,7 +177,13 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     // A child opens its own tag.
     await settled(page);
     await go(page, '#/cars/tesla/');
+    await expect(folders.locator('[data-section="subfolders"]')).toBeVisible();
+    await expect(page.locator('efs-files-subpaths[data-reading]')).toHaveCount(0);
+    await press(folders.locator('wa-switch.efs-subfolders-all'));
+    await expect(page.locator('efs-files-subpaths[data-reading]')).toHaveCount(0);
+    await press(folders.locator('wa-button.efs-subfolders-more'));
     await expect(child).toHaveCount(1);
+    await expect(child).toHaveAttribute('data-group', 'unmarked');
     await settled(page);
     await press(child.locator('button.efs-entry-open'));
     await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/tesla/model_y/');

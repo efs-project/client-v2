@@ -14,8 +14,24 @@ import { FOLDER_SAVED_EVENT, type FolderSavedDetail } from './folder-save.ts';
 /** Saves that change what a thing is tagged with, or a tag's names and links. */
 const TAG_REQUESTS = new Set(['tag', 'label', 'same', 'broader']);
 
+/** Saves of the person's own folder marks (New folder at a shared path, Pin, "not this"). */
+const MARK_REQUESTS = new Set(['mark']);
+
 /** A count that moves each time a tag save from this tab settles. */
 export function watchTagSaves(host: AppHost, scope: OwnerScope): ReadonlySignal<number> {
+  return watchSaves(host, scope, TAG_REQUESTS);
+}
+
+/** A count that moves each time a folder mark save from this tab settles: folder lists read again. */
+export function watchMarkSaves(host: AppHost, scope: OwnerScope): ReadonlySignal<number> {
+  return watchSaves(host, scope, MARK_REQUESTS);
+}
+
+function watchSaves(
+  host: AppHost,
+  scope: OwnerScope,
+  kinds: ReadonlySet<string>,
+): ReadonlySignal<number> {
   const edits = state(0);
   const pending = new Set<string>();
   const settle = (saves: ReturnType<AppHost['saving']['saves']['get']>) => {
@@ -31,7 +47,7 @@ export function watchTagSaves(host: AppHost, scope: OwnerScope): ReadonlySignal<
   };
   const onSaved = (event: Event) => {
     const detail = (event as CustomEvent<FolderSavedDetail>).detail;
-    if (!TAG_REQUESTS.has(detail.request.kind)) return;
+    if (!kinds.has(detail.request.kind)) return;
     pending.add(detail.sequenceId.toLowerCase());
     queueMicrotask(() => settle(host.saving.saves.get()));
   };

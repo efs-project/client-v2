@@ -22,7 +22,7 @@ import type {
   RetrievalCheck,
   RevisionRef,
 } from '@efs/sdk/files';
-import type { TagPlace, TagReview, TagTarget } from '@efs/sdk/tags';
+import type { FolderAct, FolderReview, TagPlace, TagReview, TagTarget } from '@efs/sdk/tags';
 import { markEach } from '../../platform/marks.ts';
 import { type Carrier, carrierOf, gatewaysOf } from '../../platform/settings/carriers.ts';
 import {
@@ -95,6 +95,7 @@ import {
 import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import { type CheckWord, folderWord } from './subfolders-model.ts';
 import {
   batchId,
   checkBatch,
@@ -107,7 +108,7 @@ import {
   verifiedVia,
 } from './swarm-upload-model.ts';
 import type { TagPick } from './tag-picker.ts';
-import { pathParts } from './topic-model.ts';
+import { pathParts, wordShown } from './topic-model.ts';
 import { authorLabel } from './who.ts';
 
 export const FOLDER_SAVED_EVENT = 'efs-folder-saved';
@@ -234,6 +235,8 @@ interface SwarmState {
 /** checkText (the chain's text grammar, for a tag's name), loaded when a name is first typed. */
 type CheckText = (text: string) => { ok: true } | { ok: false; code: number; rule: string };
 const loadCheckText = async (): Promise<CheckText> => (await import('@efs/sdk/tags')).checkText;
+/** checkWord (the chain's word grammar, for a new folder at a shared path), loaded when first asked. */
+const loadCheckWord = async (): Promise<CheckWord> => (await import('@efs/sdk/tags')).checkWord;
 
 const loadPlanners = async (): Promise<FolderPlanners> => {
   const [files, tags] = await Promise.all([import('@efs/sdk/files'), import('@efs/sdk/tags')]);
@@ -244,6 +247,8 @@ const loadPlanners = async (): Promise<FolderPlanners> => {
     planLabel: tags.planLabel,
     planSame: tags.planSame,
     planBroader: tags.planBroader,
+    planNewFolder: tags.planNewFolder,
+    planFolderMark: tags.planFolderMark,
     planCreateFile: files.planCreateFile,
     planCreateFolder: files.planCreateFolder,
     planEditFile: files.planEditFile,
@@ -394,6 +399,18 @@ export type FolderAsk =
       readonly place: readonly string[];
       readonly tag: string;
       readonly remove?: { readonly subject: readonly string[]; readonly other: readonly string[] };
+    }
+  /**
+   * A folder at a shared path (folder-marks.md): `newFolder` names a new folder under `path` here
+   * (its word is typed in the dialog); `pin`, `notThis`, `unhide` and `unmark` (Unpin) act on the
+   * listed folder at `path` and plan at once. `name`: the folder (or, for a new one, the parent)
+   * as shown, for words only.
+   */
+  | {
+      readonly kind: 'mark';
+      readonly act: 'newFolder' | 'pin' | FolderAct;
+      readonly path: readonly string[];
+      readonly name: string;
     };
 
 /** An entry the person picked: what it is, and whether it's a folder. */
@@ -427,6 +444,26 @@ const TAG_SEND: Readonly<Record<'tag' | 'deny' | 'untag', MessageId>> = {
   deny: 'files.tag.sendDeny',
   untag: 'files.tag.sendUntag',
 };
+/** A folder mark's dialog title, by what was asked (New folder names its parent, else the folder). */
+const MARK_TITLE: Readonly<Record<'newFolder' | 'pin' | FolderAct, MessageId>> = {
+  newFolder: 'files.mark.newTitle',
+  pin: 'files.mark.pinTitle',
+  notThis: 'files.mark.notThisTitle',
+  unhide: 'files.mark.unhideTitle',
+  unmark: 'files.mark.unpinTitle',
+};
+
+/** A folder mark's Send, from its review: what the save does. */
+function markSend(r: FolderReview): MessageId {
+  if (r.act === 'newFolder')
+    return r.outcome === 'NEW_FOLDER' ? 'files.mark.createYes' : 'files.mark.pinYes';
+  return r.act === 'notThis'
+    ? 'files.mark.notThisYes'
+    : r.act === 'unhide'
+      ? 'files.mark.unhideYes'
+      : 'files.mark.unpinYes';
+}
+
 type NotSent = {
   readonly outcome: SaveOutcome;
   readonly sequenceId?: `0x${string}`;
@@ -578,6 +615,7 @@ export class EfsFolderSave extends EfsElement {
   /** The SDK's checkName, once loaded: until then a name can't be reviewed. */
   #checkName = state<CheckName | undefined>(undefined);
   #checkText = state<CheckText | undefined>(undefined);
+  #checkWord = state<CheckWord | undefined>(undefined);
   /** A Swarm upload's or read-back's own abort, under the opening's (Back, Close). */
   #swarmRun: AbortController | undefined;
   /** Each Swarm run (start, upload, Back): a result from an earlier one is dropped. */
@@ -682,6 +720,15 @@ export class EfsFolderSave extends EfsElement {
         this.#tagPick.set(undefined);
         this.#phase.set({ phase: 'picking' });
       }
+    } else if (ask.kind === 'mark') {
+      if (ask.act === 'newFolder') {
+        if (!this.#checkWord.get()) {
+          loadCheckWord()
+            .then((check) => this.#checkWord.set(check))
+            .catch((error: unknown) => console.error(error));
+        }
+        this.#phase.set({ phase: 'naming', value: '' });
+      } else void this.#plan(this.#request(ask, ''));
     } else if (ask.kind === 'join') {
       const said = ask.remove;
       if (said) {
@@ -823,6 +870,11 @@ export class EfsFolderSave extends EfsElement {
           name: ask.listed,
           ...(ask.lens ? { lens: ask.lens } : {}),
         };
+      case 'mark':
+        // New folder: the typed word below the place; Pin is the same planner on the folder itself.
+        return ask.act === 'newFolder'
+          ? { kind: 'mark', act: 'newFolder', path: [...ask.path, name] }
+          : { kind: 'mark', act: ask.act === 'pin' ? 'newFolder' : ask.act, path: ask.path };
     }
   }
 
@@ -910,6 +962,13 @@ export class EfsFolderSave extends EfsElement {
               name: '',
             },
           ],
+        });
+      else if (plan.status === 'REFUSED' && plan.kind === 'efs.folderPlan' && 'code' in plan)
+        // A folder mark: one statement, refused as a whole (its own codes, named apart).
+        this.#phase.set({
+          phase: 'refused',
+          request,
+          refused: [{ index: 0, code: `MARK_${plan.code}`, name: this.#markName() }],
         });
       else if (plan.status === 'REFUSED')
         this.#phase.set({
@@ -2662,8 +2721,164 @@ export class EfsFolderSave extends EfsElement {
       }`;
   }
 
+  /** The folder a mark save is about, as it was shown (for a refusal's words). */
+  #markName(): string {
+    const ask = this.#ask.get();
+    return ask?.kind === 'mark' ? ask.name : '';
+  }
+
+  /**
+   * New folder at a shared path: one word, folded and checked as the SDK will save it (foldWord,
+   * checkWord, checkStableWord: subfolders-model.ts). Review plans planNewFolder below the place.
+   */
+  #wordNaming(ask: Extract<FolderAsk, { kind: 'mark' }>, value: string) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const ready = this.host.saving.availability.get().status === 'READY';
+    const verdict = folderWord(value, this.#checkWord.get());
+    const review = async () => {
+      const now = folderWord(
+        this.#nameNow(value),
+        this.#checkWord.get() ?? (await loadCheckWord()),
+      );
+      if (this.#ask.get() !== ask || this.#phase.get().phase !== 'naming') return;
+      if (now.kind !== 'ok' || this.host.saving.availability.get().status !== 'READY') return;
+      void this.#plan(this.#request(ask, now.word));
+    };
+    return html`<div class="wa-stack wa-gap-s">
+        <wa-input
+          class="efs-folder-name efs-folder-word"
+          label=${t('files.name.label')}
+          hint=${t('files.mark.wordHint')}
+          autocomplete="off"
+          spellcheck="false"
+          .value=${value}
+          autofocus
+          @input=${(event: Event) =>
+            this.#phase.set({ phase: 'naming', value: (event.target as HTMLInputElement).value })}
+          @keydown=${(event: KeyboardEvent) => {
+            if (event.key === 'Enter') void review();
+          }}
+        ></wa-input>
+        ${
+          verdict.kind === 'bad'
+            ? html`<p class="efs-folder-name-error" role="alert">
+                ${tRich(t, 'files.mark.badWord', { word: wordShown(verdict.word), code: verdict.code })}
+                <span class="efs-quiet" translate="no">${verdict.rule}</span>
+              </p>`
+            : verdict.kind === 'unstable'
+              ? html`<p class="efs-folder-name-error" role="alert">
+                  ${tRich(t, 'files.mark.unstable', { word: wordShown(verdict.word) })}
+                </p>`
+              : verdict.kind === 'ok' && verdict.folded
+                ? html`<p class="efs-quiet efs-folder-word-folded" role="status">
+                    ${tRich(t, 'files.tag.savedAs', { path: pathParts([...ask.path, verdict.word]) })}
+                  </p>`
+                : nothing
+        }
+        ${
+          ready
+            ? nothing
+            : html`<wa-callout variant="neutral" size="small">
+                <span slot="icon">${appIcon('wallet')}</span>
+                <p>${t('files.save.connect')}</p>
+              </wa-callout>`
+        }
+      </div>
+      <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}
+        >${t('review.cancel')}</wa-button
+      >
+      ${
+        ready
+          ? html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-folder-review"
+              ?disabled=${verdict.kind !== 'ok'}
+              @click=${review}
+              >${t('files.save.review')}</wa-button
+            >`
+          : html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-folder-connect"
+              @click=${() => this.host.saving.requestWallet()}
+              >${t('files.save.connectButton')}</wa-button
+            >`
+      }`;
+  }
+
+  /**
+   * A folder mark's review (planNewFolder, planFolderMark): what it does to the folder in its
+   * parent, by the SDK's own outcome, the levels above it the save also shows (or leaves hidden),
+   * the path it registers, and that it is public.
+   */
+  #markReview(r: FolderReview) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const name = pathParts(r.folder.words);
+    const parent = pathParts(r.parent.words);
+    const args = { name, parent };
+    const paths = (list: readonly { readonly words: readonly string[] }[]) =>
+      list.flatMap((x, n) => [...(n > 0 ? [', '] : []), ...pathParts(x.words)]);
+    // The walk's marks: the levels above the folder this save shows (number 0, by the SDK).
+    const above = r.marks.filter((m) => m.child.id.toLowerCase() !== r.folder.id.toLowerCase());
+    const says =
+      r.act === 'newFolder'
+        ? r.outcome === 'NEW_FOLDER'
+          ? 'files.mark.reviewNew'
+          : r.outcome === 'SHOWN_AGAIN'
+            ? 'files.mark.reviewShownAgain'
+            : r.outcome === 'ALREADY_PINNED'
+              ? 'files.mark.reviewAlreadyPinned'
+              : 'files.mark.reviewPin'
+        : r.act === 'notThis'
+          ? 'files.mark.reviewNotThis'
+          : r.act === 'unhide'
+            ? 'files.mark.reviewUnhide'
+            : 'files.mark.reviewUnpin';
+    const unpin =
+      r.unpin === 'RELEASED'
+        ? 'files.mark.unpinReleased'
+        : r.unpin === 'KEPT_DATA_INSIDE'
+          ? 'files.mark.unpinKeptData'
+          : r.unpin === 'KEPT_DATA_UNKNOWN'
+            ? 'files.mark.unpinKeptUnknown'
+            : r.unpin === 'KEPT_OTHER_BITS'
+              ? 'files.mark.unpinKeptOther'
+              : undefined;
+    const registered = r.newTopics.at(-1);
+    return html`<p class="efs-mark-says">${tRich(t, says, args)}</p>
+      ${unpin ? html`<p class="efs-mark-unpin">${t(unpin)}</p>` : nothing}
+      ${
+        above.length > 0
+          ? html`<p class="efs-mark-above">
+              ${tRich(t, 'files.mark.reviewAbove', {
+                count: above.length,
+                paths: paths(above.map((m) => m.child)),
+              })}
+            </p>`
+          : nothing
+      }
+      ${
+        r.hiddenAbove.length > 0
+          ? html`<wa-callout variant="warning" size="small" class="efs-mark-hidden-above">
+              <span slot="icon">${appIcon('triangle-exclamation')}</span>
+              <p>${tRich(t, 'files.mark.hiddenAbove', { paths: paths(r.hiddenAbove) })}</p>
+            </wa-callout>`
+          : nothing
+      }
+      ${
+        registered
+          ? html`<p class="efs-review-new-path">
+              ${tRich(t, 'files.path.registers', { path: pathParts(registered.words) })}
+            </p>`
+          : nothing
+      }
+      <p class="efs-quiet efs-mark-public">${t('files.mark.public')}</p>`;
+  }
+
   #naming(ask: FolderAsk, value: string) {
     if (ask.kind === 'label') return this.#labelling(ask, value);
+    if (ask.kind === 'mark') return this.#wordNaming(ask, value);
     if (ask.kind === 'version') return this.#versionStart(ask);
     const t = this.host.translator.t.bind(this.host.translator);
     const checkName = this.#checkName.get();
@@ -3261,6 +3476,8 @@ export class EfsFolderSave extends EfsElement {
           </p>
           <p class="efs-quiet efs-label-public">${t('files.label.public')}</p>`;
       }
+      case 'efs.folderReview':
+        return this.#markReview(r);
       case 'efs.unhideReview': {
         // Your block goes; what shows at the name afterwards is the next author's, or nothing.
         const e = r.entries[0];
@@ -3320,7 +3537,9 @@ export class EfsFolderSave extends EfsElement {
                                   ? ask.how === 'same'
                                     ? 'files.join.sameTitle'
                                     : 'files.join.underTitle'
-                                  : 'files.remove.title';
+                                  : ask?.kind === 'mark'
+                                    ? MARK_TITLE[ask.act]
+                                    : 'files.remove.title';
     const many = (ask?.kind === 'remove' || ask?.kind === 'move') && ask.entries.length > 1;
     const first =
       ask?.kind === 'remove' || ask?.kind === 'move' ? ask.entries[0]?.entry : undefined;
@@ -3341,10 +3560,12 @@ export class EfsFolderSave extends EfsElement {
             : t(title, { name: first?.name ?? '' })
           : ask?.kind === 'tag'
             ? t(title, { name: ask.names.join(', ') })
-            : ask
-              ? t(title)
-              : // Closed with nothing asked: no title, rather than one missing its arguments.
-                '';
+            : ask?.kind === 'mark'
+              ? t(title, { name: ask.name })
+              : ask
+                ? t(title)
+                : // Closed with nothing asked: no title, rather than one missing its arguments.
+                  '';
     let body: unknown = nothing;
     if (open && ask) {
       switch (s.phase) {
@@ -3698,11 +3919,13 @@ export class EfsFolderSave extends EfsElement {
                                           : 'files.join.underYes'
                                       : s.plan.review.kind === 'efs.tagReview'
                                         ? TAG_SEND[tagStance(s.plan.review)]
-                                        : ask.kind === 'adopt'
-                                          ? ask.back
-                                            ? 'files.adopt.backYes'
-                                            : 'files.adopt.yes'
-                                          : 'review.send',
+                                        : s.plan.review.kind === 'efs.folderReview'
+                                          ? markSend(s.plan.review)
+                                          : ask.kind === 'adopt'
+                                            ? ask.back
+                                              ? 'files.adopt.backYes'
+                                              : 'files.adopt.yes'
+                                            : 'review.send',
                       )}</wa-button
                     >`
             }`;
