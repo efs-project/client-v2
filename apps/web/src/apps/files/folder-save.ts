@@ -95,6 +95,7 @@ import {
 import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import { rootName } from './place-names.ts';
 import {
   batchId,
   checkBatch,
@@ -1415,6 +1416,7 @@ export class EfsFolderSave extends EfsElement {
         .translator=${this.host.translator}
         .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
         .names=${this.host.names.get()}
+        .rootName=${rootName(this.host.network.get(), t)}
         .start=${ask.start}
         .source=${ask.entries[0]?.entry.folder}
         .moving=${ask.entries.flatMap((e) => (e.moving ? [e.moving] : []))}
@@ -3091,7 +3093,11 @@ export class EfsFolderSave extends EfsElement {
           ${
             ask.kind === 'upload' && ask.newPath
               ? html`<p class="efs-review-new-path">
-                  ${t('files.path.registers', { path: pathShown(ask.folder) ?? ask.folderName })}
+                  ${t('files.path.registers', {
+                    // What the save writes: the path's words, never a label (anyone in the Lens
+                    // can set one).
+                    path: pathShown(ask.folder) ?? ask.folderName,
+                  })}
                 </p>`
               : nothing
           }

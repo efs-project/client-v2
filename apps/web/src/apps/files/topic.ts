@@ -18,7 +18,6 @@ import type { Address, Efs, Lens, Reason } from '@efs/sdk';
 import { link as linkOf } from '@efs/sdk/links';
 import type {
   MergedRow,
-  SegmentName,
   TagPlace,
   TagTarget,
   TopicPlace,
@@ -36,7 +35,7 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
-import { labelParts, type VisibleParts, visible, wordParts } from '../../ui/visible-text.ts';
+import { labelParts, type VisibleParts, visible } from '../../ui/visible-text.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import {
   languageName,
@@ -45,12 +44,18 @@ import {
   readerLangs,
   readFileNames,
   readMyLabel,
-  readTopicName,
   readWords,
 } from './names.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import {
+  anyLabelled,
+  homeParts,
+  type PlaceNames,
+  shownPathParts,
+  wordsTitle,
+} from './place-names.ts';
 import { type LinkState, placeLink } from './target.ts';
 import {
   aboutCount,
@@ -220,6 +225,7 @@ export class EfsFilesTopic extends EfsElement {
     place: { attribute: false },
     opened: { attribute: false },
     plain: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -229,6 +235,8 @@ export class EfsFilesTopic extends EfsElement {
   declare opened: { set(o: PlaceOpened | undefined): void };
   /** A one-word tag shown as its own list: "The word's page" goes back to the word's page. */
   declare plain: { set(canonical: string | undefined): void } | undefined;
+  /** Places' display names (place-names.ts): the title and where rows were filed. */
+  declare placeNames: PlaceNames | undefined;
 
   #view = state<TopicView>(DEFAULT_TOPIC_VIEW);
   #below = state(true);
@@ -251,8 +259,6 @@ export class EfsFilesTopic extends EfsElement {
   #untagging = new Set<string>();
   /** Names for listed files, by thing (fileNames): read once each. */
   #names = state<ReadonlyMap<string, NameRead>>(new Map());
-  /** The tag's segments as named in the reader's languages (topicName), when read. */
-  #segments = state<readonly SegmentName[] | undefined>(undefined);
   /**
    * The connected person's own name for this tag in their language (labelOf in a Lens of just
    * them): a string, null when they have none, undefined until read (or not connected).
@@ -390,7 +396,6 @@ export class EfsFilesTopic extends EfsElement {
     this.#count.set(undefined);
     this.#children.set(undefined);
     this.#showAll.set(false);
-    this.#segments.set(undefined);
     this.#mine.set(undefined);
     this.#synonyms.set(undefined);
     this.#broader.set(undefined);
@@ -466,9 +471,8 @@ export class EfsFilesTopic extends EfsElement {
         await this.#readChildren(efs, target, signal);
       if (!signal.aborted) await this.#readNames(efs, next, lens, signal);
       if (place.status === 'topic' && !signal.aborted) {
-        const langs = readerLangs(this.host.translator.locale);
-        const segments = await readTopicName(efs, place.segments, lens, langs, signal);
-        if (!signal.aborted) this.#segments.set(segments);
+        // The tag's names, in the reader's own Lens (place-names.ts): within this list's reading.
+        await this.placeNames?.load([place.segments], signal);
         // Yours, for "Name this tag" (to change or remove): read only when you're connected.
         if (reader && !signal.aborted) {
           const mine = await readMyLabel(efs, place.segments, reader, this.#lang(), signal);
@@ -946,6 +950,12 @@ export class EfsFilesTopic extends EfsElement {
       next.set(id, answer?.status === 'PRESENT' ? answer.words : null);
       this.#paths.set(next);
     }
+    // Where the rows were filed, named: one batch after their words (never a read per row).
+    const filed = ids.flatMap((id) => {
+      const words = this.#paths.get().get(id);
+      return words ? [words] : [];
+    });
+    await this.placeNames?.load(filed, signal);
   }
 
   /** "Remove my tag" on a row you decided, where its place (the tag it was filed at) is known. */
@@ -999,7 +1009,9 @@ export class EfsFilesTopic extends EfsElement {
         : html`<span class="efs-topic-filed"
             >${
               below
-                ? tRich(t, 'files.topic.filedAt', { path: pathParts(below) })
+                ? html`<span title=${wordsTitle(this.placeNames?.segments(below) ?? []) ?? nothing}
+                    >${tRich(t, 'files.topic.filedAt', { path: this.#shownPath(below) })}</span
+                  >`
                 : t('files.topic.filedBelow')
             }</span
           >`;
@@ -1173,23 +1185,24 @@ export class EfsFilesTopic extends EfsElement {
     });
   }
 
-  /** The tag's path as shown: each segment's label (topicName) where the Lens gives one. */
+  /**
+   * A path as shown: each word's name in the reader's own Lens (place-names.ts). A word is shown as
+   * words are (wordParts); a label (its display name, "Sunset photos") by the lighter labelParts,
+   * since a label's spaces, joiners and marks are its own. Each stays inside the message's bidi
+   * isolate.
+   */
   #shownPath(words: readonly string[]): VisibleParts {
-    const named = this.#segments.get();
-    if (!named || named.length !== words.length) return pathParts(words);
-    // A word is shown as words are (wordParts); a label (its display name, "Sunset photos") by
-    // the lighter labelParts, since a label's spaces, joiners and marks are its own. Each stays
-    // inside the message's bidi isolate.
-    return named.flatMap((x) => [
-      '/',
-      ...(x.source === 'none' ? wordParts(x.name) : labelParts(x.name)),
-    ]);
+    const named = this.placeNames?.segments(words);
+    return named ? shownPathParts(named) : pathParts(words);
   }
 
   #header(place: PlaceLink, t: Translator['t']) {
     const count = this.#count.get();
     const isTopic = place.status === 'topic';
     const shownAddress = this.#checksummed.get() ?? (isTopic ? '' : place.address);
+    // An address's home by its label in the reader's Lens, the address beside it (place-names.ts).
+    const home =
+      place.status === 'home' && this.placeNames ? this.placeNames.home(place.address) : undefined;
     return html`<header class="wa-stack wa-gap-2xs efs-topic-header">
       <p class="wa-cluster wa-gap-2xs efs-quiet efs-topic-mark" data-mark=${isTopic ? 'tag' : 'address'}>
         ${appIcon(isTopic ? 'tag' : 'house')}
@@ -1199,17 +1212,24 @@ export class EfsFilesTopic extends EfsElement {
         ${
           isTopic
             ? tRich(t, 'files.topic.title', {
-                // A Lens the link brought (not the reader's) never relabels the title: its words.
-                path: place.lens ? pathParts(place.segments) : this.#shownPath(place.segments),
+                // Named in the reader's own Lens, never one a link brought (place-names.ts).
+                path: this.#shownPath(place.segments),
               })
-            : t('files.home.title', { address: shownAddress })
+            : home?.labelled
+              ? tRich(t, 'files.home.title', { address: homeParts(home) })
+              : t('files.home.title', { address: shownAddress })
         }
       </h3>
       ${
+        home?.labelled
+          ? html`<p class="efs-quiet efs-topic-words" translate="no" dir="ltr">${shownAddress}</p>`
+          : nothing
+      }
+      ${
         // A label shown in place of a word: the words stay beside it (they're what the link holds).
-        isTopic && this.#segments.get()?.some((x) => x.source !== 'none')
-          ? html`<p class="efs-quiet efs-topic-words" translate="no" dir=${place.lens ? 'auto' : 'ltr'}>
-              ${visible(place.lens ? this.#shownPath(place.segments) : pathParts(place.segments), t)}
+        isTopic && this.placeNames && anyLabelled(this.placeNames.segments(place.segments))
+          ? html`<p class="efs-quiet efs-topic-words" translate="no" dir="ltr">
+              ${visible(pathParts(place.segments), t)}
             </p>`
           : nothing
       }

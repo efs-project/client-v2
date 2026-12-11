@@ -98,4 +98,19 @@ describe('the tab title: what the Files app shows, by the name it gives it', () 
       }),
     ).toMatch(/^0x1234/);
   });
+
+  it("a tag: each word's label where the reader's Lens gives one, plain", () => {
+    expect(
+      filesTitle({
+        ...base,
+        link: { status: 'topic', segments: ['clouds', 'cirrus'], canonical: '/clouds/cirrus' },
+        named: (words) =>
+          words.map((word) =>
+            word === 'clouds'
+              ? { word, name: 'Clouds \u2602\u202E', labelled: true }
+              : { word, name: word, labelled: false },
+          ),
+      }),
+    ).toBe('Clouds \u2602[U+202E]/cirrus');
+  });
 });

@@ -4,6 +4,7 @@
 
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppEntry, AppHost, AppMount, PaneLayout, ViewDescriptor } from '../../shell/apps.ts';
+import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { type Composer, createComposer } from './compose.ts';
@@ -12,15 +13,17 @@ import type { ShownListing } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import { openingView } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
+import { readerLangs } from './names.ts';
 import { createFolderNav, type FolderNav, landedFromStart } from './navigation.ts';
-import { type ObjectKindState, objectKindState } from './object-kind.ts';
+import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
+import { createPlaceNames, type NameContext, type PlaceNames } from './place-names.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
 import { type LinkState, linkState, placeLink, sameLink, shownLink } from './target.ts';
 import { filesTitle } from './title.ts';
-import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
+import { type EfsFilesTopic, type PlaceLink, type PlaceOpened, tagLens } from './topic.ts';
 import type { EfsFilesTree } from './tree.ts';
 import type { EfsFilesView, FilesViewKind } from './views.ts';
 import type { EfsFilesWord } from './word.ts';
@@ -70,6 +73,8 @@ interface Shared {
   readonly openTag: (words: readonly string[]) => void;
   /** Set by the Overview while the folder on screen shows its theme. */
   readonly themed: Signal.State<boolean>;
+  /** Places' display names, for every pane (place-names.ts). */
+  readonly placeNames: PlaceNames;
 }
 
 /** The Overview pane: the folder's README, or its summary. */
@@ -82,6 +87,7 @@ function overview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement
   element.trail = shared.trail;
   element.composer = shared.composer;
   element.themed = shared.themed;
+  element.placeNames = shared.placeNames;
   element.start(scope);
   return element;
 }
@@ -92,6 +98,8 @@ function view(
   nav: FolderNav,
   place: ReadonlySignal<PlaceLink | undefined>,
   trail: TrailState,
+  placeNames: PlaceNames,
+  scope: OwnerScope,
 ): HTMLElement {
   const element = document.createElement('efs-files-view') as EfsFilesView;
   element.kind = kind;
@@ -99,15 +107,25 @@ function view(
   element.nav = nav;
   element.place = place;
   element.trail = trail;
+  element.placeNames = placeNames;
+  // While places' names are read: `data-reading`, so a test waits for exactly this.
+  effect(scope, () => element.toggleAttribute('data-reading', placeNames.reading.get()));
   return element;
 }
 
 /** The navigation pane: the folder tree, following the trail. */
-function tree(host: AppHost, nav: FolderNav, trail: TrailState, scope: OwnerScope): HTMLElement {
+function tree(
+  host: AppHost,
+  nav: FolderNav,
+  trail: TrailState,
+  placeNames: PlaceNames,
+  scope: OwnerScope,
+): HTMLElement {
   const element = document.createElement('efs-files-tree') as EfsFilesTree;
   element.host = host;
   element.nav = nav;
   element.trail = trail;
+  element.placeNames = placeNames;
   element.start(scope);
   return element;
 }
@@ -125,6 +143,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   list.object = shared.object;
   list.composer = shared.composer;
   list.shown = shared.shown;
+  list.placeNames = shared.placeNames;
   // A tag is also a shared path (James's model, PM 2026-12-09): like an address, it lists its own
   // named entries here (like a folder), with what's tagged at it below. Only a tag whose words the
   // fold refused has no path: then the tag's list alone.
@@ -136,6 +155,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   // A shared path's sub-paths: raw (every author's), in their own group below its entries.
   const subpaths = document.createElement('efs-files-subpaths') as EfsFilesSubpaths;
   subpaths.host = host;
+  subpaths.placeNames = shared.placeNames;
   subpaths.path = computed(() => {
     const p = shared.place.get();
     return p?.status === 'topic' && p.words ? { kind: 'path', words: p.words } : undefined;
@@ -145,6 +165,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   topic.nav = shared.nav;
   topic.opened = shared.opened;
   topic.plain = shared.plain;
+  topic.placeNames = shared.placeNames;
   // A one-word tag is its word's page, unless its own list was asked for (plain).
   const isWord = computed(() => {
     const p = shared.place.get();
@@ -162,6 +183,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   word.place = computed(() => (isWord.get() ? shared.place.get() : undefined));
   word.opened = shared.opened;
   word.plain = shared.plain;
+  word.placeNames = shared.placeNames;
   box.append(list, subpaths, topic, word);
   effect(scope, () => {
     list.hidden = tagged.get();
@@ -191,6 +213,7 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   element.composer = shared.composer;
   element.tagEdits = shared.tagEdits;
   element.openTag = shared.openTag;
+  element.placeNames = shared.placeNames;
   const link = shared.link;
   element.target = link;
   // Shared links are normalized (e.g. uppercase hex) to the SDK's canonical form, in place; so are
@@ -253,6 +276,24 @@ export const entry: AppEntry = {
       const canonical = p.canonical;
       queueMicrotask(() => plain.set(canonical));
     });
+    const tagEdits = watchTagSaves(host, scope);
+    // Places' names in the reader's own Lens and languages: one resolver for every pane.
+    const nameContext = computed<NameContext | undefined>(
+      () => {
+        const efs = verifiedEfs(host.reader.get());
+        if (!efs) return undefined;
+        const reader = readerOf(host);
+        const langs = readerLangs(host.translator.locale);
+        return {
+          efs,
+          lens: tagLens(efs, undefined, reader),
+          langs,
+          key: `${reader?.toLowerCase() ?? ''}|${langs.join(',')}`,
+        };
+      },
+      { equals: (a, b) => a?.efs === b?.efs && a?.key === b?.key },
+    );
+    const placeNames = createPlaceNames({ context: nameContext, edits: tagEdits, scope });
     const shared: Shared = {
       nav,
       trail,
@@ -263,9 +304,10 @@ export const entry: AppEntry = {
       place,
       opened,
       plain,
-      tagEdits: watchTagSaves(host, scope),
+      tagEdits,
       openTag,
       themed: state(false),
+      placeNames,
     };
     // A new file is written where it was started: leaving that place ends the composer (its text
     // stays kept, and the folder's listing offers it back).
@@ -316,10 +358,12 @@ export const entry: AppEntry = {
           path: nav.path.get(),
           walkedName: walkFor(nav, trail)?.folders.at(-1)?.name?.text,
           nameFor: (subject) => nav.nameFor(subject),
+          named: (words) => placeNames.segments(words),
+          home: (address) => placeNames.home(address),
         }),
       ),
-      location: view(host, 'location', nav, place, trail),
-      navigation: tree(host, nav, trail, scope),
+      location: view(host, 'location', nav, place, trail, placeNames, scope),
+      navigation: tree(host, nav, trail, placeNames, scope),
       // A link opens on what it names, also on a phone (link-view.ts): a folder on its Entries, a
       // file on its Preview, the operator's start folder on its Overview.
       linkView: computed(() => {

@@ -19,6 +19,7 @@ import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { readerOf } from './object-kind.ts';
+import { type PlaceNames, shownPathParts, wordsTitle } from './place-names.ts';
 import { placeLink } from './target.ts';
 import { whoLine } from './topic.ts';
 import { pathParts } from './topic-model.ts';
@@ -64,6 +65,7 @@ export class EfsFileTags extends EfsElement {
     subject: { attribute: false },
     lens: { attribute: false },
     edits: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   declare efs: Efs | undefined;
@@ -76,6 +78,8 @@ export class EfsFileTags extends EfsElement {
    * reads again now if open, or on its next opening (tag-edits.ts).
    */
   declare edits: ReadonlySignal<number> | undefined;
+  /** Places' display names (place-names.ts): each tag by its name in the reader's Lens. */
+  declare placeNames: PlaceNames | undefined;
   #editsSeen: number | undefined;
 
   #state = state<TagsState>({ phase: 'closed' });
@@ -170,6 +174,12 @@ export class EfsFileTags extends EfsElement {
           new Map([...this.#paths.get(), [id, path?.status === 'PRESENT' ? path.words : null]]),
         );
       }
+      // The tags' names, in one batch after their words (never a read per row).
+      const words = next.rows.flatMap((r) => {
+        const w = this.#paths.get().get(r.topic.toLowerCase());
+        return w ? [w] : [];
+      });
+      await this.placeNames?.load(words, signal);
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
@@ -187,7 +197,10 @@ export class EfsFileTags extends EfsElement {
       this.efs && readerOf(this.host)
         ? this.efs.lens.principalOf(readerOf(this.host) as never)
         : undefined;
-    const label = words ? visible(pathParts(words), t) : shortId(row.topic);
+    const named = words ? this.placeNames?.segments(words) : undefined;
+    const label = words
+      ? visible(named ? shownPathParts(named) : pathParts(words), t)
+      : shortId(row.topic);
     const open = () => {
       if (!words) return;
       try {
@@ -200,7 +213,14 @@ export class EfsFileTags extends EfsElement {
       ${
         words
           ? html`<button type="button" class="efs-entry-open" @click=${open}>
-              ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+              ${appIcon('tag')}
+              <span
+                class="efs-entry-name"
+                translate="no"
+                dir="auto"
+                title=${(named && wordsTitle(named)) ?? nothing}
+                >${label}</span
+              >
             </button>`
           : html`<span class="efs-entry-open">
               ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="ltr">${label}</span>

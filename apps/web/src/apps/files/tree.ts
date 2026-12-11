@@ -26,6 +26,7 @@ import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { visible } from '../../ui/visible-text.ts';
 import {
   continueListing,
   type FolderReads,
@@ -39,6 +40,14 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import {
+  homeText,
+  type PlaceNames,
+  rootName,
+  rootText,
+  shownPathParts,
+  wordsTitle,
+} from './place-names.ts';
 import { placeLink } from './target.ts';
 import {
   chainKey,
@@ -75,11 +84,14 @@ export class EfsFilesTree extends EfsElement {
     host: { attribute: false },
     nav: { attribute: false },
     trail: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
   /** The path above a folder opened by its link (folder-trail-state.ts): the tree's "above" node. */
   declare trail: TrailState | undefined;
+  /** Places' display names (place-names.ts). */
+  declare placeNames: PlaceNames | undefined;
 
   #nodes = state<ReadonlyMap<string, ListingState>>(new Map());
   #expanded = state<ReadonlySet<string>>(new Set());
@@ -399,7 +411,7 @@ export class EfsFilesTree extends EfsElement {
       }}
     >
       ${appIcon(icon)}
-      <span class="efs-tree-label" translate="no" dir=${icon === 'house' ? 'ltr' : 'auto'}>${label}</span>
+      <span class="efs-tree-label" translate="no" dir="auto">${label}</span>
       ${reading}
       ${view.folders.map((f) => {
         const path = [...at.path, { folder: f.folder, name: f.name }];
@@ -420,8 +432,13 @@ export class EfsFilesTree extends EfsElement {
    * below it. Always shown open: it lists only what was opened here, never a read.
    */
   #pathItem(node: PathNode, current: string | undefined): unknown {
+    const t = this.host.translator.t.bind(this.host.translator);
     const key = pathKey(node.path.words);
-    const label = node.words.join('/');
+    // Its own words below its parent node, each named (a label in the reader's Lens, else the word).
+    const named = (
+      this.placeNames?.segments(node.path.words) ??
+      node.path.words.map((word) => ({ word, name: word, labelled: false }))
+    ).slice(-node.words.length);
     return html`<wa-tree-item
       class="efs-tree-folder efs-tree-path"
       data-key=${key}
@@ -431,7 +448,9 @@ export class EfsFilesTree extends EfsElement {
       ?selected=${key === current}
     >
       ${appIcon('folder')}
-      <span class="efs-tree-label" translate="no" dir="auto">${`/${label}/`}</span>
+      <span class="efs-tree-label" translate="no" dir="auto" title=${wordsTitle(named) ?? nothing}
+        >${visible(shownPathParts(named), t)}/</span
+      >
       ${node.children.map((c) => this.#pathItem(c, current))}
     </wa-tree-item>`;
   }
@@ -447,7 +466,7 @@ export class EfsFilesTree extends EfsElement {
         return html`<wa-spinner></wa-spinner> ${t('files.list.loading')}`;
       case 'home':
         return html`${appIcon('house')}
-          <span class="efs-tree-label" translate="no" dir="ltr">${shortId(top.address)}</span>`;
+          <span class="efs-tree-label" translate="no" dir="auto">${this.placeNames ? homeText(this.placeNames.home(top.address)) : shortId(top.address)}</span>`;
       case 'loop':
         return said(t('files.location.loop'), t('files.location.loopHidden'));
       case 'elsewhere':
@@ -515,14 +534,19 @@ export class EfsFilesTree extends EfsElement {
       aria-label=${t('files.navigation.label')}
       @wa-selection-change=${this.#onSelect}
     >
-      ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, t('files.location.root'), current)}
+      ${this.#item(
+        ROOT,
+        { folder: rootFolder(efs), path: [] },
+        rootText(rootName(this.host.network.get(), t)),
+        current,
+      )}
       ${this.nav.homes
         .get()
         .map((home) =>
           this.#item(
             homeKey(home.address),
             { folder: home, path: [], base: home },
-            shortId(home.address),
+            this.placeNames ? homeText(this.placeNames.home(home.address)) : shortId(home.address),
             current,
             'house',
           ),

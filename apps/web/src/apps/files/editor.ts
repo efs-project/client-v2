@@ -956,6 +956,8 @@ export class EfsFileEditor extends EfsElement {
                   this.create?.newPath
                     ? html`<span class="efs-review-new-path">
                         ${t('files.path.registers', {
+                          // What the save writes: the path's words, never a label (anyone in
+                          // the Lens can set one).
                           path: pathShown(this.create.folder) ?? this.create.folderName,
                         })}
                       </span>`

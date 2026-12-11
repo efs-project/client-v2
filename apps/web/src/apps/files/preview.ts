@@ -50,6 +50,7 @@ import { dataUrl, MEDIA_MAX_BYTES, SVG_MAX_BYTES, SVG_MIME } from './media.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { type ObjectKind, type ObjectKindState, readerOf, readLens } from './object-kind.ts';
+import type { PlaceNames } from './place-names.ts';
 import {
   type Content,
   isMarkdown,
@@ -157,12 +158,15 @@ export class EfsFilesPreview extends EfsElement {
     composer: { attribute: false },
     tagEdits: { attribute: false },
     openTag: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   /** Moves each time a tag save from this tab settles: the file's Tags read again. */
   declare tagEdits: ReadonlySignal<number> | undefined;
   /** Opens a tag's own list (the plain tag for one word). */
   declare openTag: ((words: readonly string[]) => void) | undefined;
+  /** Places' display names (place-names.ts): the Tags section's chips. */
+  declare placeNames: PlaceNames | undefined;
   /** The new text file being written, if any: shown here instead of the route's link. */
   declare composer: Composer | undefined;
   /** What the route's object link names: a file is read here only once openObject says so. */
@@ -1632,6 +1636,7 @@ export class EfsFilesPreview extends EfsElement {
         .subject=${target.subject}
         .lens=${this.#viewLens(efs, link)}
         .edits=${this.tagEdits}
+        .placeNames=${this.placeNames}
       ></efs-files-file-tags>
       <efs-files-file-versions
         .host=${this.host}

@@ -30,6 +30,7 @@ import { type NameRead, nameOf, readFileNames } from './names.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import { type PlaceNames, shownParts, wordsTitle } from './place-names.ts';
 import { placeLink } from './target.ts';
 import {
   kindControl,
@@ -75,9 +76,12 @@ export class EfsFilesWord extends EfsElement {
     place: { attribute: false },
     opened: { attribute: false },
     plain: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
+  /** Places' display names (place-names.ts): the word's own, for its title. */
+  declare placeNames: PlaceNames | undefined;
   /** The one-word tag whose word this page is. */
   declare place: ReadonlySignal<PlaceLink | undefined>;
   declare opened: { set(o: PlaceOpened | undefined): void };
@@ -400,7 +404,13 @@ export class EfsFilesWord extends EfsElement {
       <p class="wa-cluster wa-gap-2xs efs-quiet efs-topic-mark" data-mark="tag">
         ${appIcon('tag')} <span>${t('files.topic.mark')}</span>
       </p>
-      <h3 class="efs-topic-title">${tRich(t, 'files.word.title', { word: wordShown(word) })}</h3>
+      ${(() => {
+        // The word by its name in the reader's own Lens (place-names.ts); the word as its title.
+        const named = this.placeNames?.segments([word])[0];
+        return html`<h3 class="efs-topic-title" title=${(named && wordsTitle([named])?.slice(1)) ?? nothing}>
+          ${tRich(t, 'files.word.title', { word: named ? shownParts(named) : wordShown(word) })}
+        </h3>`;
+      })()}
       ${
         word.endsWith('.eth')
           ? html`<p class="efs-quiet efs-topic-not-address">${tRich(t, 'files.topic.notAddress', { word: wordShown(word) })}</p>`

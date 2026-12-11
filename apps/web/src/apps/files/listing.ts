@@ -67,10 +67,18 @@ import { authorLabel } from './who.ts';
 
 import { markOnce } from '../../platform/marks.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
-import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
+import {
+  type FolderNav,
+  ownerOf,
+  parentKey,
+  pathShown,
+  sameParent,
+  viewPath,
+} from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import { PlaceKeys, realmOf, writesAt } from './place-keys.ts';
+import { type PlaceNames, rootName, rootText } from './place-names.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
 import { addressLinkLine, fileLink, linkState, waitsForName } from './target.ts';
 
@@ -160,6 +168,7 @@ export class EfsFilesListing extends EfsElement {
     composer: { attribute: false },
     shown: { attribute: false },
     suspended: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -171,6 +180,8 @@ export class EfsFilesListing extends EfsElement {
   declare shown: { set(s: ShownListing | undefined): void } | undefined;
   /** True while the Entries pane shows a tag or an address instead: nothing is read here. */
   declare suspended: { get(): boolean } | undefined;
+  /** Places' display names (place-names.ts): a shared path's and the root's, in reviews. */
+  declare placeNames: PlaceNames | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -451,8 +462,14 @@ export class EfsFilesListing extends EfsElement {
     const last = this.nav.path.get().at(-1)?.name;
     if (last !== undefined) return last;
     const base = this.nav.base.get();
-    if (base?.kind === 'path') return `/${base.words.join('/')}/`;
-    return base ? shortAccount(base.address) : this.host.translator.t('files.location.root');
+    // A review names where a save writes by the path's words, never its label (anyone in the Lens
+    // can set one): this name is what reviews say.
+    if (base?.kind === 'path') return pathShown(base) ?? '';
+    return base
+      ? shortAccount(base.address)
+      : rootText(
+          rootName(this.host.network.get(), this.host.translator.t.bind(this.host.translator)),
+        );
   }
 
   /** Whether `author` is the connected account. */

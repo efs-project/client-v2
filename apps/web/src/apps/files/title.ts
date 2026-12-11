@@ -8,6 +8,7 @@
 import { labelParts, plainVisible } from '../../ui/visible-text.ts';
 import type { NavStep } from './navigation.ts';
 import type { ObjectKind } from './object-kind.ts';
+import { homeText, type ShownWord, shownParts } from './place-names.ts';
 import type { LinkState } from './target.ts';
 import { wordText } from './topic-model.ts';
 import { shortId } from './who.ts';
@@ -21,6 +22,10 @@ export interface TitleInput {
   readonly walkedName: string | undefined;
   /** The name a file was listed under in this tab (FolderNav.nameFor). */
   readonly nameFor: (subject: string) => string | undefined;
+  /** A place's words as named (place-names.ts): labels where the reader's Lens gives them. */
+  readonly named?: (words: readonly string[]) => readonly ShownWord[];
+  /** A home as named (place-names.ts): its label where the reader's Lens gives one. */
+  readonly home?: (address: string) => ShownWord;
 }
 
 const plain = (name: string): string => plainVisible(labelParts(name));
@@ -29,10 +34,16 @@ export function filesTitle(input: TitleInput): string | undefined {
   const { link, kind } = input;
   switch (link.status) {
     case 'topic':
-      // Already plain: wordText is plainVisible(wordParts(word)), the word form of plain() above.
-      return link.segments.map(wordText).join('/');
+      // Each word's name: its label as plain() shows one, else the word (wordText is
+      // plainVisible(wordParts(word)), the word form of plain() above).
+      return input.named
+        ? input
+            .named(link.segments)
+            .map((w) => plainVisible(shownParts(w)))
+            .join('/')
+        : link.segments.map(wordText).join('/');
     case 'home':
-      return shortId(link.address);
+      return input.home ? homeText(input.home(link.address)) : shortId(link.address);
     case 'target': {
       if (kind.status === 'folder') {
         const last = input.path.at(-1);

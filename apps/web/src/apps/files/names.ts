@@ -3,13 +3,12 @@
 // - A file in a tag: its tagger's own name for it (their home or a folder they made), else its
 //   creator's, else the first Lens author's (`fileNames`). A row with no name shows its short id,
 //   never "no name": a null name from a read that wasn't complete isn't proven absent.
-// - A tag's words: a path-level label from the Lens, else the word's label in the reader's
-//   language, else the word itself (`topicName`). The words stay one click away: the link holds
-//   them.
+// - A tag's words: place-names.ts, the one resolver every surface uses (topicName in the
+//   reader's own Lens).
 // Reads are batched (fileNames takes at most 32 files a call) and run one after another.
 
 import type { Efs, Lens } from '@efs/sdk';
-import type { FileNameRow, SegmentName, TopicRow } from '@efs/sdk/tags';
+import type { FileNameRow, TopicRow } from '@efs/sdk/tags';
 
 const loadTags = async () => import('@efs/sdk/tags');
 
@@ -131,21 +130,4 @@ export function languageName(lang: string, locale: string): string {
   } catch {
     return lang;
   }
-}
-
-/** A tag's words as names: each segment's label, or the word itself. */
-export async function readTopicName(
-  efs: Efs,
-  words: readonly string[],
-  lens: Lens | undefined,
-  langs: readonly string[],
-  signal: AbortSignal,
-): Promise<readonly SegmentName[] | undefined> {
-  const { topicName } = await loadTags();
-  const answer = await topicName(efs, words, {
-    langs,
-    ...(lens ? { lens } : {}),
-    signal,
-  }).catch(() => undefined);
-  return answer?.status === 'PRESENT' ? answer.segments : undefined;
 }

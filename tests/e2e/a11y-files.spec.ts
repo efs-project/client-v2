@@ -160,7 +160,7 @@ test('New folder by keyboard: the name takes focus; Enter twice before the name 
     await page.keyboard.type('projects');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
-    await expect(dialog(page)).toContainText(/Creates the folder\W+projects\W+in\W+Root/);
+    await expect(dialog(page)).toContainText(/Creates the folder\W+projects\W+in\W+Testnet/);
     // Exactly one plan for this naming (the dialog counts them: data-plans).
     await expect(page.locator('efs-files-folder-save')).toHaveAttribute('data-plans', '1');
     expect(await axe(page), 'review').toEqual([]);

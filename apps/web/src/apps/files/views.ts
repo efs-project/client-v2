@@ -8,15 +8,22 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
-import { visible } from '../../ui/visible-text.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
 import type { CopyState } from './fingerprint.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import type { FolderNav } from './navigation.ts';
+import {
+  homeParts,
+  homeTitle,
+  type PlaceNames,
+  rootName,
+  shownParts,
+  wordsTitle,
+} from './place-names.ts';
 import { linkState, placeLink, withoutLens } from './target.ts';
 import type { PlaceLink } from './topic.ts';
-import { wordShown } from './topic-model.ts';
 import { authorLabel } from './who.ts';
 
 export type FilesViewKind = 'location';
@@ -37,6 +44,8 @@ interface Crumb {
   readonly unsettled?: boolean;
   /** What's above the walked path, in words, for a crumb that stands for it. */
   readonly above?: { readonly hidden: string; readonly icon?: 'rotate-right' };
+  /** A place's word, when its label is shown instead (the link holds the word). */
+  readonly title?: string;
 }
 
 export class EfsFilesView extends EfsElement {
@@ -46,6 +55,7 @@ export class EfsFilesView extends EfsElement {
     nav: { attribute: false },
     place: { attribute: false },
     trail: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare kind: FilesViewKind;
   declare host: AppHost;
@@ -54,6 +64,8 @@ export class EfsFilesView extends EfsElement {
   declare place: { get(): PlaceLink | undefined } | undefined;
   /** The path above a folder opened by its link (folder-trail-state.ts). */
   declare trail: TrailState | undefined;
+  /** Places' display names (place-names.ts). */
+  declare placeNames: PlaceNames | undefined;
 
   /** The last Copy link: which address, and whether the clipboard took it. */
   #copied = state<{ readonly url: string; readonly state: CopyState } | undefined>(undefined);
@@ -69,36 +81,67 @@ export class EfsFilesView extends EfsElement {
     this.host.openLink(folder ? link({ kind: 'object', subject: folder.directory as never }) : '');
   }
 
+  /**
+   * A place's words as crumbs, each its name (its label in the reader's Lens, else the word), each
+   * opening its own path by its words.
+   */
+  #wordCrumbs(words: readonly string[], go: (words: readonly string[]) => void): Crumb[] {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const named = this.placeNames?.segments(words);
+    return words.map((word, i) => {
+      const shown = named?.[i] ?? { word, name: word, labelled: false };
+      const title = wordsTitle([shown])?.slice(1);
+      return {
+        name: visible(shownParts(shown), t),
+        data: true,
+        go: () => go(words.slice(0, i + 1)),
+        ...(title ? { title } : {}),
+      };
+    });
+  }
+
+  /** A home: its label in the reader's Lens (the address in its title), else its short address. */
+  #homeCrumb(address: string, go: (() => void) | undefined): Crumb {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const home = this.placeNames?.home(address);
+    const title = home ? homeTitle(home) : undefined;
+    return {
+      name: home ? visible(homeParts(home), t) : shortId(address),
+      data: true,
+      go,
+      ...(title ? { title } : {}),
+    };
+  }
+
+  /** The realm's root: named by its network (efs.config.json), else "Root". */
+  #rootCrumb(go: () => void): Crumb {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const root = rootName(this.host.network.get(), t);
+    return { name: root.data ? visible(labelParts(root.text), t) : root.text, data: root.data, go };
+  }
+
   /** A tag's words (each opens its own tag), or an address. The first crumb says which it is. */
-  #placeCrumbs(place: PlaceLink) {
+  #placeCrumbs(place: PlaceLink): Crumb[] {
     const t = this.host.translator.t.bind(this.host.translator);
     if (place.status === 'home') {
       return [
-        { name: t('files.home.mark'), depth: 0, data: false, go: undefined },
-        { name: shortId(place.address), depth: 1, data: true, go: undefined },
+        { name: t('files.home.mark'), data: false, go: undefined },
+        this.#homeCrumb(place.address, undefined),
       ];
     }
     // A tag that is also a shared path (its folded words) is a place: its crumbs are the path's
     // words, each prefix opening its own path, never "Tag" (PM 2026-12-09).
-    const mark = place.words
-      ? []
-      : [{ name: t('files.topic.mark'), depth: 0, data: false, go: undefined }];
+    const mark = place.words ? [] : [{ name: t('files.topic.mark'), data: false, go: undefined }];
     return [
       ...mark,
-      ...place.segments.map((word, i) => ({
-        name: visible(wordShown(word), t),
-        depth: i + 1,
-        data: true,
-        go: () => {
-          // The place's words, already folded by the SDK's parse: its link, with the trailing `/`.
-          const words = place.segments.slice(0, i + 1);
-          try {
-            this.host.openLink(placeLink(words));
-          } catch (error) {
-            console.error(error);
-          }
-        },
-      })),
+      ...this.#wordCrumbs(place.segments, (words) => {
+        // The place's words, already folded by the SDK's parse: its link, with the trailing `/`.
+        try {
+          this.host.openLink(placeLink(words));
+        } catch (error) {
+          console.error(error);
+        }
+      }),
     ];
   }
 
@@ -153,7 +196,6 @@ export class EfsFilesView extends EfsElement {
 
   /** The bar's folder crumbs: the trail's start, a walked path above it, then the trail. */
   #folderCrumbs(): Crumb[] {
-    const t = this.host.translator.t.bind(this.host.translator);
     const path = this.nav.path.get();
     const base = this.nav.base.get();
     // A folder opened by its link (no trail): the walk up from it, as far as it went.
@@ -162,36 +204,29 @@ export class EfsFilesView extends EfsElement {
     const top = walked?.top;
     if (base?.kind === 'path') {
       // A shared path: its words, each opening its own path (the SDK builds the link).
-      base.words.forEach((_, i) => {
-        const words = base.words.slice(0, i + 1);
-        crumbs.push({
-          name: visible(wordShown(words[i] ?? ''), t),
-          data: true,
-          go: () => {
-            this.nav.back(0);
-            this.host.openLink(placeLink(words));
-          },
-        });
-      });
+      crumbs.push(
+        ...this.#wordCrumbs(base.words, (words) => {
+          this.nav.back(0);
+          this.host.openLink(placeLink(words));
+        }),
+      );
     } else if (base) {
-      crumbs.push({
-        name: shortId(base.address),
-        data: true,
-        go: () => {
+      crumbs.push(
+        this.#homeCrumb(base.address, () => {
           this.nav.back(0);
           this.host.openLink(link({ kind: 'home', address: base.address, names: [] }));
-        },
-      });
+        }),
+      );
     } else if (top?.kind === 'home') {
       // The walk ended at an address: the trail starts there (its link reads its owner).
       const address = top.address;
-      crumbs.push({
-        name: shortId(address),
-        data: true,
-        go: () => this.host.openLink(link({ kind: 'home', address: address as never, names: [] })),
-      });
+      crumbs.push(
+        this.#homeCrumb(address, () =>
+          this.host.openLink(link({ kind: 'home', address: address as never, names: [] })),
+        ),
+      );
     } else {
-      crumbs.push({ name: t('files.location.root'), data: false, go: () => this.#go(0) });
+      crumbs.push(this.#rootCrumb(() => this.#go(0)));
     }
     if (walked) {
       const above = top ? this.#aboveCrumb(top) : undefined;
@@ -227,9 +262,7 @@ export class EfsFilesView extends EfsElement {
   #breadcrumb() {
     const t = this.host.translator.t.bind(this.host.translator);
     const place = this.place?.get();
-    const crumbs: Crumb[] = place
-      ? this.#placeCrumbs(place).map(({ name, data, go }) => ({ name, data, go }))
-      : this.#folderCrumbs();
+    const crumbs: Crumb[] = place ? this.#placeCrumbs(place) : this.#folderCrumbs();
     const last = crumbs.length - 1;
     const label = (c: Crumb, at: number) => {
       const marks = html`${
@@ -251,7 +284,10 @@ export class EfsFilesView extends EfsElement {
             >${c.name}</span
           ><span class="wa-visually-hidden"> ${c.above.hidden}</span>`;
       }
-      return html`<span translate=${c.data ? 'no' : nothing} dir=${c.data ? 'auto' : nothing}
+      return html`<span
+          translate=${c.data ? 'no' : nothing}
+          dir=${c.data ? 'auto' : nothing}
+          title=${c.title ?? nothing}
           >${c.name}</span
         >${marks}`;
     };

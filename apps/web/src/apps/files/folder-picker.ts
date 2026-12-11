@@ -24,6 +24,7 @@ import {
 import type { ViewPath } from './folder-requests.ts';
 import { type NavStep, ownerOf, viewPath } from './navigation.ts';
 import { cannotMoveHere, cannotOpen, pickerNotice } from './picker-model.ts';
+import { type RootName, rootText } from './place-names.ts';
 import { authorLabel } from './who.ts';
 
 export const PICKER_CHANGE_EVENT = 'efs-picker-change';
@@ -53,6 +54,7 @@ export class EfsFolderPicker extends EfsElement {
     start: { attribute: false },
     source: { attribute: false },
     moving: { attribute: false },
+    rootName: { attribute: false },
   };
   declare efs: Efs | undefined;
   /** The connected account (the place Lens puts it first). */
@@ -68,6 +70,8 @@ export class EfsFolderPicker extends EfsElement {
   declare source: ParentRef;
   /** The folders being moved (the selection's folders; none when only files move). */
   declare moving: readonly FolderRef[];
+  /** The realm's root as named (place-names.ts rootName: its network's label, else "Root"). */
+  declare rootName: RootName | undefined;
 
   #path = state<readonly NavStep[] | undefined>(undefined);
   #listing = state<ListingState | undefined>(undefined);
@@ -82,6 +86,12 @@ export class EfsFolderPicker extends EfsElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#controller?.abort();
+  }
+
+  /** The root as named: plain text (a hidden code point in its bracket form). */
+  #root(): RootName {
+    const root = this.rootName ?? { text: this.translator.t('files.location.root'), data: false };
+    return { text: rootText(root), data: root.data };
   }
 
   /** The folders opened, from the root: where it started until the person moves. */
@@ -112,7 +122,7 @@ export class EfsFolderPicker extends EfsElement {
     const detail: PickerSelection = {
       folder,
       via: viewPath(path, root) ?? { from: root, segments: [] },
-      label: path.at(-1)?.name ?? this.translator.t('files.location.root'),
+      label: path.at(-1)?.name ?? this.#root().text,
       ...(why ? { why } : {}),
     };
     queueMicrotask(() =>
@@ -211,7 +221,7 @@ export class EfsFolderPicker extends EfsElement {
   #breadcrumb(path: readonly NavStep[]) {
     const t = this.translator.t.bind(this.translator);
     const crumbs = [
-      { name: t('files.location.root'), depth: 0, data: false },
+      { name: this.#root().text, depth: 0, data: this.#root().data },
       ...path.map((step, i) => ({ name: step.name, depth: i + 1, data: true })),
     ];
     const last = crumbs.length - 1;

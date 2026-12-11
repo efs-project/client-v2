@@ -29,9 +29,10 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
-import { type FolderNav, ownerOf, parentKey, sameParent } from './navigation.ts';
+import { type FolderNav, ownerOf, parentKey, pathShown, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import { homeText, lastName, type PlaceNames, rootName, rootText } from './place-names.ts';
 import type { PollWinner } from './poll.ts';
 import { pollRow } from './poll-model.ts';
 import { type PreviewReads, runPreview } from './preview-model.ts';
@@ -93,6 +94,7 @@ export class EfsFilesOverview extends EfsElement {
     place: { attribute: false },
     trail: { attribute: false },
     composer: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   /** "New text file"'s composer: "Write a README" starts README.md with it, here. */
@@ -106,6 +108,8 @@ export class EfsFilesOverview extends EfsElement {
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
   /** Set while the folder on screen shows its theme (the app widens the Overview then). */
   declare themed: Signal.State<boolean> | undefined;
+  /** Places' display names (place-names.ts): a shared path's and the root's. */
+  declare placeNames: PlaceNames | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
   /** Write a README couldn't start: the path's key couldn't be worked out (said beside it). */
@@ -283,9 +287,12 @@ export class EfsFilesOverview extends EfsElement {
    */
   #folderName(s: Extract<ListingState, { phase: 'page' }>): string {
     const t = this.host.translator.t.bind(this.host.translator);
-    if (this.#isRoot(s)) return t('files.location.root');
-    if (s.folder.kind === 'home') return shortId(s.folder.address);
-    if (s.folder.kind === 'path') return s.folder.words.at(-1) ?? '';
+    if (this.#isRoot(s)) return rootText(rootName(this.host.network.get(), t));
+    if (s.folder.kind === 'home')
+      return this.placeNames
+        ? homeText(this.placeNames.home(s.folder.address))
+        : shortId(s.folder.address);
+    if (s.folder.kind === 'path') return lastName(this.placeNames, s.folder.words);
     const path = this.nav.path.get();
     const walked =
       path.length === 1 ? walkFor(this.nav, this.trail)?.folders.at(-1)?.name : undefined;
@@ -366,7 +373,8 @@ export class EfsFilesOverview extends EfsElement {
       this.composer?.start({
         folder,
         key: placeRefId(efs, folder).toLowerCase(),
-        folderName: this.#folderName(s),
+        // Every word, never a label: the review says which shared path it writes to.
+        folderName: pathShown(folder) ?? '',
         name: 'README.md',
         route,
         ...(s.unregistered ? { newPath: true } : {}),

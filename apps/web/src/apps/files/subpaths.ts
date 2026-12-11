@@ -15,6 +15,7 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
+import { type PlaceNames, shownPathParts, wordsTitle } from './place-names.ts';
 import { placeLink } from './target.ts';
 import {
   aboutCount,
@@ -30,10 +31,13 @@ export class EfsFilesSubpaths extends EfsElement {
   static override properties = {
     host: { attribute: false },
     path: { attribute: false },
+    placeNames: { attribute: false },
   };
   declare host: AppHost;
   /** The shared path whose sub-paths are listed, or none (nothing shown, nothing read). */
   declare path: ReadonlySignal<PathRef | undefined>;
+  /** Places' display names (place-names.ts). */
+  declare placeNames: PlaceNames | undefined;
 
   #state = state<PlacesState | undefined>(undefined);
   #showAll = state(false);
@@ -81,9 +85,15 @@ export class EfsFilesSubpaths extends EfsElement {
       const { topicChildren } = await loadTags();
       const page = await topicChildren(efs, path.words, { ...(cursor ? { cursor } : {}), signal });
       if (signal.aborted) return;
-      this.#state.set(
-        fromPlacesPage(page, before?.phase === 'page' && cursor ? before : undefined),
-      );
+      const next = fromPlacesPage(page, before?.phase === 'page' && cursor ? before : undefined);
+      // Their names, in one batch with the page (never a read per row).
+      if (next.phase === 'page') {
+        void this.placeNames?.load(
+          next.rows.flatMap((r) => (r.word ? [[...path.words, r.word]] : [])),
+          signal,
+        );
+      }
+      this.#state.set(next);
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
@@ -140,8 +150,9 @@ export class EfsFilesSubpaths extends EfsElement {
       <p class="efs-quiet efs-subpaths-raw">${t('files.path.subpathsRaw')}</p>
       <ul class="efs-entries" role="list">
         ${shown.map((row) => {
+          const named = row.word ? this.placeNames?.segments([...path.words, row.word]) : undefined;
           const label = row.word
-            ? visible(pathParts([...path.words, row.word]), t)
+            ? visible(named ? shownPathParts(named) : pathParts([...path.words, row.word]), t)
             : shortId(row.topic);
           return html`<li class="efs-entry efs-subpath">
             ${
@@ -152,7 +163,13 @@ export class EfsFilesSubpaths extends EfsElement {
                     @click=${() => row.word && open(row.word)}
                   >
                     ${appIcon('folder')}
-                    <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+                    <span
+                      class="efs-entry-name"
+                      translate="no"
+                      dir="auto"
+                      title=${(named && wordsTitle(named)) ?? nothing}
+                      >${label}</span
+                    >
                   </button>`
                 : html`<span class="efs-entry-open">
                     ${appIcon('folder')}

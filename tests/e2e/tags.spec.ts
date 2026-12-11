@@ -41,7 +41,7 @@ async function open(page: Page, chain: TestChain, route: string): Promise<void> 
 const settled = (page: Page) =>
   expect(
     page.locator(
-      'efs-files-topic[data-reading], efs-files-word[data-reading], efs-files-file-tags[data-reading], efs-files-file-versions[data-reading], efs-files-tag-picker[data-reading]',
+      'efs-files-view[data-reading], efs-files-topic[data-reading], efs-files-word[data-reading], efs-files-file-tags[data-reading], efs-files-file-versions[data-reading], efs-files-tag-picker[data-reading]',
     ),
   ).toHaveCount(0);
 
