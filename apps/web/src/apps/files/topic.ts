@@ -544,8 +544,11 @@ export class EfsFilesTopic extends EfsElement {
           const mine = await readMyLabel(efs, place.segments, reader, this.#lang(), signal);
           if (!signal.aborted) this.#mine.set(mine);
         }
-        if (!signal.aborted) await this.#readSynonyms(efs, place.segments, lens, signal);
-        if (!signal.aborted) await this.#readBroader(efs, place.segments, lens, signal);
+        // Which tags mean the same, and Under/Over: the reader's own view, never a link's (PM
+        // 2026-12-11). A link chooses which entries show, not which tags count as this one.
+        const curate = place.lens && lens ? this.#ownLens(efs, place, reader) : lens;
+        if (!signal.aborted) await this.#readSynonyms(efs, place.segments, curate, signal);
+        if (!signal.aborted) await this.#readBroader(efs, place.segments, curate, signal);
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -1390,6 +1393,10 @@ export class EfsFilesTopic extends EfsElement {
   #curators(place: PlaceLink, t: Translator['t']) {
     const efs = verifiedEfs(this.host.reader.get());
     if (!efs || this.view.get() === 'raw') return nothing;
+    // Under a link's Lens: what the link chose, and what stays the reader's (PM 2026-12-11).
+    if (place.lens) {
+      return html`<p class="efs-quiet efs-lens-curators">${t('files.lens.curatorsLink')}</p>`;
+    }
     const reader = readerOf(this.host);
     const lens = this.#lens(efs, place, reader);
     const who = curatorsOf(efs, lens, reader, this.host.names.get(), t('files.lens.you'));
@@ -1471,14 +1478,23 @@ export class EfsFilesTopic extends EfsElement {
     >`;
   }
 
-  /** The merged listing's view, when "Include tags that mean the same" applies here; else none. */
+  /**
+   * The merged listing's view, when "Include tags that mean the same" applies here; else none.
+   * Never under a link's Lens: the SDK's merge reads which tags mean the same in the Lens its rows
+   * are read in, and which tags mean the same is the reader's own view's to say (PM 2026-12-11).
+   * Until the SDK can take them apart, a link's view shows the tag's own list only, and says so.
+   */
   #mergedOn(place: PlaceLink, view: TopicView): 'mine' | 'everyone' | undefined {
-    if (!this.#merged.get() || place.status !== 'topic' || view === 'raw') return undefined;
+    if (!this.#merged.get() || place.status !== 'topic' || view === 'raw' || place.lens) {
+      return undefined;
+    }
     return view;
   }
 
   #controls(place: PlaceLink, t: Translator['t']) {
     const raw = this.view.get() === 'raw';
+    // Under a link's Lens the merge is off (#mergedOn): the switch says so.
+    const linkOff = !raw && place.lens !== undefined;
     return html`<div class="wa-cluster wa-gap-m efs-topic-controls">
       ${viewControl(t, this.view.get(), (view) => this.view.set(view))}
       ${kindControl(t, this.#kind.get(), (kind) => this.#kind.set(kind))}
@@ -1488,8 +1504,8 @@ export class EfsFilesTopic extends EfsElement {
               <wa-switch
                 class="efs-topic-merged"
                 size="s"
-                ?checked=${this.#merged.get() && !raw}
-                ?disabled=${raw}
+                ?checked=${this.#merged.get() && !raw && !linkOff}
+                ?disabled=${raw || linkOff}
                 @change=${(event: Event) => {
                   const on = (event.target as HTMLInputElement).checked;
                   if (on !== this.#merged.get()) this.#merged.set(on);
@@ -1497,6 +1513,7 @@ export class EfsFilesTopic extends EfsElement {
                 >${t('files.merged.switch')}</wa-switch
               >
               ${raw ? html`<p class="efs-quiet efs-topic-merged-raw">${t('files.merged.rawOff')}</p>` : nothing}
+              ${linkOff ? html`<p class="efs-quiet efs-topic-merged-link">${t('files.merged.linkOff')}</p>` : nothing}
             </div>`
           : nothing
       }

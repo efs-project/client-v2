@@ -25,6 +25,12 @@
 // "From this link's view", and opens behind the same media gate as the public tier: nothing of its
 // file is fetched until the reader presses Show preview. An author in both views stays trusted.
 //
+// Which tags mean the same, and Under/Over, are the reader's own view's to say, never a link's (PM
+// 2026-12-11): a tag's synonyms are read in the reader's own view, "Include tags that mean the same"
+// is off under a link's view (the SDK's merge reads synonyms and rows in one Lens), and the
+// curators line says what the link chose. A link's view ending in everyone takes no hide from
+// outside its named authors: a stranger's "not this" doesn't remove a row someone says yes to.
+//
 // Live only until their transcripts are recorded (the lead records them): replay skips each case
 // while tests/e2e/transcripts/<case>.json doesn't exist.
 
@@ -41,6 +47,7 @@ const FILE_TAGS = 'client-lens-labels-file-tags';
 const TOPIC = 'client-lens-labels-topic';
 const FILE_NAMES = 'client-lens-labels-file-names';
 const LINK_TRUST = 'client-lens-labels-link-trust';
+const LINK_CURATION = 'client-lens-labels-link-curation';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -443,6 +450,110 @@ test.describe(() => {
       await expect(fileTags.locator('[data-section="link"] .efs-file-tag')).toHaveCount(1);
       await expect(fileTags.locator('[data-section="lens"]')).toHaveCount(0);
       chain.step("far.txt's Tags by its link with the Lens: #5's tag in the link's group");
+    } finally {
+      await chain.finish();
+    }
+  });
+});
+
+test.describe(() => {
+  recorded(LINK_CURATION);
+  test("a link's view chooses entries, never which tags mean the same; its everyone tail hides nothing", async ({
+    page,
+  }) => {
+    const chain = await testChain(
+      LINK_CURATION,
+      "a.txt at the root by anvil #0, tagged /music/jazz by #0; #0 says /music/jazz is the same as /music/bebop, #5 that it is the same as /music/swing. t.txt by #2, tagged /music/jazz by #2; #3 says t.txt is not /music/jazz. #/@[#5, #0]/music/jazz/: Same as lists /music/bebop (#0's, the reader's view), never #5's /music/swing; Include tags that mean the same is off, said; the curators line says what the link chose. #/@[#5, everyone]/music/jazz/: t.txt shows (#2 says yes; #3, outside the named authors, hides nothing).",
+    );
+    try {
+      await chain.actAs?.(0, async ({ files, root, lens, writer, efs, account, save }) => {
+        const tags = await import('@efs/sdk/tags');
+        const made = (await save(
+          await files.planCreateFile(efs, writer, {
+            folder: root,
+            name: 'a.txt',
+            content: new TextEncoder().encode('a\n'),
+            lens,
+          }),
+        )) as { file: { subject: `0x${string}` } };
+        await save(
+          await tags.planTag(efs, writer, {
+            topic: ['music', 'jazz'],
+            targets: [{ kind: 'file', subject: made.file.subject }],
+          }),
+        );
+        await save(
+          await tags.planSame(efs, writer, { topic: ['music', 'jazz'], other: ['music', 'bebop'] }),
+        );
+        return { p0: efs.lens.principalOf(account as never) };
+      });
+      await chain.actAs?.(5, async ({ writer, efs, account, save }) => {
+        const tags = await import('@efs/sdk/tags');
+        await save(
+          await tags.planSame(efs, writer, { topic: ['music', 'jazz'], other: ['music', 'swing'] }),
+        );
+        return { p5: efs.lens.principalOf(account as never) };
+      });
+      await chain.actAs?.(2, async ({ files, root, lens, writer, efs, save }) => {
+        const tags = await import('@efs/sdk/tags');
+        const made = (await save(
+          await files.planCreateFile(efs, writer, {
+            folder: root,
+            name: 't.txt',
+            content: new TextEncoder().encode('t\n'),
+            lens,
+          }),
+        )) as { file: { subject: `0x${string}` } };
+        await save(
+          await tags.planTag(efs, writer, {
+            topic: ['music', 'jazz'],
+            targets: [{ kind: 'file', subject: made.file.subject }],
+          }),
+        );
+        return { t: made.file.subject };
+      });
+      await chain.actAs?.(3, async ({ writer, efs, save }) => {
+        const tags = await import('@efs/sdk/tags');
+        await save(
+          await tags.planDeny(efs, writer, {
+            topic: ['music', 'jazz'],
+            targets: [{ kind: 'file', subject: chain.ids.t as `0x${string}` }],
+          }),
+        );
+      });
+      chain.step(
+        'a.txt by #0 at /music/jazz, #0: same as /music/bebop; #5: same as /music/swing; t.txt by #2 at /music/jazz, #3: not this',
+      );
+
+      const p0 = chain.ids.p0 as string;
+      const p5 = chain.ids.p5 as string;
+      const at = (suggested: ReturnType<typeof suggestLens>) =>
+        `#/${link({ kind: 'place', place: { kind: 'path', words: ['music', 'jazz'] }, suggested })}`;
+      await load(page, chain, at(suggestLens({ principals: [p5, p0] } as never)), true);
+      const synonyms = topic(page).locator('[data-section="synonyms"]');
+      await expect(synonyms.locator('.efs-synonym')).toHaveCount(1, { timeout: 30_000 });
+      await settled(page);
+      await expect(synonyms.locator('.efs-synonym')).toContainText('/music/bebop');
+      await expect(synonyms).not.toContainText('swing');
+      const merged = topic(page).locator('wa-switch.efs-topic-merged');
+      await expect(merged).toHaveAttribute('disabled', '');
+      await expect(topic(page).locator('.efs-topic-merged-link')).toHaveText(
+        "This link's view shows this tag's own list only.",
+      );
+      await expect(topic(page).locator('.efs-lens-curators')).toHaveText(
+        "This link's view chose which entries show. Names, synonyms and the tags that mean the same come from your own view.",
+      );
+      chain.step(
+        "#/@[#5, #0]/music/jazz/: Same as lists #0's /music/bebop, never #5's /music/swing; the merge is off, said; the curators line",
+      );
+
+      // A link's view ending in everyone: #3 isn't a named author, so its "not this" hides nothing.
+      await load(page, chain, at(suggestLens({ principals: [p5, 'everyone'] } as never)), false);
+      const pub = topic(page).locator('[data-section="public"] .efs-topic-row');
+      await expect(pub.filter({ hasText: 't.txt' })).toHaveCount(1, { timeout: 30_000 });
+      await settled(page);
+      await expect(pub.filter({ hasText: 't.txt' })).toHaveCount(1);
+      chain.step("#/@[#5, everyone]/music/jazz/: t.txt shows; #3's not-this hides nothing");
     } finally {
       await chain.finish();
     }

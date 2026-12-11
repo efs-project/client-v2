@@ -460,6 +460,10 @@ export class EfsFilesWord extends EfsElement {
   #curators(place: PlaceLink, t: Translator['t']) {
     const efs = verifiedEfs(this.host.reader.get());
     if (!efs || this.#view.get() === 'raw') return nothing;
+    // Under a link's Lens: what the link chose, and what stays the reader's (PM 2026-12-11).
+    if (place.lens) {
+      return html`<p class="efs-quiet efs-lens-curators">${t('files.lens.curatorsLink')}</p>`;
+    }
     const reader = readerOf(this.host);
     const lens = tagLens(efs, place.lens, reader);
     const who = curatorsOf(efs, lens, reader, this.host.names.get(), t('files.lens.you'));
