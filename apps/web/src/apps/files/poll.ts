@@ -54,6 +54,7 @@ import {
   gateCopy,
   gateSentence,
   loadBiomapper,
+  outcomeGoes,
   type PollView,
   pollFacts,
   pollNotice,
@@ -224,9 +225,13 @@ export class EfsFilesPoll extends EfsElement {
       this.efs && this.file ? `${this.file.subject}|${voter ?? ''}|${counts}|${lens}` : undefined;
     if (key === this.#readKey) return;
     // Another poll: the last action and its lock belong to the poll they were for.
-    if (this.#readKey?.split('|')[0] !== this.file?.subject) {
+    const [wasPoll, wasVoter] = this.#readKey?.split('|') ?? [];
+    if (wasPoll !== this.file?.subject) {
       this.#setAction({ phase: 'idle' });
       this.#confirmed = undefined;
+    } else if (outcomeGoes(this.#action.get().phase, wasVoter, voter)) {
+      // Another account: what was said to the one before isn't said to it.
+      this.#setAction({ phase: 'idle' });
     }
     this.#recheck.set('idle');
     this.#readKey = key;

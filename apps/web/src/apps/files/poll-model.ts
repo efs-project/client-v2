@@ -526,3 +526,17 @@ export function sendOutcome(
       return { message: 'files.poll.ambiguous', variant: 'warning', reread: false, locked: true };
   }
 }
+
+/**
+ * Whether what the poll says after a vote (its outcome: "Your vote is counted on …") goes when
+ * the poll is read again: it was said to the account that voted, so another account (or none)
+ * no longer hears it (PM 2026-12-10: the Deployer, who can't vote, still saw the last account's
+ * green outcome). A vote in progress is never cut; another poll clears everything already.
+ */
+export function outcomeGoes(
+  phase: string,
+  wasVoter: string | undefined,
+  voter: string | undefined,
+): boolean {
+  return phase === 'said' && (wasVoter ?? '') !== (voter ?? '');
+}
