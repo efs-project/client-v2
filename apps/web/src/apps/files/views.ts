@@ -689,10 +689,7 @@ export class EfsFilesView extends EfsElement {
     const editing = this.#editing.get();
     return html`<nav class="efs-pathbar" aria-label=${t('files.location.label')}>
         ${editing ? this.#editor(editing) : this.#atRest()}
-        <div class="efs-pathbar-end">
-          <!-- The lens control ("View: …", another builder's) goes here: the bar's inline end, at
-               rest and editing alike. app.css hides this box while it is empty. -->
-        </div>
+        <div class="efs-pathbar-end">${this.host.viewControl()}</div>
       </nav>
       ${this.#suggested()}`;
   }

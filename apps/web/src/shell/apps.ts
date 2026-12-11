@@ -253,6 +253,12 @@ export interface AppHost {
   /** The person's view: "Add to my view" beside an account (LensHost). */
   readonly lens: LensHost;
   /**
+   * The shell's view control ("whose view this is", and its editor: shell/lens-control.ts), as a
+   * template for an app's location bar to render at its inline end. An app whose mount sets
+   * `placesViewControl` renders it there; otherwise the shell keeps it in its own location row.
+   */
+  viewControl(): unknown;
+  /**
    * Adds the named public gateways of `kind` to the selected network's list, saved as the
    * person's setting (shown and changeable in Settings). Only ever from the person's own click.
    */
@@ -306,8 +312,13 @@ export const PANE_REVEAL_EVENT = 'efs-pane-reveal';
 export interface AppMount {
   readonly views: ReadonlyMap<string, ViewDescriptor>;
   readonly defaultLayout: PaneLayout;
-  /** Slotted into the shell's subheader (the File Browser's breadcrumb goes here). */
+  /** Slotted into the shell's subheader (the File Browser's path bar goes here). */
   readonly location?: HTMLElement;
+  /**
+   * The `location` renders the shell's view control itself (AppHost.viewControl, the File
+   * Browser's path bar at its inline end), so the shell doesn't put a second one beside it.
+   */
+  readonly placesViewControl?: true;
   /** Slotted into the shell's navigation region (the File Browser's tree goes here). */
   readonly navigation?: HTMLElement;
   /**

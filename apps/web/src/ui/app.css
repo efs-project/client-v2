@@ -152,9 +152,14 @@ efs-files-view .efs-suggested-not-applied {
   overflow-wrap: anywhere;
 }
 
-/* The lens control's place ("View: …", views.ts): nothing until it holds something. */
-.efs-pathbar-end:empty {
-  display: none;
+/* The shell's view control at the bar's inline end (views.ts), at rest and editing alike: it
+   gives way to the path (its names cut to fit) and never pushes the bar past the screen. */
+.efs-pathbar-end {
+  display: flex;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  min-inline-size: 0;
+  max-inline-size: min(24rem, 40%);
 }
 
 /* Editing: the input takes the row, Go beside it; the label is for screen readers only. */
@@ -509,7 +514,8 @@ html {
 }
 
 /* ---------- the view control (shell/lens-control.ts) ---------- */
-/* A compact chip at the location row's inline end: whose view this is, by name, cut to fit. */
+/* A compact chip at the path bar's inline end (or the location row's, for an app without one):
+   whose view this is, by name, cut to fit. */
 efs-lens-control {
   display: contents;
 }

@@ -542,6 +542,18 @@ export class EfsShell extends EfsElement {
     },
   };
 
+  /**
+   * The view control, rendered where the app's location bar puts it (its inline end), else in the
+   * shell's location row: one element, one editor (its dialog is never moved while open).
+   */
+  #viewControl() {
+    return html`<efs-lens-control
+      class="efs-lens-control"
+      .model=${this.#lensModel}
+      .translator=${this.translator}
+    ></efs-lens-control>`;
+  }
+
   #openLens(): void {
     this.querySelector<EfsLensControl>('efs-lens-control')?.open();
   }
@@ -623,6 +635,7 @@ export class EfsShell extends EfsElement {
       saving: this.#saving(),
       names: this.#names,
       lens: this.#lensHost(),
+      viewControl: () => this.#viewControl(),
       plainViews: this.#plainViews,
       setPlainView: async (folder, plain) => {
         const now = this.os.network.get();
@@ -944,11 +957,7 @@ export class EfsShell extends EfsElement {
               : nothing
           }
           ${mount?.location ?? nothing}
-          <efs-lens-control
-            class="efs-lens-control"
-            .model=${this.#lensModel}
-            .translator=${this.translator}
-          ></efs-lens-control>
+          ${mount?.placesViewControl ? nothing : this.#viewControl()}
         </div>
         ${
           mount?.navigation
