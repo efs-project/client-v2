@@ -28,7 +28,8 @@ export interface PollSource {
 }
 
 /**
- * Who asked: the poll entry's author as the app names an address (a dev account's name beside its
+ * A poll's people as the app names an address (who asked: the poll's publisher; and whose entry
+ * shows it here, when that is someone else) (a dev account's name beside its
  * short address, else the short address). One call, so a better name source later is one change.
  */
 export function askerName(
@@ -92,7 +93,8 @@ export class EfsFilesGovernance extends EfsElement {
           .file=${s.poll.file}
           .lens=${s.lens}
           .name=${s.poll.name}
-          .asked=${askerName(s.efs, s.poll.author, names)}
+          .nameOf=${(principal: string) => askerName(s.efs, principal, names)}
+          .shownBy=${s.poll.author}
           .decides=${s.poll.decides}
           .onWinner=${
             s.poll.decides === 'look'
