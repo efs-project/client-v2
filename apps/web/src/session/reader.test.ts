@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { EffectiveNetwork } from '../platform/settings/model.ts';
-import { openReader, withLensList } from './reader.ts';
+import { openReader, siteLensOf, withLensList } from './reader.ts';
 
 const BASE = 'https://site.example/app/';
 
@@ -176,5 +176,56 @@ describe('withLensList', () => {
     expect(withLensList(doc, undefined)).toBe(doc);
     expect(withLensList(doc, [])).toBe(doc);
     expect(withLensList('x', [a])).toBe('x');
+  });
+});
+
+describe("the person's own view (lens editor): yours > site > deployment", () => {
+  const site = `0x${'ab'.repeat(20)}`;
+  const mine = [`0x${'11'.repeat(32)}`, `0x${'22'.repeat(32)}`];
+  const doc = { defaultLensPrincipals: ['0x01'] };
+  const principals = (out: unknown) =>
+    (out as { defaultLensPrincipals: string[] }).defaultLensPrincipals;
+
+  it("replaces this site's whole view: the site's list and the deployment's own", () => {
+    expect(principals(withLensList(doc, [site], mine))).toEqual(mine);
+    expect(principals(withLensList(doc, undefined, mine))).toEqual(mine);
+    // Empty is a choice: nobody but you and each place's owner.
+    expect(principals(withLensList(doc, [site], []))).toEqual([]);
+  });
+
+  it("without one, the site's list then the deployment's; without that, the deployment's", () => {
+    const both = principals(withLensList(doc, [site], undefined));
+    expect(both).toHaveLength(2);
+    expect(both[0]?.toLowerCase()).toContain(site.slice(2));
+    expect(both[1]).toBe('0x01');
+    expect(principals(withLensList(doc, undefined, undefined))).toEqual(['0x01']);
+  });
+
+  it("siteLensOf is this site's view, lowercase and each once, whatever the person chose", () => {
+    const out = siteLensOf({ defaultLensPrincipals: ['0xAA', '0xaa'] }, [site]);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toContain(site.slice(2));
+    expect(out[1]).toBe('0xaa');
+    expect(siteLensOf('x', [site])).toEqual([]);
+  });
+
+  it('opens the SDK with the person’s list as its default Lens, and Reset’s view beside it', async () => {
+    const own = [`0x${'f3'.repeat(32)}`];
+    const doc = readFileSync(
+      `${dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'))}/fixtures/rpc/deployment.json`,
+      'utf8',
+    );
+    const opened = await openReader(
+      { ...network(), myLens: own },
+      BASE,
+      new AbortController().signal,
+      respond(doc),
+    );
+    expect(opened.status).toBe('READY');
+    if (opened.status !== 'READY') return;
+    expect(opened.efs.lens.default.principals.map((p) => p.toLowerCase())).toEqual(own);
+    const deployment = (JSON.parse(doc) as { defaultLensPrincipals: string[] })
+      .defaultLensPrincipals;
+    expect(opened.siteLens).toEqual(deployment.map((p) => p.toLowerCase()));
   });
 });

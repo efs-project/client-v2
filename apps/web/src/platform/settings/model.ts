@@ -175,6 +175,48 @@ export interface NetworkOverrides {
    * only: nothing on chain, no wallet.
    */
   readonly plainViews?: readonly string[];
+  /**
+   * The person's own view on this network (the lens editor, docs/design/lens-editor.md): principal
+   * ids (0x and 64 hex, lowercase), first wins, as the SDK gives them (a row's author,
+   * `efs.lens.principalOf` of a typed address). It replaces this site's default view (the site's
+   * lens list and the deployment's own default Lens) until "Reset to this site's view" removes it.
+   * Empty is a choice too: nobody's view but yours and each place's owner. Local only.
+   */
+  readonly lens?: readonly string[];
+}
+
+const PRINCIPAL_TEXT = /^0x[0-9a-f]{64}$/i;
+
+/**
+ * A person's own lens list as stored: principal ids, each once (lowercase), at most MAX_LENS_LIST.
+ * Undefined when it isn't one (a list with anything else in it is refused whole, never trimmed, so
+ * a broken import never reorders someone's view).
+ */
+export function readMyLens(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_LENS_LIST) return undefined;
+  if (!value.every((p) => typeof p === 'string' && PRINCIPAL_TEXT.test(p))) return undefined;
+  return [...new Set((value as string[]).map((p) => p.toLowerCase()))];
+}
+
+/**
+ * `settings` with the person's own lens list for network `id` set to `list` (validated as stored),
+ * or removed (`undefined`: back to this site's view). A list that isn't one is a RangeError.
+ */
+export function withMyLens(
+  settings: UserSettings,
+  id: string,
+  list: readonly string[] | undefined,
+): UserSettings {
+  const { lens: _was, ...others } = settings.network.overrides[id] ?? {};
+  const next = list === undefined ? undefined : readMyLens(list);
+  if (list !== undefined && next === undefined) throw new RangeError('not a lens list');
+  return {
+    ...settings,
+    network: {
+      ...settings.network,
+      overrides: { ...settings.network.overrides, [id]: next ? { ...others, lens: next } : others },
+    },
+  };
 }
 
 /** The most folders kept in plain view per network; the oldest are dropped past it. */
@@ -821,6 +863,12 @@ function readOverrides(value: unknown, issues: SettingsIssue[]): Record<string, 
         issues.push({ at: [...here, 'plainViews'], kind: 'invalidValue' });
       if (plain && plain.length > 0) entry.plainViews = plain;
     }
+    if (raw.lens !== undefined) {
+      // Refused whole (and said), so the site's view applies: never trimmed into another order.
+      const mine = readMyLens(raw.lens);
+      if (mine) entry.lens = mine;
+      else issues.push({ at: [...here, 'lens'], kind: 'invalidValue' });
+    }
     out[id] = entry;
   }
   return out;
@@ -1206,6 +1254,11 @@ export interface EffectiveNetwork {
   readonly swarmGateways: readonly Endpoint[];
   /** The person's Swarm upload node, when they set one (Settings → Swarm uploads). */
   readonly swarmUpload?: SwarmUploadSetting;
+  /**
+   * The person's own view (principal ids, first wins), when they chose one in the lens editor: it
+   * replaces this site's default view (`definition.lensList` and the deployment's own) for them.
+   */
+  readonly myLens?: readonly string[];
   /** Which lists the user replaced, so the UI can offer "reset to defaults". */
   readonly customized: { readonly rpcs: boolean; readonly gateways: boolean };
 }
@@ -1268,6 +1321,7 @@ export function effectiveNetwork(
     arweaveGateways: enabled(overrides.arweaveGateways ?? definition.arweaveGateways),
     swarmGateways: enabled(overrides.swarmGateways ?? definition.swarmGateways),
     ...(overrides.swarmUpload ? { swarmUpload: overrides.swarmUpload } : {}),
+    ...(overrides.lens ? { myLens: overrides.lens } : {}),
     customized: {
       rpcs: overrides.rpcs !== undefined,
       gateways:

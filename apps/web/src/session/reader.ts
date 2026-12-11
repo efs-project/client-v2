@@ -20,14 +20,35 @@ import type { EffectiveNetwork, Endpoint } from '../platform/settings/model.ts';
  * document's own principals. The SDK turns each address into its principal (keyPrincipal) and keeps
  * each once. A document that isn't an object is handed on as it is, for the SDK to refuse.
  */
-export function withLensList(deployment: unknown, list: readonly string[] | undefined): unknown {
-  if (!list?.length || typeof deployment !== 'object' || deployment === null) return deployment;
+export function withLensList(
+  deployment: unknown,
+  list: readonly string[] | undefined,
+  mine?: readonly string[],
+): unknown {
+  if (typeof deployment !== 'object' || deployment === null) return deployment;
   const doc = deployment as Record<string, unknown>;
+  // The person's own view (the lens editor) replaces the site's whole default, the deployment's own
+  // principals included: their list is exactly whose view they read (docs/design/lens-editor.md).
+  if (mine) return { ...doc, defaultLensPrincipals: [...mine] };
+  if (!list?.length) return deployment;
   const own = Array.isArray(doc.defaultLensPrincipals) ? doc.defaultLensPrincipals : [];
   return {
     ...doc,
     defaultLensPrincipals: [...list.map((a) => keyPrincipal(a as `0x${string}`)), ...own],
   };
+}
+
+/**
+ * This site's view as principal ids, without the person's own list: the site's lens list, then the
+ * deployment's own default Lens, each once (lowercase), as the SDK would read it. What the lens
+ * editor offers as "Reset to this site's view".
+ */
+export function siteLensOf(deployment: unknown, list: readonly string[] | undefined): string[] {
+  const doc = withLensList(deployment, list) as { defaultLensPrincipals?: unknown } | null;
+  const raw = Array.isArray(doc?.defaultLensPrincipals) ? doc.defaultLensPrincipals : [];
+  return [
+    ...new Set(raw.filter((p): p is string => typeof p === 'string').map((p) => p.toLowerCase())),
+  ];
 }
 
 /** Deployment documents are small JSON; anything larger is refused unread. */
@@ -47,7 +68,12 @@ export const ALLOWED_LOCATION_SCHEMES: readonly string[] = [
 ];
 
 export type ReaderOpen =
-  | { readonly status: 'READY'; readonly efs: Efs }
+  | {
+      readonly status: 'READY';
+      readonly efs: Efs;
+      /** This site's view without the person's own list (siteLensOf): the editor's Reset. */
+      readonly siteLens?: readonly string[];
+    }
   /** The deployment document could not be fetched (offline, 404, too large, not JSON). */
   | { readonly status: 'DEPLOYMENT_UNAVAILABLE' }
   /** The SDK rejected the document (not efs-deployment/1, or inconsistent). */
@@ -130,7 +156,7 @@ export async function openReader(
           }
         : {}),
       rpcs: network.rpcs.map((e) => (e.label ? { url: e.url, label: e.label } : { url: e.url })),
-      deployment: withLensList(deployment, network.definition.lensList),
+      deployment: withLensList(deployment, network.definition.lensList, network.myLens),
       gateways: {
         // Each carrier's list, under the SDK's own key for it (the same names: carriers.ts). A
         // gateway the person names is trusted app config: the SDK never widens what a record's
@@ -147,8 +173,8 @@ export async function openReader(
   } catch (error) {
     if (error instanceof EfsFault && error.code === 'MISUSE')
       return { status: 'DEPLOYMENT_INVALID' };
-    // LIMIT at creation is the default Lens's size: only the site's lens list can push it over.
-    const listed = network.definition.lensList?.length ?? 0;
+    // LIMIT at creation is the default Lens's size: only a lens list (the person's or the site's) can.
+    const listed = network.myLens?.length ?? network.definition.lensList?.length ?? 0;
     if (error instanceof EfsFault && error.code === 'LIMIT' && listed > 0)
       return { status: 'LENS_LIST_TOO_LONG', listed };
     throw error;
@@ -170,5 +196,5 @@ export async function openReader(
       actual: efs.deployment.ledger.toLowerCase(),
     };
   }
-  return { status: 'READY', efs };
+  return { status: 'READY', efs, siteLens: siteLensOf(deployment, network.definition.lensList) };
 }
