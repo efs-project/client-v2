@@ -15,8 +15,16 @@ describe('outcomeGoes: a vote outcome is said to the account that voted', () => 
     expect(outcomeGoes('said', EDITOR, EDITOR)).toBe(false);
   });
 
-  it('never cuts a vote in progress', () => {
-    for (const phase of ['planning', 'review', 'switching', 'sending', 'idle'])
+  it('retires an old review before asking the new account to switch or send', () => {
+    for (const phase of ['planning', 'review', 'switching']) {
+      expect(outcomeGoes(phase, EDITOR, DEPLOYER)).toBe(true);
+      expect(outcomeGoes(phase, EDITOR, undefined)).toBe(true);
+      expect(outcomeGoes(phase, EDITOR, EDITOR)).toBe(false);
+    }
+  });
+
+  it('does not abandon a vote already with the wallet', () => {
+    for (const phase of ['sending', 'idle'])
       expect(outcomeGoes(phase, EDITOR, DEPLOYER)).toBe(false);
   });
 });

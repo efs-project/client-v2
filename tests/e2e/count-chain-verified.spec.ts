@@ -799,6 +799,7 @@ test('a refused account that voted keeps Take back (no Vote or Change); a re-rea
     await press(retract);
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
+    await expect(review.locator('.efs-poll-cost')).toContainText(/Humanode mainnet.*real funds/);
     chain.step('A re-read in flight, then Take back: the review opens');
 
     // The held read comes back: it never changes what is under the review.
