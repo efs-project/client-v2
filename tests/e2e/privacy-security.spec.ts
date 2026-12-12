@@ -169,6 +169,7 @@ test('only the expected custom elements are registered', async ({ page }) => {
     'efs-files-listing',
     'efs-files-overview',
     'efs-files-poll',
+    'efs-files-poll-row',
     'efs-files-poll-start',
     'efs-files-preview',
     'efs-files-removed',

@@ -23,6 +23,7 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
 import { chooseView, entries, openRootAsGuest, row, viewButton } from './folder-support.ts';
 import { pick, press } from './press.ts';
+import { quiet } from './quiet.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 /** The seed's curators (anvil #1 and #3): the site's lens list, as `pnpm demo:humanode` sets it. */
@@ -205,8 +206,10 @@ test('a ;view link draws its View from the first frame; a poll link never says "
     await page.setViewportSize({ width: 1512, height: 860 });
     await page.goto('./#/humanode/;governance');
     await booted(page);
-    await settled(page);
     await expect(row(page, 'featured.poll.json')).toBeVisible();
+    // Every read answered and the RPC quiet before the next link: a read still out when the page
+    // moves on is made or not by timing (Firefox and WebKit replays missed them).
+    await quiet(page, chain);
     expect(
       await page.evaluate(() => (window as unknown as { checkedViews: string[] }).checkedViews),
     ).toEqual(['governance']);
@@ -214,13 +217,14 @@ test('a ;view link draws its View from the first frame; a poll link never says "
 
     // A poll's link, loaded fresh: the poll, with no "Opening the file…" first.
     await page.goto('./#/humanode/featured.poll.json;governance');
+    await quiet(page, chain);
     await page.reload();
     await booted(page);
     const poll = page
       .locator('efs-files-poll')
       .filter({ hasText: 'Which project should the library feature first?' });
     await expect(poll).toBeVisible();
-    await settled(page);
+    await quiet(page, chain);
     // Its heading: the kind line above its title (a poll's is its question, from the place's
     // one poll read); the pane named for assistive tech.
     await expect(page.locator('.efs-selected-head .efs-selected-kind')).toContainText('Poll');

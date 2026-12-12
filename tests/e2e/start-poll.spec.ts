@@ -348,8 +348,12 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     // the screen, every field within it, and nothing scrolls sideways.
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 720 });
+      // At both widths the panes are tabs: wait for them (a resize redraws the host), then Data.
+      // A non-waiting check here left the Wiki in front on a fast replay, its View bar hidden.
       const dataTab = page.getByRole('tab', { name: 'Data' });
-      if (await dataTab.isVisible()) await press(dataTab);
+      await expect(dataTab).toBeVisible();
+      await press(dataTab);
+      await expect(dataTab).toHaveAttribute('aria-selected', 'true');
       await startPoll(page);
       await press(form(page).locator('wa-radio.efs-poll-start-decides-nothing'));
       const panel = await form(page).locator('wa-input.efs-poll-start-question').boundingBox();

@@ -451,6 +451,13 @@ test('320 × 568, fresh boot: a control focused just under the sticky stack afte
   await expect(page.locator('efs-pane-host wa-tab', { hasText: 'Data' })).toHaveAttribute('active');
   const open = page.locator('efs-files-listing .efs-entry .efs-entry-open').nth(2);
   await expect(open).toBeVisible();
+  // Room to scroll it under the stack whatever the listing's length: recording, the root lists
+  // what the shared chain holds by then (four files, not the transcript's folders), and the page
+  // ended before the third row could reach the stack (72.5 px short). The test is the stack's
+  // scroll padding, not the listing's length.
+  await page.evaluate(() => {
+    document.body.style.paddingBlockEnd = '100vh';
+  });
   await frames(page);
   const { top, bottom } = await focusUnderStack(page, open);
   expect(top).toBeGreaterThanOrEqual(bottom);
