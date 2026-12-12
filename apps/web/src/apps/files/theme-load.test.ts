@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { from } from './view-load.ts';
+import { from } from './theme-load.ts';
 
 describe('where a view reads a relative path from', () => {
   const folder = { kind: 'folder', directory: `0x${'ab'.repeat(32)}` } as const;

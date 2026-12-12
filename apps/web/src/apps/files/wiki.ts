@@ -1,6 +1,5 @@
 // The Wiki pane: the folder on screen's README.md, formatted (the EFS Markdown subset), as a git
-// repository shows its README, in the folder's own area (efs-files-folder-view), where the theme
-// its poll chose applies. Shown only while the folder has a README (James, 2026-12-10: dedicated
+// repository shows its README, in the folder's own area (efs-files-folder-view). Shown only while the folder has a README (James, 2026-12-10: dedicated
 // panes for anything important; panes with nothing to show are not shown).
 //
 // - The README is the folder's own entry named README.md (else readme.md, any case), found in the
@@ -10,8 +9,9 @@
 // - It reads nothing until the person browses (the listing publishes nothing before that).
 // - Links: https: opens apart; an EFS object or revision link (parsed by the SDK) opens in the
 //   app; anything else (topic and home paths included, which plain words can be) is text.
-// - The theme: the winner of the folder's view poll, handed over by the Governance pane through
-//   its setting's sink (governance.ts `settings.look`); this pane never reaches into the poll.
+// - The theme: the winner of the folder's look poll, read by look.ts and applied by the shell to
+//   the whole area around the panes; this pane only says what was chosen, and the reason when it
+//   can't be used, in one line under its heading, with the Plain view switch in its header.
 // - The front page: the winner of the folder's `wiki.poll.json` (`settings['front-page']`), a
 //   revision of a Markdown file, shown in the README's place through the README's own read and
 //   formatting, with one line above it in chrome saying it was chosen by vote (front-page.ts). A
@@ -43,9 +43,9 @@ import {
   holdLastPage,
   type PageRead,
   pageToRead,
-  placeWinner,
 } from './front-page.ts';
 import { type PlaceOutcome, pollIdentity } from './governance.ts';
+import type { LookState } from './look.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
@@ -59,18 +59,14 @@ import { type PreviewReads, runPreview } from './preview-model.ts';
 import { placeName, readmeWritable, writeReadme } from './readme-write.ts';
 import { fileLink, parentLink } from './target.ts';
 import type { PlaceLink } from './topic.ts';
-import { loadView } from './view-load.ts';
 import type { PlainWhy } from './view-model.ts';
 
-/** Each reason a chosen view is shown plain, said in a plain sentence before its code. */
-const PLAIN_WHY: Readonly<Record<PlainWhy, MessageId>> = {
-  'settings-unreadable': 'files.view.reason.settingsUnreadable',
-  'settings-unknown': 'files.view.reason.settingsUnknown',
-  'settings-invalid': 'files.view.reason.settingsInvalid',
-  'no-theme': 'files.view.reason.noTheme',
+/** Each reason a chosen theme is shown plain, said in a plain sentence before its code. */
+const PLAIN_WHY: Readonly<Record<Exclude<PlainWhy, 'theme-contrast'>, MessageId>> = {
   'theme-unreadable': 'files.view.reason.themeUnreadable',
   'theme-too-large': 'files.view.reason.themeTooLarge',
-  'theme-not-text': 'files.view.reason.themeNotText',
+  'theme-unknown': 'files.view.reason.themeUnknown',
+  'theme-invalid': 'files.view.reason.themeInvalid',
 };
 
 const loadReads = async (): Promise<PreviewReads> => {
@@ -85,17 +81,8 @@ type Readme =
   /** Found, but not shown: too large, not verified text, or not readable now. */
   | { readonly phase: 'not-shown'; readonly why: 'too-large' | 'not-text' | 'unavailable' };
 
-/** The view the folder's poll chose: being read, applied, or plain with why. */
-type FolderViewState =
-  | { readonly phase: 'none' }
-  | { readonly phase: 'loading'; readonly label: string }
-  | {
-      readonly phase: 'themed';
-      readonly label: string;
-      readonly sheet: CSSStyleSheet;
-      readonly dropped: number;
-    }
-  | { readonly phase: 'plain'; readonly label: string; readonly why: PlainWhy };
+/** The theme the folder's poll chose: being read, applied, or plain with why (look.ts). */
+type FolderViewState = LookState;
 
 type Page = Extract<ListingState, { phase: 'page' }>;
 
@@ -155,6 +142,8 @@ export class EfsFilesWiki extends EfsElement {
    * `settingFor` only. Nothing here reads the listing or a DataType for a setting.
    */
   declare settings: PlaceSettings | undefined;
+  /** The theme the folder's look poll chose (look.ts), for the folder on screen. */
+  declare look: ReadonlySignal<LookState> | undefined;
   /**
    * Shows a setting's poll in the Governance pane: the place's own link, with that pane brought to
    * the front (entry.ts). Undefined: the link only.
@@ -171,15 +160,9 @@ export class EfsFilesWiki extends EfsElement {
   /** Bumped when a save of the README lands, so it is read again. */
   #generation = state(0);
   #synced = new Set<string>();
-  /** The chosen view, read for `key` (view-load.ts). */
-  #view = state<FolderViewState>({ phase: 'none' });
-  #viewKey: string | undefined;
-  #viewRun: AbortController | undefined;
-  /** The folder the view was read for: a new winner there keeps the theme while it is read. */
-  #viewHere: string | undefined;
   /** The plain-view switch is being saved (a local setting). */
   #savingPlain = state(false);
-  /** prefers-reduced-motion: reduce, followed live (a change reads the theme again). */
+  /** prefers-reduced-motion: reduce, followed live (no smooth scroll under it). */
   #reduceMotion = state(false);
   /** The front page the folder's poll chose, read for `#pageKey` (front-page.ts). */
   #frontRead = state<PageRead | undefined>(undefined);
@@ -239,61 +222,6 @@ export class EfsFilesWiki extends EfsElement {
     motion.addEventListener('change', () => this.#reduceMotion.set(motion.matches), {
       signal: scope.signal,
     });
-    // The poll's winner, for the folder on screen: its settings, then its theme.
-    effect(scope, () => {
-      const reduceMotion = this.#reduceMotion.get();
-      const efs = verifiedEfs(this.host.reader.get());
-      const s = this.#page();
-      const here = s ? parentKey(s.folder) : undefined;
-      const look = this.#setting(here, 'look');
-      // A stale winner (its poll's last read failed for now) still applies: no flash (placeWinner).
-      const won =
-        here && look?.status === 'poll' ? placeWinner(outcomeAt(look, here), here) : undefined;
-      const key = efs && won && here ? `${here}|${won.target}|${reduceMotion}` : undefined;
-      if (key === this.#viewKey) return;
-      this.#viewKey = key;
-      this.#viewRun?.abort();
-      if (!key || !efs || !won || !s) {
-        this.#viewHere = undefined;
-        queueMicrotask(() => this.#view.set({ phase: 'none' }));
-        return;
-      }
-      const run = new AbortController();
-      this.#viewRun = run;
-      const folder = s.folder;
-      const lens = look?.status === 'poll' ? look.source.lens : placeLens(efs, folder, undefined);
-      // A new winner for the same folder: its theme stays until the next one is read (no flash to
-      // the default look between); another folder starts with the spinner.
-      const hold = this.#viewHere === here && this.#view.get().phase === 'themed';
-      this.#viewHere = here;
-      if (!hold) queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
-      loadView({
-        efs,
-        target: won.target,
-        folder,
-        lens,
-        signal: run.signal,
-        reducedMotion: reduceMotion,
-      })
-        .then((v) => {
-          if (run.signal.aborted) return;
-          this.#view.set(
-            v.phase === 'themed'
-              ? {
-                  phase: 'themed',
-                  label: won.label,
-                  sheet: v.theme.sheet,
-                  dropped: v.theme.dropped,
-                }
-              : { phase: 'plain', label: won.label, why: v.why },
-          );
-        })
-        .catch((error: unknown) => {
-          if (run.signal.aborted) return;
-          console.error(error);
-          this.#view.set({ phase: 'plain', label: won.label, why: 'theme-unreadable' });
-        });
-    });
     // Brought into sight because the look changed (after a vote): the folder's area, if it is off
     // screen in this pane, is scrolled into view.
     this.addEventListener(PANE_REVEAL_EVENT, () => this.#showArea(), { signal: scope.signal });
@@ -313,7 +241,6 @@ export class EfsFilesWiki extends EfsElement {
     });
     scope.signal.addEventListener('abort', () => {
       this.#run?.abort();
-      this.#viewRun?.abort();
       this.#pageRun?.abort();
     });
   }
@@ -483,16 +410,20 @@ export class EfsFilesWiki extends EfsElement {
       if (front === 'reading' || front === undefined) return nothing;
       if (front !== 'poll') return this.#noFront(s);
     }
-    const view = this.#view.get();
+    const view = this.#view();
     const plain = this.host.plainViews.get().has(parentKey(s.folder));
-    const theme = view.phase === 'themed' && !plain ? view.sheet : undefined;
     // Chrome first (what the poll chose; the plain-view switch and Edit README are in the pane's
-    // header, headerActions), then the folder's own area, where only the theme applies. The area
-    // reads as the page (James, 2026-12-11: no frame, no caption): what confines the theme is its
-    // containment and the sanitizer, not a visible edge.
+    // header, headerActions), then the folder's own area.
     const front = this.#front();
     return html`${this.#viewBar(s, view, plain, front)}
-      <efs-files-folder-view .content=${this.#content(s, front)} .theme=${theme}></efs-files-folder-view>`;
+      <efs-files-folder-view .content=${this.#content(s, front)}></efs-files-folder-view>`;
+  }
+
+  /** The look's state for the folder on screen; another folder's (just left) counts as none. */
+  #view(): FolderViewState {
+    const v = this.look?.get() ?? { phase: 'none' };
+    const s = this.#page();
+    return v.phase !== 'none' && s && v.place === parentKey(s.folder) ? v : { phase: 'none' };
   }
 
   /**
@@ -544,7 +475,7 @@ export class EfsFilesWiki extends EfsElement {
    */
   #settingShown(s: Page, view: FolderViewState, front: FrontPage | undefined): boolean {
     const look =
-      view.phase !== 'none' && this.#setting(parentKey(s.folder), 'look')?.status === 'poll';
+      view.phase !== 'none' && this.#setting(parentKey(s.folder), 'theme')?.status === 'poll';
     const frontPoll = front !== undefined && !(front.show === 'readme' && front.why === undefined);
     return look || frontPoll;
   }
@@ -572,7 +503,7 @@ export class EfsFilesWiki extends EfsElement {
    */
   #plainSwitch(s: Page, front: FrontPage | undefined) {
     const t = this.host.translator.t.bind(this.host.translator);
-    if (!this.#settingShown(s, this.#view.get(), front)) return nothing;
+    if (!this.#settingShown(s, this.#view(), front)) return nothing;
     const folder = parentKey(s.folder);
     const plain = this.host.plainViews.get().has(folder);
     return html`<label class="efs-view-plain">
@@ -622,7 +553,7 @@ export class EfsFilesWiki extends EfsElement {
       plain: 'files.wiki.vote.plain',
       unusable: 'files.wiki.vote.unusable',
     };
-    const lookShown = decides === 'look' || this.#setting(folder, 'look')?.status === 'poll';
+    const lookShown = decides === 'theme' || this.#setting(folder, 'theme')?.status === 'poll';
     // The look the vote chose, by its choice's label, for tests and tools (the line names no choice).
     const lookLabel = view.phase === 'none' ? undefined : view.label;
     return html`<div
@@ -651,8 +582,8 @@ export class EfsFilesWiki extends EfsElement {
       </p>
       ${
         lookShown && view.phase === 'plain' && !plain
-          ? html`<p class="efs-quiet efs-view-why">
-              ${t(PLAIN_WHY[view.why])} ${t('files.view.why')}
+          ? html`<p class="efs-quiet efs-view-why" data-why=${view.why}>
+              ${this.#why(view)} ${t('files.view.why')}
               <code translate="no" dir="ltr">${view.why}</code>
             </p>`
           : lookShown && view.phase === 'themed' && view.dropped > 0 && !plain
@@ -683,15 +614,33 @@ export class EfsFilesWiki extends EfsElement {
       if (front.why === 'plain') return { decides, state: 'plain' };
       return { decides, state: front.why === 'page-unreadable' ? 'unusable' : 'failed' };
     }
-    const look = this.#setting(folder, 'look');
+    const look = this.#setting(folder, 'theme');
     if (look?.status !== 'poll' || view.phase === 'none') return undefined;
-    const decides = 'look' as const;
+    const decides = 'theme' as const;
     if (view.phase === 'loading') return { decides, state: 'reading' };
     if (plain) return { decides, state: 'plain' };
     if (view.phase === 'plain') return { decides, state: 'unusable' };
     const w = look.outcome;
     if (w?.phase === 'won' && w.stale) return { decides, state: 'stale', stale: w.stale };
     return { decides, state: w?.phase === 'won' ? byVotes(w.winner) : 'chosen' };
+  }
+
+  /** Why a chosen theme is shown plain, in a sentence: the floor's pair and ratio when it missed it. */
+  #why(view: Extract<FolderViewState, { phase: 'plain' }>) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    if (view.why === 'theme-contrast' && view.floor) {
+      const f = view.floor;
+      return t(
+        f.scheme === 'light'
+          ? 'files.view.reason.themeContrast.light'
+          : 'files.view.reason.themeContrast.dark',
+        { fg: f.fg, bg: f.bg, ratio: f.ratio, need: f.need },
+      );
+    }
+    if (view.why === 'theme-contrast') return t('files.view.reason.themeUnreadable');
+    return view.why === 'theme-invalid'
+      ? t('files.view.reason.themeInvalid', { at: view.at ?? '$' })
+      : t(PLAIN_WHY[view.why]);
   }
 
   /** A link to a setting's poll: the place's own link; pressed, the poll selected in Governance. */

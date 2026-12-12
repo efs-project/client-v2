@@ -29,7 +29,7 @@ describe('pollsAt', () => {
         name: VIEW_POLL,
         author: `0xa${VIEW_POLL.length}`,
         file: { kind: 'file', subject: `0x${VIEW_POLL}` },
-        decides: 'look',
+        decides: 'theme',
       },
     ]);
   });
@@ -64,7 +64,7 @@ describe('pollsAt', () => {
       'apple.poll.json',
       'zebra.poll.json',
     ]);
-    expect(polls.map((p) => p.decides)).toEqual(['look', undefined, undefined, undefined]);
+    expect(polls.map((p) => p.decides)).toEqual(['theme', undefined, undefined, undefined]);
   });
 
   it('wiki.poll.json is the front-page poll: after the look, before the plain polls', () => {
@@ -75,7 +75,7 @@ describe('pollsAt', () => {
       row('Wiki.poll.json'),
     ]);
     expect(polls.map((p) => [p.name, p.decides])).toEqual([
-      [VIEW_POLL, 'look'],
+      [VIEW_POLL, 'theme'],
       [WIKI_POLL, 'front-page'],
       ['Wiki.poll.json', undefined],
       ['apple.poll.json', undefined],
@@ -84,12 +84,12 @@ describe('pollsAt', () => {
 
   it('one table row per setting: its exact name, what it sets and what its winner does', () => {
     expect(SETTING_POLLS.map((s) => [s.decides, s.name])).toEqual([
-      ['look', VIEW_POLL],
+      ['theme', VIEW_POLL],
       ['front-page', WIKI_POLL],
     ]);
     expect(settingPoll('front-page').sets).toBe('files.poll.sets.frontPage');
     expect(settingPoll('front-page').does).toBe('files.poll.does.frontPage');
-    expect(pollWords('look').effect.now).toBe('files.poll.effect.look.now');
+    expect(pollWords('theme').effect.now).toBe('files.poll.effect.look.now');
     // A plain poll sets nothing: its words never say it applies.
     expect(pollWords(undefined)).toBe(PLAIN_POLL);
     expect(settingRow([row('README.md'), row(WIKI_POLL)], 'front-page')?.name).toBe(WIKI_POLL);

@@ -82,18 +82,18 @@ describe('pollFacts: who can vote (by the gate label), what it decides, standing
       currentGeneration,
     }) as const;
   it('says who can vote for each label kind', () => {
-    expect(pollFacts(verified(true), 'look').who).toBe('files.poll.who.verified');
-    expect(pollFacts(verified(false), 'look').who).toBe('files.poll.who.verifiedEarlier');
-    expect(pollFacts({ label: 'TEST', kind: 'eligibility', name: 'x' }, 'look').who).toBe(
+    expect(pollFacts(verified(true), 'theme').who).toBe('files.poll.who.verified');
+    expect(pollFacts(verified(false), 'theme').who).toBe('files.poll.who.verifiedEarlier');
+    expect(pollFacts({ label: 'TEST', kind: 'eligibility', name: 'x' }, 'theme').who).toBe(
       'files.poll.who.test',
     );
-    expect(pollFacts({ label: 'CUSTOM' } as never, 'look').who).toBe('files.poll.who.custom');
-    expect(pollFacts({ label: 'UNKNOWN', reason: { code: 'X' } } as never, 'look').who).toBe(
+    expect(pollFacts({ label: 'CUSTOM' } as never, 'theme').who).toBe('files.poll.who.custom');
+    expect(pollFacts({ label: 'UNKNOWN', reason: { code: 'X' } } as never, 'theme').who).toBe(
       'files.poll.who.unknown',
     );
   });
   it('a setting poll’s leader applies now; a plain poll’s only leads', () => {
-    expect(pollFacts(verified(true), 'look')).toEqual({
+    expect(pollFacts(verified(true), 'theme')).toEqual({
       who: 'files.poll.who.verified',
       standing: 'files.poll.standing',
     });
@@ -128,7 +128,7 @@ describe('the facts carry what the gate sentence said, once (PM 2026-12-10)', ()
   it('who verifies: the mark beside the title and the who line name Humanode Biomapper', () => {
     expect(text(gateCopy(verified(true)).mark)).toContain('Humanode Biomapper');
     for (const current of [true, false]) {
-      const who = text(pollFacts(verified(current), 'look').who) ?? '';
+      const who = text(pollFacts(verified(current), 'theme').who) ?? '';
       expect(who).toContain("Humanode's Biomapper");
       expect(who).toContain('one counted vote per verified account');
       // Never an unqualified "every human".
@@ -136,11 +136,11 @@ describe('the facts carry what the gate sentence said, once (PM 2026-12-10)', ()
     }
   });
   it('an earlier generation: the who line says so', () => {
-    expect(text(pollFacts(verified(false), 'look').who)).toContain('(an earlier generation)');
-    expect(text(pollFacts(verified(true), 'look').who)).toContain('(this generation)');
+    expect(text(pollFacts(verified(false), 'theme').who)).toContain('(an earlier generation)');
+    expect(text(pollFacts(verified(true), 'theme').who)).toContain('(this generation)');
   });
   it('a test poll: the who line says its votes are not people', () => {
-    expect(text(pollFacts(test, 'look').who)).toContain('its votes are not people');
+    expect(text(pollFacts(test, 'theme').who)).toContain('its votes are not people');
   });
   it('a plain poll’s facts never say applies, shown or look', () => {
     for (const gate of [verified(true), verified(false), test, custom, unknown]) {

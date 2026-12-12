@@ -27,8 +27,15 @@ import { type PollDecides, SETTING_POLLS } from './polls.ts';
 /** A setting a place can have. */
 export type SettingKey = PollDecides;
 
-/** The entry that decides a setting at a place: a setting poll, and the Lens it is read in. */
+/**
+ * The entry that decides a setting at a place: a setting poll, the Lens it is read in, and where
+ * it is (the place itself, or for a setting that inherits, the nearest folder above with one).
+ */
 export interface SettingSource {
+  /** The place the poll is at (navigation.ts parentKey). */
+  readonly at: string;
+  /** That place, as the SDK names it: what the poll names (a theme's images) is read from here. */
+  readonly folder: ParentRef;
   readonly name: string;
   readonly author: FolderRow['author'];
   readonly file: FileRef;
@@ -92,47 +99,65 @@ export type LookupEntry = typeof import('@efs/sdk/files').lookupEntry;
 export const lookUpSettings: SettingsLookUp = async (efs, folder, reader, signal) =>
   lookUpWith((await import('@efs/sdk/files')).lookupEntry)(efs, folder, reader, signal);
 
+/**
+ * The places a setting is looked up at, nearest first: the place itself, then, for a setting that
+ * inherits (polls.ts `inherits`), each shared path above it up to its first word. A folder or a
+ * home opened by its own link has no path above it that this read can name: the place only.
+ */
+export function placesUp(folder: ParentRef, inherits: boolean): readonly ParentRef[] {
+  if (!inherits || folder.kind !== 'path') return [folder];
+  const out: ParentRef[] = [];
+  for (let n = folder.words.length; n >= 1; n--)
+    out.push({ kind: 'path', words: folder.words.slice(0, n) });
+  return out;
+}
+
 /** `lookUpSettings` with the SDK's lookup given (tests). */
 export const lookUpWith =
   (lookupEntry: LookupEntry): SettingsLookUp =>
   async (efs, folder, reader, signal) => {
-    const lens = placeLens(efs, folder, reader);
-    const answers = await Promise.all(
-      SETTING_POLLS.map(async ({ decides, name }): Promise<[SettingKey, SettingLookup]> => {
-        try {
-          const found = await lookupEntry(efs, { folder, name }, { lens, signal });
-          if (found.status === 'ABSENT_PROVEN' || found.status === 'MASKED') {
-            return [decides, { status: 'none' }];
-          }
-          if (found.status !== 'PRESENT') {
-            // A shared path nobody named anything at: nothing decides anything there.
-            const unregistered =
-              found.status === 'INVALID' &&
-              folder.kind === 'path' &&
-              found.reason.code === 'NO_RECORD';
-            return [decides, { status: unregistered ? 'none' : 'unknown' }];
-          }
-          const row = found.selected;
-          if (row.kind !== 'file' || row.target?.kind !== 'file')
-            return [decides, { status: 'none' }];
-          return [
-            decides,
-            {
-              status: 'poll',
-              source: {
-                name,
-                author: row.author,
-                file: row.target,
-                lens: pollLens(efs, folder, row.author, reader),
-              },
-            },
-          ];
-        } catch (error) {
-          if (signal.aborted) throw error;
-          console.error(error);
-          return [decides, { status: 'unknown' }];
+    const one = async (at: ParentRef, name: string): Promise<SettingLookup> => {
+      const lens = placeLens(efs, at, reader);
+      try {
+        const found = await lookupEntry(efs, { folder: at, name }, { lens, signal });
+        if (found.status === 'ABSENT_PROVEN' || found.status === 'MASKED')
+          return { status: 'none' };
+        if (found.status !== 'PRESENT') {
+          // A shared path nobody named anything at: nothing decides anything there.
+          const unregistered =
+            found.status === 'INVALID' && at.kind === 'path' && found.reason.code === 'NO_RECORD';
+          return { status: unregistered ? 'none' : 'unknown' };
         }
-      }),
+        const row = found.selected;
+        if (row.kind !== 'file' || row.target?.kind !== 'file') return { status: 'none' };
+        return {
+          status: 'poll',
+          source: {
+            at: parentKey(at),
+            folder: at,
+            name,
+            author: row.author,
+            file: row.target,
+            lens: pollLens(efs, at, row.author, reader),
+          },
+        };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        console.error(error);
+        return { status: 'unknown' };
+      }
+    };
+    // Every lookup at once, in a fixed order (one batch: the place and each place above it for a
+    // setting that inherits); the nearest that says anything but "none" decides.
+    const answers = await Promise.all(
+      SETTING_POLLS.map(
+        async ({ decides, name, inherits }): Promise<[SettingKey, SettingLookup]> => {
+          const found = await Promise.all(
+            placesUp(folder, inherits === true).map((at) => one(at, name)),
+          );
+          return [decides, found.find((f) => f.status !== 'none') ?? { status: 'none' }];
+        },
+      ),
     );
     return Object.fromEntries(answers) as Record<SettingKey, SettingLookup>;
   };
@@ -238,8 +263,9 @@ export function createPlaceSettings(o: {
     const looked = f?.place === place ? f.settings?.[key] : undefined;
     if (!looked) return { status: 'reading' };
     if (looked.status !== 'poll') return looked;
-    // Only what this place's own setting poll said (its file and author), never another's.
-    const said = byPlace[key].get().get(place);
+    // Only what this place's own setting poll said (its file and author, at the place it is),
+    // never another's.
+    const said = byPlace[key].get().get(looked.source.at);
     const here =
       said?.poll === pollIdentity(looked.source.file.subject, looked.source.author)
         ? said
@@ -258,12 +284,12 @@ export function createPlaceSettings(o: {
     return SETTING_POLLS.flatMap(({ decides }): PollSource[] => {
       const looked = f.settings?.[decides];
       if (looked?.status !== 'poll') return [];
-      const { name, author, file, lens } = looked.source;
+      const { name, author, file, lens, at, folder } = looked.source;
       return [
         {
           efs: f.efs,
-          place: f.place,
-          folder: f.folder,
+          place: at,
+          folder,
           poll: { name, author, file, decides },
           lens,
         },
