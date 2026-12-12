@@ -8,14 +8,17 @@ What `main` carries:
 
 - `tools/seed/content/humanode-library/`: the library at the shared path `/humanode/` (PM
   2026-12-09: nobody owns it; the site's lens list decides whose entries show). Editor A's cards and
-  README are at `/humanode/`, Editor B's guides at `/humanode/getting-started/`, and the three themes
-  (Night grid, Dawn gradient, Paper; `docs/design/themes.md`) at `/humanode/themes/`. Each `path`
+  README are at `/humanode/`, Editor B's guides at `/humanode/getting-started/`, and the three theme
+  files (Cypherpunk, Humanode, Solarpunk, `efs-theme/1`, with Humanode's starfield image;
+  `docs/design/themes.md`) at `/humanode/themes/`. Each `path`
   step sends nothing: the first entry named at a path registers its words. Its gas reference too.
 - `tools/seed/content/humanode-library-rehearsal/`: extends the library with the view poll
   (`view.poll.json` at `/humanode/`, the three themes as its choices) counted through the TEST
-  gate, Editor A voting for Dawn gradient and Editor B for Paper: a tie, so Dawn gradient (listed
-  before Paper) applies. One more vote for Paper makes Paper win; one for Night grid makes a
-  three-way tie, which shows Night grid; so any vote for a theme not shown changes the look. The
+  gate, Editor A voting for Humanode and Editor B for Solarpunk: a tie, so Humanode (listed
+  before Solarpunk) applies. One more vote for Solarpunk makes Solarpunk win; one for Cypherpunk
+  makes a three-way tie, which shows Cypherpunk; so any vote for a theme not shown changes the
+  look. The theme covers the three panes at `/humanode/` and every folder under it (nearest
+  first), in the reader's light or dark appearance. The
   poll's badge says "Test". The real poll counts through the Biomapper gate. Beside it, one
   plain poll (`featured.poll.json`: which project to feature first, Editor B voting for Vortex),
   so Governance shows two polls; a plain poll changes nothing (`file-operations.md`, "A plain
@@ -49,12 +52,12 @@ role:
 | Account | Persona | Line in the Connect list | Seeded votes (view poll, plain poll) |
 |---|---|---|---|
 | #0 | Satoshi Nakamoto | Deployed this test chain and wrote its sample files (and, derived, the deployment's default curator) | none |
-| #1 | Hal Finney | Editor: in this site's default view | Dawn gradient (seed.json) |
+| #1 | Hal Finney | Editor: in this site's default view | Humanode (seed.json) |
 | #2 | Joseph Lubin | Not in the default view | none |
-| #3 | Wei Dai | Editor: in this site's default view | Paper; Vortex (seed.json) |
-| #4 | David Chaum | Not in the default view | Night grid; Biomapper |
-| #5 | Phil Zimmermann | Not in the default view | Dawn gradient; Botkiller |
-| #6 | Adam Back | Not in the default view | Paper; Vortex |
+| #3 | Wei Dai | Editor: in this site's default view | Solarpunk; Vortex (seed.json) |
+| #4 | David Chaum | Not in the default view | Cypherpunk; Biomapper |
+| #5 | Phil Zimmermann | Not in the default view | Humanode; Botkiller |
+| #6 | Adam Back | Not in the default view | Solarpunk; Vortex |
 | #7 | Tim May | Not in the default view | none |
 | #19 | James Carnley | Not in the default view | none |
 
@@ -68,9 +71,9 @@ model nobody owns a place. Anvil unlocks #0 to #9; James Carnley (#19) is impers
 let through the TEST gate at start for both polls (the editors were let in by their seeded votes),
 so all nine can vote or change their vote from the app.
 
-The view poll's seeded tally (Night grid, Dawn gradient, Paper) is (1, 2, 2): a tie, so Dawn
-gradient (listed first) shows. One more vote for Paper makes Paper win; one more for Night grid
-makes a three-way tie, which Night grid (the first choice) wins. Satoshi, Lubin, May and Carnley
+The view poll's seeded tally (Cypherpunk, Humanode, Solarpunk) is (1, 2, 2): a tie, so Humanode
+(listed first) shows. One more vote for Solarpunk makes Solarpunk win; one more for Cypherpunk
+makes a three-way tie, which Cypherpunk (the first choice) wins. Satoshi, Lubin, May and Carnley
 have no vote on it: theirs is the person at the keyboard's. The plain poll has four votes over all
 three choices (Vortex leads).
 
@@ -325,9 +328,9 @@ RPC, so the site contacts only this machine. `--home '#/humanode/'` is the share
 wrote to, so http://127.0.0.1:4173/ opens on it, and `--lens-list` names the two curators (the
 addresses the seed printed) so their entries show there (any other link, `#/` included, still
 opens what it names). That is `/humanode/`, opened on its poll (the Governance pane): the poll's
-badge says "Test". In the Wiki pane, after a few seconds of "Reading the theme…", the folder's
-README shows the Dawn gradient theme in its box (the two votes tie, Dawn gradient and Paper, so
-the one listed first applies), below the line that says the folder's own look starts there. The
+badge says "Test". After a few seconds of "Reading the theme…", the three panes wear the
+Humanode theme (the two votes tie, Humanode and Solarpunk, so the one listed first applies), and
+the Wiki's line says the poll chose it. The
 Overview is the folder's short summary; Files lists it.
 
 **Open this site with no wallet connected.** It reads this machine's chain, but a wallet on Humanode
