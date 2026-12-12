@@ -203,6 +203,14 @@ function settingReader(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEl
   element.sources = shared.placeSettings.polls;
   element.settings = shared.settings;
   element.threads = loadThreadSource;
+  // A vote sent on a poll shown elsewhere (the Selected item): if it is one of the place's setting
+  // polls, its count here is read again. The selected poll never hands on an outcome itself: the
+  // settings service, by the poll it looked up, is the only source of a setting.
+  document.addEventListener(
+    'efs-poll-voted',
+    (event) => element.readAgain((event as CustomEvent<{ file: string }>).detail.file),
+    { signal: scope.signal },
+  );
   element.start(scope);
   return element;
 }
@@ -381,12 +389,6 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
             lensFor: (author) => pollLens(efs, selected.folder, author as never, readerOf(host)),
             nameOf: (principal) => askerName(efs, principal, names),
             preview: () => element,
-            // What it decides, as it reads or is voted on: the look and the front page follow at
-            // once. Never a clear: the settings service's own reader keeps counting the poll, so
-            // this element leaving (another entry selected) takes nothing away.
-            decided: (decides, next, mine) => {
-              if (next) decide(shared.settings, parentKey(selected.folder), decides, next, mine);
-            },
             threads: loadThreadSource,
           })
         : element;

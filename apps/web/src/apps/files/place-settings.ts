@@ -18,7 +18,7 @@ import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
 import { placeLens, pollLens } from './folder-model.ts';
 import type { PlaceOutcome, PollSource, SettingSinks } from './governance.ts';
-import { settingSinks } from './governance.ts';
+import { pollIdentity, settingSinks } from './governance.ts';
 import { parentKey } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
 import type { SettingOutcome } from './poll-model.ts';
@@ -238,7 +238,12 @@ export function createPlaceSettings(o: {
     const looked = f?.place === place ? f.settings?.[key] : undefined;
     if (!looked) return { status: 'reading' };
     if (looked.status !== 'poll') return looked;
-    const here = byPlace[key].get().get(place);
+    // Only what this place's own setting poll said (its file and author), never another's.
+    const said = byPlace[key].get().get(place);
+    const here =
+      said?.poll === pollIdentity(looked.source.file.subject, looked.source.author)
+        ? said
+        : undefined;
     return {
       status: 'poll',
       source: looked.source,

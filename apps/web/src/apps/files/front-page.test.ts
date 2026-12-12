@@ -22,7 +22,7 @@ const shownPage: PageRead = { target: '0xaa', phase: 'shown', blocks, truncated:
 const input = (over: Partial<FrontPageInput> = {}): FrontPageInput => ({
   place: HERE,
   poll: true,
-  outcome: { place: HERE, outcome: { phase: 'won', winner: WIN } },
+  outcome: { place: HERE, poll: 'p', outcome: { phase: 'won', winner: WIN } },
   plain: false,
   page: shownPage,
   ...over,
@@ -61,6 +61,7 @@ describe('frontPage: every failure shows the README, says so, and never a fallba
     const none = input({
       outcome: {
         place: HERE,
+        poll: 'p',
         outcome: { phase: 'no-change', label: 'Keep the README', question: 'Which page?' },
       },
     });
@@ -70,7 +71,7 @@ describe('frontPage: every failure shows the README, says so, and never a fallba
   });
 
   it('a poll that is invalid, unreadable or counted elsewhere: the README and the line', () => {
-    const failed = input({ outcome: { place: HERE, outcome: { phase: 'failed' } } });
+    const failed = input({ outcome: { place: HERE, poll: 'p', outcome: { phase: 'failed' } } });
     expect(frontPage(failed)).toEqual({ show: 'readme', why: 'poll-unreadable' });
     expect(pageToRead(failed)).toBeUndefined();
     expect(en['files.wiki.vote.failed']).toBe(
@@ -79,7 +80,9 @@ describe('frontPage: every failure shows the README, says so, and never a fallba
   });
 
   it('another place’s outcome (a parent’s, the last folder’s) is never this place’s winner', () => {
-    const parent = input({ outcome: { place: 'path:', outcome: { phase: 'won', winner: WIN } } });
+    const parent = input({
+      outcome: { place: 'path:', poll: 'p', outcome: { phase: 'won', winner: WIN } },
+    });
     expect(frontPage(parent)).toEqual({ show: 'waiting' });
     expect(pageToRead(parent)).toBeUndefined();
   });
@@ -124,7 +127,7 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
 
   it('the front page: the chosen page is still shown, and the line says it couldn’t refresh', () => {
     const outcome = afterFailingReread();
-    const front = frontPage(input({ outcome: outcome && { place: HERE, outcome } }));
+    const front = frontPage(input({ outcome: outcome && { place: HERE, poll: 'p', outcome } }));
     expect(front).toEqual({
       show: 'page',
       winner: WIN,
@@ -133,13 +136,15 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
       stale: { retry },
     });
     // Its page is not read again: the same winner, the same read.
-    expect(pageToRead(input({ outcome: outcome && { place: HERE, outcome } }))).toEqual(WIN);
+    expect(pageToRead(input({ outcome: outcome && { place: HERE, poll: 'p', outcome } }))).toEqual(
+      WIN,
+    );
     expect(en['files.wiki.vote.stale']).toMatch(/as last read: it couldn't be refreshed/);
   });
 
   it('the look: its winner still applies (the theme stays), and the line says it couldn’t refresh', () => {
     const outcome = afterFailingReread();
-    const look = outcome && { place: HERE, outcome };
+    const look = outcome && { place: HERE, poll: 'p', outcome };
     expect(placeWinner(look, HERE)).toEqual(WIN);
     expect(look?.outcome.phase === 'won' && look.outcome.stale?.retry).toBe(retry);
     expect(en['files.wiki.vote.stale']).toMatch(/as last read: it couldn't be refreshed/);
@@ -147,7 +152,7 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
 
   it('with no successful read first, each shows its default and says the poll couldn’t be read', () => {
     const outcome = nextOutcome(undefined, failing, retry).outcome;
-    const at = outcome && { place: HERE, outcome };
+    const at = outcome && { place: HERE, poll: 'p', outcome };
     expect(frontPage(input({ outcome: at }))).toEqual({ show: 'readme', why: 'poll-unreadable' });
     expect(placeWinner(at, HERE)).toBeUndefined();
   });
@@ -157,7 +162,7 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
     const next = { ...WIN, target: '0xbb', label: 'Guide' };
     const reading = frontPage(
       input({
-        outcome: { place: HERE, outcome: { phase: 'won', winner: next } },
+        outcome: { place: HERE, poll: 'p', outcome: { phase: 'won', winner: next } },
         page: { target: '0xbb', phase: 'reading' },
       }),
     );
@@ -165,7 +170,7 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
     expect(holdLastPage(reading, shown)).toBe(shown);
     const read = frontPage(
       input({
-        outcome: { place: HERE, outcome: { phase: 'won', winner: next } },
+        outcome: { place: HERE, poll: 'p', outcome: { phase: 'won', winner: next } },
         page: { ...shownPage, target: '0xbb' },
       }),
     );

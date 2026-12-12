@@ -184,6 +184,11 @@ export class EfsFilesPoll extends EfsElement {
     return this;
   }
 
+  /** Counts again, as on coming back to the page (a vote sent on this poll elsewhere). */
+  readAgain(): void {
+    void this.#reread('return');
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener('focus', this.#onReturn);
@@ -678,7 +683,18 @@ export class EfsFilesPoll extends EfsElement {
       variant: outcome.variant,
       ...(outcome.txHash ? { txHash: outcome.txHash } : {}),
     });
-    if (outcome.reread) await this.#read();
+    if (outcome.reread) {
+      await this.#read();
+      // Sent: whoever else counts this poll (the settings service's reader) counts again.
+      if (this.file)
+        this.dispatchEvent(
+          new CustomEvent('efs-poll-voted', {
+            bubbles: true,
+            composed: true,
+            detail: { file: this.file.subject },
+          }),
+        );
+    }
     // Nothing sent, or nothing to read: no later read is the person's own change.
     else this.#mineNext = undefined;
     await this.updateComplete;

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { state } from '../../state/signals.ts';
-import { decide } from './governance.ts';
+import { decide, pollIdentity } from './governance.ts';
 import { parentKey } from './navigation.ts';
 import {
   createPlaceSettings,
@@ -140,7 +140,7 @@ describe('the settings service: entering a place looks its settings up; settingF
     // The hidden reader counts the poll it found; its outcome comes back through the sinks.
     expect(settings.polls.get().map((p) => p.poll.name)).toEqual([WIKI_POLL]);
     const won = { phase: 'won' as const, winner: { target: '0xpage', label: 'A', question: 'Q' } };
-    decide(settings.sinks, key, 'front-page', won, true);
+    decide(settings.sinks, key, pollIdentity('0xwiki', '0xfront'), 'front-page', won, true);
     await vi.waitFor(() =>
       expect(settings.settingFor(key, 'front-page')).toMatchObject({ outcome: won, mine: true }),
     );
@@ -148,6 +148,7 @@ describe('the settings service: entering a place looks its settings up; settingF
     decide(
       settings.sinks,
       'elsewhere',
+      pollIdentity('0xwiki', '0xfront'),
       'front-page',
       { ...won, winner: { ...won.winner, label: 'B' } },
       false,
@@ -209,6 +210,35 @@ describe('the settings service: entering a place looks its settings up; settingF
     expect(settings.settingFor(key, 'front-page').status).toBe('none');
     await vi.waitFor(() => expect(settings.settingFor(key, 'front-page').status).toBe('poll'));
     expect(lookUp).toHaveBeenCalledTimes(2);
+    scope.dispose();
+  });
+
+  it('a selected poll that is not the place’s setting poll (another file, or another author’s entry) never changes the look or the front page', async () => {
+    const scope = createScope();
+    const lookUp = vi.fn<SettingsLookUp>(async () => ({ look: poll, 'front-page': poll }));
+    const settings = createPlaceSettings({
+      host: host(state(pinned)),
+      place: state<ParentRef | undefined>(PATH),
+      scope,
+      lookUp,
+    });
+    const key = parentKey(PATH);
+    await vi.waitFor(() => expect(settings.settingFor(key, 'look').status).toBe('poll'));
+    const won = { phase: 'won' as const, winner: { target: '0xevil', label: 'X', question: 'Q' } };
+    // Another poll file at this place, and the same file shown by another author: ignored.
+    decide(settings.sinks, key, pollIdentity('0xother', '0xfront'), 'look', won, true);
+    decide(settings.sinks, key, pollIdentity('0xwiki', '0xsomeone'), 'front-page', won, true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settings.settingFor(key, 'look')).toMatchObject({ status: 'poll', outcome: undefined });
+    expect(settings.settingFor(key, 'front-page')).toMatchObject({
+      status: 'poll',
+      outcome: undefined,
+    });
+    // The place's own poll, by its identity: counted.
+    decide(settings.sinks, key, pollIdentity('0xwiki', '0xfront'), 'look', won, false);
+    await vi.waitFor(() =>
+      expect(settings.settingFor(key, 'look')).toMatchObject({ outcome: won }),
+    );
     scope.dispose();
   });
 });

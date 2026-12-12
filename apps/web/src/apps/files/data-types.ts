@@ -85,8 +85,6 @@ export interface SelectedContext {
   nameOf(principal: string): string;
   /** The general Preview, already mounted: it reads and shows the route's link. */
   preview(): unknown;
-  /** Hands on what a setting poll decided here (the look, the front page: SettingSinks). */
-  decided(decides: PollDecides, outcome: SettingOutcome | undefined, mine: boolean): void;
   /** Where comment threads are read and planned (thread-source.ts). */
   readonly threads: ThreadSourceLoader | undefined;
 }
@@ -202,11 +200,6 @@ export const POLL_TYPE: DataType = {
       .folder=${ctx.folder}
       .threads=${ctx.threads}
       data-decides=${decides ?? nothing}
-      .onOutcome=${
-        decides !== undefined
-          ? (next: SettingOutcome | undefined, mine: boolean) => ctx.decided(decides, next, mine)
-          : undefined
-      }
     ></efs-files-poll>`;
   },
   // The leading choice's picture when its choices are pictures or looks, else what it sets.
