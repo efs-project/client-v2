@@ -106,7 +106,9 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     // Satoshi's folder is now someone else's: named, not Adam's to change, and Adam (who owns
     // inbox/) may block it.
     const theirs = row(page, 'satoshi-notes');
-    await expect(theirs.locator('.efs-entry-whose')).toHaveText(/Satoshi Nakamoto · 0xf39F…2266/);
+    await expect(theirs.locator('.efs-entry-whose')).toHaveText(
+      /Satoshi Nakamoto, address 0xf39F…2266/,
+    );
     await expect(theirs.locator('wa-button.efs-entry-remove')).toHaveCount(0);
     await expect(theirs.locator('wa-button.efs-entry-block')).toHaveCount(1);
     chain.step(

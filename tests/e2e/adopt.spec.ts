@@ -120,12 +120,12 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
     await expect(d).not.toHaveAttribute('open');
     expect(sendRequests(chain)).toHaveLength(1);
     await expect(save(page, 'confirming')).toHaveCount(1);
-    await expect(chosen(page)).toHaveText(/^\s*.+'s version, chosen by you\s*$/);
+    await expect(chosen(page)).toHaveText(/^\s*[\s\S]+'s version, chosen by you\s*$/);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await expect(useButton(page)).toHaveCount(0);
     await press(versions(page).locator('[slot="summary"]'));
     await expect(versionRow(page, p6).locator('.efs-version-chosen')).toHaveText(
-      /^\s*.+'s version, chosen by you\s*$/,
+      /^\s*[\s\S]+'s version, chosen by you\s*$/,
     );
     chain.step('Send: one send; once Saved, "chosen by you" in the Preview and in Versions');
 
@@ -138,7 +138,7 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Changed by the author.\n');
     await connect(page, chain);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
-    await expect(chosen(page)).toHaveText(/^\s*.+'s version, chosen by you\s*$/);
+    await expect(chosen(page)).toHaveText(/^\s*[\s\S]+'s version, chosen by you\s*$/);
     await expect(useButton(page)).toHaveCount(0);
     chain.step("Reload and connect: #6 still sees the version they chose, not #0's newer one");
   } finally {
@@ -225,7 +225,7 @@ test('Use this version on the version you already show: nothing to save, said, a
     await start(page, chain);
     await showDetails(page);
     await connect(page, chain);
-    await expect(chosen(page)).toHaveText(/^\s*.+'s version, chosen by you\s*$/);
+    await expect(chosen(page)).toHaveText(/^\s*[\s\S]+'s version, chosen by you\s*$/);
     await expect(useButton(page)).toHaveCount(0);
     chain.step("Connected as #6: #0's revision, chosen by them; no Use this version");
 

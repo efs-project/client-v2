@@ -144,7 +144,7 @@ test('"you first": a guest\'s edit keeps the version it started from when connec
     await editAndConnect(page, chain, 'Edited as a guest.\n');
     // Connected: "you first" shows #6's own version, said; the edit keeps its text and its base.
     await expect(preview(page).locator('.efs-preview-reordered')).toContainText(
-      /Showing your version · also: .+'s/,
+      /Showing your version · also: [\s\S]+'s/,
     );
     await expect(textarea(page)).toHaveValue('Edited as a guest.\n');
     await expect(editor(page).locator('.efs-edit-kept')).toContainText(

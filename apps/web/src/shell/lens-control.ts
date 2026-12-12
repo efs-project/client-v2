@@ -12,12 +12,13 @@
 // AppHost.viewControl). Only `import type` from the SDK: startup code.
 
 import type { Efs } from '@efs/sdk';
-import { authorLabel } from '../apps/files/who.ts';
+import { authorLabel, authorWho } from '../apps/files/who.ts';
 import type { AccountNames } from '../platform/account-names.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { person } from '../ui/person-element.ts';
 import type { AppLensView } from './apps.ts';
 import {
   ADDRESS_INPUT,
@@ -414,7 +415,12 @@ export class EfsLensControl extends EfsElement {
       }}
     >
       <span class="efs-lens-grip" aria-hidden="true">${appIcon('grip-vertical')}</span>
-      <span class="efs-lens-name" translate="no" title=${name}>${name}</span>
+      <span class="efs-lens-name"
+        >${person({
+          ...authorWho(this.model.efs.get(), principal, undefined, this.model.names.get()),
+          translator: this.translator,
+        })}</span
+      >
       ${you ? html`<span class="efs-quiet efs-lens-is-you">${t('lens.editor.isYou')}</span>` : nothing}
       <span class="wa-cluster wa-gap-3xs efs-lens-row-actions">
         <wa-button

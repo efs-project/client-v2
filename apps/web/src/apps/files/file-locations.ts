@@ -25,7 +25,7 @@ import {
   rowLabel,
   rowMarks,
 } from './locations-model.ts';
-import { authorLabel } from './who.ts';
+import { whoMessage } from './who.ts';
 
 const loadFiles = async () => import('@efs/sdk/files');
 
@@ -136,7 +136,6 @@ export class EfsFileLocations extends EfsElement {
 
   #row(row: OtherLocation, t: Translator['t']) {
     const label = rowLabel(row);
-    const author = authorLabel(this.efs, row.publisher, undefined, this.host.names.get());
     return html`<li class="efs-entry efs-location">
       ${
         'uri' in label
@@ -144,7 +143,15 @@ export class EfsFileLocations extends EfsElement {
           : html`<span class="efs-entry-name">${t(label.id)}</span>`
       }
       <span class="efs-entry-meta efs-quiet">
-        <span>${t('files.locations.publishedBy', { author })}</span>
+        <span
+          >${whoMessage(
+            this.host.translator,
+            'files.locations.publishedBy',
+            { author: row.publisher },
+            this.efs,
+            this.host.names.get(),
+          )}</span
+        >
         ${rowMarks(row).map((id) => html`<span>${t(id)}</span>`)}
       </span>
     </li>`;

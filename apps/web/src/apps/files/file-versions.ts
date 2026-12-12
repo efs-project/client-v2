@@ -21,6 +21,7 @@ import { readFloorReset } from '../../shell/read-floor.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
+import { person } from '../../ui/person-element.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { readerOf } from './object-kind.ts';
 import {
@@ -36,7 +37,7 @@ import {
   versionsBehind,
   versionsCount,
 } from './versions-model.ts';
-import { authorLabel, chosenWords } from './who.ts';
+import { authorLabel, authorWho, chosenWords, whoMessage } from './who.ts';
 
 const loadFiles = async () => import('@efs/sdk/files');
 
@@ -296,13 +297,32 @@ export class EfsFileVersions extends EfsElement {
       data-author=${author}
       ?data-shown=${showing}
     >
-      <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+      <span class="efs-version-who"
+        >${person({
+          ...authorWho(efs, row.author, undefined, this.host.names.get()),
+          translator: this.host.translator,
+        })}</span
+      >
       <span class="efs-entry-meta efs-quiet">
         ${mine ? html`<span>${t('files.versions.markYou')}</span>` : nothing}
         ${row.creator ? html`<span>${t('files.versions.markCreator')}</span>` : nothing}
         ${gated ? html`<span>${t('files.versions.markPublic')}</span>` : nothing}
       </span>
-      ${chosen ? html`<span class="efs-entry-meta efs-quiet efs-version-chosen">${t(chosen.id, chosen.values)}</span>` : nothing}
+      ${
+        chosen
+          ? html`<span class="efs-entry-meta efs-quiet efs-version-chosen"
+              >${whoMessage(
+                this.host.translator,
+                chosen.id,
+                chosen.id === 'files.adopt.chosenBy'
+                  ? { publisher, author: row.author }
+                  : { publisher },
+                efs,
+                this.host.names.get(),
+              )}</span
+            >`
+          : nothing
+      }
       <span class="efs-entry-actions">
         ${
           showing

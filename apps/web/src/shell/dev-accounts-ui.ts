@@ -10,6 +10,7 @@ import { authorsOf } from '../session/lens-everyone.ts';
 import { html, nothing, render } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { personAvatar } from '../ui/person-element.ts';
 import { shortAccount } from './wallet-state.ts';
 
 /**
@@ -86,7 +87,7 @@ export function devAccountList(
           class="efs-entry-open"
           aria-current=${a.address === current ? 'true' : 'false'}
         >
-          ${appIcon('wallet')}
+          ${personAvatar(a.address)}
           <span class="efs-entry-name" translate="no">${devAccountName(a, names)}</span>
         </button>
         <span class="efs-entry-meta efs-quiet" translate="no" dir="ltr"
