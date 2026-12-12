@@ -319,6 +319,19 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
+   * Focuses the line that says what the front page is (the Selected item's "The front page is now
+   * …" brought the Wiki forward): scrolled into view, then focused, once it is drawn.
+   */
+  focusFront(): void {
+    void this.updateComplete.then(() => {
+      const line = this.querySelector<HTMLElement>('.efs-vote-line');
+      if (!line) return;
+      line.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+      line.focus({ preventScroll: true });
+    });
+  }
+
+  /**
    * Scrolls the folder's own area (where the theme applies) into view when less of it shows than
    * a third of its pane (or all of it, when it is shorter): the browser's own clipping says how
    * much shows (an IntersectionObserver, read once). No smooth scroll under prefers-reduced-motion.
@@ -611,7 +624,13 @@ export class EfsFilesWiki extends EfsElement {
       data-phase=${view.phase}
       data-look=${lookLabel ?? nothing}
     >
-      <p class="efs-quiet efs-vote-line" data-state=${state} data-decides=${decides} role="status">
+      <p
+        class="efs-quiet efs-vote-line"
+        data-state=${state}
+        data-decides=${decides}
+        role="status"
+        tabindex="-1"
+      >
         ${state === 'reading' ? html`<wa-spinner></wa-spinner>` : nothing}
         ${t(words[state])}
         <span aria-hidden="true">·</span>

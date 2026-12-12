@@ -1,7 +1,8 @@
 // A poll's choices as the Selected item pane draws them (poll.ts), from its tally (poll-tally.ts):
-// each choice a large row with its label (a link when it stands for a file), "Leading" and "Your
-// vote" as words, one action, and its tally (one mark per vote, or a bar past MARKS_UP_TO) with the
-// number and the percent in words beside it; then the total line and, on a tie or with no votes,
+// each choice a large row: its label across the row's full width (a link when it stands for a file
+// or page the person can open), "Leading" and "Your vote" as words; its tally (one mark per vote,
+// or a bar past MARKS_UP_TO); then the number and the percent in words, with the one action at the
+// end of that line (PM 2026-12-12). Then the total line and, on a tie or with no votes,
 // the one line saying which choice applies and why. A pure template: the panel hands it the
 // action cell, and the tally harness (tests/e2e/poll-tally-harness) draws it alone.
 
@@ -81,12 +82,10 @@ export function choicesView(view: ChoicesView, t: Translator['t']) {
           <div class="efs-poll-choice-head">
             ${choiceLabel(c, view, t)}
             ${c.leading ? html`<span class="efs-poll-leading">${t('files.poll.leading')}</span>` : nothing}
-          </div>
-          <div class="efs-poll-choice-act efs-trusted">
             ${
               c.yours
                 ? html`<span class="efs-poll-yours">${appIcon('circle-check')} ${t('files.poll.yours')}</span>`
-                : (view.action?.(c) ?? nothing)
+                : nothing
             }
           </div>
           <div class="efs-poll-tally" aria-hidden="true">
@@ -95,6 +94,11 @@ export function choicesView(view: ChoicesView, t: Translator['t']) {
           <span class="efs-poll-count"
             >${t('files.poll.votesShare', { count: c.count, percent: c.percent })}</span
           >
+          ${
+            c.yours || !view.action
+              ? nothing
+              : html`<div class="efs-poll-choice-act efs-trusted">${view.action(c)}</div>`
+          }
         </li>`,
       )}
     </ol>

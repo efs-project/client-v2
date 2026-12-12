@@ -12,6 +12,7 @@ import { EfsFilesGovernance } from './governance.ts';
 import { EfsFilesListing } from './listing.ts';
 import { EfsFilesOverview } from './overview.ts';
 import { EfsFilesPoll } from './poll.ts';
+import { EfsFilesPollRow } from './poll-row.ts';
 import { EfsFilesPollStart } from './poll-start.ts';
 import { EfsFilesPreview } from './preview.ts';
 import { EfsFilesRemoved } from './removed-list.ts';
@@ -47,6 +48,9 @@ export function registerFilesElements(): void {
     customElements.define('efs-files-file-locations', EfsFileLocations);
   }
   if (!customElements.get('efs-files-poll')) customElements.define('efs-files-poll', EfsFilesPoll);
+  if (!customElements.get('efs-files-poll-row')) {
+    customElements.define('efs-files-poll-row', EfsFilesPollRow);
+  }
   if (!customElements.get('efs-files-thread')) {
     customElements.define('efs-files-thread', EfsFilesThread);
   }
