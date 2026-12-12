@@ -6,7 +6,7 @@
  * Files, 16: a short name with its kind and size (it was 26, 416 px, so Files couldn't be
  * narrowed at all: PM 2026-12-10).
  */
-export const MIN_REM = { overview: 12, wiki: 16, governance: 14, files: 16, preview: 14 } as const;
+export const MIN_REM = { overview: 12, wiki: 16, governance: 14, files: 20, preview: 16 } as const;
 
 /**
  * Each pane's width by default side by side, in rem: a pane has a pane of its own only where every
@@ -23,10 +23,10 @@ export const MIN_REM = { overview: 12, wiki: 16, governance: 14, files: 16, prev
  */
 export const IDEAL_REM = {
   overview: 17,
-  wiki: 30,
+  wiki: 25,
   governance: 19,
-  files: 21,
-  preview: 20,
+  files: 27,
+  preview: 26,
 } as const;
 
 /**

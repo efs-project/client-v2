@@ -63,11 +63,11 @@ import type { WriterSession } from './writer-state.ts';
  * The window width, in rem, that holds the navigation as a column beside the app's panes: below
  * it, the navigation is in a drawer (Web Awesome's own, wa-page's mobile view). A rule on the
  * window's width alone (James, 2026-12-12), never on what is shown, so selecting something never
- * makes the tree appear or go. 89 rem: the navigation (18, `--menu-width` in app.css) beside the
- * File Browser's three panes at their default widths (Wiki 30, Data 21, Selected item 20;
- * apps/files/pane-fits.ts): a column at 1512 px, the drawer at 1280.
+ * makes the tree appear or go. 93 rem: the navigation (15, `--menu-width` in app.css) beside the
+ * File Browser's three panes at their default widths (Wiki 25, Data 27, Selected item 26;
+ * apps/files/pane-fits.ts): a column at 1512 px (94.5 rem), the drawer at 1280.
  */
-const NAVIGATION_ROOM_REM = 89;
+const NAVIGATION_ROOM_REM = 93;
 
 const rootPx = (): number =>
   Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;

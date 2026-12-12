@@ -11,12 +11,13 @@ import type { DataViewSpec } from './data-views.ts';
 export class EfsFilesDataViews extends EfsElement {
   static override properties = {
     host: { attribute: false },
-    views: { attribute: false },
+    offered: { attribute: false },
     current: { attribute: false },
     choose: { attribute: false },
   };
   declare host: AppHost;
-  declare views: readonly DataViewSpec[];
+  /** The Views offered here, in button order. */
+  declare offered: ReadonlySignal<readonly DataViewSpec[]>;
   declare current: ReadonlySignal<DataViewSpec>;
   declare choose: (view: DataViewSpec) => void;
 
@@ -27,6 +28,7 @@ export class EfsFilesDataViews extends EfsElement {
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const current = this.current.get();
+    const views = this.offered.get();
     return html`<wa-radio-group
       class="efs-data-views"
       size="s"
@@ -34,14 +36,19 @@ export class EfsFilesDataViews extends EfsElement {
       .value=${live(current.id)}
       @change=${(event: Event) => {
         const value = (event.target as HTMLElement & { value: string }).value;
-        const next = this.views.find((v) => v.id === value);
+        const next = this.offered.get().find((v) => v.id === value);
         if (next && next.id !== this.current.get().id) this.choose(next);
       }}
     >
       <span slot="label" class="wa-visually-hidden">${t('files.views.label')}</span>
-      ${this.views.map(
+      ${views.map(
         (v) =>
-          html`<wa-radio appearance="button" value=${v.id} class="efs-data-view" data-view=${v.id}
+          html`<wa-radio
+            appearance="button"
+            value=${v.id}
+            class="efs-data-view"
+            data-view=${v.id}
+            .checked=${live(v.id === current.id)}
             ><span class="efs-data-view-icon">${appIcon(v.icon)}</span>${t(v.label)}</wa-radio
           >`,
       )}

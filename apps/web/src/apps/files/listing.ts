@@ -22,7 +22,7 @@ import type {
 } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
-import type { OwnerScope } from '../../platform/scope.ts';
+import { createScope, type OwnerScope } from '../../platform/scope.ts';
 import { FOLDER_LAYOUTS } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { draftKey } from '../../shell/drafts.ts';
@@ -39,7 +39,13 @@ import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
 import { type Composer, newFileKey } from './compose.ts';
-import { type DataEntry, type DataTypeId, entriesOf, typeOf } from './data-types.ts';
+import {
+  type DataEntry,
+  type DataTypeId,
+  entriesOf,
+  type PlaceServices,
+  typeOf,
+} from './data-types.ts';
 import {
   createsOf,
   type DataViewSpec,
@@ -52,6 +58,8 @@ import {
   type FolderReads,
   listingNotice,
   placeLens,
+  pollLens,
+  readmeRow,
   rootFolder,
   type ShownListing,
   startListing,
@@ -125,6 +133,7 @@ type PaneState = ShownListing;
 const CREATE_CLASS: Readonly<Record<string, string>> = {
   folder: 'efs-new-folder',
   text: 'efs-new-file',
+  readme: 'efs-readme-write',
   upload: 'efs-upload',
   poll: 'efs-start-poll',
 };
@@ -723,6 +732,33 @@ export class EfsFilesListing extends EfsElement {
     return kept !== undefined && !('create' in kept);
   }
 
+  /** "Write a README": README.md, written in the Selected item's editor, as "New text file" is. */
+  async #writeReadme(s: Extract<PaneState, { phase: 'page' }>): Promise<void> {
+    const location = this.host.location.get();
+    if (location.kind !== 'realm') return;
+    const folder = s.folder;
+    const base = { folderName: this.#folderName(), name: 'README.md', route: location.link };
+    if (folder.kind === 'folder') {
+      this.composer?.start({ folder, key: folder.directory.toLowerCase(), ...base });
+      return;
+    }
+    if (folder.kind !== 'path') return;
+    // A shared path's key is its topic id (what saves' effects name), from the SDK's tags code.
+    const efs = this.#efs;
+    if (!efs) return;
+    try {
+      const { placeRefId } = await import('@efs/sdk/tags');
+      this.composer?.start({
+        folder,
+        key: placeRefId(efs, folder).toLowerCase(),
+        ...base,
+        ...(s.unregistered ? { newPath: true } : {}),
+      });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
   /** The Data View in use (Files when none is given). */
   #view(): DataViewSpec {
     return this.dataView?.get() ?? FILES_VIEW;
@@ -737,11 +773,61 @@ export class EfsFilesListing extends EfsElement {
     view: DataViewSpec,
   ) {
     const entry: DataEntry = { row, type: typeOf(row) };
+    const efs = this.#efs;
+    const location = this.host.location.get();
     return entry.type.row(entry, {
+      host: this.host,
+      efs,
+      folder,
+      place: parentKey(folder),
+      lensFor: (author) =>
+        efs ? pollLens(efs, folder, author as never, this.#reader()) : undefined,
+      select: () => this.#select(row, folder, lens),
+      services: this.#servicesFor(folder),
       standard: () => this.#row(row, folder, pending, lens),
-      selected: false,
+      selected:
+        location.kind === 'realm' &&
+        row.target?.kind === 'file' &&
+        this.nav.nameFor(row.target.subject) === row.name &&
+        location.link === fileLink(folder, row.name, row.target.subject),
       layout: view.layout,
     });
+  }
+
+  /** The place whose rows share services now, its services and their scope. */
+  #services:
+    | { readonly key: string; readonly scope: OwnerScope; readonly made: Map<string, unknown> }
+    | undefined;
+
+  /** The services the place's rows share: made afresh for a new place or a new session. */
+  #servicesFor(folder: ParentRef): PlaceServices {
+    const key = `${parentKey(folder)}|${this.#reader() ?? ''}|${this.#efs ? 'efs' : ''}`;
+    if (this.#services?.key !== key) {
+      this.#services?.scope.dispose();
+      const scope = (this.#scope ?? createScope()).child();
+      this.#services = { key, scope, made: new Map() };
+    }
+    const here = this.#services;
+    return {
+      service: <T>(name: string, create: (scope: OwnerScope) => T): T => {
+        if (!here.made.has(name)) here.made.set(name, create(here.scope));
+        return here.made.get(name) as T;
+      },
+    };
+  }
+
+  /** Selects a row: its link opens (in the Selected item pane), as its name's link does. */
+  #select(row: FolderRow, folder: ParentRef, lens: Lens | undefined): void {
+    const target = row.target;
+    if (row.kind === 'folder' && target?.kind === 'folder') {
+      this.nav.open({ folder: target, name: row.name });
+      this.host.openLink(link({ kind: 'object', subject: target.directory as never }));
+      return;
+    }
+    if (row.kind !== 'file' || target?.kind !== 'file') return;
+    if (lens) this.nav.rememberLens(target.subject, lens);
+    this.nav.rememberName(target.subject, row.name);
+    this.host.openLink(fileLink(folder, row.name, target.subject));
   }
 
   /** "yours", "0x12…ab's", or nothing for the folder owner's own rows. */
@@ -1140,8 +1226,15 @@ export class EfsFilesListing extends EfsElement {
     // No New folder at a shared path: a sub-folder shows in a view only once a lens author can
     // mark it (contracts step 2, held). Its sub-paths are listed below.
     const noFolder = folder.kind === 'path';
-    // What this View makes: its types' create actions (data-views.ts createsOf).
-    const creates = createsOf(this.#view());
+    // What this View makes: its types' create actions (data-views.ts createsOf). "Write a README"
+    // only where the place has none on any page read (all read: one on a later page isn't
+    // missed), at a folder or a shared path (an address's README is its owner's business).
+    const noReadme =
+      s !== undefined &&
+      s.next === undefined &&
+      !readmeRow(s.rows) &&
+      (folder.kind === 'folder' || folder.kind === 'path');
+    const creates = createsOf(this.#view()).filter((c) => c.id !== 'readme' || noReadme);
     if (creates.length === 0) return nothing;
     const run = (id: string) => {
       switch (id) {
@@ -1161,6 +1254,9 @@ export class EfsFilesListing extends EfsElement {
           break;
         case 'poll':
           this.#startPoll(folder, s);
+          break;
+        case 'readme':
+          if (s) void this.#writeReadme(s);
           break;
       }
     };
