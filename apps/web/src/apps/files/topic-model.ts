@@ -592,6 +592,9 @@ const BAD_WORD_REASONS: Readonly<Record<WordDetail, MessageId>> = {
   'refused-character': 'files.badWord.refusedCharacter',
   // sdk-v2 fcf5779: not its own NFC, judged at Unicode 18.0.0 from the chain's tables (code 14).
   'not-nfc': 'files.badWord.notNfc',
+  // sdk-v2 24b1c72 (contracts cc2411b, code 15): a joiner or a flag's tag character out of context; the SDK's own
+  // fold removes a stray joiner, so this app (which passes no fold of its own) sees it only from a typed link.
+  'out-of-context': 'files.badWord.outOfContext',
   'fold-refused': 'files.badWord.foldRefused',
 };
 

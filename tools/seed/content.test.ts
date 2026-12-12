@@ -69,8 +69,10 @@ describe('a seed is checked before any chain is touched', () => {
   it('folds a non-ASCII path word with the loaded fold (efs/fold/1), and says when it is not loaded', async () => {
     const { loadWordFold } = await import('@efs/sdk');
     const at = (words: string[]) => doc([{ id: 'p', by: 'a', do: 'path', words }]);
-    // Before the fold is loaded (this file's own module graph): a plain refusal that says what to do.
-    expect(() => parseSeed(at(['école']), read)).toThrow(/await loadWordFold\(\)/);
+    // Before the fold is loaded (this file's own module graph): a word the fold would change is a
+    // plain refusal that says what to do; one already folded needs no fold (sdk-v2 24b1c72).
+    expect(() => parseSeed(at(['École']), read)).toThrow(/await loadWordFold\(\)/);
+    expect(parseSeed(at(['école']), read).steps[0]).toMatchObject({ words: ['école'] });
     await loadWordFold();
     expect(parseSeed(at(['humanode', 'école']), read).steps[0]).toMatchObject({
       words: ['humanode', 'école'],

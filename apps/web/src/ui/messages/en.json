@@ -1001,6 +1001,7 @@
   "files.badWord.trailingDot": "it ends with a dot",
   "files.fold.unavailable": "The rules for tag words couldn't be loaded, so this can't be read right now. Reload the page to try again.",
   "files.fold.unavailableTyped": "The rules for tag words couldn't be loaded, so what you typed can't be checked right now. Reload the page to try again.",
+  "files.badWord.outOfContext": "a joining character or a flag's tag character where it doesn't belong",
   "files.badWord.notNfc": "a letter written in a form the network doesn't store (an accent typed as a separate mark)",
   "files.badWord.leadingDash": "it starts with a hyphen",
   "files.badWord.foldRefused": "this app's rule for tag words refused it",

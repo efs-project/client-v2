@@ -242,6 +242,8 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   RPC_UNAVAILABLE: true,
   CHAIN_MISMATCH: true,
   BASIS_STALE: true,
+  // sdk-v2 24b1c72 (#63): no endpoint held the read's pinned block; transient, read again.
+  PIN_NOT_HELD: true,
   LIMIT_EXCEEDED: true,
   NOT_VERIFIED_DEPLOYMENT: true,
   // The deployment document doesn't match the chain (sdk-v2 1ee625b): a read refusal, never a stop.

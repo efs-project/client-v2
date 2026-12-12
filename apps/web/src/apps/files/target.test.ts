@@ -20,13 +20,14 @@ const at = (l: string) => linkState({ kind: 'realm', realm, link: l });
 
 // First in this file: the word fold's data isn't loaded yet in this worker.
 describe('linkState and the word fold, loaded on demand', () => {
-  it('an ASCII link needs no fold; a non-ASCII one is "loading" until the fold loads, then opens', async () => {
+  it('an ASCII link, or one already folded, needs no fold; one the fold changes is "loading" until it loads, then opens', async () => {
     expect(at('cars/')).toMatchObject({ status: 'topic', words: ['cars'] });
-    expect(at('%C3%A9cole/')).toEqual({ status: 'loading' });
+    // sdk-v2 24b1c72: a link that is already a folded word (every link the SDK writes) parses without the fold.
+    expect(at('%C3%A9cole/')).toMatchObject({ status: 'topic', words: ['école'] });
+    expect(at('Stra%C3%9Fe/')).toEqual({ status: 'loading' });
     // "loading" names nothing yet: nothing is listed for it.
     expect(waitsForName({ status: 'loading' }, { status: 'none' } as never)).toBe(true);
-    await expect.poll(() => at('%C3%A9cole/').status).toBe('topic');
-    expect(at('%C3%A9cole/')).toMatchObject({ status: 'topic', words: ['école'] });
+    await expect.poll(() => at('Stra%C3%9Fe/').status).toBe('topic');
     expect(at('Stra%C3%9Fe/')).toMatchObject({ status: 'topic', words: ['strasse'] });
   });
 });

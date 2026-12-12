@@ -221,7 +221,8 @@ describe('the thread, page by page', () => {
     const q = page(await startThread(partial, efs, { words, lens }, signal()));
     expect(threadNotice(q, 5)).toEqual({ id: 'files.thread.partialEnd', count: 5 });
     // An empty thread under EVERYONE: the lens tier's end, then everyone's (read on from a
-    // cursor, which the SDK never calls COMPLETE): "No comments yet".
+    // cursor; since sdk-v2 #61 the SDK calls a listing read whole across a cursor chain COMPLETE,
+    // vouched in the sealed cursor): "No comments yet".
     const empty = fakeSource([], { lensTexts: 0 });
     empty.textsAt = async (_e, _t, o) => ({
       ...PRESENT_BASE,
@@ -231,7 +232,7 @@ describe('the thread, page by page', () => {
       finished: o.cursor !== undefined,
       ...(o.cursor ? {} : { next: cur(0) }),
       dedup: { state: 'COMPLETE', dropped: 0 },
-      coverage: 'PARTIAL',
+      coverage: o.cursor ? 'COMPLETE' : 'PARTIAL',
     });
     const none = page(await startThread(empty, efs, { words, lens }, signal()));
     expect(threadNotice(none, 0)).toEqual({ id: 'files.thread.empty' });
@@ -389,7 +390,7 @@ describe('the thread, page by page', () => {
         rows: [row(9, A), row(9, B), row(7, C)],
         finished: true,
         dedup: { state: 'BOUNDED', dropped: 0 },
-        coverage: 'PARTIAL',
+        coverage: 'COMPLETE',
       },
     ];
     let call = 0;
@@ -401,7 +402,7 @@ describe('the thread, page by page', () => {
     const rest = page(await continueThread(source, efs, first, { words, lens }, signal()));
     expect(rest.rows).toEqual([row(9, A), row(9, B), row(8, A), row(7, C)]);
     expect(new Set(rest.rows.map(rowKey)).size).toBe(rest.rows.length);
-    // Finished: no More. Its end was read on from a cursor, which the SDK never calls COMPLETE:
+    // Finished: no More. Its end was read on from a cursor, and the SDK says COMPLETE (sdk-v2 #61):
     // the end of the listing is the end of the thread.
     expect(rest.next).toBeUndefined();
     expect(threadNotice(rest, 4)?.id).toBe('files.thread.all');

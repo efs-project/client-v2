@@ -524,7 +524,7 @@ describe("a refused word's reason: parseLink's detail, in the person's words (sd
     const { WORD_DETAILS } = await import('@efs/sdk/links');
     const { loadTranslator } = await import('../../ui/i18n.ts');
     const { t } = await loadTranslator('en');
-    expect(WORD_DETAILS).toHaveLength(12);
+    expect(WORD_DETAILS).toHaveLength(13);
     const said = WORD_DETAILS.map((detail) => t(badWordReason(detail)));
     expect(new Set(said).size, 'no two reasons share their words').toBe(WORD_DETAILS.length);
     // A caller's own fold refusing (this app passes none).

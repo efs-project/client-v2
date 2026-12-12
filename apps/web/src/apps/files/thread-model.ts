@@ -108,24 +108,6 @@ type ReadOn =
   | { readonly status: 'failed'; readonly reason: ThreadReason };
 
 /**
- * The coverage of a listing's last page. TEMPORARY: it goes when the SDK reports COMPLETE across a
- * cursor chain (PM ruling 2026-12-11: the SDK seals a "vouched" bit into the cursor), since
- * TypeScript in the client must not decide coverage (rule 4). Until then, and only here: textsAt
- * (topicItems' rule) says COMPLETE only for one call from the origin, so a page read from a cursor
- * is always PARTIAL, and under EVERYONE the everyone tier is always read from one (the lens tier's
- * last `next`); the end of a listing reached from a cursor counts as COMPLETE (pack note item 4:
- * finished means no `next` after the everyone tier). A page read with no cursor keeps the SDK's
- * own answer (PARTIAL: INDEX_PARTIAL, or an author list cut). Removal is one deletion: this
- * function, and its one call in readOn becomes `page.coverage`.
- */
-export function endCoverage(
-  page: { readonly coverage: 'COMPLETE' | 'PARTIAL' },
-  fromCursor: boolean,
-): 'COMPLETE' | 'PARTIAL' {
-  return fromCursor ? 'COMPLETE' : page.coverage;
-}
-
-/**
  * Reads on from `cursor` (the start when undefined) until there is something to show: the lens
  * tier to its end, then everyone-tier pages until one gives a row, or the listing's end. An
  * everyone-tier page that ran out of its budget before a row (UNKNOWN UNFINISHED) or gave none
@@ -155,8 +137,7 @@ async function readOn(
     }
     rows.push(...page.rows);
     // The listing is done when a page has no `next`.
-    if (!page.next)
-      return { status: 'ok', rows, coverage: endCoverage(page, cursor !== undefined) };
+    if (!page.next) return { status: 'ok', rows, coverage: page.coverage };
     if (sameCursor(page.next, cursor)) return { status: 'failed', reason: NO_PROGRESS };
     cursor = page.next;
     // The lens tier is read to its end before anything shows (its last page starts everyone's).
