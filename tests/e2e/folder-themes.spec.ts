@@ -1,10 +1,12 @@
 // A folder's view poll in the real app (docs/design/themes.md): the poll's choice (no votes: the
-// first listed, "Bold") themes the folder's own area only; the poll, its TEST mark and the
-// Plain view switch stay in chrome; Plain view turns the theme off for this folder, is remembered
-// on this device across a reload, and never touches the wallet or the chain.
+// first listed, "Bold", a theme file) themes the area of the three panes, never the top bar, the
+// location bar or the tree; the poll's TEST mark keeps the app's look inside it; Plain view turns
+// the theme off for this folder, is remembered on this device across a reload, and never touches
+// the wallet or the chain. A theme never moves a divider or changes a pane's width.
 //
 // The pack (tests/e2e/theme-pack/) is seeded from Node as the two editors, the poll contracts
-// included (local chain only). The sanitizer's rules themselves are tested in themes.spec.ts.
+// included (local chain only). The theme file's rules themselves (allowlist, floor, pin) are
+// tested in themes.spec.ts and the unit tests.
 
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -25,6 +27,9 @@ test.skip(
 );
 
 const host = (page: Page) => page.locator('efs-files-folder-view');
+/** The area of the three panes, which wears the theme (shell.ts). */
+const area = (page: Page) => page.locator('.efs-area');
+const THEMED = /^t\d+$/;
 /** The Wiki pane's header actions (chrome, named by the pane), where Plain view is. */
 const wikiActions = (page: Page) => page.getByRole('group', { name: 'Wiki', exact: true });
 const plainSwitch = (page: Page) =>
@@ -72,13 +77,11 @@ async function inHeaderRow(page: Page): Promise<void> {
   for (const tab of row.tabs)
     expect(tab.right <= target.x || tab.left >= target.x + target.width).toBe(true);
 }
-/** The folder area's border colour: Bold's when themed. */
+/** The Wiki pane's card colour: Bold's surface when themed. */
 const border = (page: Page) =>
   page.evaluate(() => {
-    const view = document
-      .querySelector('efs-files-folder-view')
-      ?.shadowRoot?.querySelector('.efs-view');
-    return view ? getComputedStyle(view).borderTopColor : 'missing';
+    const pane = document.querySelector('efs-pane-host .efs-pane[data-view="wiki"]');
+    return pane ? getComputedStyle(pane).backgroundColor : 'missing';
   });
 const BOLD = 'rgb(10, 20, 30)';
 /** The Wiki pane's share of the panes' width, side by side (0 when it isn't in view). */
@@ -210,19 +213,18 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // line says it is the default.
     const bar = page.locator('efs-files-wiki .efs-view-bar');
     await expect(bar).toHaveAttribute('data-look', /Bold/);
-    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-decides', 'look');
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-decides', 'theme');
     await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'default');
     // Nothing claims a verified person: the curators are made-up accounts, and the location never
     // calls one biomapped (only the SDK may decide that, and nothing here asks it).
     const location = page.locator('wa-breadcrumb:not(.efs-picker-location)');
     await expect(location).toBeVisible();
     await expect(location).not.toContainText(/biomapped/i);
-    await expect(host(page)).toHaveAttribute('data-themed', '');
+    await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     await expect.poll(() => border(page)).toBe(BOLD);
-    // The themed area reads as the page (James, 2026-12-11): no frame of the app's around it and
-    // no caption above it. What confines the theme stays: the area is contained, isolated and
-    // clipped, so nothing it draws leaves its box.
-    const area = await host(page).evaluate((h) => {
+    // The README's box (the Wiki's own shadow root) has no frame of the app's and stays
+    // contained, isolated and clipped, so its layout keeps to its box.
+    const readmeBox = await host(page).evaluate((h) => {
       const s = getComputedStyle(h);
       return {
         frame: s.borderTopStyle,
@@ -231,25 +233,28 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
         overflow: s.overflowX,
       };
     });
-    expect(area.frame).toBe('none');
+    expect(readmeBox.frame).toBe('none');
     // `layout paint style` is `content` (computed values may give either form), or wider.
-    expect(area.contain).toMatch(/^(content|strict)$|(?=.*\blayout\b)(?=.*\bpaint\b)/);
-    expect(area.isolation).toBe('isolate');
-    expect(area.overflow).toBe('clip');
+    expect(readmeBox.contain).toMatch(/^(content|strict)$|(?=.*\blayout\b)(?=.*\bpaint\b)/);
+    expect(readmeBox.isolation).toBe('isolate');
+    expect(readmeBox.overflow).toBe('clip');
     await expect(page.getByText(/the folder's own look/)).toHaveCount(0);
-    // The theme's url("grid.svg") is the verified file, as a data: URL; its made-up cost is not.
-    const inside = await page.evaluate(() => {
-      const root = document.querySelector('efs-files-folder-view')?.shadowRoot;
-      const list = root?.querySelector('.efs-view-list');
-      const view = root?.querySelector('.efs-view');
-      return {
-        list: list ? getComputedStyle(list).backgroundImage : 'missing',
-        after: view ? getComputedStyle(view, '::after').content : 'missing',
-      };
-    });
-    expect(inside.list).toContain('data:image/svg+xml');
-    expect(inside.after).toMatch(/^(none|normal)$/);
+    // The backdrop's themes/grid.svg is the verified file, as a data: URL; the image the folder
+    // lacks is left out, and the Wiki says so.
+    expect(await area(page).evaluate((a) => getComputedStyle(a).backgroundImage)).toContain(
+      'data:image/svg+xml',
+    );
     await expect(page.locator('.efs-view-dropped')).toBeVisible();
+    // The top bar, the location bar and the tree are outside the area: the app's.
+    expect(
+      await page.evaluate(() => {
+        const a = document.querySelector('.efs-area');
+        return ['.efs-header', '.efs-subheader', '.efs-navigation']
+          .map((s) => document.querySelector(s))
+          .filter((el) => el)
+          .some((el) => a?.contains(el as Element));
+      }),
+    ).toBe(false);
     // The README and the list are in the themed area; the poll and its TEST mark are not.
     await expect(host(page).locator('.efs-readme-body')).toContainText('Theme gallery');
     await expect(host(page).locator('.efs-view-item')).not.toHaveCount(0);
@@ -257,6 +262,28 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // words (files.poll.mark.test).
     await openPoll(page, 'view.poll.json');
     await expect(selectedPoll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
+    // The TEST mark (efs-trusted) looks exactly as it does with no theme: the theme's tokens are
+    // pinned back to the app's on it. (Measured by taking the area's mark off for one read.)
+    const markLook = () =>
+      selectedPoll(page)
+        .locator('.efs-poll-mark-result')
+        .evaluate((m) => {
+          const s = getComputedStyle(m);
+          return [s.color, s.backgroundColor, s.fontFamily, s.fontSize, s.borderTopColor].join('|');
+        });
+    await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
+    const themedMark = await markLook();
+    const id = (await area(page).getAttribute('data-efs-theme')) as string;
+    await area(page).evaluate((a) => a.removeAttribute('data-efs-theme'));
+    const appMark = await markLook();
+    await area(page).evaluate((a, id) => a.setAttribute('data-efs-theme', id), id);
+    expect(themedMark).toBe(appMark);
+    // While the pane around it is Bold's.
+    expect(
+      await selectedPoll(page).evaluate(
+        (p) => getComputedStyle(p.closest('.efs-pane') as Element).backgroundColor,
+      ),
+    ).toBe(BOLD);
     // The poll's four facts, in chrome (PM 2026-12-10): who asked (the poll entry's author, by
     // name where the network gives one, always with the short address), who can vote (the gate's
     // label), what it decides, and that it stands, with no end time anywhere.
@@ -287,7 +314,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     ).toBe(true);
     // Themed, the area wraps to its pane: nothing in it is wider than its box.
     await expect.poll(() => areaOverflows(page)).toBe(false);
-    chain.step('Bold themes the folder area; the poll (TEST) and the switch are in chrome');
+    chain.step(
+      'Bold themes the three panes; the TEST mark keeps the app look; the switch is in the Wiki header',
+    );
     // Back to the folder's own link (a poll's object link leaves the folder behind on a reload).
     await page.goBack();
     await page.goBack();
@@ -300,7 +329,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     for (const width of SWEEP) {
       await page.setViewportSize({ width, height: 900 });
       await expect(host(page)).toBeVisible();
-      await expect(host(page)).toHaveAttribute('data-themed', '');
+      await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
       await expect
         .poll(() => host(page).evaluate((h) => h.getBoundingClientRect().width))
         .toBeGreaterThanOrEqual(BOX_PX);
@@ -374,7 +403,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     const wallet = chain.walletCalls.length;
     const sends = chain.rpcSends.length;
     await plainSwitch(page).check();
-    await expect(host(page)).not.toHaveAttribute('data-themed', '');
+    await expect(area(page)).not.toHaveAttribute('data-efs-theme');
     await expect.poll(() => border(page)).not.toBe(BOLD);
     await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'plain');
     // Not themed: the same widths (a theme never changes the layout).
@@ -386,13 +415,13 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await page.reload();
     await booted(page);
     await expect(plainSwitch(page)).toBeChecked();
-    await expect(host(page)).not.toHaveAttribute('data-themed', '');
+    await expect(area(page)).not.toHaveAttribute('data-efs-theme');
     await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'plain');
     chain.step('After a reload the folder is still plain');
 
     // And back.
     await plainSwitch(page).uncheck();
-    await expect(host(page)).toHaveAttribute('data-themed', '');
+    await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     await expect.poll(() => border(page)).toBe(BOLD);
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
 
@@ -405,10 +434,10 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     const moved = await wikiShare(page);
     expect(moved).toBeGreaterThan(0.15);
     await plainSwitch(page).check();
-    await expect(host(page)).not.toHaveAttribute('data-themed', '');
+    await expect(area(page)).not.toHaveAttribute('data-efs-theme');
     expect(Math.abs((await wikiShare(page)) - moved)).toBeLessThan(0.01);
     await plainSwitch(page).uncheck();
-    await expect(host(page)).toHaveAttribute('data-themed', '');
+    await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     expect(Math.abs((await wikiShare(page)) - moved)).toBeLessThan(0.01);
     chain.step('A divider the person moved stays where they put it');
 
@@ -416,7 +445,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // confined, with nothing scrolling sideways.
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(host(page)).toBeVisible();
-    await expect(host(page)).toHaveAttribute('data-themed', '');
+    await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     await expect.poll(() => overflows(page)).toBe(false);
     const box = await host(page).boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 1024).toBe(true);

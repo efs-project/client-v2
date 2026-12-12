@@ -1,5 +1,5 @@
 // Stands in for '@efs/sdk/files' in the theme test page: a folder of files held in memory, read
-// as VERIFIED bytes. Only the calls view-load.ts makes, with the result shapes the SDK documents
+// as VERIFIED bytes. Only the calls theme-load.ts makes, with the result shapes the SDK documents
 // (status, stage, file.size as a bigint).
 
 const files = new Map<string, Uint8Array>();

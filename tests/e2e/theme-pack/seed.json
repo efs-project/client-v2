@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "TEST ONLY (tests/e2e/folder-themes.spec.ts): a folder with a README, two themes in themes/, and its view poll on the TEST gate with no votes, so the first theme (Bold) applies.",
+  "about": "TEST ONLY (tests/e2e/folder-themes.spec.ts): a folder with a README, two theme files (efs-theme/1) in themes/, and its view poll on the TEST gate with no votes, so the first theme (Bold) applies.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -42,30 +42,21 @@
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "css-bold",
+      "id": "theme-bold",
       "by": "a",
       "do": "file",
       "in": "themes",
-      "name": "bold.css",
-      "text": "bold.css",
-      "mediaType": "text/css"
-    },
-    {
-      "id": "view-bold",
-      "by": "a",
-      "do": "file",
-      "in": "themes",
-      "name": "bold.view.json",
-      "text": "bold.view.json",
+      "name": "bold.theme.json",
+      "text": "bold.theme.json",
       "mediaType": "application/json"
     },
     {
-      "id": "view-quiet",
+      "id": "theme-quiet",
       "by": "a",
       "do": "file",
       "in": "themes",
-      "name": "quiet.view.json",
-      "text": "quiet.view.json",
+      "name": "quiet.theme.json",
+      "text": "quiet.theme.json",
       "mediaType": "application/json"
     },
     {
@@ -78,11 +69,11 @@
       "choices": [
         {
           "label": "Bold",
-          "target": "view-bold"
+          "target": "theme-bold"
         },
         {
           "label": "Quiet",
-          "target": "view-quiet"
+          "target": "theme-quiet"
         }
       ],
       "gate": "test"

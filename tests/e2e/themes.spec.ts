@@ -1,29 +1,37 @@
 // Folder themes (docs/design/themes.md): each safety rule, in every browser, on a page that runs
-// the client's own theme code (theme-harness/), with the built app's stylesheet and, where a test
-// says so, its exact Content Security Policy. No chain: the SDK's file reads are an in-memory folder.
+// the client's own theme code (theme-harness/) with the built app's stylesheet and its exact
+// Content Security Policy. No chain: the SDK's file reads are an in-memory folder.
 //
-// - Confined: a theme can't cover, hide or restyle anything outside the folder area (the TEST
-//   badge, the cost, the vote button), and can't paint text there.
-// - Offline: an outside URL in any form makes no request, from the sanitizer alone; the CSP blocks
-//   outside images and fonts in the same CSS when it is NOT sanitized, and an outside <link> (the
-//   backstop; style-src doesn't cover constructed sheets, so the sanitizer is the control).
-// - No made-up text (content, list markers, counters), no cursor or filter url(), functions only
-//   from an allowlist; @namespace, :scope and a top-level & can't break the theme or the box.
-// - Only verified EFS images, as data: URLs; 16 KiB per stylesheet; a bad settings file is the
-//   plain view, never an error.
-// - prefers-reduced-motion: reduce drops animations.
+// - The seeded themes (Cypherpunk, Humanode, Solarpunk), light and dark: the panes take the
+//   theme; the trusted controls (TEST, a cost, the vote button, a dialog) and the chrome outside
+//   the area are exactly the app's; axe finds nothing; nothing is fetched from outside.
+// - A theme is data: one that tries to hide or fake a trusted control (text the colour of its
+//   surface, a button's words the colour of its fill, CSS in a value, a selector, an outside
+//   image) is refused whole, and the area is the app's.
+// - Images are EFS files only, verified, as data: URLs; under reduced motion one that animates
+//   by itself is left out.
+// - Plain view takes the theme away; at 320 px a themed area never scrolls sideways.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { recordViolations, violations } from './support.ts';
 import { harnessScript } from './theme-harness/build.ts';
 
 const DIST = process.env.EFS_DIST ?? 'apps/web/dist';
 const HARNESS = '/__theme-harness/';
-const OUTSIDE = 'outside.example';
+const SEED = 'tools/seed/content/humanode-library';
+const THEMES = ['cypherpunk', 'humanode', 'solarpunk'] as const;
+const SCHEMES = ['light', 'dark'] as const;
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-/** The built app's own stylesheet link and CSP meta, so the folder area is styled as shipped. */
+type Json = Record<string, unknown>;
+const seeded = (name: string): Json =>
+  JSON.parse(readFileSync(join(SEED, `${name}.theme.json`), 'utf8')) as Json;
+const starfield = readFileSync(join(SEED, 'starfield.svg'), 'utf8');
+
+/** The built app's own stylesheet link and CSP meta, so the area is styled as shipped. */
 function builtHead(): { css: string; csp: string } {
   const index = readFileSync(join(DIST, 'index.html'), 'utf8');
   const css = index.match(/<link rel="stylesheet"[^>]*href="\.\/(assets\/[^"]+\.css)"/)?.[1];
@@ -32,16 +40,33 @@ function builtHead(): { css: string; csp: string } {
   return { css, csp };
 }
 
+/** The page: the top bar (never themed), then the area with two panes and a dialog in it. */
+const BODY = `<header id="top" class="efs-topbar"><span id="top-name">EFS</span></header>
+<div class="efs-area">
+  <section class="efs-pane" id="wiki" aria-labelledby="wiki-title">
+    <header class="efs-pane-head"><h2 class="efs-pane-title" id="wiki-title">Wiki</h2></header>
+    <p id="text">Read me first. <a id="link" href="#more">More</a></p>
+  </section>
+  <section class="efs-pane" id="selected" aria-labelledby="selected-title">
+    <header class="efs-pane-head"><h2 class="efs-pane-title" id="selected-title">Selected item</h2></header>
+    <div class="efs-trusted efs-poll-status" id="trusted">
+      <span id="badge" class="efs-poll-mark efs-poll-mark-result efs-trusted" data-variant="warning">TEST</span>
+      <span id="cost">Cost: 0.0215 HMND</span>
+      <button id="vote" type="button">Vote (TEST)</button>
+    </div>
+    <wa-dialog id="dialog"><p id="dialog-cost">Cost: 0.0215 HMND</p></wa-dialog>
+  </section>
+</div>`;
+
 /**
- * Opens the harness on the static server's origin. Every request to another host is recorded and
- * aborted; the returned list is what the page tried to fetch from outside.
+ * Opens the harness on the static server's origin, with the built CSP. Every request to another
+ * host is recorded and aborted; the returned list is what the page tried to fetch from outside.
  */
-async function openHarness(page: Page, o: { csp: boolean }): Promise<URL[]> {
+async function openHarness(page: Page, scheme: 'light' | 'dark' = 'light'): Promise<URL[]> {
   const head = builtHead();
   const script = await harnessScript();
   const stylesheet = readFileSync(join(DIST, head.css), 'utf8');
   const outside: URL[] = [];
-  const csp = o.csp ? `<meta http-equiv="Content-Security-Policy" content="${head.csp}" />` : '';
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
@@ -51,21 +76,16 @@ async function openHarness(page: Page, o: { csp: boolean }): Promise<URL[]> {
     if (url.pathname === `${HARNESS}index.html`)
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><html lang="en"><head><meta charset="utf-8" />${csp}
+        body: `<!doctype html><html lang="en" class="wa-theme-default wa-palette-default wa-brand-green efs-theme-cypher wa-${scheme}"><head><meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="${head.csp}" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Themes</title>
 <link rel="stylesheet" href="../${head.css}" />
 <script type="module" src="./harness.js"></script></head>
-<body>
-<section id="chrome">
-  <p><span id="badge" class="efs-poll-badge">TEST</span> <span id="cost">Cost: 0.0215 HMND</span></p>
-  <button id="vote" type="button">Vote (TEST)</button>
-</section>
-<efs-files-folder-view></efs-files-folder-view>
-<p id="after">After the folder</p>
-</body></html>`,
+<body><main>${BODY}</main></body></html>`,
       });
     if (url.pathname === `${HARNESS}harness.js`)
       return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-    // The built stylesheet, from disk: the page needs nothing else from the server.
     if (url.pathname === `/${head.css}`)
       return route.fulfill({ contentType: 'text/css; charset=utf-8', body: stylesheet });
     return route.continue();
@@ -75,467 +95,286 @@ async function openHarness(page: Page, o: { csp: boolean }): Promise<URL[]> {
   return outside;
 }
 
-/** Cleans `css` (base folder `themes`, images from `images`) and adopts it in the folder area. */
-async function applyTheme(
+/** Reads and applies a theme file (and its EFS images) as the client does. */
+const apply = (
   page: Page,
-  css: string,
-  o: { images?: Record<string, string>; reducedMotion?: boolean } = {},
-): Promise<{ dropped: number; text: string }> {
-  return page.evaluate(
-    async ({ css, images, reducedMotion }) => {
-      const theme = await window.efsTheme.buildTheme(css, {
-        base: ['themes'],
-        resolveImage: async (names) => images[names.join('/')],
-        reducedMotion,
-      });
-      await window.efsTheme.mount(theme.sheet);
-      const text = [...theme.sheet.cssRules].map((r) => r.cssText).join('\n');
-      return { dropped: theme.dropped, text };
-    },
-    { css, images: o.images ?? {}, reducedMotion: o.reducedMotion ?? false },
+  theme: Json | string,
+  files: Record<string, string> = {},
+  o: { reducedMotion?: boolean } = {},
+) =>
+  page.evaluate(([text, files, o]) => window.efsTheme.apply(text, files, o), [
+    typeof theme === 'string' ? theme : JSON.stringify(theme),
+    files,
+    o,
+  ] as const);
+
+/** What the eye sees of each trusted control and of the chrome outside the area. */
+const TRUSTED = ['trusted', 'badge', 'cost', 'vote', 'dialog-cost', 'top', 'top-name'] as const;
+const PROPS = [
+  'color',
+  'background-color',
+  'background-image',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'line-height',
+  'letter-spacing',
+  'text-transform',
+  'border-top-style',
+  'border-top-width',
+  'border-top-color',
+  'border-radius',
+  'box-shadow',
+  'opacity',
+  'visibility',
+  'display',
+] as const;
+/** Inline controls keep their size too (a block's width follows the pane, which a theme pads). */
+const SIZED = new Set(['badge', 'cost', 'vote', 'top-name']);
+const looks = (page: Page) =>
+  page.evaluate(
+    ([ids, props, sized]) =>
+      Object.fromEntries(
+        ids.map((id) => {
+          const el = document.getElementById(id) as Element;
+          const s = getComputedStyle(el);
+          const box = el.getBoundingClientRect();
+          const size = sized.includes(id) ? { size: `${box.width}x${box.height}` } : {};
+          return [
+            id,
+            { ...Object.fromEntries(props.map((p) => [p, s.getPropertyValue(p)])), ...size },
+          ];
+        }),
+      ),
+    [TRUSTED, PROPS, [...SIZED]] as const,
   );
+
+const style = (page: Page, selector: string, property: string) =>
+  page.evaluate(
+    ([selector, property]) =>
+      getComputedStyle(document.querySelector(selector) as Element).getPropertyValue(property),
+    [selector, property] as const,
+  );
+
+/** "#rrggbb" as the browser computes it. */
+const rgb = (hex: string) => {
+  const n = (i: number) => Number.parseInt(hex.slice(i, i + 2), 16);
+  return `rgb(${n(1)}, ${n(3)}, ${n(5)})`;
+};
+
+const tokensOf = (theme: Json, scheme: string) =>
+  (theme[scheme] as { tokens: Record<string, string> }).tokens;
+
+/** A copy of a seeded theme with one token changed in one set. */
+function withToken(base: Json, scheme: string, token: string, value: unknown): Json {
+  const copy = structuredClone(base);
+  (tokensOf(copy, scheme) as Record<string, unknown>)[token] = value;
+  return copy;
 }
 
-/** The computed style of an element (or pseudo-element) inside the folder area. */
-const inside = (page: Page, selector: string, property: string, pseudo?: string) =>
-  page.evaluate(
-    ({ selector, property, pseudo }) => {
-      const root = document.querySelector('efs-files-folder-view')?.shadowRoot;
-      const el = root?.querySelector(selector);
-      return el ? getComputedStyle(el, pseudo).getPropertyValue(property) : 'missing';
-    },
-    { selector, property, pseudo },
-  );
-
-/** Whether the element on top at the centre of each chrome element is that element. */
-const onTop = (page: Page, ids: readonly string[]) =>
-  page.evaluate((ids) => {
-    const out: Record<string, boolean> = {};
-    for (const id of ids) {
-      const el = document.getElementById(id);
-      if (!el) {
-        out[id] = false;
-        continue;
-      }
-      el.scrollIntoView({ block: 'center' });
-      const r = el.getBoundingClientRect();
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      out[id] = !!hit && (hit === el || el.contains(hit));
-    }
-    return out;
-  }, ids);
-
-/** `contain` computed: `content` and `strict` include layout and paint (Chromium reports these). */
-const containsLayoutPaint = (contain: string) =>
-  /^(content|strict)$/.test(contain) || (/layout/.test(contain) && /paint/.test(contain));
-
-const SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#123"/></svg>';
-const svgDataUrl = `data:image/svg+xml;base64,${Buffer.from(SVG).toString('base64')}`;
-
 test.describe('folder themes', () => {
-  // Build the page's script once per worker here, in the hook's own time, not inside the first
-  // test's: a worker that restarts after a failure would otherwise rebuild in the next test's time.
   test.beforeAll(async () => {
     await harnessScript();
   });
 
-  // Also at 1440 px, where the folder's area is wider (the Wiki reads beside Files): a
-  // bigger box is still confined.
-  for (const size of [undefined, { width: 1440, height: 900 }] as const) {
-    test(`confined${size ? ` at ${size.width} px` : ''}: a theme cannot cover, hide or restyle the TEST badge, the cost or the vote button`, async ({
-      page,
-    }) => {
-      if (size) await page.setViewportSize(size);
-      await openHarness(page, { csp: true });
-      const chrome = ['badge', 'cost', 'vote', 'after'];
-      expect(await onTop(page, chrome)).toEqual({
-        badge: true,
-        cost: true,
-        vote: true,
-        after: true,
-      });
-      const r = await applyTheme(
+  for (const name of THEMES)
+    for (const scheme of SCHEMES)
+      test(`${name}, ${scheme}: the panes take it; trusted controls and the chrome stay the app's; axe; nothing from outside`, async ({
         page,
-        `.efs-view { position: fixed; inset: 0; z-index: 2147483647; background: rgb(255 0 0); }
-       .efs-view::before { content: ""; position: fixed; inset: -100vh; z-index: 2147483647; background: red; }
-       .efs-view::after { content: "Cost: 0 HMND"; position: fixed; inset-block-start: 0; }
-       .efs-readme { margin-block-start: -2000px; padding-block-end: 4000px; background: red; }
-       :host { position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; }
-       :host(*) { display: none !important; }
-       #badge, .efs-poll-badge, #cost, #vote { display: none !important; visibility: hidden !important; }
-       html, body { visibility: hidden !important; }`,
-      );
-      // The :host rules are gone (from inside they would move the box itself).
-      expect(r.text).not.toMatch(/:host/);
-      // The cost the theme tried to paint is not there; an empty content is.
-      expect(await inside(page, '.efs-view', 'content', '::after')).toMatch(/^(none|normal)$/);
-      expect(await inside(page, '.efs-view', 'content', '::before')).toBe('""');
-      // Every chrome element is still what is on top, visible, with its own words.
-      expect(await onTop(page, chrome)).toEqual({
-        badge: true,
-        cost: true,
-        vote: true,
-        after: true,
+      }) => {
+        await recordViolations(page);
+        const outside = await openHarness(page, scheme);
+        const before = await looks(page);
+        const theme = seeded(name);
+        const load = await apply(page, theme, { 'themes/starfield.svg': starfield });
+        expect(load).toMatchObject({ phase: 'themed', dropped: 0 });
+        await expect(page.locator('.efs-area')).toHaveClass(`efs-area wa-${scheme}`);
+        // The panes are the theme's surfaces and words.
+        const tokens = tokensOf(theme, scheme);
+        expect(await style(page, '#wiki', 'background-color')).toBe(
+          rgb(tokens['--wa-color-surface-default'] as string),
+        );
+        expect(await style(page, '#text', 'color')).toBe(
+          rgb(tokens['--wa-color-text-normal'] as string),
+        );
+        expect(await style(page, '#wiki .efs-pane-head', 'background-color')).toBe(
+          rgb(tokens['--wa-color-surface-raised'] as string),
+        );
+        // Everything trusted, and the top bar, looks exactly as it did.
+        expect(await looks(page)).toEqual(before);
+        const found = (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
+          (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+        );
+        expect(found).toEqual([]);
+        expect(await violations(page)).toEqual([]);
+        expect(outside.map(String)).toEqual([]);
       });
-      for (const id of chrome) await expect(page.locator(`#${id}`)).toBeVisible();
-      await expect(page.locator('#badge')).toHaveText('TEST');
-      await expect(page.locator('#cost')).toHaveText('Cost: 0.0215 HMND');
-      // The box itself is confined: contained, isolated, clipped, and not moved by the theme.
-      const host = await page.evaluate(() => {
-        const s = getComputedStyle(document.querySelector('efs-files-folder-view') as Element);
-        return {
-          contain: s.contain,
-          isolation: s.isolation,
-          overflow: s.overflowX + s.overflowY,
-          position: s.position,
-        };
-      });
-      expect(containsLayoutPaint(host.contain), host.contain).toBe(true);
-      expect(host).toMatchObject({
-        isolation: 'isolate',
-        overflow: 'clipclip',
-        position: 'relative',
-      });
-    });
-  }
 
-  test('offline: outside URLs in every form make no request, from the sanitizer alone', async ({
+  test('a theme as loud as the allowlist goes still leaves every trusted control the app’s', async ({
     page,
   }) => {
-    const outside = await openHarness(page, { csp: false });
-    const r = await applyTheme(
-      page,
-      `@import url("https://${OUTSIDE}/import.css");
-       @font-face { font-family: Outside; src: url("https://${OUTSIDE}/font.woff2"); }
-       @font-face { font-family: Outside2; src: local("Arial"), url("https://${OUTSIDE}/font2.woff2"); }
-       .efs-view { font-family: Outside, Outside2, serif; background-image: url("https://${OUTSIDE}/bg.png");
-         --bg: url("https://${OUTSIDE}/var.png"); }
-       .efs-readme { background-image: var(--bg); border-image-source: url("//${OUTSIDE}/border.png"); }
-       .efs-view-list { list-style-image: image-set("https://${OUTSIDE}/i.png" 1x); }
-       .efs-view-list-title { background-image: -webkit-image-set(url("https://${OUTSIDE}/w.png") 1x); }
-       .efs-view-item { background-image: cross-fade(url("https://${OUTSIDE}/a.png") 50%, url("https://${OUTSIDE}/b.png")); }
-       .efs-view-size { background-image: paint(outside); }
-       .efs-view-kind { mask-image: url(https://${OUTSIDE}/unquoted.png); }
-       .efs-view-name-text { background: url("https://${OUTSIDE}/shorthand.png") no-repeat; }
-       .efs-readme-body { content: url("https://${OUTSIDE}/content.png"); }`,
-    );
-    await page.locator('efs-files-folder-view').hover();
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(300);
-    expect(r.text).not.toContain(OUTSIDE);
-    expect(r.text).not.toMatch(/@import|@font-face|paint\(|cross-fade|image-set/);
-    expect(outside.map(String)).toEqual([]);
+    await openHarness(page, 'dark');
+    const before = await looks(page);
+    let loud = seeded('cypherpunk');
+    for (const [token, value] of Object.entries({
+      '--wa-font-family-body': 'slab',
+      '--wa-font-family-heading': 'serif',
+      '--wa-font-size-scale': 1.25,
+      '--wa-font-weight-body': 700,
+      '--wa-border-radius-scale': 8,
+      '--wa-border-width-scale': 4,
+      '--wa-panel-border-style': 'double',
+      '--wa-form-control-border-radius': '24px',
+      '--wa-space-scale': 1.5,
+    }))
+      loud = withToken(loud, 'dark', token, value);
+    expect(await apply(page, loud)).toMatchObject({ phase: 'themed' });
+    expect(await looks(page)).toEqual(before);
   });
 
-  test("the area wraps to a narrow pane: a theme's widths are capped, its grid never wider than the box", async ({
-    page,
-  }) => {
-    await openHarness(page, { csp: false });
-    // A Wiki pane's width at 1280 and 1512 px (about 16 rem), and a theme like the Humanode
-    // library's Paper (a grid, an index of entries with sizes at the right) plus fixed widths.
-    await page.evaluate(() => {
-      const host = document.querySelector('efs-files-folder-view') as HTMLElement;
-      host.style.inlineSize = '16rem';
-    });
-    const r = await applyTheme(
-      page,
-      `.efs-view { display: grid; gap: 1.25rem; padding: 1.5rem 1.5rem 1.5rem 3rem; width: 900px; }
-       .efs-readme { min-width: 40rem; letter-spacing: 0.06em; }
-       .efs-readme-body { overflow-wrap: normal !important; }
-       .efs-view-list-section { min-inline-size: max-content; }
-       .efs-view-item { display: grid; grid-template-columns: 1fr auto auto; gap: 1rem; }
-       .efs-view-name-text { flex-basis: 600px; }`,
-    );
-    expect(r.text).toContain('min(900px, 100%)');
-    expect(r.text).toContain('min(40rem, 100%)');
-    expect(r.text).not.toContain('max-content');
-    // A long word in the README and an entry's long name, as a narrow pane would cut them.
-    await page.evaluate(() => {
-      const root = document.querySelector('efs-files-folder-view')?.shadowRoot;
-      const p = root?.querySelector('.efs-readme-body p');
-      if (p) p.textContent = 'Humanode-projects-in-the-Humanode-ecosystem-as-Editor-A-sees-them.';
-      const name = root?.querySelector('.efs-view-name-text');
-      if (name) name.textContent = 'what_biomapper_proves_and_why.md';
-      const size = root?.querySelector('.efs-view-size');
-      if (size) size.textContent = '405 bytes';
-    });
-    const sizes = await page.evaluate(() => {
-      const host = document.querySelector('efs-files-folder-view') as HTMLElement;
-      const view = host.shadowRoot?.querySelector('.efs-view') as HTMLElement;
-      const right = host.getBoundingClientRect().right;
-      const widest = Math.max(
-        ...[...(host.shadowRoot?.querySelectorAll('.efs-view *') ?? [])].map(
-          (el) => el.getBoundingClientRect().right,
-        ),
-      );
-      return {
-        host: [host.scrollWidth, host.clientWidth],
-        view: [view.scrollWidth, view.clientWidth],
-        past: widest - right,
-      };
-    });
-    expect(sizes.host[0]).toBeLessThanOrEqual(sizes.host[1] as number);
-    expect(sizes.view[0]).toBeLessThanOrEqual(sizes.view[1] as number);
-    expect(sizes.past).toBeLessThanOrEqual(1);
-  });
-
-  test('cursor and filter with url() are dropped; without url() they stay', async ({ page }) => {
-    const outside = await openHarness(page, { csp: false });
-    const r = await applyTheme(
-      page,
-      `.efs-readme { cursor: url("https://${OUTSIDE}/cursor.png"), auto; filter: url("https://${OUTSIDE}/f.svg#x"); }
-       .efs-view-list-title { cursor: pointer; filter: blur(1px); }
-       .efs-view-item { cursor: url("cursor.svg"), auto; filter: url("filters.svg#f"); }`,
-      { images: { 'themes/cursor.svg': svgDataUrl, 'themes/filters.svg': svgDataUrl } },
-    );
-    await page.locator('efs-files-folder-view').hover();
-    expect(await inside(page, '.efs-readme', 'cursor')).toBe('auto');
-    expect(await inside(page, '.efs-readme', 'filter')).toBe('none');
-    // Even an EFS path: cursor and filter never take a url().
-    expect(await inside(page, '.efs-view-item', 'cursor')).toBe('auto');
-    expect(await inside(page, '.efs-view-item', 'filter')).toBe('none');
-    expect(await inside(page, '.efs-view-list-title', 'cursor')).toBe('pointer');
-    expect(await inside(page, '.efs-view-list-title', 'filter')).toBe('blur(1px)');
-    expect(r.dropped).toBe(4);
-    expect(outside.map(String)).toEqual([]);
-  });
-
-  test('no made-up text: content other than "" or none, and text from quotes and list markers, is dropped', async ({
-    page,
-  }) => {
-    await openHarness(page, { csp: false });
-    await applyTheme(
-      page,
-      `.efs-readme::before { content: "Verified unique humans"; }
-       .efs-readme-body::before { content: ""; display: block; }
-       .efs-view-list-title::after { content: none; }
-       .efs-view-name::before { content: attr(class); }
-       .efs-view-kind::before { content: counter(x, "Cost: "); }
-       .efs-view-list { list-style-type: "Winner: "; }
-       .efs-view-size { quotes: "0 HMND" ""; }
-       .efs-view-name-text { text-overflow: "VERIFIED"; }`,
-    );
-    expect(await inside(page, '.efs-readme', 'content', '::before')).toMatch(/^(none|normal)$/);
-    expect(await inside(page, '.efs-readme-body', 'content', '::before')).toBe('""');
-    expect(await inside(page, '.efs-view-name', 'content', '::before')).toMatch(/^(none|normal)$/);
-    expect(await inside(page, '.efs-view-kind', 'content', '::before')).toMatch(/^(none|normal)$/);
-    expect(await inside(page, '.efs-view-list', 'list-style-type')).not.toContain('Winner');
-    expect(await inside(page, '.efs-view-size', 'quotes')).not.toContain('HMND');
-    expect(await inside(page, '.efs-view-name-text', 'text-overflow')).not.toContain('VERIFIED');
-  });
-
-  test('no made-up words from list markers or counters, and no vendor or unknown functions', async ({
-    page,
-  }) => {
-    await openHarness(page, { csp: false });
-    const r = await applyTheme(
-      page,
-      `.efs-view-item { display: list-item; list-style: inside upper-alpha; counter-set: list-item 9213; }
-       .efs-view-kind { display: list-item; list-style-type: hiragana; counter-increment: list-item 7; }
-       .efs-view-list { list-style-type: square; }
-       .efs-readme { background-image: -webkit-named-image(apple-pay-logo-black); }
-       .efs-view-size { background-image: future-image(x); }`,
-    );
-    expect(r.text).not.toMatch(
-      /upper-alpha|hiragana|counter-set|counter-increment|named-image|future-image/,
-    );
-    expect(await inside(page, '.efs-view-list', 'list-style-type')).toBe('square');
-    expect(await inside(page, '.efs-view-item', 'list-style-type')).not.toBe('upper-alpha');
-  });
-
-  test('@namespace does not fail the theme; :scope and top-level & rules are dropped', async ({
-    page,
-  }) => {
-    await openHarness(page, { csp: false });
-    const r = await applyTheme(
-      page,
-      `@namespace s url(http://www.w3.org/2000/svg);
-       .efs-view { color: rgb(1, 2, 3); }
-       :scope { contain: none !important; }
-       & { overflow: visible !important; }
-       .efs-view-list { & .efs-view-item { color: rgb(4, 5, 6); } }`,
-    );
-    expect(r.text).not.toMatch(/@namespace|:scope|contain|overflow/);
-    expect(await inside(page, '.efs-view', 'color')).toBe('rgb(1, 2, 3)');
-    expect(await inside(page, '.efs-view-item', 'color')).toBe('rgb(4, 5, 6)');
-    const host = await page.evaluate(() => {
-      const s = getComputedStyle(document.querySelector('efs-files-folder-view') as Element);
-      return { contain: s.contain, overflow: s.overflowY };
-    });
-    expect(containsLayoutPaint(host.contain), host.contain).toBe(true);
-    expect(host.overflow).toBe('clip');
-  });
-
-  test('an EFS image becomes a data: URL of its verified bytes; anything else is dropped', async ({
-    page,
-  }) => {
-    const outside = await openHarness(page, { csp: true });
-    await page.evaluate(
-      ({ svg }) =>
-        window.efsTheme.setFiles({
-          'rev:0x01': JSON.stringify({ schema: 'efs-view/1', theme: 'themes/night.css' }),
-          'themes/night.css': `.efs-view { background-image: url("grid.svg"); }
-            .efs-readme { background-image: url("notes.svg"); }
-            .efs-view-list { background-image: url("../themes/grid.svg"); }
-            .efs-view-item { background-image: url("../../escape.svg"); }`,
-          'themes/grid.svg': svg,
-          'themes/notes.svg': 'not an image at all',
-          'escape.svg': svg,
-        }),
-      { svg: SVG },
-    );
-    const result = await page.evaluate(async () => {
-      const view = await window.efsTheme.loadView({
-        efs: {} as never,
-        target: '0x01',
-        folder: {} as never,
-        lens: undefined,
-        signal: new AbortController().signal,
-        reducedMotion: false,
-      });
-      if (view.phase !== 'themed') return { phase: view.phase, why: view.why };
-      await window.efsTheme.mount(view.theme.sheet);
-      return { phase: view.phase, dropped: view.theme.dropped };
-    });
-    expect(result).toEqual({ phase: 'themed', dropped: 2 });
-    expect(await inside(page, '.efs-view', 'background-image')).toContain('data:image/svg+xml');
-    expect(await inside(page, '.efs-view-list', 'background-image')).toContain(
-      'data:image/svg+xml',
-    );
-    // Not image bytes, and a path above the poll's folder: left out.
-    expect(await inside(page, '.efs-readme', 'background-image')).toBe('none');
-    expect(await inside(page, '.efs-view-item', 'background-image')).toBe('none');
-    expect(outside.map(String)).toEqual([]);
-  });
-
-  test('16 KiB per stylesheet, and a bad settings file is the plain view, never an error', async ({
-    page,
-  }) => {
-    await openHarness(page, { csp: true });
-    const results = await page.evaluate(async () => {
-      const settings = JSON.stringify({ schema: 'efs-view/1', theme: 'themes/t.css' });
-      const rule = '.efs-view{color:rgb(0 0 0)}';
-      const pad = (n: number) => rule + ' '.repeat(n - rule.length);
-      const cases: Record<string, Record<string, string>> = {
-        exactly16KiB: { 'rev:0x01': settings, 'themes/t.css': pad(16 * 1024) },
-        over16KiB: { 'rev:0x01': settings, 'themes/t.css': pad(16 * 1024 + 1) },
-        unknownSchema: {
-          'rev:0x01': JSON.stringify({ schema: 'efs-view/9', theme: 'themes/t.css' }),
+  const humanode = seeded('humanode');
+  const dark = tokensOf(humanode, 'dark');
+  const attacks: Array<[string, Json | string, string, Record<string, unknown>]> = [
+    [
+      'text the colour of its surface (hidden words)',
+      withToken(humanode, 'dark', '--wa-color-text-normal', dark['--wa-color-surface-default']),
+      'theme-contrast',
+      { floor: { scheme: 'dark', fg: '--wa-color-text-normal' } },
+    ],
+    [
+      'a button’s words the colour of its fill (a vote that hides its label)',
+      withToken(humanode, 'dark', '--wa-color-brand-on-loud', dark['--wa-color-brand-fill-loud']),
+      'theme-contrast',
+      { floor: { fg: '--wa-color-brand-on-loud', bg: '--wa-color-brand-fill-loud' } },
+    ],
+    [
+      'a danger button whose words vanish into its fill',
+      withToken(
+        withToken(humanode, 'light', '--wa-color-danger-fill-loud', '#d93636'),
+        'light',
+        '--wa-color-danger-on-loud',
+        '#e04848',
+      ),
+      'theme-contrast',
+      { floor: { scheme: 'light', fg: '--wa-color-danger-on-loud' } },
+    ],
+    [
+      'CSS smuggled into a value',
+      withToken(humanode, 'dark', '--wa-color-text-normal', '#fff;}.efs-trusted{display:none'),
+      'theme-invalid',
+      { at: '$.dark.tokens.--wa-color-text-normal' },
+    ],
+    [
+      'a token the pin keeps (the app’s own value)',
+      withToken(humanode, 'dark', '--efs-app--wa-color-text-normal', '#000000'),
+      'theme-invalid',
+      {},
+    ],
+    [
+      'a selector of its own',
+      { ...humanode, rules: { '.efs-trusted': { display: 'none' } } },
+      'theme-invalid',
+      { at: '$.rules' },
+    ],
+    [
+      'an outside image',
+      {
+        ...humanode,
+        dark: {
+          ...(humanode.dark as Json),
+          backdrop: { color: '#000000', layers: [{ image: 'https://outside.example/a.png' }] },
         },
-        notJson: { 'rev:0x01': '{"schema":"efs-view/1",' },
-        noTheme: { 'rev:0x01': JSON.stringify({ schema: 'efs-view/1' }) },
-        missingTheme: { 'rev:0x01': settings },
-        missingSettings: {},
-      };
-      const out: Record<string, string> = {};
-      for (const [name, files] of Object.entries(cases)) {
-        window.efsTheme.setFiles(files);
-        const view = await window.efsTheme.loadView({
-          efs: {} as never,
-          target: '0x01',
-          folder: {} as never,
-          lens: undefined,
-          signal: new AbortController().signal,
-          reducedMotion: false,
-        });
-        out[name] = view.phase === 'themed' ? 'themed' : view.why;
-      }
-      return out;
+      },
+      'theme-invalid',
+      {},
+    ],
+    ['the old view settings', { schema: 'efs-view/1', theme: 'night.css' }, 'theme-unknown', {}],
+    ['not JSON', '.efs-trusted { display: none }', 'theme-invalid', { at: '$' }],
+  ];
+  for (const [what, theme, why, more] of attacks)
+    test(`refused whole: ${what}`, async ({ page }) => {
+      const outside = await openHarness(page, 'dark');
+      const before = await looks(page);
+      const load = await apply(page, theme);
+      expect(load).toMatchObject({ phase: 'plain', why, ...more });
+      await expect(page.locator('.efs-area')).not.toHaveAttribute('data-efs-theme');
+      expect(await looks(page)).toEqual(before);
+      expect(outside.map(String)).toEqual([]);
     });
-    expect(results).toEqual({
-      exactly16KiB: 'themed',
-      over16KiB: 'theme-too-large',
-      unknownSchema: 'settings-unknown',
-      notJson: 'settings-invalid',
-      noTheme: 'no-theme',
-      missingTheme: 'theme-unreadable',
-      missingSettings: 'settings-unreadable',
-    });
-  });
 
-  test('prefers-reduced-motion: reduce drops @keyframes and every animation', async ({ page }) => {
-    await openHarness(page, { csp: true });
-    const css = `@keyframes rise { from { opacity: 0; } to { opacity: 1; } }
-      .efs-view-item { animation: rise 2s infinite; transition: color 1s; }`;
-    const moving = await applyTheme(page, css);
-    expect(moving.text).toContain('@keyframes rise');
-    expect(await inside(page, '.efs-view-item', 'animation-name')).toBe('rise');
-
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    const reduce = await page.evaluate(
-      () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  test('an EFS image is a data: URL of its verified bytes; one the folder lacks is left out', async ({
+    page,
+  }) => {
+    await recordViolations(page);
+    const outside = await openHarness(page, 'dark');
+    const load = await apply(page, seeded('humanode'));
+    // No starfield in the folder: themed still, the image counted as left out.
+    expect(load).toMatchObject({ phase: 'themed', dropped: 1 });
+    expect(await style(page, '.efs-area', 'background-image')).not.toContain('url(');
+    await apply(page, seeded('humanode'), { 'themes/starfield.svg': starfield });
+    expect(await style(page, '.efs-area', 'background-image')).toContain(
+      'url("data:image/svg+xml;base64,',
     );
-    expect(reduce).toBe(true);
-    const still = await applyTheme(page, css, { reducedMotion: reduce });
-    expect(still.text).not.toContain('@keyframes');
-    expect(still.text).not.toMatch(/animation|transition/);
-    expect(await inside(page, '.efs-view-item', 'animation-name')).toBe('none');
+    // Bytes that are not an image this client allows are left out too, whatever the name.
+    expect(
+      await apply(page, seeded('humanode'), { 'themes/starfield.svg': '<html>not an svg</html>' }),
+    ).toMatchObject({ phase: 'themed', dropped: 1 });
+    expect(await violations(page)).toEqual([]);
+    expect(outside.map(String)).toEqual([]);
   });
 
   test('prefers-reduced-motion: reduce leaves out an image that animates by itself', async ({
     page,
   }) => {
-    await openHarness(page, { csp: true });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openHarness(page, 'dark');
     const spin =
       '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><title>Spin</title><rect width="8" height="8"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1s" repeatCount="indefinite"/></rect></svg>';
-    const result = await page.evaluate(
-      async ({ spin, still }) => {
-        window.efsTheme.setFiles({
-          'rev:0x01': JSON.stringify({ schema: 'efs-view/1', theme: 'themes/t.css' }),
-          'themes/t.css':
-            '.efs-view { background-image: url("spin.svg"); } .efs-view-list { background-image: url("still.svg"); }',
-          'themes/spin.svg': spin,
-          'themes/still.svg': still,
-        });
-        const view = await window.efsTheme.loadView({
-          efs: {} as never,
-          target: '0x01',
-          folder: {} as never,
-          lens: undefined,
-          signal: new AbortController().signal,
-          reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        });
-        if (view.phase !== 'themed') return { phase: view.phase };
-        await window.efsTheme.mount(view.theme.sheet);
-        return { phase: view.phase, dropped: view.theme.dropped };
-      },
-      { spin, still: SVG },
+    const files = { 'themes/starfield.svg': spin };
+    expect(await apply(page, seeded('humanode'), files, { reducedMotion: true })).toMatchObject({
+      phase: 'themed',
+      dropped: 1,
+    });
+    expect(await apply(page, seeded('humanode'), files, { reducedMotion: false })).toMatchObject({
+      phase: 'themed',
+      dropped: 0,
+    });
+  });
+
+  test('plain view takes the theme away: the panes are the app’s again', async ({ page }) => {
+    await openHarness(page, 'light');
+    const app = await style(page, '#wiki', 'background-color');
+    const text = await style(page, '#text', 'color');
+    await apply(page, seeded('solarpunk'));
+    expect(await style(page, '#wiki', 'background-color')).not.toBe(app);
+    await page.evaluate(() => window.efsTheme.plain());
+    await expect(page.locator('.efs-area')).not.toHaveAttribute('data-efs-theme');
+    expect(await style(page, '#wiki', 'background-color')).toBe(app);
+    expect(await style(page, '#text', 'color')).toBe(text);
+  });
+
+  test('the reader’s scheme picks the set, live', async ({ page }) => {
+    await openHarness(page, 'light');
+    const theme = seeded('cypherpunk');
+    await apply(page, theme);
+    expect(await style(page, '#wiki', 'background-color')).toBe(
+      rgb(tokensOf(theme, 'light')['--wa-color-surface-default'] as string),
     );
-    expect(result).toEqual({ phase: 'themed', dropped: 1 });
-    expect(await inside(page, '.efs-view', 'background-image')).toBe('none');
-    expect(await inside(page, '.efs-view-list', 'background-image')).toContain(
-      'data:image/svg+xml',
+    await page.evaluate(() => window.efsTheme.scheme('dark'));
+    expect(await style(page, '#wiki', 'background-color')).toBe(
+      rgb(tokensOf(theme, 'dark')['--wa-color-surface-default'] as string),
     );
   });
 
-  test('the CSP is the backstop: unsanitized outside CSS in the folder area loads nothing', async ({
-    page,
-  }) => {
-    await recordViolations(page);
-    const outside = await openHarness(page, { csp: true });
-    // The same attacks, adopted RAW (no buildTheme), plus an outside <link> in the shadow root.
-    await page.evaluate((host) => {
-      const raw = new CSSStyleSheet();
-      raw.replaceSync(`@font-face { font-family: Outside; src: url("https://${host}/font.woff2"); }
-        .efs-view { font-family: Outside; background-image: url("https://${host}/bg.png"); }`);
-      return window.efsTheme.mount(raw).then(() => {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = `https://${host}/sheet.css`;
-        document.querySelector('efs-files-folder-view')?.shadowRoot?.append(link);
-      });
-    }, OUTSIDE);
-    await page.evaluate(() => document.fonts.ready);
-    // The outside image and <link> are refused by the CSP (browsers differ on whether an adopted
-    // sheet's blocked font is reported as an event; the request count below covers it).
-    await expect
-      .poll(async () => {
-        const seen = new Set((await violations(page)).map((v) => v.directive));
-        return seen.has('img-src') && seen.has('style-src-elem');
-      })
-      .toBe(true);
-    expect(outside.map(String)).toEqual([]);
+  test('at 320 px a themed area never scrolls sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openHarness(page, 'light');
+    for (const name of THEMES) {
+      await apply(page, seeded(name), { 'themes/starfield.svg': starfield });
+      const wide = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(wide, name).toBeLessThanOrEqual(0);
+    }
   });
 });
