@@ -277,8 +277,8 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     await page.reload();
     await booted(page);
     // The comment is still confirming, so the banner lists it again. Connect is pressed at once,
-    // across the banner's filling: its row is held from the first paint (banner-hint.ts), so the
-    // button stays put and the click holds.
+    // as the notifications arrive: they float over the page, so the button stays put and the
+    // click holds.
     await pressAcrossBannerFill(page, page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet \(Local\)/);
     await page.keyboard.press('Escape');

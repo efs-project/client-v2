@@ -141,15 +141,9 @@ export async function booted(page: Page): Promise<void> {
 
 /**
  * Reloads a page whose browser still has a save open or confirming, and waits until the saves
- * banner lists it again. Only then may the test press anything.
- *
- * The banner comes from the save journal a moment after boot (shell/saves-state.ts: a verified
- * session, the journal, then the ledger reads) and sits above the header, so it moves the whole
- * page down. Playwright checks only a click's first event against its target: a press in that
- * moment can put its mouse-down on the button and its mouse-up on the banner, and the click then
- * goes to an element above both, with no error. On main (CI run 48751058397, Firefox,
- * start-poll) the wallet button's Connect click was lost this way: its dialog never opened, and
- * the test waited 15 s on "Connect a wallet to save changes".
+ * notifications list it again. They come from the save journal a moment after boot
+ * (shell/saves-state.ts: a verified session, the journal, then the ledger reads), floating over
+ * the page (shell/saves-banner.ts), so they move nothing as they arrive.
  */
 export async function reloadWithSaves(page: Page): Promise<void> {
   await page.reload();
@@ -157,14 +151,14 @@ export async function reloadWithSaves(page: Page): Promise<void> {
   await expect(page.locator('efs-saves-banner .efs-save').first()).toBeVisible();
 }
 
-/** The saves banner's listed rows (a held, empty row is `.efs-save-held`, never `.efs-save`). */
+/** The saves notifications' listed rows. */
 const bannerRows = (page: Page) => page.locator('efs-saves-banner .efs-save');
 
 /**
- * Reloads a page whose browser still has `rows` saves open, and checks the saves banner moves
- * nothing when it fills (banner-hint.ts): right after boot, before the journal is read, it holds
- * `rows` empty rows that no screen reader hears (no "Saves" region, nothing in the accessibility
- * tree), and the header's top then is its top once the banner lists the saves again.
+ * Reloads a page whose browser still has `rows` saves open, and checks the saves notifications
+ * move nothing when they arrive: the header's top right after boot, before the journal is read,
+ * is its top once they list the saves again. (Until 2026-12-12 the banner sat above the header and
+ * held empty rows from the first paint, `banner-hint.ts`; it floats over the page now.)
  */
 export async function reloadHoldingBanner(page: Page, rows: number): Promise<void> {
   await page.reload();
@@ -173,36 +167,25 @@ export async function reloadHoldingBanner(page: Page, rows: number): Promise<voi
   const first = await header.evaluate((el) => ({
     top: el.getBoundingClientRect().top,
     listed: document.querySelectorAll('efs-saves-banner .efs-save').length,
-    held: document.querySelectorAll('efs-saves-banner .efs-save-held').length,
-    region: document.querySelectorAll('efs-saves-banner section').length,
-    // Each held row hidden, out of the accessibility tree, with no text.
-    heard: [...document.querySelectorAll('efs-saves-banner .efs-save-held')].filter(
-      (row) =>
-        getComputedStyle(row).visibility !== 'hidden' ||
-        row.closest('[aria-hidden="true"]') === null ||
-        (row.textContent ?? '').trim() !== '',
-    ).length,
   }));
   // Measured before the journal was read, or this proves nothing.
-  expect(first.listed, 'the banner listed saves already at boot').toBe(0);
+  expect(first.listed, 'the notifications listed saves already at boot').toBe(0);
   await expect(bannerRows(page)).toHaveCount(rows);
-  await expect(page.locator('efs-saves-banner .efs-save-held')).toHaveCount(0);
   const filled = await header.evaluate((el) => el.getBoundingClientRect().top);
-  expect(filled, "the header's top at boot, then once the banner filled").toBe(first.top);
-  expect(first).toMatchObject({ held: rows, region: 0, heard: 0 });
+  expect(filled, "the header's top at boot, then once the notifications came").toBe(first.top);
 }
 
 /**
- * The header's top: what the saves banner above it pushes down. A row that changes state on its
- * own must leave it where it was (every row is one height, app.css `.efs-save-row`).
+ * The header's top: what a saves banner above it once pushed down. Nothing the notifications do
+ * may move it.
  */
 export const headerTop = (page: Page): Promise<number> =>
   page.locator('header.efs-header').evaluate((el) => el.getBoundingClientRect().top);
 
 /**
  * The race CI lost (run 48751058397): the mouse goes down on `target` right after boot, before the
- * journal is read; the banner then fills; the mouse comes up. Were the page pushed down meanwhile,
- * the mouse-up would land elsewhere and the click be lost. Call right after booted().
+ * journal is read; the notifications then arrive; the mouse comes up. Were the page pushed down
+ * meanwhile, the mouse-up would land elsewhere and the click be lost. Call right after booted().
  */
 export async function pressAcrossBannerFill(page: Page, target: Locator): Promise<void> {
   expect(await bannerRows(page).count(), 'the banner listed saves already at mouse-down').toBe(0);
@@ -212,6 +195,22 @@ export async function pressAcrossBannerFill(page: Page, target: Locator): Promis
   await page.mouse.down();
   await expect(bannerRows(page).first()).toBeVisible();
   await page.mouse.up();
+}
+
+/**
+ * Opens the saves notifications where they are collapsed (one line where a row doesn't fit the
+ * third of the window they may take, or "N more" past three rows), so every row and its buttons
+ * show. Does nothing where nothing is collapsed.
+ */
+export async function openSaves(page: Page): Promise<void> {
+  const closed = page.locator(
+    'efs-saves-banner wa-details:is(.efs-saves-summary, .efs-saves-more):not([open])',
+  );
+  for (let left = await closed.count(); left > 0; left--) {
+    // Its header (in its shadow root), as a person opens it.
+    await press(closed.first().locator('[part~="header"]'));
+    await expect(closed).toHaveCount(left - 1);
+  }
 }
 
 /** The SDK's recorded fixtures: a real chain's deployment document and JSON-RPC transcripts. */

@@ -285,8 +285,9 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
       .toBe(true);
   }
 
-  // The measure is the stuck stack's own bottom. The saves banner scrolls away with the page
-  // (PM, 2026-12-04), so one coming (as once there are saves) adds nothing to it.
+  // The measure is the stuck stack's own bottom. The saves notifications float over the bottom
+  // of the window, outside <wa-page> (2026-12-12), so they add nothing to it
+  // (saves-no-shift.spec.ts measures their own end inset).
   const inset = () =>
     page.evaluate(() =>
       Number.parseFloat(
@@ -295,22 +296,6 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
     );
   const offBy = async () => Math.abs((await inset()) - (await focusAgainstStack(page)).stack);
   await expect.poll(offBy).toBeLessThanOrEqual(1);
-  const before = await inset();
-  await page.evaluate(() => {
-    const banner = document.createElement('div');
-    banner.slot = 'banner';
-    banner.className = 'efs-test-banner';
-    banner.textContent = 'A banner';
-    banner.style.blockSize = '3rem';
-    document.querySelector('wa-page')?.append(banner);
-  });
-  await expect(page.locator('.efs-test-banner')).toBeAttached();
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-  await expect.poll(offBy).toBeLessThanOrEqual(1);
-  expect(await inset()).toBe(before);
-  await expect
-    .poll(() => page.locator('.efs-test-banner').evaluate((b) => b.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(0);
 });
 
 /**
