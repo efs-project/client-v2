@@ -90,6 +90,7 @@ import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navi
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import { PlaceKeys, realmOf, writesAt } from './place-keys.ts';
+import { createPlaceServicesHub, type PlaceServicesHub, servicesKey } from './place-services.ts';
 import { hasFrontPoll, type PlaceSettings } from './place-settings.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
 import { addressLinkLine, fileLink, followMove, linkState, waitsForName } from './target.ts';
@@ -191,6 +192,7 @@ export class EfsFilesListing extends EfsElement {
     suspended: { attribute: false },
     dataView: { attribute: false },
     settings: { attribute: false },
+    services: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -206,6 +208,8 @@ export class EfsFilesListing extends EfsElement {
   declare dataView: ReadonlySignal<DataViewSpec> | undefined;
   /** The place's settings (place-settings.ts): whether a front-page poll already decides here. */
   declare settings: PlaceSettings | undefined;
+  /** The places' shared services (place-services.ts): the Selected item reads through them too. */
+  declare services: PlaceServicesHub | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -773,27 +777,16 @@ export class EfsFilesListing extends EfsElement {
     });
   }
 
-  /** The place whose rows share services now, its services and their scope. */
-  #services:
-    | { readonly key: string; readonly scope: OwnerScope; readonly made: Map<string, unknown> }
-    | undefined;
-
-  /** The services the place's rows share: made afresh for a new place or a new session. */
+  /** The services the place's rows share (place-services.ts), with the Selected item. */
   #servicesFor(folder: ParentRef): PlaceServices {
-    const key = `${parentKey(folder)}|${this.#reader() ?? ''}|${this.#efs ? 'efs' : ''}`;
-    if (this.#services?.key !== key) {
-      this.#services?.scope.dispose();
-      const scope = (this.#scope ?? createScope()).child();
-      this.#services = { key, scope, made: new Map() };
-    }
-    const here = this.#services;
-    return {
-      service: <T>(name: string, create: (scope: OwnerScope) => T): T => {
-        if (!here.made.has(name)) here.made.set(name, create(here.scope));
-        return here.made.get(name) as T;
-      },
-    };
+    const key = servicesKey(parentKey(folder), this.#reader(), this.#efs !== undefined);
+    if (this.services) return this.services.at(key);
+    // Alone (a unit test): one hub of its own.
+    this.#ownHub ??= createPlaceServicesHub(this.#scope ?? createScope());
+    return this.#ownHub.at(key);
   }
+
+  #ownHub: PlaceServicesHub | undefined;
 
   /** Selects a row: its link opens (in the Selected item pane), as its name's link does. */
   #select(row: FolderRow, folder: ParentRef, lens: Lens | undefined): void {

@@ -23,6 +23,7 @@ import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { html, nothing, render } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
 import { type Composer, createComposer } from './compose.ts';
 import { type DataEntry, typeOf, typeOfName } from './data-types.ts';
 import { DATA_VIEWS, type DataViewSpec, GOVERNANCE_VIEW } from './data-views.ts';
@@ -49,7 +50,9 @@ import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './n
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
 import { IDEAL_REM, MIN_REM, PROSE_MAX_REM } from './pane-fits.ts';
+import { createPlaceServicesHub, type PlaceServicesHub, servicesKey } from './place-services.ts';
 import { createPlaceSettings, hasFrontPoll, type PlaceSettings } from './place-settings.ts';
+import { POLL_COUNTED_EVENT } from './poll-counts.ts';
 import { type PollDecides, SETTING_POLLS } from './polls.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
@@ -119,6 +122,8 @@ interface Shared {
    * (place-settings.ts): what the Wiki and the theme ask, never the listing's rows.
    */
   readonly placeSettings: PlaceSettings;
+  /** What a place's rows share (place-services.ts): the Data pane's rows and the Selected item. */
+  readonly services: PlaceServicesHub;
   /**
    * A pane asked for on a link (the Wiki's "the poll in Governance"): that link opens on it, until
    * the route moves to another link. No pane id goes into a link: the link is the place's own.
@@ -228,8 +233,8 @@ function settingReader(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEl
   // polls, its count here is read again. The selected poll never hands on an outcome itself: the
   // settings service, by the poll it looked up, is the only source of a setting.
   document.addEventListener(
-    'efs-poll-voted',
-    (event) => element.readAgain((event as CustomEvent<{ file: string }>).detail.file),
+    POLL_COUNTED_EVENT,
+    (event) => element.readAgain((event as CustomEvent<string>).detail),
     { signal: scope.signal },
   );
   element.start(scope);
@@ -292,6 +297,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   list.object = shared.object;
   list.composer = shared.composer;
   list.settings = shared.placeSettings;
+  list.services = shared.services;
   list.shown = shared.shown;
   // A tag is also a shared path (James's model, PM 2026-12-09): like an address, it lists its own
   // named entries here (like a folder), with what's tagged at it below. Only a tag whose words the
@@ -377,7 +383,12 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     const t = host.translator.t.bind(host.translator);
     heading.hidden = !selected;
     // Its type's title (a poll's question, a file's name); the line held while that is read.
-    const title = selected?.entry.type.title(selected.entry, {});
+    const efsNow = verifiedEfs(host.reader.get());
+    const title = selected?.entry.type.title(selected.entry, {
+      services: shared.services.at(
+        servicesKey(parentKey(selected.folder), readerOf(host), efsNow !== undefined),
+      ),
+    });
     render(
       selected
         ? html`<p class="efs-quiet efs-selected-kind">
@@ -385,7 +396,9 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
             </p>
             ${
               title?.status === 'ready'
-                ? html`<h3 class="efs-selected-name" translate="no" dir="auto">${title.text}</h3>`
+                ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
+                    ${visible(labelParts(title.text), t)}
+                  </h3>`
                 : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
                     <span class="wa-visually-hidden" translate="no" dir="auto">${selected.entry.row.name}</span>
                   </h3>`
@@ -412,6 +425,9 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
             preview: () => element,
             threads: loadThreadSource,
             showWiki: () => shared.wikiAsked.set(shared.wikiAsked.get() + 1),
+            services: shared.services.at(
+              servicesKey(parentKey(selected.folder), readerOf(host), true),
+            ),
           })
         : element;
     const own = out !== element;
@@ -536,6 +552,7 @@ export const entry: AppEntry = {
     );
     const placeSettings = createPlaceSettings({ host, place: settingsPlace, scope });
     const shared: Shared = {
+      services: createPlaceServicesHub(scope),
       nav,
       trail,
       link,

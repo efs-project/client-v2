@@ -53,7 +53,7 @@ import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { choicesView } from './poll-choices.ts';
-import { POLL_COUNTED_EVENT } from './poll-counts.ts';
+import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import {
   askedBy,
   type BiomapperModule,
@@ -140,6 +140,7 @@ export class EfsFilesPoll extends EfsElement {
     decides: { attribute: false },
     onOutcome: { attribute: false },
     showWiki: { attribute: false },
+    counts: { attribute: false },
     folder: { attribute: false },
     threads: { attribute: false },
   };
@@ -165,6 +166,8 @@ export class EfsFilesPoll extends EfsElement {
   declare onOutcome: ((outcome: SettingOutcome | undefined, mine: boolean) => void) | undefined;
   /** Brings the Wiki pane forward and focuses it (a front-page poll's "The front page is now …"). */
   declare showWiki: (() => void) | undefined;
+  /** The place's shared poll read (poll-counts.ts): told the question this panel opened. */
+  declare counts: PollCounts | undefined;
   /** The place the poll is at: a shared path's poll has its comment thread below it (thread.ts). */
   declare folder: ParentRef | undefined;
   declare threads: ThreadSourceLoader | undefined;
@@ -537,6 +540,17 @@ export class EfsFilesPoll extends EfsElement {
     const next = nextOutcome(last, view, () => void this.#read());
     this.#stale.set(next.kept);
     if (!next.kept) this.#view.set(view);
+    // The Selected item's heading reads the question through the place's shared read: a poll its
+    // row hasn't opened (another View lists no row) is told here.
+    if (this.file) {
+      if (view.phase === 'shown') this.counts?.note(this.file.subject, view.poll.poll.question);
+      else if (
+        view.phase === 'invalid' ||
+        view.phase === 'other-chain' ||
+        view.phase === 'unavailable'
+      )
+        this.counts?.note(this.file.subject, null);
+    }
     // This person's own vote on this poll (#mineNext): a change it shows is theirs.
     const mine = this.#mineNext !== undefined && this.#mineNext === this.file?.subject;
     if (!sameOutcome(next.outcome, this.#outcome) || !this.#acting()) this.#mineNext = undefined;
@@ -731,7 +745,8 @@ export class EfsFilesPoll extends EfsElement {
     });
     if (outcome.reread) {
       await this.#read();
-      // The place's Governance rows read this poll again (poll-counts.ts).
+      // Whoever else shows this poll reads it again: the place's rows (poll-counts.ts) and the
+      // settings service's hidden reader (entry.ts settingReader). One event, one name.
       this.dispatchEvent(
         new CustomEvent(POLL_COUNTED_EVENT, { bubbles: true, composed: true, detail: subject }),
       );
@@ -750,15 +765,6 @@ export class EfsFilesPoll extends EfsElement {
         !this.#stale.get()
       )
         this.#setAction({ ...said, effectFrom: leaderBefore });
-      // Sent: whoever else counts this poll (the settings service's reader) counts again.
-      if (this.file)
-        this.dispatchEvent(
-          new CustomEvent('efs-poll-voted', {
-            bubbles: true,
-            composed: true,
-            detail: { file: this.file.subject },
-          }),
-        );
     }
     // Nothing sent, or nothing to read: no later read is the person's own change.
     else this.#mineNext = undefined;

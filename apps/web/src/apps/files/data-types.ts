@@ -93,6 +93,8 @@ export interface SelectedContext {
    * "The front page is now …" goes there, never away). Absent: the line is plain words.
    */
   showWiki?(): void;
+  /** What the place's rows share (PlaceServices): a poll's panel and its row, one read. */
+  readonly services: PlaceServices;
 }
 
 /**
@@ -187,8 +189,16 @@ export const POLL_TYPE: DataType = {
     row.target?.kind === 'file' &&
     row.name.endsWith(POLL_SUFFIX) &&
     row.name.length > POLL_SUFFIX.length,
-  // Its question, once read (poll-counts.ts); a held line until then.
-  title: nameTitle,
+  // Its question, from the place's one count read (poll-counts.ts), the row's own; a held line
+  // while it is read. Its name where nothing lists it (no services) or the poll can't be opened.
+  title: (entry, ctx) => {
+    const file = entry.row.target;
+    if (!ctx.services || file?.kind !== 'file') return nameTitle(entry);
+    const counts = ctx.services.service('poll-counts', (scope) => new PollCounts(scope));
+    const question = counts.questionOf(file.subject);
+    if (question !== undefined) return { status: 'ready', text: question };
+    return counts.failed(file.subject) ? nameTitle(entry) : { status: 'pending' };
+  },
   // Its own row (poll-row.ts): the question, what it sets and the votes, the leader, who can vote
   // and your vote, read through the place's one count read for all its polls (poll-counts.ts).
   row: (entry, ctx) => {
@@ -216,8 +226,10 @@ export const POLL_TYPE: DataType = {
     const { row } = entry;
     if (row.target?.kind !== 'file') return nothing;
     const decides = SETTING_POLLS.find((s) => s.name === row.name)?.decides;
+    const counts = ctx.services.service('poll-counts', (scope) => new PollCounts(scope));
     return html`<efs-files-poll
       .host=${ctx.host}
+      .counts=${counts}
       .efs=${ctx.efs}
       .file=${row.target}
       .lens=${ctx.lensFor(row.author)}

@@ -125,7 +125,9 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     // The poll's panel: named by its question; what the winner does; Guide leads by votes (no
     // tie line).
     const poll = selectedPoll(page);
-    await expect(page.getByRole('region', { name: 'Which page should greet visitors?' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Which page should greet visitors?' }),
+    ).toBeVisible();
     await expect(poll.locator('.efs-poll-does')).toHaveText(
       "The winner becomes this folder's front page, right away.",
     );

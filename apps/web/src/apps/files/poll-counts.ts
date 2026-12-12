@@ -79,6 +79,8 @@ export class PollCounts {
   #mod: BiomapperModule | undefined;
   #readers: readonly CountReader[] = [];
   #readersKey: string | undefined;
+  /** Moves when a read is added: what a question asked before its read was made sees it. */
+  readonly #added = state(0);
 
   constructor(scope: OwnerScope) {
     this.#signal = scope.signal;
@@ -102,7 +104,46 @@ export class PollCounts {
     const tracked: Tracked = { ask, read: state<RowRead>({ phase: 'reading' }) };
     this.#reads.set(key, tracked);
     this.#enqueue(tracked);
+    // Asked from a render: told after it, never during it.
+    queueMicrotask(() => this.#added.set(this.#added.get() + 1));
     return tracked.read;
+  }
+
+  /**
+   * The poll's question, from the read its row made (the Selected item's heading and the row show
+   * the same words from one read); undefined until a row has opened it.
+   */
+  /** What a poll's panel opened (a question; null: it can't be opened), for a poll with no row. */
+  readonly #noted = state<ReadonlyMap<string, string | null>>(new Map());
+
+  note(subject: string, question: string | null): void {
+    const now = this.#noted.get();
+    if (now.has(subject) && now.get(subject) === question) return;
+    this.#noted.set(new Map(now).set(subject, question));
+  }
+
+  /** Whether every read of the poll failed (no question will come). */
+  failed(subject: string): boolean {
+    this.#added.get();
+    if (this.#noted.get().get(subject) === null) return true;
+    let any = false;
+    for (const tracked of this.#reads.values()) {
+      if (tracked.ask.file.subject !== subject) continue;
+      if (tracked.read.get().phase !== 'failed') return false;
+      any = true;
+    }
+    return any;
+  }
+
+  questionOf(subject: string): string | undefined {
+    this.#added.get();
+    for (const tracked of this.#reads.values()) {
+      if (tracked.ask.file.subject !== subject) continue;
+      const read = tracked.read.get();
+      if (read.phase === 'opened' || read.phase === 'counted' || read.phase === 'uncounted')
+        return read.poll.poll.question;
+    }
+    return this.#noted.get().get(subject) ?? undefined;
   }
 
   #enqueue(tracked: Tracked): void {
