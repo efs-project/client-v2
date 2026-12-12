@@ -48,6 +48,36 @@ export async function chooseView(page: Page, view: string): Promise<void> {
   await expect(viewButton(page, view)).toHaveAttribute('aria-checked', 'true');
 }
 
+/** Fronts a pane's tab where the panes are tabs; side by side (no tab), nothing to do. */
+export async function frontTab(page: Page, name: string): Promise<void> {
+  const tab = page.getByRole('tab', { name, exact: true });
+  if (await tab.isVisible()) await press(tab);
+}
+
+/**
+ * The Selected item's name: its heading above the pane (a listed entry), else the Preview's own
+ * title (a file opened by its object link). Only one of them is drawn.
+ */
+export const itemName = (page: Page) =>
+  page
+    .locator('.efs-selected-head:not([hidden]) .efs-selected-name')
+    .or(page.locator('efs-files-preview .efs-preview-title'));
+
+/**
+ * Wide enough that the tree is a column beside the panes (93 rem, shell.ts NAVIGATION_ROOM_REM):
+ * for the tree's own tests (narrower, it is a drawer behind the nav button).
+ */
+export async function treeAsColumn(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1512, height: 900 });
+}
+
+/** The Tagged View, where a place lists what is tagged there (data-views.ts): chosen if it isn't. */
+export async function showTagged(page: Page): Promise<void> {
+  const button = viewButton(page, 'tagged');
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute('aria-checked')) !== 'true') await chooseView(page, 'tagged');
+}
+
 /** "Start a poll": the Governance View's one create action, a button of its own. */
 export const startPollButton = (page: Page) =>
   entries(page).locator('wa-button.efs-add-only.efs-start-poll');

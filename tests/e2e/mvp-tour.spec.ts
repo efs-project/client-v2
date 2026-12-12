@@ -6,7 +6,7 @@
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, save } from './edit-support.ts';
-import { addNew, dialog, entries, row, seededRandom, send } from './folder-support.ts';
+import { addNew, dialog, entries, row, seededRandom, send, showTagged } from './folder-support.ts';
 import { choose, pick, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
@@ -161,9 +161,10 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
       'Tag todo.txt from the Preview: "My Notes" is saved as /my_notes; "Tagged /my_notes", and the open Tags list shows it',
     );
 
-    // The notice's "Open the tag": the tag's own list (one word, so not its word's page).
+    // The notice's "Open the tag": the tag's own list (one word, so not its word's page), in the
+    // Tagged View.
     await press(tagged.locator('wa-button.efs-tagged-open'));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/my_notes/');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/my_notes/;tagged');
     await settled();
     const mine = topic.locator('[data-section="lens"]');
     await expect(mine.locator('.efs-entry-name')).toHaveText('todo.txt');
@@ -210,6 +211,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     chain.step('Notes/ filtered to Folders: drafts; the files are counted as hidden');
 
     await go(`#/${ids['demo.tag']}`);
+    await showTagged(page);
     await expect(topic.locator('.efs-topic-row').first()).toBeVisible();
     await settled();
     await choose(

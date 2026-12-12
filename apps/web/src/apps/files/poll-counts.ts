@@ -151,10 +151,40 @@ export class PollCounts {
     if (this.#queue.length === 1) queueMicrotask(() => void this.#flush());
   }
 
-  /** Reads again every poll shown (or the one `subject` names); what is shown stays meanwhile. */
+  /**
+   * Reads again every poll shown (or the one `subject` names); what is shown stays meanwhile. A
+   * poll its panel shows is left to the panel: it reads it (on a return, after a vote) and offers
+   * the result here (`offer`), so each is one read of it, not two.
+   */
   #again(subject?: string): void {
+    for (const tracked of this.#reads.values()) {
+      const poll = tracked.ask.file.subject;
+      if ((subject === undefined || poll === subject) && !this.#held.has(poll))
+        this.#enqueue(tracked);
+    }
+  }
+
+  /** Polls a panel shows and reads itself (the Selected item), by subject: how many panels. */
+  readonly #held = new Map<string, number>();
+
+  /** A panel shows `subject` and reads it itself; the returned function ends that. */
+  hold(subject: string): () => void {
+    this.#held.set(subject, (this.#held.get(subject) ?? 0) + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const n = (this.#held.get(subject) ?? 1) - 1;
+      if (n > 0) this.#held.set(subject, n);
+      else this.#held.delete(subject);
+    };
+  }
+
+  /** What a panel read of a poll: the rows showing it take it, with no read of their own. */
+  offer(subject: string, poll: OpenedPoll, result: PollResult): void {
     for (const tracked of this.#reads.values())
-      if (subject === undefined || tracked.ask.file.subject === subject) this.#enqueue(tracked);
+      if (tracked.ask.file.subject === subject)
+        tracked.read.set({ phase: 'counted', poll, result });
   }
 
   #readersFor(mod: BiomapperModule, networks: readonly EffectiveCountNetwork[]) {

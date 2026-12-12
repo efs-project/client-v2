@@ -108,7 +108,7 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
     const gateOption = form(page).locator('wa-radio.efs-poll-start-gate-option');
     await expect(gateOption).toHaveCount(1);
     await expect(gateOption).toContainText('Test: anyone can let anyone vote');
-    await expect(gateOption).toContainText(counted);
+    await expect(gateOption).toContainText(/Counted on \W*Humanode \(Local\)\W*\./);
     await form(page).locator('wa-input.efs-poll-start-name input').fill('first-read');
     await form(page).locator('wa-input.efs-poll-start-question input').fill(QUESTION);
     for (const n of [1, 2])

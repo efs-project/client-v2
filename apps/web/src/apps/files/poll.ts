@@ -128,6 +128,12 @@ type Action =
       readonly effectFrom?: number;
     };
 
+/**
+ * Polls the Selected item's panel shows (by file subject; how many panels): the place's hidden
+ * setting reader leaves their returns to the panel. Page state, like the DOM it mirrors.
+ */
+const SHOWN_IN_PANEL = new Map<string, number>();
+
 export class EfsFilesPoll extends EfsElement {
   static override properties = {
     host: { attribute: false },
@@ -243,6 +249,7 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   #leave(): void {
+    this.#holdShown();
     this.#sending?.abort();
     this.#sending = undefined;
     this.#run?.abort();
@@ -282,7 +289,39 @@ export class EfsFilesPoll extends EfsElement {
     return this.#readers;
   }
 
+  /** The place's shared read told that this panel reads its poll itself (poll-counts.ts hold). */
+  #held: { readonly key: string; readonly release: () => void } | undefined;
+
+  #holdShown(): void {
+    const subject = this.isConnected ? this.file?.subject : undefined;
+    const key = subject && this.counts ? subject : undefined;
+    if (key === this.#held?.key && (key === undefined || this.#heldBy === this.counts)) return;
+    this.#held?.release();
+    this.#held = undefined;
+    this.#heldBy = undefined;
+    if (key && this.counts) {
+      const counts = this.counts.hold(key);
+      SHOWN_IN_PANEL.set(key, (SHOWN_IN_PANEL.get(key) ?? 0) + 1);
+      let held = true;
+      this.#held = {
+        key,
+        release: () => {
+          if (!held) return;
+          held = false;
+          counts();
+          const n = (SHOWN_IN_PANEL.get(key) ?? 1) - 1;
+          if (n > 0) SHOWN_IN_PANEL.set(key, n);
+          else SHOWN_IN_PANEL.delete(key);
+        },
+      };
+      this.#heldBy = this.counts;
+    }
+  }
+
+  #heldBy: PollCounts | undefined;
+
   override updated(): void {
+    this.#holdShown();
     const voter = this.#voter();
     const counts = readerConfigs(this.#networks()).key;
     // The Lens by content, its principals in order (never the object: a parent may hand over a new
@@ -328,6 +367,9 @@ export class EfsFilesPoll extends EfsElement {
    */
   #onReturn = (): void => {
     if (document.visibilityState !== 'visible') return;
+    // The place's setting reader leaves a return to the Selected item's panel showing the same
+    // poll: one read per return, not two. (A vote there is still read here: POLL_COUNTED.)
+    if (!this.counts && this.file && SHOWN_IN_PANEL.has(this.file.subject)) return;
     const v = this.#view.get();
     if (v.phase !== 'shown' || v.result.status !== 'PRESENT') return;
     void this.#reread('return');
@@ -543,8 +585,11 @@ export class EfsFilesPoll extends EfsElement {
     // The Selected item's heading reads the question through the place's shared read: a poll its
     // row hasn't opened (another View lists no row) is told here.
     if (this.file) {
-      if (view.phase === 'shown') this.counts?.note(this.file.subject, view.poll.poll.question);
-      else if (
+      if (view.phase === 'shown') {
+        this.counts?.note(this.file.subject, view.poll.poll.question);
+        // Its rows take this read (poll-counts.ts): one read of the poll, shared.
+        this.counts?.offer(this.file.subject, view.poll, view.result);
+      } else if (
         view.phase === 'invalid' ||
         view.phase === 'other-chain' ||
         view.phase === 'unavailable'

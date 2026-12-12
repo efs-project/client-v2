@@ -24,6 +24,8 @@ import {
   dialog,
   entries,
   fileAtRoot,
+  frontTab,
+  itemName,
   moveHere,
   openRoot,
   openRootAsGuest,
@@ -31,6 +33,7 @@ import {
   pickerRow,
   row,
   send,
+  treeAsColumn,
   withDocs,
   withInbox,
 } from './folder-support.ts';
@@ -516,7 +519,7 @@ test('a file open by its name, renamed then moved by the person: the address fol
     const hash = () => new URL(page.url()).hash;
     const depth = () => page.evaluate(() => history.length);
     // The Preview's own name for the file (its heading): it follows the listing's re-read.
-    const named = preview(page).getByRole('heading', { level: 3 });
+    const named = itemName(page);
     const settled = () => expect(page.locator('[data-reading]')).toHaveCount(0);
 
     await page.evaluate(() => {
@@ -849,7 +852,7 @@ test('README from the Wiki: Write the front page where there is none, saved, sho
 
     // Edit: the README already open in the Preview opens in its editor, with its text. Edit
     // README is a pencil in the Wiki pane's header, named by its hidden text.
-    await press(page.getByRole('tab', { name: 'Wiki' }));
+    await frontTab(page, 'Wiki');
     const editReadme = page.locator('.efs-pane[data-view="wiki"] wa-button.efs-readme-edit');
     await expect(
       page.locator('.efs-pane[data-view="wiki"]').getByRole('button', { name: 'Edit README' }),
@@ -1612,6 +1615,8 @@ test('the folder tree: read as it opens, follows the trail both ways, leaves onl
 }) => {
   const chain = await testChain('client-folder-tree', 'inbox/{note.txt, sub/} and archive/.');
   try {
+    // The tree as a column (narrower, it is a drawer).
+    await treeAsColumn(page);
     await withInbox(chain);
     await openRoot(page, chain);
     const tree = page.locator('efs-files-tree wa-tree');
@@ -1669,6 +1674,8 @@ test("the tree's root, read as a leaf for a guest, opens with the person's own f
     "inbox/ and archive/ by anvil #6 at the root. A guest's Lens has no folder at the root, so the tree reads the root as a leaf (no expander); connecting as #6 lists #6's folders under it, open.",
   );
   try {
+    // The tree as a column (narrower, it is a drawer).
+    await treeAsColumn(page);
     await withInbox(chain);
     await openRootAsGuest(page, chain);
     const root = treeFolder(page, 'Testnet');
@@ -1708,6 +1715,8 @@ test('a folder cycle in the tree is opened one level per expand, five levels rou
       `efs-files-tree wa-tree-item.efs-tree-folder[data-key="${names.map((n) => `/${n}`).join('')}"]`,
     );
   try {
+    // The tree as a column (narrower, it is a drawer).
+    await treeAsColumn(page);
     await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save }) => {
       const made = async (parent: import('@efs/sdk/files').FolderRef, name: string) =>
         (
@@ -1863,6 +1872,8 @@ test("a folder named at an address: the tree keeps the address beside Root for t
     "anvil #6 (the wallet) makes projects/ at its own address and projects/themes/. projects/ is opened by its object link: the walk up reaches the address and the names lead back down, so the trail is the one from the address (James, 2026-12-08: Root or docs lost the address, and the address's own node dropped him at Root).",
   );
   try {
+    // The tree as a column (narrower, it is a drawer).
+    await treeAsColumn(page);
     await chain.actAs?.(6, async ({ account, files, lens, writer, efs, save: done }) => {
       const made = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
         (

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createScope } from '../../platform/scope.ts';
 import { POLL_TYPE } from './data-types.ts';
 import { createPlaceServicesHub, servicesKey } from './place-services.ts';
-import type { PollCounts } from './poll-counts.ts';
+import { PollCounts, type RowAsk } from './poll-counts.ts';
 
 const row = {
   kind: 'file',
@@ -63,5 +63,26 @@ describe('place services, shared by the rows and the Selected item', () => {
       text: 'wiki.poll.json',
     });
     scope.dispose();
+  });
+
+  it("what the panel read of a poll is its row's too: one read, shared", () => {
+    const scope = createScope();
+    const counts = new PollCounts(scope);
+    const ask = {
+      efs: {},
+      file: { kind: 'file', subject: '0xpoll' },
+      lens: undefined,
+      voter: undefined,
+      networks: [],
+    } as unknown as RowAsk;
+    const read = counts.read(ask);
+    // No read of its own goes out (the scope is gone before the batch would start).
+    scope.dispose();
+    expect(read.get()).toEqual({ phase: 'reading' });
+    const poll = { poll: { question: 'Which?' } } as never;
+    const result = { status: 'PRESENT' } as never;
+    counts.offer('0xpoll', poll, result);
+    expect(read.get()).toEqual({ phase: 'counted', poll, result });
+    expect(counts.questionOf('0xpoll')).toBe('Which?');
   });
 });

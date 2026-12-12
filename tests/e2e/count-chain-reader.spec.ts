@@ -25,6 +25,7 @@ import {
   chooseView,
   dialog,
   entries,
+  OPEN,
   openPoll,
   row,
   selectedPoll,
@@ -163,7 +164,8 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     expect(Number(await countRpc('eth_blockNumber'))).toBeGreaterThan(countBlock);
     chain.step('Joseph votes; the vote is counted on the count chain, where the wallet stays');
 
-    // Still reading as Joseph: his file listed and "yours", "You" first, "Your vote".
+    // Still reading as Joseph: his file listed and "yours" (in Files), "You" first, "Your vote".
+    await chooseView(page, 'files');
     await expect(row(page, MINE)).toBeVisible();
     await expect(row(page, MINE).locator('.efs-entry-whose')).toHaveText('yours');
     await expect(shown(page)).toHaveText(/^\s*You,/);
@@ -180,7 +182,9 @@ test('two chains: after a vote counted on the second chain, the app still reads 
       'Wallet on the count chain: joseph.txt still listed and yours, You first, Your vote',
     );
 
-    // A save says to switch back and sends nothing until the wallet is on the files chain.
+    // A save says to switch back and sends nothing until the wallet is on the files chain. His
+    // file again as the Selected item (the poll was).
+    await press(row(page, MINE).locator(OPEN));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Mine.\n');
     await press(preview(page).locator('wa-button.efs-edit-start'));
     await editor(page).locator('textarea.efs-edit-text').fill('Mine, again.\n');
@@ -201,6 +205,7 @@ test('two chains: after a vote counted on the second chain, the app still reads 
 
     // The folder dialogs say the same, never "Connect a wallet" (he is connected): Start a poll
     // (the Governance View's own button)…
+    await chooseView(page, 'governance');
     await press(startPollButton(page));
     const pollForm = page.locator('efs-files-poll-start wa-dialog.efs-poll-start');
     await expect(pollForm).toHaveAttribute('open', '');

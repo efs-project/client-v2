@@ -338,12 +338,14 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     // the place's entries and its sub-paths; any other, only its own entries.
     const only = tagged.get();
     const view = shared.dataView.get();
-    const tagView = only || view.source === 'tagged';
+    // A one-word tag's own list, opened from its word's page, is that page's: shown in any View.
+    const tagView = only || view.source === 'tagged' || shared.plain.get() !== undefined;
     bar.hidden = only || !shared.folderPage.get();
     list.hidden = tagView;
     subpaths.hidden = tagView || view.id !== DATA_VIEWS[0]?.id || subpaths.path.get() === undefined;
     topic.hidden = !tagView || topic.place.get() === undefined;
-    word.hidden = !tagView || !isWord.get();
+    // A one-word tag's word page is the place's own page, in any View (as before the Views).
+    word.hidden = !isWord.get();
   });
   // Leaving the plain tag (another place, or none) ends it.
   effect(scope, () => {
@@ -492,7 +494,8 @@ export const entry: AppEntry = {
     const openTag = (words: readonly string[]) => {
       wantPlain = words.length === 1 ? words[0] : undefined;
       try {
-        host.openLink(placeLink(words));
+        // The tag's own list: the Tagged View (data-views.ts).
+        host.openLink(withView(placeLink(words), 'tagged'));
       } catch (error) {
         console.error(error);
       }
