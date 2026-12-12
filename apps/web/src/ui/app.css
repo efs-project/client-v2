@@ -1269,8 +1269,8 @@ efs-saves-banner {
    notifications may take is measured by one row. The row's text is exactly two lines; its buttons, one button's height,
    reserved when it has none. Side by side where the banner is wide; stacked (text, then buttons)
    below 30rem. Text longer than its two lines is cut there, with "Show all" over the end of the
-   second line to open it in full (a press, so the person moves the page); focus inside it (a
-   faucet link) opens it too. Rem-based: at 200% text the same layout, twice the size. */
+   second line to open it in full (a press, so the person moves the page); keyboard focus inside
+   it (a faucet link) opens it too. Rem-based: at 200% text the same layout, twice the size. */
 .efs-saves {
   container: efs-saves / inline-size;
   inline-size: 100%;
@@ -1294,9 +1294,14 @@ efs-saves-banner {
     margin: 0;
   }
 
+  /* Opened, it grows and never shrinks below its two lines. Focus opens it only from the
+     keyboard (a faucet link in the cut lines): a pointer's press focuses a link on mouse-down,
+     and a row that changed size then (the notifications are anchored at the bottom, so it moves)
+     put the mouse-up beside the link and lost the click (drives.spec, "1 open on Testnet"). */
   &[data-open],
-  &:focus-within {
+  &:has(:focus-visible) {
     block-size: auto;
+    min-block-size: 2lh;
   }
 
   /* Open, its last line keeps room for "Show less". */

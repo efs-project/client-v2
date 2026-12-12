@@ -59,7 +59,15 @@ async function showRows(page: Page, lines: number): Promise<void> {
     document.body.append(banner);
   }, lines);
   if (lines > 0) await expect(page.locator('#efs-test-saves section.efs-saves')).toBeVisible();
-  // Two frames: the observer's measure and anything it changed are drawn.
+  // Their slide-in done (where motion is allowed), then two frames: the observer's measure and
+  // anything it changed are drawn.
+  await page.evaluate(() =>
+    Promise.all(
+      (document.getElementById('efs-test-saves')?.getAnimations({ subtree: true }) ?? []).map(
+        (a) => a.finished,
+      ),
+    ),
+  );
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
@@ -122,6 +130,19 @@ for (const [width, height] of [
     const four = await insets(page);
     expect(four.said).toBe(four.covered);
     expect(four.height).toBeLessThanOrEqual(four.third + 1);
+
+    // A row keeps its size while a pointer presses its link: anchored at the bottom, a row that
+    // changed size on mouse-down (its text opening on focus) moved, and the mouse-up missed.
+    const link = banner.locator('wa-toast-item a').first();
+    const row = banner.locator('wa-toast-item').first();
+    const at = await link.boundingBox();
+    const rowBefore = await row.boundingBox();
+    if (!at) throw new Error('no link box');
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    // (Chromium and Firefox focus a link on mouse-down; WebKit doesn't, as Safari.)
+    await page.mouse.down();
+    expect(await row.boundingBox(), 'the row, the link pressed').toEqual(rowBefore);
+    await page.mouse.up();
 
     await openSaves(page);
     await expect(more.locator('wa-toast-item')).toBeVisible();
