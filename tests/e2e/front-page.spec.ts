@@ -36,7 +36,16 @@ const area = (page: Page) => page.locator('efs-files-folder-view');
 /** The Wiki's one vote line (wiki.ts #viewBar). */
 const line = (page: Page) => page.locator('efs-files-wiki .efs-vote-line');
 const plainSwitch = (page: Page) =>
-  page.locator('.efs-view-plain').getByRole('checkbox', { name: 'Plain view' });
+  page.locator('.efs-view-plain').getByRole('switch', { name: 'Plain view' });
+/**
+ * Turns Plain view on or off as a person does: a press on the Web Awesome switch (its inner input
+ * is visually hidden, so Playwright's check() never finds it actionable), then its state.
+ */
+async function setPlain(page: Page, on: boolean): Promise<void> {
+  await press(page.locator('wa-switch.efs-view-plain'));
+  if (on) await expect(plainSwitch(page)).toBeChecked();
+  else await expect(plainSwitch(page)).not.toBeChecked();
+}
 
 async function open(page: Page, chain: TestChain, folder: string): Promise<void> {
   await page.goto(`./#/${objectLink(chain.ids[`pack.${folder}`] as string)}`);
@@ -139,11 +148,11 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     chain.step('See the vote selects the front-page poll in the Governance View');
 
     // Plain view: the README, said so; nothing sent, no wallet.
-    await plainSwitch(page).check();
+    await setPlain(page, true);
     await expect(line(page)).toHaveAttribute('data-state', 'plain');
     await expect(area(page).locator('.efs-readme-body')).toContainText('The README');
     await expect(area(page).locator('.efs-front-page')).toHaveCount(0);
-    await plainSwitch(page).uncheck();
+    await setPlain(page, false);
     await expect(line(page)).toHaveAttribute('data-state', 'chosen');
     chain.step('Plain view shows the README');
 
