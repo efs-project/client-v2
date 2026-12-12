@@ -11,7 +11,7 @@ import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
-import { withDocs } from './folder-support.ts';
+import { frontTab, itemName, treeAsColumn, withDocs } from './folder-support.ts';
 import { pick, press } from './press.ts';
 import { booted, rpcDown, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -285,6 +285,8 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     'At the shared path guide/: anvil #0 names Gone.txt and removes it; anvil #6 (outside the default Lens) names Mine.txt.',
   );
   try {
+    // The tree as a column (narrower, it is a drawer).
+    await treeAsColumn(page);
     const guide = { kind: 'path' as const, words: ['guide'] };
     await chain.actAs?.(0, async ({ files, lens, writer, efs, account, save }) => {
       await save(
@@ -435,22 +437,18 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     );
 
     // The site's start link is a name with a capital, loaded fresh where the panes are tabs: the
-    // path it falls to is the start page, on its Overview (PM review 5; James, 2026-12-10: the
-    // start folder opens on its poll, else its README, else its Overview; nothing is named here).
-    // At 600 px the Overview and Files are tabs: under 40 rem of pane area, one pane at a time,
-    // though their floors would fit (shell/pane-widths.ts ONE_PANE_UNDER_REM, PM 2026-12-11).
+    // path it falls to is the start page. guide/ has no front page, so Data is the tab in front
+    // (the Wiki would only say so). At 600 px the panes are tabs: under 40 rem of pane area, one
+    // pane at a time (shell/pane-widths.ts ONE_PANE_UNDER_REM, PM 2026-12-11).
     await page.setViewportSize({ width: 600, height: 768 });
     await serveConfig(page, { ...TEST_CONFIG, home: '#/Guide' });
     await page.goto('./');
     await booted(page);
     await expect.poll(hash).toBe('#/guide/');
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
     await chain.idle(500);
     await settled();
-    chain.step('The start link #/Guide, loaded fresh: guide/ on its Overview');
+    chain.step('The start link #/Guide, loaded fresh: guide/ on its Data');
   } finally {
     await chain.finish();
   }
@@ -532,7 +530,7 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await press(row(page, 'todo.txt').getByRole('link'));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
-    await expect(preview(page).locator('.efs-preview-title')).toHaveText('todo.txt');
+    await expect(itemName(page)).toHaveText('todo.txt');
     await expect(page).toHaveTitle(/^\W*todo\.txt\W*· EFS$/);
     await expect(row(page, 'todo.txt')).toBeVisible();
     await sideBySide(page, true);
@@ -594,7 +592,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     // (feedback 2). The badge says it in words; its codes are under Show details.
     await press(tile.getByRole('link'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
-    await expect(preview(page).locator('.efs-preview-title')).toHaveText('todo.txt');
+    await expect(itemName(page)).toHaveText('todo.txt');
     const badge = preview(page).locator('.efs-preview-head efs-outcome');
     await expect(badge).toContainText('Contents verified against the published fingerprint.');
     await expect(badge.locator('code')).toHaveCount(0);
@@ -645,7 +643,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     // At 320 px the icons fit: nothing scrolls sideways.
     await press(layout.locator('wa-radio[value="icons"]'));
     await page.setViewportSize({ width: 320, height: 640 });
-    await press(page.getByRole('tab', { name: 'Files' }));
+    await press(page.getByRole('tab', { name: 'Data' }));
     await expect(list).toHaveAttribute('data-layout', 'icons');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -1001,7 +999,7 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
     // shell/pane-widths.ts ONE_PANE_UNDER_REM): the pane a link opens on is the one seen.
     await page.setViewportSize({ width: 600, height: 768 });
     await open(page, chain, './');
-    await press(page.getByRole('tab', { name: 'Files' }));
+    await press(page.getByRole('tab', { name: 'Data' }));
     await expect(row(page, 'notes')).toBeVisible();
     chain.step('The realm root, browsed: notes/ and mine/ listed');
 
@@ -1010,12 +1008,12 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
     await expect(preview(page).locator('.efs-preview-no-path')).toContainText(
       /Nothing named\W+Docs\W+is on this path/,
     );
-    await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute(
+    await expect(page.getByRole('tab', { name: 'Selected item' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
     // Files lists no other place under this link: it says why, with the way back.
-    await press(page.getByRole('tab', { name: 'Files' }));
+    await press(page.getByRole('tab', { name: 'Data' }));
     await expect(entries(page).locator('.efs-entries-no-place')).toHaveText(
       "This link doesn't open a folder here, so nothing is listed. The Preview says why.",
     );
@@ -1026,7 +1024,7 @@ test('an address link whose names lead nowhere says so on the pane it opens, and
 
     await press(entries(page).locator('.efs-entries-browse'));
     await expect.poll(() => new URL(page.url()).hash).toBe('#/');
-    await press(page.getByRole('tab', { name: 'Files' }));
+    await press(page.getByRole('tab', { name: 'Data' }));
     await expect(row(page, 'notes')).toBeVisible();
     await chain.idle(500);
     chain.step('Browse the shared folder: the root listed again');
@@ -1140,18 +1138,18 @@ for (const scheme of ['light', 'dark'] as const) {
       const rpcCalls = countRpc(page);
       await page.goto('./#/');
       await booted(page);
-      await press(page.getByRole('tab', { name: 'Files' }));
+      await press(page.getByRole('tab', { name: 'Data' }));
       await expect(row(page, 'notes')).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(0);
 
-      // The root's Overview says where the site's home is (PM 2026-12-11, interim until root
+      // The root's Data head says where the site's home is (PM 2026-12-11, interim until root
       // marks): its path, a link to the configured home as is, and who set it. Config only: no
       // chain read, and never counted in the root's totals.
       await chain.idle(500);
       const before = rpcCalls.length;
-      await press(page.getByRole('tab', { name: 'Overview' }));
+      await press(page.getByRole('tab', { name: 'Data' }));
       const overview = page.locator('efs-files-overview');
       const home = overview.locator('.efs-overview-home');
       await expect(home).toHaveText(
@@ -1160,8 +1158,6 @@ for (const scheme of ['light', 'dark'] as const) {
       const homeLink = home.getByRole('link', { name: '/humanode/' });
       await expect(homeLink).toHaveAttribute('href', HOME);
       await expect(homeLink.locator('bdi')).toHaveAttribute('translate', 'no');
-      await expect(overview.locator('.efs-folder-summary p').last()).toHaveText(ROOT_COUNTS);
-      await expect(overview.locator('.efs-folder-summary')).not.toContainText('humanode');
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(0);
@@ -1170,14 +1166,14 @@ for (const scheme of ['light', 'dark'] as const) {
       if (HOME_SHOTS && scheme === 'light') {
         mkdirSync(HOME_SHOTS, { recursive: true });
         await page.screenshot({ path: `${HOME_SHOTS}/root-home-320.png` });
-        // The same at 1440 px (Overview and Files side by side), for the report; then back.
+        // The same at 1440 px (the panes side by side), for the report; then back.
         await page.setViewportSize({ width: 1440, height: 900 });
         await expect(home).toBeVisible();
         await page.screenshot({ path: `${HOME_SHOTS}/root-home-1440.png` });
         await page.setViewportSize({ width: 320, height: 640 });
-        await press(page.getByRole('tab', { name: 'Overview' }));
+        await press(page.getByRole('tab', { name: 'Data' }));
       }
-      await press(page.getByRole('tab', { name: 'Files' }));
+      await press(page.getByRole('tab', { name: 'Data' }));
       await row(page, 'notes').locator('button.efs-entry-open').focus();
       await page.keyboard.press('Enter');
       await expect(row(page, 'todo.txt')).toBeVisible();
@@ -1191,7 +1187,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await rpcDown(page);
       await press(crumbs(page).first());
       await expect.poll(() => new URL(page.url()).hash).toBe('#/');
-      await press(page.getByRole('tab', { name: 'Overview' }));
+      await frontTab(page, 'Data');
       await press(page.locator('efs-files-overview a.efs-overview-home-link'));
       await expect.poll(() => new URL(page.url()).hash).toBe(HOME);
     } finally {

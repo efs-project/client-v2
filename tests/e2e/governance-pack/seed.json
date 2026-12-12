@@ -1,0 +1,179 @@
+{
+  "schema": "efs-seed/1",
+  "about": "TEST ONLY (tests/e2e/governance-rows.spec.ts): one folder with four polls (TEST gate): its front-page poll (wiki.poll.json, one vote for Guide), its view poll (view.poll.json, no votes), and two plain polls (lunch.poll.json tied 1-1, so the earlier choice leads; colour.poll.json, one vote). Seeded with a count chain, so every poll is counted on the second local chain and the page's reads there can be counted.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "four",
+      "by": "a",
+      "do": "folder",
+      "name": "Four polls"
+    },
+    {
+      "id": "readme",
+      "by": "a",
+      "do": "file",
+      "in": "four",
+      "name": "README.md",
+      "text": "README.md"
+    },
+    {
+      "id": "welcome",
+      "by": "a",
+      "do": "file",
+      "in": "four",
+      "name": "welcome.md",
+      "text": "welcome.md"
+    },
+    {
+      "id": "guide",
+      "by": "a",
+      "do": "file",
+      "in": "four",
+      "name": "guide.md",
+      "text": "guide.md"
+    },
+    {
+      "id": "css-framed",
+      "by": "a",
+      "do": "file",
+      "in": "four",
+      "name": "framed.css",
+      "text": "framed.css",
+      "mediaType": "text/css"
+    },
+    {
+      "id": "view-framed",
+      "by": "a",
+      "do": "file",
+      "in": "four",
+      "name": "framed.view.json",
+      "text": "framed.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "view-plain",
+      "by": "a",
+      "do": "file",
+      "in": "four",
+      "name": "plain.view.json",
+      "text": "plain.view.json",
+      "mediaType": "application/json"
+    },
+    {
+      "id": "wiki-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "four",
+      "name": "wiki.poll.json",
+      "question": "Which page should greet visitors?",
+      "choices": [
+        {
+          "label": "Welcome",
+          "target": "welcome"
+        },
+        {
+          "label": "Guide",
+          "target": "guide"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "view-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "four",
+      "name": "view.poll.json",
+      "question": "Which look should this folder have?",
+      "choices": [
+        {
+          "label": "Framed",
+          "target": "view-framed"
+        },
+        {
+          "label": "Plain",
+          "target": "view-plain"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "lunch-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "four",
+      "name": "lunch.poll.json",
+      "question": "Where should the team have lunch on Friday, given the long list of places we have tried?",
+      "choices": [
+        {
+          "label": "Noodles",
+          "target": "welcome"
+        },
+        {
+          "label": "Tacos",
+          "target": "guide"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "colour-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "four",
+      "name": "colour.poll.json",
+      "question": "Which colour for the logo?",
+      "choices": [
+        {
+          "label": "Green",
+          "target": "readme"
+        },
+        {
+          "label": "Blue",
+          "target": "welcome"
+        },
+        {
+          "label": "Orange",
+          "target": "guide"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-wiki",
+      "by": "b",
+      "do": "vote",
+      "poll": "wiki-poll",
+      "choice": 1
+    },
+    {
+      "id": "vote-lunch-a",
+      "by": "a",
+      "do": "vote",
+      "poll": "lunch-poll",
+      "choice": 1
+    },
+    {
+      "id": "vote-lunch-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "lunch-poll",
+      "choice": 0
+    },
+    {
+      "id": "vote-colour",
+      "by": "b",
+      "do": "vote",
+      "poll": "colour-poll",
+      "choice": 2
+    }
+  ]
+}

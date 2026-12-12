@@ -33,8 +33,8 @@ redirects (`apps/web/src/shell/shell.ts`).
 - **A Lens is written as an `@` segment** before the link (`@0xab…,0xcd…/~efs/o/…`; sdk-v2
   9788128). The older `?lenses=` (ADR-0031) and `?lens=` are still read; two forms at once are
   refused by the SDK (`two-lens-forms`). The SDK also reads `~<app>/` before a link, `;<view>`
-  after it and `?params`; the client keeps them in the link but acts on none of them yet (every
-  link opens in the File Browser).
+  after it and `?params`; the client keeps them in the link. It acts on `;<view>` only (the Data
+  pane's View, below); every link opens in the File Browser.
 - `~efs` is reserved: no name can take it, so an app route never collides with a link.
 
 ## Links at a shared path
@@ -52,8 +52,8 @@ default fold; PM 2026-12-09):
 - **A place is written with its trailing `/`**: the address bar, Copy link, the location bar's
   words, the tree, sub-path rows and every tag link the app writes (`placeLink`, the SDK's
   `link({ kind: 'place' })`). Both forms are read.
-- **A file listed at a path links by its readable name** (`fileLink`, in Entries and on the
-  Overview alike: its cards and its README); a name the SDK can't write as a link falls back to
+- **A file listed at a path links by its readable name** (`fileLink`, in the Data pane and in
+  the Wiki alike); a name the SDK can't write as a link falls back to
   the file's object link. Opened that way, the Preview shows the file
   with its object link inside (drafts and the save banner key on it) and the address bar keeps the
   readable link; Entries lists the path beside it.
@@ -90,7 +90,7 @@ default fold; PM 2026-12-09):
 - **"Nothing is named `<name>`"** lasts only for the redirect it explains: any other navigation,
   back to the same sub-path included, takes it away.
 - **A start link that is a name** (`#/Guide`) makes the place it lands on (`guide/`, or a folder
-  found by name) the start page, on its Overview.
+  found by name) the start page, on its Wiki (else its Data pane).
 - **Address links** (`#/0x…/…`) keep the home grammar: the names below an address, case kept. The
   SDK's home parse decides first (so `Notes (old)` and `Q&A`, names that aren't words, stay names).
   An address link the home grammar refuses (`0x…/%20Notes/a.txt`) gets its refusal: it is never
@@ -115,6 +115,26 @@ default fold; PM 2026-12-09):
   same headed form, so changing the default network never loses an unsaved edit.
 - Links the dev and seed tools print, and `--home` for `site:bake`/`serve:network`, carry the head
   too (`#sep/…`, `#31337/…`).
+
+## The Data View in the address (`;view`, 2026-12-12)
+
+The Data pane shows a place through one View at a time (`apps/files/data-views.ts`): **Files**
+(the default), **Governance** (polls), **Media** (images, audio and video) and **Tagged** (the
+place's tag lists, offered only where it has them). The View is the link's `;<view>` slot, read
+and written only through the SDK (`viewOf` and `withView` in `apps/files/target.ts`):
+
+- **Files writes nothing.** `humanode/` is Files; `humanode/;governance`, `humanode/;media` and
+  `humanode/;tagged` name the others. A file link keeps the View it was opened in
+  (`humanode/featured.poll.json;governance`).
+- **Choosing a View pushes a history entry**, so Back and Forward step through Views as through
+  places. Moving to another place keeps the View unless the link names one.
+- **A View changes nothing that is read.** The panes see the link without its `;view` (one
+  comparison, `view-slot.ts`): switching View makes no chain read.
+- **Any other `;view` opens Files**: the old pane names (`;overview`, `;wiki`, `;files`,
+  `;preview`) and anything unknown. `;tagged` at a place with no tag lists opens Files too. The
+  address keeps what was written; nothing is rewritten.
+- **The realm's root** (`#/`) has no `;view` slot: a View chosen there lasts until the next
+  navigation and is never in the address.
 
 ## The sender's suggested view
 

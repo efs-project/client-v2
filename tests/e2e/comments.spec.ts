@@ -16,6 +16,7 @@ import { type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect as baseExpect } from './edit-support.ts';
+import { openPoll } from './folder-support.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -151,14 +152,15 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('./#/humanode/');
     await booted(page);
-    // Governance beside the Wiki at 1440 px; a tab in front where it isn't.
-    const tab = page.getByRole('tab', { name: 'Governance' });
-    if (await tab.isVisible()) await press(tab);
+    // The featured poll, from the Governance View, as the Selected item.
+    await openPoll(page, 'featured.poll.json');
     await expect(poll(page)).toBeVisible();
 
     // The thread: its whole place, linked there, and nobody has commented (a whole read that the
     // index vouched for).
-    await expect(thread(page).locator('.efs-thread-title')).toHaveText('Discussion');
+    // Closed, with its count; opened to read and write.
+    await expect(thread(page).locator('.efs-thread-title')).toHaveText(/^Discussion \(\W*0\W*\)$/);
+    await press(thread(page).locator('details.efs-thread-details > summary'));
     const place = thread(page).locator('a.efs-thread-name');
     await expect(place).toHaveText('humanode/talk/featured');
     await expect(place).toHaveAttribute('href', /humanode\/talk\/featured\/?$/);
@@ -220,7 +222,11 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       await press(dialog(page).locator('wa-button.efs-folder-send'));
       await held.reached;
       const reads = await pollReads(page);
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.evaluate(() => {
+        // A return: the window left (blur), then focused again (page-return.ts).
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      });
       await expect.poll(() => pollReads(page)).toBeGreaterThan(reads);
       await pollsSettled(page);
       held.release();
@@ -277,7 +283,8 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet \(Local\)/);
     await page.keyboard.press('Escape');
     await expect(wallet).not.toHaveAttribute('open');
-    if (await tab.isVisible()) await press(tab);
+    // The poll's own link (its file at this path, in Governance): still the Selected item.
+    await expect(poll(page)).toBeVisible();
     await expect(comments(page)).toHaveCount(2);
     await expect(comments(page).locator('.efs-comment-text')).toHaveText([TEXT, TEXT]);
     const accounts = await comments(page).evaluateAll((rows) =>
@@ -296,6 +303,10 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     const now = sends(chain.walletCalls);
     // After the reload the wallet may need connecting again (the comment box says which).
     const connect = thread(page).locator('wa-button.efs-comment-connect');
+    // The thread opens closed after the reload (its count in the summary): opened to write.
+    const details = thread(page).locator('details.efs-thread-details');
+    if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open)))
+      await press(details.locator('> summary'));
     await expect(reviewButton(page).or(connect)).toBeVisible();
     if (await connect.isVisible()) {
       await press(connect);

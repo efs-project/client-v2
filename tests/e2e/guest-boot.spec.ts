@@ -99,7 +99,10 @@ test('the skip link moves focus to main without changing the route', async ({
   expect(new URL(page.url()).hash).toBe('#/~efs/app/files/a/b');
   // <main> is focusable only until focus leaves it: with a standing tabindex it took the focus of
   // every click on a pane's text, and Page Down and Space then scrolled nothing (app-layout.spec).
-  await page.keyboard.press(tabKey);
+  // Back out of it: with no network the Data pane has nothing to focus after <main>, and the tree
+  // is a drawer below 93 rem, so a forward Tab leaves the document, where Firefox keeps <main> as
+  // the active element. Shift+Tab lands on the location row before it in every engine.
+  await page.keyboard.press(`Shift+${tabKey}`);
   await expect(page.locator('#efs-main')).not.toBeFocused();
   await expect(page.locator('#efs-main')).not.toHaveAttribute('tabindex');
 });

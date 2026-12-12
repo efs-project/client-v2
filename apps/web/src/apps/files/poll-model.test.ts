@@ -1,4 +1,3 @@
-import type { FolderRow } from '@efs/sdk/files';
 import type { VotePlanResult, VoteSendResult } from '@efs/sdk/integrations/biomapper';
 import { describe, expect, it } from 'vitest';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
@@ -8,7 +7,6 @@ import {
   coins,
   countedOn,
   countNetworkName,
-  decidedCopy,
   elsewhereOf,
   gateCopy,
   gateSentence,
@@ -16,36 +14,18 @@ import {
   nextOutcome,
   pollFacts,
   pollNotice,
-  pollRow,
   readerConfigs,
   reviewWhat,
+  rulesLine,
   sameOutcome,
   sendOutcome,
   sendsWherePlanned,
   settingOutcome,
   shownCoins,
+  totalLine,
   viewOfOpen,
   voterOffer,
 } from './poll-model.ts';
-import { VIEW_POLL } from './view-model.ts';
-
-const row = (name: string, kind: 'file' | 'folder' = 'file') =>
-  ({
-    name,
-    kind,
-    target: kind === 'file' ? { kind: 'file', subject: `0x${name.length}` } : { kind: 'folder' },
-  }) as unknown as FolderRow;
-
-describe('pollRow', () => {
-  it('finds the folder’s own file named exactly view.poll.json', () => {
-    expect(pollRow([row('README.md'), row(VIEW_POLL)])?.name).toBe(VIEW_POLL);
-  });
-  it('ignores other cases, folders and other names', () => {
-    expect(pollRow([row('View.poll.json')])).toBeUndefined();
-    expect(pollRow([row(VIEW_POLL, 'folder')])).toBeUndefined();
-    expect(pollRow([row('poll.json')])).toBeUndefined();
-  });
-});
 
 describe('gateCopy: the SDK’s label only (PM rules, 2026-12-08)', () => {
   it('VERIFIED_HUMANS names Biomapper, and says when the generation has ended', () => {
@@ -112,10 +92,9 @@ describe('pollFacts: who can vote (by the gate label), what it decides, standing
       'files.poll.who.unknown',
     );
   });
-  it('the view poll decides the folder’s look; a plain poll decides nothing (no line)', () => {
+  it('a setting poll’s leader applies now; a plain poll’s only leads', () => {
     expect(pollFacts(verified(true), 'look')).toEqual({
       who: 'files.poll.who.verified',
-      decides: 'files.poll.decides.look',
       standing: 'files.poll.standing',
     });
     expect(pollFacts(verified(true), undefined)).toEqual({
@@ -166,7 +145,7 @@ describe('the facts carry what the gate sentence said, once (PM 2026-12-10)', ()
   it('a plain poll’s facts never say applies, shown or look', () => {
     for (const gate of [verified(true), verified(false), test, custom, unknown]) {
       const facts = pollFacts(gate, undefined);
-      for (const id of [facts.who, facts.decides, facts.standing])
+      for (const id of [facts.who, facts.standing])
         expect(text(id) ?? '').not.toMatch(/appl|shown|look/i);
     }
     expect(pollFacts(test, undefined).standing).toBe('files.poll.standingPlain');
@@ -241,33 +220,43 @@ describe('viewOfOpen', () => {
   });
 });
 
-describe('decidedCopy', () => {
-  it('says why the winner is shown', () => {
-    expect(decidedCopy('votes', 'look')).toBe('files.poll.decided.votes');
-    expect(decidedCopy('tie', 'look')).toBe('files.poll.decided.tie');
-    expect(decidedCopy('no-votes', 'look')).toBe('files.poll.decided.none');
-  });
-  it('the front-page poll’s winner is the folder’s front page; with no votes, the first choice', () => {
-    expect(decidedCopy('votes', 'front-page')).toBe('files.poll.frontPage.decided.votes');
-    expect(decidedCopy('tie', 'front-page')).toBe('files.poll.frontPage.decided.tie');
-    expect(decidedCopy('no-votes', 'front-page')).toBe('files.poll.frontPage.decided.none');
-    expect(en['files.poll.frontPage.decided.none']).toContain('first choice');
-  });
-  it('a plain poll’s winner only leads: it is never called the folder’s look', () => {
-    expect(decidedCopy('votes', undefined)).toBe('files.poll.plain.decided.votes');
-    expect(decidedCopy('tie', undefined)).toBe('files.poll.plain.decided.tie');
-    expect(decidedCopy('no-votes', undefined)).toBe('files.poll.plain.decided.none');
-  });
-});
-
 describe('pollFacts: the front-page poll is a setting poll like the look', () => {
-  it('decides the folder’s front page, and its leading choice applies now', () => {
+  it('its leading choice applies now', () => {
     const facts = pollFacts(
       { label: 'TEST', kind: 'eligibility', name: 'x' } as never,
       'front-page',
     );
-    expect(facts.decides).toBe('files.poll.decides.frontPage');
     expect(facts.standing).toBe('files.poll.standing');
+  });
+});
+
+describe('totalLine: how many voted, said as people only on a verified-humans gate', () => {
+  const verified = { label: 'VERIFIED_HUMANS', currentGeneration: true } as never;
+  const test = { label: 'TEST' } as never;
+  it('none with no votes (the no-votes line says so)', () => {
+    expect(totalLine(verified, 0)).toBeUndefined();
+  });
+  it('verified humans on a Biomapper gate; votes elsewhere', () => {
+    expect(totalLine(verified, 10)).toEqual({
+      id: 'files.poll.total.verified',
+      values: { count: 10 },
+    });
+    expect(totalLine(test, 3)).toEqual({ id: 'files.poll.total', values: { count: 3 } });
+    expect(en['files.poll.total']).not.toMatch(/human/);
+  });
+});
+
+describe('rulesLine: beside the vote, who it counts for, public, changeable', () => {
+  it('a verified round; a test poll says its votes are not people; none when unknown', () => {
+    expect(rulesLine({ label: 'VERIFIED_HUMANS', currentGeneration: true } as never)).toBe(
+      'files.poll.rules.verified',
+    );
+    expect(rulesLine({ label: 'TEST' } as never)).toBe('files.poll.rules.test');
+    expect(rulesLine({ label: 'CUSTOM' } as never)).toBe('files.poll.rules.custom');
+    expect(rulesLine({ label: 'UNKNOWN', reason: { code: 'X' } } as never)).toBeUndefined();
+    expect(en['files.poll.rules.test']).toMatch(/not people/);
+    for (const id of ['verified', 'test', 'custom'] as const)
+      expect(en[`files.poll.rules.${id}`]).toMatch(/Public\. You can change or withdraw it\.$/);
   });
 });
 
@@ -281,7 +270,7 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
   it('the SDK’s winner, with the question, and nothing recomputed', () => {
     expect(settingOutcome({ phase: 'shown', poll, result: result('PRESENT', 2) })).toEqual({
       phase: 'won',
-      winner: { target: '0x2', label: 'Page 2', question: 'Which page?' },
+      winner: { target: '0x2', label: 'Page 2', question: 'Which page?', decidedBy: 'votes' },
     });
   });
   it('a count that couldn’t be read is a failure, never a winner', () => {
@@ -326,6 +315,9 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
       ({ phase: 'won', winner: { target, label: 'A', question: 'Q' } }) as const;
     expect(sameOutcome(won('0x1'), won('0x1'))).toBe(true);
     expect(sameOutcome(won('0x1'), won('0x2'))).toBe(false);
+    const by = (decidedBy: 'votes' | 'tie') =>
+      ({ phase: 'won', winner: { target: '0x1', label: 'A', question: 'Q', decidedBy } }) as const;
+    expect(sameOutcome(by('tie'), by('votes'))).toBe(false);
     expect(sameOutcome(won('0x1'), { phase: 'failed' })).toBe(false);
     expect(sameOutcome(undefined, { phase: 'failed' })).toBe(false);
   });
@@ -351,7 +343,7 @@ describe('nextOutcome: a setting poll keeps the winner it read through a read th
         kept: true,
         outcome: {
           phase: 'won',
-          winner: { target: '0x2', label: 'Page 2', question: 'Which page?' },
+          winner: { target: '0x2', label: 'Page 2', question: 'Which page?', decidedBy: 'votes' },
           stale: { retry },
         },
       });
@@ -373,7 +365,7 @@ describe('nextOutcome: a setting poll keeps the winner it read through a read th
         kept: false,
         outcome: {
           phase: 'won',
-          winner: { target: '0x3', label: 'Page 3', question: 'Which page?' },
+          winner: { target: '0x3', label: 'Page 3', question: 'Which page?', decidedBy: 'votes' },
         },
       },
     );

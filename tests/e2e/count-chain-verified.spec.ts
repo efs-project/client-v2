@@ -29,6 +29,7 @@ import {
 import { POLL_ARTIFACTS } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
+import { openPoll, selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -367,17 +368,11 @@ async function open(page: Page, chain: TestChain): Promise<void> {
   await serveDeployment(page, chain.deployment);
   await page.goto(`./#/${objectLink(chain.ids.place as string)}`);
   await booted(page);
-  // At the suite's 1280 px the folder's Overview, Wiki and Governance share a pane as tabs, and a
-  // folder with a README opens on its Wiki, the poll one tab away (PM 2026-12-11): the person
-  // chooses Governance to see it.
-  await press(page.getByRole('tab', { name: 'Governance' }));
-  await expect(page.getByRole('tab', { name: 'Governance' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // The poll is drawn as the Selected item, chosen from the Governance View.
+  await openPoll(page, 'view.poll.json');
 }
 
-const poll = (page: Page) => page.locator('efs-files-poll');
+const poll = (page: Page) => selectedPoll(page);
 
 test('a poll counted on 5234 with all three pins holding says "Verified unique humans" and "Counted on Humanode.", with no test wording', async ({
   page,
@@ -395,7 +390,7 @@ test('a poll counted on 5234 with all three pins holding says "Verified unique h
       [pins.log]: realLog(),
     });
     await open(page, chain);
-    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/Counted on\s*.?Humanode.?\./);
+    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode\W*$/);
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
     // No test wording on the poll's own mark and lines (its gate, the reason, where it is counted).
     const own = poll(page).locator(
@@ -428,45 +423,38 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
       [pins.log]: realLog(),
     });
     await open(page, chain);
-    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/Counted on\s*.?Humanode.?\./);
+    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode\W*$/);
     await expect(poll(page)).not.toContainText(/Verified unique humans/);
     // Exactly what a visitor sees before James's deploy (bidi isolates around names removed).
     await expect
-      .poll(async () => (await poll(page).innerText()).replace(/[\u2068\u2069]/g, ''))
-      .toBe(
-        [
-          'Poll',
-          'Custom gate',
-          '',
-          'Which page first?',
-          '',
-          'Who asked',
-          'Satoshi Nakamoto · 0xf39F…2266',
-          'Who can vote',
-          "Set by a gate this app doesn't know",
-          'What it decides',
-          "This folder's look",
-          'Standing poll',
-          'The leading choice applies now. You can change your vote at any time.',
-          '',
-          "This poll's votes are counted, but this app doesn't know its gate, so it can't say who may vote.",
-          '',
-          'Counted on Humanode.',
-          '',
-          "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.",
-          // Its discussion doesn't depend on the counter; this poll is in a home, which has no
-          // thread yet (the SDK's fileThread will give it one).
-          '',
-          'Discussion',
-          '',
-          "Discussion isn't available for polls in a personal folder yet.",
-        ].join('\n'),
-      );
+      .poll(async () =>
+        (await poll(page).innerText())
+          .replace(/[\u2068\u2069]/g, '')
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean),
+      )
+      .toEqual([
+        'Which page first?',
+        'Custom gate',
+        "The winner becomes this folder's look, right away.",
+        "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.",
+        // Who asked, who counts it (and that this app doesn't know its gate), where, and that it
+        // stands: inside About, closed.
+        'About this poll',
+        // Its discussion doesn't depend on the counter; this poll is in a home, which has no
+        // thread yet (the SDK's fileThread will give it one): closed, its summary only.
+        'Discussion',
+      ]);
     // Nothing to retry or connect for until the counter is there (the asker's "Remove from my
     // view" is the view's, not the poll's).
     // By role, as before the view control: a hidden control (the thread's) isn't one to press.
-    await expect(poll(page).getByRole('button')).toHaveCount(1);
+    await expect(poll(page).locator('wa-button:visible')).toHaveCount(0);
+    await press(poll(page).locator('details.efs-poll-about > summary'));
     await expect(poll(page).getByRole('button', { name: /from my view/ })).toHaveCount(1);
+    await expect(poll(page).locator('.efs-poll-who')).toHaveText(
+      "Set by a gate this app doesn't know",
+    );
     expect(seen).toContain('eth_getCode');
     expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     expect(chain.walletCalls).toEqual([]);
@@ -537,7 +525,7 @@ async function connect(page: Page): Promise<void> {
 
 /** The poll has been read (it shows its question) and no full read is out. */
 async function settled(page: Page): Promise<void> {
-  await expect(poll(page).locator('.efs-poll-question')).toBeVisible();
+  await expect(poll(page).locator('.efs-poll-title')).toBeVisible();
   await expect(poll(page)).not.toHaveAttribute('aria-busy', 'true');
 }
 
@@ -650,7 +638,11 @@ test('a poll counting an earlier Biomapper generation keeps its label, says so, 
     hold.until = new Promise<void>((r) => {
       release = r;
     });
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await expect.poll(asked).toBe(before + 1);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await chain.idle(300);
@@ -683,19 +675,24 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
     const seen = await mockCount(page, pins, allPins(pins), { eligible, fail, hold });
     await open(page, chain);
     await connect(page);
-    const caption = page.locator('.efs-view-caption');
-    await expect(caption).toContainText('The README');
+    // The look the poll chose, on the Wiki's view bar.
+    const caption = page.locator('.efs-view-bar');
+    await expect(caption).toHaveAttribute('data-look', /The README/);
     await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(/doesn't let/);
     chain.step('Connected, refused; the poll chose The README');
 
     // The count RPC goes away; the person comes back to the page: the re-read fails, silently,
     // and nothing shown is taken away.
     fail.value = true;
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await chain.idle(500);
     await expect(poll(page).locator('.efs-poll-unavailable')).toHaveCount(0);
     await expect(poll(page).locator('.efs-poll-choice')).toHaveCount(2);
-    await expect(caption).toContainText('The README');
+    await expect(caption).toHaveAttribute('data-look', /The README/);
     await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText('');
     // Check again says it couldn't, and still keeps everything.
     await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
@@ -703,7 +700,7 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
       "Couldn't check right now.",
     );
     await expect(poll(page).locator('.efs-poll-choice')).toHaveCount(2);
-    await expect(caption).toContainText('The README');
+    await expect(caption).toHaveAttribute('data-look', /The README/);
     await expect(poll(page).locator('.efs-poll-verify-link')).toBeVisible();
     chain.step(
       'The count RPC gone: the poll, its choice and the verify line stay; "Couldn\'t check"',
@@ -711,7 +708,11 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
 
     // The RPC back, nothing changed: a return re-read that lands clears the old "Couldn't check".
     fail.value = false;
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText('');
     await expect(poll(page).locator('.efs-poll-verify-link')).toBeVisible();
     chain.step('The RPC back, back on the page: the old "Couldn\'t check" line goes');
@@ -726,7 +727,11 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
       release = r;
     });
     await poll(page).locator('wa-button.efs-poll-eligibility-check').focus();
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await expect.poll(asked).toBe(before + 1);
     const wallet = page.locator('efs-wallet wa-button.efs-wallet-button');
     await wallet.focus();
@@ -764,7 +769,11 @@ test('a refused account that voted keeps Take back (no Vote or Change); a re-rea
     await open(page, chain);
     await connect(page);
     const you = poll(page).locator('.efs-poll-yours-line');
-    await expect(you).toContainText(/You voted for\s*.?About/);
+    // Their vote is a word on its choice's row.
+    await expect(poll(page).locator('.efs-poll-choice[data-yours]')).toContainText('About');
+    await expect(poll(page).locator('.efs-poll-choice[data-yours] .efs-poll-yours')).toHaveText(
+      /Your vote/,
+    );
     await expect(you).toContainText("This poll's gate doesn't let your account vote.");
     await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
     const retract = poll(page).locator('wa-button.efs-poll-retract');
@@ -778,7 +787,11 @@ test('a refused account that voted keeps Take back (no Vote or Change); a re-rea
     });
     const asked = seen.filter((m) => m === 'gate.eligible').length;
     eligible.value = true;
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await press(retract);
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
@@ -788,7 +801,11 @@ test('a refused account that voted keeps Take back (no Vote or Change); a re-rea
     release();
     hold.until = undefined;
     // And a return during the review starts no read.
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await chain.idle(500);
     await expect(review).toHaveAttribute('open', '');
     await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
@@ -876,7 +893,7 @@ test("the wallet's network never changes the reader's Lens: on another chain the
     );
     await page.keyboard.press('Escape');
     await settled(page);
-    const question = poll(page).locator('.efs-poll-question');
+    const question = poll(page).locator('.efs-poll-title');
     await expect(question).toHaveText('Which page first, for #6?');
     chain.step("Connected on chain 1: #6 is the reader; the Lens has #6 first, #6's version");
 

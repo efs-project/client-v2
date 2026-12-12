@@ -1,4 +1,5 @@
 // Registration module for the File Browser's elements. Imported by its entry only.
+import { EfsFilesDataViews } from './data-views-bar.ts';
 import { EfsFileEditor } from './editor.ts';
 import { EfsFileHistory } from './file-history.ts';
 import { EfsFileLocations } from './file-locations.ts';
@@ -11,6 +12,7 @@ import { EfsFilesGovernance } from './governance.ts';
 import { EfsFilesListing } from './listing.ts';
 import { EfsFilesOverview } from './overview.ts';
 import { EfsFilesPoll } from './poll.ts';
+import { EfsFilesPollRow } from './poll-row.ts';
 import { EfsFilesPollStart } from './poll-start.ts';
 import { EfsFilesPreview } from './preview.ts';
 import { EfsFilesRemoved } from './removed-list.ts';
@@ -25,6 +27,9 @@ import { EfsFilesWord } from './word.ts';
 
 export function registerFilesElements(): void {
   if (!customElements.get('efs-files-view')) customElements.define('efs-files-view', EfsFilesView);
+  if (!customElements.get('efs-files-data-views')) {
+    customElements.define('efs-files-data-views', EfsFilesDataViews);
+  }
   if (!customElements.get('efs-file-editor'))
     customElements.define('efs-file-editor', EfsFileEditor);
   if (!customElements.get('efs-files-folder-picker')) {
@@ -43,6 +48,9 @@ export function registerFilesElements(): void {
     customElements.define('efs-files-file-locations', EfsFileLocations);
   }
   if (!customElements.get('efs-files-poll')) customElements.define('efs-files-poll', EfsFilesPoll);
+  if (!customElements.get('efs-files-poll-row')) {
+    customElements.define('efs-files-poll-row', EfsFilesPollRow);
+  }
   if (!customElements.get('efs-files-thread')) {
     customElements.define('efs-files-thread', EfsFilesThread);
   }

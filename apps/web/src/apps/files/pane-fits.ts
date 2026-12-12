@@ -1,33 +1,22 @@
-// The File Browser's panes side by side: how far a drag may narrow each, its width by default, and
+// The File Browser's three panes side by side (the Wiki, Data and the Selected item): how far a drag may narrow each, its width by default, and
 // the prose panes' cap, in rem (laid out by shell/pane-widths.ts). Pure: tested on its own.
 
 /**
  * How far a drag may narrow each pane, in rem: never what the layout is built from (IDEAL_REM is).
- * Files, 16: a short name with its kind and size (it was 26, 416 px, so Files couldn't be
- * narrowed at all: PM 2026-12-10).
+ * Data, 20: a row with its name, kind and size, and the View buttons above it.
  */
-export const MIN_REM = { overview: 12, wiki: 16, governance: 14, files: 16, preview: 14 } as const;
+export const MIN_REM = { wiki: 16, files: 20, preview: 16 } as const;
 
 /**
  * Each pane's width by default side by side, in rem: a pane has a pane of its own only where every
- * pane on screen gets this (shell/pane-widths.ts); else the Overview shares one with the Wiki as
- * tabs, then Governance too. Each is at least 4 rem over its floor, so every divider can move.
- * Wiki, 30: a README, themed, at a readable measure (PM 2026-12-10: at 1512 px it was 226 px
- * wide beside three panes at their floors). Overview, 17: a summary of a couple of lines.
- * Governance, 19: a poll. Files, 21: a name of about 18 characters with its kind and size; it
- * takes what the others leave. Preview, 20: it too takes the rest. Beside the navigation: at 1440
- * px (72 rem) Overview and Wiki share a pane beside Governance and Files; at 1728 px (90 rem) all
- * four have their own. With a file open, Files and the Preview each have one wherever the reading
- * panes' shared one (16, the Wiki's floor), Files (16) and the Preview (14) fit at their floors:
- * from 1032 px, squeezed below 1440 px (PM 2026-12-11).
+ * pane on screen gets this (shell/pane-widths.ts); else the Wiki shares one with Data as tabs. Each
+ * is at least 4 rem over its floor, so every divider can move. The design width is 1512 px with
+ * the tree beside the panes (James, 2026-12-12): 15 rem of tree and about 25 / 27 / 26 rem, the
+ * Selected item taking the rest. Data, 27, is never the narrowest: the Wiki (a README at a
+ * readable measure) gives first. At 1280 px the tree goes behind its button (shell.ts) and the
+ * three panes keep these widths.
  */
-export const IDEAL_REM = {
-  overview: 17,
-  wiki: 30,
-  governance: 19,
-  files: 21,
-  preview: 20,
-} as const;
+export const IDEAL_REM = { wiki: 25, files: 27, preview: 26 } as const;
 
 /**
  * The prose panes' cap side by side, in rem: a 70ch line (app.css) and the pane's padding. Never

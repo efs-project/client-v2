@@ -27,22 +27,19 @@ import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settin
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
-import { type PollDecides, settingPoll, settingRow } from './polls.ts';
+import { type PollDecides, settingRow } from './polls.ts';
 
 export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
 export const loadBiomapper = (): Promise<BiomapperModule> =>
   import('@efs/sdk/integrations/biomapper');
-
-/** The folder's view poll entry: its own file named VIEW_POLL (exactly), if any. */
-export function pollRow(rows: readonly FolderRow[]): FolderRow | undefined {
-  return settingRow(rows, 'look');
-}
 
 /** The choice the poll's count picked: its target revision, its label, and the poll's question. */
 export interface PollWinner {
   readonly target: string;
   readonly label: string;
   readonly question: string;
+  /** Why it won: most votes, a tie (the first tied choice), or no votes yet (the first choice). */
+  readonly decidedBy?: 'votes' | 'tie' | 'no-votes';
 }
 
 /**
@@ -112,7 +109,15 @@ export function settingOutcome(view: PollView): SettingOutcome | undefined {
       // a target for every choice, but a poll file from elsewhere need not).
       return winner.target === undefined
         ? { phase: 'no-change', label: winner.label, question }
-        : { phase: 'won', winner: { target: winner.target, label: winner.label, question } };
+        : {
+            phase: 'won',
+            winner: {
+              target: winner.target,
+              label: winner.label,
+              question,
+              decidedBy: winner.decidedBy,
+            },
+          };
     }
     default:
       return { phase: 'failed' };
@@ -135,7 +140,9 @@ export function sameOutcome(a: SettingOutcome | undefined, b: SettingOutcome | u
     (a.stale === undefined) === (b.stale === undefined) &&
     a.winner.target === b.winner.target &&
     a.winner.label === b.winner.label &&
-    a.winner.question === b.winner.question
+    a.winner.question === b.winner.question &&
+    // The Wiki's line says why it won (by votes, a tie, no votes yet): a change there is news.
+    a.winner.decidedBy === b.winner.decidedBy
   );
 }
 
@@ -258,24 +265,38 @@ export function gateCopy(label: GateLabel): GateCopy {
 }
 
 /**
- * A poll's plain facts, shown above its question in chrome (PM 2026-12-10: the thing a vote changes
- * is on screen beside the vote). Who asked is the poll entry's author, named by the pane; these are
- * the other three: who can vote (the SDK's gate label, through gateCopy), what the winner decides
- * (a setting poll's: its setting, SETTING_POLLS; a plain poll's: nothing, no line), and that it is a standing
- * poll. No poll has an end time, so none of these implies one.
+ * A poll's facts in its "About this poll" (slice 2, 2026-12-12: the words a vote needs are on the
+ * panel; the rest, with its jargon, is one disclosure). Who asked is the poll entry's author, named
+ * by the pane; these are who can vote in full (the SDK's gate label, through gateCopy) and that it
+ * is a standing poll. What the winner does is the panel's own line under the question
+ * (pollWords). No poll has an end time, so none of these implies one.
  */
 export interface PollFacts {
   readonly who: MessageId;
-  readonly decides?: MessageId;
   readonly standing: MessageId;
 }
 
 export function pollFacts(gate: GateLabel, decides: PollDecides | undefined): PollFacts {
   return {
     who: gateCopy(gate).who,
-    ...(decides !== undefined ? { decides: settingPoll(decides).what } : {}),
     // A plain poll applies nothing: its line never says "applies" (PM 2026-12-10).
     standing: decides !== undefined ? 'files.poll.standing' : 'files.poll.standingPlain',
+  };
+}
+
+/**
+ * The line under the choices: how many have voted, one vote each, by the gate's label (only a
+ * VERIFIED_HUMANS gate's votes are said to be people's). None with no votes: the no-votes line
+ * (tieLine) says so.
+ */
+export function totalLine(
+  gate: GateLabel,
+  total: number,
+): { readonly id: MessageId; readonly values: { readonly count: number } } | undefined {
+  if (total <= 0) return undefined;
+  return {
+    id: gate.label === 'VERIFIED_HUMANS' ? 'files.poll.total.verified' : 'files.poll.total',
+    values: { count: total },
   };
 }
 
@@ -305,6 +326,24 @@ export function askedBy(
  */
 export function gateSentence(gate: GateLabel): MessageId | undefined {
   return gate.label === 'CUSTOM' || gate.label === 'UNKNOWN' ? gateCopy(gate).line : undefined;
+}
+
+/**
+ * The one line beside the vote action, by the SDK's gate label (PM working rulings, 2026-12-12):
+ * who a vote counts for, that it is public, and that it can be changed or withdrawn. A test poll
+ * says its votes are not people. None for UNKNOWN: who may vote couldn't be read.
+ */
+export function rulesLine(gate: GateLabel): MessageId | undefined {
+  switch (gate.label) {
+    case 'VERIFIED_HUMANS':
+      return 'files.poll.rules.verified';
+    case 'TEST':
+      return 'files.poll.rules.test';
+    case 'CUSTOM':
+      return 'files.poll.rules.custom';
+    case 'UNKNOWN':
+      return undefined;
+  }
 }
 
 /** What the page offers the connected account, from its eligibility as the SDK read it. */
@@ -435,23 +474,6 @@ export function sendsWherePlanned(
 ): boolean {
   if (!elsewhere) return planChain === filesChain;
   return elsewhere.chainId === planChain && elsewhere.reader.chainId === planChain;
-}
-
-/**
- * Why the winner is the one shown: a setting poll's is that setting (its row's words: the
- * folder's look, its front page); a plain poll's (`decides` undefined) only leads, and changes
- * nothing.
- */
-export function decidedCopy(
-  decidedBy: 'votes' | 'tie' | 'no-votes',
-  decides: PollDecides | undefined,
-): MessageId {
-  if (decides !== undefined) return settingPoll(decides).decided[decidedBy];
-  return decidedBy === 'votes'
-    ? 'files.poll.plain.decided.votes'
-    : decidedBy === 'tie'
-      ? 'files.poll.plain.decided.tie'
-      : 'files.poll.plain.decided.none';
 }
 
 /** The one quiet line a poll shows when it isn't shown in full. */

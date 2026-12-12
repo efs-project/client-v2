@@ -16,8 +16,12 @@ const VIEWPORTS = [
   [390, 844],
   [768, 1024],
   [1280, 720],
+  [1512, 860],
   [2560, 1440],
 ] as const;
+
+/** Where the tree is a column beside the panes (shell.ts NAVIGATION_ROOM_REM, 93 rem). */
+const TREE_COLUMN_PX = 93 * 16;
 
 for (const [width, height] of VIEWPORTS) {
   test(`${width}×${height}: no horizontal overflow; panes and navigation adapt`, async ({
@@ -31,33 +35,27 @@ for (const [width, height] of VIEWPORTS) {
     ).toBeLessThanOrEqual(0);
     const host = page.locator('efs-pane-host');
     const toggle = page.locator('[data-toggle-nav]');
-    // With nothing open only the Overview and Files have something to show (the other panes
-    // aren't shown): side by side wherever both fit at their minimums (768 px up), else tabs.
-    if (width >= 768) {
-      await expect(host.locator('wa-split-panel').first()).toBeVisible();
-      await expect(host.locator('wa-tab-group')).toHaveCount(0);
-    } else {
-      await expect(host.locator('wa-tab-group')).toBeVisible();
-    }
-    await expect(host.locator('.efs-pane')).toHaveCount(2);
-    if (width >= 1280) {
-      // Wide: navigation beside the panes.
-      await expect(toggle).toBeHidden();
-      const main = await page.getByRole('main').boundingBox();
-      const nav = await page.getByRole('navigation', { name: 'App navigation' }).boundingBox();
-      if (!main || !nav) throw new Error('layout boxes missing');
-      expect(nav.x + nav.width).toBeLessThanOrEqual(main.x + 1);
-    } else {
-      // Narrow: navigation moves behind a toggle.
+    const nav = page.getByRole('navigation', { name: 'App navigation' });
+    // With no network set up there is no folder: only the Data pane, with nothing to read.
+    await expect(host.locator('.efs-pane')).toHaveCount(1);
+    await expect(host.locator('wa-tab-group, wa-split-panel')).toHaveCount(0);
+    // Narrower than the tree's column, the tree is behind its button, focus coming back to it
+    // (the button at the design width: data-views.spec.ts, with a network and its tree).
+    if (width < TREE_COLUMN_PX) {
       await expect(toggle).toBeVisible();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(nav).toBeHidden();
       await press(toggle);
-      await expect(page.getByRole('navigation', { name: 'App navigation' })).toBeVisible();
+      await expect(nav).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(nav).toBeHidden();
+      await expect(toggle).toBeFocused();
     }
     await page.screenshot({ path: info.outputPath(`layout-${width}.png`) });
   });
 }
 
-test('375 px: a file link opens on its Preview tab; the person can still switch tabs', async ({
+test('375 px: a file link opens on its Selected item tab; the person can still switch tabs', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -68,14 +66,14 @@ test('375 px: a file link opens on its Preview tab; the person can still switch 
   await page.goto(`./#/${link({ kind: 'object', subject: ids.file as `0x${string}` })}`);
   await booted(page);
   const tab = (name: string) => page.getByRole('tab', { name });
-  // Lands on the file, not on Overview: how a shared link first looks on a phone.
-  await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
+  // Lands on the file, not on Data: how a shared link first looks on a phone.
+  await expect(tab('Selected item')).toHaveAttribute('aria-selected', 'true');
   const text = page.locator('efs-files-preview .efs-preview-text');
   await expect(text).toHaveText('Meeting at 10:00.\n');
   await expect(text).toBeVisible();
   // The person's choice stands while the link stays the same.
-  await press(tab('Overview'));
-  await expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+  await press(tab('Data'));
+  await expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
   await expect(text).toBeHidden();
   // Arriving by the link again (back from another route) shows the file again.
   await page.evaluate(() => {
@@ -83,7 +81,7 @@ test('375 px: a file link opens on its Preview tab; the person can still switch 
   });
   await expect(text).toHaveCount(0);
   await page.goBack();
-  await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Selected item')).toHaveAttribute('aria-selected', 'true');
   await expect(text).toBeVisible();
   expect(replay.misses).toEqual([]);
 });
@@ -135,7 +133,7 @@ for (const width of [320, 1280] as const) {
     if (width === 320) {
       const tabs = await paneTabs(page);
       expect(tabs?.scrollButtons, 'the three tabs fit: no scroll buttons').toBe(0);
-      expect(tabs?.tabs.map((t) => t.label)).toEqual(['Overview', 'Files', 'Preview']);
+      expect(tabs?.tabs.map((t) => t.label)).toEqual(['Data', 'Selected item']);
       for (const tab of tabs?.tabs ?? []) {
         expect(tab.inside, `${tab.label}${tab.active ? ' (active)' : ''}: wholly inside`).toBe(
           true,
@@ -170,21 +168,28 @@ test('narrow panes switch by tab and keep each view mounted; a pane with nothing
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('./#/~efs/app/files/');
   await booted(page);
-  // Nothing open: nothing to preview, no README, no poll (James, 2026-12-10).
-  await expect(page.getByRole('tab')).toHaveText(['Overview', 'Files']);
-  await expect(page.locator('efs-files-preview, efs-files-wiki, efs-files-governance')).toHaveCount(
-    0,
-  );
-  await press(page.getByRole('tab', { name: 'Files' }));
-  await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
-  const files = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(files).toBeVisible();
-  await expect(files.getByRole('heading', { name: 'Files' })).toBeAttached();
-  await press(page.getByRole('tab', { name: 'Overview' }));
-  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // The realm root, replayed: a folder with no front page and nothing selected. The Wiki is
+  // always there (James, 2026-12-12), one quiet line; nothing to show as the Selected item.
+  const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
+  await chain.attach(page);
+  await serveConfig(page);
+  await serveDeployment(page, chain.deployment);
+  await page.goto('./');
+  await booted(page);
+  await expect(page.getByRole('tab')).toHaveText(['Wiki', 'Data']);
+  await expect(page.locator('efs-files-preview')).toHaveCount(0);
+  // No front page: Data is in front, not the one quiet line.
+  await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+  await press(page.getByRole('tab', { name: 'Wiki' }));
+  await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
+  const wiki = page.getByRole('tabpanel', { name: 'Wiki' });
+  await expect(wiki).toContainText('This folder has no front page yet.');
+  await press(page.getByRole('tab', { name: 'Data' }));
+  const data = page.getByRole('tabpanel', { name: 'Data' });
+  await expect(data).toBeVisible();
+  await expect(data.getByRole('heading', { name: 'Data' })).toBeAttached();
+  // Each view stays mounted: the Wiki's element is the same when it comes back.
+  await expect(page.locator('efs-files-wiki')).toHaveCount(1);
 });
 
 test.describe('touch device', () => {
@@ -256,7 +261,8 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
   await serveDeployment(page, chain.deployment);
   await page.goto('./');
   await booted(page);
-  await press(page.locator('efs-pane-host wa-tab', { hasText: 'Files' }));
+  // No front page at the root: Data is the tab in front.
+  await expect(page.locator('efs-pane-host wa-tab', { hasText: 'Data' })).toHaveAttribute('active');
   const listing = page.locator('efs-files-listing');
   await expect(listing.locator('.efs-entry').first()).toBeVisible();
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
@@ -267,6 +273,7 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
     'efs-entries-filter',
     'efs-entries-sort',
     'efs-add',
+    'efs-data-view',
   ]) {
     await page.keyboard.press('Shift+Tab');
     await expect.poll(async () => (await focusAgainstStack(page)).host).toContain(select);
@@ -441,26 +448,35 @@ test('320 × 568, fresh boot: a control focused just under the sticky stack afte
   await BOOTS.listing?.(page);
   await page.goto('./');
   await booted(page);
-  await press(page.locator('efs-pane-host wa-tab', { hasText: 'Files' }));
+  await expect(page.locator('efs-pane-host wa-tab', { hasText: 'Data' })).toHaveAttribute('active');
   const open = page.locator('efs-files-listing .efs-entry .efs-entry-open').nth(2);
   await expect(open).toBeVisible();
+  // Room to scroll it under the stack whatever the listing's length: recording, the root lists
+  // what the shared chain holds by then (four files, not the transcript's folders), and the page
+  // ended before the third row could reach the stack (72.5 px short). The test is the stack's
+  // scroll padding, not the listing's length.
+  await page.evaluate(() => {
+    document.body.style.paddingBlockEnd = '100vh';
+  });
   await frames(page);
   const { top, bottom } = await focusUnderStack(page, open);
   expect(top).toBeGreaterThanOrEqual(bottom);
 });
 
-test('1280 × 400, fresh guest boot: a control focused just under the sticky stack after a scroll comes out clear of it (WCAG 2.4.11)', async ({
+test('1280 × 400, fresh boot: a control focused just under the sticky stack after a scroll comes out clear of it (WCAG 2.4.11)', async ({
   page,
 }) => {
   // Under 30rem tall (a laptop at 200% zoom, say) the page scrolls as a document under the stack.
-  // A guest's page has too little in it to scroll, so a block after the shell makes room,
-  // touching neither the page nor the stack: the inset stays what boot left it. The split's
-  // divider is the first control under the location bar.
+  // A block after the shell makes room to scroll, touching neither the page nor the stack: the
+  // inset stays what boot left it. A row's open link is the control: short, so it can come out
+  // whole (the divider between the Wiki and Data runs the panes' full 421 px, taller than what
+  // shows under the stack, so no scroll could bring all of it clear).
   await page.setViewportSize({ width: 1280, height: 400 });
+  await BOOTS.listing?.(page);
   await page.goto('./');
   await booted(page);
-  const divider = page.locator('efs-pane-host wa-split-panel > [part~="divider"]').first();
-  await expect(divider).toBeVisible();
+  const open = page.locator('efs-files-listing .efs-entry .efs-entry-open').first();
+  await expect(open).toBeVisible();
   await expect(page.locator('wa-page efs-files-view wa-breadcrumb-item').first()).toBeVisible();
   await frames(page);
   await page.evaluate(() => {
@@ -468,6 +484,6 @@ test('1280 × 400, fresh guest boot: a control focused just under the sticky sta
     room.style.blockSize = '100vh';
     document.body.append(room);
   });
-  const { top, bottom } = await focusUnderStack(page, divider);
+  const { top, bottom } = await focusUnderStack(page, open);
   expect(top).toBeGreaterThanOrEqual(bottom);
 });

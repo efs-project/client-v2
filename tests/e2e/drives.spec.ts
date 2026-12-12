@@ -21,7 +21,7 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_IDS } from '../../tools/dev/identity.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
-import { dialog, entries, row, send, withDocs } from './folder-support.ts';
+import { dialog, entries, row, send, treeAsColumn, withDocs } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -88,6 +88,8 @@ const methodsOf = (body: string | null): string[] => {
 /** Opens the test network's root with both drives set up; the second chain answers its own RPC. */
 async function open(page: Page, chain: TestChain, second: FixtureChain): Promise<Log> {
   const log: Log = { first: [], second: [], deployments: [] };
+  // The drives are in the tree: a column at 93 rem (narrower, a drawer).
+  await treeAsColumn(page);
   page.on('request', (r) => {
     const url = r.url();
     if (FIRST_RPC.test(url)) log.first.push(...methodsOf(r.postData()));

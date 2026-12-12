@@ -9,30 +9,26 @@ const base: Opening = {
   parts: 'plain',
 };
 
-describe('openingView: a link opens on what it names; the start folder on its poll or README', () => {
-  it('a folder, an address or a tag opens on Files; a file on Preview; pending says nothing', () => {
+describe('openingView: a link opens on what it names; the start folder on its Wiki', () => {
+  it('a folder, an address or a tag opens on Data; a file on the Selected item; pending says nothing', () => {
     expect(openingView(base)).toBe('files');
     expect(openingView({ ...base, link: 'home', kind: 'pending' })).toBe('files');
     expect(openingView({ ...base, link: 'topic', kind: 'pending' })).toBe('files');
     expect(openingView({ ...base, kind: 'file' })).toBe('preview');
     expect(openingView({ ...base, kind: 'pending' })).toBeUndefined();
-    // Any other folder opens on Files, whatever it has a pane for.
-    expect(openingView({ ...base, parts: 'poll' })).toBe('files');
+    // Any other folder opens on Data, a Wiki or not.
     expect(openingView({ ...base, parts: 'readme' })).toBe('files');
   });
 
-  it('the start link: its poll first, else its README, else its Overview', () => {
+  it('the start link: its Wiki (a README, or a front page its poll chose), else Data', () => {
     const start = { ...base, atStart: true };
-    expect(openingView({ ...start, parts: 'poll' })).toBe('governance');
     expect(openingView({ ...start, parts: 'readme' })).toBe('wiki');
-    expect(openingView({ ...start, parts: 'plain' })).toBe('overview');
-    expect(openingView({ ...start, link: 'home', kind: 'pending', parts: 'plain' })).toBe(
-      'overview',
-    );
+    expect(openingView({ ...start, parts: 'plain' })).toBe('files');
+    expect(openingView({ ...start, link: 'home', kind: 'pending', parts: 'plain' })).toBe('files');
     // Not until the listing has said what the folder holds.
     expect(openingView({ ...start, parts: 'pending' })).toBeUndefined();
     // A file as the start link still opens on its Preview, and writing a new file wins.
     expect(openingView({ ...start, kind: 'file', parts: 'pending' })).toBe('preview');
-    expect(openingView({ ...start, composing: true, parts: 'poll' })).toBe('preview');
+    expect(openingView({ ...start, composing: true, parts: 'readme' })).toBe('preview');
   });
 });

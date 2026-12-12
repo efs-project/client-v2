@@ -18,6 +18,7 @@ import { TEST_SCOPE } from '../../tools/seed/engine.ts';
 import { allowInTestGate } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
+import { openPoll, selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -54,9 +55,11 @@ async function open(page: Page, chain: TestChain, counts: LocalCountChainRun): P
   await serveDeployment(page, chain.deployment);
   await page.goto(`./#/${objectLink(chain.ids['pack.gallery'] as string)}`);
   await booted(page);
+  // The poll is drawn as the Selected item, chosen from the Governance View.
+  await openPoll(page, 'view.poll.json');
 }
 
-const poll = (page: Page) => page.locator('efs-files-poll');
+const poll = (page: Page) => selectedPoll(page);
 
 test('a poll counted on another chain is read there, says where by its one name, and stays TEST', async ({
   page,
@@ -73,12 +76,11 @@ test('a poll counted on another chain is read there, says where by its one name,
     await open(page, chain, counts);
 
     // Read there with no wallet; named by the config's label (the SDK names no dev chain).
-    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(
-      /Counted on\s*.?Humanode \(Local\).?\./,
-    );
+    // "Counted on" its label, in About.
+    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode \(Local\)\W*$/);
     await expect(poll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
     await expect(poll(page)).not.toContainText(/Verified unique humans/);
-    await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
+    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Bold/);
     expect(chain.walletCalls).toEqual([]);
     chain.step('The poll is read on the count chain: "Counted on" its label, TEST, Bold applies');
   } finally {
@@ -109,18 +111,15 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
       SATOSHI.address,
     );
     const countBlock = Number(await countRpc('eth_blockNumber'));
-    // 1440 px (the owner's): the Overview and the Wiki share a pane as tabs, Governance and Files
-    // beside them. The folder has a README, so its Wiki is the tab in front (PM 2026-12-10).
+    // 1440 px (the owner's): the Wiki, Data and the poll as the Selected item, side by side.
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, chain, counts);
+    // Where it is counted is under About (closed by default).
+    await press(poll(page).locator('details.efs-poll-about > summary'));
     await expect(poll(page).locator('.efs-poll-counted')).toBeVisible();
-    const wikiTab = page.getByRole('tab', { name: 'Wiki' });
-    await expect(wikiTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
-    // The person looks at the Overview: that stands until the look changes.
-    await press(page.getByRole('tab', { name: 'Overview' }));
-    await expect(wikiTab).toHaveAttribute('aria-selected', 'false');
-    chain.step('At 1440 px the Wiki is the tab in front; the person switches to the Overview');
+    await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
+    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Bold/);
+    chain.step('At 1440 px the Wiki, Data and the poll side by side; the look is Bold');
 
     // Connect as Satoshi: the dev wallet is on the files chain.
     const walletButton = page.locator('efs-wallet wa-button.efs-wallet-button');
@@ -163,11 +162,11 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     // The wallet stayed on the count chain: no longer elsewhere, and saving here says so.
     await expect(poll(page).locator('.efs-poll-elsewhere')).toHaveCount(0);
     await expect(walletButton).toContainText(SATOSHI.name);
-    // The vote changed the look (Quiet leads): the Wiki comes to the front, the folder's area in
-    // view, now Quiet's.
-    await expect(wikiTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.efs-view-caption')).toContainText(/Quiet/);
+    // The vote changed the look (Quiet leads): the Wiki beside the poll, its area in view, now
+    // Quiet's; the poll stays selected.
+    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Quiet/);
     await expect(page.locator('efs-files-folder-view')).toBeInViewport();
+    await expect(poll(page)).toBeVisible();
     chain.step('Voted on the count chain: Quiet 1, yours; the wallet stays there, as said');
     await page.screenshot({
       path: test.info().outputPath('count-chain-1440-after-vote.png'),

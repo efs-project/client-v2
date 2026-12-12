@@ -96,3 +96,27 @@ export function readerNotice(from: Element, host: AppHost, t: Translator['t']) {
       </p>`;
   }
 }
+
+/**
+ * Whether a network is set up but nothing can be read from it (the callouts above, not their
+ * "connecting" line): a place's Wiki stays there to say so (James, 2026-12-12). With no network
+ * set up at all there is nothing to read, so no Wiki either.
+ */
+export function readerFailed(host: AppHost): boolean {
+  const network = host.network.get();
+  if (network.status === 'NONE') return false;
+  if (network.status !== 'CONFIGURED') return true;
+  const reader = host.reader.get();
+  switch (reader.status) {
+    case 'PINNED':
+      return reader.pin.status !== 'VERIFIED';
+    case 'DEPLOYMENT_UNAVAILABLE':
+    case 'DEPLOYMENT_INVALID':
+    case 'DEPLOYMENT_MISMATCH':
+    case 'LENS_LIST_TOO_LONG':
+    case 'LOAD_FAILED':
+      return true;
+    default:
+      return false;
+  }
+}

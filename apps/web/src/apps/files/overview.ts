@@ -41,6 +41,7 @@ export class EfsFilesOverview extends EfsElement {
     place: { attribute: false },
     trail: { attribute: false },
     composer: { attribute: false },
+    slim: { attribute: false },
   };
   declare host: AppHost;
   /** "New text file"'s composer: "Write a README" starts README.md with it, here. */
@@ -52,6 +53,11 @@ export class EfsFilesOverview extends EfsElement {
   declare shown: ReadonlySignal<ShownListing | undefined>;
   /** A tag or an address shown in Files instead of a folder: said in a line, no summary. */
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
+  /**
+   * Under the Data pane's View buttons (the Overview pane is gone): only the site's home at the
+   * realm root ("Write a README" is an item in Files' Add menu). No summary, no counts.
+   */
+  declare slim: boolean | undefined;
 
   /** Write a README couldn't start: the path's key couldn't be worked out (said beside it). */
   #readmeFailed = state(false);
@@ -225,6 +231,15 @@ export class EfsFilesOverview extends EfsElement {
     const notice = readerNotice(this, this.host, t);
     if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
     const place = notFolder(this.place?.get());
+    if (this.slim) {
+      const s = this.shown.get();
+      if (place || !s || s.phase === 'loading') return nothing;
+      if (s.phase !== 'page') {
+        const location = this.host.location.get();
+        return this.#homeLine(location.kind === 'realm' && location.link === '');
+      }
+      return this.#homeLine(this.#isRoot(s));
+    }
     if (place) {
       return html`<p class="efs-quiet efs-overview-place">
         ${t(place.status === 'topic' ? 'files.overview.tag' : 'files.overview.address')}

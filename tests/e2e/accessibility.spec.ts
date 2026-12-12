@@ -23,6 +23,8 @@ for (const scheme of ['light', 'dark'] as const) {
 }
 
 test('landmarks and a single h1 are present', async ({ page }) => {
+  // The design width, where the tree is a column (narrower it is behind its button: layout.spec).
+  await page.setViewportSize({ width: 1512, height: 860 });
   await page.goto('./');
   await booted(page);
   await expect(page.getByRole('banner')).toHaveCount(1);

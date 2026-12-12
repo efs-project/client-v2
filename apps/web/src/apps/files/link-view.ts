@@ -3,10 +3,10 @@
 
 import type { TabDefault } from '../../shell/apps.ts';
 
-export type OpeningView = 'overview' | 'wiki' | 'governance' | 'files' | 'preview';
+export type OpeningView = 'wiki' | 'files' | 'preview';
 
-/** What the folder on screen has a pane for: its poll, its README, neither, or not known yet. */
-export type FolderParts = 'pending' | 'poll' | 'readme' | 'plain';
+/** What the folder on screen has a Wiki for (a README, or a front page chosen by a poll), or not yet known. */
+export type FolderParts = 'pending' | 'readme' | 'plain';
 
 export interface Opening {
   /** A new file is being written here. */
@@ -17,17 +17,16 @@ export interface Opening {
   readonly kind: string;
   /** The link is the operator's start link (efs.config.json `home`). */
   readonly atStart: boolean;
-  /** What the folder listed has a pane for (its poll first): only the start link asks. */
+  /** Whether the folder listed has a Wiki: only the start link asks. */
   readonly parts: FolderParts;
 }
 
 /**
- * A link opens on what it names: a folder (an address, a tag) on its Files, a file on its
- * Preview. The operator's start link is the one exception: a folder there opens on its poll
- * (Governance) when it has one, else its README (the Wiki), else its Overview, so its README and
- * poll show first, as the root's do (PM, 2026-12-08: the Humanode start folder opened on its file
- * list, the poll a tab away). Undefined until openObject (and, at the start link, the listing)
- * has said which.
+ * A link opens on what it names: a folder (an address, a tag) on its Data pane, a file on its
+ * Selected item. The operator's start link is the one exception: a folder there opens on its Wiki
+ * (its README, or the front page its poll chose) when it has one (PM, 2026-12-08: the start folder
+ * opened on its file list). Undefined until openObject (and, at the start link, the listing) has
+ * said which.
  */
 export function openingView(o: Opening): OpeningView | undefined {
   if (o.composing) return 'preview';
@@ -35,23 +34,18 @@ export function openingView(o: Opening): OpeningView | undefined {
   if (list && !o.atStart) return 'files';
   if (list) {
     if (o.parts === 'pending') return undefined;
-    return o.parts === 'poll' ? 'governance' : o.parts === 'readme' ? 'wiki' : 'overview';
+    return o.parts === 'readme' ? 'wiki' : 'files';
   }
   return o.kind === 'pending' ? undefined : 'preview';
 }
 
 /**
- * Which tab shows first at a folder (`place`, its key) where its panes share one as tabs, the
- * person having chosen none there (PM 2026-12-11): the Wiki before the Overview when it has a
- * README, also when it has a poll (the poll one tab away; PM 2026-12-10: at 1440 px the folder's
- * themed README sat behind the Overview's tab); else Governance before the Overview when it has a
- * poll; else the Overview, the first. The operator's start folder opens on its poll anyway
- * (openingView). A tab the person chooses there stands while they stay.
+ * Which tab shows first at a folder (`place`, its key) where its panes share one as tabs: the
+ * first (the Wiki) where it has a front page; with none, Data, the Wiki then being one quiet line
+ * (James, 2026-12-12: the Wiki is always there). The person's choice there stands while they stay.
  */
-export function folderTabs(place: string, readme: boolean, poll: boolean): TabDefault {
-  if (readme) return { place, prefer: { view: 'wiki', over: 'overview' } };
-  if (poll) return { place, prefer: { view: 'governance', over: 'overview' } };
-  return { place };
+export function folderTabs(place: string, front: boolean): TabDefault {
+  return front ? { place } : { place, prefer: { view: 'files', over: 'wiki' } };
 }
 
 /**

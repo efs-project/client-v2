@@ -55,7 +55,7 @@ import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
 import { READ_ON_PAGES, sameCursor } from './read-again.ts';
-import { type LinkState, placeLink } from './target.ts';
+import { type LinkState, placeLink, withView } from './target.ts';
 import {
   aboutCount,
   type BroaderState,
@@ -165,6 +165,9 @@ export function whoLine(
   }
 }
 
+/** The Tagged View's id (data-views.ts): what a tag's list opens in. */
+const TAGGED = 'tagged';
+
 /**
  * Opens a listed thing by its permanent link, keeping the list beside it (`opened`). A thing only
  * the public tier vouched for opens behind the media gate.
@@ -178,8 +181,10 @@ export function openThing(
 ): void {
   const target = linkOf({ kind: 'object', subject: row.thing as never });
   if (row.decider.kind !== 'lens') nav.gate(row.thing);
+  // Kept by its link as the panes see it (no `;view`); opened in the Tagged View it was listed
+  // in, so the list stays beside it (data-views.ts).
   opened.set({ place, link: target });
-  host.openLink(target);
+  host.openLink(withView(target, TAGGED));
 }
 
 /** The view control: People I trust, Everyone, Unfiltered. */
@@ -706,7 +711,7 @@ export class EfsFilesTopic extends EfsElement {
     const open = (word: string) => {
       const words = [...place.segments, word];
       try {
-        this.host.openLink(placeLink(words));
+        this.host.openLink(withView(placeLink(words), TAGGED));
       } catch (error) {
         console.error(error);
       }
@@ -858,7 +863,7 @@ export class EfsFilesTopic extends EfsElement {
       class="efs-entry-open"
       @click=${() => {
         try {
-          this.host.openLink(placeLink(words));
+          this.host.openLink(withView(placeLink(words), TAGGED));
         } catch (error) {
           console.error(error);
         }

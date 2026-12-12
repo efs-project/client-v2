@@ -45,11 +45,24 @@ efs-shell {
 
 /* ---------- shell ---------- */
 .efs-page {
-  --menu-width: 18rem;
+  --menu-width: 15rem;
 }
 
 .efs-page[view="mobile"] {
   --menu-width: auto;
+}
+
+/* The person closed the navigation column where it has room (the navigation button). */
+.efs-page[data-nav-closed] {
+  --menu-width: 0px;
+}
+.efs-page[data-nav-closed]::part(menu) {
+  display: none;
+}
+/* The navigation button at every width (James, 2026-12-12): Web Awesome's layers.css hides
+   `[data-toggle-nav]` in its desktop view, where this button shows and hides the column. */
+.efs-page[view="desktop"] .efs-nav-toggle[data-toggle-nav] {
+  display: inline-flex;
 }
 
 /* Phones with a notch or home indicator (viewport-fit=cover): keep content in the safe area.
@@ -1534,24 +1547,63 @@ efs-files-folder-view {
   font-size: var(--wa-font-size-s);
 }
 
-.efs-poll-head {
-  align-items: center;
+/* A poll in the Selected item pane (poll.ts, slice 2): the kind line, the question as its heading,
+   what the winner does, then the choices as large rows. Calm and roomy, one accent (the brand
+   fill), app tokens only, so a theme reaches it; no card inside the pane's own surface. */
+.efs-poll-does,
+.efs-poll-total,
+.efs-poll-decided,
+.efs-poll-gate-unknown,
+.efs-poll-effect {
+  margin: 0;
+}
+
+.efs-poll-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--wa-space-2xs) var(--wa-space-s);
+}
+
+/* A button that reads as a link: an action in a sentence that goes nowhere (it brings a pane
+   forward), so it is never an <a>. */
+button.efs-link-button {
+  block-size: auto;
+  padding: 0;
+  white-space: normal;
+  vertical-align: baseline;
+  border: 0;
+  background: none;
+  color: var(--wa-color-text-link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+button.efs-link-button:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
 }
 
 .efs-poll-title {
   margin: 0;
-  font-size: var(--wa-font-size-m);
-}
-
-.efs-poll-question {
-  margin: 0;
-  font-weight: var(--wa-font-weight-semibold);
+  font-size: var(--wa-font-size-xl);
+  line-height: var(--wa-line-height-condensed);
   overflow-wrap: anywhere;
 }
 
-.efs-poll-gate,
-.efs-poll-decided {
-  margin: 0;
+.efs-poll-does {
+  color: var(--wa-color-text-quiet);
+  max-inline-size: 52ch;
+}
+
+/* Money and trust (a vote, its cost, the gate's mark, what a vote did): on the app's own opaque
+   surface, so a folder's look can never restyle them (a later theme pins its tokens here). */
+.efs-trusted {
+  background-color: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
 }
 
 /* Start a poll (start-a-poll.md): the form's choices, each its words, its file and its moves. */
@@ -1639,6 +1691,100 @@ efs-files-folder-view {
   color: var(--wa-color-success-on-quiet);
 }
 
+/* A poll's row in the Data pane (poll-row.ts): one press selects it. The icon spans the lines;
+   each line has its height from the first frame, so the counts arriving move nothing. */
+.efs-entry.efs-poll-entry {
+  display: block;
+  padding-block: 0;
+}
+
+efs-files-poll-row {
+  display: block;
+}
+
+button.efs-poll-row {
+  display: grid;
+  align-items: start;
+  justify-content: stretch;
+  block-size: auto;
+  white-space: normal;
+  border-radius: 0;
+  vertical-align: baseline;
+  grid-template-columns: var(--wa-space-xl) minmax(0, 1fr);
+  gap: var(--wa-space-3xs) var(--wa-space-s);
+  inline-size: 100%;
+  padding-block: var(--wa-space-s);
+  padding-inline: var(--wa-space-xs);
+  border: 0;
+  border-inline-start: var(--wa-border-width-l) solid transparent;
+  background: none;
+  color: var(--wa-color-text-normal);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.efs-poll-row:hover {
+  background-color: var(--wa-color-neutral-fill-quiet);
+}
+
+button.efs-poll-row:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: calc(-1 * var(--wa-focus-ring-width));
+}
+
+button.efs-poll-row[aria-current="true"] {
+  border-inline-start-color: var(--wa-color-brand-fill-loud);
+  background-color: var(--wa-color-brand-fill-quiet);
+}
+
+.efs-poll-row-icon {
+  grid-row: span 2;
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-l);
+  line-height: var(--wa-line-height-condensed);
+}
+
+.efs-poll-row-title {
+  font-weight: var(--wa-font-weight-semibold);
+  line-height: var(--wa-line-height-condensed);
+  overflow-wrap: anywhere;
+}
+
+.efs-poll-row-placeholder {
+  color: var(--wa-color-text-quiet);
+  font-weight: var(--wa-font-weight-normal);
+}
+
+.efs-poll-row-details {
+  grid-column: 2;
+  display: grid;
+  gap: var(--wa-space-3xs);
+  font-size: var(--wa-font-size-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.efs-poll-row-details > * {
+  min-block-size: calc(1em * var(--wa-line-height-normal));
+  overflow-wrap: anywhere;
+}
+
+.efs-poll-row-file,
+.efs-poll-row-sets {
+  color: var(--wa-color-text-quiet);
+}
+
+.efs-poll-row-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--wa-space-s);
+}
+
+.efs-poll-row-gate {
+  margin-inline-start: 0;
+}
+
 /* The verified-human mark beside a name (apps/files/human-mark.ts). Its slot is the icon's size
    (user-check is 1.25 by 1) whether or not it fills, and never breaks from the name, so the line
    doesn't move when the answer arrives. The icon is a non-text indicator (WCAG 1.4.11): the
@@ -1676,45 +1822,210 @@ efs-files-folder-view {
   }
 }
 
+/* The choices: large rows divided by rules, each its label ("Leading" beside it as a word), its
+   one action at the end, and under them its tally with the number and percent in words. */
 .efs-poll-choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wa-space-s);
   margin: 0;
   padding: 0;
   list-style: none;
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
 .efs-poll-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wa-space-2xs);
-  padding: var(--wa-space-xs);
-  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
-  border-radius: var(--wa-border-radius-m);
-}
-
-.efs-poll-choice[data-winner] {
-  border-color: var(--wa-color-brand-on-quiet);
+  display: grid;
+  margin: 0;
+  /* The label gets the row's full width; the count's line ends with the one action. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "head head"
+    "tally tally"
+    "count act";
+  align-items: center;
+  gap: var(--wa-space-xs) var(--wa-space-m);
+  padding-block: var(--wa-space-m);
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
 .efs-poll-choice-head {
+  grid-area: head;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--wa-space-xs);
+  align-items: baseline;
+  gap: var(--wa-space-2xs) var(--wa-space-s);
+  min-inline-size: 0;
+}
+
+.efs-poll-label {
+  font-size: var(--wa-font-size-l);
+  font-weight: var(--wa-font-weight-semibold);
   overflow-wrap: anywhere;
 }
 
-.efs-poll-meter {
-  inline-size: 100%;
-  block-size: 0.5rem;
+a.efs-poll-label {
+  color: inherit;
+  text-decoration-thickness: var(--wa-border-width-s);
+  text-underline-offset: 0.2em;
 }
 
-.efs-poll-shown,
-.efs-poll-yours {
+a.efs-poll-label:hover {
+  color: var(--wa-color-text-link);
+}
+
+.efs-poll-leading {
+  color: var(--wa-color-brand-on-quiet);
   font-size: var(--wa-font-size-s);
   font-weight: var(--wa-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.efs-poll-choice-act {
+  grid-area: act;
+  justify-self: end;
+}
+
+.efs-poll-yours {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  color: var(--wa-color-text-normal);
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.efs-poll-count,
+.efs-poll-total {
+  font-variant-numeric: tabular-nums;
+}
+
+.efs-poll-count {
+  grid-area: count;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--wa-form-control-height);
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  white-space: nowrap;
+}
+
+/* The tally: one mark per vote (the leader's in the accent, the person's own ringed); past 40
+   votes for any choice, a bar per choice as wide as its share. The words beside it say the same,
+   so the marks are hidden from assistive technology. */
+.efs-poll-tally {
+  grid-area: tally;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-block-size: var(--wa-space-s);
+  min-inline-size: 0;
+}
+
+.efs-tally-mark {
+  inline-size: var(--wa-space-s);
+  block-size: var(--wa-space-s);
+  border-radius: var(--wa-border-radius-circle);
+  background-color: var(--wa-color-text-quiet);
+}
+
+.efs-tally-mark[data-mine],
+.efs-tally-fill[data-mine] {
+  box-shadow:
+    0 0 0 var(--wa-border-width-m) var(--wa-color-surface-default),
+    0 0 0 calc(var(--wa-border-width-m) * 2) var(--wa-color-text-normal);
+}
+
+.efs-tally-mark[data-new] {
+  animation: efs-tally-grow var(--wa-transition-slow) var(--wa-transition-easing) both;
+}
+
+@keyframes efs-tally-grow {
+  from {
+    transform: scale(0);
+  }
+}
+
+.efs-tally-bar {
+  flex: 1;
+  block-size: var(--wa-space-s);
+  border-radius: var(--wa-border-radius-pill);
+  background-color: var(--wa-color-neutral-fill-quiet);
+}
+
+.efs-tally-fill {
+  display: block;
+  inline-size: var(--efs-share, 0%);
+  block-size: 100%;
+  border-radius: inherit;
+  background-color: var(--wa-color-text-quiet);
+  transition: inline-size var(--wa-transition-slow) var(--wa-transition-easing);
+}
+
+.efs-poll-choice[data-winner] .efs-tally-mark,
+.efs-poll-choice[data-winner] .efs-tally-fill {
+  background-color: var(--wa-color-brand-fill-loud);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .efs-tally-mark[data-new] {
+    animation: none;
+  }
+
+  .efs-tally-fill {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .efs-tally-mark,
+  .efs-tally-fill {
+    background-color: CanvasText;
+  }
+
+  .efs-poll-choice[data-winner] .efs-tally-mark,
+  .efs-poll-choice[data-winner] .efs-tally-fill {
+    background-color: Highlight;
+  }
+}
+
+/* "About this poll" and the Discussion: one rule above each, the last closed by one below. */
+.efs-poll-about,
+.efs-thread-details {
+  padding-block: var(--wa-space-s);
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.efs-thread-details {
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.efs-poll-about > summary,
+.efs-thread-details > summary {
+  min-block-size: 24px;
+  cursor: pointer;
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.efs-poll-about > summary:focus-visible,
+.efs-thread-details > summary:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+.efs-poll-about .efs-poll-facts-box,
+.efs-thread-body {
+  padding-block-start: var(--wa-space-s);
+}
+
+/* An extra value under one term (shown by, the gate's sentence, its reason) stays in the value
+   column. */
+.efs-poll-facts dt {
+  grid-column: 1;
+}
+
+.efs-poll-facts dd {
+  grid-column: -2 / -1;
 }
 
 .efs-poll-you p,
@@ -1725,19 +2036,17 @@ efs-files-folder-view {
   margin: 0;
 }
 
-/* The poll's discussion (thread.ts): a quiet section below the poll, separated by a rule. */
-.efs-thread {
-  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
-  padding-block-start: var(--wa-space-m);
-}
-
+/* The poll's discussion (thread.ts): a disclosure under "About this poll", closed, its count in
+   its name. */
 .efs-thread-head {
-  align-items: baseline;
+  margin: 0;
 }
 
 .efs-thread-title {
+  display: inline;
   margin: 0;
-  font-size: var(--wa-font-size-s);
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .efs-thread-name {
@@ -1821,4 +2130,58 @@ efs-files-folder-view {
   color: var(--wa-color-danger-on-quiet);
   margin: 0;
   font-size: var(--wa-font-size-s);
+}
+
+/* A title still being read (data-types.ts ItemTitle): its line held, so nothing moves when it comes. */
+.efs-title-pending {
+  display: inline-block;
+  inline-size: min(12rem, 60%);
+  block-size: 1lh;
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-neutral-fill-quiet);
+}
+
+/* The Wiki of a folder with no front page: one quiet line, and "Write the front page". */
+.efs-wiki-empty {
+  padding-block: var(--wa-space-s);
+}
+.efs-wiki-empty > p {
+  margin: 0;
+}
+
+/* The Selected item's heading: the kind as a small monospace label above the name (James,
+   2026-12-12: calm, terminal-like accents), the name itself in the body face, wrapping anywhere
+   (a long hash-like name never pushes the pane sideways). */
+.efs-selected-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-3xs);
+  margin-block-end: var(--wa-space-m);
+}
+.efs-selected-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  margin: 0;
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xs);
+  letter-spacing: 0.02em;
+}
+.efs-selected-name {
+  margin: 0;
+  font-size: var(--wa-font-size-l);
+  font-weight: var(--wa-font-weight-semibold);
+  line-height: var(--wa-line-height-condensed);
+  overflow-wrap: anywhere;
+}
+
+/* The Wiki's one vote line: a status readout, monospace and small, its link inline. */
+.efs-vote-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  margin: 0;
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xs);
 }

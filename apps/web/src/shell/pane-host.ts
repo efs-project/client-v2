@@ -233,6 +233,7 @@ export class EfsPaneHost extends EfsElement {
     const descriptor = this.views?.get(view);
     const min = descriptor?.minRem ?? MIN_PANE_REM;
     const fit = { min, role: descriptor?.role ?? 'reading' };
+    if (descriptor?.quiet?.get()) return { ...fit, max: min };
     const max = descriptor?.maxRem;
     const ideal = descriptor?.idealRem;
     const withIdeal = ideal !== undefined && ideal > min && (max === undefined || ideal < max);
@@ -264,7 +265,9 @@ export class EfsPaneHost extends EfsElement {
     const descriptor = this.views.get(view);
     if (!descriptor) return nothing;
     const element = this.#element(view);
-    const title = this.translator.t(descriptor.title);
+    const named = descriptor.label?.get();
+    const title = named ?? this.translator.t(descriptor.title);
+    const titleClass = descriptor.label ? 'efs-pane-title wa-visually-hidden' : 'efs-pane-title';
     const actions = element ? descriptor.headerActions?.(element) : undefined;
     const shown =
       actions === undefined || actions === null || actions === nothing
@@ -273,11 +276,13 @@ export class EfsPaneHost extends EfsElement {
             ${actions}
           </div>`;
     const head = tabbed
-      ? html`<h2 class="efs-pane-title">${title}</h2>${shown}`
-      : html`<div class="wa-split wa-gap-s efs-pane-head">
-          <h2 class="efs-pane-title">${title}</h2>
-          ${shown}
-        </div>`;
+      ? html`<h2 class=${titleClass}>${title}</h2>${shown}`
+      : descriptor.label && shown === nothing
+        ? html`<h2 class=${titleClass}>${title}</h2>`
+        : html`<div class="wa-split wa-gap-s efs-pane-head">
+            <h2 class=${titleClass}>${title}</h2>
+            ${shown}
+          </div>`;
     return html`<div class="efs-pane" data-view=${view} data-role=${this.#role(view)}>
       ${head}
       <div class="efs-pane-body">${element}</div>
@@ -594,6 +599,7 @@ export class EfsPaneHost extends EfsElement {
     }
     this.#placeActions();
     this.#keepFrontInView();
+    restoreRadioStops(this);
     const focused = this.#focused;
     this.#focused = null;
     if (!focused?.isConnected || this.contains(document.activeElement)) return;
@@ -656,5 +662,29 @@ export class EfsPaneHost extends EfsElement {
       }
     }
     return this.#split(slots, width);
+  }
+}
+
+/**
+ * A radio group is one tab stop: its checked radio (else its first). A wa-radio makes itself a tab
+ * stop again whenever it is connected (WA 3.15 setInitialAttributes), and its group doesn't hear
+ * of a move: a view moved between arrangements had every radio of its List/Icons switch and Data
+ * Views in the tab order (layout.spec.ts, Shift+Tab at 320 px). Put back as the group keeps it.
+ */
+function restoreRadioStops(root: ParentNode): void {
+  for (const group of root.querySelectorAll<HTMLElement & { disabled?: boolean }>(
+    'wa-radio-group',
+  )) {
+    const radios = [
+      ...group.querySelectorAll<HTMLElement & { checked?: boolean; disabled?: boolean }>(
+        'wa-radio',
+      ),
+    ].filter((radio) => radio.closest('wa-radio-group') === group);
+    const enabled = radios.filter((radio) => !radio.disabled && !group.disabled);
+    const stop = enabled.find((radio) => radio.checked) ?? enabled[0];
+    for (const radio of radios) {
+      const index = radio === stop ? 0 : -1;
+      if (radio.tabIndex !== index) radio.tabIndex = index;
+    }
   }
 }

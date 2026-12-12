@@ -9,6 +9,7 @@
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
+import { openPoll, selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -100,8 +101,8 @@ const areaOverflows = (page: Page) =>
 /** Whether the page scrolls sideways. */
 const overflows = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-/** The outer divider (Overview and Wiki as tabs | the rest): its own, not a nested split's (a
-    descendant locator pierces shadow roots and finds them all). */
+/** The outer divider (the Wiki | the rest): its own, not a nested split's (a descendant locator
+    pierces shadow roots and finds them all). */
 const divider = (page: Page) =>
   page.locator('efs-pane-host > wa-split-panel[data-depth="0"] > [part~="divider"]');
 /** The Files pane's width in CSS px, side by side (0 when panes are tabs). */
@@ -113,11 +114,10 @@ const entriesWidth = (page: Page) =>
     return pane ? pane.getBoundingClientRect().width : 0;
   });
 /**
- * At 1440 px (72 rem beside the navigation) the Overview and the Wiki share a pane as tabs, beside
- * Governance and Files (James, 2026-12-10: no Preview with nothing previewed): the Wiki at its
- * ideal, 30 rem, about 0.42 of the panes.
+ * At 1440 px (the tree behind its button) the Wiki and Data side by side: the Wiki at
+ * its ideal, 25 rem, about 0.28 of the panes.
  */
-const READING = 0.36;
+const READING = 0.25;
 /** The window widths the layout is checked at by default (PM 2026-12-10). */
 const SWEEP = [1280, 1440, 1512, 1728, 1920] as const;
 /** At least this wide by default, in CSS px: the folder's themed box (20 rem). */
@@ -203,13 +203,15 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     chain.step('Editor A seeds the theme gallery: README, themes/, and its view poll (TEST)');
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, chain);
-    // At 1280 px the Overview and the Wiki share a pane as tabs, beside Governance and Files (the
-    // link is the folder's, so Files is the pane it opens on): the folder has a README, so the
-    // Wiki is the tab in front (PM 2026-12-10), the folder's area in it.
-    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
+    // At 1280 px the Wiki and Data side by side (the link is the folder's: nothing selected).
+    await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
 
-    // Themed: the first choice listed, inside the folder's area only.
-    await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
+    // Themed: the first choice listed (no votes), inside the folder's area only; the Wiki's one
+    // line says it is the default.
+    const bar = page.locator('efs-files-wiki .efs-view-bar');
+    await expect(bar).toHaveAttribute('data-look', /Bold/);
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-decides', 'look');
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'default');
     // Nothing claims a verified person: the curators are made-up accounts, and the location never
     // calls one biomapped (only the SDK may decide that, and nothing here asks it).
     const location = page.locator('wa-breadcrumb:not(.efs-picker-location)');
@@ -251,19 +253,23 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // The README and the list are in the themed area; the poll and its TEST mark are not.
     await expect(host(page).locator('.efs-readme-body')).toContainText('Theme gallery');
     await expect(host(page).locator('.efs-view-item')).not.toHaveCount(0);
-    // The SDK's label is TEST; the badge says it in words (files.poll.mark.test).
-    await expect(page.locator('efs-files-poll .efs-poll-mark-result')).toHaveText('Test');
+    // The poll, selected from the Governance View: the SDK's label is TEST; the badge says it in
+    // words (files.poll.mark.test).
+    await openPoll(page, 'view.poll.json');
+    await expect(selectedPoll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
     // The poll's four facts, in chrome (PM 2026-12-10): who asked (the poll entry's author, by
     // name where the network gives one, always with the short address), who can vote (the gate's
     // label), what it decides, and that it stands, with no end time anywhere.
-    const poll = page.locator('efs-files-poll');
+    const poll = selectedPoll(page);
     await expect(poll.locator('.efs-poll-asked')).toHaveText(/0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}/);
     // A test poll's votes are not people: said once, in the who line (no gate sentence).
     await expect(poll.locator('.efs-poll-who')).toHaveText(
       'Anyone can let anyone vote (a test gate) · its votes are not people',
     );
     await expect(poll.locator('.efs-poll-gate')).toHaveCount(0);
-    await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's look");
+    await expect(poll.locator('.efs-poll-does')).toHaveText(
+      "The winner becomes this folder's look, right away.",
+    );
     await expect(poll.locator('.efs-poll-standing')).toHaveText(
       'The leading choice applies now. You can change your vote at any time.',
     );
@@ -282,12 +288,15 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // Themed, the area wraps to its pane: nothing in it is wider than its box.
     await expect.poll(() => areaOverflows(page)).toBe(false);
     chain.step('Bold themes the folder area; the poll (TEST) and the switch are in chrome');
+    // Back to the folder's own link (a poll's object link leaves the folder behind on a reload).
+    await page.goBack();
+    await page.goBack();
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="preview"]')).toHaveCount(0);
 
-    // By default, at every width: a pane of its own only where every pane gets its ideal width,
-    // else the Overview shares the Wiki's (then Governance too); the themed box at least 20 rem,
-    // wrapped; every divider shown free to move 4 rem each way (PM 2026-12-10: at 1512 px four
-    // panes sat at their floors, the Wiki 226 px, and a 190 px drag moved a divider 0). Nothing
-    // is previewed (the link is the folder's), and the poll stays outside the box.
+    // By default, at every width, the Wiki and Data side by side: the themed box at
+    // least 20 rem, wrapped; every divider shown free to move 4 rem each way (PM 2026-12-10: at
+    // 1512 px four panes sat at their floors, the Wiki 226 px, and a 190 px drag moved a divider
+    // 0).
     for (const width of SWEEP) {
       await page.setViewportSize({ width, height: 900 });
       await expect(host(page)).toBeVisible();
@@ -313,50 +322,31 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
         await page.screenshot({ path: test.info().outputPath(`folder-themes-${width}.png`) });
       }
     }
-    // 1512 is 1440's layout with more room: the Overview and the Wiki as tabs, the Wiki in front.
+    // At 1512 px the tree beside the Wiki and Data, no tabs.
     await page.setViewportSize({ width: 1512, height: 900 });
-    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
+    await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
     // Each divider is named by what it sits between.
     await expect(
       page.getByRole('separator', {
-        name: /^Resize \u2068?Wiki\u2069? and \u2068?Governance\u2069?$/,
+        name: /^Resize \u2068?Wiki\u2069? and \u2068?Data\u2069?$/,
       }),
     ).toHaveCount(1);
-    await expect(
-      page.getByRole('separator', {
-        name: /^Resize \u2068?Governance\u2069? and \u2068?Files\u2069?$/,
-      }),
-    ).toHaveCount(1);
-    // Plain view is in the Wiki's header row, the tab strip's here, at its end, never over a tab
-    // name and never in the themed area; Tab from the Wiki's tab lands on it before anything in
-    // the folder's area. The same at 1280 × 720.
+    // Plain view is in the Wiki's header row, at its end, never in the themed area. The same at
+    // 1280 × 720.
     for (const size of [
       { width: 1512, height: 900 },
       { width: 1280, height: 720 },
     ]) {
       await page.setViewportSize(size);
-      await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
       await expect(plainSwitch(page)).toBeVisible();
       await expect(page.locator('efs-files-folder-view .efs-view-plain')).toHaveCount(0);
-      await inHeaderRow(page);
-      // Tab from the Wiki tab lands on Plain view. Asserted in Chromium and Linux WebKit (CI), not
-      // in WebKit on macOS: there Tab skips checkboxes unless the system's full keyboard access is
-      // on, a platform setting rather than the page's (PM 2026-12-11: the same miss on d568242
-      // with Linux WebKit green). The rest of this step runs on every engine.
-      await page.getByRole('tab', { name: 'Wiki' }).focus();
-      await page.keyboard.press('Tab');
-      if (!(test.info().project.name === 'webkit' && process.platform === 'darwin')) {
-        await expect(plainSwitch(page)).toBeFocused();
-      }
+      // Laid out again for the new width (the panes settle a frame or two after the resize).
+      await expect(() => inHeaderRow(page)).toPass();
     }
-    // The caption saying what the poll chose stays in the body, where the themed area starts.
+    // The one line saying what the vote chose stays in the body, above the themed area.
     await expect(
-      page.locator('efs-pane-host .efs-pane[data-view="wiki"] .efs-pane-body .efs-view-caption'),
-    ).toContainText(/Theme:.*Bold/);
+      page.locator('efs-pane-host .efs-pane[data-view="wiki"] .efs-pane-body .efs-vote-line'),
+    ).toHaveAttribute('data-state', 'default');
     // At 320 px the tabs and Plain view don't fit in one row: it takes a row just under the tabs,
     // with nothing scrolling sideways.
     await page.setViewportSize({ width: 320, height: 700 });
@@ -365,7 +355,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect.poll(() => overflows(page)).toBe(false);
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
+    await expect(page.locator('efs-pane-host .efs-pane[data-view="files"]')).toBeVisible();
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
     const filesAt1440 = await entriesWidth(page);
     expect(
@@ -386,7 +376,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await plainSwitch(page).check();
     await expect(host(page)).not.toHaveAttribute('data-themed', '');
     await expect.poll(() => border(page)).not.toBe(BOLD);
-    await expect(page.locator('.efs-view-caption')).toContainText(/Plain view/);
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'plain');
     // Not themed: the same widths (a theme never changes the layout).
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
     expect(Math.abs((await entriesWidth(page)) - filesAt1440)).toBeLessThan(2);
@@ -395,10 +385,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // Remembered on this device: still plain after a reload.
     await page.reload();
     await booted(page);
-    await press(page.getByRole('tab', { name: 'Wiki' }));
     await expect(plainSwitch(page)).toBeChecked();
     await expect(host(page)).not.toHaveAttribute('data-themed', '');
-    await expect(page.locator('.efs-view-caption')).toContainText(/Plain view/);
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'plain');
     chain.step('After a reload the folder is still plain');
 
     // And back.
@@ -408,13 +397,13 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
 
     // The person's own divider wins: moved by the keyboard (10% a press, from about 42%, down to
-    // the Wiki's 16rem minimum, about 22%), it stays put when the theme goes off and on again.
+    // the Wiki's 16rem minimum, about 18%), it stays put when the theme goes off and on again.
     await divider(page).focus();
     await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(() => wikiShare(page)).toBeLessThan(READING);
     const moved = await wikiShare(page);
-    expect(moved).toBeGreaterThan(0.2);
+    expect(moved).toBeGreaterThan(0.15);
     await plainSwitch(page).check();
     await expect(host(page)).not.toHaveAttribute('data-themed', '');
     expect(Math.abs((await wikiShare(page)) - moved)).toBeLessThan(0.01);
@@ -423,10 +412,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     expect(Math.abs((await wikiShare(page)) - moved)).toBeLessThan(0.01);
     chain.step('A divider the person moved stays where they put it');
 
-    // 1024 px: the Overview, Wiki and Governance share one pane as tabs beside Files. The Wiki's
-    // tab shows the folder still themed and confined, with nothing scrolling sideways.
+    // 1024 px: the three panes at their floors. The Wiki shows the folder still themed and
+    // confined, with nothing scrolling sideways.
     await page.setViewportSize({ width: 1024, height: 768 });
-    await press(page.getByRole('tab', { name: 'Wiki' }));
     await expect(host(page)).toBeVisible();
     await expect(host(page)).toHaveAttribute('data-themed', '');
     await expect.poll(() => overflows(page)).toBe(false);
@@ -438,8 +426,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     chain.step('Turning Plain view off themes it again; no wallet call, nothing sent');
 
     // The operator's start link (efs.config.json `home`): a fresh load of the bare address opens
-    // that folder on its poll (Governance), still at 1024 px where it is a tab (PM, 2026-12-08;
-    // James, 2026-12-10). Every other folder link keeps opening on Files (above, Wiki pressed).
+    // that folder on its Wiki, at 390 px where the panes are tabs (PM, 2026-12-08). Every other
+    // folder link keeps opening on Data.
+    await page.setViewportSize({ width: 390, height: 844 });
     await serveConfig(page, {
       ...TEST_CONFIG,
       home: `#/${objectLink(chain.ids['pack.gallery'] as string)}`,
@@ -447,15 +436,10 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await page.goto('./');
     await booted(page);
     await expect(page).toHaveURL(/#\/~efs\/o\/0x[0-9a-f]{64}$/);
-    await expect(page.getByRole('tab', { name: 'Governance' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    await expect(page.getByRole('region', { name: 'Poll' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
+    await expect(host(page)).toBeVisible();
     expect(chain.walletCalls).toEqual([]);
-    chain.step(
-      'The start link, loaded fresh: the folder opens on its Governance, the poll in view',
-    );
+    chain.step('The start link, loaded fresh: the folder opens on its Wiki');
   } finally {
     await chain.finish();
   }

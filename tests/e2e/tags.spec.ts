@@ -7,7 +7,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview, SEEDED, save } from './edit-support.ts';
-import { fileAtRoot, openRoot, row } from './folder-support.ts';
+import { fileAtRoot, openRoot, row, showTagged } from './folder-support.ts';
 import { choose, press } from './press.ts';
 import { quiet } from './quiet.ts';
 import { booted, serveConfig, serveDeployment, showDetails } from './support.ts';
@@ -89,6 +89,8 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     await taggedFile(chain, 0, 'a.txt', [['cars', 'tesla']]);
     await taggedFile(chain, 5, 'b.txt', [['cars', 'tesla', 'model_y']]);
     await open(page, chain, './#/cars/tesla/');
+    // What is tagged at a place is its Tagged View (data-views.ts).
+    await showTagged(page);
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/cars\/tesla/,
     );
@@ -181,6 +183,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     await settled(page);
     await press(child.locator('button.efs-entry-open'));
     await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/tesla/model_y/');
+    await showTagged(page);
     // Its own list (the parent's also had one public row): the title says which tag is shown.
     await expect(topic(page).locator('.efs-topic-title')).toHaveText(
       /Everything tagged\W+\/cars\/tesla\/model_y/,
@@ -191,7 +194,8 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     // The bar's first word opens its word's page; the plain tag opens from there, and back.
     await settled(page);
     await press(crumbs(page).nth(0));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/');
+    // The View in use rides along (view-slot.ts): Tagged.
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/cars/;tagged');
     const word = page.locator('efs-files-word');
     await expect(word.locator('.efs-topic-title')).toHaveText(
       /Everything tagged with the word\W+cars/,
@@ -378,7 +382,8 @@ test('a word page groups every place that uses the word, the plain tag first, ne
 
     await settled(page);
     await press(groups.filter({ hasText: '/companies/tesla' }).locator('wa-button.efs-word-open'));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/companies/tesla/');
+    // Its tag's list: the Tagged View, in the address.
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/companies/tesla/;tagged');
     await expect(section(page, 'lens')).toHaveCount(1);
     await chain.idle(500);
     chain.step('Open /companies/tesla: its own tag');
@@ -630,6 +635,7 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
 
     // The tag lists it as yours; Remove my tag takes it back.
     await go(page, '#/notes/todo/');
+    await showTagged(page);
     const mine = section(page, 'lens');
     await expect(mine).toHaveCount(1);
     await expect(mine).toContainText('tagged by you');
@@ -783,6 +789,7 @@ test('Name this tag: your name in your language, said public in the review; the 
     await taggedFile(chain, 0, 'c.txt', [['photos', 'sunsets']]);
     await openRoot(page, chain);
     await go(page, '#/photos/sunsets/');
+    await showTagged(page);
     await expect(section(page, 'lens')).toHaveCount(1);
     await settled(page);
     await expect(title).toContainText('/photos/sunsets');
@@ -889,7 +896,8 @@ test('320 px: a tag, a word page, an address view and a file with Versions open 
     await page.setViewportSize({ width: 320, height: 640 });
 
     await open(page, chain, './#/photos/sunsets/');
-    await press(page.getByRole('tab', { name: 'Files' }));
+    await press(page.getByRole('tab', { name: 'Data' }));
+    await showTagged(page);
     await expect(section(page, 'public').or(section(page, 'lens'))).toHaveCount(1);
     await settled(page);
     expect(await sideways(page)).toEqual({ scroll: 0, past: [] });
@@ -940,6 +948,7 @@ test('Synonyms: "Same as…" lists the other tag as yours (a link, never merged)
     });
     await openRoot(page, chain);
     await go(page, '#/cars/tesla/');
+    await showTagged(page);
     await expect(section(page, 'lens')).toHaveCount(1);
     await settled(page);
     // The word level, from the default view's author: tesla is the same as tsla, a link of its own.
@@ -1071,6 +1080,7 @@ test('Kind filter on a tag and its word page: Files, Folders, Addresses and Othe
       );
     });
     await open(page, chain, './#/cars/models/');
+    await showTagged(page);
     await expect(topic(page).locator('.efs-topic-row')).toHaveCount(3);
     await settled(page);
     chain.step('/cars/models: a file, a folder and an address, all shown');
@@ -1163,6 +1173,7 @@ test('Include tags that mean the same: off by default; on, rows from related tag
       );
     });
     await open(page, chain, './#/cars/tesla/');
+    await showTagged(page);
     await expect(rows()).toHaveCount(1);
     await expect(rowFor('a.txt')).toHaveCount(1);
     await expect(topic(page).locator('wa-switch.efs-topic-merged')).not.toHaveAttribute('checked');

@@ -429,7 +429,7 @@ test('A selection by keyboard: Space selects rows, the bar is reachable, its Rem
  * A phone's width: 320 px wide, the panes as tabs. `tab` is fronted by keyboard, as a person there
  * would reach it before opening a dialog from it.
  */
-async function narrow(page: Page, tab: 'Overview' | 'Wiki' | 'Files' | 'Preview'): Promise<void> {
+async function narrow(page: Page, tab: 'Wiki' | 'Data' | 'Selected item'): Promise<void> {
   await page.setViewportSize({ width: 320, height: 568 });
   const it = page.getByRole('tab', { name: tab });
   await activate(page, it);
@@ -481,7 +481,7 @@ test('a long folder review at 320 px scrolls by keyboard: its words are a named 
   try {
     for (const name of names) await fileAtRoot(chain, 6, name, 'x\n');
     await start(page, chain);
-    await narrow(page, 'Files');
+    await narrow(page, 'Data');
     for (const name of names) {
       const box = row(page, name).locator('input.efs-entry-select');
       await box.focus();
@@ -516,10 +516,10 @@ test('a long tag review at 320 px scrolls by keyboard: its words are a named reg
   try {
     await fileAtRoot(chain, 6, 'note.txt', 'note\n');
     await start(page, chain);
-    await narrow(page, 'Files');
+    await narrow(page, 'Data');
     await activate(page, row(page, 'note.txt').locator('.efs-entry-open'));
     // At a phone's width a file opened from its row fronts the Preview.
-    await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute(
+    await expect(page.getByRole('tab', { name: 'Selected item' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -563,7 +563,7 @@ test('Edit README at 320 px brings the Preview to the front with its text focuse
     await narrow(page, 'Wiki');
     // From the folder: the README opens by its link, in front, in its editor, the text focused.
     await activate(page, edit);
-    await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab('Selected item')).toHaveAttribute('aria-selected', 'true');
     await expect(text).toHaveValue('# Hello\n\nAt the root.\n');
     await expect(text).toBeFocused();
     expect(await axe(page), 'editor at 320 px').toEqual([]);
@@ -574,7 +574,7 @@ test('Edit README at 320 px brings the Preview to the front with its text focuse
     await activate(page, tab('Wiki'));
     await expect(tab('Wiki')).toHaveAttribute('aria-selected', 'true');
     await activate(page, edit);
-    await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab('Selected item')).toHaveAttribute('aria-selected', 'true');
     await expect(text).toBeFocused();
     expect(sendRequests(chain)).toHaveLength(0);
     await chain.idle(500);
@@ -609,7 +609,7 @@ test('a review open while the window narrows to a phone stays open, modal and fo
     await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open');
     // Then the panes are tabs, the review's pane (Files) in front, and focus kept there.
-    await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
     await expect(remove).toBeFocused();
     expect(sendRequests(chain)).toHaveLength(0);
     await chain.idle(500);

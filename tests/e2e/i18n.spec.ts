@@ -56,7 +56,8 @@ test.describe('ar-XB pseudo-locale', () => {
   test.use({ locale: 'ar-XB' });
   test('right-to-left direction and mirrored layout', async ({ page, browserName }) => {
     await requestLocale(page, browserName, 'ar-XB');
-    await page.setViewportSize({ width: 1280, height: 720 });
+    // Wide enough that the tree is a column beside the panes (93 rem); narrower it is a drawer.
+    await page.setViewportSize({ width: 1512, height: 860 });
     await page.goto('./');
     await booted(page);
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');

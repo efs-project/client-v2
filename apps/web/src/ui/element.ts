@@ -10,5 +10,10 @@ export { css, html, nothing, render } from 'lit';
 export { keyed } from 'lit/directives/keyed.js';
 /** Binds to the element's value as it is now, not as last rendered (see `press-once.ts`). */
 export { live } from 'lit/directives/live.js';
+/**
+ * Calls back with the element once rendered: for a style property set through the CSSOM (a style
+ * attribute is refused by our CSP's style-src-attr, and lit's styleMap writes one on first render).
+ */
+export { ref } from 'lit/directives/ref.js';
 /** A list whose items keep their elements (and focus) when its order changes. */
 export { repeat } from 'lit/directives/repeat.js';

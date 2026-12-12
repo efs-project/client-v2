@@ -17,6 +17,7 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
+import type { EfsFilesPoll } from './poll.ts';
 import { type SettingOutcome, sameOutcome } from './poll-model.ts';
 import { type PlacePoll, type PollDecides, SETTING_POLLS } from './polls.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
@@ -45,6 +46,8 @@ export function askerName(efs: Efs, author: string, names: AccountNames | undefi
 /** What a place's setting poll decided, for that place: its winner, or that it failed. */
 export interface PlaceOutcome {
   readonly place: string;
+  /** The poll that said it, by its identity (`pollIdentity`): only that poll's word counts. */
+  readonly poll: string;
   readonly outcome: SettingOutcome;
   /** Read right after this person's own vote, change or take-back (EfsFilesPoll.onOutcome). */
   readonly mine?: true;
@@ -58,6 +61,34 @@ export function settingSinks(): SettingSinks {
   return Object.fromEntries(
     SETTING_POLLS.map((s) => [s.decides, state<PlaceOutcome | undefined>(undefined)]),
   ) as unknown as SettingSinks;
+}
+
+/** A poll's identity: its file and the author whose entry shows it (a setting is one exact poll). */
+export const pollIdentity = (file: string, author: string): string =>
+  `${file.toLowerCase()}|${author.toLowerCase()}`;
+
+/**
+ * Hands on what a setting poll (`poll`, its identity) decided for a place: into its setting's
+ * sink, unless it says what the sink already holds. `undefined`: the poll no longer says (the
+ * sink forgets it for that place). Only the settings service's own reader calls this.
+ */
+export function decide(
+  sinks: SettingSinks | undefined,
+  place: string,
+  poll: string,
+  decides: PollDecides,
+  next: SettingOutcome | undefined,
+  mine: boolean,
+): void {
+  const sink = sinks?.[decides];
+  if (!sink) return;
+  const was = sink.get();
+  if (next === undefined) {
+    if (was?.place === place && was.poll === poll) sink.set(undefined);
+    return;
+  }
+  if (was?.place === place && was.poll === poll && sameOutcome(was.outcome, next)) return;
+  sink.set({ place, poll, outcome: next, ...(mine ? { mine: true as const } : {}) });
 }
 
 export class EfsFilesGovernance extends EfsElement {
@@ -101,19 +132,18 @@ export class EfsFilesGovernance extends EfsElement {
 
   #onOutcome(
     place: string,
+    poll: string,
     decides: PollDecides,
     next: SettingOutcome | undefined,
     mine: boolean,
   ): void {
-    const sink = this.settings?.[decides];
-    if (!sink) return;
-    const was = sink.get();
-    if (next === undefined) {
-      if (was?.place === place) sink.set(undefined);
-      return;
-    }
-    if (was?.place === place && sameOutcome(was.outcome, next)) return;
-    sink.set({ place, outcome: next, ...(mine ? { mine: true as const } : {}) });
+    decide(this.settings, place, poll, decides, next, mine);
+  }
+
+  /** A vote was sent on `file` elsewhere (the Selected item): its poll here counts again. */
+  readAgain(file: string): void {
+    for (const el of this.querySelectorAll<EfsFilesPoll>('efs-files-poll'))
+      if (el.file?.subject.toLowerCase() === file.toLowerCase()) el.readAgain();
   }
 
   override render() {
@@ -143,7 +173,13 @@ export class EfsFilesGovernance extends EfsElement {
             .onOutcome=${
               decides !== undefined
                 ? (next: SettingOutcome | undefined, mine: boolean) =>
-                    this.#onOutcome(s.place, decides, next, mine)
+                    this.#onOutcome(
+                      s.place,
+                      pollIdentity(s.poll.file.subject, s.poll.author),
+                      decides,
+                      next,
+                      mine,
+                    )
                 : undefined
             }
           ></efs-files-poll>`;

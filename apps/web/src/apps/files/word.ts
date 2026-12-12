@@ -41,7 +41,7 @@ import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
 import { READ_ON_PAGES, sameCursor } from './read-again.ts';
-import { placeLink } from './target.ts';
+import { placeLink, withView } from './target.ts';
 import {
   kindControl,
   openThing,
@@ -346,7 +346,8 @@ export class EfsFilesWord extends EfsElement {
       return;
     }
     try {
-      this.host.openLink(placeLink(words));
+      // Its tag's list: the Tagged View (data-views.ts).
+      this.host.openLink(withView(placeLink(words), 'tagged'));
     } catch (error) {
       console.error(error);
     }
