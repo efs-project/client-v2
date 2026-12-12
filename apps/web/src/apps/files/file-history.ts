@@ -14,6 +14,7 @@ import { CatchUpRetry } from '../../shell/catch-up.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { fileSize } from '../../ui/file-size.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import {
   firstPage,
@@ -205,7 +206,7 @@ export class EfsFileHistory extends EfsElement {
         ${t('files.history.revision', { id })}
       </span>
       <span class="efs-entry-meta efs-quiet">
-        <span>${t('files.preview.sizeValue', { size: Number(row.size) })}</span>
+        <span>${fileSize(row.size)}</span>
       </span>
       <span class="efs-entry-actions">
         <wa-button

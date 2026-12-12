@@ -57,6 +57,7 @@ import {
 import { shortAccount } from '../../shell/wallet-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing } from '../../ui/element.ts';
+import { fileSizeExact } from '../../ui/file-size.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
@@ -998,7 +999,7 @@ export class EfsFileEditor extends EfsElement {
         ${gasLines(gas, t)}
         <dl class="efs-facts">
           <dt>${t('review.size')}</dt>
-          <dd>${t('files.preview.sizeValue', { size: Number(r.size) })}</dd>
+          <dd>${fileSizeExact(r.size, t)}</dd>
           <dt>${t('review.sha256')}</dt>
           <dd><code translate="no" dir="ltr" class="efs-hash">${r.sha256}</code></dd>
           <dt>${t('review.layout')}</dt>

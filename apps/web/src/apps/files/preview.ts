@@ -29,6 +29,7 @@ import { sharedGatewayNotice } from '../../shell/shared-gateway.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, keyed, nothing } from '../../ui/element.ts';
+import { fileSize, fileSizeExact } from '../../ui/file-size.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
@@ -232,17 +233,8 @@ export class EfsFilesPreview extends EfsElement {
   /** The last Copy of a fingerprint: which one, and whether the clipboard took it. */
   #copied = state<{ readonly sha256: string; readonly state: CopyState } | undefined>(undefined);
 
-  #copyFingerprint = (sha256: string): void => {
-    const done = (copy: CopyState) => this.#copied.set({ sha256, state: copy });
-    // The clipboard needs a secure context and the person's click; anything else says so.
-    if (!navigator.clipboard) {
-      done('failed');
-      return;
-    }
-    navigator.clipboard.writeText(sha256).then(
-      () => done('copied'),
-      () => done('failed'),
-    );
+  #copyFingerprint = (sha256: string, copy: CopyState): void => {
+    this.#copied.set({ sha256, state: copy });
   };
   /** A BEHIND read re-reads itself once, on the SDK's catch-up signal (shell/catch-up.ts). */
   #catchUp = new CatchUpRetry();
@@ -1034,7 +1026,7 @@ export class EfsFilesPreview extends EfsElement {
       }
       ${this.#chosenFact(file, t)}
       <dt>${t('files.preview.meta.size')}</dt>
-      <dd>${t('files.preview.sizeValue', { size: Number(file.size) })}</dd>
+      <dd>${fileSizeExact(file.size, t)}</dd>
       <dt>${t('files.preview.meta.sha256')}</dt>
       <dd><code translate="no" dir="ltr" class="efs-hash">${file.sha256}</code></dd>
       <dt>${t('files.preview.meta.layout')}</dt>
@@ -1557,7 +1549,7 @@ export class EfsFilesPreview extends EfsElement {
         ${
           file
             ? html`<span class="efs-preview-badge efs-preview-size"
-                >${t('files.preview.sizeValue', { size: Number(file.size) })}</span
+                >${fileSize(file.size)}</span
               >`
             : nothing
         }
@@ -1591,7 +1583,7 @@ export class EfsFilesPreview extends EfsElement {
               this.#copied.get()?.sha256 === present.file.sha256
                 ? (this.#copied.get()?.state ?? 'idle')
                 : 'idle',
-              () => this.#copyFingerprint(present.file.sha256),
+              (copy) => this.#copyFingerprint(present.file.sha256, copy),
               t,
             )
           : nothing
