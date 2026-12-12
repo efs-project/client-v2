@@ -393,13 +393,30 @@ efs-pane-host {
    keeps its box (a theme never moves a divider or changes a pane's width): a transparent gutter
    inside its edge lets the backdrop show, and inside that the pane is an opaque card of the
    theme's default surface with the theme's panel line, so text is only ever on a solid colour
-   the contrast floor has checked. */
+   the contrast floor has checked.
+   On a wide screen a band of the backdrop shows above the cards too; the cards keep their widths
+   (it takes height only), and on a phone there is no band. Under the cypher look the area's
+   opaque backdrop covers the app's grid, and the app's glass panels are left to the panes outside
+   a themed area (ui/cypher-look.css). */
 .efs-area[data-efs-theme] {
-  --efs-area-gutter: 0.375rem;
+  --efs-area-gutter: 1rem;
 
+  box-sizing: border-box;
   color: var(--wa-color-text-normal);
   font-family: var(--wa-font-family-body);
   font-weight: var(--wa-font-weight-body);
+}
+
+@media (max-width: 40rem) {
+  .efs-area[data-efs-theme] {
+    --efs-area-gutter: 0.75rem;
+  }
+}
+
+@media (min-width: 93rem) {
+  .efs-area[data-efs-theme] {
+    padding-block-start: 2.5rem;
+  }
 }
 
 .efs-area[data-efs-theme] .efs-pane {
@@ -1649,6 +1666,13 @@ button.efs-link-button:focus-visible {
 .efs-trusted {
   background-color: var(--wa-color-surface-default);
   color: var(--wa-color-text-normal);
+}
+
+/* In a themed area a trusted block is a small inset of the app's own look, on purpose. Zero
+   specificity: a trusted element's own spacing wins; marks (badges) keep their size. */
+:where(.efs-area[data-efs-theme] .efs-trusted:not(.efs-poll-mark)) {
+  border-radius: var(--wa-border-radius-s);
+  padding: var(--wa-space-2xs) var(--wa-space-xs);
 }
 
 /* Start a poll (start-a-poll.md): the form's choices, each its words, its file and its moves. */

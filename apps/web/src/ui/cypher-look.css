@@ -13,7 +13,9 @@
    at 86%. That lowers a text colour's contrast by at most a factor of 0.875 against the plain
    surface: quiet text stays 6.2:1 or more, normal text 12:1, the green 11:1, a form control's
    outline 4.7:1. Nothing with text sits on the bare background. The trusted surfaces
-   (`.efs-trusted`), dialogs and drawers keep their opaque surfaces. */
+   (`.efs-trusted`), dialogs and drawers keep their opaque surfaces. Inside a folder's themed area
+   (`.efs-area[data-efs-theme]`, docs/design/themes.md) the panes are the theme's opaque cards on
+   the theme's own backdrop, so the glass rules below leave that area alone. */
 
 html.efs-theme-cypher.wa-dark {
   --efs-glass: color-mix(in srgb, var(--wa-color-surface-default) 88%, transparent);
@@ -123,8 +125,8 @@ html.efs-theme-cypher.wa-dark.efs-still body::after {
 html.efs-theme-cypher.wa-dark {
   & .efs-boot,
   & .efs-unsupported,
-  & .efs-pane,
-  & .efs-pane-tabs,
+  & .efs-pane:not(:where(.efs-area[data-efs-theme] *)),
+  & .efs-pane-tabs:not(:where(.efs-area[data-efs-theme] *)),
   & .efs-center,
   & wa-page.efs-page::part(menu) {
     background-color: var(--efs-glass);
@@ -133,8 +135,8 @@ html.efs-theme-cypher.wa-dark {
   /* Panes and the navigation column float as rounded glass panels with a thin green outline, the
      grid bright in the seams between them. The seam is each panel's own transparent border (the
      glass is clipped inside it), so no box moves or changes size. */
-  & .efs-pane,
-  & .efs-pane-tabs,
+  & .efs-pane:not(:where(.efs-area[data-efs-theme] *)),
+  & .efs-pane-tabs:not(:where(.efs-area[data-efs-theme] *)),
   & wa-page.efs-page::part(menu) {
     border: var(--wa-space-xs) solid transparent;
     border-radius: var(--wa-border-radius-l);
@@ -155,7 +157,7 @@ html.efs-theme-cypher.wa-dark {
   }
 
   /* As tabs, the tab group is the panel; its panes are not a second layer. */
-  & .efs-pane-tabs .efs-pane {
+  & .efs-pane-tabs .efs-pane:not(:where(.efs-area[data-efs-theme] *)) {
     border: 0;
     border-radius: 0;
     outline: none;
@@ -185,7 +187,12 @@ html.efs-theme-cypher.wa-dark {
     letter-spacing: 0.08em;
   }
 
-  & wa-button[variant="brand"]:not([appearance~="outlined"], [appearance~="plain"])::part(button) {
+  &
+    wa-button[variant="brand"]:not(
+      [appearance~="outlined"],
+      [appearance~="plain"],
+      :where(.efs-area[data-efs-theme] *)
+    )::part(button) {
     box-shadow: 0 0 0.75rem var(--efs-glow);
   }
 }
@@ -209,7 +216,7 @@ html.efs-theme-cypher.wa-dark {
       background-color: transparent;
     }
 
-    & .efs-pane-tabs::part(nav) {
+    & .efs-pane-tabs:not(:where(.efs-area[data-efs-theme] *))::part(nav) {
       background-color: transparent;
     }
   }

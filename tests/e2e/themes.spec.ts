@@ -125,6 +125,8 @@ const PROPS = [
   'border-top-width',
   'border-top-color',
   'border-radius',
+  'padding-top',
+  'padding-left',
   'box-shadow',
   'opacity',
   'visibility',
@@ -149,6 +151,29 @@ const looks = (page: Page) =>
       ),
     [TRUSTED, PROPS, [...SIZED]] as const,
   );
+
+/**
+ * What a trusted control looks like in a themed area: exactly as before, except that a trusted
+ * block (not a mark) is a small inset with the app's own small radius (app.css; the lead's ruling
+ * of 2026-12-12). The radius is the app's, read outside the area, so a theme can't change it.
+ */
+const inThemedArea = async (page: Page, before: Awaited<ReturnType<typeof looks>>) => {
+  const app = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.borderRadius = 'var(--wa-border-radius-s)';
+    probe.style.padding = 'var(--wa-space-2xs) var(--wa-space-xs)';
+    document.body.append(probe);
+    const s = getComputedStyle(probe);
+    const r = {
+      'border-radius': s.borderRadius,
+      'padding-top': s.paddingTop,
+      'padding-left': s.paddingLeft,
+    };
+    probe.remove();
+    return r;
+  });
+  return { ...before, trusted: { ...before.trusted, ...app } };
+};
 
 const style = (page: Page, selector: string, property: string) =>
   page.evaluate(
@@ -201,8 +226,8 @@ test.describe('folder themes', () => {
         expect(await style(page, '#wiki .efs-pane-head', 'background-color')).toBe(
           rgb(tokens['--wa-color-surface-raised'] as string),
         );
-        // Everything trusted, and the top bar, looks exactly as it did.
-        expect(await looks(page)).toEqual(before);
+        // Everything trusted, and the top bar, looks exactly as it did (a trusted block now inset).
+        expect(await looks(page)).toEqual(await inThemedArea(page, before));
         const found = (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
           (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
         );
@@ -230,7 +255,7 @@ test.describe('folder themes', () => {
     }))
       loud = withToken(loud, 'dark', token, value);
     expect(await apply(page, loud)).toMatchObject({ phase: 'themed' });
-    expect(await looks(page)).toEqual(before);
+    expect(await looks(page)).toEqual(await inThemedArea(page, before));
   });
 
   const humanode = seeded('humanode');

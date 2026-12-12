@@ -75,9 +75,10 @@
     --wa-form-control-border-color: #2f9e55;
   }
 
-  /* v1's buttons are pills. */
-  .efs-theme-cypher.wa-dark wa-button,
-  .efs-theme-cypher .wa-dark wa-button {
+  /* v1's buttons are pills; in a folder's themed area only the app's own (trusted, dialog) ones. */
+  .efs-theme-cypher.wa-dark wa-button:not(:where(.efs-area[data-efs-theme] *)),
+  .efs-theme-cypher .wa-dark wa-button:not(:where(.efs-area[data-efs-theme] *)),
+  .efs-theme-cypher.wa-dark .efs-area[data-efs-theme] :is(.efs-trusted, wa-dialog) wa-button {
     --wa-form-control-border-radius: var(--wa-border-radius-pill);
   }
 
