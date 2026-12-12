@@ -122,11 +122,14 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     await expect(
       page.locator('efs-files-data-views wa-radio.efs-data-view[data-view="governance"]'),
     ).toHaveAttribute('aria-checked', 'true');
+    // The poll's panel: named by its question; what the winner does; Guide leads by votes (no
+    // tie line).
     const poll = selectedPoll(page);
-    await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's front page");
-    await expect(poll.locator('.efs-poll-decided')).toContainText(
-      "The choice with the most votes is this folder's front page.",
+    await expect(page.getByRole('region', { name: 'Which page should greet visitors?' })).toBeVisible();
+    await expect(poll.locator('.efs-poll-does')).toHaveText(
+      "The winner becomes this folder's front page, right away.",
     );
+    await expect(poll.locator('.efs-poll-decided')).toHaveCount(0);
     const lookSeen = await page.evaluate(() =>
       (window as unknown as { lookSeen: () => string[] }).lookSeen(),
     );
@@ -145,7 +148,7 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     // Another window votes (from Node: a fifth account for Welcome, a 1-1 tie, so the first
     // choice wins). Back on this window, the poll is read again with no reload; Guide stays shown
     // while it is read (never the README or a spinner), then Welcome replaces it. A change nobody
-    // here caused moves no View, focus or scroll (PM 2026-12-10); only the poll's "Shown now" moves.
+    // here caused moves no View, focus or scroll (PM 2026-12-10); only the poll's "Leading" moves.
     const focusedBefore = await page.evaluate(
       () =>
         (document.activeElement &&
@@ -153,7 +156,7 @@ test('the voted front page shows in the README’s place, one line saying so; Se
         '',
     );
     const hashBefore = new URL(page.url()).hash;
-    await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText('Guide');
+    await expect(poll.locator('.efs-poll-choice[data-winner]')).toContainText('Guide');
     await chain.actAs?.(5, async ({ efs, account, rpc, wallet }) => {
       const [bio, { allowInTestGate }] = await Promise.all([
         import('@efs/sdk/integrations/biomapper'),
@@ -199,9 +202,7 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     });
     await expect(line(page)).toHaveAttribute('data-state', 'tie');
     await expect(line(page)).toContainText('A tied vote: its first choice');
-    await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText(
-      'Welcome',
-    );
+    await expect(poll.locator('.efs-poll-choice[data-winner]')).toContainText('Welcome');
     await expect(area(page).locator('.efs-front-page .efs-readme-body')).toContainText(
       'The first page a visitor sees',
     );

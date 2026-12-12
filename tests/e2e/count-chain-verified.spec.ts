@@ -390,7 +390,7 @@ test('a poll counted on 5234 with all three pins holding says "Verified unique h
       [pins.log]: realLog(),
     });
     await open(page, chain);
-    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/Counted on\s*.?Humanode.?\./);
+    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode\W*$/);
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
     // No test wording on the poll's own mark and lines (its gate, the reason, where it is counted).
     const own = poll(page).locator(
@@ -423,45 +423,38 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
       [pins.log]: realLog(),
     });
     await open(page, chain);
-    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/Counted on\s*.?Humanode.?\./);
+    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode\W*$/);
     await expect(poll(page)).not.toContainText(/Verified unique humans/);
     // Exactly what a visitor sees before James's deploy (bidi isolates around names removed).
     await expect
-      .poll(async () => (await poll(page).innerText()).replace(/[\u2068\u2069]/g, ''))
-      .toBe(
-        [
-          'Poll',
-          'Custom gate',
-          '',
-          'Which page first?',
-          '',
-          'Who asked',
-          'Satoshi Nakamoto · 0xf39F…2266',
-          'Who can vote',
-          "Set by a gate this app doesn't know",
-          'What it decides',
-          "This folder's look",
-          'Standing poll',
-          'The leading choice applies now. You can change your vote at any time.',
-          '',
-          "This poll's votes are counted, but this app doesn't know its gate, so it can't say who may vote.",
-          '',
-          'Counted on Humanode.',
-          '',
-          "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.",
-          // Its discussion doesn't depend on the counter; this poll is in a home, which has no
-          // thread yet (the SDK's fileThread will give it one).
-          '',
-          'Discussion',
-          '',
-          "Discussion isn't available for polls in a personal folder yet.",
-        ].join('\n'),
-      );
+      .poll(async () =>
+        (await poll(page).innerText())
+          .replace(/[\u2068\u2069]/g, '')
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean),
+      )
+      .toEqual([
+        'Which page first?',
+        'Custom gate',
+        "The winner becomes this folder's look, right away.",
+        "This poll's counter isn't deployed on Humanode yet, so there are no votes to show or cast.",
+        // Who asked, who counts it (and that this app doesn't know its gate), where, and that it
+        // stands: inside About, closed.
+        'About this poll',
+        // Its discussion doesn't depend on the counter; this poll is in a home, which has no
+        // thread yet (the SDK's fileThread will give it one): closed, its summary only.
+        'Discussion',
+      ]);
     // Nothing to retry or connect for until the counter is there (the asker's "Remove from my
     // view" is the view's, not the poll's).
     // By role, as before the view control: a hidden control (the thread's) isn't one to press.
-    await expect(poll(page).getByRole('button')).toHaveCount(1);
+    await expect(poll(page).locator('wa-button')).toHaveCount(0);
+    await poll(page).locator('details.efs-poll-about > summary').click();
     await expect(poll(page).getByRole('button', { name: /from my view/ })).toHaveCount(1);
+    await expect(poll(page).locator('.efs-poll-who')).toHaveText(
+      "Set by a gate this app doesn't know",
+    );
     expect(seen).toContain('eth_getCode');
     expect(seen.filter((m) => /^(eth_send|wallet_)/.test(m))).toEqual([]);
     expect(chain.walletCalls).toEqual([]);
@@ -532,7 +525,7 @@ async function connect(page: Page): Promise<void> {
 
 /** The poll has been read (it shows its question) and no full read is out. */
 async function settled(page: Page): Promise<void> {
-  await expect(poll(page).locator('.efs-poll-question')).toBeVisible();
+  await expect(poll(page).locator('.efs-poll-title')).toBeVisible();
   await expect(poll(page)).not.toHaveAttribute('aria-busy', 'true');
 }
 
@@ -759,7 +752,11 @@ test('a refused account that voted keeps Take back (no Vote or Change); a re-rea
     await open(page, chain);
     await connect(page);
     const you = poll(page).locator('.efs-poll-yours-line');
-    await expect(you).toContainText(/You voted for\s*.?About/);
+    // Their vote is a word on its choice's row.
+    await expect(poll(page).locator('.efs-poll-choice[data-yours]')).toContainText('About');
+    await expect(poll(page).locator('.efs-poll-choice[data-yours] .efs-poll-yours')).toHaveText(
+      /Your vote/,
+    );
     await expect(you).toContainText("This poll's gate doesn't let your account vote.");
     await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);
     const retract = poll(page).locator('wa-button.efs-poll-retract');
@@ -871,7 +868,7 @@ test("the wallet's network never changes the reader's Lens: on another chain the
     );
     await page.keyboard.press('Escape');
     await settled(page);
-    const question = poll(page).locator('.efs-poll-question');
+    const question = poll(page).locator('.efs-poll-title');
     await expect(question).toHaveText('Which page first, for #6?');
     chain.step("Connected on chain 1: #6 is the reader; the Lens has #6 first, #6's version");
 

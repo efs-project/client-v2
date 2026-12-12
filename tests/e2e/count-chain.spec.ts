@@ -76,9 +76,8 @@ test('a poll counted on another chain is read there, says where by its one name,
     await open(page, chain, counts);
 
     // Read there with no wallet; named by the config's label (the SDK names no dev chain).
-    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(
-      /Counted on\s*.?Humanode \(Local\).?\./,
-    );
+    // "Counted on" its label, in About.
+    await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode \(Local\)\W*$/);
     await expect(poll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
     await expect(poll(page)).not.toContainText(/Verified unique humans/);
     await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Bold/);

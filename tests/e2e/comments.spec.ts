@@ -158,7 +158,9 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
 
     // The thread: its whole place, linked there, and nobody has commented (a whole read that the
     // index vouched for).
-    await expect(thread(page).locator('.efs-thread-title')).toHaveText('Discussion');
+    // Closed, with its count; opened to read and write.
+    await expect(thread(page).locator('.efs-thread-title')).toHaveText(/^Discussion \(\W*0\W*\)$/);
+    await thread(page).locator('details.efs-thread-details > summary').click();
     const place = thread(page).locator('a.efs-thread-name');
     await expect(place).toHaveText('humanode/talk/featured');
     await expect(place).toHaveAttribute('href', /humanode\/talk\/featured\/?$/);

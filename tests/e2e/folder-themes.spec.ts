@@ -267,7 +267,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
       'Anyone can let anyone vote (a test gate) · its votes are not people',
     );
     await expect(poll.locator('.efs-poll-gate')).toHaveCount(0);
-    await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's look");
+    await expect(poll.locator('.efs-poll-does')).toHaveText(
+      "The winner becomes this folder's look, right away.",
+    );
     await expect(poll.locator('.efs-poll-standing')).toHaveText(
       'The leading choice applies now. You can change your vote at any time.',
     );
