@@ -71,7 +71,7 @@ export interface NodeDouble {
    * Called after a raw transaction was handed to the node and before the answer goes back: a test
    * can stop its client there ("sent, but the client never heard").
    */
-  afterSend?: (hash: unknown) => Promise<void> | void;
+  afterSend?: ((hash: unknown) => Promise<void> | void) | undefined;
   stop(): Promise<void>;
 }
 

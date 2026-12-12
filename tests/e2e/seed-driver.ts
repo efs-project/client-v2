@@ -49,10 +49,18 @@ export interface DriverSpec {
   readonly argv: readonly string[];
   readonly kill?: KillAt;
   readonly countPins?: CountPins;
+  readonly settleTimeoutMs?: number;
+  /** Moves this process's clock (Date.now) by this much: a test standing in for an operator who waited. */
+  readonly clockOffsetMs?: number;
 }
 
 const spec = JSON.parse(readFileSync(process.argv[2] as string, 'utf8')) as DriverSpec;
 const kill = spec.kill;
+if (spec.clockOffsetMs) {
+  const real = Date.now;
+  const offset = spec.clockOffsetMs;
+  Date.now = () => real() + offset;
+}
 let current: string | undefined;
 let seen = 0;
 const die = () => {
@@ -117,6 +125,7 @@ runCli(spec.argv, {
   progress,
   journal,
   ...(spec.countPins ? { countPins: spec.countPins } : {}),
+  ...(spec.settleTimeoutMs !== undefined ? { settleTimeoutMs: spec.settleTimeoutMs } : {}),
 }).then(
   () => process.exit(0),
   (e: unknown) => {

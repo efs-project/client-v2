@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { test } from '@playwright/test';
 import { CHAIN_MODE } from './chain.ts';
 import { expect } from './edit-support.ts';
+import type { KillAt } from './seed-driver.ts';
 import {
   actionsOf,
   chainListing,
@@ -20,6 +21,7 @@ import {
   lastTxBlockOf,
   progressOf,
   runSeedCli,
+  SEED_PACK,
   type SeedChain,
   sendsOf,
   startSeedChain,
@@ -201,6 +203,227 @@ test("the node's price above the deployment document's: the funding check uses t
     expect(await sendsOf(c)).toEqual({ a: 0, b: 0 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    await c.stop();
+  }
+});
+
+// THE CHAIN IS THE RECORD (FIX 7): the record lost, the rerun proves from the chain what landed.
+for (const lost of ['progress.json', 'progress.json and the journals'] as const)
+  test(`${lost} lost after the poll landed: the rerun proves every landed step from the chain, sends nothing twice (FIX 7)`, async () => {
+    test.setTimeout(900_000);
+    const c = await startSeedChain();
+    try {
+      // Everything but B's vote lands; then the record goes.
+      const first = await runSeedCli(c, { kill: { at: 'progress', step: 'poll', state: 'done' } });
+      expect(first.killed, first.out).toBe(true);
+      rmSync(join(c.state, 'progress.json'));
+      if (lost !== 'progress.json')
+        for (const k of ['a', 'b']) rmSync(join(c.state, `journal-${k}`), { recursive: true });
+      const r = await runSeedCli(c);
+      finished(r);
+      // The seed's chain pass proved each kind before pricing (nothing sent), and the run again.
+      expect(r.out).toContain('Read from the chain first (nothing sent):');
+      for (const [id, kind] of [
+        ['f1', 'file'],
+        ['f2', 'file'],
+        ['g1', 'file'],
+        ['g-link', 'link'],
+        ['tag-a', 'tag'],
+        ['f1-edit', 'edit'],
+        ['box', 'folder'],
+        ['poll', 'poll'],
+      ] as const)
+        expect(r.out).toMatch(
+          new RegExp(
+            `\\] ${id} \\(${kind}, curator .\\): already on chain \\([A-Z_, ]+\\), proven this step's`,
+          ),
+        );
+      expect(r.out).toMatch(/g-adopt \(adopt, curator b\): already on chain, moved past/);
+      expect(r.out).toMatch(/adopt-edit \(adopt, curator b\): already this curator's version/);
+      expect(r.out).toContain('To send: from step vote-b on (1 of 13 steps).');
+      await sameAsBaseline(c);
+    } finally {
+      await c.stop();
+    }
+  });
+
+test("a file on chain under the step's name that is not the step's: stops with both facts, sends nothing (FIX 7)", async () => {
+  test.setTimeout(600_000);
+  const c = await startSeedChain();
+  const dir = mkdtempSync(join(tmpdir(), 'efs-seed-other-'));
+  try {
+    // A run of the same pack, but with f2's text changed, lands f2; then its record goes.
+    const other = join(dir, 'pack');
+    const { cpSync, readFileSync: read, writeFileSync: write } = await import('node:fs');
+    cpSync(SEED_PACK, other, { recursive: true });
+    write(join(other, 'two.md'), `${read(join(other, 'two.md'), 'utf8')}\nNot the seed's text.\n`);
+    const first = await runSeedCli(c, {
+      content: other,
+      kill: { at: 'progress', step: 'f2', state: 'done' },
+    });
+    expect(first.killed, first.out).toBe(true);
+    rmSync(join(c.state, 'progress.json'));
+    const before = await sendsOf(c);
+    const r = await runSeedCli(c);
+    expect(r.code, r.out).toBe(1);
+    // The seed's chain pass: the two facts, side by side; nothing sent.
+    expect(r.out).toMatch(
+      /Stopped before sending anything: \[3\/13\] f2 \(file, curator a\): the chain already has this curator's file there, but it is not this step's\. On chain: file 0x[0-9a-f]{64}, first revision 0x[0-9a-f]{64} with content sha256 0x[0-9a-f]{64}\. This step: content sha256 0x[0-9a-f]{64}\. Nothing was sent\./,
+    );
+    expect(await sendsOf(c)).toEqual(before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    await c.stop();
+  }
+});
+
+// W4: killed once f2 is signed and before it is sent. The signed transaction may still be out there
+// (a broadcast the process never heard back from), so the SDK gives the save up only once its plan's
+// deadline is past at a final block. A rerun before then stops, sends nothing, and says WHEN to run
+// again; a rerun after that finishes. The second rerun's device clock is moved with the chain's (the
+// SDK refuses a basis block far ahead of the device clock), as if the operator had waited.
+test('killed at W4 attempt SUBMISSION_POSSIBLE (signed, not sent): a rerun before the deadline stops with when to run again; after it, finishes, nothing sent twice', async () => {
+  test.setTimeout(600_000);
+  const c = await startSeedChain();
+  try {
+    const first = await runSeedCli(c, {
+      kill: { at: 'attempt', step: 'f2', stage: 'SUBMISSION_POSSIBLE' },
+    });
+    expect(first.signal, first.out).toBe('SIGKILL');
+    const before = await sendsOf(c);
+
+    const early = await runSeedCli(c, { settleTimeoutMs: 15_000 });
+    expect(early.code, early.out).toBe(1);
+    const when = early.out.match(
+      /\[3\/13\] f2 [^\n]*\n[\s\S]*Stopped: save 0x[0-9a-f]{64} is still [A-Z_]+ \(0 of 1 parts\)\. Nothing more was sent\. This save can be given up after (\d{4}-\d\d-\d\d \d\d:\d\d) UTC \(its plan's deadline, chain time\), once a final block is past it; run again then\./,
+    );
+    expect(when, early.out).not.toBeNull();
+    // The seed layer stopped it, and the rerun sent nothing.
+    expect(await sendsOf(c)).toEqual(before);
+
+    // Wait it out: the chain moves past the deadline, then a few blocks so a final block is past it.
+    const after = Math.floor(Date.parse(`${when?.[1]}:00Z`) / 1000) + 60;
+    await c.rpc('evm_setNextBlockTimestamp', [after]);
+    await c.rpc('anvil_mine', ['0x4', '0x1']);
+    const r = await runSeedCli(c, { clockOffsetMs: (after + 10) * 1000 - Date.now() });
+    finished(r);
+    await sameAsBaseline(c);
+  } finally {
+    await c.stop();
+  }
+});
+
+// Killed between the send and the record, at each write point of the audit's §2.2 table (and the
+// one FIX 2 added: COMPLETE and final), on f2: the rerun finishes, nothing sent twice.
+const KILLS: readonly [string, KillAt | 'after broadcast'][] = [
+  [
+    'W1 progress started, no save named',
+    { at: 'progress', step: 'f2', state: 'started', withSequence: false },
+  ],
+  [
+    'W2 sequence NOT_STARTED, unplanned',
+    { at: 'sequence', step: 'f2', state: 'NOT_STARTED', planned: false },
+  ],
+  ['W3 sequence planned', { at: 'sequence', step: 'f2', planned: true }],
+  ['W4b broadcast, before the node answered', 'after broadcast'],
+  ['W5 attempt SUBMITTED', { at: 'attempt', step: 'f2', stage: 'SUBMITTED' }],
+  [
+    'W6 progress names the save',
+    { at: 'progress', step: 'f2', state: 'started', withSequence: true, nth: 1 },
+  ],
+  ['W7 attempt notes its receipt', { at: 'attempt', step: 'f2', receipt: true }],
+  ['W8 sequence COMPLETE', { at: 'sequence', step: 'f2', state: 'COMPLETE' }],
+  ['W8b sequence COMPLETE and final', { at: 'sequence', step: 'f2', final: true }],
+  [
+    'W9 progress records the transactions',
+    { at: 'progress', step: 'f2', state: 'started', withSequence: true, nth: 2 },
+  ],
+  ['W10 progress done', { at: 'progress', step: 'f2', state: 'done' }],
+];
+for (const [name, kill] of KILLS)
+  test(`killed at ${name}: the rerun finishes, nothing sent twice`, async () => {
+    test.setTimeout(600_000);
+    const c = await startSeedChain();
+    try {
+      let pid = 0;
+      let sends = 0;
+      if (kill === 'after broadcast')
+        // f2's is the run's second transaction (lib sends nothing, f1 one).
+        c.double.afterSend = () => {
+          if (++sends === 2) process.kill(pid, 'SIGKILL');
+        };
+      const first = await runSeedCli(c, {
+        ...(kill === 'after broadcast' ? {} : { kill }),
+        started: (p) => {
+          pid = p;
+        },
+      });
+      expect(first.signal, first.out).toBe('SIGKILL');
+      c.double.afterSend = undefined;
+      const r = await runSeedCli(c);
+      finished(r);
+      await sameAsBaseline(c);
+    } finally {
+      await c.stop();
+    }
+  });
+
+// One whole Humanode-shaped pack (the rehearsal pack: the Humanode library, every step of the live
+// pack but its Biomapper poll, plus three TEST-gate polls and their votes; 46 steps), undisturbed and
+// then disturbed: behind the balancer lie for the whole run, killed as an adopt's transaction is
+// sent, killed as the view poll's save completes, and then with progress.json and the journals lost.
+// Both must end with the same listing and the same sends. Long (two whole packs): run only with
+// EFS_SEED_FULL_PACK=1.
+test('the whole rehearsal pack, undisturbed and disturbed, ends the same', async () => {
+  test.skip(!process.env.EFS_SEED_FULL_PACK, 'set EFS_SEED_FULL_PACK=1: two whole packs');
+  test.setTimeout(3_600_000);
+  const content = join(import.meta.dirname, '../../tools/seed/content/humanode-library-rehearsal');
+  const ended = async (c: SeedChain) => ({
+    listing: await chainListing(c, { content, outputs: await progressOf(c) }),
+    sends: await sendsOf(c),
+  });
+
+  const quiet = await startSeedChain();
+  let undisturbed: Awaited<ReturnType<typeof ended>>;
+  try {
+    finished(await runSeedCli(quiet, { content }));
+    undisturbed = await ended(quiet);
+  } finally {
+    await quiet.stop();
+  }
+
+  const c = await startSeedChain({
+    staleCalls: { blocks: 12, every: 2, methods: ['eth_call'] },
+    finalizedLag: 12,
+  });
+  try {
+    await c.rpc('anvil_mine', ['0x20', '0x0']);
+    let r = await runSeedCli(c, {
+      content,
+      kill: { at: 'attempt', step: 'start-adopt-vortex', stage: 'SUBMITTED' },
+    });
+    expect(r.signal, r.out).toBe('SIGKILL');
+    r = await runSeedCli(c, {
+      content,
+      kill: { at: 'sequence', step: 'view-poll', state: 'COMPLETE' },
+    });
+    expect(r.signal, r.out).toBe('SIGKILL');
+    r = await runSeedCli(c, {
+      content,
+      kill: { at: 'progress', step: 'featured-poll', state: 'done' },
+    });
+    expect(r.signal, r.out).toBe('SIGKILL');
+    rmSync(join(c.state, 'progress.json'));
+    for (const k of ['a', 'b']) rmSync(join(c.state, `journal-${k}`), { recursive: true });
+    r = await runSeedCli(c, { content });
+    finished(r);
+    expect(r.out).toContain('Read from the chain first (nothing sent):');
+    expect(r.out).toContain('To send: from step vote-featured-b on (6 of 46 steps).');
+    const disturbed = await ended(c);
+    expect(disturbed.listing).toEqual(undisturbed.listing);
+    expect(disturbed.sends).toEqual(undisturbed.sends);
+    console.log(`[full pack] sends ${JSON.stringify(disturbed.sends)}; listing equal`);
+  } finally {
     await c.stop();
   }
 });

@@ -61,7 +61,13 @@ import {
   pinCheckRefusal,
   readCountGeneration,
 } from './poll/count-pins.ts';
-import { fileProgress, PROGRESS_SCHEMA, type Progress, type StepRecord } from './progress.ts';
+import {
+  fileProgress,
+  memoryProgress,
+  PROGRESS_SCHEMA,
+  type Progress,
+  type StepRecord,
+} from './progress.ts';
 import { localWallet } from './wallet.ts';
 
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
@@ -375,6 +381,8 @@ export interface CliHooks {
   readonly countPins?: CountPins;
   /** The gap between the start check's reads again (default 1.5 s). */
   readonly chainCheckGapMs?: number;
+  /** How long a save still in flight is settled before the run stops (default 10 minutes). */
+  readonly settleTimeoutMs?: number;
 }
 
 /** `pnpm seed:network`, with these arguments. */
@@ -591,7 +599,66 @@ export async function runCli(
       ),
     ),
   ) as Record<CuratorKey, bigint>;
-  const cost = costPlan(seed, done, reference, price);
+  // THE CHAIN IS THE RECORD (FIX 7): before anything is priced, a read-only pass walks the steps as
+  // far as the chain already has them, proving each is this seed's (engine.ts chainHas), and stops
+  // at the first that would send. It signs and sends nothing, and writes nothing: the run proves it
+  // all again. A step on chain that is not this seed's stops here, with both facts.
+  const known = await (async (): Promise<Record<string, StepRecord>> => {
+    const { memoryJournal } = await import('@efs/sdk/actions');
+    const { fileJournal } = await import('@efs/sdk/node');
+    const overlay = memoryProgress();
+    for (const [id, r] of Object.entries(done)) overlay.put(id, r);
+    const refuse = async () => {
+      throw new Error('the read-only pass sends nothing');
+    };
+    const watcher = (k: CuratorKey): CuratorSetup => {
+      const dir = join(state, `journal-${k}`);
+      return {
+        account: accounts[k],
+        authorizer: {
+          kind: 'local',
+          profile: 'direct',
+          account: { address: accounts[k] as `0x${string}`, signTransaction: refuse },
+        },
+        journal: existsSync(dir) ? fileJournal(dir) : memoryJournal(),
+        sent: () => {},
+        wallet: { request: refuse },
+      };
+    };
+    const lines: string[] = [];
+    let from: string | undefined;
+    try {
+      from = (
+        await runSeed({
+          rpcUrl: url.href,
+          deployment,
+          seed,
+          curators: { a: watcher('a'), b: watcher('b') },
+          progress: overlay,
+          readOnly: true,
+          log: (l) => lines.push(l),
+          finalityTimeoutMs: finalityMinutes * 60_000,
+          ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
+          ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
+        })
+      ).sendsFrom;
+    } catch (e) {
+      if (e instanceof SeedStop) stop(`Stopped before sending anything: ${e.message}`, 1);
+      throw e;
+    }
+    const proven = lines.filter((l) => /already on chain|settl/.test(l));
+    if (proven.length) {
+      console.log('Read from the chain first (nothing sent):');
+      for (const l of proven) console.log(`  ${l}`);
+    }
+    console.log(
+      from
+        ? `To send: from step ${from} on (${seed.steps.length - seed.steps.findIndex((x) => x.id === from)} of ${seed.steps.length} steps).`
+        : `Nothing to send: the chain has every step of this seed.`,
+    );
+    return overlay.all();
+  })();
+  const cost = costPlan(seed, known, reference, price);
 
   const printPlan = () => {
     console.log(
@@ -769,6 +836,7 @@ export async function runCli(
       log: (l) => console.log(l),
       localChain: loopback,
       finalityTimeoutMs: finalityMinutes * 60_000,
+      ...(hooks.settleTimeoutMs !== undefined ? { settleTimeoutMs: hooks.settleTimeoutMs } : {}),
       ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
       ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
     });

@@ -130,6 +130,10 @@ export async function runSeedCli(
     readonly kill?: DriverSpec['kill'];
     readonly extra?: readonly string[];
     readonly countPins?: DriverSpec['countPins'];
+    /** How long a save still in flight is settled before the run stops (the CLI's default is 10 min). */
+    readonly settleTimeoutMs?: number;
+    /** Moves the run's clock (a test standing in for an operator who waited). */
+    readonly clockOffsetMs?: number;
     readonly env?: Readonly<Record<string, string>>;
     /** Called with the child's pid once it runs (a test can kill it from the double). */
     readonly started?: (pid: number) => void;
@@ -150,6 +154,8 @@ export async function runSeedCli(
     ],
     ...(o.kill ? { kill: o.kill } : {}),
     ...(o.countPins ? { countPins: o.countPins } : {}),
+    ...(o.settleTimeoutMs !== undefined ? { settleTimeoutMs: o.settleTimeoutMs } : {}),
+    ...(o.clockOffsetMs !== undefined ? { clockOffsetMs: o.clockOffsetMs } : {}),
   };
   const specPath = join(mkdtempSync(join(tmpdir(), 'efs-seed-spec-')), 'spec.json');
   writeFileSync(specPath, JSON.stringify(spec));
