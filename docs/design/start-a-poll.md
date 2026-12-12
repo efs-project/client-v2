@@ -37,9 +37,9 @@ unit tests cover them.
   with the reason in the group's hint, where the folder already shows a front-page poll (one entry
   per name: a second would hide behind it, or hide it) or has fewer than two pages. Switching to it
   clears a choice's file that isn't a page (its words stay), and the check refuses a non-page
-  target by name. A look poll's choices must be existing `efs-view/1` settings files whose theme
-  paths resolve from the poll's folder (`themes.md`); the app has no way to write those or check
-  them, so "This folder's look" is left out.
+  target by name. A look poll's choices must be existing `efs-theme/1` theme files that hold the
+  contrast floor, with images that resolve from the poll's folder (`themes.md`); the app has no
+  way to write those, so "This folder's look" is left out.
 - **Name** (a plain poll): saved as `<name>.poll.json`, checked by the SDK's `checkName` as typed.
   `view` is refused because `view.poll.json` is a folder's look poll (`themes.md`), which this form
   doesn't start; `wiki` is refused because `wiki.poll.json` is the front-page poll, which is started
