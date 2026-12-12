@@ -576,20 +576,21 @@ export class EfsFilesWiki extends EfsElement {
     if (!this.#settingShown(s, this.#view.get(), front)) return nothing;
     const folder = parentKey(s.folder);
     const plain = this.host.plainViews.get().has(folder);
-    return html`<wa-checkbox
-      class="efs-view-plain"
-      size="s"
-      .checked=${plain}
-      ?disabled=${this.#savingPlain.get()}
-      @change=${async (event: Event) => {
-        const box = event.target as HTMLElement & { checked: boolean };
-        this.#savingPlain.set(true);
-        const r = await this.host.setPlainView(folder, box.checked);
-        this.#savingPlain.set(false);
-        if (r !== 'SAVED') box.checked = !box.checked;
-      }}
-      >${t('files.view.plain')}</wa-checkbox
-    >`;
+    return html`<label class="efs-view-plain">
+      <input
+        type="checkbox"
+        .checked=${plain}
+        ?disabled=${this.#savingPlain.get()}
+        @change=${async (event: Event) => {
+          const box = event.target as HTMLInputElement;
+          this.#savingPlain.set(true);
+          const r = await this.host.setPlainView(folder, box.checked);
+          this.#savingPlain.set(false);
+          if (r !== 'SAVED') box.checked = !box.checked;
+        }}
+      />
+      ${t('files.view.plain')}
+    </label>`;
   }
 
   /** A setting of the place on screen (place-settings.ts), or undefined with none on screen. */

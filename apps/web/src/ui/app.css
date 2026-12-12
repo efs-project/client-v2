@@ -1491,6 +1491,9 @@ efs-files-wiki > * + * {
 }
 
 .efs-view-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
   min-block-size: 24px;
 }
 

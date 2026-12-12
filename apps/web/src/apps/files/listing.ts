@@ -983,8 +983,10 @@ export class EfsFilesListing extends EfsElement {
     }
     const select =
       writable && this.#isMine(row.author) && row.kind !== 'invalid'
-        ? html`<wa-checkbox
+        ? html`<input
+            type="checkbox"
             class="efs-entry-select"
+            aria-label=${t('files.select.one', { name: row.name })}
             .checked=${this.#selected.get().has(row.name)}
             ?disabled=${saving}
             @change=${(event: Event) =>
@@ -996,10 +998,9 @@ export class EfsFilesListing extends EfsElement {
                     ? { moving: row.target }
                     : {}),
                 },
-                (event.target as HTMLElement & { checked: boolean }).checked,
+                (event.target as HTMLInputElement).checked,
               )}
-            ><span class="wa-visually-hidden">${t('files.select.one', { name: row.name })}</span></wa-checkbox
-          >`
+          />`
         : nothing;
     return html`<li class="efs-entry" data-kind=${row.kind}>
       ${select} ${open} ${meta} ${actions}
