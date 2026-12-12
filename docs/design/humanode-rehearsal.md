@@ -361,35 +361,37 @@ James funds the two curators by a transfer from his own funded account; their ke
 keys above, which nobody else holds.
 
 At Humanode's 715,000 gwei a gas, from the gas references re-recorded for contracts-v2 3e4408c (the
-raw-text release, SDK fcf5779) on a Testnet 5-shaped local chain: the vendored fixture's shanghai
+raw-text release; fixture from SDK 24b1c72) on a Testnet 5-shaped local chain: the vendored fixture's shanghai
 build deployed on anvil with Shanghai rules, chain 14853, a 60,000,000 block gas limit and a
-30,000,000 planning cap, each pack from a fresh copy, 2026-12-11 (`EFS/shots/2026-12-11-seed-gas-3e4408c/`):
+30,000,000 planning cap, each pack from a fresh copy, 2026-12-11 (`EFS/shots/2026-12-11-seed-gas-3e4408c/`), and again
+on 2026-12-12 for the token themes (Cypherpunk, Humanode and Solarpunk and the starfield image in
+place of the three old themes; the same method and scripts):
 
 | Pack | Curator A writes | A with 25% margin | Curator B writes | B with 25% margin | Votes (A, B) |
 |---|---|---|---|---|---|
-| `humanode-library-rehearsal` | 49,968.2269 eHMND | 62,460.2836 eHMND | 17,723.9820 eHMND | 22,154.9775 eHMND | 89.8863, 77.6684 + 57.0134 + 57.0134 eHMND |
-| `humanode-library` | 39,443.1445 eHMND | 49,303.9306 eHMND | 17,724.0335 eHMND | 22,155.0419 eHMND | none |
-| `humanode-library-live` | 39,443.1445 eHMND + the poll step | 49,303.9306 eHMND + the poll step | 17,724.0335 eHMND | 22,155.0419 eHMND | none (people vote from the page) |
+| `humanode-library-rehearsal` | 51,627.1892 eHMND | 64,533.9865 eHMND | 17,724.1286 eHMND | 22,155.1608 eHMND | 89.9034, 77.6769 + 57.0220 + 57.0134 eHMND |
+| `humanode-library` | 41,095.0962 eHMND | 51,368.8703 eHMND | 17,724.0857 eHMND | 22,155.1071 eHMND | none |
+| `humanode-library-live` | 41,095.0962 eHMND + the poll step | 51,368.8703 eHMND + the poll step | 17,724.0857 eHMND | 22,155.1071 eHMND | none (people vote from the page) |
 
-So for the rehearsal pack, Curator A spends 50,058.1132 eHMND in all, writes and vote together, and
-must hold 50,739.3530 eHMND. Its writes include the front pages and two more polls: the plain poll
-(`featured-poll`, 2,065.7659 eHMND) and the wiki poll (`wiki-poll`, 2,055.8059 eHMND). Curator B
-votes three times: 77.6684 eHMND in the view poll (the TEST-gate allow and the vote), then 57.0134
-eHMND in each of the other two (the vote alone: the gate already lets B in, the scope being the same).
+So for the rehearsal pack, Curator A spends 51,717.0926 eHMND in all, writes and vote together, and
+must hold 52,414.6345 eHMND. Its writes include the front pages and two more polls: the plain poll
+(`featured-poll`, 2,093.6337 eHMND) and the wiki poll (`wiki-poll`, 2,040.1732 eHMND). Curator B
+votes three times: 77.6769 eHMND in the view poll (the TEST-gate allow and the vote), then 57.0220
+and 57.0134 eHMND in the other two (the vote alone: the gate already lets B in, the scope being the same).
 
-**The live pack** extends `humanode-library` and has no reference of its own: `--plan` prices its 36
+**The live pack** extends `humanode-library` and has no reference of its own: `--plan` prices its 31
 library steps from the library's reference (a step a pack inherits takes the figure of the pack it
 comes from, when the step is the same in both). Its own poll step can't be measured off Humanode
 mainnet, so Curator A's figures say "not counting view-poll (no figure)" on their own lines, and the
 real run refuses a curator holding less than the priced must-hold, saying it leaves that step out.
 The closest measured write is the rehearsal's own poll file, also one transaction by Curator A:
-2,905,763 gas, 2,077.6206 eHMND (gas limit 3,917,145, 2,800.7587 eHMND). With it, Curator A writes
-about 41,521 eHMND and must hold about 42,244 eHMND when the poll step is sent.
+2,927,663 gas, 2,093.2791 eHMND (gas limit 3,916,253, 2,800.1209 eHMND). With it, Curator A writes
+about 43,188 eHMND and must hold about 43,895 eHMND when the poll step is sent.
 
-**What to send for the live run:** Curator A **51,900.9563 eHMND** (the library row's writes plus
+**What to send for the live run:** Curator A **53,985.4691 eHMND** (the library row's writes plus
 that poll file, with the 25% margin; the rehearsal row is more, since it also has the front pages
-and the other two polls) and Curator B **22,155.0419 eHMND** (the library row's with the margin).
-A's writes figure alone (41,521) is not enough: at the poll step A must hold about 42,244.
+and the other two polls) and Curator B **22,155.1071 eHMND** (the library row's with the margin).
+A's writes figure alone (43,188) is not enough: at the poll step A must hold about 43,895.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.
