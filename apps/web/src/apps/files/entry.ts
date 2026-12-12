@@ -5,6 +5,7 @@
 // later. A pane with nothing to show isn't shown (`hidden`). Loaded lazily by the shell;
 // everything it starts belongs to the scope it is given.
 
+import type { ParentRef } from '@efs/sdk/files';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type {
   AppEntry,
@@ -19,7 +20,11 @@ import type {
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
+import { nothing, render } from '../../ui/element.ts';
 import { type Composer, createComposer } from './compose.ts';
+import { type DataEntry, typeOf } from './data-types.ts';
+import { DATA_VIEWS, GOVERNANCE_VIEW } from './data-views.ts';
+import type { EfsFilesDataViews } from './data-views-bar.ts';
 import { registerFilesElements } from './define.ts';
 import {
   type ListingState,
@@ -30,6 +35,8 @@ import {
 } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import {
+  askerName,
+  decide,
   type EfsFilesGovernance,
   type PollSource,
   type SettingSinks,
@@ -52,31 +59,28 @@ import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
 import {
+  fileLink,
   type LinkState,
   linkState,
   placeLink,
   sameLink,
   shownLink,
   withoutLens,
+  withView,
 } from './target.ts';
 import { loadThreadSource } from './thread-source.ts';
 import { filesTitle } from './title.ts';
 import type { EfsFilesTopic, PlaceLink, PlaceOpened } from './topic.ts';
 import { DEFAULT_TOPIC_VIEW, type TopicView } from './topic-model.ts';
 import type { EfsFilesTree } from './tree.ts';
+import { type ViewSlot, viewSlot } from './view-slot.ts';
 import type { EfsFilesView, FilesViewKind } from './views.ts';
 import type { EfsFilesWiki } from './wiki.ts';
 import type { EfsFilesWord } from './word.ts';
 
 /** The panes, by their stable ids, in order. */
 const DEFAULT_LAYOUT: PaneLayout = {
-  panes: [
-    { view: 'overview' },
-    { view: 'wiki' },
-    { view: 'governance' },
-    { view: 'files' },
-    { view: 'preview' },
-  ],
+  panes: [{ view: 'wiki' }, { view: 'files' }, { view: 'preview' }],
 };
 
 /**
@@ -132,19 +136,15 @@ interface Shared {
    * the location row's view control (Everyone) both set it.
    */
   readonly topicView: Signal.State<TopicView>;
-}
-
-/** The Overview pane: the folder's short summary, and "Write a README" where it has none. */
-function overview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
-  const element = document.createElement('efs-files-overview') as EfsFilesOverview;
-  element.host = host;
-  element.nav = shared.nav;
-  element.shown = shared.shown;
-  element.place = shared.place;
-  element.trail = shared.trail;
-  element.composer = shared.composer;
-  element.start(scope);
-  return element;
+  /** The Data View in use, in the address's `;view` (view-slot.ts). */
+  readonly views: ViewSlot;
+  /**
+   * The Selected item, when the route's link is an entry the folder on screen lists: its type
+   * draws it in the Selected item pane.
+   */
+  readonly selected: ReadonlySignal<
+    { readonly entry: DataEntry; readonly folder: ParentRef } | undefined
+  >;
 }
 
 /**
@@ -162,59 +162,46 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   // forward where panes are tabs). Pressed again on the same link, it is brought forward again.
   // Either way that poll is scrolled into view there and its heading focused (Governance already
   // on screen at 1512 px and up does nothing visible otherwise: the poll may sit below another).
-  let seq = 0;
-  element.showPoll = (decides, placeLink) => {
-    shared.asked.set({ link: placeLink, view: 'governance' });
-    seq += 1;
-    shared.pollAsked.set({ decides, seq });
-    const where = host.location.get();
-    if (where.kind !== 'realm' || !sameLink(where.link, placeLink)) host.openLink(placeLink);
-    else shared.nav.frontAgain();
+  element.showPoll = (decides) => {
+    const s = shared.folderPage.get();
+    const row = s ? settingRow(s.rows, decides) : undefined;
+    if (!s || row?.target?.kind !== 'file') return;
+    shared.nav.rememberName(row.target.subject, row.name);
+    host.openLink(withView(fileLink(s.folder, row.name, row.target.subject), GOVERNANCE_VIEW.id));
   };
   element.start(scope);
   return element;
 }
 
 /**
- * The Governance pane: the folder's polls (pollsAt), handed only what it shows (which polls, read
- * where) and where each setting poll's outcome goes, so a separate Vote app later is a move.
+ * The folder's setting polls (the look, the front page), read where nobody sees them: the Wiki takes
+ * its look and its front page from what they decide (the settings sinks). Governance is a Data View
+ * now, and a poll is shown in the Selected item pane; until a setting comes from the poll type's
+ * own reads (slice 3 moves both to properties), this keeps them read at every folder, as the
+ * Governance pane did.
  */
-function governance(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
+function settingReader(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   const element = document.createElement('efs-files-governance') as EfsFilesGovernance;
   element.host = host;
+  element.hidden = true;
+  element.className = 'efs-setting-reader';
   element.sources = computed<readonly PollSource[]>(() => {
     const s = shared.folderPage.get();
     const efs = verifiedEfs(host.reader.get());
     if (!s || !efs) return [];
     const place = parentKey(s.folder);
-    return pollsAt(s.rows).map((poll) => ({
-      efs,
-      place,
-      folder: s.folder,
-      poll,
-      lens: pollLens(efs, s.folder, poll.author, readerOf(host)),
-    }));
+    return pollsAt(s.rows)
+      .filter((poll) => poll.decides !== undefined)
+      .map((poll) => ({
+        efs,
+        place,
+        folder: s.folder,
+        poll,
+        lens: pollLens(efs, s.folder, poll.author, readerOf(host)),
+      }));
   });
   element.settings = shared.settings;
-  // Comments read and plan through the SDK's text tags (loaded on first use).
   element.threads = loadThreadSource;
-  // The Wiki asked to see a poll: once it is rendered and its pane shown (fronted as a tab, or a
-  // new link's listing read), it is brought into view and its heading focused. Frames, not a
-  // timer, and only for a few seconds: a poll that never shows is left alone.
-  effect(scope, () => {
-    const asked = shared.pollAsked.get();
-    if (!asked) return;
-    queueMicrotask(() => shared.pollAsked.set(undefined));
-    let frames = 0;
-    const tryShow = () => {
-      if (scope.signal.aborted) return;
-      const poll = element.querySelector(`efs-files-poll[data-decides="${asked.decides}"]`);
-      const shown = poll?.querySelector('.efs-poll-title')?.getClientRects().length ?? 0;
-      if (shown > 0) element.showPoll(asked.decides);
-      else if (++frames < 300) requestAnimationFrame(tryShow);
-    };
-    requestAnimationFrame(tryShow);
-  });
   element.start(scope);
   return element;
 }
@@ -252,7 +239,24 @@ function tree(host: AppHost, nav: FolderNav, trail: TrailState, scope: OwnerScop
 function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   const box = document.createElement('div');
   box.className = 'efs-entries-host';
+  const bar = document.createElement('efs-files-data-views') as EfsFilesDataViews;
+  bar.host = host;
+  bar.views = DATA_VIEWS;
+  bar.current = shared.views.view;
+  bar.choose = (v) => shared.views.setView(v);
+  const head = document.createElement('efs-files-overview') as EfsFilesOverview;
+  head.host = host;
+  head.nav = shared.nav;
+  head.shown = shared.shown;
+  head.place = shared.place;
+  head.trail = shared.trail;
+  head.composer = shared.composer;
+  head.slim = true;
+  head.className = 'efs-data-head';
+  head.start(scope);
+  const reader = settingReader(host, shared, scope);
   const list = document.createElement('efs-files-listing') as EfsFilesListing;
+  list.dataView = shared.views.view;
   list.host = host;
   list.nav = shared.nav;
   list.object = shared.object;
@@ -296,11 +300,16 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   word.place = computed(() => (isWord.get() ? shared.place.get() : undefined));
   word.opened = shared.opened;
   word.plain = shared.plain;
-  box.append(list, subpaths, topic, word);
+  box.append(bar, head, list, subpaths, topic, word, reader);
   effect(scope, () => {
+    // The View buttons where the pane lists a place's own entries.
+    bar.hidden = tagged.get() || !shared.folderPage.get();
     list.hidden = tagged.get();
-    subpaths.hidden = subpaths.path.get() === undefined;
-    topic.hidden = topic.place.get() === undefined;
+    // A shared path's sub-paths and what is tagged there are the place itself, shown with Files;
+    // another View shows only its own entries.
+    const ownView = !tagged.get() && shared.views.view.get().id !== DATA_VIEWS[0]?.id;
+    subpaths.hidden = ownView || subpaths.path.get() === undefined;
+    topic.hidden = ownView || topic.place.get() === undefined;
     word.hidden = !isWord.get();
   });
   // Leaving the plain tag (another place, or none) ends it.
@@ -318,6 +327,8 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
 }
 
 function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'efs-selected-host';
   const element = document.createElement('efs-files-preview') as EfsFilesPreview;
   element.host = host;
   element.nav = shared.nav;
@@ -326,8 +337,37 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   element.tagEdits = shared.tagEdits;
   element.openTag = shared.openTag;
   element.target = shared.link;
+  const drawn = document.createElement('div');
+  drawn.className = 'efs-selected-drawn';
+  box.append(element, drawn);
+  // The Selected item's type draws it (data-types.ts): the Preview for a file or a folder, its
+  // own for a type that has one (a poll). Nothing here knows which.
+  effect(scope, () => {
+    const selected = shared.selected.get();
+    const efs = verifiedEfs(host.reader.get());
+    const names = host.names.get();
+    const out =
+      selected && efs
+        ? selected.entry.type.selected(selected.entry, {
+            host,
+            efs,
+            folder: selected.folder,
+            place: parentKey(selected.folder),
+            lensFor: (author) => pollLens(efs, selected.folder, author as never, readerOf(host)),
+            nameOf: (principal) => askerName(efs, principal, names),
+            preview: () => element,
+            decided: (decides, next, mine) =>
+              decide(shared.settings, parentKey(selected.folder), decides, next, mine),
+            threads: loadThreadSource,
+          })
+        : element;
+    const own = out !== element;
+    element.hidden = own;
+    drawn.hidden = !own;
+    render(own ? out : nothing, drawn);
+  });
   element.start(scope);
-  return element;
+  return box;
 }
 
 /**
@@ -351,8 +391,11 @@ function canonicalLinks(host: AppHost, link: ReadonlySignal<LinkState>, scope: O
 }
 
 export const entry: AppEntry = {
-  mount(host: AppHost, scope: OwnerScope): AppMount {
+  mount(shellHost: AppHost, scope: OwnerScope): AppMount {
     registerFilesElements();
+    // The panes see the link without its `;view`; the Data View is read from it (view-slot.ts).
+    const dataViews = viewSlot(shellHost);
+    const host = dataViews.host;
     // Where the person is in the folder tree (this tab's memory), the route's link, and whether
     // an object link names a folder or a file (one openObject read): shared by the panes.
     const nav = createFolderNav();
@@ -414,6 +457,18 @@ export const entry: AppEntry = {
         return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
       }),
       topicView: state<TopicView>(DEFAULT_TOPIC_VIEW),
+      views: dataViews,
+      selected: computed(() => {
+        const l = link.get();
+        if (l.status !== 'target' || l.target.kind !== 'file') return undefined;
+        const s = shown.get();
+        if (s?.phase !== 'page' || notFolder(place.get())) return undefined;
+        const subject = l.target.subject.toLowerCase();
+        const row = s.rows.find(
+          (r) => r.target?.kind === 'file' && r.target.subject.toLowerCase() === subject,
+        );
+        return row ? { entry: { row, type: typeOf(row) }, folder: s.folder } : undefined;
+      }),
     };
     // Whether a tag's (or an address's) list shows, with its view control: as `entries` decides
     // (not a one-word tag's word page, not an address with names below it).
@@ -450,17 +505,17 @@ export const entry: AppEntry = {
         if (changed && w.mine) {
           revealSeq += 1;
           const seq = revealSeq;
-          queueMicrotask(() => reveal.set({ view: 'wiki', seq, from: 'governance' }));
+          queueMicrotask(() => reveal.set({ view: 'wiki', seq, from: 'preview' }));
         }
       });
     }
-    // What the folder on screen has a pane for: its poll (Governance), its README (the Wiki).
+    // Whether the folder on screen has a Wiki: its README, or the front page its poll chose.
     const parts = computed<FolderParts>(() => {
       const s = shown.get();
       if (notFolder(place.get())) return 'plain';
       if (!s || s.phase === 'loading') return 'pending';
       if (s.phase !== 'page') return 'plain';
-      return pollsAt(s.rows).length > 0 ? 'poll' : readmeRow(s.rows) ? 'readme' : 'plain';
+      return readmeRow(s.rows) || settingRow(s.rows, 'front-page') ? 'readme' : 'plain';
     });
     // A new file is written where it was started: leaving that place ends the composer (its text
     // stays kept, and the folder's listing offers it back).
@@ -472,17 +527,6 @@ export const entry: AppEntry = {
       }
     });
     const views = new Map<string, ViewDescriptor>([
-      [
-        'overview',
-        {
-          id: 'overview',
-          title: 'files.overview.title',
-          minRem: MIN_REM.overview,
-          maxRem: PROSE_MAX_REM,
-          idealRem: IDEAL_REM.overview,
-          create: (s) => overview(host, shared, s),
-        },
-      ],
       [
         'wiki',
         {
@@ -497,21 +541,10 @@ export const entry: AppEntry = {
         },
       ],
       [
-        'governance',
-        {
-          id: 'governance',
-          title: 'files.governance.title',
-          minRem: MIN_REM.governance,
-          idealRem: IDEAL_REM.governance,
-          maxRem: PROSE_MAX_REM,
-          create: (s) => governance(host, shared, s),
-        },
-      ],
-      [
         'files',
         {
           id: 'files',
-          title: 'files.list.title',
+          title: 'files.data.title',
           minRem: MIN_REM.files,
           idealRem: IDEAL_REM.files,
           role: 'list',
@@ -522,7 +555,7 @@ export const entry: AppEntry = {
         'preview',
         {
           id: 'preview',
-          title: 'files.preview.title',
+          title: 'files.selected.title',
           minRem: MIN_REM.preview,
           idealRem: IDEAL_REM.preview,
           create: (s) => preview(host, shared, s),
@@ -588,8 +621,7 @@ export const entry: AppEntry = {
       tabDefault: computed<TabDefault | undefined>(() => {
         const s = shared.folderPage.get();
         if (!s) return undefined;
-        const wiki = readmeRow(s.rows) ?? settingRow(s.rows, 'front-page');
-        return folderTabs(parentKey(s.folder), Boolean(wiki), pollsAt(s.rows).length > 0);
+        return folderTabs(parentKey(s.folder));
       }),
       reveal,
       // Whose view this is, for the location row's view control: a link's own Lens (the sender's
@@ -630,7 +662,6 @@ export const entry: AppEntry = {
         const s = shared.folderPage.get();
         // The Wiki: a README, or a front page chosen by a poll (its line says so when it can't be).
         if (!s || (!readmeRow(s.rows) && !settingRow(s.rows, 'front-page'))) hidden.add('wiki');
-        if (!s || pollsAt(s.rows).length === 0) hidden.add('governance');
         const l = link.get();
         const kind = shared.object.kind.get().status;
         const nothingToPreview =

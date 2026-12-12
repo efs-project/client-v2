@@ -59,8 +59,18 @@ import type { WalletSession } from './wallet-state.ts';
 import type { EfsWallet } from './wallet-ui.ts';
 import type { WriterSession } from './writer-state.ts';
 
-/** Below this width (CSS px) the page uses its mobile layout: navigation in a drawer. */
-const MOBILE_BREAKPOINT_PX = 920;
+/**
+ * The window width, in rem, that holds the navigation as a column beside the app's panes: below
+ * it, the navigation is in a drawer (Web Awesome's own, wa-page's mobile view). A rule on the
+ * window's width alone (James, 2026-12-12), never on what is shown, so selecting something never
+ * makes the tree appear or go. 89 rem: the navigation (18, `--menu-width` in app.css) beside the
+ * File Browser's three panes at their default widths (Wiki 30, Data 21, Selected item 20;
+ * apps/files/pane-fits.ts): a column at 1512 px, the drawer at 1280.
+ */
+const NAVIGATION_ROOM_REM = 89;
+
+const rootPx = (): number =>
+  Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
 type AppSlot =
   | { readonly status: 'loading'; readonly app: AppDescriptor }
@@ -125,7 +135,19 @@ export class EfsShell extends EfsElement {
    * phone would briefly lay out the desktop columns (wider than the screen). Its first render gets
    * the right view from the window; from then on its own measurement decides.
    */
-  #initialView = innerWidth < MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
+  #initialView: 'mobile' | 'desktop' =
+    innerWidth < NAVIGATION_ROOM_REM * rootPx() ? 'mobile' : 'desktop';
+  /**
+   * The navigation's state, as <wa-page> reflects it (its `view`, and `nav-open` for its drawer),
+   * and whether the person closed the column where it has room: the navigation button opens and
+   * closes it at every width (James, 2026-12-12).
+   */
+  #nav = state<{ readonly view: 'mobile' | 'desktop'; readonly open: boolean }>({
+    view: this.#initialView,
+    open: false,
+  });
+  #navClosed = state(false);
+  #navObserver: MutationObserver | undefined;
   /** Keeps the page's scroll-padding clear of its sticky stack (WCAG 2.4.11; sticky-inset.ts). */
   #stickyInset: { settle(): void } | undefined;
   /**
@@ -201,7 +223,10 @@ export class EfsShell extends EfsElement {
     }
     // Reconnected, <wa-page> is already here and no render may follow; else updated() starts it.
     const page = this.querySelector('wa-page');
-    if (page) this.#stickyInset = followStickyInset(page, this.#shellScope);
+    if (page) {
+      this.#stickyInset = followStickyInset(page, this.#shellScope);
+      this.#followNav(page);
+    }
     // Unsaved edits live only in this tab: ask before a reload or closing the tab loses them.
     // Listening only while one exists keeps the page eligible for the back/forward cache
     // otherwise. (iOS Safari has no beforeunload: there, nothing asks.)
@@ -293,6 +318,29 @@ export class EfsShell extends EfsElement {
     if (this.#stickyInset) this.#stickyInset.settle();
     else if (page && this.#shellScope)
       this.#stickyInset = followStickyInset(page, this.#shellScope);
+    if (page && !this.#navObserver) this.#followNav(page);
+  }
+
+  /** Follows <wa-page>'s view and drawer, for the navigation button's name and state. */
+  #followNav(page: Element): void {
+    this.#navObserver?.disconnect();
+    const read = () =>
+      this.#nav.set({
+        view: page.getAttribute('view') === 'mobile' ? 'mobile' : 'desktop',
+        open: page.hasAttribute('nav-open'),
+      });
+    this.#navObserver = new MutationObserver(read);
+    this.#navObserver.observe(page, { attributes: true, attributeFilter: ['view', 'nav-open'] });
+    read();
+  }
+
+  /**
+   * The navigation button: in the mobile view <wa-page> opens and closes its drawer itself (the
+   * button's `data-toggle-nav`), and gives focus back to the button when it closes; where the
+   * window has room, it shows or hides the column.
+   */
+  #toggleNav(): void {
+    if (this.#nav.get().view === 'desktop') this.#navClosed.set(!this.#navClosed.get());
   }
 
   /** Navigates to a fragment; `replace` keeps history meaningful for automatic redirects. */
@@ -946,8 +994,11 @@ export class EfsShell extends EfsElement {
     const reserve = this.#reserve.get();
     // The saves banner scrolls away with the page (PM, 2026-12-04): sticky, it grew to 508 of a
     // 720 px screen after a few saves. A save that needs the person says so on its row too.
+    const nav = this.#nav.get();
+    const navShown = nav.view === 'desktop' ? !this.#navClosed.get() : nav.open;
     return html`<wa-page
-        mobile-breakpoint=${MOBILE_BREAKPOINT_PX}
+        mobile-breakpoint=${`${NAVIGATION_ROOM_REM}rem`}
+        ?data-nav-closed=${nav.view === 'desktop' && this.#navClosed.get()}
         view=${this.#initialView}
         disable-sticky="banner"
         class="efs-page"
@@ -1004,8 +1055,13 @@ export class EfsShell extends EfsElement {
         <div slot="subheader" class="wa-cluster wa-gap-xs efs-subheader">
           ${
             mount?.navigation
-              ? html`<wa-button data-toggle-nav appearance="plain" class="wa-mobile-only"
-                  >${appIcon('bars', t('shell.navigation.open'))}</wa-button
+              ? html`<wa-button
+                  data-toggle-nav
+                  appearance="plain"
+                  class="efs-nav-toggle"
+                  aria-expanded=${navShown ? 'true' : 'false'}
+                  @click=${() => this.#toggleNav()}
+                  >${appIcon('bars', t(navShown ? 'shell.navigation.close' : 'shell.navigation.open'))}</wa-button
                 >`
               : nothing
           }

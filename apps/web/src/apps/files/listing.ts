@@ -33,12 +33,20 @@ import { type RowSave, rowSave, SHOW_SAVE_EVENT } from '../../shell/save-row-sta
 import { unsettled } from '../../shell/saves-state.ts';
 import { shortAccount } from '../../shell/wallet-state.ts';
 import { effect } from '../../state/effect.ts';
-import { state } from '../../state/signals.ts';
+import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
 import { type Composer, newFileKey } from './compose.ts';
+import { type DataEntry, type DataTypeId, entriesOf, typeOf } from './data-types.ts';
+import {
+  createsOf,
+  type DataViewSpec,
+  FILES_VIEW,
+  homedElsewhere,
+  visibleEntries,
+} from './data-views.ts';
 import {
   continueListing,
   type FolderReads,
@@ -113,6 +121,14 @@ const KIND_LABEL: Readonly<Record<EntryKind, MessageId>> = {
 
 type PaneState = ShownListing;
 
+/** Each create action's class (what the tests and the a11y checks find it by). */
+const CREATE_CLASS: Readonly<Record<string, string>> = {
+  folder: 'efs-new-folder',
+  text: 'efs-new-file',
+  upload: 'efs-upload',
+  poll: 'efs-start-poll',
+};
+
 /** The places unsettled saves touch (`placeKey`), each with those saves, newest first. */
 type Pending = ReadonlyMap<string, readonly SequenceProgress[]>;
 
@@ -164,6 +180,7 @@ export class EfsFilesListing extends EfsElement {
     composer: { attribute: false },
     shown: { attribute: false },
     suspended: { attribute: false },
+    dataView: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -175,9 +192,16 @@ export class EfsFilesListing extends EfsElement {
   declare shown: { set(s: ShownListing | undefined): void } | undefined;
   /** True while the Entries pane shows a tag or an address instead: nothing is read here. */
   declare suspended: { get(): boolean } | undefined;
+  /** The Data View in use: which entries show, and how (data-views.ts). Files when unset. */
+  declare dataView: ReadonlySignal<DataViewSpec> | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
+  /**
+   * The types homed in another View that the person asked to see here too (Files' "Polls"):
+   * listed as the files they are. Off by default.
+   */
+  #also = state<ReadonlySet<DataTypeId>>(new Set());
   /** The order rows are shown in (sort.ts): only the rows read so far; nothing is read for it. */
   #sort = state<SortOrder>('listed');
   #scope: OwnerScope | undefined;
@@ -699,6 +723,27 @@ export class EfsFilesListing extends EfsElement {
     return kept !== undefined && !('create' in kept);
   }
 
+  /** The Data View in use (Files when none is given). */
+  #view(): DataViewSpec {
+    return this.dataView?.get() ?? FILES_VIEW;
+  }
+
+  /** A row, drawn by its entry's type (data-types.ts), with this listing's standard row to hand. */
+  #draw(
+    row: FolderRow,
+    folder: ParentRef,
+    pending: Pending,
+    lens: Lens | undefined,
+    view: DataViewSpec,
+  ) {
+    const entry: DataEntry = { row, type: typeOf(row) };
+    return entry.type.row(entry, {
+      standard: () => this.#row(row, folder, pending, lens),
+      selected: false,
+      layout: view.layout,
+    });
+  }
+
   /** "yours", "0x12…ab's", or nothing for the folder owner's own rows. */
   #whose(row: FolderRow, owner: string | undefined) {
     const t = this.host.translator.t.bind(this.host.translator);
@@ -726,7 +771,7 @@ export class EfsFilesListing extends EfsElement {
     // here until it is).
     const writable = this.#keyOf(folder) !== undefined;
     const meta = html`<span class="efs-entry-meta efs-quiet">
-      <span>${t(KIND_LABEL[row.kind])}</span>
+      <span>${t(typeOf(row).label)}</span>
       ${
         row.size !== undefined
           ? html`<span>${t('files.list.size', { size: Number(row.size) })}</span>`
@@ -865,7 +910,7 @@ export class EfsFilesListing extends EfsElement {
           this.nav.rememberName(target.subject, row.name);
           this.host.openLink(objectLink);
         }}
-        >${appIcon('file')} ${name}</a
+        >${appIcon(typeOf(row).icon)} ${name}</a
       >`;
     } else {
       // Other and invalid rows are shown, never opened as something they aren't.
@@ -990,6 +1035,14 @@ export class EfsFilesListing extends EfsElement {
         event: CustomEvent<{ item: HTMLElement & { value?: string; checked?: boolean } }>,
       ) => {
         const { item } = event.detail;
+        const also = item.dataset.also;
+        if (also !== undefined) {
+          const next = new Set(this.#also.get());
+          if (next.has(also)) next.delete(also);
+          else next.add(also);
+          this.#also.set(next);
+          return;
+        }
         // One kind at a time: the chosen one stays checked, the others follow the state.
         item.checked = true;
         const value = item.value as KindFilter | undefined;
@@ -1021,6 +1074,17 @@ export class EfsFilesListing extends EfsElement {
             class="efs-filter-option"
             .checked=${live(k === kind)}
             >${t(FILTER_LABEL[k])}</wa-dropdown-item
+          >`,
+      )}
+      ${homedElsewhere(this.#view()).map(
+        (type) =>
+          html`<wa-dropdown-item
+            type="checkbox"
+            value=${`also-${type.id}`}
+            data-also=${type.id}
+            class="efs-filter-also"
+            .checked=${live(this.#also.get().has(type.id))}
+            >${t(type.id === 'poll' ? 'files.filter.polls' : type.label)}</wa-dropdown-item
           >`,
       )}
     </wa-dropdown>`;
@@ -1076,6 +1140,41 @@ export class EfsFilesListing extends EfsElement {
     // No New folder at a shared path: a sub-folder shows in a view only once a lens author can
     // mark it (contracts step 2, held). Its sub-paths are listed below.
     const noFolder = folder.kind === 'path';
+    // What this View makes: its types' create actions (data-views.ts createsOf).
+    const creates = createsOf(this.#view());
+    if (creates.length === 0) return nothing;
+    const run = (id: string) => {
+      switch (id) {
+        case 'folder':
+          this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName() });
+          break;
+        case 'text':
+          this.#ask({
+            kind: 'createFile',
+            folder,
+            folderName: this.#folderName(),
+            ...(s?.unregistered ? { newPath: true } : {}),
+          });
+          break;
+        case 'upload':
+          this.querySelector<HTMLInputElement>('input.efs-upload-input')?.click();
+          break;
+        case 'poll':
+          this.#startPoll(folder, s);
+          break;
+      }
+    };
+    // One action: a button of its own ("Start a poll"), not a menu of one.
+    const [only] = creates;
+    if (creates.length === 1 && only && !(only.id === 'folder' && noFolder)) {
+      return html`<wa-button
+        size="s"
+        variant="brand"
+        class=${`efs-add efs-add-only ${CREATE_CLASS[only.id] ?? ''}`}
+        @click=${() => run(only.id)}
+        ><span slot="start">${appIcon(only.icon)}</span>${t(only.label)}</wa-button
+      >`;
+    }
     return html`<wa-dropdown
       class="efs-add-menu"
       @wa-select=${(event: CustomEvent<{ item: HTMLElement & { value?: string } }>) => {
@@ -1084,49 +1183,25 @@ export class EfsFilesListing extends EfsElement {
           event.preventDefault();
           return;
         }
-        switch (item.value) {
-          case 'folder':
-            this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName() });
-            break;
-          case 'file':
-            this.#ask({
-              kind: 'createFile',
-              folder,
-              folderName: this.#folderName(),
-              ...(s?.unregistered ? { newPath: true } : {}),
-            });
-            break;
-          case 'upload':
-            this.querySelector<HTMLInputElement>('input.efs-upload-input')?.click();
-            break;
-          case 'poll':
-            this.#startPoll(folder, s);
-            break;
-        }
+        if (item.value) run(item.value);
       }}
     >
       <wa-button slot="trigger" size="s" variant="brand" with-caret class="efs-add"
         ><span slot="start">${appIcon('plus')}</span>${t('files.add.button')}</wa-button
       >
-      <wa-dropdown-item
-        value="folder"
-        class="efs-new-folder"
-        ?data-unavailable=${noFolder}
-        ><span slot="icon">${appIcon('folder-plus')}</span>${t('files.new.folder')}${
-          noFolder
-            ? html`<span class="efs-add-reason efs-no-new-folder">${t('files.path.noNewFolder')}</span>`
-            : nothing
-        }</wa-dropdown-item
-      >
-      <wa-dropdown-item value="file" class="efs-new-file"
-        ><span slot="icon">${appIcon('file')}</span>${t('files.new.textFile')}</wa-dropdown-item
-      >
-      <wa-dropdown-item value="upload" class="efs-upload"
-        ><span slot="icon">${appIcon('upload')}</span>${t('files.new.upload')}</wa-dropdown-item
-      >
-      <wa-dropdown-item value="poll" class="efs-start-poll"
-        ><span slot="icon">${appIcon('check-to-slot')}</span>${t('files.pollStart.action')}</wa-dropdown-item
-      >
+      ${creates.map((c) => {
+        const unavailable = c.id === 'folder' && noFolder;
+        return html`<wa-dropdown-item
+          value=${c.id}
+          class=${CREATE_CLASS[c.id] ?? ''}
+          ?data-unavailable=${unavailable}
+          ><span slot="icon">${appIcon(c.icon)}</span>${t(c.label)}${
+            unavailable
+              ? html`<span class="efs-add-reason efs-no-new-folder">${t('files.path.noNewFolder')}</span>`
+              : nothing
+          }</wa-dropdown-item
+        >`;
+      })}
     </wa-dropdown>`;
   }
 
@@ -1202,6 +1277,8 @@ export class EfsFilesListing extends EfsElement {
         ? pendingCreates(this.host.saving.saves.get(), key, s.rows, unsettled)
         : [];
       const unsaved = this.#unsavedNewFiles(folder);
+      const view = this.#view();
+      const shownRows = visibleEntries(view, entriesOf(s.rows), this.#also.get()).map((e) => e.row);
       const restoreAsk = removedSave
         ? removedSave.other
           ? { kind: 'unhide' as const, entries: removedSave.entries.map((e) => e.entry) }
@@ -1261,18 +1338,19 @@ export class EfsFilesListing extends EfsElement {
             : nothing
         }
         ${
-          s.rows.length > 0 || creating.length > 0 || unsaved.length > 0
+          shownRows.length > 0 || creating.length > 0 || unsaved.length > 0
             ? html`<ul
               class="efs-entries"
-              data-layout=${this.host.folderView.get().layout}
-              aria-label=${t('files.list.title')}
+              data-layout=${view.layout === 'grid' ? 'icons' : view.layout === 'rows' ? this.host.folderView.get().layout : 'list'}
+              data-view=${view.id}
+              aria-label=${t(view.label)}
             >
               ${repeat(
-                sortRows(s.rows, this.#sort.get(), nameCollator(this.host.translator.locale)),
+                sortRows(shownRows, this.#sort.get(), nameCollator(this.host.translator.locale)),
                 // Keyed by entry: a re-read that reorders the rows (a sort, a save's refresh)
                 // keeps each row's elements, and focus, with its own entry.
                 (row) => `${row.name}\u0000${row.admission}`,
-                (row) => this.#row(row, folder, pending, placeLens),
+                (row) => this.#draw(row, folder, pending, placeLens, view),
               )}
               ${unsaved}
               ${creating.map(
@@ -1288,6 +1366,11 @@ export class EfsFilesListing extends EfsElement {
                 </li>`,
               )}
             </ul>`
+            : nothing
+        }
+        ${
+          shownRows.length === 0 && s.rows.length > 0 && creating.length + unsaved.length === 0
+            ? html`<p class="efs-quiet efs-view-empty" role="status">${t(view.empty)}</p>`
             : nothing
         }
         ${
@@ -1373,7 +1456,13 @@ export class EfsFilesListing extends EfsElement {
               >`
             : nothing
       }
-      ${empty ? nothing : html`${this.#sorter()}${this.#filter()}${this.#layoutSwitch()}`}
+      ${
+        empty
+          ? nothing
+          : html`${this.#sorter()}${this.#view().picks === 'unhomed' ? this.#filter() : nothing}${
+              this.#view().layout === 'rows' ? this.#layoutSwitch() : nothing
+            }`
+      }
       ${
         folder && author
           ? html`<wa-switch

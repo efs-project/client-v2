@@ -388,3 +388,29 @@ export function withoutLens(text: string): string | undefined {
     ...(params?.length ? { params } : {}),
   });
 }
+
+/** A link's `;view` (`humanode/;governance`): undefined for none, the root, or no link. */
+export function viewOf(text: string): string | undefined {
+  if (text === '') return undefined;
+  const now = foldNow(() => parse(text));
+  if (now.status !== 'ok' || now.value.status === 'INVALID') return undefined;
+  return now.value.view;
+}
+
+/**
+ * The same link with `view` in its `;view` slot (undefined: none), rebuilt by the SDK. The realm's
+ * root ('', no slot) and a link that won't parse (or waits on the fold) are returned as they are.
+ */
+export function withView(text: string, view: string | undefined): string {
+  if (text === '') return text;
+  const now = foldNow(() => parse(text));
+  if (now.status !== 'ok' || now.value.status === 'INVALID') return text;
+  const p = now.value;
+  if (p.view === view) return text;
+  const { app, params } = p;
+  return link(p.target as LinkTarget, {
+    ...(app ? { app } : {}),
+    ...(view ? { view } : {}),
+    ...(params?.length ? { params } : {}),
+  });
+}

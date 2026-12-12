@@ -63,7 +63,7 @@ export interface SelectedContext {
   /** The general Preview, already mounted: it reads and shows the route's link. */
   preview(): unknown;
   /** Hands on what a setting poll decided here (the look, the front page: SettingSinks). */
-  decided(decides: string, outcome: SettingOutcome | undefined, mine: boolean): void;
+  decided(decides: PollDecides, outcome: SettingOutcome | undefined, mine: boolean): void;
   /** Where comment threads are read and planned (thread-source.ts). */
   readonly threads: ThreadSourceLoader | undefined;
 }
