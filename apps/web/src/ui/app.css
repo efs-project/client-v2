@@ -843,12 +843,12 @@ efs-lens-control {
   cursor: grab;
 }
 
+/* The account, as a person (ui/person-element.ts): its name ends in an ellipsis itself. Room for
+   a name and its address; where the row has less, the buttons take the next line. */
 .efs-lens-name {
-  flex: 1 1 6rem;
+  display: flex;
+  flex: 1 1 12rem;
   min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .efs-lens-row-actions {
@@ -2511,4 +2511,73 @@ a.efs-poll-label:hover {
   margin: 0;
   font-family: var(--wa-font-family-code);
   font-size: var(--wa-font-size-xs);
+}
+
+/* A person (ui/person-element.ts): Web Awesome's avatar at the side, the name, the short address
+   under it. Sizes by its own attribute; a folder theme's tokens reach it like any WA component. */
+efs-person {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  vertical-align: middle;
+}
+
+.efs-person-body {
+  min-inline-size: 0;
+}
+
+.efs-person-avatar {
+  --size: 1.25rem;
+  flex: none;
+  overflow: hidden;
+}
+
+efs-person:not([size="inline"]) .efs-person-avatar {
+  --size: 2.25rem;
+}
+
+efs-person[size="large"] .efs-person-avatar {
+  --size: 3rem;
+}
+
+.efs-person-avatar > [slot="icon"],
+.efs-person-picture {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.efs-person-text {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  line-height: var(--wa-line-height-condensed);
+}
+
+.efs-person-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+efs-person:not([size="inline"]) .efs-person-name {
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+efs-person[size="large"] .efs-person-name {
+  font-size: var(--wa-font-size-l);
+}
+
+.efs-person-address {
+  white-space: nowrap;
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xs);
+  color: var(--wa-color-text-quiet);
+}
+
+.efs-person-full {
+  font-family: var(--wa-font-family-code);
+  overflow-wrap: anywhere;
 }
