@@ -166,7 +166,7 @@ test('Go back to this version: on an earlier revision of your own only; one bind
     await expect(history(page).locator('[data-reading]')).toHaveCount(0);
     await expect(historyRows(page)).toHaveCount(2);
     const mine = historyRows(page).nth(0);
-    await expect(mine).toContainText(new RegExp(`\\b${'Mine one.\n'.length}\\W+byte\\b`));
+    await expect(mine).toContainText(new RegExp(`\\b${'Mine one.\n'.length}\\W+bytes\\b`));
     await expect(mine.locator('wa-button.efs-history-back')).toHaveCount(1);
     await expect(
       mine.locator('wa-button.efs-history-back').getByRole('button'),

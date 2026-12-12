@@ -50,8 +50,8 @@ test('Earlier revisions: the revisions this version was edited from, newest firs
     await settled(page);
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).nth(0)).toContainText(/Revision\W+0x/);
-    await expect(rows(page).nth(0)).toContainText(/\b8\W+byte\b/);
-    await expect(rows(page).nth(1)).toContainText(new RegExp(`\\b${SEEDED.length}\\W+byte\\b`));
+    await expect(rows(page).nth(0)).toContainText(/\b8\W+bytes\b/);
+    await expect(rows(page).nth(1)).toContainText(new RegExp(`\\b${SEEDED.length}\\W+bytes\\b`));
     await expect(section(page).locator('.efs-history-end')).toHaveText(
       "That's the first revision.",
     );

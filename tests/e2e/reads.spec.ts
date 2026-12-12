@@ -147,7 +147,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     await expect(preview(page)).toContainText(
       'Contents verified against the published fingerprint',
     );
-    await expect(preview(page)).toContainText(/\b18\W+byte\b/);
+    await expect(preview(page)).toContainText(/\b18\W+bytes\b/);
     const downloading = page.waitForEvent('download');
     await press(preview(page).getByRole('button', { name: 'Save a copy' }));
     expect((await downloading).suggestedFilename()).toMatch(/^efs-[0-9a-f]{12}\.txt$/);
