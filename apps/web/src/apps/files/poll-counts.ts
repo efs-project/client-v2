@@ -22,6 +22,7 @@ import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts'
 import { onPageReturn } from './page-return.ts';
 import {
   type BiomapperModule,
+  basisForCount,
   elsewhereOf,
   loadBiomapper,
   type PollView,
@@ -226,7 +227,7 @@ export class PollCounts {
           const elsewhere = elsewhereOf(open.poll.countChain, readers, ask.networks);
           // Counted at the block its label was read at: one block of the count chain per poll, and no
           // second "latest" read for it.
-          const basis = open.countBasis ?? open.basis;
+          const basis = basisForCount(open, open.poll.countChain.chainId);
           return { tracked, poll: open.poll, count: elsewhere?.reader, basis };
         } catch (error) {
           if (signal.aborted) return undefined;
@@ -251,7 +252,7 @@ export class PollCounts {
             signal,
             ...(ask.voter ? { voter: ask.voter as never } : {}),
             ...(o.count ? { count: o.count } : {}),
-            basis: o.basis,
+            ...(o.basis ? { basis: o.basis } : {}),
           });
           o.tracked.read.set({ phase: 'counted', poll: o.poll, result });
         } catch (error) {

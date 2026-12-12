@@ -39,7 +39,7 @@ export interface ThemeOptions {
 
 export interface Theme {
   readonly sheet: CSSStyleSheet;
-  /** Rules and declarations left out (said quietly: "parts of this theme were left out"). */
+  /** Excludes CSS motion suppressed by preference: that is not a theme safety warning. */
   readonly dropped: number;
 }
 
@@ -81,7 +81,6 @@ export async function buildTheme(text: string, o: ThemeOptions): Promise<Theme> 
       const priority = style.getPropertyPriority(name);
       if (o.reducedMotion && motionProperty(name)) {
         style.removeProperty(name);
-        dropped++;
         continue;
       }
       const verdict = declarationVerdict(name, value);
@@ -169,7 +168,6 @@ export async function buildTheme(text: string, o: ThemeOptions): Promise<Theme> 
       if (ruleIs(rule, 'CSSKeyframesRule')) {
         if (o.reducedMotion) {
           remove(i);
-          dropped++;
           continue;
         }
         const k = rule as CSSKeyframesRule;

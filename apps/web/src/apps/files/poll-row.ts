@@ -18,7 +18,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
 import { type PollCounts, type RowAsk, type RowRead, rowKey } from './poll-counts.ts';
-import { gateCopy } from './poll-model.ts';
+import { gateCopy, voterFor } from './poll-model.ts';
 import { type PollDecides, pollWords } from './polls.ts';
 
 let rows = 0;
@@ -129,7 +129,8 @@ export class EfsFilesPollRow extends EfsElement {
     const poll = 'poll' in read ? read.poll : undefined;
     const result =
       read.phase === 'counted' && read.result.status === 'PRESENT' ? read.result : undefined;
-    const vote = result?.voter?.vote.voted ? result.voter.vote : undefined;
+    const mine = result && voterFor(result, this.#want?.voter);
+    const vote = mine?.vote.voted ? mine.vote : undefined;
     const copy = poll ? gateCopy(poll.gate) : undefined;
     const icon = this.decides ? SETS_ICON[this.decides] : 'check-to-slot';
     return html`<button

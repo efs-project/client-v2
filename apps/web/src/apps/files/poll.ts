@@ -16,8 +16,7 @@
 //   (folder-view.ts), and shows the front page in place of the README.
 // - A vote is one plain call outside the save journal (the SDK's planVote, then sendVote with the
 //   wallet, once, after the person reviewed it with its cost). Voting is off while a vote is in
-//   flight, and after SUBMITTED or AMBIGUOUS until "Check again" has read the account's vote: never
-//   sent again by itself.
+//   flight, and until the count shows this account's requested change. Never resent by a read.
 // - "Verify with Humanode" is a plain link to the app the SDK lists for this chain, opened only by
 //   the person's click; this page never contacts it.
 // - A refused or unknown eligibility is read again by "Check again" and when the person comes back
@@ -38,7 +37,13 @@
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FileRef, ParentRef } from '@efs/sdk/files';
-import type { CountReader, OpenedPoll, VotePlanResult } from '@efs/sdk/integrations/biomapper';
+import type {
+  CountReader,
+  OpenedPoll,
+  VotePlan,
+  VotePlanResult,
+  VoteSendResult,
+} from '@efs/sdk/integrations/biomapper';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
@@ -58,6 +63,7 @@ import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import {
   askedBy,
   type BiomapperModule,
+  basisForCount,
   countedOn,
   countNetworkName,
   type Elsewhere,
@@ -71,6 +77,7 @@ import {
   pollFacts,
   pollNotice,
   readerConfigs,
+  reflectsVote,
   reviewWhat,
   rulesLine,
   type SendOutcome,
@@ -81,6 +88,7 @@ import {
   shownCoins,
   totalLine,
   viewOfOpen,
+  voterFor,
   voterOffer,
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
@@ -98,6 +106,23 @@ interface Planned {
   readonly subject: string;
   readonly elsewhere: Elsewhere | undefined;
 }
+
+// In memory for this tab, across panel changes. A second click or an old tally must not
+// release a paid action. A page reload still requires checking the wallet's history.
+interface PendingVote {
+  readonly plan: VotePlan;
+  readonly floor: bigint;
+  readonly outcome: SendOutcome;
+  readonly receipt: Extract<VoteSendResult, { status: 'COMMITTED' }> | undefined;
+  readonly network: string | undefined;
+  readonly before: number | undefined;
+  readonly sending?: true;
+}
+const PENDING = new WeakMap<AppHost['saving'], Map<string, PendingVote>>();
+// A response may arrive after the panel that asked for it has gone away.
+const replies = new EventTarget();
+const voteKey = (chain: number, poll: string, account: string) =>
+  `${chain}:${poll}:${account.toLowerCase()}`;
 
 /** Counts poll elements, for unique heading ids. */
 let polls = 0;
@@ -127,6 +152,8 @@ type Action =
        * what it did ("The front page is now …"), from the read that followed it.
        */
       readonly effectFrom?: number;
+      /** Drop an observed effect when a later read no longer supports it. */
+      readonly observed?: Pick<PendingVote, 'plan' | 'floor'> & { winner: number };
     };
 
 /** Sent on `document` by the Selected item's panel each time it has read its poll. */
@@ -191,8 +218,6 @@ export class EfsFilesPoll extends EfsElement {
   /** The poll's marks as last shown, for its thread (#thread). */
   #threadAt: { readonly mark: MarkContext | undefined } | undefined;
   #action = state<Action>({ phase: 'idle' });
-  /** After SUBMITTED or AMBIGUOUS: that poll's subject, with no vote there until a fresh read. */
-  #locked = state<string | undefined>(undefined);
   #mod: BiomapperModule | undefined;
   /** The full read in flight (first read, Try again, after a vote, another poll or voter). */
   #run: AbortController | undefined;
@@ -238,6 +263,7 @@ export class EfsFilesPoll extends EfsElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.#returns = new AbortController();
+    replies.addEventListener('reply', this.#onReply, { signal: this.#returns.signal });
     onPageReturn(this.#returns.signal, this.#onReturn);
     document.addEventListener(POLL_COUNTED_EVENT, this.#onCounted);
     document.addEventListener(POLL_READ_EVENT, this.#onPanelRead);
@@ -356,6 +382,7 @@ export class EfsFilesPoll extends EfsElement {
       this.#confirmed = undefined;
     } else if (outcomeGoes(this.#action.get().phase, wasVoter, voter)) {
       // Another account: what was said to the one before isn't said to it.
+      this.#confirmed = undefined;
       this.#setAction({ phase: 'idle' });
     }
     // Another poll or Lens: its last winner is not this read's to keep (keepsLastWinner). It is
@@ -450,8 +477,10 @@ export class EfsFilesPoll extends EfsElement {
     if (other || open.status !== 'PRESENT')
       return other ?? { phase: 'unavailable', status: open.status };
     const elsewhere = elsewhereOf(open.poll.countChain, readers, networks);
+    const basis = basisForCount(open, open.poll.countChain.chainId);
     const result = await mod.pollResult(efs, open.poll, {
       signal,
+      ...(basis ? { basis } : {}),
       ...(voter ? { voter: voter as never } : {}),
       ...(elsewhere ? { count: elsewhere.reader } : {}),
     });
@@ -468,7 +497,7 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   /** Reads the poll and its count again (the first read, Try again, after a vote). */
-  async #read(o: { unlock?: boolean } = {}): Promise<void> {
+  async #read(): Promise<void> {
     this.#run?.abort();
     this.#soft?.abort();
     this.#soft = undefined;
@@ -491,9 +520,7 @@ export class EfsFilesPoll extends EfsElement {
     try {
       const view = await this.#fetch(efs, file, run.signal);
       if (run.signal.aborted) return;
-      if (this.#settle(view)) return;
-      if (view.phase !== 'shown') return;
-      if (o.unlock && this.#locked.get() === file.subject) this.#locked.set(undefined);
+      this.#settle(view);
     } catch (error) {
       if (run.signal.aborted) return;
       console.error(error);
@@ -519,7 +546,10 @@ export class EfsFilesPoll extends EfsElement {
     if (!efs || !file || v.phase !== 'shown' || v.result.status !== 'PRESENT') return;
     // A full read is on its way, or this re-read already is (one per return).
     if (this.#run || (this.#soft && why === 'return')) return;
-    if (this.#isLocked()) return;
+    if (this.#isLocked()) {
+      if (why === 'return') await this.#read();
+      return;
+    }
     if (this.#acting()) {
       this.#rereadAfter = true;
       return;
@@ -588,14 +618,6 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   #outcome: SettingOutcome | undefined;
-  /**
-   * The poll this person is voting on, changing or taking back a vote in (set when it is sent): a
-   * new winner a read shows from then on is theirs (onOutcome `mine`), whichever read it is (one
-   * landing mid-send, or the read after; another account or the wallet's switch may start it).
-   * Cleared by the first read that shows a change, the first read settled once the vote is over,
-   * or a vote that sent nothing.
-   */
-  #mineNext: string | undefined;
 
   /**
    * Shows a read's view and hands on its outcome; true when it kept the last winner instead (PM
@@ -604,6 +626,19 @@ export class EfsFilesPoll extends EfsElement {
    * says replaces what was shown at once.
    */
   #settle(view: PollView): boolean {
+    const previous = this.#view.get();
+    if (
+      previous.phase === 'shown' &&
+      view.phase === 'shown' &&
+      (previous.poll.pollId !== view.poll.pollId ||
+        previous.poll.countChain.chainId !== view.poll.countChain.chainId)
+    ) {
+      // A new revision at this file is not necessarily the same ballot.
+      this.#sending?.abort();
+      this.#sending = undefined;
+      this.#confirmed = undefined;
+      this.#setAction({ phase: 'idle' });
+    }
     // Only a setting poll keeps its winner (a plain poll decides nothing): it says a failure.
     const last = this.decides !== undefined ? this.#outcome : undefined;
     const next = nextOutcome(last, view, () => void this.#read());
@@ -631,9 +666,7 @@ export class EfsFilesPoll extends EfsElement {
       )
         this.counts?.note(this.file.subject, null);
     }
-    // This person's own vote on this poll (#mineNext): a change it shows is theirs.
-    const mine = this.#mineNext !== undefined && this.#mineNext === this.file?.subject;
-    if (!sameOutcome(next.outcome, this.#outcome) || !this.#acting()) this.#mineNext = undefined;
+    const mine = this.counts !== undefined && view.phase === 'shown' && this.#reconcile(view);
     this.#setOutcome(next.outcome, mine);
     return next.kept;
   }
@@ -650,6 +683,14 @@ export class EfsFilesPoll extends EfsElement {
     choice: number | 'retract',
     trigger?: EventTarget | null,
   ): Promise<void> {
+    if (this.#isLocked() || this.#acting()) return;
+    const current = this.#view.get();
+    if (
+      current.phase !== 'shown' ||
+      current.poll !== poll ||
+      !voterFor(current.result, this.#voter())
+    )
+      return;
     this.#trigger = trigger instanceof HTMLElement ? trigger : undefined;
     const elsewhere = this.#shownElsewhere();
     const subject = this.file?.subject;
@@ -671,7 +712,8 @@ export class EfsFilesPoll extends EfsElement {
       this.#rereadAfter = true;
     }
     this.#recheck.set('idle');
-    this.#setAction({ phase: 'planning' });
+    const planning = { phase: 'planning' } as const;
+    this.#setAction(planning);
     try {
       this.#mod ??= await loadBiomapper();
       const account = from as never;
@@ -681,7 +723,11 @@ export class EfsFilesPoll extends EfsElement {
           ? await this.#mod.planRetract(efs, { account, poll }, o)
           : await this.#mod.planVote(efs, { account, poll, choice }, o);
       // Planned for a poll no longer shown (another folder opened meanwhile): no review for it.
-      if (!this.#still(subject)) return;
+      if (!this.#still(subject) || this.#action.get() !== planning) return;
+      if (this.#voter() !== from.toLowerCase()) {
+        this.#setAction({ phase: 'idle' });
+        return;
+      }
       switch (r.status) {
         case 'PLANNED':
           this.#setAction(
@@ -723,7 +769,7 @@ export class EfsFilesPoll extends EfsElement {
       }
     } catch (error) {
       console.error(error);
-      if (this.#still(subject))
+      if (this.#still(subject) && this.#action.get() === planning)
         this.#setAction({ phase: 'said', message: 'files.poll.planUnknown', variant: 'neutral' });
     }
   }
@@ -743,7 +789,20 @@ export class EfsFilesPoll extends EfsElement {
   async #send(planned: Planned): Promise<void> {
     const { result, subject, elsewhere } = planned;
     const plan = result.plan;
-    if (!this.#still(subject)) return;
+    const still = () => {
+      const view = this.#view.get();
+      return (
+        this.#still(subject) &&
+        this.#voter() === plan.account.toLowerCase() &&
+        view.phase === 'shown' &&
+        view.poll.pollId === plan.pollId &&
+        view.poll.countChain.chainId === plan.chainId
+      );
+    };
+    if (!still()) {
+      this.#setAction({ phase: 'idle' });
+      return;
+    }
     // The vote goes where it was planned to be counted, by the reader it was planned with.
     if (!sendsWherePlanned(plan.chainId, elsewhere, this.#filesChain())) {
       this.#setAction({ phase: 'said', message: 'files.poll.planStale', variant: 'warning' });
@@ -752,12 +811,12 @@ export class EfsFilesPoll extends EfsElement {
     let wallet: CallWallet | undefined;
     if (elsewhere) {
       const got = await walletOnCountChain(this.host.saving, elsewhere, {
-        still: () => this.#still(subject),
+        still,
         onSwitching: () => this.#setAction({ phase: 'switching', network: elsewhere.network }),
       });
       // The person moved to another poll or closed this one while their wallet was asked: nothing
       // more is done for it, and nothing is written over the poll shown now.
-      if (got.status === 'GONE' || !this.#still(subject)) return;
+      if (got.status === 'GONE' || !still()) return;
       if (got.status === 'SAID') {
         this.#setAction({
           phase: 'said',
@@ -778,28 +837,53 @@ export class EfsFilesPoll extends EfsElement {
       this.#setAction({ phase: 'said', message: 'files.poll.walletChanged', variant: 'warning' });
       return;
     }
-    // From here, a read that shows a new winner (one landing mid-send, or the read after it) is
-    // this person's own change (#mineNext).
-    this.#mineNext = subject;
+    const key = voteKey(plan.chainId, plan.pollId, plan.account);
+    const pending = PENDING.get(this.host.saving) ?? new Map<string, PendingVote>();
+    PENDING.set(this.host.saving, pending);
+    if (pending.has(key)) {
+      this.#setAction({ phase: 'idle' });
+      await this.#read();
+      return;
+    }
     // The leader as the person saw it when they sent: what the vote did is said against it.
     const shown = this.#view.get();
-    const leaderBefore =
-      shown.phase === 'shown' && shown.result.status === 'PRESENT'
-        ? shown.result.winner.index
-        : undefined;
+    if (
+      shown.phase !== 'shown' ||
+      shown.poll.pollId !== plan.pollId ||
+      shown.poll.countChain.chainId !== plan.chainId
+    ) {
+      this.#setAction({ phase: 'said', message: 'files.poll.planStale', variant: 'warning' });
+      return;
+    }
+    const leaderBefore = shown.result.status === 'PRESENT' ? shown.result.winner.index : undefined;
     this.#setAction({ phase: 'sending' });
     let outcome: SendOutcome;
+    let receipt: PendingVote['receipt'];
     // Ends the receipt wait when the person leaves this poll (never the wallet's prompt: the SDK
     // keeps the signal from the wallet). Once the wallet has answered, an abort is SUBMITTED with
     // the hash, never a throw (sdk-v2 9130aa8).
     const sending = new AbortController();
     this.#sending = sending;
+    // The panel can be closed and reopened while the wallet is still answering.
+    const attempt = {
+      plan,
+      floor: result.basis.blockNumber + 1n,
+      before: leaderBefore,
+      network: elsewhere?.network,
+    };
+    pending.set(key, {
+      ...attempt,
+      sending: true,
+      receipt: undefined,
+      outcome: { message: 'files.poll.sending', variant: 'neutral', locked: true, reread: false },
+    });
     try {
       this.#mod ??= await loadBiomapper();
       const r = await this.#mod.sendVote(efs, wallet.provider, plan, {
         signal: sending.signal,
         ...(elsewhere ? { count: elsewhere.reader } : {}),
       });
+      if (r.status === 'COMMITTED') receipt = r;
       outcome = sendOutcome(r, plan.action, elsewhere?.network);
     } catch (error) {
       // The SDK answers every send the wallet has seen with a result (the hash once it has one);
@@ -812,10 +896,22 @@ export class EfsFilesPoll extends EfsElement {
         locked: true,
       };
     }
-    if (this.#sending === sending) this.#sending = undefined;
-    if (outcome.locked) this.#locked.set(subject);
-    // The person moved to another poll meanwhile: this outcome isn't about the one shown.
-    if (!this.#still(subject)) return;
+    const here = this.#sending === sending;
+    if (here) this.#sending = undefined;
+    const present = here && still();
+    if (outcome.locked || !present)
+      pending.set(key, {
+        ...attempt,
+        floor: receipt?.blockNumber ?? attempt.floor,
+        receipt,
+        outcome,
+      });
+    else pending.delete(key);
+    if (!present) {
+      if (here) this.#setAction({ phase: 'idle' });
+      replies.dispatchEvent(new CustomEvent('reply', { detail: key }));
+      return;
+    }
     this.#setAction({
       phase: 'said',
       message: outcome.message,
@@ -823,31 +919,7 @@ export class EfsFilesPoll extends EfsElement {
       variant: outcome.variant,
       ...(outcome.txHash ? { txHash: outcome.txHash } : {}),
     });
-    if (outcome.reread) {
-      await this.#read();
-      // Whoever else shows this poll reads it again: the place's rows (poll-counts.ts) and the
-      // settings service's hidden reader (entry.ts settingReader). One event, one name.
-      this.dispatchEvent(
-        new CustomEvent(POLL_COUNTED_EVENT, { bubbles: true, composed: true, detail: subject }),
-      );
-      // Counted and read back: what it did, against the leader when it was sent. Only while the
-      // same outcome is still said for this poll (another action or poll since says its own).
-      const said = this.#action.get();
-      const read = this.#view.get();
-      if (
-        outcome.variant === 'success' &&
-        leaderBefore !== undefined &&
-        this.#still(subject) &&
-        said.phase === 'said' &&
-        said.message === outcome.message &&
-        read.phase === 'shown' &&
-        read.result.status === 'PRESENT' &&
-        !this.#stale.get()
-      )
-        this.#setAction({ ...said, effectFrom: leaderBefore });
-    }
-    // Nothing sent, or nothing to read: no later read is the person's own change.
-    else this.#mineNext = undefined;
+    if (outcome.reread) await this.#read();
     await this.updateComplete;
     this.#refocus();
   }
@@ -987,16 +1059,13 @@ export class EfsFilesPoll extends EfsElement {
       action.phase === 'review' ||
       action.phase === 'switching' ||
       action.phase === 'sending';
-    const offer =
-      result.status === 'PRESENT' && result.voter
-        ? voterOffer(poll.gate, result.voter.eligibility)
-        : undefined;
-    const canVote = this.#canVote(elsewhere) && offer?.vote !== false;
+    const mine = voterFor(result, this.#voter());
+    const canVote =
+      this.#canVote(elsewhere) && !!mine && voterOffer(poll.gate, mine.eligibility).vote;
     const counted = countedOn(poll.countChain, this.#filesChain(), this.#networks());
     // No code at the poll's counter (the SDK read it: null), so no votes yet and none to cast: say
     // so, with no Try again and no Connect, rather than "couldn't read the votes".
     const notDeployed = result.status !== 'PRESENT' && poll.counter?.codehash === null;
-    const mine = result.status === 'PRESENT' ? result.voter : undefined;
     const myChoice = mine?.vote.voted ? mine.vote.choice : undefined;
     const subject = this.file?.subject ?? '';
     const choices =
@@ -1244,8 +1313,9 @@ export class EfsFilesPoll extends EfsElement {
           >${t(a.status === 'WRONG_CHAIN' ? 'files.poll.switch' : 'files.poll.connect')}</wa-button
         >
       </div>`;
-    if (result.status !== 'PRESENT' || !result.voter) return nothing;
-    const { vote, eligibility } = result.voter;
+    const mine = voterFor(result, this.#voter());
+    if (!mine) return nothing;
+    const { vote, eligibility } = mine;
     const offer = voterOffer(poll.gate, eligibility);
     const app = offer.verify ? this.#mod?.biomapperChain(poll.poll.count.chainId)?.app : undefined;
     const recheck = this.#recheck.get();
@@ -1377,10 +1447,7 @@ export class EfsFilesPoll extends EfsElement {
                   <wa-button
                     size="s"
                     class="efs-poll-check"
-                    @click=${() => {
-                      this.#setAction({ phase: 'idle' });
-                      void this.#read({ unlock: true });
-                    }}
+                    @click=${() => void this.#read()}
                     >${t('files.poll.checkAgain')}</wa-button
                   >
                 </div>`
@@ -1391,9 +1458,82 @@ export class EfsFilesPoll extends EfsElement {
     </div>`;
   }
 
+  #onReply = (event: Event): void => {
+    const view = this.#view.get();
+    const voter = this.#voter();
+    if (!this.counts || !voter || view.phase !== 'shown' || this.#acting()) return;
+    const key = voteKey(view.poll.countChain.chainId, view.poll.pollId, voter);
+    if (key !== (event as CustomEvent<string>).detail) return;
+    const item = PENDING.get(this.host.saving)?.get(key);
+    if (!item || item.sending) return;
+    this.#reconcile(view);
+    if (item.outcome.reread) void this.#read();
+  };
+
   #isLocked(): boolean {
-    const locked = this.#locked.get();
-    return locked !== undefined && locked === this.file?.subject;
+    const view = this.#view.get();
+    const voter = this.#voter();
+    if (!this.counts || !voter || view.phase !== 'shown') return false;
+    return (
+      PENDING.get(this.host.saving)?.has(
+        voteKey(view.poll.countChain.chainId, view.poll.pollId, voter),
+      ) ?? false
+    );
+  }
+
+  #reconcile(view: Extract<PollView, { phase: 'shown' }>): boolean {
+    const voter = this.#voter();
+    if (!voter || this.#acting()) return false;
+    const key = voteKey(view.poll.countChain.chainId, view.poll.pollId, voter);
+    const pending = PENDING.get(this.host.saving);
+    const item = pending?.get(key);
+    if (!item) {
+      const action = this.#action.get();
+      if (action.phase === 'said' && action.observed) {
+        const { plan, floor, winner } = action.observed;
+        if (
+          view.result.status !== 'PRESENT' ||
+          view.result.winner.index !== winner ||
+          !reflectsVote(plan, floor, view.result)
+        )
+          this.#setAction({ phase: 'idle' });
+      }
+      return false;
+    }
+    const { plan, floor, outcome, receipt, network, before } = item;
+    if (!outcome.locked) {
+      // A detached request was rejected or reverted. Show it once, including any fee/hash.
+      pending?.delete(key);
+      this.#setAction({ phase: 'said', ...outcome });
+      return false;
+    }
+    if (
+      item.sending ||
+      view.result.status !== 'PRESENT' ||
+      !reflectsVote(plan, floor, view.result)
+    ) {
+      this.#setAction({ phase: 'said', ...outcome });
+      return false;
+    }
+    pending?.delete(key);
+    // For a lost wallet response we know only the choice on record, not which send did it.
+    const said = receipt
+      ? sendOutcome(receipt, plan.action, network, true)
+      : { ...outcome, message: 'files.poll.observed' as const, variant: 'neutral' as const };
+    this.#setAction({
+      phase: 'said',
+      ...said,
+      observed: { plan, floor, winner: view.result.winner.index },
+      ...(receipt && before !== undefined ? { effectFrom: before } : {}),
+    });
+    this.dispatchEvent(
+      new CustomEvent(POLL_COUNTED_EVENT, {
+        bubbles: true,
+        composed: true,
+        detail: this.file?.subject,
+      }),
+    );
+    return receipt !== undefined;
   }
 
   /** Focus back on the button that opened the review, or on the poll's heading if it's gone. */
@@ -1472,7 +1612,7 @@ export class EfsFilesPoll extends EfsElement {
         ${what ? html`<p class="efs-poll-review-what">${t(what.id, what.values)}</p>` : nothing}
         <p class="efs-poll-review-gate">${this.#mark(copy, t, 'efs-poll-mark-review')} ${t(copy.line)}</p>
         <p class="efs-poll-review-public">${publicLine}</p>
-        <p class="efs-poll-cost">${costLine}</p>
+        <p class="efs-poll-cost">${planned.result.plan.chainId === 5234 ? html`<strong>${t('files.poll.review.humanode')}</strong> ` : nothing}${costLine}</p>
         ${
           switchFirst && elsewhere
             ? html`<p class="efs-poll-review-switch">

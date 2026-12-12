@@ -192,17 +192,18 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       // The network named exactly as the header names it (one source: networkName).
       const name = await headerName(page);
       expect(name).toBe(LABEL);
-      await expect(thread(page).locator('.efs-comment-public')).toContainText(
-        `A comment is public and permanent: it's recorded on`,
-      );
-      await expect(thread(page).locator('.efs-comment-public')).toContainText(name);
+      const warning = thread(page).locator('.efs-comment-public');
+      await expect(warning).toContainText(name);
+      await expect(warning).toContainText(/public.*address/i);
+      await expect(warning).toContainText(/copies.*reset/i);
+      await expect(warning).not.toContainText(/permanent/i);
       await shot(page, 'thread-composer-1440');
       chain.step(
         'Type the comment (counted in bytes), then connect as anvil #6: the poll reads again, the text stays',
       );
 
       // The review: the text as plain text, where it goes, that it registers the thread (the
-      // first comment), what it publishes, and that it is public and permanent.
+      // first comment), what it publishes, and what remains public even after a reset.
       await press(reviewButton(page));
       await expect(dialog(page)).toHaveAttribute('open', '');
       await expect(dialog(page).locator('.efs-comment-review-where')).toContainText(
@@ -213,7 +214,11 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       await expect(dialog(page).locator('.efs-comment-review-publishes')).toContainText(
         'as a new record',
       );
-      await expect(dialog(page).locator('.efs-comment-review-public')).toContainText(name);
+      const disclosure = dialog(page).locator('.efs-comment-review-public');
+      await expect(disclosure).toContainText(name);
+      await expect(disclosure).toContainText(/public.*0x976e/i);
+      await expect(disclosure).toContainText(/copies.*reset/i);
+      await expect(disclosure).not.toContainText(/permanent/i);
       const before = sends(chain.walletCalls);
       // While the save is in flight (its send held at the wallet), the page comes back into view:
       // every poll reads again. Those reads land before the send is let go, so they read the head

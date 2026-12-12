@@ -4,6 +4,7 @@ import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import {
   askedBy,
+  basisForCount,
   coins,
   countedOn,
   countNetworkName,
@@ -15,6 +16,7 @@ import {
   pollFacts,
   pollNotice,
   readerConfigs,
+  reflectsVote,
   reviewWhat,
   rulesLine,
   sameOutcome,
@@ -24,6 +26,7 @@ import {
   shownCoins,
   totalLine,
   viewOfOpen,
+  voterFor,
   voterOffer,
 } from './poll-model.ts';
 
@@ -453,15 +456,93 @@ describe('reviewWhat', () => {
   });
 });
 
+describe('voter read-back', () => {
+  const plan = {
+    chainId: 5234,
+    pollId: '0xab',
+    account: '0xAb',
+    action: 'vote',
+    choice: 2,
+  } as const;
+  const record = {
+    kind: 'biomapper.pollResult',
+    status: 'PRESENT',
+    source: 'counter',
+    pollId: '0xab',
+    countChain: { chainId: 5234 },
+    basis: {
+      chainId: 5234,
+      blockNumber: 101n,
+      blockHash: '0x01',
+      executionSet: '0x',
+      endpoint: 'fixture',
+    },
+    evidence: { attempts: [], requests: 1 },
+    counts: [1n, 2n, 3n],
+    total: 6n,
+    winner: { index: 2, label: 'Paper', decidedBy: 'votes' },
+    voter: {
+      account: '0xab',
+      eligibility: 'ELIGIBLE',
+      vote: { voted: true, choice: 2, label: 'Paper' },
+    },
+  } as const;
+  it('never supplies a files-chain block for a missing external count block', () => {
+    const basis = { ...record.basis, chainId: 14853 };
+    expect(basisForCount({ basis }, 14853)).toBe(basis);
+    expect(basisForCount({ basis }, 5234)).toBeUndefined();
+    expect(basisForCount({ basis, countBasis: record.basis }, 5234)).toBe(record.basis);
+  });
+  it('leaves a shared tally visible without transferring personal status to a different wallet', () => {
+    expect(voterFor(record, plan.account)).toBe(record.voter);
+    expect(voterFor(record, '0xcd')).toBeUndefined();
+    expect(voterFor(record, undefined)).toBeUndefined();
+  });
+  it('does not announce a receipt before the count chain shows this voter’s choice', () => {
+    expect(reflectsVote(plan, 102n, record)).toBe(false);
+    expect(reflectsVote(plan, 101n, record)).toBe(true);
+    expect(
+      reflectsVote(plan, 101n, {
+        kind: record.kind,
+        status: 'UNKNOWN',
+        evidence: record.evidence,
+        reason: { code: 'RPC_ERROR', retry: 'transient' },
+      }),
+    ).toBe(false);
+    expect(reflectsVote(plan, 101n, { ...record, pollId: '0xbb' })).toBe(false);
+    expect(
+      reflectsVote(plan, 101n, { ...record, basis: { ...record.basis, chainId: 14853 } }),
+    ).toBe(false);
+    expect(
+      reflectsVote(plan, 101n, { ...record, voter: { ...record.voter, account: '0xbc' } }),
+    ).toBe(false);
+    expect(reflectsVote({ ...plan, choice: 0 }, 101n, record)).toBe(false);
+  });
+  it('requires a positive read of no vote to reconcile a take-back', () => {
+    const retract = { ...plan, action: 'retract' } as const;
+    expect(reflectsVote(retract, 100n, record)).toBe(false);
+    const { voter, ...unsigned } = record;
+    expect(reflectsVote(retract, 100n, unsigned)).toBe(false);
+    expect(
+      reflectsVote(retract, 100n, {
+        ...record,
+        voter: { ...voter, vote: { voted: false } },
+      }),
+    ).toBe(true);
+  });
+});
+
 describe('sendOutcome: a vote is never sent again by itself', () => {
   const r = (status: VoteSendResult['status']) => ({ status }) as VoteSendResult;
-  it('COMMITTED and REVERTED read the poll again', () => {
+  it('a receipt alone keeps voting locked while the count catches up', () => {
     expect(sendOutcome(r('COMMITTED'), 'vote')).toMatchObject({
-      message: 'files.poll.done.vote',
+      variant: 'warning',
       reread: true,
-      locked: false,
+      locked: true,
     });
-    expect(sendOutcome(r('COMMITTED'), 'retract').message).toBe('files.poll.done.retract');
+    expect(sendOutcome(r('COMMITTED'), 'retract', undefined, true).message).toBe(
+      'files.poll.done.retract',
+    );
     expect(sendOutcome(r('REVERTED'), 'vote')).toMatchObject({ reread: true, locked: false });
   });
   it('every result after the wallet answered carries its hash, shown with the outcome', () => {
@@ -539,12 +620,12 @@ describe('sendOutcome: a vote is never sent again by itself', () => {
     });
     // Here (no count network): a mismatch is the plain "not sent", never a network named blank.
     expect(sendOutcome(notSent('WALLET_MISMATCH'), 'vote').message).toBe('files.poll.notSent');
-    expect(sendOutcome(r('COMMITTED'), 'vote', 'Humanode')).toMatchObject({
+    expect(sendOutcome(r('COMMITTED'), 'vote', 'Humanode', true)).toMatchObject({
       message: 'files.poll.done.voteElsewhere',
       values: { network: 'Humanode' },
       reread: true,
     });
-    expect(sendOutcome(r('COMMITTED'), 'retract', 'Humanode').message).toBe(
+    expect(sendOutcome(r('COMMITTED'), 'retract', 'Humanode', true).message).toBe(
       'files.poll.done.retractElsewhere',
     );
     // Still never sent again by itself.

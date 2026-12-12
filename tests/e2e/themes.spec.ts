@@ -468,6 +468,7 @@ test.describe('folder themes', () => {
     );
     expect(reduce).toBe(true);
     const still = await applyTheme(page, css, { reducedMotion: reduce });
+    expect(still.dropped).toBe(0); // Honoring reduced motion is not a theme safety warning.
     expect(still.text).not.toContain('@keyframes');
     expect(still.text).not.toMatch(/animation|transition/);
     expect(await inside(page, '.efs-view-item', 'animation-name')).toBe('none');
