@@ -24,6 +24,12 @@
 //     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
 //     --head NAME               the chain's head in the printed links (default: its short name in
 //                               serve:network's presets, else the chain number)
+//     --without-read-set-guard  send even though the deployment document says its execution set has
+//                               no native read-set guard (activation.capabilities bit 0 off);
+//                               refused without it
+//     --finality-timeout-min N  how long a step that landed may take to be final before the run stops,
+//                               saying so (default 10; a step is done only when final, and the next one
+//                               is planned only then)
 //     --count-rpc URL           or EFS_SEED_COUNT_RPC: the chain a Biomapper poll step is counted on
 //                               (Humanode mainnet, 5234), read-only: nothing is ever sent there, a
 //                               vote step is refused, and the counter, gate and BiomapperLog are the
@@ -35,16 +41,29 @@
 //                               refused.
 //
 // Re-running is always safe: what is done is skipped, a save that may have been sent is settled
-// from the journal first, and nothing is sent twice (engine.ts).
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+// from the journal first, what the chain already has is proven and recorded, and nothing is sent
+// twice (engine.ts). Each run that may send first copies the state folder aside, into
+// <state>.backups/<UTC time>/.
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { Journal } from '@efs/sdk/actions';
 import { PRESETS } from '../serve/network-site.ts';
+import { chainCheck, pickPrice } from './chain-check.ts';
 import { baseFolderOf, CURATORS, type CuratorKey, loadSeed, type Seed } from './content.ts';
 import { type CuratorSetup, rpcTo, runSeed, SeedStop } from './engine.ts';
 import { demoKeyFiles, publicDevAddresses, readKey } from './keys.ts';
 import {
+  type CountPins,
   checkCountPins,
   countedOnRefusal,
   countedPollRefusal,
@@ -55,10 +74,58 @@ import {
   pinCheckRefusal,
   readCountGeneration,
 } from './poll/count-pins.ts';
-import { fileProgress, PROGRESS_SCHEMA, type StepRecord } from './progress.ts';
+import {
+  fileProgress,
+  memoryProgress,
+  PROGRESS_SCHEMA,
+  type Progress,
+  type StepRecord,
+} from './progress.ts';
 import { localWallet } from './wallet.ts';
 
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
+/** Sends on a deployment whose execution set has no native read-set guard (FIX 1). */
+export const NO_GUARD_FLAG = 'without-read-set-guard';
+/** What is lost without the read-set guard, in plain words: printed at the stop, in --plan and when sending anyway. */
+export const NO_GUARD_LOSS =
+  "Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head (or lags behind it) can still land, on a chain it never saw, so a record could be sent twice. Other stale saves are refused only late, as reverted transactions with their gas spent.";
+
+/**
+ * Copies the state folder aside before a run that may send (FIX 1, PM 2026-12-11): into
+ * `<state>.backups/<UTC time>/`, folders mode 700 and files mode 600, so a run that goes wrong can
+ * be looked at as it was. The state folder holds progress.json and the two journals (signed
+ * transactions, never a key); keys are refused inside it. Returns where it went, or undefined
+ * when there is no state folder yet.
+ */
+export function backUpState(state: string, now = new Date()): string | undefined {
+  if (!existsSync(state)) return undefined;
+  const stamp = now.toISOString().replace(/[:.]/g, '-');
+  const root = `${resolve(state)}.backups`;
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  chmodSync(root, 0o700);
+  const to = join(root, stamp);
+  const copy = (from: string, into: string) => {
+    mkdirSync(into, { mode: 0o700 });
+    chmodSync(into, 0o700);
+    for (const e of readdirSync(from, { withFileTypes: true })) {
+      const a = join(from, e.name);
+      const b = join(into, e.name);
+      if (e.isDirectory()) copy(a, b);
+      else if (e.isFile()) {
+        copyFileSync(a, b);
+        chmodSync(b, 0o600);
+      }
+    }
+  };
+  copy(state, to);
+  return to;
+}
+
+/** A path inside `dir` (or `dir` itself). */
+const inside = (path: string, dir: string) => {
+  const r = relative(resolve(dir), resolve(path));
+  return r === '' || (!r.startsWith('..') && !r.startsWith('/'));
+};
 export const GAS_SCHEMA = 'efs-seed-gas/1';
 const DEFAULT_CONTENT = resolve(import.meta.dirname, 'content', 'arcade');
 
@@ -349,7 +416,9 @@ export const SEED_OPTIONS = {
   symbol: { type: 'string' },
   head: { type: 'string' },
   'count-rpc': { type: 'string' },
+  'finality-timeout-min': { type: 'string', default: '10' },
   [LIVE_FLAG]: { type: 'boolean', default: false },
+  [NO_GUARD_FLAG]: { type: 'boolean', default: false },
 } as const;
 
 const stop = (message: string, code = 2): never => {
@@ -357,15 +426,38 @@ const stop = (message: string, code = 2): never => {
   process.exit(code);
 };
 
-async function main(): Promise<void> {
-  const { values } = parseArgs({ options: SEED_OPTIONS });
+/**
+ * What a test may put into a run that the command line never can: a wrapper around each curator's
+ * journal and around the progress record (a test stops the process at one of their writes), and a
+ * count chain's pins (tools/seed/poll/count-pins.ts: never from the command line or a pack).
+ */
+export interface CliHooks {
+  readonly journal?: (curator: CuratorKey, journal: Journal) => Journal;
+  readonly progress?: (progress: Progress) => Progress;
+  readonly countPins?: CountPins;
+  /** The gap between the start check's reads again (default 1.5 s). */
+  readonly chainCheckGapMs?: number;
+  /** How long a save still in flight is settled before the run stops (default 10 minutes). */
+  readonly settleTimeoutMs?: number;
+}
+
+/** `pnpm seed:network`, with these arguments. */
+export async function runCli(
+  argv: readonly string[] = process.argv.slice(2),
+  hooks: CliHooks = {},
+): Promise<void> {
+  const { values } = parseArgs({ options: SEED_OPTIONS, args: [...argv] });
   if (!values.deployment) stop('--deployment <efs-deployment.json> is required');
   const deploymentText = readFileSync(values.deployment as string, 'utf8');
   const deployment = JSON.parse(deploymentText) as Record<string, unknown> & {
     chainId: number;
     realmId: string;
     chain?: { feeSchedule?: string; baseFee?: { fixed?: string } };
+    genesis?: { blockNumber?: number; blockHash?: string };
+    activation?: { capabilities?: number };
   };
+  const capabilities = deployment.activation?.capabilities;
+  const guarded = typeof capabilities === 'number' && (capabilities & 1) === 1;
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
   const seed = loadSeed(values.content);
@@ -381,6 +473,8 @@ async function main(): Promise<void> {
   if (url.username || url.password)
     stop('--rpc carries credentials before the host: not supported. Nothing was fetched or sent.');
   const loopback = isLoopback(url);
+  const finalityMinutes = Number(values['finality-timeout-min']);
+  if (!(finalityMinutes > 0)) stop('--finality-timeout-min is a number of minutes, above 0');
   const rpc = rpcTo(url.href);
   const chainId = Number(BigInt((await rpc('eth_chainId')) as string));
   if (chainId !== deployment.chainId)
@@ -458,6 +552,24 @@ async function main(): Promise<void> {
       `Demo keys (test networks only): ${dir}${demo.created.length ? ` (created now: ${demo.created.map((k) => `seed-${k}.key`).join(', ')})` : ''}. Keys are never printed.`,
     );
   }
+  const state =
+    values.state ??
+    join(
+      homedir(),
+      '.config',
+      'efs',
+      'seed',
+      `${chainId}-${deployment.realmId.slice(2, 12)}-${basename(resolve(values.content))}`,
+    );
+  // Keys never live in the state folder (it is copied aside on every run, FIX 1).
+  for (const [what, path] of [
+    ['--key-file-a', keyFiles.a],
+    ['--key-file-b', keyFiles.b],
+  ] as const)
+    if (path && inside(path, state))
+      stop(
+        `${what} ${path} is inside the state folder ${state}: keys never go there (it is copied aside on every run). Nothing was sent.`,
+      );
   // Who: the keys when given (always, to send), else the addresses (plan only).
   const keys: Partial<Record<CuratorKey, `0x${string}`>> = {};
   const accounts = {} as Record<CuratorKey, string>;
@@ -489,16 +601,11 @@ async function main(): Promise<void> {
         );
   }
 
-  const state =
-    values.state ??
-    join(
-      homedir(),
-      '.config',
-      'efs',
-      'seed',
-      `${chainId}-${deployment.realmId.slice(2, 12)}-${basename(resolve(values.content))}`,
-    );
   const progressPath = join(state, 'progress.json');
+  if (!values.plan) {
+    const copied = backUpState(state);
+    if (copied) console.log(`State copied aside (folders 700, files 600): ${copied}`);
+  }
   const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
   const readReference = (path: string) =>
     existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as GasReference) : undefined;
@@ -523,7 +630,8 @@ async function main(): Promise<void> {
       `The gas reference was measured on a ${reference.measuredOn.feeSchedule} chain; this deployment is ${deployment.chain?.feeSchedule}.`,
     );
 
-  // Done steps must be on this chain: a progress record from a chain that was reset is refused.
+  // Done steps must be on this chain (FIX 4): a reset is confirmed only by the deployment's genesis
+  // block hash, an RPC error is read again, and a missing receipt says the node is behind.
   const done: Record<string, StepRecord> = existsSync(progressPath)
     ? ((
         JSON.parse(readFileSync(progressPath, 'utf8')) as {
@@ -535,21 +643,25 @@ async function main(): Promise<void> {
   const lastTx = Object.values(done)
     .flatMap((r) => r.txs ?? [])
     .at(-1);
-  if (lastTx && !(await rpc('eth_getTransactionReceipt', [lastTx.hash]).catch(() => null)))
-    stop(
-      `${progressPath} records a transaction this node has never seen (${lastTx.hash}): the chain was reset, or this is another network. Use another --state folder. Nothing was sent.`,
-    );
+  const notOnChain = await chainCheck({
+    rpc,
+    genesis: deployment.genesis,
+    lastTx: lastTx?.hash,
+    progressPath,
+    ...(hooks.chainCheckGapMs !== undefined ? { gapMs: hooks.chainCheckGapMs } : {}),
+  });
+  if (notOnChain) stop(notOnChain);
 
   // The node's price, or the deployment document's fixed base fee if that is higher: a need is
-  // never understated (on a fixed-fee chain they should agree; the SDK reports when they don't).
+  // never understated. Read on every run: Humanode's fee is not constant.
   const fixed = deployment.chain?.baseFee?.fixed ? BigInt(deployment.chain.baseFee.fixed) : 0n;
-  const price = await (async () => {
+  const { price, line: priceLine } = await (async () => {
     const gasPrice = BigInt((await rpc('eth_gasPrice')) as string);
     const block = (await rpc('eth_getBlockByNumber', ['latest', false])) as {
       baseFeePerGas?: string;
     };
-    const base = block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n;
-    return [gasPrice, base, fixed].reduce((m, v) => (v > m ? v : m), 0n);
+    const baseFee = block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n;
+    return pickPrice({ gasPrice, baseFee, fixed });
   })();
   const balances = Object.fromEntries(
     await Promise.all(
@@ -559,15 +671,80 @@ async function main(): Promise<void> {
       ),
     ),
   ) as Record<CuratorKey, bigint>;
-  const cost = costPlan(seed, done, reference, price);
+  // THE CHAIN IS THE RECORD (FIX 7): before anything is priced, a read-only pass walks the steps as
+  // far as the chain already has them, proving each is this seed's (engine.ts chainHas), and stops
+  // at the first that would send. It signs and sends nothing, and writes nothing: the run proves it
+  // all again. A step on chain that is not this seed's stops here, with both facts.
+  const known = await (async (): Promise<Record<string, StepRecord>> => {
+    // A refused topology can't run even the engine's read-only pass. For --plan show
+    // the refusal in printCountCheck and price from the existing record only.
+    if (values.plan && (wrongCountChain || (count && seed.steps.some((s) => s.do === 'vote'))))
+      return done;
+    const { memoryJournal } = await import('@efs/sdk/actions');
+    const { fileJournal } = await import('@efs/sdk/node');
+    const overlay = memoryProgress();
+    for (const [id, r] of Object.entries(done)) overlay.put(id, r);
+    const refuse = async () => {
+      throw new Error('the read-only pass sends nothing');
+    };
+    const watcher = (k: CuratorKey): CuratorSetup => {
+      const dir = join(state, `journal-${k}`);
+      return {
+        account: accounts[k],
+        authorizer: {
+          kind: 'local',
+          profile: 'direct',
+          account: { address: accounts[k] as `0x${string}`, signTransaction: refuse },
+        },
+        journal: existsSync(dir) ? fileJournal(dir) : memoryJournal(),
+        sent: () => {},
+        wallet: { request: refuse },
+      };
+    };
+    const lines: string[] = [];
+    let from: string | undefined;
+    try {
+      from = (
+        await runSeed({
+          rpcUrl: url.href,
+          deployment,
+          seed,
+          curators: { a: watcher('a'), b: watcher('b') },
+          progress: overlay,
+          readOnly: true,
+          log: (l) => lines.push(l),
+          finalityTimeoutMs: finalityMinutes * 60_000,
+          ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
+          ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
+        })
+      ).sendsFrom;
+    } catch (e) {
+      if (e instanceof SeedStop) stop(`Stopped before sending anything: ${e.message}`, 1);
+      throw e;
+    }
+    const proven = lines.filter((l) => /already on chain|settl/.test(l));
+    if (proven.length) {
+      console.log('Read from the chain first (nothing sent):');
+      for (const l of proven) console.log(`  ${l}`);
+    }
+    console.log(
+      from
+        ? `To send: from step ${from} on (${seed.steps.length - seed.steps.findIndex((x) => x.id === from)} of ${seed.steps.length} steps).`
+        : `Nothing to send: the chain has every step of this seed.`,
+    );
+    return overlay.all();
+  })();
+  const cost = costPlan(seed, known, reference, price);
 
   const printPlan = () => {
     console.log(
       `Seed: ${values.content} (${seed.steps.length} steps; curators "${seed.names.a}" and "${seed.names.b}")`,
     );
-    console.log(
-      `Network: chain ${chainId} at ${shownRpc(url)}; price ${(Number(price) / 1e9).toLocaleString('en-US')} gwei a gas`,
-    );
+    console.log(`Network: chain ${chainId} at ${shownRpc(url)}; price ${priceLine}`);
+    if (!guarded)
+      console.log(
+        `REFUSED unless --${NO_GUARD_FLAG}: the deployment document's activation.capabilities is ${capabilities ?? 'missing'} (no native read-set guard, capability b0). ${NO_GUARD_LOSS}`,
+      );
     console.log(
       `Gas: ${
         !reference
@@ -630,7 +807,7 @@ async function main(): Promise<void> {
         `  REFUSED: vote steps (${votes.join(', ')}): nothing is sent to the count chain, so no step would be sent`,
       );
     if (counted.length === 0) return;
-    const pins = await countPins(count.chainId);
+    const pins = hooks.countPins ?? (await countPins(count.chainId));
     const crpc = rpcTo(count.url.href);
     const check = pins ? await checkCountPins(crpc, pins).catch((e: Error) => e) : undefined;
     if (pins && check && !(check instanceof Error))
@@ -642,10 +819,11 @@ async function main(): Promise<void> {
       g = await readCountGeneration(
         createEfs({ rpcs: [url.href], deployment: deployment as never }),
         bio.createCountReader({ chainId: count.chainId, rpcs: [count.url.href] }),
+        check.at,
       ).catch((e: Error) => ({ ok: false as const, why: `it couldn't be read (${e.message})` }));
       if (g.ok)
         console.log(
-          `  Generation ${g.generation} (read at block ${g.block}) from the log ${g.log}: the poll's scope is ${g.scope}. The poll step reads it again when it runs.`,
+          `  Generation ${g.generation} (read at the count chain's finalized block ${g.block}) from the log ${g.log}: the poll's scope is ${g.scope}. The poll step reads it again, at the finalized block then, when it runs, and logs it before it sends.`,
         );
     }
     for (const step of counted) {
@@ -677,6 +855,17 @@ async function main(): Promise<void> {
     stop(
       `${shownRpc(url)} is not this machine: sending would write to a live network. Nothing was sent. Rehearse on a local chain first; --plan shows the cost; to send for real, pass --${LIVE_FLAG}.`,
     );
+  // The read-set guard (capability b0 of activation.capabilities, FIX 1): without it a plan made on
+  // a stale read is refused only late, as a CAS revert after the step's work, gas spent.
+  if (!guarded && !values[NO_GUARD_FLAG])
+    stop(
+      `The deployment document's activation.capabilities is ${capabilities ?? 'missing'}: its execution set has no native read-set guard (capability b0). ${NO_GUARD_LOSS} Nothing was sent. Check the deployment document is the live one; to send anyway, pass --${NO_GUARD_FLAG}.`,
+    );
+  if (!guarded)
+    console.log(
+      `No read-set guard on this deployment: sending anyway (--${NO_GUARD_FLAG}). ${NO_GUARD_LOSS}`,
+    );
+  console.log(`Funding check at ${priceLine}.`);
   for (const k of CURATORS) {
     const refused = fundingRefusal({
       curator: k,
@@ -686,15 +875,19 @@ async function main(): Promise<void> {
       unpriced: cost.unknownBy[k],
       symbol,
     });
-    if (refused) stop(refused);
+    if (refused) stop(`${refused} (Priced at ${priceLine}.)`);
   }
 
   printPlan();
   await printCountCheck();
   console.log(`\nSending. State: ${state}`);
   const { fileJournal } = await import('@efs/sdk/node');
+  const wrapJournal = (k: CuratorKey, j: Journal) => (hooks.journal ? hooks.journal(k, j) : j);
+  const wrapProgress = (p: Progress) => (hooks.progress ? hooks.progress(p) : p);
   const { keccak256 } = await import('viem');
-  const progress = fileProgress(state, { chainId, realmId: deployment.realmId, accounts });
+  const progress = wrapProgress(
+    fileProgress(state, { chainId, realmId: deployment.realmId, accounts }),
+  );
   const curators = Object.fromEntries(
     CURATORS.map((k) => {
       const acct = privateKeyToAccount(keys[k] as `0x${string}`);
@@ -714,7 +907,7 @@ async function main(): Promise<void> {
             },
           },
         },
-        journal: fileJournal(join(state, `journal-${k}`)),
+        journal: wrapJournal(k, fileJournal(join(state, `journal-${k}`))),
         sent: (l) => listeners.push(l),
         wallet: localWallet(rpc, acct as never, chainId),
       };
@@ -732,7 +925,10 @@ async function main(): Promise<void> {
       progress,
       log: (l) => console.log(l),
       localChain: loopback,
+      finalityTimeoutMs: finalityMinutes * 60_000,
+      ...(hooks.settleTimeoutMs !== undefined ? { settleTimeoutMs: hooks.settleTimeoutMs } : {}),
       ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
+      ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
     });
   } catch (e) {
     if (e instanceof SeedStop) stop(`Stopped: ${e.message}`, 1);
@@ -795,7 +991,7 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-  main().catch((error: unknown) => {
+  runCli().catch((error: unknown) => {
     console.error(error instanceof Error ? (error.stack ?? error.message) : error);
     process.exit(1);
   });

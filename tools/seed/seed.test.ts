@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseSeed } from './content.ts';
 import type { StepRecord } from './progress.ts';
 import {
+  backUpState,
   coins,
   costPlan,
   countRpcRefusal,
@@ -329,5 +330,49 @@ describe('the funding guard before sending (PM 2026-12-10)', () => {
     expect(
       fundingRefusal({ ...base, balance: 100n, hold: 100n, unpriced: ['view-poll'] }),
     ).toBeUndefined();
+  });
+});
+
+describe('backUpState (FIX 1)', () => {
+  it('copies the state folder aside, dated, folders 700 and files 600, and leaves it as it was', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync, rmSync } =
+      await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const root = mkdtempSync(join(tmpdir(), 'efs-backup-test-'));
+    try {
+      const state = join(root, 'state');
+      mkdirSync(join(state, 'journal-a', 'sequences'), { recursive: true, mode: 0o755 });
+      writeFileSync(join(state, 'progress.json'), '{"steps":{}}', { mode: 0o644 });
+      writeFileSync(join(state, 'journal-a', 'sequences', 's.json'), '{"x":1}', { mode: 0o644 });
+
+      const at = backUpState(state, new Date('2026-12-12T03:41:05.123Z'));
+      expect(at).toBe(join(`${state}.backups`, '2026-12-12T03-41-05-123Z'));
+      expect(readFileSync(join(at as string, 'progress.json'), 'utf8')).toBe('{"steps":{}}');
+      expect(readFileSync(join(at as string, 'journal-a', 'sequences', 's.json'), 'utf8')).toBe(
+        '{"x":1}',
+      );
+      const modes: string[] = [];
+      const walk = (p: string) => {
+        const s = statSync(p);
+        modes.push(`${s.isDirectory() ? 'd' : 'f'}${(s.mode & 0o777).toString(8)}`);
+        if (s.isDirectory()) for (const e of readdirSync(p)) walk(join(p, e));
+      };
+      walk(`${state}.backups`);
+      expect(modes).toEqual(['d700', 'd700', 'd700', 'd700', 'f600', 'f600']);
+      // The state folder itself is untouched.
+      expect((statSync(join(state, 'progress.json')).mode & 0o777).toString(8)).toBe('644');
+
+      // A second run's copy goes beside the first.
+      backUpState(state, new Date('2026-12-12T04:00:00.000Z'));
+      expect(readdirSync(`${state}.backups`).sort()).toEqual([
+        '2026-12-12T03-41-05-123Z',
+        '2026-12-12T04-00-00-000Z',
+      ]);
+      // No state folder yet: nothing to copy.
+      expect(backUpState(join(root, 'none'))).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
