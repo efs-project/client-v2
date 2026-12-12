@@ -22,6 +22,8 @@ html.efs-theme-cypher.wa-dark {
   --efs-rain: color-mix(in srgb, var(--wa-color-brand-fill-loud) 40%, transparent);
   --efs-glow: color-mix(in srgb, var(--wa-color-brand-fill-loud) 12%, transparent);
   --efs-glow-inset: color-mix(in srgb, var(--wa-color-brand-fill-loud) 3%, transparent);
+  /* A listing's item icons, blue as v1's file cards (8.3:1 on the surface; cypher-look.test.ts). */
+  --efs-entry-icon: var(--wa-color-blue-70);
 }
 
 /* The body keeps the opaque surface (the page's colour, what contrast is measured on); as its
@@ -177,6 +179,10 @@ html.efs-theme-cypher.wa-dark {
     outline: var(--wa-border-width-s) solid var(--wa-color-brand-border-loud);
     outline-offset: calc(-1 * var(--wa-border-width-s));
     color: var(--wa-color-brand-on-quiet);
+  }
+
+  & .efs-entry-open > wa-icon {
+    color: var(--efs-entry-icon);
   }
 
   /* Small labels letter-spaced, as v1's. */
