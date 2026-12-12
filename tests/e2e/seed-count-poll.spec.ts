@@ -27,7 +27,14 @@ import { type CountPins, countPins } from '../../tools/seed/poll/count-pins.ts';
 import { memoryProgress } from '../../tools/seed/progress.ts';
 import { CHAIN_MODE } from './chain.ts';
 import { expect } from './edit-support.ts';
-import { progressOf, runSeedCli, sendsOf, startSeedChain } from './seed-support.ts';
+import {
+  curatorKeys,
+  progressOf,
+  runSeedCli,
+  SEED_PACK,
+  sendsOf,
+  startSeedChain,
+} from './seed-support.ts';
 
 test.skip(CHAIN_MODE !== 'live', 'live only: the chains are not recorded');
 test.skip(({ browserName }) => browserName !== 'chromium', 'no page: Chromium only');
@@ -137,6 +144,68 @@ function gateRuntime(log: string): string {
     hex = hex.slice(0, im.start * 2) + word + hex.slice((im.start + im.length) * 2);
   return `0x${hex}`;
 }
+
+test('an interrupted counted poll cannot resume after pin or generation changes', async () => {
+  test.setTimeout(180_000);
+  const files = await startSeedChain();
+  const counts = await startStandIn();
+  try {
+    const rpc = rpcTo(counts.rpcUrl);
+    const pins = (await countPins(HUMANODE)) as CountPins;
+    const { keccak256 } = await import('viem');
+    const { cpSync } = await import('node:fs');
+    const content = test.info().outputPath('short-pack');
+    cpSync(SEED_PACK, content, { recursive: true });
+    const path = resolve(content, 'seed.json');
+    const pack = JSON.parse(readFileSync(path, 'utf8'));
+    const poll = pack.steps.find((s: { id: string }) => s.id === 'poll');
+    poll.gate = 'biomapper';
+    poll.countedOn = HUMANODE;
+    poll.choices[0].target = 'f1';
+    pack.steps = [...pack.steps.slice(0, 3), poll];
+    writeFileSync(path, JSON.stringify(pack));
+    await rpc('anvil_setCode', [pins.counter.address, POLL_ARTIFACTS.contracts.GatedPoll.runtime]);
+    await rpc('anvil_setCode', [pins.gate.address, gateRuntime(pins.log.address)]);
+    const scope = async (generation: number) => {
+      const log = `0x7f${generation.toString(16).padStart(64, '0')}60005260206000f3` as const;
+      await rpc('anvil_setCode', [pins.log.address, log]);
+      await rpc('anvil_mine', ['0x41', '0x0']);
+      return {
+        content,
+        countPins: { ...pins, log: { ...pins.log, codehash: keccak256(log) } },
+        extra: ['--count-rpc', counts.rpcUrl],
+      };
+    };
+    const original = await scope(10);
+    const first = await runSeedCli(files, {
+      ...original,
+      kill: { at: 'sequence', step: 'poll', state: 'NOT_STARTED', planned: false },
+    });
+    expect(first.killed, first.out).toBe(true);
+    const before = await sendsOf(files);
+    const next = await scope(11);
+    for (const options of [original, next]) {
+      const r = await runSeedCli(files, options);
+      expect(await sendsOf(files), r.out).toEqual(before);
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toMatch(options === original ? /other log code/ : /generation.*changed/);
+    }
+    const restored = await runSeedCli(files, await scope(10));
+    expect(restored.code, restored.out).toBe(0);
+    expect(await sendsOf(files)).toEqual({ ...before, a: before.a + 1 });
+    const k = await curatorKeys();
+    const foreign = await runSeedCli(files, {
+      ...original,
+      env: { EFS_SEED_KEY_A: k.b, EFS_SEED_KEY_B: k.a },
+      extra: ['--plan'],
+    });
+    expect(foreign.code, foreign.out).not.toBe(0);
+    expect(foreign.out).toContain('not this run');
+  } finally {
+    counts.stop();
+    await files.stop();
+  }
+});
 
 test('the exact live pack resumes a killed adoption and reconstructs its poll after record loss', async () => {
   test.skip(!process.env.EFS_SEED_FULL_PACK, 'set EFS_SEED_FULL_PACK=1: whole live pack');

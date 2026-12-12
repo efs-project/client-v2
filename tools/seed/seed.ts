@@ -78,6 +78,7 @@ import {
 } from './poll/count-pins.ts';
 import {
   fileProgress,
+  loadProgress,
   memoryProgress,
   PROGRESS_SCHEMA,
   type Progress,
@@ -152,13 +153,24 @@ async function planJournal(dir: string): Promise<Journal> {
     '@efs/sdk/actions'
   );
   const journal = memoryJournal();
-  if (!existsSync(dir)) return journal;
+  const checkDir = (folder: string) => {
+    const stat = lstatSync(folder, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (!stat.isDirectory()) throw new SeedStop(`Not a local journal directory: ${folder}`);
+    return true;
+  };
+  if (!checkDir(dir)) return journal;
+  checkDir(join(dir, 'locks'));
   for (const kind of ['attempts', 'sequences'] as const) {
     const folder = join(dir, kind);
-    if (!existsSync(folder)) continue;
+    if (!checkDir(folder)) continue;
     for (const name of readdirSync(folder)) {
       if (!/^0x[0-9a-f]{64}\.json$/.test(name)) continue;
-      const text = readFileSync(join(folder, name), 'utf8');
+      const path = join(folder, name);
+      const stat = lstatSync(path);
+      if (!stat.isFile() || stat.nlink !== 1)
+        throw new SeedStop(`Linked or invalid journal record: ${path}`);
+      const text = readFileSync(path, 'utf8');
       if (kind === 'attempts') await journal.put(decodeJournalRecord(text));
       else await journal.putSequence(decodeSequenceRecord(text));
     }
@@ -677,16 +689,13 @@ export async function runCli(
 
   // Done steps must be on this chain (FIX 4): a reset is confirmed only by the deployment's genesis
   // block hash, an RPC error is read again, and a missing receipt says the node is behind.
-  const done: Record<string, StepRecord> = existsSync(progressPath)
-    ? ((
-        JSON.parse(readFileSync(progressPath, 'utf8')) as {
-          schema: string;
-          steps: Record<string, StepRecord>;
-        }
-      ).steps ?? {})
-    : {};
+  const binding = { chainId, realmId: deployment.realmId, accounts };
+  const { steps: done } = loadProgress(state, binding);
+  // An attempted signature is not a chain witness: it may never have
+  // reached the node. Leave it to journal reconciliation and expiry.
   const lastTx = Object.values(done)
-    .flatMap((r) => r.txs ?? [])
+    .flatMap((r) => (r.state === 'done' ? r.txs : []))
+    .filter((tx) => tx.ok === true)
     .at(-1);
   const notOnChain = await chainCheck({
     rpc,
@@ -928,9 +937,7 @@ export async function runCli(
   const wrapJournal = (k: CuratorKey, j: Journal) => (hooks.journal ? hooks.journal(k, j) : j);
   const wrapProgress = (p: Progress) => (hooks.progress ? hooks.progress(p) : p);
   const { keccak256 } = await import('viem');
-  const progress = wrapProgress(
-    fileProgress(state, { chainId, realmId: deployment.realmId, accounts }),
-  );
+  const progress = wrapProgress(fileProgress(state, binding));
   const curators = Object.fromEntries(
     CURATORS.map((k) => {
       const acct = privateKeyToAccount(keys[k] as `0x${string}`);
