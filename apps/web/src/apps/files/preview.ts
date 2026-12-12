@@ -62,7 +62,7 @@ import {
 import { type LinkState, placeLink, readableLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
-import { authorLabel, chosenWords, shortId } from './who.ts';
+import { chosenWords, shortId, whoMessage } from './who.ts';
 
 /** "This file is stored on …, and you have no gateway for it", per carrier (carriers.ts). */
 const STORED_ON = {
@@ -1018,14 +1018,13 @@ export class EfsFilesPreview extends EfsElement {
                 ${
                   other
                     ? html`<p class="efs-quiet efs-preview-other-copy">
-                        ${t('files.preview.otherCopy', {
-                          author: authorLabel(
-                            verifiedEfs(this.host.reader.get()),
-                            other.publisher,
-                            undefined,
-                            this.host.names.get(),
-                          ),
-                        })}
+                        ${whoMessage(
+                          this.host.translator,
+                          'files.preview.otherCopy',
+                          { author: other.publisher },
+                          verifiedEfs(this.host.reader.get()),
+                          this.host.names.get(),
+                        )}
                       </p>`
                     : nothing
                 }
@@ -1072,9 +1071,17 @@ export class EfsFilesPreview extends EfsElement {
       readerOf(this.host),
       this.host.names.get(),
     );
-    if (!words) return nothing;
+    if (!words || !file.author) return nothing;
     return html`<dt>${t('files.preview.meta.version')}</dt>
-      <dd class="efs-preview-chosen">${t(words.id, words.values)}</dd>`;
+      <dd class="efs-preview-chosen">${whoMessage(
+        this.host.translator,
+        words.id,
+        words.id === 'files.adopt.chosenBy'
+          ? { publisher: file.revisionPublisher, author: file.author }
+          : { publisher: file.revisionPublisher },
+        verifiedEfs(this.host.reader.get()),
+        this.host.names.get(),
+      )}</dd>`;
   }
 
   /** Text the editor can round-trip: verified, shown in full, and opened by object link. */
@@ -1170,14 +1177,13 @@ export class EfsFilesPreview extends EfsElement {
       return html`<wa-callout variant="neutral" size="small" class="efs-edit-not-in-view">
         <span slot="icon">${appIcon('circle-info')}</span>
         <div class="wa-split wa-gap-s">
-          <p>${t('files.edit.notInView', {
-            author: authorLabel(
-              verifiedEfs(this.host.reader.get()),
-              other,
-              undefined,
-              this.host.names.get(),
-            ),
-          })}</p>
+          <p>${whoMessage(
+            this.host.translator,
+            'files.edit.notInView',
+            { author: other },
+            verifiedEfs(this.host.reader.get()),
+            this.host.names.get(),
+          )}</p>
           <wa-button
             size="s"
             class="efs-edit-show-mine"
@@ -1203,14 +1209,13 @@ export class EfsFilesPreview extends EfsElement {
         ${
           first.own
             ? t('files.edit.viewingMine')
-            : t('files.versions.viewingAuthor', {
-                author: authorLabel(
-                  verifiedEfs(this.host.reader.get()),
-                  first.author,
-                  undefined,
-                  this.host.names.get(),
-                ),
-              })
+            : whoMessage(
+                this.host.translator,
+                'files.versions.viewingAuthor',
+                { author: first.author },
+                verifiedEfs(this.host.reader.get()),
+                this.host.names.get(),
+              )
         }
         <wa-button
           size="s"
@@ -1828,14 +1833,13 @@ export class EfsFilesPreview extends EfsElement {
       ${
         reordered?.canonical === link.canonical
           ? html`<p class="efs-quiet efs-preview-reordered" role="status">
-              ${t('files.preview.reordered', {
-                author: authorLabel(
-                  verifiedEfs(this.host.reader.get()),
-                  reordered.author,
-                  undefined,
-                  this.host.names.get(),
-                ),
-              })}
+              ${whoMessage(
+                this.host.translator,
+                'files.preview.reordered',
+                { author: reordered.author },
+                verifiedEfs(this.host.reader.get()),
+                this.host.names.get(),
+              )}
             </p>`
           : nothing
       }

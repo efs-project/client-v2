@@ -36,7 +36,9 @@ import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { messageParts } from '../../ui/message-parts.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
+import { person } from '../../ui/person-element.ts';
 import { type Composer, newFileKey } from './compose.ts';
 import {
   type DataEntry,
@@ -77,7 +79,7 @@ import { choiceFiles } from './poll-start-model.ts';
 import { placeName, readmeWritable, writeReadme } from './readme-write.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
-import { authorLabel } from './who.ts';
+import { authorWho } from './who.ts';
 
 /**
  * The largest file read for an upload: past this it isn't read into memory at all (the SDK's own
@@ -815,9 +817,18 @@ export class EfsFilesListing extends EfsElement {
       >${
         mine
           ? t('files.whose.yours')
-          : t('files.whose.author', {
-              author: authorLabel(this.#efs, row.author, undefined, this.host.names.get()),
-            })
+          : messageParts(
+              t,
+              'files.whose.author',
+              {},
+              {
+                author: person({
+                  ...authorWho(this.#efs, row.author, undefined, this.host.names.get()),
+                  size: 'inline',
+                  translator: this.host.translator,
+                }),
+              },
+            )
       }</span
     >`;
   }

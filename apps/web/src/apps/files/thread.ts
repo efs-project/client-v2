@@ -27,6 +27,7 @@ import { networkName } from '../../shell/network-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
+import { person } from '../../ui/person-element.ts';
 import { fromEveryoneMark, strangersMark } from './everyone-mark.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
@@ -61,6 +62,7 @@ import {
 } from './thread-source.ts';
 import { commentAuthor, commentBody, morePeopleLine, noThread } from './thread-view.ts';
 import { walletAsk } from './wallet-ask.ts';
+import { authorWho } from './who.ts';
 
 /** Counts thread elements, for unique heading ids. */
 let threads = 0;
@@ -479,7 +481,14 @@ export class EfsFilesThread extends EfsElement {
       data-key=${rowKey(row)}
     >
       <div class="efs-comment-by">
-        ${commentAuthor(row, this.nameOf, t)}${humanBadge(this.mark, address)}${
+        ${
+          row.author !== undefined && this.nameOf
+            ? person({
+                ...authorWho(this.efs, row.author, undefined, this.host.names.get()),
+                translator: this.host.translator,
+              })
+            : commentAuthor(row, this.nameOf, t)
+        }${humanBadge(this.mark, address)}${
           // "Add to my view" beside the author, as beside a file row's and a poll's asker.
           row.author !== undefined ? lensToggle(this.host, this.efs, row.author) : nothing
         }${row.fromEveryone ? fromEveryoneMark(t) : nothing}${strangersMark(row.strangers, nameOf, t)}

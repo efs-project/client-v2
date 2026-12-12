@@ -47,6 +47,7 @@ import type { CallWallet } from '../../shell/writer-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
+import { person } from '../../ui/person-element.ts';
 import { shortHash, txHashLine } from '../../ui/tx-hash.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
@@ -87,6 +88,7 @@ import { walletOnCountChain } from './poll-switch.ts';
 import { effectLine, type TallyChoice, tallyOf, tieLine } from './poll-tally.ts';
 import { type PollDecides, pollWords, settingPoll } from './polls.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
+import { authorWho } from './who.ts';
 
 /**
  * A reviewed plan, with where it is counted as it was when planned (the count network and its
@@ -1162,14 +1164,12 @@ export class EfsFilesPoll extends EfsElement {
             who
               ? html`<dt>${t('files.poll.facts.asked')}</dt>
                   <dd class="efs-poll-asked">
-                    <span translate="no" dir="auto">${who.asked}</span>${humanMark(mark, this.#authorAddress(poll))}${lensToggle(this.host, this.efs, poll.author)}
+                    ${this.#person(poll.author)}${humanMark(mark, this.#authorAddress(poll))}${lensToggle(this.host, this.efs, poll.author)}
                   </dd>
                   ${
                     who.shownBy
                       ? html`<dt>${t('files.poll.facts.followed')}</dt>
-                          <dd class="efs-poll-shown-by">
-                            <span translate="no" dir="auto">${who.shownBy}</span>
-                          </dd>`
+                          <dd class="efs-poll-shown-by">${this.#person(this.shownBy as string)}</dd>`
                       : nothing
                   }`
               : nothing
@@ -1217,6 +1217,15 @@ export class EfsFilesPoll extends EfsElement {
         </dl>
       </div>
     </wa-details>`;
+  }
+
+  /** An account in the About facts, as a person: large, picture, name and address. */
+  #person(principal: string) {
+    return person({
+      ...authorWho(this.efs, principal, undefined, this.host.names.get()),
+      size: 'large',
+      translator: this.host.translator,
+    });
   }
 
   /** The person's own part: connect, whether they may vote, and taking their vote back. */

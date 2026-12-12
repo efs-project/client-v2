@@ -11,6 +11,7 @@ import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { person } from '../ui/person-element.ts';
 import { devAccountList, devAccountName } from './dev-accounts-ui.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
@@ -19,7 +20,6 @@ import {
   DEV_WALLET_RDNS,
   type DevChoice,
   type SwitchOutcome,
-  shortAccount,
   type WalletSession,
 } from './wallet-state.ts';
 
@@ -158,11 +158,15 @@ export class EfsWallet extends EfsElement {
         @click=${() => this.#open()}
       >
         <span slot="start">${appIcon(wrong ? 'triangle-exclamation' : 'wallet')}</span>
-        ${
-          this.#persona(s)
-            ? html`<span translate="no" class="efs-wallet-persona">${this.#persona(s)}</span>`
-            : html`<span translate="no" dir="ltr" class="efs-wallet-account">${shortAccount(s.account)}</span>`
-        }
+        <span class=${this.#persona(s) ? 'efs-wallet-persona' : 'efs-wallet-account'}
+          >${person({
+            address: s.account,
+            name: this.#persona(s),
+            size: 'inline',
+            bare: true,
+            translator: this.translator,
+          })}</span
+        >
         ${wrong ? html`<span class="wa-visually-hidden">${t('wallet.wrongNetworkShort')}</span>` : nothing}
       </wa-button>`;
     }

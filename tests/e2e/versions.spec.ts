@@ -133,7 +133,7 @@ test("Versions: the view's decision first, the Lens tier, then everyone else (pu
 
     await press(versionRow(page, p3).locator('wa-button.efs-version-open'));
     await expect(preview(page).locator('.efs-viewing-author')).toContainText(
-      /Showing .+'s version first\./,
+      /Showing [\s\S]+'s version first\./,
     );
     // Public: nothing fetched until asked.
     await expect(preview(page).locator('.efs-preview-gated')).toBeVisible();
@@ -368,7 +368,7 @@ test("Versions: a Lens author's lone no hides the file; another Lens author's ve
     await press(lensRows.first().locator('wa-button.efs-version-show'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Version by #2.\n');
     await expect(preview(page).locator('.efs-viewing-author')).toContainText(
-      /Showing .+'s version first\./,
+      /Showing [\s\S]+'s version first\./,
     );
     await expect(lensRows.first()).toHaveAttribute('data-shown', '');
     await settled(page);
