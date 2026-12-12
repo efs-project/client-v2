@@ -421,7 +421,7 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     });
     render(
       selected
-        ? html`<p class="efs-quiet efs-selected-kind">
+        ? html`<p class="efs-quiet efs-selected-kind wa-cluster wa-gap-xs">
               ${appIcon(selected.entry.type.icon)} ${t(selected.entry.type.label)}
             </p>
             ${
