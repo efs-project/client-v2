@@ -1,6 +1,15 @@
 import type { FolderRow } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
-import { pollStem, pollsAt, SETTING_POLLS, settingPoll, settingRow, WIKI_POLL } from './polls.ts';
+import {
+  PLAIN_POLL,
+  pollStem,
+  pollsAt,
+  pollWords,
+  SETTING_POLLS,
+  settingPoll,
+  settingRow,
+  WIKI_POLL,
+} from './polls.ts';
 import { VIEW_POLL } from './view-model.ts';
 
 const row = (name: string, kind: 'file' | 'folder' = 'file') =>
@@ -73,12 +82,16 @@ describe('pollsAt', () => {
     ]);
   });
 
-  it('one table row per setting: its exact name, title and what it decides', () => {
+  it('one table row per setting: its exact name, what it sets and what its winner does', () => {
     expect(SETTING_POLLS.map((s) => [s.decides, s.name])).toEqual([
       ['look', VIEW_POLL],
       ['front-page', WIKI_POLL],
     ]);
-    expect(settingPoll('front-page').what).toBe('files.poll.decides.frontPage');
+    expect(settingPoll('front-page').sets).toBe('files.poll.sets.frontPage');
+    expect(settingPoll('front-page').does).toBe('files.poll.does.frontPage');
+    expect(pollWords('look').effect.now).toBe('files.poll.effect.look.now');
+    // A plain poll sets nothing: its words never say it applies.
+    expect(pollWords(undefined)).toBe(PLAIN_POLL);
     expect(settingRow([row('README.md'), row(WIKI_POLL)], 'front-page')?.name).toBe(WIKI_POLL);
     expect(settingRow([row(WIKI_POLL, 'folder')], 'front-page')).toBeUndefined();
     expect(settingRow([row(VIEW_POLL)], 'front-page')).toBeUndefined();

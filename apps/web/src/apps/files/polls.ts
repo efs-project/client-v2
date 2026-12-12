@@ -29,12 +29,12 @@ export interface SettingPoll {
   readonly decides: PollDecides;
   /** The place's own file entry by exactly this name is the poll. */
   readonly name: string;
-  /** Its title in Governance. */
-  readonly title: MessageId;
-  /** "What it decides", among its facts. */
-  readonly what: MessageId;
-  /** Why the winner is the one that applies: most votes, a tie, or no votes. */
-  readonly decided: Readonly<Record<'votes' | 'tie' | 'no-votes', MessageId>>;
+  /** What it sets, in a few words ("Sets the front page"): its Governance row. */
+  readonly sets: MessageId;
+  /** One plain sentence of what the winner does: the panel, under the question. */
+  readonly does: MessageId;
+  /** What a vote did, read back: the setting is now, or still, the leader. */
+  readonly effect: { readonly now: MessageId; readonly still: MessageId };
   /**
    * Its one quiet line when it isn't shown in full: in the folder's own words ('folder', the
    * look's, as before), or naming its file as a plain poll's does ('named').
@@ -42,33 +42,39 @@ export interface SettingPoll {
   readonly notices: 'folder' | 'named';
 }
 
+/** A plain poll's words: it sets nothing (it's a question), and its winner only leads. */
+export const PLAIN_POLL = {
+  sets: 'files.poll.sets.plain',
+  does: 'files.poll.does.plain',
+  effect: { now: 'files.poll.effect.plain.now', still: 'files.poll.effect.plain.still' },
+} as const satisfies Pick<SettingPoll, 'sets' | 'does' | 'effect'>;
+
 /** The setting polls, in the order Governance shows them (before the plain polls). */
 export const SETTING_POLLS: readonly SettingPoll[] = [
   {
     decides: 'look',
     name: VIEW_POLL,
-    title: 'files.poll.title',
-    what: 'files.poll.decides.look',
-    decided: {
-      votes: 'files.poll.decided.votes',
-      tie: 'files.poll.decided.tie',
-      'no-votes': 'files.poll.decided.none',
-    },
+    sets: 'files.poll.sets.look',
+    does: 'files.poll.does.look',
+    effect: { now: 'files.poll.effect.look.now', still: 'files.poll.effect.look.still' },
     notices: 'folder',
   },
   {
     decides: 'front-page',
     name: WIKI_POLL,
-    title: 'files.poll.frontPage.title',
-    what: 'files.poll.decides.frontPage',
-    decided: {
-      votes: 'files.poll.frontPage.decided.votes',
-      tie: 'files.poll.frontPage.decided.tie',
-      'no-votes': 'files.poll.frontPage.decided.none',
-    },
+    sets: 'files.poll.sets.frontPage',
+    does: 'files.poll.does.frontPage',
+    effect: { now: 'files.poll.effect.frontPage.now', still: 'files.poll.effect.frontPage.still' },
     notices: 'named',
   },
 ];
+
+/** A poll's words by what it decides (a plain poll's when undefined). */
+export function pollWords(
+  decides: PollDecides | undefined,
+): Pick<SettingPoll, 'sets' | 'does' | 'effect'> {
+  return decides === undefined ? PLAIN_POLL : settingPoll(decides);
+}
 
 /** A setting's row. */
 export function settingPoll(decides: PollDecides): SettingPoll {

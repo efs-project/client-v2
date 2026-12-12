@@ -1547,24 +1547,41 @@ efs-files-folder-view {
   font-size: var(--wa-font-size-s);
 }
 
-.efs-poll-head {
-  align-items: center;
+/* A poll in the Selected item pane (poll.ts, slice 2): the kind line, the question as its heading,
+   what the winner does, then the choices as large rows. Calm and roomy, one accent (the brand
+   fill), app tokens only, so a theme reaches it; no card inside the pane's own surface. */
+.efs-poll-kind,
+.efs-poll-does,
+.efs-poll-total,
+.efs-poll-decided,
+.efs-poll-gate-unknown,
+.efs-poll-effect {
+  margin: 0;
+}
+
+.efs-poll-kind {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  overflow-wrap: anywhere;
 }
 
 .efs-poll-title {
   margin: 0;
-  font-size: var(--wa-font-size-m);
-}
-
-.efs-poll-question {
-  margin: 0;
-  font-weight: var(--wa-font-weight-semibold);
+  font-size: var(--wa-font-size-xl);
+  line-height: var(--wa-line-height-condensed);
   overflow-wrap: anywhere;
 }
 
-.efs-poll-gate,
-.efs-poll-decided {
-  margin: 0;
+.efs-poll-does {
+  color: var(--wa-color-text-quiet);
+  max-inline-size: 52ch;
+}
+
+/* Money and trust (a vote, its cost, the gate's mark, what a vote did): on the app's own opaque
+   surface, so a folder's look can never restyle them (a later theme pins its tokens here). */
+.efs-trusted {
+  background-color: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
 }
 
 /* Start a poll (start-a-poll.md): the form's choices, each its words, its file and its moves. */
@@ -1689,45 +1706,206 @@ efs-files-folder-view {
   }
 }
 
+/* The choices: large rows divided by rules, each its label ("Leading" beside it as a word), its
+   one action at the end, and under them its tally with the number and percent in words. */
 .efs-poll-choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wa-space-s);
   margin: 0;
   padding: 0;
   list-style: none;
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
 .efs-poll-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wa-space-2xs);
-  padding: var(--wa-space-xs);
-  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
-  border-radius: var(--wa-border-radius-m);
-}
-
-.efs-poll-choice[data-winner] {
-  border-color: var(--wa-color-brand-on-quiet);
+  display: grid;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "head act"
+    "tally count";
+  align-items: center;
+  gap: var(--wa-space-xs) var(--wa-space-m);
+  padding-block: var(--wa-space-m);
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
 .efs-poll-choice-head {
+  grid-area: head;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--wa-space-xs);
+  align-items: baseline;
+  gap: var(--wa-space-2xs) var(--wa-space-s);
+  min-inline-size: 0;
+}
+
+.efs-poll-label {
+  font-size: var(--wa-font-size-l);
+  font-weight: var(--wa-font-weight-semibold);
   overflow-wrap: anywhere;
 }
 
-.efs-poll-meter {
-  inline-size: 100%;
-  block-size: 0.5rem;
+a.efs-poll-label {
+  color: inherit;
+  text-decoration-thickness: var(--wa-border-width-s);
+  text-underline-offset: 0.2em;
 }
 
-.efs-poll-shown,
-.efs-poll-yours {
+a.efs-poll-label:hover {
+  color: var(--wa-color-text-link);
+}
+
+.efs-poll-leading {
+  color: var(--wa-color-brand-on-quiet);
   font-size: var(--wa-font-size-s);
   font-weight: var(--wa-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.efs-poll-choice-act {
+  grid-area: act;
+  justify-self: end;
+}
+
+.efs-poll-yours {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-block-size: var(--wa-form-control-height);
+  color: var(--wa-color-text-normal);
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.efs-poll-count,
+.efs-poll-total {
+  font-variant-numeric: tabular-nums;
+}
+
+.efs-poll-count {
+  grid-area: count;
+  justify-self: end;
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  white-space: nowrap;
+}
+
+/* The tally: one mark per vote (the leader's in the accent, the person's own ringed); past 40
+   votes for any choice, a bar per choice as wide as its share. The words beside it say the same,
+   so the marks are hidden from assistive technology. */
+.efs-poll-tally {
+  grid-area: tally;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-block-size: var(--wa-space-s);
+  min-inline-size: 0;
+}
+
+.efs-tally-mark {
+  inline-size: var(--wa-space-s);
+  block-size: var(--wa-space-s);
+  border-radius: var(--wa-border-radius-circle);
+  background-color: var(--wa-color-text-quiet);
+}
+
+.efs-tally-mark[data-mine],
+.efs-tally-fill[data-mine] {
+  box-shadow:
+    0 0 0 var(--wa-border-width-m) var(--wa-color-surface-default),
+    0 0 0 calc(var(--wa-border-width-m) * 2) var(--wa-color-text-normal);
+}
+
+.efs-tally-mark[data-new] {
+  animation: efs-tally-grow var(--wa-transition-slow) var(--wa-transition-easing) both;
+}
+
+@keyframes efs-tally-grow {
+  from {
+    transform: scale(0);
+  }
+}
+
+.efs-tally-bar {
+  flex: 1;
+  block-size: var(--wa-space-s);
+  border-radius: var(--wa-border-radius-pill);
+  background-color: var(--wa-color-neutral-fill-quiet);
+}
+
+.efs-tally-fill {
+  display: block;
+  inline-size: var(--efs-share, 0%);
+  block-size: 100%;
+  border-radius: inherit;
+  background-color: var(--wa-color-text-quiet);
+  transition: inline-size var(--wa-transition-slow) var(--wa-transition-easing);
+}
+
+.efs-poll-choice[data-winner] .efs-tally-mark,
+.efs-poll-choice[data-winner] .efs-tally-fill {
+  background-color: var(--wa-color-brand-fill-loud);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .efs-tally-mark[data-new] {
+    animation: none;
+  }
+
+  .efs-tally-fill {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .efs-tally-mark,
+  .efs-tally-fill {
+    background-color: CanvasText;
+  }
+
+  .efs-poll-choice[data-winner] .efs-tally-mark,
+  .efs-poll-choice[data-winner] .efs-tally-fill {
+    background-color: Highlight;
+  }
+}
+
+/* "About this poll" and the Discussion: one rule above each, the last closed by one below. */
+.efs-poll-about,
+.efs-thread-details {
+  padding-block: var(--wa-space-s);
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.efs-thread-details {
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+}
+
+.efs-poll-about > summary,
+.efs-thread-details > summary {
+  min-block-size: 24px;
+  cursor: pointer;
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.efs-poll-about > summary:focus-visible,
+.efs-thread-details > summary:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+.efs-poll-about .efs-poll-facts-box,
+.efs-thread-body {
+  padding-block-start: var(--wa-space-s);
+}
+
+/* An extra value under one term (shown by, the gate's sentence, its reason) stays in the value
+   column. */
+.efs-poll-facts dt {
+  grid-column: 1;
+}
+
+.efs-poll-facts dd {
+  grid-column: -2 / -1;
 }
 
 .efs-poll-you p,
@@ -1738,19 +1916,17 @@ efs-files-folder-view {
   margin: 0;
 }
 
-/* The poll's discussion (thread.ts): a quiet section below the poll, separated by a rule. */
-.efs-thread {
-  border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
-  padding-block-start: var(--wa-space-m);
-}
-
+/* The poll's discussion (thread.ts): a disclosure under "About this poll", closed, its count in
+   its name. */
 .efs-thread-head {
-  align-items: baseline;
+  margin: 0;
 }
 
 .efs-thread-title {
+  display: inline;
   margin: 0;
-  font-size: var(--wa-font-size-s);
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .efs-thread-name {
