@@ -18,7 +18,7 @@
 import { resolve } from 'node:path';
 
 import { curatorName, loadSeed } from '../seed/content.ts';
-import { type CuratorSetup, runSeed } from '../seed/engine.ts';
+import { anvilFinality, type CuratorSetup, runSeed } from '../seed/engine.ts';
 import { memoryProgress } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
 import type { Persona } from './personas.ts';
@@ -109,6 +109,9 @@ export async function seedArcade(
     seed,
     curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
     progress: memoryProgress(),
+    // A step is done only when final: on this anvil, the blocks for it are mined on the spot.
+    finalityNudge: anvilFinality(rpc),
+    finalityPollMs: 50,
   });
   const efs = createEfs({ rpcs: [chain.rpcUrl], deployment: chain.deployment as never });
   const route = (target: Parameters<typeof link>[0]) => uiRoute(link(target));
@@ -211,6 +214,9 @@ export async function seedPack(
     curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
     progress: memoryProgress(),
     localChain: true,
+    // A step is done only when final: on these anvils, the blocks for it are mined on the spot.
+    finalityNudge: anvilFinality(...(countRpc ? [rpc, countRpc] : [rpc])),
+    finalityPollMs: 50,
     ...(countChain && countRpc
       ? {
           countChain: {

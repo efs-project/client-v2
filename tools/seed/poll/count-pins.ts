@@ -58,20 +58,54 @@ export interface PinCheckRow {
 
 export interface PinCheck {
   readonly ok: boolean;
-  /** The block every code was read at. */
+  /** The block every code was read at: the count chain's finalized block. */
   readonly block: bigint;
+  /** That block itself, for the generation read to be at the same one. */
+  readonly at: FinalBlock;
   readonly rows: readonly PinCheckRow[];
 }
 
-/** Reads the three contracts' code at one block of the count chain and compares each with its pin. */
-export async function checkCountPins(rpc: Rpc, pins: CountPins): Promise<PinCheck> {
+/** A finalized block of the count chain: what the pins and the generation are read at (FIX 6). */
+export interface FinalBlock {
+  readonly number: bigint;
+  readonly hash: string;
+  readonly timestamp: bigint;
+}
+
+/**
+ * The count chain's finalized block (PM 2026-12-11, FIX 6): a poll's scope comes from the generation
+ * read there, so a reorg on the count chain can't change the generation a poll file records.
+ */
+export async function finalizedBlock(rpc: Rpc): Promise<FinalBlock> {
+  const b = (await rpc('eth_getBlockByNumber', ['finalized', false])) as {
+    number?: string;
+    hash?: string;
+    timestamp?: string;
+  } | null;
+  if (!b?.number || !b.hash || !b.timestamp)
+    throw new Error('the node answered no "finalized" block');
+  return { number: BigInt(b.number), hash: b.hash, timestamp: BigInt(b.timestamp) };
+}
+
+/**
+ * Reads the three contracts' code at one block of the count chain, its finalized block (`at`, or read
+ * here), and compares each with its pin. The code is read by the block's hash (EIP-1898), so a node
+ * that moved on still answers that block.
+ */
+export async function checkCountPins(
+  rpc: Rpc,
+  pins: CountPins,
+  final?: FinalBlock,
+): Promise<PinCheck> {
   const { keccak256 } = await import('viem');
-  const block = BigInt((await rpc('eth_blockNumber')) as string);
-  const at = `0x${block.toString(16)}`;
+  const at = final ?? (await finalizedBlock(rpc));
   const rows: PinCheckRow[] = [];
   for (const name of ['counter', 'gate', 'log'] as const) {
     const pin = pins[name];
-    const code = (await rpc('eth_getCode', [pin.address, at])) as string;
+    const code = (await rpc('eth_getCode', [
+      pin.address,
+      { blockHash: at.hash, requireCanonical: true },
+    ])) as string;
     const found = !code || code === '0x' ? undefined : keccak256(code as `0x${string}`);
     rows.push({
       name,
@@ -81,13 +115,13 @@ export async function checkCountPins(rpc: Rpc, pins: CountPins): Promise<PinChec
       ok: found?.toLowerCase() === pin.codehash,
     });
   }
-  return { ok: rows.every((r) => r.ok), block, rows };
+  return { ok: rows.every((r) => r.ok), block: at.number, at, rows };
 }
 
 /** The check, one line a contract, for the seed's output and its --plan. */
 export function describePinCheck(pins: CountPins, check: PinCheck): string[] {
   return [
-    `Count chain: ${pins.chain} (${pins.chainId}), read at block ${check.block}`,
+    `Count chain: ${pins.chain} (${pins.chainId}), read at its finalized block ${check.block}`,
     ...check.rows.map(
       (r) =>
         `  ${r.ok ? 'ok     ' : 'REFUSED'} ${r.name.padEnd(7)} ${r.address}  ${
@@ -115,15 +149,27 @@ export type CountGeneration =
 
 /**
  * Biomapper's current generation on the count chain, through the SDK's own read there
- * (currentGeneration with a count reader, at one block of that chain), and the poll scope it gives.
- * The SDK decides; this only words the answer.
+ * (currentGeneration with a count reader), at that chain's finalized block `at` (FIX 6: the pins'
+ * block, so the two agree), and the poll scope it gives. The SDK decides; this only words the answer.
  */
 export async function readCountGeneration(
   efs: unknown,
   reader: { readonly chainId: number },
+  at: FinalBlock,
 ): Promise<CountGeneration> {
   const bio = await import('@efs/sdk/integrations/biomapper');
-  const g = await bio.currentGeneration(efs as never, { count: reader as never });
+  const basis = {
+    chainId: reader.chainId,
+    blockNumber: at.number,
+    blockHash: at.hash,
+    timestamp: at.timestamp,
+    executionSet: '0x',
+    endpoint: 'count-rpc',
+  };
+  const g = await bio.currentGeneration(efs as never, {
+    count: reader as never,
+    basis: basis as never,
+  });
   if (g.status === 'PRESENT' && g.chainId === reader.chainId)
     return {
       ok: true,

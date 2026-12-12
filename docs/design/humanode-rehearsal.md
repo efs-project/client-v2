@@ -150,7 +150,20 @@ Testnet 5's own test contracts, for good.
 pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count-rpc <Humanode mainnet RPC> --content tools/seed/content/humanode-library-live --key-file-a … --key-file-b … --i-understand-this-is-a-live-network
 ```
 
-1. **The library steps**: the command above, before the deploy. The library is saved; the poll
+**Fund in order.** A full Testnet 5 run (the EFS deploy, then the seed) needs about 199,600 of the
+200,000 eHMND loan if every account is funded at the start, which leaves almost nothing spare.
+Funded in order it leaves about 23,000 spare:
+
+1. Fund the deployer, and deploy EFS v2 on Testnet 5 (contracts-v2's Humanode runbook).
+2. Move what the deployer has left after the deployment (about 21,700 eHMND) to the curators.
+3. Fund each curator the rest of what `--plan` prints for it (its "must hold", or the funding
+   table's figure with the margin), then send.
+
+`--plan` prints each curator's need, so step 3 needs no arithmetic by hand.
+
+The run, once funded:
+
+1. **The library steps**: the command above, before the poll contracts' mainnet deploy (2). The library is saved; the poll
    step comes last and stops there (no counter code yet): that step sends nothing, and the steps
    before it are saved. Re-running resumes and never sends a step twice.
 2. **James's mainnet deploy** of GatedPoll and the BiomapperGate (contracts-v2
@@ -243,11 +256,18 @@ pnpm build
 
 Deploy EFS v2 on a local anvil with contracts-v2's `efs-deploy` (its Humanode runbook), keeping the
 deployment document (`efs-deployment.json`) and the chain state (`anvil --dump-state state.json`).
-Then run the chain as Humanode prices it (Shanghai, chain 14853, the fixed 715,000 gwei fee):
+Then run the chain as Humanode prices it (Shanghai, chain 14853, the fixed 715,000 gwei fee), and
+as Testnet 5 finalizes (a block every 2 s, its "finalized" block 2 blocks behind the head):
 
 ```bash
-anvil --load-state state.json --hardfork shanghai --chain-id 14853 --base-fee 715000000000000 --gas-limit 60000000 --port 8545
+anvil --load-state state.json --hardfork shanghai --chain-id 14853 --base-fee 715000000000000 --gas-limit 60000000 --block-time 2 --slots-in-an-epoch 1 --port 8545
 ```
+
+The seed plans each step only once the one before it is final, so it needs blocks to keep coming
+and a "finalized" block that follows the head. Without `--block-time`, anvil mines only when
+something is sent, the first save never becomes final, and the run stops after 10 minutes saying it
+LANDED but is not final. Without `--slots-in-an-epoch 1`, anvil's finalized block is 64 blocks
+behind the head (two 32-slot epochs): about two minutes a step.
 
 A loaded state keeps its old clock, and the SDK refuses to send on a chain whose latest block is
 old (`CHAIN_STALLED`); the client then says it couldn't reach the chain to check its EFS
@@ -308,6 +328,49 @@ pnpm seed:network --deployment efs-deployment.json --rpc http://127.0.0.1:8545/ 
 It sends every step in order, each vote after its poll. On the TEST gate each voter first lets
 itself vote (the gate lets anyone allow anyone; the seed sends it from the voter), then votes.
 Running it again resumes and never sends a step twice.
+
+## When the seed stops
+
+The seed stops rather than guess. Every stop says whether anything was sent. Keep the state
+folder: it is the run's record. No stop but the reset one asks for a new `--state`, and the chain
+is the final word (below). Messages are abbreviated here:
+
+| It says | What it means | What to do |
+|---|---|---|
+| `… LANDED (its save is complete), but it is not final after N min` | The save is on chain. The node's "finalized" block has not reached it yet: a stalled finality gadget, or a local chain with no `--block-time` (section 2). Testnet 5 finalizes 2 to 3 blocks (12 to 18 s) behind the head. | Nothing is lost and nothing more was sent. Run the same command again later. It waits for that step to be final before anything else. `--finality-timeout-min` sets the wait (default 10). |
+| `this curator's choice is not final` | The head reports the same choice, but the SDK cannot yet confirm that curator's choice at the count chain's finalized block. | Run again later. The seed checks the vote itself, not whether an unrelated later block has finalized. |
+| `save … is still IN_FLIGHT (0 of 1 parts). Nothing more was sent. This save can be given up after 2026-12-12 03:41 UTC (its plan's deadline, chain time), once a final block is past it; run again then.` | **Killed after signing.** The last run died with a part signed and perhaps never sent. The SDK can't know whether the transaction is out there, so it waits until the plan's deadline (15 minutes after the block the plan read) has passed at a final block. After that, nothing of the save can ever land. | Wait until the time the tool prints, then run again. Nothing was sent twice: the rerun gives the save up and plans the step again from the chain. |
+| `save … is still …. Nothing more was sent. Run again later` | A save is still in flight after 10 minutes, and no deadline was recorded. | Run again later. The run settles that save before anything else. |
+| `… refused it as planned 3 times in this run (…). Nothing of it landed.` | Each plan was made on a read the chain had already moved past (a backend behind). The ledger refused it before any of it landed. | Run again later, or with another RPC of the same network. |
+| `This node has no block N yet (read twice): it may still be syncing` | The node can't say whether it is on the deployment's chain. | Run again when the node is synced, or with another RPC of the same network. Keep the state folder. |
+| `This node answered block N as X, then as Y: it answers inconsistently` | Two reads of the deployment's genesis block disagreed: backends behind a load balancer that disagree. | Run again, or with another RPC of the same network. Keep the state folder. |
+| `Couldn't read …` (every try errored) | The node errored on every read. | Run again when the node answers. Keep the state folder. |
+| `… records transaction T, and this node answers no receipt for it …, though it is the deployment's chain` | The genesis matches, but this node hasn't seen the run's last transaction. It is behind, or answers wrongly. | Run again in a minute, or with another RPC of the same network. Keep the state folder. |
+| `This node's block N is H (read twice), but the deployment document's genesis is block N with hash G` | This is the only answer that means another chain: a reset local chain, or `--rpc` and `--deployment` for different networks. | Check `--rpc` and `--deployment`. On a reset local chain the old state folder records a chain that is gone, so point `--state` at a new folder. Never do this on a live network because of a stop that says anything else. |
+| `Stopped before sending anything: … the chain already has this curator's … there, but it is not this step's. On chain: …. This step: ….` | The chain pass found this curator's entry at the step's name, and it is not what the step makes: other bytes, another target or another kind. | A person looks at both facts. The seed never sends a second version over it. Rename or remove the entry on chain (a save in the client), or give the step a new name and id in the pack. Then run again. |
+| `activation.capabilities … no native read-set guard` | The deployment document is not for an execution set with the read-set guard (capability b0). Without it, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head (or lags behind it) can still land, on a chain it never saw, so a record could be sent twice. Other stale saves are refused only late, as reverted transactions with their gas spent. The stop, `--plan` and a run with the flag all print this. | Check that `--deployment` is the network's current document. Pass `--without-read-set-guard` only if that is known and accepted. |
+| `Curator X … holds … but needs … (Priced at P gwei a gas: …)` | The funding check failed, at the price it names: the higher of the node's price and the document's fixed fee, read on every run because Humanode's fee is not constant. | Fund the curator. Only the steps still to send are counted. |
+
+**The chain is the record.** If `progress.json` is lost, or the journals too, run the same command
+again. Before pricing anything, the seed reads the chain; it signs and sends nothing. For each step
+the planner says this curator already has, it proves the entry is this step's product:
+
+- a file's first revision holds the step's bytes and was published by this curator;
+- an edit's revision is the child of the step's base and holds the edit's bytes;
+- a link names the step's target;
+- a folder is a folder;
+- a tag already has its number;
+- an adopt or a vote is already the curator's.
+
+It prints what it proved under `Read from the chain first (nothing sent)`, and the funding check
+counts only the steps after that. The run then proves them again, records the chain's ids, and goes
+on.
+
+**Backups.** Every run that may send first copies the state folder to
+`<state>.backups/<UTC time>/` (folders mode 700, files mode 600) and prints where. Keys never go in
+the state folder: a `--key-file` inside it is refused. To see a run as it was, read the copy. To go
+back to it, stop any run, move the state folder aside, and copy the backup in its place. Copies are
+never pruned: delete old ones by hand once a seed is complete.
 
 ## 5. Bake the site and open it
 
