@@ -106,10 +106,7 @@ describe('cypher dark look: legibility over the moving backdrop', () => {
 
   it('keeps 3:1 for every state indicator on the most see-through panel', () => {
     const indicators: [string, Rgb][] = [
-      [
-        'form-control outline, split divider',
-        token(theme.get('--wa-form-control-border-color'), 'form-control'),
-      ],
+      ['form-control outline', token(theme.get('--wa-form-control-border-color'), 'form-control')],
       [
         'selected folder outline',
         hex(theme.get('--wa-color-brand-border-loud'), 'brand-border-loud'),
@@ -121,6 +118,19 @@ describe('cypher dark look: legibility over the moving backdrop', () => {
     );
     const worst = Math.min(...ratios.map(([, r]) => r as number));
     expect(worst, JSON.stringify(Object.fromEntries(ratios))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps 3:1 for a divider's line against its bar, at rest and hovered, focused or dragged", () => {
+    // The bar is the page's opaque surface (no glass, no backdrop): its line is the affordance.
+    const bar = page;
+    const ratios = ['--efs-divider-line', '--efs-divider-line-active'].map((name) => [
+      name,
+      contrast(token(look.get(name), name), bar),
+    ]);
+    const [rest, active] = ratios.map(([, r]) => r as number) as [number, number];
+    expect(rest, JSON.stringify(Object.fromEntries(ratios))).toBeGreaterThanOrEqual(3);
+    // Brighter when it is being used than at rest, so it stays discoverable but quiet.
+    expect(active).toBeGreaterThan(rest);
   });
 });
 

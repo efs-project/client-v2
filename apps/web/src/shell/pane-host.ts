@@ -160,7 +160,31 @@ export class EfsPaneHost extends EfsElement {
     });
     // A dialog closing may let a held switch happen (after its own focus return, queued first).
     this.addEventListener('wa-after-hide', this.#onDialogClosed);
+    this.addEventListener('pointerdown', this.#onPointerDown);
   }
+
+  /**
+   * While a divider is dragged its split says so (`data-resizing`), so the page can hold still and
+   * drop what it composites under the panes (the cypher look's moving backdrop, ui/cypher-look.css):
+   * re-laying the panes out every frame over those layers flashed. Web Awesome's divider is in the
+   * split's shadow root; the split is that root's host.
+   */
+  #onPointerDown = (event: PointerEvent): void => {
+    const divider = event
+      .composedPath()
+      .find((node): node is Element => node instanceof Element && node.part.contains('divider'));
+    const root = divider?.getRootNode();
+    const split = root instanceof ShadowRoot ? root.host : undefined;
+    if (!split) return;
+    split.toggleAttribute('data-resizing', true);
+    const done = () => {
+      split.toggleAttribute('data-resizing', false);
+      window.removeEventListener('pointerup', done, true);
+      window.removeEventListener('pointercancel', done, true);
+    };
+    window.addEventListener('pointerup', done, true);
+    window.addEventListener('pointercancel', done, true);
+  };
 
   #onDialogClosed = (): void => {
     setTimeout(() => this.requestUpdate());
@@ -183,6 +207,7 @@ export class EfsPaneHost extends EfsElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.removeEventListener('wa-after-hide', this.#onDialogClosed);
+    this.removeEventListener('pointerdown', this.#onPointerDown);
     this.#observer?.disconnect();
     this.#actionsObserver?.disconnect();
     this.#stripObserver?.disconnect();
