@@ -49,7 +49,9 @@ export class EfsFilesDataViews extends EfsElement {
             class="efs-data-view"
             data-view=${v.id}
             .checked=${live(v.id === current.id)}
-            ><span class="efs-data-view-icon">${appIcon(v.icon)}</span>${t(v.label)}</wa-radio
+            ><span class="efs-data-view-label wa-cluster wa-flex-nowrap wa-gap-xs"
+              >${appIcon(v.icon)}<span>${t(v.label)}</span></span
+            ></wa-radio
           >`,
       )}
     </wa-radio-group>`;
