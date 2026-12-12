@@ -1,0 +1,35 @@
+{
+  "schema": "efs-seed/1",
+  "about": "TEST ONLY: the smallest pack with every step kind, for the seed's lying-node tests (seed-lying-node.spec.ts). Two files at a shared path (the second right after the first registered the path), a guide by the other curator at a sub-path, a link and an adopt across curators, a tag, an edit and its adoption, a folder, a TEST-gate poll and a vote.",
+  "curators": { "a": { "name": "Editor A" }, "b": { "name": "Editor B" } },
+  "steps": [
+    { "id": "lib", "by": "a", "do": "path", "words": ["seedcheck"] },
+    { "id": "f1", "by": "a", "do": "file", "in": "lib", "name": "one.md", "text": "one.md" },
+    { "id": "f2", "by": "a", "do": "file", "in": "lib", "name": "two.md", "text": "two.md" },
+    { "id": "guide", "by": "b", "do": "path", "words": ["seedcheck", "guide"] },
+    { "id": "g1", "by": "b", "do": "file", "in": "guide", "name": "guide.md", "text": "guide.md" },
+    { "id": "g-link", "by": "b", "do": "link", "in": "guide", "name": "one.md", "target": "f1" },
+    { "id": "g-adopt", "by": "b", "do": "adopt", "revision": "f1" },
+    {
+      "id": "tag-a",
+      "by": "a",
+      "do": "tag",
+      "topic": ["seedcheck", "start"],
+      "targets": ["f1", "f2"]
+    },
+    { "id": "f1-edit", "by": "a", "do": "edit", "file": "f1", "text": "one-corrected.md" },
+    { "id": "adopt-edit", "by": "b", "do": "adopt", "revision": "f1-edit" },
+    { "id": "box", "by": "b", "do": "folder", "name": "Box" },
+    {
+      "id": "poll",
+      "by": "a",
+      "do": "poll",
+      "in": "lib",
+      "name": "view.poll.json",
+      "question": "Which card first?",
+      "choices": [{ "label": "One", "target": "f1-edit" }, { "label": "Two", "target": "f2" }],
+      "gate": "test"
+    },
+    { "id": "vote-b", "by": "b", "do": "vote", "poll": "poll", "choice": 1 }
+  ]
+}

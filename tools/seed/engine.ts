@@ -9,16 +9,28 @@
 //     resume only a sequence that is PARTIAL or NOT_STARTED) and never plans it again while a save
 //     for it may still land;
 //   - plans a started step again only when its journal holds no open save: nothing was sent, or
-//     the save landed and became final in the moment before the record was written. The second
-//     case is caught by the planners themselves (the name is taken, or the version is already
-//     yours), and stops the run instead of sending.
+//     the save landed and became final in the moment before the record was written.
+//   - THE CHAIN IS THE RECORD (FIX 7, PM 2026-12-11): when the planner says this curator already
+//     has what a step makes (NAME_TAKEN_MINE, UNCHANGED, an edit's BASE_CHANGED), the seed proves
+//     it is this step's product, read through the SDK at a final block (each kind's proof is in
+//     `chainHas`), records the chain's ids and goes on. With no proof it stops with the chain's
+//     fact and the step's side by side, and sends nothing: never a second identical revision. This
+//     holds with progress.json and the journals gone.
+//   - a read-only pass (RunOptions.readOnly) walks the steps the same way and sends nothing: the
+//     command line runs it before its funding check, so only the steps still to send are priced.
 //
 // A poll step publishes its poll file the same way (planCreateFile). A vote step is one plain call
 // outside the EFS write path (the SDK's planVote and sendVote, not journaled): it is exactly-once
 // because planVote reads the curator's vote first and answers UNCHANGED when it is already there.
+import { createHash } from 'node:crypto';
 import type { Authorizer } from '@efs/sdk/actions';
 import type { CuratorKey, Seed, Step } from './content.ts';
-import { allowInTestGate, type Eip1193Like, ensurePollContracts } from './poll/contracts.ts';
+import {
+  allowInTestGate,
+  type Eip1193Like,
+  ensurePollContracts,
+  pollContracts,
+} from './poll/contracts.ts';
 import {
   type CountPins,
   checkCountPins,
@@ -26,11 +38,23 @@ import {
   countedPollRefusal,
   countPins,
   describePinCheck,
+  finalizedBlock,
   generationRefusal,
   pinCheckRefusal,
   readCountGeneration,
 } from './poll/count-pins.ts';
 import type { Progress, StepOut, StepRecord, TxRecord } from './progress.ts';
+
+/**
+ * For a local anvil that mines only when something is sent (the demos' fixture chain): makes the
+ * blocks finality needs (anvil's "finalized" is 64 blocks behind its head), at the same timestamp,
+ * so the chain's clock doesn't run ahead. Local chains only (RunOptions.finalityNudge).
+ */
+export const anvilFinality =
+  (...rpcs: readonly Rpc[]) =>
+  async (): Promise<void> => {
+    for (const r of rpcs) await r('anvil_mine', ['0x41', '0x0']);
+  };
 
 /** One JSON-RPC call. */
 export type Rpc = (method: string, params?: readonly unknown[]) => Promise<unknown>;
@@ -48,6 +72,10 @@ export function rpcTo(url: string): Rpc {
     return body.result;
   };
 }
+
+/** Unix seconds as "YYYY-MM-DD HH:MM UTC", rounded up to the minute (a rerun before it is too early). */
+export const utcMinute = (seconds: bigint): string =>
+  `${new Date(Number(((seconds + 59n) / 60n) * 60n) * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 /** A curator as the engine needs it: an account, how it signs, and its journal. */
 export interface CuratorSetup {
@@ -69,6 +97,23 @@ export interface RunOptions {
   readonly log?: (line: string) => void;
   /** How long to keep settling a save that is still in flight before stopping (default 10 minutes). */
   readonly settleTimeoutMs?: number;
+  /** How often a settle reads the ledger again while a save is in flight (default 5 s). */
+  readonly settlePollMs?: number;
+  /**
+   * How long a step that landed may take to become final before the run stops, saying so (default 10
+   * minutes). A step is done only when final, and the next one is planned only after that (FIX 2):
+   * Humanode's node answers "finalized" from its finality gadget, 2 to 3 blocks (12 to 18 s) behind
+   * the head (Testnet 5, measured 2026-12-11), so 10 minutes is a stalled gadget, not a slow one.
+   */
+  readonly finalityTimeoutMs?: number;
+  /** How often the wait for finality reads the chain again (default 3 s). */
+  readonly finalityPollMs?: number;
+  /**
+   * A local chain that makes blocks only when something is sent (anvil, as the local demos run it):
+   * called on each read while waiting for finality, to make the blocks finality needs. Never for a
+   * real network.
+   */
+  readonly finalityNudge?: () => Promise<void>;
   /**
    * A local chain: a poll step may deploy the poll contracts it needs (GatedPoll, the TestGate) at
    * their listed addresses. Never on a real network.
@@ -94,6 +139,12 @@ export interface RunOptions {
    * unless a test passes its own. Never from a content pack or the command line.
    */
   readonly countPins?: CountPins;
+  /**
+   * Send nothing (FIX 7): walk the steps as far as the chain already has them, proving each, and
+   * stop at the first that would send. `progress` should be a copy (memoryProgress): what this
+   * pass records is what the command line prices from, and the real run proves it all again.
+   */
+  readonly readOnly?: boolean;
 }
 
 /** A TEST-gate poll's scope: any 32 bytes; the TestGate lets accounts in per scope. */
@@ -102,6 +153,8 @@ export const TEST_SCOPE = `0x${'0'.repeat(63)}1`;
 export interface RunResult {
   readonly outputs: ReadonlyMap<string, StepOut>;
   readonly accounts: Readonly<Record<CuratorKey, string>>;
+  /** A read-only pass: the first step it would have sent (the rest after it are to send too). */
+  readonly sendsFrom?: string;
 }
 
 type Planned = {
@@ -111,12 +164,51 @@ type Planned = {
   readonly refused?: readonly { readonly code: string }[];
   readonly refusals?: readonly { readonly code: string }[];
   readonly reason?: unknown;
+  readonly basis?: { readonly blockNumber: bigint; readonly blockHash: string };
 };
 
-/** The codes that say a step's effect is already on chain: what a lost record looks like. */
-const ALREADY_THERE = new Set(['NAME_TAKEN_MINE', 'ALREADY_TAGGED', 'UNCHANGED']);
-
 export class SeedStop extends Error {}
+
+/** A read-only pass reached a step that would send (RunOptions.readOnly). */
+class WouldSend extends Error {}
+
+const sha256Of = (bytes: Uint8Array) => `0x${createHash('sha256').update(bytes).digest('hex')}`;
+
+/** How many times one run plans a step again after the ledger refused its plan (a stale read). */
+const MAX_REFUSALS = 2;
+
+type StartedRecord = Extract<StepRecord, { state: 'started' }>;
+
+/** A save's progress as the seed reads it (the SDK's SequenceProgress). */
+type Progressed = {
+  readonly sequenceId: string;
+  readonly state: string;
+  readonly committed: number;
+  readonly total: number;
+  readonly final?: boolean;
+  readonly reason?: unknown;
+  readonly effect?: unknown;
+};
+
+type Settled =
+  | { readonly kind: 'landed'; readonly p: Progressed }
+  | { readonly kind: 'refused'; readonly why: string };
+
+/** A started record with no save in it: what is left after its save was refused and abandoned. */
+const withoutSave = (r: StartedRecord): StartedRecord => {
+  const { sequenceId: _s, planned: _p, ...rest } = r;
+  return rest;
+};
+
+/** A step's outputs in a message. */
+const describeOut = (v: StepOut): string =>
+  v.kind === 'file' || v.kind === 'edit'
+    ? `${v.kind} ${v.subject} revision ${v.revision}`
+    : v.kind === 'folder'
+      ? v.ref.kind === 'folder'
+        ? `folder ${v.ref.directory}`
+        : `path /${v.ref.words.join('/')}/`
+      : v.kind;
 
 /** A stop reason as text: ": CODE (detail)", or nothing. */
 const why = (r: unknown): string => {
@@ -235,15 +327,20 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     const pins = o.countPins ?? (await countPins(chainId));
     refuse(countedPollRefusal(step, chainId, pins));
     if (!pins) throw new Error('unreachable');
+    // The pins and the generation at the count chain's finalized block (FIX 6), the same one.
     const check = await reading('the pinned contracts', () => checkCountPins(countRpc, pins));
     for (const line of describePinCheck(pins, check)) log(line);
     refuse(pinCheckRefusal(step, pins, check));
     if (!countReader) throw new SeedStop(`no reader for chain ${chainId}. ${nothingSent()}`);
-    const g = await reading("Biomapper's generation", () => readCountGeneration(efs, countReader));
+    const g = await reading("Biomapper's generation", () =>
+      readCountGeneration(efs, countReader, check.at),
+    );
     refuse(generationRefusal(step, pins, g));
     if (!g.ok) throw new Error('unreachable');
     const scope = g.scope;
-    log(`  generation ${g.generation} (read at block ${g.block}), scope ${scope}`);
+    log(
+      `  generation ${g.generation} (read at the count chain's finalized block ${g.block}), scope ${scope}`,
+    );
     const bytes = bio.encodePoll({
       format: bio.POLL_FORMAT,
       question: step.question,
@@ -423,7 +520,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       );
     const poll = opened.poll;
     const allow: TxRecord[] = [];
-    if (poll.gate.label === 'TEST' && poll.poll.count.kind === 'counter') {
+    if (!o.readOnly && poll.gate.label === 'TEST' && poll.poll.count.kind === 'counter') {
       const sentAllow = await allowInTestGate(countRpc, wallet, me, poll.poll.count.scope, me);
       if (sentAllow) {
         allow.push(sentAllow);
@@ -437,11 +534,45 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       counted,
     );
     if (planned.status === 'UNCHANGED') {
+      // UNCHANGED comes from an estimate at the head, not a receipt. The vote
+      // may already be final even if that unrelated head never finalizes.
+      const since = Date.now();
+      for (;;) {
+        const at = await finalizedBlock(countRpc);
+        const result = await bio.pollResult(efs, poll, {
+          ...counted,
+          voter: me as never,
+          basis: {
+            chainId: planned.basis.chainId,
+            blockNumber: at.number,
+            blockHash: at.hash as `0x${string}`,
+            timestamp: at.timestamp,
+            executionSet: '0x',
+            endpoint: 'count-rpc',
+          },
+        });
+        if (result.status !== 'PRESENT' || result.voter?.account !== me)
+          throw new SeedStop(
+            `${label}: could not verify this curator's vote at finalized block ${at.number}. Nothing more was sent. Run again later.`,
+          );
+        const vote = result.voter.vote;
+        if (vote.voted && vote.choice === step.choice) {
+          await finalAt(label, result.basis, countRpc);
+          break;
+        }
+        if (Date.now() - since > finalityMs)
+          throw new SeedStop(
+            `${label}: this curator's choice is not final after ${minutes(finalityMs)}. Nothing more was sent. Run again later.`,
+          );
+        await o.finalityNudge?.();
+        await new Promise((r) => setTimeout(r, finalityPollMs));
+      }
       const v: StepOut = { kind: 'vote' };
       put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
       log(`${label}: already this curator's vote (nothing to send)`);
       return;
     }
+    if (o.readOnly) throw new WouldSend();
     if (planned.status !== 'PLANNED')
       throw new SeedStop(
         `${label}: could not be planned (${planned.status}${'reason' in planned ? why(planned.reason) : ''}). ${nothingSent()}`,
@@ -459,6 +590,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       throw new SeedStop(
         `${label}: the vote answered ${sent.status}${'reason' in sent ? why(sent.reason) : ''}${'txHash' in sent ? ` (${sent.txHash})` : ''}. Run again: it reads the vote first and sends nothing if it landed.`,
       );
+    await finalAt(label, await receiptBlock(sent.txHash, countRpc), countRpc);
     const txs = await measure(
       [...allow, { hash: sent.txHash, gasLimit: planned.plan.gas.toString() }],
       countRpc,
@@ -481,36 +613,433 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       latest.set(step.do === 'edit' ? step.file : step.id, v.revision);
   };
 
-  /** Settles a save: reconcile until it is no longer in flight, resuming one that stopped part-way. */
-  const settle = async (key: CuratorKey, sequenceId: string): Promise<'COMPLETE'> => {
+  const finalityMs = o.finalityTimeoutMs ?? 10 * 60_000;
+  const finalityPollMs = o.finalityPollMs ?? 3_000;
+  const minutes = (ms: number) => `${Math.round((ms / 60_000) * 10) / 10} min`;
+  /** The named stop when a landed step is not final in time (FIX 2): nothing is lost, nothing more sent. */
+  const notFinal = (label: string) =>
+    `${label} LANDED (its save is complete), but it is not final after ${minutes(finalityMs)}: the node's "finalized" block has not reached it. Nothing is lost and nothing more was sent. Run again later: the run waits for it to be final before anything else.`;
+
+  /**
+   * Waits until `at` (the block a chain read proved a step by) is final: the node's "finalized" block
+   * is at or past it, and the block at its height is still that one. A read at a final block can't
+   * be undone. Stops by name when finality doesn't come in time, or when that block was reorged out
+   * (a rerun proves the step again).
+   */
+  const finalAt = async (
+    label: string,
+    at: { readonly blockNumber: bigint; readonly blockHash: string } | undefined,
+    on: Rpc = rpc,
+  ): Promise<void> => {
+    if (!at) throw new Error(`seed: ${label}: no block to wait on`);
+    const since = Date.now();
+    for (;;) {
+      const fin = (await on('eth_getBlockByNumber', ['finalized', false])) as {
+        number?: string;
+      } | null;
+      if (fin?.number && BigInt(fin.number) >= at.blockNumber) {
+        const b = (await on('eth_getBlockByNumber', [
+          `0x${at.blockNumber.toString(16)}`,
+          false,
+        ])) as { hash?: string } | null;
+        if (b?.hash?.toLowerCase() === at.blockHash.toLowerCase()) return;
+        throw new SeedStop(
+          `${label}: the block it was read at (${at.blockNumber}, ${at.blockHash}) is no longer the chain's. Nothing more was sent. Run again: it reads the chain again.`,
+        );
+      }
+      if (Date.now() - since > finalityMs) throw new SeedStop(notFinal(label));
+      await o.finalityNudge?.();
+      await new Promise((r) => setTimeout(r, finalityPollMs));
+    }
+  };
+
+  /** The block a mined transaction is in. */
+  const receiptBlock = async (hash: string, on: Rpc) => {
+    const r = (await on('eth_getTransactionReceipt', [hash])) as {
+      blockNumber?: string;
+      blockHash?: string;
+    } | null;
+    if (!r?.blockNumber || !r.blockHash)
+      throw new SeedStop(`no receipt for ${hash} yet: run again`);
+    return { blockNumber: BigInt(r.blockNumber), blockHash: r.blockHash };
+  };
+
+  /**
+   * Settles a save: reconcile until it is no longer in flight, resuming one that stopped part-way.
+   * - "landed": the save is COMPLETE (its progress says what it made).
+   * - "refused": the ledger refuses it as it was planned (STALE: a read the plan stood on is no longer
+   *   the chain's, e.g. E_CAS or E_READSET_STALE), and nothing of it landed. It is abandoned (nothing
+   *   more of it is ever sent) and the caller plans the step again from the planner, which reads the
+   *   chain again: the step's entry is then found (it landed) or planned afresh. Resuming would only
+   *   send the same refused actions again, on every run (FIX 3c).
+   * Anything else stops the run with what to do.
+   */
+  const settle = async (
+    key: CuratorKey,
+    sequenceId: string,
+    label: string,
+    first?: Progressed,
+  ): Promise<Settled> => {
     const w = writers[key];
     const until = Date.now() + (o.settleTimeoutMs ?? 10 * 60_000);
     let resumed = false;
+    let completeSince: number | undefined;
+    let p: Progressed | undefined = first;
     for (;;) {
-      let p = await w.reconcileSequence(sequenceId as never);
-      if (p.state === 'COMPLETE') return 'COMPLETE';
-      if ((p.state === 'PARTIAL' || p.state === 'NOT_STARTED') && !resumed) {
+      p ??= (await w.reconcileSequence(sequenceId as never)) as Progressed;
+      if (p.state === 'COMPLETE') {
+        // Landed: done only once every part's admission is at a finalized block (FIX 2).
+        if (p.final) return { kind: 'landed', p };
+        completeSince ??= Date.now();
+        if (Date.now() - completeSince > finalityMs) throw new SeedStop(notFinal(label));
+        await o.finalityNudge?.();
+        await new Promise((r) => setTimeout(r, finalityPollMs));
+        p = undefined;
+        continue;
+      }
+      completeSince = undefined;
+      if (p.state === 'ABANDONED') {
+        if (p.committed === 0) return { kind: 'refused', why: 'abandoned with nothing landed' };
+        throw new SeedStop(
+          `save ${sequenceId} was abandoned with ${p.committed} of ${p.total} parts landed. Nothing more was sent; this needs a person to look at it.`,
+        );
+      }
+      const code = (p.reason as { code?: string } | undefined)?.code;
+      if ((p.state === 'NOT_STARTED' || p.state === 'PARTIAL') && code === 'STALE') {
+        if (p.committed > 0)
+          throw new SeedStop(
+            `save ${sequenceId} is refused as planned${why(p.reason)} after ${p.committed} of ${p.total} parts landed. Nothing more was sent; this needs a person to look at it.`,
+          );
+        const a = (await w.abandon(sequenceId as never)) as Progressed;
+        if (a.state === 'ABANDONED')
+          return { kind: 'refused', why: why(p.reason).replace(/^: /, '') || 'STALE' };
+        p = a; // COMPLETE after all (settled above), or a part still in flight: settle it first
+        if (a.state === 'COMPLETE') continue;
+      } else if ((p.state === 'PARTIAL' || p.state === 'NOT_STARTED') && !resumed) {
         log(
           `  resuming save ${sequenceId.slice(0, 10)}… (${p.committed} of ${p.total} parts landed)`,
         );
         resumed = true;
-        p = await w.resume(sequenceId as never, { batch: 'never', settleMs: 120_000 });
-        if (p.state === 'COMPLETE') return 'COMPLETE';
+        p = (await w.resume(sequenceId as never, {
+          batch: 'never',
+          settleMs: 120_000,
+        })) as Progressed;
+        continue;
       }
-      if (p.state === 'ABANDONED')
-        throw new SeedStop(
-          `save ${sequenceId} was abandoned with ${p.committed} of ${p.total} parts landed. Nothing more was sent; this needs a person to look at it.`,
-        );
       if (Date.now() > until)
         throw new SeedStop(
-          `save ${sequenceId} is still ${p.state} (${p.committed} of ${p.total} parts). Nothing more was sent. Run again later: the run settles it before anything else.`,
+          `save ${sequenceId} is still ${p.state} (${p.committed} of ${p.total} parts). Nothing more was sent. ${await whenGivenUp(key, sequenceId)}`,
         );
       if (p.state !== 'IN_FLIGHT' && resumed)
         throw new SeedStop(
           `save ${sequenceId} stopped ${p.state} after resuming (${p.committed} of ${p.total})${why(p.reason)}. Nothing more was sent; run again to continue it.`,
         );
-      await new Promise((r) => setTimeout(r, 5_000));
+      await new Promise((r) => setTimeout(r, o.settlePollMs ?? 5_000));
+      p = undefined;
     }
+  };
+
+  /**
+   * When a rerun can finish a save still in flight: a part signed and perhaps never sent is given up
+   * (nothing of it can land) only once its plan's deadline is past at a final block. The deadline is
+   * chain time, unix seconds, printed in UTC. Without one in the journal, "later".
+   */
+  const whenGivenUp = async (key: CuratorKey, sequenceId: string): Promise<string> => {
+    const rec = await o.curators[key].journal.getSequence(sequenceId as never);
+    const deadlines = (rec?.parts ?? [])
+      .filter((part) => part.planId !== undefined && !part.committed && part.deadline !== undefined)
+      .map((part) => part.deadline as bigint);
+    if (deadlines.length === 0) return 'Run again later: the run settles it before anything else.';
+    const last = deadlines.reduce((a, b) => (b > a ? b : a));
+    return `This save can be given up after ${utcMinute(last)} (its plan's deadline, chain time), once a final block is past it; run again then. Nothing of it can land after that, and the run plans the step again.`;
+  };
+
+  /**
+   * A save of this curator's that its journal holds open and no saved step accounts for: the save the
+   * started step sent before the run stopped (a COMPLETE save stays open until it is final).
+   */
+  const openSaveOf = async (step: Step, label: string): Promise<string | undefined> => {
+    const known = new Set(
+      Object.values(o.progress.all())
+        .map((r) => r.sequenceId)
+        .filter(Boolean),
+    );
+    const open = (await writers[step.by].pendingSequences()).filter(
+      (p) => !known.has(p.sequenceId),
+    );
+    if (open.length > 1)
+      throw new SeedStop(
+        `${label}: curator ${step.by}'s journal holds ${open.length} open saves; expected at most one. ${nothingSent()}`,
+      );
+    return open[0]?.sequenceId;
+  };
+
+  /**
+   * What a landed save made, among the step's recorded outputs: the newer plan's or the first one's,
+   * whichever the save's own effect names (a file's subject, an edit's revision, a folder's record).
+   */
+  const outputsOf = (rec: StartedRecord, p: Progressed, label: string): StepOut => {
+    const candidates = [rec.planned, rec.out].filter((c): c is StepOut => c !== undefined);
+    const e = p.effect as
+      | { kind: string; file?: string; revision?: string; directory?: string }
+      | undefined;
+    const lower = (x: string | undefined) => x?.toLowerCase();
+    const named =
+      e?.kind === 'files.create'
+        ? (c: StepOut) => c.kind === 'file' && c.subject === lower(e.file)
+        : e?.kind === 'files.edit'
+          ? (c: StepOut) => c.kind === 'edit' && c.revision === lower(e.revision)
+          : e?.kind === 'files.createFolder'
+            ? (c: StepOut) =>
+                c.kind === 'folder' &&
+                c.ref.kind === 'folder' &&
+                c.ref.directory === lower(e.directory)
+            : undefined;
+    if (!named) return candidates[0] as StepOut;
+    const hit = candidates.find(named);
+    if (!hit)
+      throw new SeedStop(
+        `${label}: its save landed and made ${e?.file ?? e?.revision ?? e?.directory}, which is none of the step's recorded outputs (${candidates.map(describeOut).join('; ')}). Nothing more was sent; this needs a person to look at it.`,
+      );
+    return hit;
+  };
+
+  /**
+   * The planner refused the step as already there (NAME_TAKEN_MINE), and the entry it found bound is one
+   * the step's record names (FIX 3b): the step landed, and these are its outputs. Undefined otherwise.
+   */
+  const landedAs = (step: Step, rec: StepRecord, planned: Planned): StepOut | undefined => {
+    if (rec.state !== 'started') return undefined;
+    const taken = (planned.refused ?? []).find((r) => r.code === 'NAME_TAKEN_MINE') as
+      | { existing?: { target?: { kind: string; subject?: string; directory?: string } } }
+      | undefined;
+    const target = taken?.existing?.target;
+    if (!target) return undefined;
+    if (step.do === 'link')
+      return target.kind === 'file' && target.subject === fileRef(step.target).subject
+        ? { kind: 'link' }
+        : undefined;
+    const candidates = [rec.out, rec.planned].filter((c): c is StepOut => c !== undefined);
+    return candidates.find((c) =>
+      c.kind === 'file'
+        ? target.kind === 'file' && target.subject === c.subject
+        : c.kind === 'folder' && c.ref.kind === 'folder'
+          ? target.kind === 'folder' && target.directory === c.ref.directory
+          : false,
+    );
+  };
+
+  /**
+   * THE CHAIN IS THE RECORD (FIX 7): the planner refused `step` because this curator already has
+   * what it makes. Proves, through the SDK's reads, that what is there IS this step's product, and
+   * returns the outputs to record (the chain's ids). Each kind's proof:
+   *   - folder: NAME_TAKEN_MINE, and this curator's entry at the name is a folder (an empty folder
+   *     is all a folder step makes);
+   *   - file: NAME_TAKEN_MINE names a file; its first revision (walked from HEAD by parents) was
+   *     published by this curator and holds the step's bytes (sha256);
+   *   - poll: as a file, and its first revision's bytes are the step's poll file (question,
+   *     choices and their target revisions, chain, counter and gate), with the scope it has on
+   *     chain (a TEST gate's must be the test scope);
+   *   - edit: BASE_CHANGED, and walking down from HEAD, the revision whose parent is the step's
+   *     base was published by this curator and holds the edit's bytes;
+   *   - link: NAME_TAKEN_MINE names the step's target file;
+   *   - tag: every target UNCHANGED (this curator's statement there already has this number);
+   *   - adopt: UNCHANGED (this curator's HEAD is that revision), in saveStep; vote: UNCHANGED
+   *     (planVote read the vote), in vote; path: nothing to prove (a place, never sent).
+   * Undefined when the refusal says nothing is there; a SeedStop with both facts when what is there
+   * is not this step's.
+   */
+  const chainHas = async (
+    step: Step,
+    planned: Planned,
+    label: string,
+  ): Promise<StepOut | undefined> => {
+    const me = account(step.by);
+    const mine = writers[step.by].principal.toLowerCase();
+    const lens = efs.lens.mineFirst(me as never);
+    const refusals = (planned.refused ?? planned.refusals ?? []) as readonly {
+      code: string;
+      existing?: { target?: { kind: string; subject?: string; directory?: string } };
+    }[];
+    const differs = (chain: string, ours: string) =>
+      new SeedStop(
+        `${label}: the chain already has this curator's ${step.do} there, but it is not this step's. On chain: ${chain}. This step: ${ours}. ${nothingSent()} Look at it on chain: a person decides (rename or remove the one there, or give the step a new name).`,
+      );
+    const open = async (
+      target:
+        | { kind: 'file'; subject: string }
+        | { kind: 'revision'; recordId: string; file: string },
+    ) => {
+      const r = await files.openFile(efs, target as never, { lens });
+      if (r.status !== 'PRESENT')
+        throw new SeedStop(
+          `${label}: the chain says this curator already has it, but ${target.kind === 'file' ? `file ${target.subject}` : `revision ${target.recordId}`} could not be opened (${r.status}${r.reason ? why(r.reason) : ''}). ${nothingSent()} Run again: it reads the chain again.`,
+        );
+      return r.file;
+    };
+    /** The file's revisions, from HEAD down to its first, by parents. */
+    const revisionsOf = async (subject: string) => {
+      const chain = [await open({ kind: 'file', subject })];
+      for (let r = chain[0]; r?.parent; ) {
+        r = await open({ kind: 'revision', recordId: r.parent, file: subject });
+        chain.push(r);
+      }
+      return chain;
+    };
+    const bytesOf = async (f: Awaited<ReturnType<typeof open>>) => {
+      const b = f.inline ?? (await files.readBytes(efs, f)).bytes;
+      if (!b)
+        throw new SeedStop(
+          `${label}: the chain says this curator already has it, but revision ${f.revision}'s bytes could not be read. ${nothingSent()} Run again.`,
+        );
+      return b;
+    };
+    const text = (t: string) => new TextEncoder().encode(t);
+    const taken = refusals.find((r) => r.code === 'NAME_TAKEN_MINE')?.existing?.target;
+    switch (step.do) {
+      case 'folder': {
+        if (!taken) return undefined;
+        if (taken.kind !== 'folder' || !taken.directory)
+          throw differs(`a ${taken.kind} at the name ${step.name}`, `a folder ${step.name}`);
+        return { kind: 'folder', ref: { kind: 'folder', directory: taken.directory, owner: mine } };
+      }
+      case 'file':
+      case 'poll': {
+        if (!taken) return undefined;
+        if (taken.kind !== 'file' || !taken.subject)
+          throw differs(`a ${taken.kind} at the name ${step.name}`, `a file ${step.name}`);
+        const revs = await revisionsOf(taken.subject);
+        const first = revs[revs.length - 1] as (typeof revs)[number];
+        if (first.revisionPublisher.toLowerCase() !== mine)
+          throw differs(
+            `file ${taken.subject}, first published by ${first.revisionPublisher}`,
+            `a file first published by this curator (${mine})`,
+          );
+        let want: string;
+        if (step.do === 'file') want = sha256Of(text(step.text));
+        else {
+          const parsed = bio.parsePoll(await bytesOf(first));
+          if (!parsed.ok)
+            throw differs(
+              `file ${taken.subject}, not a poll (${parsed.why})`,
+              `the poll ${step.name}`,
+            );
+          const chainId = o.countChain?.chainId ?? efs.deployment.chainId;
+          const where = readOnlyCount
+            ? await (async () => {
+                const pins = o.countPins ?? (await countPins(chainId));
+                return { counter: pins?.counter.address ?? '', gate: pins?.gate.address ?? '' };
+              })()
+            : pollContracts(step.gate, chainId);
+          const onChain = parsed.poll.count as { scope?: string };
+          const scope = step.gate === 'test' ? TEST_SCOPE : (onChain.scope ?? '');
+          want = sha256Of(
+            bio.encodePoll({
+              format: bio.POLL_FORMAT,
+              question: step.question,
+              choices: step.choices.map((c) => ({
+                label: c.label,
+                target: revisionOf(c.target).revision as never,
+              })),
+              count: {
+                kind: 'counter',
+                chainId,
+                counter: where.counter as never,
+                gate: where.gate as never,
+                scope: scope as never,
+              },
+            }),
+          );
+        }
+        if (first.sha256.toLowerCase() !== want)
+          throw differs(
+            `file ${taken.subject}, first revision ${first.revision} with content sha256 ${first.sha256}`,
+            `content sha256 ${want}`,
+          );
+        return { kind: 'file', subject: taken.subject, revision: first.revision };
+      }
+      case 'link': {
+        if (!taken) return undefined;
+        const target = fileRef(step.target).subject;
+        if (taken.kind !== 'file' || taken.subject !== target)
+          throw differs(
+            `${step.name} names ${taken.kind} ${taken.subject ?? taken.directory}`,
+            `${step.name} names file ${target} (step ${step.target})`,
+          );
+        return { kind: 'link' };
+      }
+      case 'tag': {
+        const unchanged = refusals.filter((r) => r.code === 'UNCHANGED').length;
+        if (unchanged === 0) return undefined;
+        if (unchanged !== step.targets.length || refusals.length !== unchanged)
+          throw differs(
+            `${refusals.map((r) => r.code).join(', ')} for its ${step.targets.length} targets`,
+            `every target tagged ${step.topic.join('/')}`,
+          );
+        return { kind: 'tag' };
+      }
+      case 'edit': {
+        if (planned.status !== 'BASE_CHANGED') return undefined;
+        const head = (planned as { head?: { recordId: string } | null }).head;
+        const subject = out(step.file, 'file').subject;
+        const base = latest.get(step.file) ?? out(step.file, 'file').revision;
+        if (!head)
+          throw differs(`file ${subject} has no version of this curator's`, `an edit of ${base}`);
+        const revs = await revisionsOf(subject);
+        const child = revs.find((r) => r.parent === base);
+        if (!child)
+          throw differs(
+            `file ${subject}'s versions under this curator (${revs.map((r) => r.revision).join(' <- ')}) hold no edit of ${base}`,
+            `an edit of ${base}`,
+          );
+        const want = sha256Of(text(step.text));
+        if (child.revisionPublisher.toLowerCase() !== mine || child.sha256.toLowerCase() !== want)
+          throw differs(
+            `the edit of ${base} is revision ${child.revision}, by ${child.revisionPublisher}, content sha256 ${child.sha256}`,
+            `an edit by this curator (${mine}) with content sha256 ${want}`,
+          );
+        return { kind: 'edit', subject, revision: child.revision };
+      }
+      default:
+        return undefined;
+    }
+  };
+
+  /**
+   * An adopt step the planner would send, whose effect a later step of this seed has already moved
+   * past (FIX 7: the chain is the record). The seed runs its steps in order, each final before the
+   * next, so a curator's version that is a later revision of the same file, where a later adopt
+   * step of this curator takes that file forward, means this step landed and was overtaken. Adopting
+   * it again would move the curator's version back, then forward again: two sends that were never
+   * needed. A pack's adopt of an older revision with no later adopt (a revert) is always sent.
+   */
+  const movedPast = async (step: Extract<Step, { do: 'adopt' }>): Promise<boolean> => {
+    const fileStep = (id: string) => {
+      const s = stepOf.get(id);
+      return s?.do === 'edit' ? s.file : id;
+    };
+    const at = o.seed.steps.indexOf(step);
+    const later = o.seed.steps
+      .slice(at + 1)
+      .some(
+        (s) =>
+          s.do === 'adopt' && s.by === step.by && fileStep(s.revision) === fileStep(step.revision),
+      );
+    if (!later) return false;
+    const { file, revision } = revisionOf(step.revision);
+    const mine = efs.lens.from([account(step.by) as never]);
+    let r = await files.openFile(efs, { kind: 'file', subject: file as never }, { lens: mine });
+    if (r.status !== 'PRESENT' || r.file.revision === revision) return false;
+    // Walk down from the curator's version: the step's revision must be below it.
+    for (let depth = 0; r.status === 'PRESENT' && r.file.parent && depth < 1_000; depth++) {
+      if (r.file.parent === revision) return true;
+      r = await files.openFile(
+        efs,
+        { kind: 'revision', recordId: r.file.parent, file: file as never } as never,
+        { lens: mine },
+      );
+    }
+    return false;
   };
 
   /** The step's transactions with their receipts (gas used), where the node has them. */
@@ -533,10 +1062,227 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       }),
     );
 
+  /** Marks a step done with what it made. */
+  const finish = (
+    step: Step,
+    digest: string,
+    v: StepOut,
+    rec: StartedRecord,
+    txs: readonly TxRecord[],
+    measured: boolean,
+  ) => {
+    put(step.id, {
+      state: 'done',
+      digest,
+      out: v,
+      ...(rec.sequenceId ? { sequenceId: rec.sequenceId } : {}),
+      parts: rec.parts,
+      txs,
+      measured,
+    });
+    remember(step, v);
+  };
+
+  /** A save step, from wherever its record left it, until it is done. */
+  const saveStep = async (
+    step: Step,
+    label: string,
+    digest: string,
+    first: StepRecord | undefined,
+  ): Promise<void> => {
+    const w = writers[step.by];
+    const journal = o.curators[step.by].journal;
+    let rec = first;
+    let refusals = 0;
+    // No record of the step: first settle every save this curator's journal holds that no record
+    // names (one cut off before its record was written), so nothing is planned while it may land.
+    // Whatever it was, the chain then says what is there.
+    if (!rec)
+      for (const p of await w.pendingSequences()) {
+        const known = new Set(
+          Object.values(o.progress.all())
+            .map((r) => r.sequenceId)
+            .filter(Boolean),
+        );
+        if (known.has(p.sequenceId)) continue;
+        if (o.readOnly) {
+          if (p.state !== 'COMPLETE') throw new WouldSend();
+          continue;
+        }
+        log(`${label}: settling a save the journal holds that no record names`);
+        await settle(step.by, p.sequenceId, label);
+      }
+    for (;;) {
+      // A record naming a save its journal no longer holds (the journal was lost): the chain decides.
+      if (
+        rec?.state === 'started' &&
+        rec.sequenceId &&
+        !(await journal.getSequence(rec.sequenceId as never))
+      ) {
+        log(
+          `${label}: its journal no longer holds save ${rec.sequenceId}: reading the chain instead`,
+        );
+        rec = withoutSave(rec);
+        if (!o.readOnly) put(step.id, rec);
+      }
+      if (rec?.state === 'started' && o.readOnly) {
+        const id = rec.sequenceId ?? (await openSaveOf(step, label));
+        if (id) {
+          const p = (await w.reconcileSequence(id as never)) as Progressed;
+          if (p.state !== 'COMPLETE') throw new WouldSend();
+          finish(
+            step,
+            digest,
+            outputsOf({ ...rec, sequenceId: id }, p, label),
+            rec,
+            rec.txs ?? [],
+            false,
+          );
+          return;
+        }
+      } else if (rec?.state === 'started') {
+        const sequenceId = rec.sequenceId ?? (await openSaveOf(step, label));
+        if (sequenceId) {
+          log(`${label}: settling the save started earlier`);
+          rec = { ...rec, sequenceId };
+          put(step.id, rec);
+          const end = await settle(step.by, sequenceId, label);
+          if (end.kind === 'landed') {
+            finish(step, digest, outputsOf(rec, end.p, label), rec, rec.txs ?? [], false);
+            log(`${label}: saved (settled)`);
+            return;
+          }
+          log(
+            `${label}: the save started earlier is refused as planned (${end.why}), and nothing of it landed: planning it again`,
+          );
+          rec = withoutSave(rec);
+          put(step.id, rec);
+        } else
+          log(`${label}: started earlier, but its journal holds no open save: planning it again`);
+      }
+
+      let planned: Planned;
+      try {
+        planned = await plan(step);
+      } catch (e) {
+        // A read-only pass can't deploy a local chain's poll contracts: that step would send.
+        if (o.readOnly && !(e instanceof SeedStop)) throw new WouldSend();
+        throw e;
+      }
+      if (planned.status === 'UNCHANGED' && step.do === 'adopt') {
+        await finalAt(label, planned.basis);
+        const v: StepOut = { kind: 'adopt' };
+        put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
+        remember(step, v);
+        log(`${label}: already this curator's version (nothing to send)`);
+        return;
+      }
+      if (planned.status === 'PLANNED' && step.do === 'adopt' && (await movedPast(step))) {
+        await finalAt(label, planned.basis);
+        const v: StepOut = { kind: 'adopt' };
+        put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: false });
+        remember(step, v);
+        log(
+          `${label}: already on chain, moved past: this curator's version is a later one of the same file, which a later step of this seed adopts (nothing to send)`,
+        );
+        return;
+      }
+      if (planned.status !== 'PLANNED' || !planned.parts || !planned.review) {
+        const codes = (planned.refused ?? planned.refusals ?? []).map((r) => r.code);
+        const landed = rec ? landedAs(step, rec, planned) : undefined;
+        if (landed && rec?.state === 'started') {
+          await finalAt(label, planned.basis);
+          finish(step, digest, landed, rec, rec.txs ?? [], false);
+          log(`${label}: already on chain as its record says (${codes.join(', ')}): saved`);
+          return;
+        }
+        // THE CHAIN IS THE RECORD (FIX 7): prove what is there is this step's, at a final block.
+        const proven = await chainHas(step, planned, label);
+        if (proven) {
+          await finalAt(label, planned.basis);
+          const base: StartedRecord =
+            rec?.state === 'started'
+              ? withoutSave(rec)
+              : { state: 'started', digest, out: proven, parts: 0, txs: [] };
+          finish(step, digest, proven, base, base.txs ?? [], false);
+          log(
+            `${label}: already on chain (${codes.join(', ') || planned.status}), proven this step's (${describeOut(proven)}): saved`,
+          );
+          return;
+        }
+        throw new SeedStop(
+          `${label}: could not be planned (${planned.status}${codes.length ? `: ${codes.join(', ')}` : ''}${planned.reason ? `: ${JSON.stringify(planned.reason)}` : ''}). Nothing was sent for it.`,
+        );
+      }
+      if (o.readOnly) throw new WouldSend();
+      const v = outOf(step, planned.review);
+      const parts = Number(planned.review.parts ?? planned.parts.length);
+      // A step planned again keeps its recorded outputs until the new plan's save lands (FIX 3a).
+      const started: StartedRecord =
+        rec?.state === 'started'
+          ? { ...withoutSave(rec), planned: v, parts }
+          : { state: 'started', digest, out: v, parts, txs: [] };
+      rec = started;
+      put(step.id, started);
+      const earlier = started.txs ?? [];
+      capture[step.by].length = 0;
+      log(`${label}: sending ${parts} part${parts === 1 ? '' : 's'}`);
+      let sequenceId: string | undefined;
+      const progressOf = (p: { sequenceId: string }) => {
+        if (sequenceId) return;
+        sequenceId = p.sequenceId;
+        put(step.id, { ...started, sequenceId, txs: [...earlier, ...capture[step.by]] });
+      };
+      const result = (await w.runSequence(planned.parts as never, {
+        batch: 'never',
+        settleMs: 120_000,
+        onProgress: (p) => progressOf(p),
+      })) as Progressed;
+      progressOf(result);
+      if (result.state !== 'COMPLETE')
+        log(`  the save answered ${result.state}${why(result.reason)}`);
+      const txs = [...earlier, ...capture[step.by]];
+      const sent: StartedRecord = { ...started, sequenceId: result.sequenceId, txs };
+      rec = sent;
+      put(step.id, sent);
+      const end = await settle(step.by, result.sequenceId, label, result);
+      if (end.kind === 'refused') {
+        refusals++;
+        if (refusals > MAX_REFUSALS)
+          throw new SeedStop(
+            `${label}: the ledger refused it as planned ${refusals} times in this run (${end.why}). Nothing of it landed. Run again later: the run plans it again from the chain.`,
+          );
+        log(
+          `${label}: refused as planned (${end.why}), and nothing of it landed: planning it again`,
+        );
+        rec = withoutSave(sent);
+        put(step.id, rec);
+        continue;
+      }
+      const made = outputsOf(sent, end.p, label);
+      const measured = await measure(txs);
+      finish(step, digest, made, sent, measured, earlier.length === 0);
+      const used = measured.reduce((n, t) => n + BigInt(t.gasUsed ?? 0), 0n);
+      log(`${label}: saved (${measured.length} tx, ${used.toLocaleString('en-US')} gas)`);
+      return;
+    }
+  };
+
   for (const [i, step] of o.seed.steps.entries()) {
     const label = `[${i + 1}/${o.seed.steps.length}] ${step.id} (${step.do}, curator ${step.by})`;
+    try {
+      await runStep(step, label);
+    } catch (e) {
+      if (e instanceof WouldSend)
+        return { outputs, accounts: { a: account('a'), b: account('b') }, sendsFrom: step.id };
+      throw e;
+    }
+  }
+  return { outputs, accounts: { a: account('a'), b: account('b') } };
+
+  async function runStep(step: Step, label: string): Promise<void> {
     const digest = o.progress.stepDigest(step);
-    let rec: StepRecord | undefined = o.progress.get(step.id);
+    const rec: StepRecord | undefined = o.progress.get(step.id);
     if (rec && rec.digest !== digest && rec.state === 'done')
       throw new SeedStop(
         `${label}: this step is already saved, but its content changed since. A saved step can't be changed by re-running; give it a new id (and a new step) instead.`,
@@ -544,11 +1290,11 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     if (rec?.state === 'done') {
       remember(step, rec.out);
       log(`${label}: already saved`);
-      continue;
+      return;
     }
     if (step.do === 'vote') {
       await vote(step, label, digest);
-      continue;
+      return;
     }
     if (step.do === 'path') {
       // A shared path is a place, not a record: nothing to send. Its first entry registers it.
@@ -556,102 +1302,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
       remember(step, v);
       log(`${label}: the shared path /${step.words.join('/')}/ (nothing to send)`);
-      continue;
+      return;
     }
-    const w = writers[step.by];
-    if (rec?.state === 'started') {
-      let sequenceId = rec.sequenceId;
-      if (!sequenceId) {
-        // Open saves of this curator not yet accounted for: a COMPLETE save stays listed until it
-        // is final, and the done steps' saves are known.
-        const known = new Set(
-          Object.values(o.progress.all())
-            .map((r) => r.sequenceId)
-            .filter(Boolean),
-        );
-        const open = (await w.pendingSequences()).filter(
-          (p) => p.state !== 'COMPLETE' && !known.has(p.sequenceId),
-        );
-        if (open.length > 1)
-          throw new SeedStop(
-            `${label}: curator ${step.by}'s journal holds ${open.length} open saves; expected at most one. ${nothingSent()}`,
-          );
-        sequenceId = open[0]?.sequenceId;
-      }
-      if (sequenceId && rec.out) {
-        log(`${label}: settling the save started earlier`);
-        put(step.id, { ...rec, sequenceId });
-        await settle(step.by, sequenceId);
-        const done: StepRecord = {
-          state: 'done',
-          digest,
-          out: rec.out,
-          sequenceId,
-          parts: rec.parts,
-          txs: rec.txs ?? [],
-          measured: false,
-        };
-        put(step.id, done);
-        remember(step, rec.out);
-        log(`${label}: saved (settled)`);
-        continue;
-      }
-      log(`${label}: started earlier, but its journal holds no open save: planning it again`);
-    }
-
-    const planned = await plan(step);
-    if (planned.status === 'UNCHANGED' && step.do === 'adopt') {
-      const v: StepOut = { kind: 'adopt' };
-      put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
-      remember(step, v);
-      log(`${label}: already this curator's version (nothing to send)`);
-      continue;
-    }
-    if (planned.status !== 'PLANNED' || !planned.parts || !planned.review) {
-      const codes = (planned.refused ?? planned.refusals ?? []).map((r) => r.code);
-      const landed = rec?.state === 'started' && codes.some((c) => ALREADY_THERE.has(c));
-      throw new SeedStop(
-        landed
-          ? `${label}: was started earlier and the chain says it is already there (${codes.join(', ')}), but its record was lost. ${nothingSent()} Check it on chain before marking it done.`
-          : `${label}: could not be planned (${planned.status}${codes.length ? `: ${codes.join(', ')}` : ''}${planned.reason ? `: ${JSON.stringify(planned.reason)}` : ''}). Nothing was sent for it.`,
-      );
-    }
-    const v = outOf(step, planned.review);
-    const parts = Number(planned.review.parts ?? planned.parts.length);
-    rec = { state: 'started', digest, out: v, parts, txs: [] };
-    put(step.id, rec);
-    capture[step.by].length = 0;
-    log(`${label}: sending ${parts} part${parts === 1 ? '' : 's'}`);
-    let sequenceId: string | undefined;
-    const progressOf = (p: { sequenceId: string }) => {
-      if (sequenceId) return;
-      sequenceId = p.sequenceId;
-      put(step.id, { ...(rec as StepRecord), sequenceId, txs: [...capture[step.by]] });
-    };
-    const result = await w.runSequence(planned.parts as never, {
-      batch: 'never',
-      settleMs: 120_000,
-      onProgress: (p) => progressOf(p),
-    });
-    progressOf(result);
-    if (result.state !== 'COMPLETE')
-      log(`  the save answered ${result.state}${why(result.reason)}`);
-    const txs = [...capture[step.by]];
-    put(step.id, { ...(rec as StepRecord), sequenceId: result.sequenceId, txs });
-    if (result.state !== 'COMPLETE') await settle(step.by, result.sequenceId);
-    const measured = await measure(txs);
-    put(step.id, {
-      state: 'done',
-      digest,
-      out: v,
-      sequenceId: result.sequenceId,
-      parts,
-      txs: measured,
-      measured: true,
-    });
-    remember(step, v);
-    const used = measured.reduce((n, t) => n + BigInt(t.gasUsed ?? 0), 0n);
-    log(`${label}: saved (${measured.length} tx, ${used.toLocaleString('en-US')} gas)`);
+    await saveStep(step, label, digest, rec);
   }
-  return { outputs, accounts: { a: account('a'), b: account('b') } };
 }
