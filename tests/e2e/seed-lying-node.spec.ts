@@ -207,6 +207,76 @@ test("the node's price above the deployment document's: the funding check uses t
   }
 });
 
+test('a changed poll revision and an uncertain pending vote both stop before another send', async () => {
+  test.setTimeout(240_000);
+  const c = await startSeedChain();
+  try {
+    const r = await runSeedCli(c, { kill: { at: 'progress', step: 'poll', state: 'done' } });
+    expect(r.killed, r.out).toBe(true);
+    const path = join(c.state, 'progress.json');
+    const source = readFileSync(path, 'utf8');
+    const record = JSON.parse(source);
+    const before = await sendsOf(c);
+    // The recorded poll revision must be the one opened at HEAD.
+    record.steps.poll.out.revision = record.steps.f1.out.revision;
+    writeFileSync(path, JSON.stringify(record));
+    const changed = await runSeedCli(c);
+    expect(await sendsOf(c), changed.out).toEqual(before);
+    expect(changed.code, changed.out).toBe(1);
+    expect(changed.out).toContain('poll revision');
+    writeFileSync(path, source);
+
+    let pid = 0;
+    let sent = 0;
+    c.double.afterSend = async () => {
+      if (++sent === 1) {
+        // Mine the TEST approval but not the vote.
+        await c.rpc('evm_setIntervalMining', [0]);
+        await c.rpc('evm_setAutomine', [false]);
+        await c.rpc('anvil_mine', ['0x4', '0x0']);
+      } else process.kill(pid, 'SIGKILL');
+    };
+    const run = () =>
+      runSeedCli(c, {
+        extra: ['--finality-timeout-min', '0.1'],
+        started: (child) => {
+          pid = child;
+        },
+      });
+    expect((await run()).signal).toBe('SIGKILL');
+    const pending = await run();
+    expect(sent).toBe(2);
+    expect(pending.code, pending.out).toBe(1);
+    expect(pending.out).toContain('operator review');
+    await c.rpc('anvil_mine', ['0x5', '0x0']);
+    finished(await run());
+    expect(sent).toBe(2);
+    await sameAsBaseline(c);
+  } finally {
+    await c.stop();
+  }
+});
+
+test('a signed transaction dropped before receipt does not block reconciliation after expiry', async () => {
+  test.setTimeout(300_000);
+  const c = await startSeedChain({ errorOnce: ['eth_sendRawTransaction'] });
+  try {
+    const first = await runSeedCli(c, { settleTimeoutMs: 1000 });
+    expect(first.code, first.out).toBe(1);
+    const when = first.out.match(/given up after (\d{4}-\d\d-\d\d \d\d:\d\d) UTC/);
+    expect(when, first.out).not.toBeNull();
+    expect(await sendsOf(c)).toEqual({ a: 0, b: 0 });
+    const after = Math.floor(Date.parse(`${when?.[1]}:00Z`) / 1000) + 60;
+    await c.rpc('evm_setNextBlockTimestamp', [after]);
+    await c.rpc('anvil_mine', ['0x4', '0x1']);
+    const r = await runSeedCli(c, { clockOffsetMs: (after + 10) * 1000 - Date.now() });
+    finished(r);
+    await sameAsBaseline(c);
+  } finally {
+    await c.stop();
+  }
+});
+
 test('interrupted intent: never resume a changed step or an unowned save', async () => {
   test.setTimeout(180_000);
   const c = await startSeedChain();

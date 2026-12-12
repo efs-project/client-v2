@@ -11,7 +11,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
-  writeSync,
+  writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 
@@ -53,6 +53,8 @@ export type StepRecord =
       readonly out: StepOut;
       /** A newer plan's outputs, while its save is being sent; they replace `out` only once it lands. */
       readonly planned?: StepOut;
+      /** SHA-256 of the exact counted poll, including finalized generation scope. */
+      readonly pollDigest?: string;
       readonly parts: number;
       readonly sequenceId?: string;
       readonly txs?: readonly TxRecord[];
@@ -101,8 +103,7 @@ export function memoryProgress(): Progress {
  * Progress in `dir`/progress.json (created, mode 700, when missing). Throws when the file there is
  * for another chain, deployment or pair of accounts.
  */
-export function fileProgress(dir: string, binding: Binding): Progress {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+export function loadProgress(dir: string, binding: Binding) {
   const path = join(dir, 'progress.json');
   const bound = {
     chainId: binding.chainId,
@@ -124,13 +125,19 @@ export function fileProgress(dir: string, binding: Binding): Progress {
       );
     steps = doc.steps ?? {};
   }
+  return { path, bound, steps };
+}
+
+export function fileProgress(dir: string, binding: Binding): Progress {
+  const { path, bound, steps } = loadProgress(dir, binding);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   // Durably (FIX 4): the file's bytes, then the rename, each on disk before a send can follow, so a
   // power cut never leaves an empty or older record than what was sent.
   const save = () => {
     const tmp = `${path}.${process.pid}.tmp`;
     const fd = openSync(tmp, 'w', 0o600);
     try {
-      writeSync(
+      writeFileSync(
         fd,
         `${JSON.stringify({ schema: PROGRESS_SCHEMA, binding: bound, steps }, null, 2)}\n`,
       );
