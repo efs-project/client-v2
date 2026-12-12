@@ -48,13 +48,15 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Journal } from '@efs/sdk/actions';
 import { PRESETS } from '../serve/network-site.ts';
@@ -101,6 +103,8 @@ export function backUpState(state: string, now = new Date()): string | undefined
   if (!existsSync(state)) return undefined;
   const stamp = now.toISOString().replace(/[:.]/g, '-');
   const root = `${resolve(state)}.backups`;
+  if (existsSync(root) && lstatSync(root).isSymbolicLink())
+    throw new Error(`Refusing a linked backup directory: ${root}`);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   chmodSync(root, 0o700);
   const to = join(root, stamp);
@@ -110,8 +114,13 @@ export function backUpState(state: string, now = new Date()): string | undefined
     for (const e of readdirSync(from, { withFileTypes: true })) {
       const a = join(from, e.name);
       const b = join(into, e.name);
-      if (e.isDirectory()) copy(a, b);
-      else if (e.isFile()) {
+      const path = relative(state, a).split(sep).join('/');
+      if (e.isDirectory() && /^journal-[ab](?:\/(?:attempts|sequences))?$/.test(path)) copy(a, b);
+      else if (
+        e.isFile() &&
+        (path === 'progress.json' ||
+          /^journal-[ab]\/(?:attempts|sequences)\/0x[0-9a-f]{64}\.json$/.test(path))
+      ) {
         copyFileSync(a, b);
         chmodSync(b, 0o600);
       }
@@ -121,11 +130,41 @@ export function backUpState(state: string, now = new Date()): string | undefined
   return to;
 }
 
-/** A path inside `dir` (or `dir` itself). */
-const inside = (path: string, dir: string) => {
-  const r = relative(resolve(dir), resolve(path));
-  return r === '' || (!r.startsWith('..') && !r.startsWith('/'));
-};
+// Resolve aliases even when a demo directory or key has not been created yet.
+function canonical(path: string): string {
+  const p = resolve(path);
+  if (lstatSync(p, { throwIfNoEntry: false })) return realpathSync.native(p);
+  if (dirname(p) === p) throw new Error(`Cannot resolve ${path}`);
+  return join(canonical(dirname(p)), basename(p));
+}
+
+function inside(path: string, dir: string) {
+  const within = (r: string) => r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r);
+  return (
+    within(relative(resolve(dir), resolve(path))) ||
+    within(relative(canonical(dir), canonical(path)))
+  );
+}
+
+/** Reconciliation writes to this in-memory copy only. Even fileJournal reads create folders. */
+async function planJournal(dir: string): Promise<Journal> {
+  const { memoryJournal, decodeJournalRecord, decodeSequenceRecord } = await import(
+    '@efs/sdk/actions'
+  );
+  const journal = memoryJournal();
+  if (!existsSync(dir)) return journal;
+  for (const kind of ['attempts', 'sequences'] as const) {
+    const folder = join(dir, kind);
+    if (!existsSync(folder)) continue;
+    for (const name of readdirSync(folder)) {
+      if (!/^0x[0-9a-f]{64}\.json$/.test(name)) continue;
+      const text = readFileSync(join(folder, name), 'utf8');
+      if (kind === 'attempts') await journal.put(decodeJournalRecord(text));
+      else await journal.putSequence(decodeSequenceRecord(text));
+    }
+  }
+  return journal;
+}
 export const GAS_SCHEMA = 'efs-seed-gas/1';
 const DEFAULT_CONTENT = resolve(import.meta.dirname, 'content', 'arcade');
 
@@ -527,6 +566,22 @@ export async function runCli(
   const wrongCountChain = countedOnRefusal(seed.steps, chainId, count?.chainId);
   if (wrongCountChain && !values.plan) stop(`${wrongCountChain}. Nothing was sent.`);
 
+  const state =
+    values.state ??
+    join(
+      homedir(),
+      '.config',
+      'efs',
+      'seed',
+      `${chainId}-${deployment.realmId.slice(2, 12)}-${basename(resolve(values.content))}`,
+    );
+  const outsideState = (what: string, path: string) => {
+    if (inside(path, state) || inside(path, `${resolve(state)}.backups`))
+      stop(
+        `${what} ${path} is inside the state folder ${state} or its backups: keys never go there. Nothing was sent.`,
+      );
+  };
+
   // Throwaway demo keys: test networks only, created when missing, never printed.
   const testnet = loopback || TEST_CHAIN_IDS.has(chainId);
   let keyFiles: Record<CuratorKey, string | undefined> = {
@@ -546,30 +601,20 @@ export async function runCli(
     )
       stop('--demo-keys uses its own two keys: leave out --key-file-a/-b and EFS_SEED_KEY_A/_B.');
     const dir = values['demo-key-dir'] ?? join(homedir(), '.config', 'efs', 'demo');
-    const demo = await demoKeyFiles(dir);
+    outsideState('--demo-key-dir', dir);
+    for (const k of CURATORS) outsideState('--demo-key-dir', resolve(dir, `seed-${k}.key`));
+    const demo = await demoKeyFiles(resolve(dir));
     keyFiles = demo.files;
     console.log(
       `Demo keys (test networks only): ${dir}${demo.created.length ? ` (created now: ${demo.created.map((k) => `seed-${k}.key`).join(', ')})` : ''}. Keys are never printed.`,
     );
   }
-  const state =
-    values.state ??
-    join(
-      homedir(),
-      '.config',
-      'efs',
-      'seed',
-      `${chainId}-${deployment.realmId.slice(2, 12)}-${basename(resolve(values.content))}`,
-    );
   // Keys never live in the state folder (it is copied aside on every run, FIX 1).
   for (const [what, path] of [
     ['--key-file-a', keyFiles.a],
     ['--key-file-b', keyFiles.b],
   ] as const)
-    if (path && inside(path, state))
-      stop(
-        `${what} ${path} is inside the state folder ${state}: keys never go there (it is copied aside on every run). Nothing was sent.`,
-      );
+    if (path) outsideState(what, path);
   // Who: the keys when given (always, to send), else the addresses (plan only).
   const keys: Partial<Record<CuratorKey, `0x${string}`>> = {};
   const accounts = {} as Record<CuratorKey, string>;
@@ -680,14 +725,12 @@ export async function runCli(
     // the refusal in printCountCheck and price from the existing record only.
     if (values.plan && (wrongCountChain || (count && seed.steps.some((s) => s.do === 'vote'))))
       return done;
-    const { memoryJournal } = await import('@efs/sdk/actions');
-    const { fileJournal } = await import('@efs/sdk/node');
     const overlay = memoryProgress();
     for (const [id, r] of Object.entries(done)) overlay.put(id, r);
     const refuse = async () => {
       throw new Error('the read-only pass sends nothing');
     };
-    const watcher = (k: CuratorKey): CuratorSetup => {
+    const watcher = async (k: CuratorKey): Promise<CuratorSetup> => {
       const dir = join(state, `journal-${k}`);
       return {
         account: accounts[k],
@@ -696,7 +739,7 @@ export async function runCli(
           profile: 'direct',
           account: { address: accounts[k] as `0x${string}`, signTransaction: refuse },
         },
-        journal: existsSync(dir) ? fileJournal(dir) : memoryJournal(),
+        journal: await planJournal(dir),
         sent: () => {},
         wallet: { request: refuse },
       };
@@ -709,7 +752,7 @@ export async function runCli(
           rpcUrl: url.href,
           deployment,
           seed,
-          curators: { a: watcher('a'), b: watcher('b') },
+          curators: { a: await watcher('a'), b: await watcher('b') },
           progress: overlay,
           readOnly: true,
           log: (l) => lines.push(l),

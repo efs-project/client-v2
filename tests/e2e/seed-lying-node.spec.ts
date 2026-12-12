@@ -207,6 +207,92 @@ test("the node's price above the deployment document's: the funding check uses t
   }
 });
 
+test('interrupted intent: never resume a changed step or an unowned save', async () => {
+  test.setTimeout(180_000);
+  const c = await startSeedChain();
+  const { cpSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'efs-seed-changed-'));
+  try {
+    const first = await runSeedCli(c, {
+      kill: { at: 'sequence', step: 'f1', state: 'NOT_STARTED', planned: false },
+    });
+    expect(first.killed, first.out).toBe(true);
+    const content = join(dir, 'pack');
+    cpSync(SEED_PACK, content, { recursive: true });
+    writeFileSync(join(content, 'one.md'), 'Changed after interruption.');
+    for (const lost of [false, true]) {
+      if (lost) rmSync(join(c.state, 'progress.json'));
+      const rerun = await runSeedCli(c, {
+        content,
+        kill: { at: 'progress', step: 'f1', state: 'done' },
+      });
+      expect(await sendsOf(c), rerun.out).toEqual({ a: 0, b: 0 });
+      expect(rerun.code, rerun.out).toBe(1);
+      expect(rerun.out).toMatch(lost ? /unmatched save/ : /content changed/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    await c.stop();
+  }
+});
+
+test('plan never writes through a journal or credits an unfinalized completion', async () => {
+  test.setTimeout(180_000);
+  const c = await startSeedChain({ freezeFinality: true });
+  const { readdirSync, statSync } = await import('node:fs');
+  try {
+    const first = await runSeedCli(c, {
+      kill: { at: 'sequence', step: 'f1', state: 'COMPLETE' },
+    });
+    expect(first.killed, first.out).toBe(true);
+    const files = () =>
+      readdirSync(c.state, { recursive: true, encoding: 'utf8' }).map((p) => [
+        p,
+        statSync(join(c.state, p), { bigint: true }).mtimeNs,
+      ]);
+    const before = files();
+    const plan = await runSeedCli(c, { extra: ['--plan'] });
+    expect(plan.code, plan.out).toBe(0);
+    expect(files()).toEqual(before);
+    expect(plan.out).toContain('To send: from step f1 on');
+    c.double.lie({});
+    await c.rpc('anvil_mine', ['0x4', '0x0']);
+    const final = await runSeedCli(c, { extra: ['--plan'] });
+    expect(final.code, final.out).toBe(0);
+    expect(final.out).toContain('To send: from step f2 on');
+    expect(files()).toEqual(before);
+    expect(await sendsOf(c)).toEqual({ a: 1, b: 0 });
+  } finally {
+    await c.stop();
+  }
+});
+
+test('backup boundary: reject aliases and nested demo keys before touching them', async () => {
+  test.setTimeout(90_000);
+  const c = await startSeedChain();
+  const { symlinkSync, existsSync } = await import('node:fs');
+  const root = mkdtempSync(join(tmpdir(), 'efs-seed-alias-'));
+  try {
+    const alias = join(root, 'alias');
+    symlinkSync(c.state, alias);
+    const env = { EFS_SEED_KEY_A: '', EFS_SEED_KEY_B: '' };
+    for (const path of [join(c.state, '..keys', 'a.key'), join(alias, 'a.key')]) {
+      const r = await runSeedCli(c, { extra: ['--key-file-a', path], env });
+      expect(r.code, r.out).toBe(2);
+      expect(r.out).toContain('inside the state folder');
+    }
+    const dir = join(alias, 'demo');
+    const r = await runSeedCli(c, { extra: ['--demo-keys', '--demo-key-dir', dir], env });
+    expect(existsSync(dir)).toBe(false);
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toContain('inside the state folder');
+    expect(await sendsOf(c)).toEqual({ a: 0, b: 0 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    await c.stop();
+  }
+});
+
 // A late restart sees a newer head, but a vote that is already final must not wait
 // for that unrelated head to finalize. A head-only vote still has to wait.
 test('a lost vote record is recovered only when this curator’s choice is final', async () => {
