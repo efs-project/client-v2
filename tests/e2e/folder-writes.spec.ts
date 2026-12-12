@@ -1479,7 +1479,7 @@ test('the same big file into two folders, the second while the first confirms: s
   }
 });
 
-const select = (page: Page, name: string) => row(page, name).locator('input.efs-entry-select');
+const select = (page: Page, name: string) => row(page, name).getByRole('checkbox');
 const selection = (page: Page) => entries(page).locator('.efs-selection');
 
 test('Select a file and a folder, Move them into archive: one review lists both, one send, both leave', async ({

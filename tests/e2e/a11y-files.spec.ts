@@ -404,7 +404,7 @@ test('A selection by keyboard: Space selects rows, the bar is reachable, its Rem
     await fileAtRoot(chain, 6, 'b.txt', 'b\n');
     await start(page, chain);
     for (const name of ['a.txt', 'b.txt']) {
-      const box = row(page, name).locator('input.efs-entry-select');
+      const box = row(page, name).getByRole('checkbox');
       await box.focus();
       await page.keyboard.press('Space');
       await expect(box).toBeChecked();
@@ -483,7 +483,7 @@ test('a long folder review at 320 px scrolls by keyboard: its words are a named 
     await start(page, chain);
     await narrow(page, 'Data');
     for (const name of names) {
-      const box = row(page, name).locator('input.efs-entry-select');
+      const box = row(page, name).getByRole('checkbox');
       await box.focus();
       await page.keyboard.press('Space');
       await expect(box).toBeChecked();
