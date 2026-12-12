@@ -42,16 +42,16 @@ test('Earlier revisions: the revisions this version was edited from, newest firs
     await chain.editAs?.(0, 'Third.\n');
     await start(page, chain, 'Third.\n');
     await showDetails(page);
-    await expect(section(page).locator('summary')).toHaveText('Earlier revisions');
+    await expect(section(page).locator('[slot="summary"]')).toHaveText('Earlier revisions');
     await expect(section(page).locator('.efs-file-history-body')).toBeEmpty();
     chain.step('Open readme.txt as a guest: Earlier revisions is closed and has read nothing');
 
-    await press(section(page).locator('summary'));
+    await press(section(page).locator('[slot="summary"]'));
     await settled(page);
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).nth(0)).toContainText(/Revision\W+0x/);
     await expect(rows(page).nth(0)).toContainText(/\b8\W+byte\b/);
-    await expect(rows(page).nth(1)).toContainText(`${SEEDED.length} bytes`);
+    await expect(rows(page).nth(1)).toContainText(new RegExp(`\\b${SEEDED.length}\\W+byte\\b`));
     await expect(section(page).locator('.efs-history-end')).toHaveText(
       "That's the first revision.",
     );

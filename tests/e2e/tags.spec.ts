@@ -169,7 +169,7 @@ test('a tag lists what people tagged: Everyone by default, the public tier label
     await expect(preview(page).locator('.efs-preview-gated')).toHaveCount(0);
     // Its tags (lensTagsOf), read when the section opens: /cars/tesla, from the Lens.
     await showDetails(page);
-    await press(preview(page).locator('details.efs-file-tags summary'));
+    await press(preview(page).locator('wa-details.efs-file-tags [slot="summary"]'));
     const fileTag = preview(page).locator('[data-section="lens"] .efs-file-tag');
     await expect(fileTag).toHaveCount(1);
     await expect(fileTag).toContainText('/cars/tesla');
@@ -674,7 +674,7 @@ test("a tag saved in another tab shows in the file's open Tags once this tab is 
     await expect(preview(page).locator('.efs-preview-text')).toContainText('note');
     await showDetails(page);
     const fileTags = preview(page).locator('efs-files-file-tags');
-    await press(fileTags.locator('summary'));
+    await press(fileTags.locator('[slot="summary"]'));
     await expect(fileTags.locator('.efs-file-tags-empty')).toBeVisible();
     await settled(page);
     chain.step("note.txt's Tags, open: none yet");
@@ -736,7 +736,7 @@ test('a typed spelling is kept and shown (typed names): the review says so, the 
 
     // The file's tag chip shows the shown name, the stored words beside it.
     const fileTags = preview(page).locator('efs-files-file-tags');
-    await press(fileTags.locator('summary'));
+    await press(fileTags.locator('[slot="summary"]'));
     const chip = fileTags.locator('.efs-file-tag');
     await expect(chip).toHaveCount(1, { timeout: 30_000 });
     await expect(chip.locator('.efs-entry-name')).toHaveText('/Music/Jazz');
@@ -920,7 +920,7 @@ test('320 px: a tag, a word page, an address view and a file with Versions open 
     await go(page, `#/${objectLink(chain.ids.file as string)}`);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await showDetails(page);
-    await press(preview(page).locator('efs-files-file-versions summary'));
+    await press(preview(page).locator('efs-files-file-versions [slot="summary"]'));
     await expect(preview(page).locator('efs-files-file-versions li.efs-version')).toHaveCount(2);
     await settled(page);
     await chain.idle(500);

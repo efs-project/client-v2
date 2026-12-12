@@ -203,9 +203,9 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
       'A plain poll: it records what people chose.',
     );
     await expect(poll.locator('.efs-poll-saved')).toHaveText(/^\W*lunch\.poll\.json\W*$/);
-    const about = poll.locator('details.efs-poll-about');
+    const about = poll.locator('wa-details.efs-poll-about');
     await expect(about).not.toHaveAttribute('open');
-    await expect(about.locator('summary')).toHaveText('About this poll');
+    await expect(about.locator('[slot="summary"]')).toHaveText('About this poll');
     await expect(about.locator('.efs-poll-who')).toContainText('a test gate');
     await expect(about.locator('.efs-poll-standing')).toHaveText(
       'Always open. You can change your vote at any time.',
@@ -213,7 +213,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await expect(about.locator('.efs-poll-counted')).not.toBeEmpty();
     const outside = await poll.evaluate((el) => {
       const copy = el.querySelector('section.efs-poll')?.cloneNode(true) as HTMLElement;
-      copy.querySelector('details.efs-poll-about')?.remove();
+      copy.querySelector('wa-details.efs-poll-about')?.remove();
       copy.querySelector('wa-dialog')?.remove();
       return copy.textContent ?? '';
     });

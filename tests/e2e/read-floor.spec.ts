@@ -206,9 +206,9 @@ test("the Preview's Versions and Tags sections, BEHIND after a save, read themse
     await showDetails(page);
     await saveThenLag(page, chain, 'Read by the sections.\n');
     // Opened while the endpoint is behind the save: each section says so (BEHIND's own words).
-    await press(versions.locator('summary'));
+    await press(versions.locator('[slot="summary"]'));
     await expect(versions.locator('efs-outcome')).toContainText(BEHIND, { timeout: 15_000 });
-    await press(tags.locator('summary'));
+    await press(tags.locator('[slot="summary"]'));
     await expect(tags.locator('efs-outcome')).toContainText(BEHIND, { timeout: 15_000 });
     // The endpoint catches up. Nobody presses anything: the page's next read (the save's check)
     // is served at or above the floor, the SDK's onCaughtUp fires, and each section reads itself

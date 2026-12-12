@@ -129,7 +129,7 @@ for (const width of [320, 1280] as const) {
     await expect(preview.locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
     const badge = preview.locator('efs-outcome').first();
     const facts = preview.locator('dl.efs-preview-facts');
-    const details = preview.locator('details.efs-preview-more');
+    const details = preview.locator('wa-details.efs-preview-more');
     if (width === 320) {
       const tabs = await paneTabs(page);
       expect(tabs?.scrollButtons, 'the three tabs fit: no scroll buttons').toBe(0);
@@ -148,14 +148,14 @@ for (const width of [320, 1280] as const) {
     // every width.
     await expect(details).toHaveCount(1);
     await expect(details).not.toHaveAttribute('open');
-    await expect(details.locator(':scope > summary')).toHaveText('Show details');
+    await expect(details.locator(':scope > [slot="summary"]')).toHaveText('Show details');
     await expect(facts).toHaveCount(0);
     const top = async (l: import('@playwright/test').Locator) =>
       (await l.boundingBox())?.y ?? Number.NaN;
     const text = preview.locator('.efs-preview-text');
     expect(await top(badge)).toBeLessThan(await top(text));
     expect(await top(text)).toBeLessThan(await top(details));
-    await press(details.locator(':scope > summary'));
+    await press(details.locator(':scope > [slot="summary"]'));
     await expect(facts).toBeVisible();
     await expect(facts).toContainText('SHA-256');
     expect(replay.misses).toEqual([]);

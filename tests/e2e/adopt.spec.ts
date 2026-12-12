@@ -123,7 +123,7 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
     await expect(chosen(page)).toHaveText(/^\s*.+'s version, chosen by you\s*$/);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await expect(useButton(page)).toHaveCount(0);
-    await press(versions(page).locator('summary'));
+    await press(versions(page).locator('[slot="summary"]'));
     await expect(versionRow(page, p6).locator('.efs-version-chosen')).toHaveText(
       /^\s*.+'s version, chosen by you\s*$/,
     );
@@ -162,11 +162,11 @@ test('Go back to this version: on an earlier revision of your own only; one bind
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Mine two.\n');
     await showDetails(page);
     await expect(useButton(page)).toHaveCount(0);
-    await press(history(page).locator('summary'));
+    await press(history(page).locator('[slot="summary"]'));
     await expect(history(page).locator('[data-reading]')).toHaveCount(0);
     await expect(historyRows(page)).toHaveCount(2);
     const mine = historyRows(page).nth(0);
-    await expect(mine).toContainText(`${'Mine one.\n'.length} bytes`);
+    await expect(mine).toContainText(new RegExp(`\\b${'Mine one.\n'.length}\\W+byte\\b`));
     await expect(mine.locator('wa-button.efs-history-back')).toHaveCount(1);
     await expect(
       mine.locator('wa-button.efs-history-back').getByRole('button'),
@@ -229,7 +229,7 @@ test('Use this version on the version you already show: nothing to save, said, a
     await expect(useButton(page)).toHaveCount(0);
     chain.step("Connected as #6: #0's revision, chosen by them; no Use this version");
 
-    await press(versions(page).locator('summary'));
+    await press(versions(page).locator('[slot="summary"]'));
     await press(versionRow(page, p0).locator('wa-button.efs-version-show'));
     await expect(useButton(page)).toHaveText('Use this version');
     await expect(chosen(page)).toHaveCount(0);

@@ -127,10 +127,10 @@ export const registrations = (page: Page): Promise<string[]> =>
  * the test, across reloads.
  */
 export async function showDetails(page: Page): Promise<void> {
-  const details = page.locator('efs-files-preview details.efs-preview-more');
+  const details = page.locator('efs-files-preview wa-details.efs-preview-more');
   await expect(details).toBeVisible();
   if ((await details.getAttribute('open')) === null)
-    await press(details.locator(':scope > summary'));
+    await press(details.locator(':scope > [slot="summary"]'));
   await expect(details).toHaveAttribute('open', '');
 }
 

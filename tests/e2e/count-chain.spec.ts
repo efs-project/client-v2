@@ -115,7 +115,7 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, chain, counts);
     // Where it is counted is under About (closed by default).
-    await press(poll(page).locator('details.efs-poll-about > summary'));
+    await press(poll(page).locator('wa-details.efs-poll-about > [slot="summary"]'));
     await expect(poll(page).locator('.efs-poll-counted')).toBeVisible();
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
     await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Bold/);

@@ -596,7 +596,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     const badge = preview(page).locator('.efs-preview-head efs-outcome');
     await expect(badge).toContainText('Contents verified against the published fingerprint.');
     await expect(badge.locator('code')).toHaveCount(0);
-    const details = preview(page).locator('details.efs-preview-more');
+    const details = preview(page).locator('wa-details.efs-preview-more');
     await expect(details).not.toHaveAttribute('open');
     for (const hidden of [
       '.efs-fingerprint',
@@ -606,7 +606,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     ]) {
       await expect(preview(page).locator(hidden), `${hidden}: folded away`).toHaveCount(0);
     }
-    await press(details.locator(':scope > summary'));
+    await press(details.locator(':scope > [slot="summary"]'));
     await expect(preview(page).locator('.efs-fingerprint')).toBeVisible();
     await expect(preview(page).locator('dl.efs-preview-facts')).toContainText('SHA-256');
     await expect(preview(page).locator('.efs-preview-result .efs-outcome-code')).toHaveText(
@@ -628,7 +628,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
     await expect(details).toHaveAttribute('open', '');
     // Closed again: the default, and nothing under it stays rendered.
-    await press(details.locator(':scope > summary'));
+    await press(details.locator(':scope > [slot="summary"]'));
     await expect(details).not.toHaveAttribute('open');
     await expect(preview(page).locator('dl.efs-preview-facts')).toHaveCount(0);
     await press(entries(page).locator('wa-button.efs-entries-browse'));

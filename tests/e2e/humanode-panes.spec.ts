@@ -203,7 +203,7 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     );
     await expect(outcome.locator('.efs-poll-effect a, .efs-poll-effect button')).toHaveCount(0);
     await expect(outcome.locator('.efs-tx')).toHaveCount(0);
-    await expect(poll.locator('details.efs-poll-about .efs-poll-tx .efs-tx')).toHaveCount(1);
+    await expect(poll.locator('wa-details.efs-poll-about .efs-poll-tx .efs-tx')).toHaveCount(1);
     await expect(solar.locator('.efs-poll-count')).toHaveText(/^\W*2\W* votes, \W*\d+\W*%$/);
     await expect(solar.locator('.efs-poll-leading')).toHaveText('Leading');
     await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);

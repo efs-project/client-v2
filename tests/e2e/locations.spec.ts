@@ -51,11 +51,11 @@ test("Other locations: none at first; then the author's mirror, and a stranger's
   try {
     await start(page, chain);
     await showDetails(page);
-    await expect(section(page).locator('summary')).toHaveText('Other locations');
+    await expect(section(page).locator('[slot="summary"]')).toHaveText('Other locations');
     await expect(section(page).locator('.efs-file-locations-body')).toBeEmpty();
     chain.step('Open readme.txt as a guest: Other locations is closed and has read nothing');
 
-    await press(section(page).locator('summary'));
+    await press(section(page).locator('[slot="summary"]'));
     await settled(page);
     await expect(section(page).locator('.efs-locations-coverage')).toHaveText(
       'No other locations are listed for these bytes.',
@@ -97,7 +97,7 @@ test("Other locations: none at first; then the author's mirror, and a stranger's
 
     await page.reload();
     await booted(page);
-    await press(section(page).locator('summary'));
+    await press(section(page).locator('[slot="summary"]'));
     await settled(page);
     await expect(rows(page)).toHaveCount(2);
     // In the order a read tries them: the file's author first, a withdrawn location last.
@@ -151,7 +151,7 @@ test('Add a location: the bytes shown, an address read back (or linked unchecked
     await press(row(page, 'readme.txt').locator('a.efs-entry-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await showDetails(page);
-    await press(section(page).locator('summary'));
+    await press(section(page).locator('[slot="summary"]'));
     await settled(page);
     await expect(section(page).locator('.efs-locations-coverage')).toHaveText(
       'No other locations are listed for these bytes.',

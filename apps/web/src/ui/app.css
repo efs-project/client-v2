@@ -1054,15 +1054,21 @@ audio.efs-preview-media {
   padding-block-start: var(--wa-space-s);
 }
 
-.efs-preview-more > summary {
+/* A section that opens: Web Awesome's details, plain, its chevron first and no inset, so it reads
+   as part of the pane (Show details, its sections, About this poll). */
+wa-details.efs-section {
+  --spacing: var(--wa-space-xs);
+}
+
+wa-details.efs-section::part(header) {
   min-block-size: 24px;
-  cursor: pointer;
+  padding-inline: 0;
   font-weight: var(--wa-font-weight-semibold);
 }
 
-.efs-preview-more > summary:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: var(--wa-focus-ring-offset);
+wa-details.efs-section::part(content) {
+  padding-inline: 0;
+  padding-block-end: 0;
 }
 
 .efs-preview-more-body {
@@ -2326,14 +2332,12 @@ a.efs-poll-label:hover {
   border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
-.efs-poll-about > summary,
 .efs-thread-details > summary {
   min-block-size: 24px;
   cursor: pointer;
   font-weight: var(--wa-font-weight-semibold);
 }
 
-.efs-poll-about > summary:focus-visible,
 .efs-thread-details > summary:focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: var(--wa-focus-ring-offset);
