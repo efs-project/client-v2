@@ -4,6 +4,8 @@
 // the document, the area marked with the theme's id and the reader's scheme. Built for the test
 // only; never shipped.
 
+// The panes are Web Awesome cards, as the pane host draws them (shell/pane-card.ts).
+import '../../../apps/web/node_modules/@awesome.me/webawesome/dist/components/card/card.js';
 import { loadTheme, type ThemeLoad } from '../../../apps/web/src/apps/files/theme-load.ts';
 import { setFiles } from './sdk-files-stub.ts';
 
@@ -72,4 +74,10 @@ declare global {
 }
 
 window.efsTheme = { apply, plain, scheme };
+// Ready once the cards have drawn themselves (their surface is in their own shadow styles).
+await Promise.all(
+  [...document.querySelectorAll('wa-card')].map(
+    (card) => (card as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete,
+  ),
+);
 document.documentElement.dataset.harness = 'ready';

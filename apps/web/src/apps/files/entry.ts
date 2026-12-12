@@ -413,12 +413,12 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   heading.className = 'efs-selected-head';
   element.headed = computed(() => shared.selected.get() !== undefined);
   box.append(heading, element, drawn);
-  // The item's heading: its name, and its kind under it (its type's word). Only for a listed entry;
-  // anything else (a file opened by its object link, a new file) keeps the Preview's own.
+  // The item's heading: its name (its kind is the pane's header, `heading`). Only for a listed
+  // entry; anything else (a file opened by its object link, a new file) keeps the Preview's own.
   effect(scope, () => {
     const selected = shared.selected.get();
     const t = host.translator.t.bind(host.translator);
-    heading.hidden = !selected;
+    heading.hidden = !selected || selected.entry.type.ownSelected === true;
     // Its type's title (a poll's question, a file's name); the line held while that is read.
     const efsNow = verifiedEfs(host.reader.get());
     const title = selected?.entry.type.title(selected.entry, {
@@ -428,21 +428,18 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     });
     render(
       selected
-        ? html`<p class="efs-quiet efs-selected-kind">
-              ${appIcon(selected.entry.type.icon)} ${t(selected.entry.type.label)}
-            </p>
-            ${
-              // A type that draws its own Selected item (a poll) titles itself there: one title.
-              selected.entry.type.ownSelected
-                ? nothing
-                : title?.status === 'ready'
-                  ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
+        ? html`${
+            // A type that draws its own Selected item (a poll) titles itself there: one title.
+            selected.entry.type.ownSelected
+              ? nothing
+              : title?.status === 'ready'
+                ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
                     ${visible(labelParts(title.text), t)}
                   </h3>`
-                  : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
+                : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
                     <span class="wa-visually-hidden" translate="no" dir="auto">${selected.entry.row.name}</span>
                   </h3>`
-            }`
+          }`
         : nothing,
       heading,
     );
@@ -722,6 +719,7 @@ export const entry: AppEntry = {
         {
           id: 'wiki',
           title: 'files.wiki.title',
+          icon: 'book-open',
           minRem: MIN_REM.wiki,
           idealRem: IDEAL_REM.wiki,
           maxRem: PROSE_MAX_REM,
@@ -744,6 +742,7 @@ export const entry: AppEntry = {
         {
           id: 'files',
           title: 'files.data.title',
+          icon: 'table-cells-large',
           minRem: MIN_REM.files,
           idealRem: IDEAL_REM.files,
           role: 'list',
@@ -755,6 +754,18 @@ export const entry: AppEntry = {
         {
           id: 'preview',
           title: 'files.selected.title',
+          icon: 'circle-info',
+          // The header says what the item is (its type's word and icon: "Poll", "File"); the
+          // pane's name for assistive tech says which (`label`).
+          heading: computed(() => {
+            const t = host.translator.t.bind(host.translator);
+            const selected = shared.selected.get();
+            if (selected)
+              return { icon: selected.entry.type.icon, text: t(selected.entry.type.label) };
+            return shared.itemName.get() === undefined
+              ? undefined
+              : { icon: 'file' as const, text: t('files.kind.file') };
+          }),
           label: computed(() => {
             const name = shared.itemName.get();
             return name === undefined

@@ -48,6 +48,7 @@
   "shell.navigation.close": "⟦Ĥíðé ñáṽíĝáţíóñ·····⟧",
   "shell.navigation.label": "⟦Áþþ ñáṽíĝáţíóñ·····⟧",
   "shell.pane.resize": "⟦Ŕéšížé ···⟧{$before}⟦ áñð ··⟧{$after}",
+  "shell.pane.more": "⟦Ṁóŕé··⟧",
   "shell.app.loading": "⟦Ļóáðíñĝ ţĥé áþþ…·····⟧",
   "shell.app.failed": "⟦Ţĥíš áþþ ðíðñ'ţ ļóáð. Ýóúŕ çóññéçţíóñ óŕ á ƀŕóŵšéŕ éẋţéñšíóñ ɱáý ĥáṽé ƀļóçķéð íţ.·························⟧",
   "shell.app.retry": "⟦Ţŕý áĝáíñ···⟧",
