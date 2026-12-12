@@ -45,12 +45,30 @@ describe('data types', () => {
       'folder',
       'poll',
       'poll',
-      'file',
-      'file',
+      'video',
+      'image',
       'other',
     ]);
     expect(typeOf(row('.poll.json')).id).toBe('file');
     expect(typeOf(row('x.poll.json', 'folder')).id).toBe('folder');
+    expect(typeOf(row('song.OGG')).id).toBe('audio');
+  });
+
+  it('gives each entry a thumbnail: an image its own, a poll what it sets, others their icon', () => {
+    const thumb = (r: FolderRow) => {
+      const type = typeOf(r);
+      return type.thumbnail({ row: r, type }, {});
+    };
+    expect(thumb(row('logo.png'))).toEqual({
+      kind: 'image',
+      file: { kind: 'file', subject: '0xlogo.png' },
+      name: 'logo.png',
+    });
+    expect(thumb(row('view.poll.json'))).toEqual({ kind: 'icon', icon: 'palette' });
+    expect(thumb(row('wiki.poll.json'))).toEqual({ kind: 'icon', icon: 'house' });
+    expect(thumb(row('lunch.poll.json'))).toEqual({ kind: 'icon', icon: 'check-to-slot' });
+    expect(thumb(row('themes', 'folder'))).toEqual({ kind: 'icon', icon: 'folder' });
+    expect(thumb(row('talk.mp4'))).toEqual({ kind: 'icon', icon: 'film' });
   });
 });
 
@@ -69,7 +87,7 @@ describe('data views', () => {
     expect(names(GOVERNANCE_VIEW)).toEqual(['wiki.poll.json', 'lunch.poll.json']);
   });
 
-  it('Media shows files whose names say image, audio or video', () => {
+  it('Media shows the image, audio and video types', () => {
     expect(names(MEDIA_VIEW)).toEqual(['talk.mp4', 'logo.PNG']);
   });
 
