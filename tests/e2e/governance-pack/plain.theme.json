@@ -1,0 +1,52 @@
+{
+  "schema": "efs-theme/1",
+  "about": "TEST ONLY: Plain. Warm paper and a serif face, no images.",
+  "light": {
+    "tokens": {
+      "--wa-color-surface-default": "#fdfcf8",
+      "--wa-color-surface-raised": "#f6f3ea",
+      "--wa-color-surface-lowered": "#efeadd",
+      "--wa-color-surface-border": "#cfc7b3",
+      "--wa-color-text-normal": "#2b2620",
+      "--wa-color-text-quiet": "#5e564a",
+      "--wa-color-text-link": "#2f4f8a",
+      "--wa-color-focus": "#2f4f8a",
+      "--wa-color-brand-fill-quiet": "#ece6d6",
+      "--wa-color-brand-fill-normal": "#e2dac5",
+      "--wa-color-brand-fill-loud": "#2f4f8a",
+      "--wa-color-brand-on-quiet": "#2b2620",
+      "--wa-color-brand-on-normal": "#2b2620",
+      "--wa-color-brand-on-loud": "#ffffff",
+      "--wa-color-neutral-fill-quiet": "#efeadd",
+      "--wa-color-neutral-on-quiet": "#2b2620",
+      "--wa-font-family-body": "serif"
+    },
+    "backdrop": {
+      "color": "#efeadd"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "--wa-color-surface-default": "#fdfcf8",
+      "--wa-color-surface-raised": "#f6f3ea",
+      "--wa-color-surface-lowered": "#efeadd",
+      "--wa-color-surface-border": "#cfc7b3",
+      "--wa-color-text-normal": "#2b2620",
+      "--wa-color-text-quiet": "#5e564a",
+      "--wa-color-text-link": "#2f4f8a",
+      "--wa-color-focus": "#2f4f8a",
+      "--wa-color-brand-fill-quiet": "#ece6d6",
+      "--wa-color-brand-fill-normal": "#e2dac5",
+      "--wa-color-brand-fill-loud": "#2f4f8a",
+      "--wa-color-brand-on-quiet": "#2b2620",
+      "--wa-color-brand-on-normal": "#2b2620",
+      "--wa-color-brand-on-loud": "#ffffff",
+      "--wa-color-neutral-fill-quiet": "#efeadd",
+      "--wa-color-neutral-on-quiet": "#2b2620",
+      "--wa-font-family-body": "serif"
+    },
+    "backdrop": {
+      "color": "#efeadd"
+    }
+  }
+}

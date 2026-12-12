@@ -41,21 +41,12 @@
       "text": "guide.md"
     },
     {
-      "id": "css-framed",
-      "by": "a",
-      "do": "file",
-      "in": "voted",
-      "name": "framed.css",
-      "text": "framed.css",
-      "mediaType": "text/css"
-    },
-    {
       "id": "view-framed",
       "by": "a",
       "do": "file",
       "in": "voted",
-      "name": "framed.view.json",
-      "text": "framed.view.json",
+      "name": "framed.theme.json",
+      "text": "framed.theme.json",
       "mediaType": "application/json"
     },
     {
@@ -63,8 +54,8 @@
       "by": "a",
       "do": "file",
       "in": "voted",
-      "name": "plain.view.json",
-      "text": "plain.view.json",
+      "name": "plain.theme.json",
+      "text": "plain.theme.json",
       "mediaType": "application/json"
     },
     {
