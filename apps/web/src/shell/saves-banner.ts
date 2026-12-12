@@ -1,5 +1,9 @@
-// The page banner for saves that need the person or are still settling: "Partially saved (2 of
-// 5) — Continue to finish", "Saved · confirming", then "Saved". Continue, Send again and Stop act
+// The saves notifications: one Web Awesome toast item per save that needs the person or is still
+// settling: "Partially saved (2 of 5) — Continue to finish", "Saved · confirming", then "Saved".
+// They float over the app at the bottom inline-end corner (full width on a phone) and take no part
+// in its layout: appearing, changing and going move nothing (James, 2026-12-12). Never taller than
+// a third of the window; past that they scroll inside (docs/design/writes.md, "The saves
+// notifications"). Continue, Send again and Stop act
 // through the writer, so they need the wallet that started the save; a click with no wallet (or
 // the wrong network) opens the wallet dialog instead of prompting by itself.
 //
@@ -35,7 +39,7 @@ import {
   shownOutcome,
   thrownOutcome,
 } from './save-outcome.ts';
-import type { SavesSession } from './saves-state.ts';
+import { needsAttention, type SavesSession } from './saves-state.ts';
 import { shortAccount } from './wallet-state.ts';
 import type { WriterSession } from './writer-state.ts';
 
@@ -53,6 +57,40 @@ function narrowIcon(icon: 'ban' | 'clock', label: string) {
 function markOverflow(text: Element): void {
   if (!(text instanceof HTMLElement) || text.hasAttribute('data-open')) return;
   text.toggleAttribute('data-overflow', text.scrollHeight > text.clientHeight + 1);
+}
+
+/**
+ * The custom property on the root that holds what the notifications cover of the window's bottom
+ * (their block size and offset; 0 when there are none): app.css makes it the scrolling regions'
+ * end padding, so focus and the last row can always be scrolled clear of them (WCAG 2.4.11).
+ */
+export const SAVES_INSET = '--efs-saves-inset';
+
+/** Rows shown in full before the rest go under "N more". */
+const SHOWN = 3;
+
+/** One notification: its row, and its words for the one-line summary. */
+interface Item {
+  readonly key: string;
+  readonly words: string;
+  /** Needs the person (shown first in the one-line summary). */
+  readonly urgent?: boolean;
+  readonly view: unknown;
+}
+
+/**
+ * Web Awesome's toast item removes itself from the document when hidden (its close button, a
+ * timer). Rows are this element's, rendered from the saves: none may go but by a render. Its own
+ * hide only (nested components' wa-hide bubble through it).
+ */
+function keepItem(event: Event): void {
+  if (event.target === event.currentTarget) event.preventDefault();
+}
+
+/** Settling on its own or done (confirming, checking, Saved): nothing the person must do. */
+function settlingAlone(p: SequenceProgress, later: ReadonlySet<string>): boolean {
+  const kind = shownOutcome(p, later).kind;
+  return kind === 'confirming' || kind === 'checking' || kind === 'saved';
 }
 
 /** Asks the shell for the wallet dialog (Connect, or Switch network). */
@@ -110,7 +148,6 @@ export class EfsSavesBanner extends EfsElement {
     batch: { attribute: false },
     translator: { attribute: false },
     openRoute: { attribute: false },
-    reserve: { attribute: false },
   };
   declare saves: SavesSession;
   /** The site's drives: another drive's open saves are one line each, linking to it. */
@@ -128,11 +165,6 @@ export class EfsSavesBanner extends EfsElement {
    * already shown: the address bar spells the reader's default network without the head.
    */
   declare openRoute: ((route: string) => void) | undefined;
-  /**
-   * Rows to hold room for until the journal has been read (banner-hint.ts): the rows listed so far
-   * fill it, and the rest are drawn empty, each as tall as every row (app.css `.efs-save-row`).
-   */
-  declare reserve: number | undefined;
 
   /** The save whose action is running (its buttons show progress). */
   #busy = state<string | undefined>(undefined);
@@ -161,16 +193,88 @@ export class EfsSavesBanner extends EfsElement {
           for (const entry of entries) markOverflow(entry.target);
         });
 
+  /**
+   * One full row's block size, as last measured (0 until a row has been drawn open; the
+   * shortest). Rows are one
+   * height (app.css `.efs-save-row`), so one is enough to tell whether a row fits the third of the
+   * window the notifications may take; when it doesn't, they collapse to one line (#cramped).
+   */
+  #rowBlock = state(0);
+  /** The window's block size, followed: the third the notifications may take is of this. */
+  #viewBlock = state(typeof innerHeight === 'number' ? innerHeight : 0);
+  /**
+   * Follows this element's box: its {@link SAVES_INSET} on the root (what it covers of the window's
+   * bottom, for the scrolling regions' end padding), and one row's size. Measured in the observer's
+   * callback, after layout, so a collapse lands before the frame is painted.
+   */
+  #box =
+    typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => this.#measure());
+  #onResize = () => {
+    this.#viewBlock.set(innerHeight);
+    this.#measure();
+  };
+
+  #measure(): void {
+    const root = document.documentElement;
+    const box = this.getBoundingClientRect();
+    const inset = box.height > 0 ? Math.max(0, Math.ceil(innerHeight - box.top)) : 0;
+    const value = `${inset}px`;
+    if (root.style.getPropertyValue(SAVES_INSET) !== value)
+      root.style.setProperty(SAVES_INSET, value);
+    // Collapsed to one line: what its head takes of the third, so the list opened under it
+    // scrolls in what is left (app.css `.efs-saves-summary .efs-saves-scroller`).
+    const section = this.querySelector<HTMLElement>('.efs-saves-cramped');
+    const head = section
+      ?.querySelector('wa-details')
+      ?.shadowRoot?.querySelector('[part~="header"]')
+      ?.getBoundingClientRect();
+    if (section && head && head.height > 0) {
+      const value = `${Math.ceil(head.bottom - section.getBoundingClientRect().top) + 8}px`;
+      if (section.style.getPropertyValue('--efs-saves-head') !== value)
+        section.style.setProperty('--efs-saves-head', value);
+    }
+    // The shortest row drawn: every row is one height until the person presses in one (its
+    // confirm or "Show all" grows it), and that must never collapse the list under their focus.
+    // Rows inside a closed details measure 0: the last open measure stands.
+    let height = 0;
+    for (const row of this.querySelectorAll('wa-toast-item')) {
+      const h = Math.ceil(row.getBoundingClientRect().height);
+      if (h > 0 && (height === 0 || h < height)) height = h;
+    }
+    if (height > 0 && height !== this.#rowBlock.get()) this.#rowBlock.set(height);
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#box?.observe(this, { box: 'border-box' });
+    addEventListener('resize', this.#onResize);
+  }
+
   override updated(): void {
     for (const text of this.querySelectorAll('.efs-save-text')) {
       this.#overflow?.observe(text);
       markOverflow(text);
     }
+    // A row's size can change with no change of this element's (inside the scroller): observed.
+    for (const row of this.querySelectorAll('wa-toast-item')) this.#box?.observe(row);
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#overflow?.disconnect();
+    this.#box?.disconnect();
+    removeEventListener('resize', this.#onResize);
+    document.documentElement.style.removeProperty(SAVES_INSET);
+  }
+
+  /**
+   * Whether one full row doesn't fit in the third of the window the notifications may take (a
+   * short window, or text zoomed far: 320×256 is 400% of 1280×1024). Then they are one line, and
+   * "the whole list" opens under it, scrolling inside the same third.
+   */
+  #cramped(): boolean {
+    const row = this.#rowBlock.get();
+    return row > 0 && row > this.#viewBlock.get() / 3;
   }
 
   /**
@@ -211,9 +315,19 @@ export class EfsSavesBanner extends EfsElement {
       (r) => r.dataset.sequence?.toLowerCase() === id,
     );
     if (!row) return false;
-    row.tabIndex = -1;
-    row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
-    row.focus();
+    const go = () => {
+      row.tabIndex = -1;
+      row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true });
+      row.focus();
+    };
+    // Collapsed (one line, or among the "N more"): opened first, then focused once it shows.
+    const details = row.closest<HTMLElement & { open: boolean; updateComplete: Promise<unknown> }>(
+      'wa-details',
+    );
+    if (details && !details.open) {
+      details.open = true;
+      void details.updateComplete.then(go);
+    } else go();
     return true;
   }
 
@@ -437,10 +551,12 @@ export class EfsSavesBanner extends EfsElement {
     // Nothing is in flight in these states, so stopping is allowed (the SDK refuses otherwise).
     // A funds refusal is in flight too (Send again resends it): the SDK refuses to stop it.
     const canStop = !done && !settling && outcome.kind !== 'abandoned' && outcome.kind !== 'funds';
-    return html`<wa-callout
+    return html`<wa-toast-item
       variant=${variant}
-      size="small"
+      size="s"
+      duration="0"
       class="efs-save"
+      @wa-hide=${keepItem}
       data-outcome=${outcome.kind}
       data-sequence=${p.sequenceId}
       role="group"
@@ -586,78 +702,113 @@ export class EfsSavesBanner extends EfsElement {
                 ? html`<p role="alert">${t(notice.id)}</p>`
                 : nothing
       }
-    </wa-callout>`;
+    </wa-toast-item>`;
   }
 
   override render() {
     const t = this.translator.t.bind(this.translator);
     const s = this.saves.state.get();
     if (s.status === 'LOAD_FAILED') {
-      return html`<section class="efs-saves" aria-label=${t('saves.label')}>
-        <wa-callout variant="danger" size="small">
-          <span slot="icon">${appIcon('circle-exclamation')}</span>
-          <div class="efs-save-row">
-            <div class="efs-save-text"><p>${t('saves.loadFailed')}</p></div>
-            <div class="efs-save-actions">
-              <wa-button size="s" @click=${() => location.reload()}
-                ><span slot="start">${appIcon('rotate-right')}</span>${t('outcome.retry')}</wa-button
-              >
-            </div>
-          </div>
-        </wa-callout>
-      </section>`;
+      return this.#layout(
+        [
+          {
+            key: 'load-failed',
+            words: t('saves.loadFailed'),
+            view: html`<wa-toast-item
+              variant="danger"
+              size="s"
+              duration="0"
+              class="efs-saves-failed"
+              @wa-hide=${keepItem}
+            >
+              <span slot="icon">${appIcon('circle-exclamation')}</span>
+              <div class="efs-save-row">
+                <div class="efs-save-text"><p>${t('saves.loadFailed')}</p></div>
+                <div class="efs-save-actions">
+                  <wa-button size="s" @click=${() => location.reload()}
+                    ><span slot="start">${appIcon('rotate-right')}</span>${t('outcome.retry')}</wa-button
+                  >
+                </div>
+              </div>
+            </wa-toast-item>`,
+          },
+        ],
+        t,
+      );
     }
-    const elsewhere = elsewhereLines(this.saves.elsewhere.get(), this.drives ?? []);
-    const listed = (s.status === 'READY' ? s.saves.length : 0) + elsewhere.length;
-    const held = Math.max(0, (this.reserve ?? 0) - listed);
-    if (listed === 0) {
-      // Only held room: no landmark, nothing to read (a screen reader never hears an empty
-      // banner), and nothing drawn in it.
-      return held > 0
-        ? html`<div class="wa-stack wa-gap-2xs efs-saves efs-saves-held" aria-hidden="true">
-            ${this.#heldRows(held)}
-          </div>`
-        : nothing;
-    }
-    return html`<section class="wa-stack wa-gap-2xs efs-saves" aria-label=${t('saves.label')}>
-      ${
-        s.status === 'READY'
-          ? repeat(
-              s.saves,
-              // Keyed: a row keeps its element (and focus, from Show) when saves are added or
-              // reordered.
-              (p) => p.sequenceId,
-              (p) => this.#row(p, t),
-            )
-          : nothing
-      }
-      ${elsewhere.map((line) => this.#elsewhere(line, t))}
-      ${this.#heldRows(held)}
-    </section>`;
+    const later = this.saves.later.get();
+    const saves = s.status === 'READY' ? s.saves : [];
+    const items: Item[] = [
+      // Newest first (saves-state.ts).
+      ...saves.map((p) => ({
+        key: p.sequenceId,
+        words: describeSave(p, this.network, this.translator, later),
+        urgent: needsAttention(p) && !settlingAlone(p, later),
+        view: this.#row(p, t),
+      })),
+      ...elsewhereLines(this.saves.elsewhere.get(), this.drives ?? []).map((line) => ({
+        key: `elsewhere:${line.id}`,
+        words: t('saves.elsewhere', { count: line.open, chain: line.label }),
+        view: this.#elsewhere(line, t),
+      })),
+    ];
+    if (items.length === 0) return nothing;
+    return this.#layout(items, t);
   }
 
   /**
-   * Empty rows, each as tall as every row (app.css `.efs-save-row`: two lines of text and a
-   * button's height, whatever the row holds): the same callout, icon and row, with no text,
-   * hidden (`.efs-save-held`) and out of the accessibility tree. No live region: the shell's
-   * announcer says what arrives.
+   * The notifications, laid out in their third of the window: every row, with its buttons, as
+   * long as there are at most {@link SHOWN} and one fits; past {@link SHOWN}, the newest and "N
+   * more" (a details) for the rest; where one row doesn't fit, one line (a details summarising the
+   * most urgent) with the whole list under it. A labelled region, not a live one: the shell's
+   * announcers say what changes (shell.ts #say).
    */
-  #heldRows(count: number) {
-    return Array.from(
-      { length: count },
-      () => html`<wa-callout
-        variant="success"
-        size="small"
-        class="efs-save-held"
-        aria-hidden="true"
-      >
-        <span slot="icon">${appIcon('circle-check')}</span>
-        <div class="efs-save-row">
-          <div class="efs-save-text"></div>
-          <div class="efs-save-actions"></div>
+  #layout(items: readonly Item[], t: Translator['t']) {
+    const list = (rows: readonly Item[]) =>
+      repeat(
+        rows,
+        // Keyed: a row keeps its element (and focus, from Show) when saves are added or reordered.
+        (item) => item.key,
+        (item) => item.view,
+      );
+    if (this.#cramped()) {
+      const top = items.find((item) => item.urgent) ?? items[0];
+      const others = items.length - 1;
+      return html`<section class="efs-saves efs-saves-cramped" aria-label=${t('saves.label')}>
+        <wa-details class="efs-saves-summary" appearance="filled-outlined">
+          <span slot="summary" class="efs-saves-line"
+            ><span class="efs-saves-line-words">${top?.words}</span>${
+              others > 0
+                ? html`<span class="efs-saves-line-more">${t('saves.more', { count: others })}</span>`
+                : nothing
+            }</span
+          >
+          <wa-scroller orientation="vertical" class="efs-saves-scroller">
+            <div class="wa-stack wa-gap-2xs">${list(items)}</div>
+          </wa-scroller>
+        </wa-details>
+      </section>`;
+    }
+    const shown = items.slice(0, SHOWN);
+    const rest = items.slice(SHOWN);
+    return html`<section class="efs-saves" aria-label=${t('saves.label')}>
+      <wa-scroller orientation="vertical" class="efs-saves-scroller">
+        <div class="wa-stack wa-gap-2xs">
+          ${list(shown)}
+          ${
+            rest.length > 0
+              ? html`<wa-details
+                  class="efs-saves-more"
+                  appearance="filled-outlined"
+                  summary=${t('saves.more', { count: rest.length })}
+                >
+                  <div class="wa-stack wa-gap-2xs">${list(rest)}</div>
+                </wa-details>`
+              : nothing
+          }
         </div>
-      </wa-callout>`,
-    );
+      </wa-scroller>
+    </section>`;
   }
 
   /**
@@ -665,11 +816,13 @@ export class EfsSavesBanner extends EfsElement {
    * where its banner lists them in full. Nothing here acts on them.
    */
   #elsewhere(line: ElsewhereLine, t: Translator['t']) {
-    return html`<wa-callout
+    return html`<wa-toast-item
       variant="warning"
-      size="small"
+      size="s"
+      duration="0"
       class="efs-save-elsewhere"
       data-drive=${line.id}
+      @wa-hide=${keepItem}
     >
       <span slot="icon">${appIcon('hard-drive')}</span>
       <div class="efs-save-row">
@@ -680,6 +833,6 @@ export class EfsSavesBanner extends EfsElement {
         </div>
         <div class="efs-save-actions"></div>
       </div>
-    </wa-callout>`;
+    </wa-toast-item>`;
   }
 }

@@ -1359,7 +1359,8 @@ test('a part declined mid-upload, scrolled down: the row says "Partially saved (
     'The realm root, in a short window; upload big.txt (150 KiB: a content part, then the name) as anvil #6. The wallet approves part 1 and declines part 2: the save is PARTIAL (1 of 2), handed to the banner as the dialog closes. Scrolled down, the banner is out of view: the row says Partially saved (1 of 2) with Show, and the assertive region says it. Show focuses the save in the banner, scrolled into view.',
   );
   try {
-    // Short enough that scrolling down takes the banner (which no longer sticks) out of view.
+    // A short window, scrolled down. Until 2026-12-12 the banner scrolled away with the page; the
+    // saves notifications float over it now, so the row stays in view at the window's bottom.
     await page.setViewportSize({ width: 1280, height: 400 });
     await openRoot(page, chain);
     await entries(page)
@@ -1392,7 +1393,7 @@ test('a part declined mid-upload, scrolled down: the row says "Partially saved (
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     const banner = save(page, 'declined');
     await expect(banner).toContainText(/You declined part \W*2\W* in your wallet/);
-    await expect(banner).not.toBeInViewport();
+    await expect(banner).toBeInViewport();
     const big = row(page, 'big.txt');
     await expect(big).toBeInViewport();
     await expect(big.locator('.efs-entry-saving')).toHaveText(
@@ -1415,12 +1416,14 @@ test('a part declined mid-upload, scrolled down: the row says "Partially saved (
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-    chain.step('Scrolled down: the row says it, with Show; the alert says it; the banner is above');
+    chain.step(
+      'Scrolled down: the row says it, with Show; the alert says it; the save shows below',
+    );
 
     // One whole message, the visible word first (WCAG 2.5.3); wa-button drops aria-label, so
     // the name is hidden text and the visible word is hidden from it.
     const show = big.getByRole('button', {
-      name: 'Show this save at the top of the page',
+      name: 'Show this save in your saves',
       exact: true,
     });
     await press(show);

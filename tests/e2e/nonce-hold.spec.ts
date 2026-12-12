@@ -98,7 +98,7 @@ test('an earlier save still pending: this one waits for it, with no Send anyway;
     await expect(send(two)).not.toContainText('Send anyway');
     // The earlier save is a row of this tab's banner too (one journal): the dialog says so.
     await expect(dialog(two).locator('.efs-nonce-listed')).toHaveText(
-      'The earlier save is listed at the top of the page.',
+      'The earlier save is listed in your saves, at the bottom of the window.',
     );
     expect(chain.broadcasts, 'the held save sent nothing').toHaveLength(1);
     // That row, in flight, names its sent part's transaction, copyable whole (current.txHash). The

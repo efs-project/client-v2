@@ -93,7 +93,7 @@ describe('createSavesSession', () => {
     expect(await session.contentOf([part('11'), part('22')] as never)).toBe(contents.get(A));
   });
 
-  it('says when the journal has been read (banner-hint.ts holds rows until then), and again per deployment', async () => {
+  it('says when the journal has been read, and again per deployment', async () => {
     const { reader, session } = setup([{}], [progress({})]);
     expect(session.checked.get()).toBe(false);
     reader.set(verified);

@@ -131,8 +131,8 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
 
     await chain.editAs?.(0, 'Changed by the author.\n');
     chain.step('Elsewhere: #0 edits readme.txt again');
-    // The confirming save is listed again after the reload, and the banner's row was held for it
-    // from the first paint: the header doesn't move when it fills (banner-hint.ts).
+    // The confirming save is listed again after the reload, floating over the page: the header
+    // doesn't move when it arrives.
     await reloadHoldingBanner(page, 1);
     // A guest again (the wallet connects only on a click): the default view has #0's new text.
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Changed by the author.\n');

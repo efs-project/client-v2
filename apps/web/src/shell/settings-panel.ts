@@ -19,7 +19,6 @@ import {
   THEMES,
   type ThemeId,
   type UserSettings,
-  withBannerRows,
 } from '../platform/settings/model.ts';
 import type { SaveResult } from '../platform/settings/store.ts';
 import { state } from '../state/signals.ts';
@@ -204,9 +203,7 @@ export class EfsSettingsPanel extends EfsElement {
   }
 
   #export(): void {
-    // The saves banner's hint is this browser's (banner-hint.ts), never another device's.
-    const current = this.os.settings.get();
-    const settings = { ...current, saving: withBannerRows(current.saving, undefined) };
+    const settings = this.os.settings.get();
     const blob = new Blob([`${JSON.stringify(settings, null, 2)}\n`], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -253,13 +250,8 @@ export class EfsSettingsPanel extends EfsElement {
     this.#pending.set(undefined);
     if (!pending) return;
     const replacement = pending.kind === 'import' ? pending.settings : DEFAULT_SETTINGS;
-    // Keep the compare-and-set revision of what we're replacing, and this browser's saves banner
-    // hint (banner-hint.ts): it counts this browser's open saves, which neither changes.
-    void this.#save((current) => ({
-      ...replacement,
-      revision: current.revision,
-      saving: withBannerRows(replacement.saving, current.saving.bannerRows),
-    }));
+    // Keep the compare-and-set revision of what we're replacing.
+    void this.#save((current) => ({ ...replacement, revision: current.revision }));
   }
 
   #appearance() {
