@@ -1,10 +1,18 @@
 // The verified-human mark as a page shows it (human-mark.ts says when): a tiny icon beside a name,
-// "Verified human" as its text for assistive technology, and which chain said so in its title.
+// "Verified human" as its text for assistive technology, and which chain said so in Web Awesome's
+// tooltip (on hover and focus; it was a title attribute).
 
 import { html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { type HumanMarks, type HumanSource, isAccount } from './human-mark.ts';
+
+/** Ids for the tooltips' anchors, unique in the page (a tooltip finds its anchor by id). */
+let tooltips = 0;
+function tooltipId(): string {
+  tooltips += 1;
+  return `efs-human-${tooltips}`;
+}
 
 /** What the render helper needs: the marks, where they are read, the scope, the words. */
 export interface MarkContext {
@@ -23,11 +31,10 @@ export interface MarkContext {
 export function humanBadge(ctx: MarkContext | undefined, account: string | undefined) {
   if (!ctx || !isAccount(account)) return nothing;
   if (ctx.marks.of(ctx.source, account, ctx.scope).get() !== 'verified') return nothing;
-  return html`<span
-    class="efs-human-badge"
-    title=${ctx.t('files.human.title', { network: ctx.source.network })}
-    >${appIcon('user-check')} ${ctx.t('files.human.verified')}</span
-  >`;
+  const id = tooltipId();
+  return html`<wa-badge class="efs-human-badge" variant="success" appearance="outlined" id=${id}
+      >${appIcon('user-check')} ${ctx.t('files.human.verified')}</wa-badge
+    ><wa-tooltip for=${id}>${ctx.t('files.human.title', { network: ctx.source.network })}</wa-tooltip>`;
 }
 
 /**
@@ -39,16 +46,15 @@ export function humanBadge(ctx: MarkContext | undefined, account: string | undef
 export function humanMark(ctx: MarkContext | undefined, account: string | undefined) {
   if (!ctx || !isAccount(account)) return nothing;
   const mark = ctx.marks.of(ctx.source, account, ctx.scope).get();
+  const id = mark === 'verified' ? tooltipId() : undefined;
   return html`<span class="efs-human-mark" data-mark=${mark ?? nothing}
     >${
-      mark === 'verified'
-        ? html`<span
-            class="efs-human-mark-icon"
-            title=${ctx.t('files.human.title', { network: ctx.source.network })}
-            >${appIcon('user-check')}<span class="wa-visually-hidden"
-              >${ctx.t('files.human.name')}</span
-            ></span
-          >`
+      id
+        ? html`<span class="efs-human-mark-icon" id=${id}
+              >${appIcon('user-check')}<span class="wa-visually-hidden"
+                >${ctx.t('files.human.name')}</span
+              ></span
+            ><wa-tooltip for=${id}>${ctx.t('files.human.title', { network: ctx.source.network })}</wa-tooltip>`
         : nothing
     }</span
   >`;

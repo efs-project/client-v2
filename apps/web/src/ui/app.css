@@ -357,11 +357,10 @@ main.efs-main {
 
 /* A public test network says so beside its name, outside the label's ellipsis. The outline is
    text-quiet: the loud border colour misses 3:1 on every surface. */
+/* Web Awesome's badge; its outline in the quiet text colour, which keeps 3:1 (the neutral loud
+   border doesn't). */
 .efs-testnet-tag {
-  padding-inline: var(--wa-space-2xs);
-  border: var(--wa-border-width-s) solid var(--wa-color-text-quiet);
-  border-radius: var(--wa-border-radius-s);
-  font-size: var(--wa-font-size-2xs);
+  border-color: var(--wa-color-text-quiet);
   white-space: nowrap;
 }
 
@@ -1812,9 +1811,6 @@ button.efs-poll-row[aria-current="true"] {
    size after the name, never broken from its icon. */
 .efs-human-badge {
   margin-inline-start: var(--wa-space-xs);
-  color: var(--wa-color-success-on-quiet);
-  font-size: var(--wa-font-size-xs);
-  font-weight: var(--wa-font-weight-semibold);
   white-space: nowrap;
 }
 
