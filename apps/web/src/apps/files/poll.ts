@@ -1,7 +1,11 @@
-// One poll at a place (poll-model.ts), in the Governance pane (governance.ts): the question, the
-// gate's label as the SDK decided it, the counts and the winner, the person's own vote, and voting.
-// The same element shows the folder's view poll and a plain poll (polls.ts): only the view poll
-// (`decides`) has a winner that leaves it; a plain poll is called by its name and changes nothing.
+// One poll at a place (poll-model.ts): the poll type's Selected item (data-types.ts). Top to bottom
+// (slice 2, the voting case's mockup): the kind line (with the gate's mark, Test, in view), the
+// question, one sentence of what the winner does; what a vote came to ("Your vote is counted",
+// then what it did, linked); the choices as large rows with their tally (poll-choices.ts), the
+// total and a tie's line; the person's own part; "About this poll" (who asked, who can vote in
+// full, where it is counted, standing: the jargon lives there only); then the Discussion. The same
+// element shows a setting poll (the look, the front page) and a plain poll (polls.ts): only a
+// setting poll (`decides`) has a winner that leaves it; a plain poll changes nothing.
 //
 // - Reads nothing until the folder has a poll entry; the integration loads only then.
 // - A setting poll's outcome (the SDK's winner: with no votes the first choice listed, on a tie
@@ -34,24 +38,25 @@
 import type { Efs, Lens } from '@efs/sdk';
 import type { FileRef, ParentRef } from '@efs/sdk/files';
 import type { CountReader, OpenedPoll, VotePlanResult } from '@efs/sdk/integrations/biomapper';
+import { link } from '@efs/sdk/links';
+import { formatRealmRoute } from '../../boot/route.ts';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import type { CallWallet } from '../../shell/writer-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
-import { appIcon } from '../../ui/icons.ts';
 import { txHashLine } from '../../ui/tx-hash.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
+import { choicesView } from './poll-choices.ts';
 import {
   askedBy,
   type BiomapperModule,
   countedOn,
   countNetworkName,
-  decidedCopy,
   type Elsewhere,
   elsewhereOf,
   gateCopy,
@@ -70,11 +75,13 @@ import {
   sendOutcome,
   sendsWherePlanned,
   shownCoins,
+  totalLine,
   viewOfOpen,
   voterOffer,
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
-import { type PollDecides, pollStem, settingPoll } from './polls.ts';
+import { effectLine, type TallyChoice, tallyOf, tieLine } from './poll-tally.ts';
+import { type PollDecides, pollWords, settingPoll } from './polls.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
 
 /**
@@ -87,6 +94,9 @@ interface Planned {
   readonly subject: string;
   readonly elsewhere: Elsewhere | undefined;
 }
+
+/** Counts poll elements, for unique heading ids. */
+let polls = 0;
 
 /** "Check again" for the eligibility: what its line says (role=status, polite). */
 type Recheck = 'idle' | 'checking' | 'same' | 'canVote' | 'cannotVote' | 'failed';
@@ -108,6 +118,11 @@ type Action =
       readonly variant: SendOutcome['variant'];
       /** The vote's transaction, once the wallet answered one (sdk-v2 9130aa8). */
       readonly txHash?: string;
+      /**
+       * A counted vote (or take-back), read back: the leader when it was sent. The panel then says
+       * what it did ("The front page is now …"), from the read that followed it.
+       */
+      readonly effectFrom?: number;
     };
 
 export class EfsFilesPoll extends EfsElement {
@@ -179,6 +194,10 @@ export class EfsFilesPoll extends EfsElement {
   #marks: HumanMarks | undefined;
   /** The marks' scope: the poll read shown (a new read, or leaving the page, aborts its reads). */
   #markScope = new AbortController();
+  /** The counts last drawn, and for which poll: marks drawn past them grow in (poll-tally.ts). */
+  #drawn: { readonly subject: string; readonly counts: readonly number[] } | undefined;
+  /** The question's heading, which names the panel's section. */
+  readonly #titleId = `efs-poll-${++polls}`;
 
   protected override createRenderRoot() {
     return this;
@@ -642,6 +661,12 @@ export class EfsFilesPoll extends EfsElement {
     // From here, a read that shows a new winner (one landing mid-send, or the read after it) is
     // this person's own change (#mineNext).
     this.#mineNext = subject;
+    // The leader as the person saw it when they sent: what the vote did is said against it.
+    const shown = this.#view.get();
+    const leaderBefore =
+      shown.phase === 'shown' && shown.result.status === 'PRESENT'
+        ? shown.result.winner.index
+        : undefined;
     this.#setAction({ phase: 'sending' });
     let outcome: SendOutcome;
     // Ends the receipt wait when the person leaves this poll (never the wallet's prompt: the SDK
@@ -678,16 +703,28 @@ export class EfsFilesPoll extends EfsElement {
       variant: outcome.variant,
       ...(outcome.txHash ? { txHash: outcome.txHash } : {}),
     });
-    if (outcome.reread) await this.#read();
+    if (outcome.reread) {
+      await this.#read();
+      // Counted and read back: what it did, against the leader when it was sent. Only while the
+      // same outcome is still said for this poll (another action or poll since says its own).
+      const said = this.#action.get();
+      const read = this.#view.get();
+      if (
+        outcome.variant === 'success' &&
+        leaderBefore !== undefined &&
+        this.#still(subject) &&
+        said.phase === 'said' &&
+        said.message === outcome.message &&
+        read.phase === 'shown' &&
+        read.result.status === 'PRESENT' &&
+        !this.#stale.get()
+      )
+        this.#setAction({ ...said, effectFrom: leaderBefore });
+    }
     // Nothing sent, or nothing to read: no later read is the person's own change.
     else this.#mineNext = undefined;
     await this.updateComplete;
     this.#refocus();
-  }
-
-  /** A plain poll's name as shown (it decides nothing); undefined for a setting poll. */
-  #plain(): string | undefined {
-    return this.decides === undefined && this.name ? pollStem(this.name) : undefined;
   }
 
   override render() {
@@ -794,6 +831,20 @@ export class EfsFilesPoll extends EfsElement {
     return 'network' in n ? n.network.definition.chainId : undefined;
   }
 
+  /** A choice's file as the app's own revision link (its address, and what a plain click does). */
+  #revisionLink(target: string): { readonly href: string; readonly open: () => void } | undefined {
+    const location = this.host.location.get();
+    if (location.kind !== 'realm') return undefined;
+    const to = link({ kind: 'revision', recordId: target as never });
+    return { href: formatRealmRoute(location.realm, to), open: () => this.host.openLink(to) };
+  }
+
+  /** The panel's line for the network the files are read on (About's "Counted on"). */
+  #filesNetworkLabel(): string | undefined {
+    const n = this.host.network.get();
+    return 'network' in n ? n.network.definition.label : undefined;
+  }
+
   #shown(
     poll: OpenedPoll,
     result: Extract<PollView, { phase: 'shown' }>['result'],
@@ -801,13 +852,8 @@ export class EfsFilesPoll extends EfsElement {
     elsewhere: Elsewhere | undefined,
   ) {
     const copy = gateCopy(poll.gate);
-    const sentence = gateSentence(poll.gate);
     const mark = this.#markContext(poll, elsewhere, t);
-    const plain = this.#plain();
-    const title =
-      this.decides !== undefined
-        ? t(settingPoll(this.decides).title)
-        : t('files.poll.plain.title', { name: plain ?? '' });
+    const words = pollWords(this.decides);
     const action = this.#action.get();
     const locked = this.#isLocked();
     const busy =
@@ -827,57 +873,10 @@ export class EfsFilesPoll extends EfsElement {
     const notDeployed = result.status !== 'PRESENT' && poll.counter?.codehash === null;
     const mine = result.status === 'PRESENT' ? result.voter : undefined;
     const myChoice = mine?.vote.voted ? mine.vote.choice : undefined;
-    const label = (text: string) => html`<span translate="no" dir="auto"
-      >${visible(labelParts(text), t)}</span
-    >`;
+    const subject = this.file?.subject ?? '';
     const choices =
       result.status === 'PRESENT'
-        ? html`<ol class="efs-poll-choices">
-            ${poll.poll.choices.map((c, i) => {
-              const count = result.counts[i] ?? 0n;
-              const winner = result.winner.index === i;
-              const yours = myChoice === i;
-              return html`<li
-                class="efs-poll-choice"
-                data-index=${i}
-                ?data-winner=${winner}
-                ?data-yours=${yours}
-              >
-                <div class="efs-poll-choice-head">
-                  <span class="efs-poll-label">${label(c.label)}</span>
-                  <span class="efs-poll-count">${t('files.poll.votes', { count: Number(count) })}</span>
-                </div>
-                <meter
-                  class="efs-poll-meter"
-                  aria-hidden="true"
-                  min="0"
-                  max=${String(Number(result.total) || 1)}
-                  value=${String(Number(count))}
-                ></meter>
-                <div class="wa-cluster wa-gap-xs efs-poll-choice-foot">
-                  ${winner ? html`<span class="efs-poll-shown">${t(plain === undefined ? 'files.poll.shown' : 'files.poll.plain.leading')}</span>` : nothing}
-                  ${yours ? html`<span class="efs-poll-yours">${appIcon('circle-check')} ${t('files.poll.yours')}</span>` : nothing}
-                  ${
-                    canVote && !yours
-                      ? html`<wa-button
-                          size="s"
-                          class="efs-poll-vote"
-                          ?disabled=${busy}
-                          @click=${(event: Event) => void this.#plan(poll, i, event.currentTarget)}
-                          >${t(myChoice === undefined ? 'files.poll.vote' : 'files.poll.change')}<span
-                            class="wa-visually-hidden"
-                            >${t('files.poll.voteFor', { label: c.label })}</span
-                          >${this.#mark(copy, t, 'efs-poll-mark-button')}</wa-button
-                        >`
-                      : nothing
-                  }
-                </div>
-              </li>`;
-            })}
-          </ol>
-          <p class="efs-quiet efs-poll-decided">
-            ${t('files.poll.total', { count: Number(result.total) })} ${t(decidedCopy(result.winner.decidedBy, this.decides))}
-          </p>`
+        ? this.#choices(poll, result, subject, myChoice, canVote, busy, copy, t)
         : notDeployed
           ? html`<p class="efs-quiet efs-poll-not-deployed">
               ${
@@ -895,34 +894,88 @@ export class EfsFilesPoll extends EfsElement {
               >${t('files.poll.tryAgain')}</wa-button
             >
           </p>`;
-    return html`<section class="wa-stack wa-gap-s efs-poll" aria-label=${title}>
-      <div class="wa-cluster wa-gap-xs efs-poll-head">
-        <h3 class="efs-poll-title" tabindex="-1">${title}</h3>
-        ${this.#mark(copy, t, 'efs-poll-mark-result')}
+    const kind = this.name
+      ? t('files.poll.kind', { name: this.name })
+      : t('files.poll.kindUnnamed');
+    return html`<section class="wa-stack wa-gap-l efs-poll" aria-labelledby=${this.#titleId}>
+      <div class="wa-stack wa-gap-2xs efs-poll-head">
+        <p class="efs-poll-kind">${kind}${this.#mark(copy, t, 'efs-poll-mark-result efs-trusted')}</p>
+        <h3 class="efs-poll-title" id=${this.#titleId} tabindex="-1">
+          <span translate="no" dir="auto">${visible(labelParts(poll.poll.question), t)}</span>
+        </h3>
+        <p class="efs-poll-does">${t(words.does)}</p>
       </div>
-      <p class="efs-poll-question">${label(poll.poll.question)}</p>
-      ${this.#facts(poll, t, mark)}
-      ${
-        sentence
-          ? html`<p class="efs-quiet efs-poll-gate" data-label=${poll.gate.label}>${t(sentence)}</p>`
-          : nothing
-      }
-      ${counted ? html`<p class="efs-quiet efs-poll-counted">${t(counted.id, counted.values)}</p>` : nothing}
       ${
         copy.reason
-          ? html`<p class="efs-quiet efs-poll-gate-reason">
-              ${t('files.poll.gate.reason')}
-              <code translate="no" dir="ltr">${copy.reason}</code>
+          ? html`<p class="efs-quiet efs-poll-gate-unknown">
+              ${t('files.poll.who.unknown')}
               <wa-button size="s" appearance="plain" @click=${() => void this.#read()}
                 >${t('files.poll.tryAgain')}</wa-button
               >
             </p>`
           : nothing
       }
-      ${choices} ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere)}
-      ${this.#status(t)}
+      ${this.#status(t, result)}
+      <div class="wa-stack wa-gap-s efs-poll-body">
+        ${choices} ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere)}
+      </div>
+      ${this.#about(poll, t, mark, copy, counted)}
       ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
     </section>`;
+  }
+
+  /**
+   * The choices (poll-choices.ts): one row each, its tally, the total, and the tie's line. Marks
+   * drawn since this poll's counts were last drawn grow in.
+   */
+  #choices(
+    poll: OpenedPoll,
+    result: Extract<Extract<PollView, { phase: 'shown' }>['result'], { status: 'PRESENT' }>,
+    subject: string,
+    myChoice: number | undefined,
+    canVote: boolean,
+    busy: boolean,
+    copy: ReturnType<typeof gateCopy>,
+    t: Translator['t'],
+  ) {
+    const before = this.#drawn?.subject === subject ? this.#drawn.counts : undefined;
+    const tally = tallyOf({
+      choices: poll.poll.choices,
+      counts: result.counts,
+      winner: result.winner.index,
+      ...(myChoice !== undefined ? { mine: myChoice } : {}),
+      ...(before ? { before } : {}),
+    });
+    this.#drawn = { subject, counts: tally.choices.map((c) => c.count) };
+    const total = totalLine(poll.gate, tally.total);
+    const decided = tieLine(
+      result.winner.decidedBy,
+      result.winner.label,
+      this.decides !== undefined,
+    );
+    return choicesView(
+      {
+        tally,
+        ...(total ? { total } : {}),
+        ...(decided ? { decided } : {}),
+        linkOf: (target) => this.#revisionLink(target),
+        ...(canVote
+          ? {
+              action: (c: TallyChoice) => html`<wa-button
+                size="s"
+                class="efs-poll-vote"
+                ?disabled=${busy}
+                @click=${(event: Event) => void this.#plan(poll, c.index, event.currentTarget)}
+                >${t(myChoice === undefined ? 'files.poll.vote' : 'files.poll.change')}<span
+                  class="wa-visually-hidden"
+                  >${t('files.poll.voteFor', { label: c.label })}</span
+                >${this.#mark(copy, t, 'efs-poll-mark-button')}</wa-button
+              >`,
+            }
+          : {}),
+      },
+      t,
+    );
   }
 
   /**
@@ -946,44 +999,72 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   /**
-   * The poll's plain facts (pollFacts), in chrome: who asked, who can vote, what it decides (the
-   * view poll only), and that it is a standing poll. Never an end time: polls have none.
+   * "About this poll" (one disclosure, closed): who asked (with Add to / Remove from my view), who
+   * can vote in full (the gate, by the SDK's label; a custom or unknown gate's sentence and reason),
+   * where it is counted, and that it is a standing poll. The words a gate, a test gate or a count
+   * chain need live here only. Never an end time: polls have none.
    */
-  #facts(poll: OpenedPoll, t: Translator['t'], mark: MarkContext | undefined) {
+  #about(
+    poll: OpenedPoll,
+    t: Translator['t'],
+    mark: MarkContext | undefined,
+    copy: ReturnType<typeof gateCopy>,
+    counted: ReturnType<typeof countedOn>,
+  ) {
     const facts = pollFacts(poll.gate, this.decides);
+    const sentence = gateSentence(poll.gate);
     const who = this.nameOf ? askedBy(poll.author, this.shownBy, this.nameOf) : undefined;
-    return html`<div class="efs-poll-facts-box">
-      <dl class="efs-facts efs-poll-facts">
-        ${
-          who
-            ? html`<dt>${t('files.poll.facts.asked')}</dt>
-                <dd class="efs-poll-asked">
-                  <span translate="no" dir="auto">${who.asked}</span>${humanMark(mark, this.#authorAddress(poll))}${lensToggle(this.host, this.efs, poll.author)}
-                </dd>
-                ${
-                  who.shownBy
-                    ? html`<dd class="efs-poll-shown-by">
-                        ${t('files.poll.facts.shownBy', { name: who.shownBy })}
-                      </dd>`
-                    : nothing
-                }`
-            : nothing
-        }
-        <dt>${t('files.poll.facts.who')}</dt>
-        <dd class="efs-poll-who" data-label=${poll.gate.label}>${t(facts.who)}</dd>
-        ${
-          facts.decides
-            ? html`<dt>${t('files.poll.facts.decides')}</dt>
-                <dd class="efs-poll-decides">${t(facts.decides)}</dd>`
-            : nothing
-        }
-        <dt>${t('files.poll.facts.standing')}</dt>
-        <dd class="efs-poll-standing">${t(facts.standing)}</dd>
-      </dl>
-    </div>`;
+    const where = counted
+      ? 'network' in counted.values
+        ? counted.values.network
+        : t('files.poll.about.chain', { chain: counted.values.chain })
+      : (this.#filesNetworkLabel() ?? t('files.poll.about.here'));
+    return html`<details class="efs-poll-about">
+      <summary>${t('files.poll.about.title')}</summary>
+      <div class="efs-poll-facts-box">
+        <dl class="efs-facts efs-poll-facts">
+          ${
+            who
+              ? html`<dt>${t('files.poll.facts.asked')}</dt>
+                  <dd class="efs-poll-asked">
+                    <span translate="no" dir="auto">${who.asked}</span>${humanMark(mark, this.#authorAddress(poll))}${lensToggle(this.host, this.efs, poll.author)}
+                  </dd>
+                  ${
+                    who.shownBy
+                      ? html`<dd class="efs-poll-shown-by">
+                          ${t('files.poll.facts.shownBy', { name: who.shownBy })}
+                        </dd>`
+                      : nothing
+                  }`
+              : nothing
+          }
+          <dt>${t('files.poll.facts.who')}</dt>
+          <dd class="efs-poll-who efs-trusted" data-label=${poll.gate.label}>${t(facts.who)}</dd>
+          ${
+            sentence
+              ? html`<dd class="efs-poll-gate efs-trusted" data-label=${poll.gate.label}>
+                  ${t(sentence)}
+                </dd>`
+              : nothing
+          }
+          ${
+            copy.reason
+              ? html`<dd class="efs-poll-gate-reason">
+                  ${t('files.poll.gate.reason')}
+                  <code translate="no" dir="ltr">${copy.reason}</code>
+                </dd>`
+              : nothing
+          }
+          <dt>${t('files.poll.facts.counted')}</dt>
+          <dd class="efs-poll-counted"><span translate="no" dir="auto">${where}</span></dd>
+          <dt>${t('files.poll.facts.standing')}</dt>
+          <dd class="efs-poll-standing">${t(facts.standing)}</dd>
+        </dl>
+      </div>
+    </details>`;
   }
 
-  /** The person's own part: connect, their vote, whether they may vote, and taking it back. */
+  /** The person's own part: connect, whether they may vote, and taking their vote back. */
   #you(
     poll: OpenedPoll,
     result: Extract<PollView, { phase: 'shown' }>['result'],
@@ -1032,10 +1113,11 @@ export class EfsFilesPoll extends EfsElement {
       elsewhere && connected && connected.chainId !== elsewhere.chainId
         ? html`<p class="efs-poll-elsewhere">${t('files.poll.elsewhere', { network: elsewhere.network })}</p>`
         : nothing;
+    // The person's vote is a word on its row ("Your vote"); this line says only what stands in
+    // their way (the gate refuses them, or couldn't be asked) and what "Check again" found.
     return html`<div class="wa-stack wa-gap-xs efs-poll-you">
       ${away}
       <p class="efs-poll-yours-line">
-        ${vote.voted ? t('files.poll.you.voted', { label: vote.label }) : t('files.poll.you.none')}
         ${
           eligibility === 'NOT_ELIGIBLE'
             ? t('files.poll.you.notEligible')
@@ -1064,9 +1146,10 @@ export class EfsFilesPoll extends EfsElement {
       }
       ${
         vote.voted
-          ? html`<div class="wa-cluster wa-gap-xs">
+          ? html`<div class="wa-cluster wa-gap-xs efs-trusted efs-poll-retract-row">
               <wa-button
                 size="s"
+                appearance="plain"
                 class="efs-poll-retract"
                 ?disabled=${busy}
                 @click=${(event: Event) => void this.#plan(poll, 'retract', event.currentTarget)}
@@ -1078,8 +1161,12 @@ export class EfsFilesPoll extends EfsElement {
     </div>`;
   }
 
-  /** What the last action came to, and "Check again" while voting is locked. */
-  #status(t: Translator['t']) {
+  /**
+   * What the last action came to (with "Check again" while voting is locked), above the choices:
+   * "Your vote is counted", then, once read back, what it did, as a link to the leader's file ("The
+   * front page is now …"). A vote being prepared or sent says so in the same place.
+   */
+  #status(t: Translator['t'], result: Extract<PollView, { phase: 'shown' }>['result']) {
     const action = this.#action.get();
     const locked = this.#isLocked();
     if (action.phase === 'planning' || action.phase === 'sending')
@@ -1092,33 +1179,68 @@ export class EfsFilesPoll extends EfsElement {
         <wa-spinner></wa-spinner> ${t('files.poll.switching', { network: action.network })}
       </p>`;
     if (action.phase !== 'said' && !locked) return nothing;
-    return html`<wa-callout
-      size="small"
-      class="efs-poll-outcome"
-      variant=${action.phase === 'said' ? action.variant : 'warning'}
-    >
-      <div class="wa-stack wa-gap-2xs">
-        <p role="status">
-          ${action.phase === 'said' ? t(action.message, action.values) : t('files.poll.ambiguous')}
-        </p>
-        ${action.phase === 'said' && action.txHash ? txHashLine(action.txHash, t) : nothing}
-        ${
-          locked
-            ? html`<div class="wa-cluster wa-gap-xs">
-                <wa-button
-                  size="s"
-                  class="efs-poll-check"
-                  @click=${() => {
-                    this.#setAction({ phase: 'idle' });
-                    void this.#read({ unlock: true });
-                  }}
-                  >${t('files.poll.checkAgain')}</wa-button
-                >
-              </div>`
-            : nothing
-        }
-      </div>
-    </wa-callout>`;
+    const effect =
+      action.phase === 'said' && action.effectFrom !== undefined && result.status === 'PRESENT'
+        ? effectLine(pollWords(this.decides).effect, action.effectFrom, result.winner)
+        : undefined;
+    const target = result.status === 'PRESENT' ? result.winner.target : undefined;
+    const to = effect && target !== undefined ? this.#revisionLink(target) : undefined;
+    return html`<div class="efs-trusted efs-poll-status">
+      <wa-callout
+        size="small"
+        class="efs-poll-outcome"
+        variant=${action.phase === 'said' ? action.variant : 'warning'}
+      >
+        <div class="wa-stack wa-gap-2xs">
+          <div class="wa-stack wa-gap-2xs" role="status">
+            <p>
+              ${action.phase === 'said' ? t(action.message, action.values) : t('files.poll.ambiguous')}
+            </p>
+            ${
+              effect
+                ? html`<p class="efs-poll-effect">
+                    ${
+                      to
+                        ? html`<a
+                            href=${to.href}
+                            @click=${(event: MouseEvent) => {
+                              if (
+                                event.metaKey ||
+                                event.ctrlKey ||
+                                event.shiftKey ||
+                                event.button !== 0
+                              )
+                                return;
+                              event.preventDefault();
+                              to.open();
+                            }}
+                            >${t(effect.id, effect.values)}</a
+                          >`
+                        : t(effect.id, effect.values)
+                    }
+                  </p>`
+                : nothing
+            }
+          </div>
+          ${action.phase === 'said' && action.txHash ? txHashLine(action.txHash, t) : nothing}
+          ${
+            locked
+              ? html`<div class="wa-cluster wa-gap-xs">
+                  <wa-button
+                    size="s"
+                    class="efs-poll-check"
+                    @click=${() => {
+                      this.#setAction({ phase: 'idle' });
+                      void this.#read({ unlock: true });
+                    }}
+                    >${t('files.poll.checkAgain')}</wa-button
+                  >
+                </div>`
+              : nothing
+          }
+        </div>
+      </wa-callout>
+    </div>`;
   }
 
   #isLocked(): boolean {

@@ -328,20 +328,41 @@ export class EfsFilesThread extends EfsElement {
         .threads=${this.#source.get()}
         @efs-folder-saved=${this.#onSaved}
       ></efs-files-folder-save>
-      <div class="wa-cluster wa-gap-xs efs-thread-head">
-        <h4 class="efs-thread-title" id=${id} tabindex="-1">${t('files.thread.title')}</h4>
-        ${thread?.status === 'ok' ? this.#placeName(thread) : nothing}
-      </div>
-      ${
-        thread?.status === 'personal' ||
-        thread?.status === 'refused' ||
-        thread?.status === 'foldUnavailable'
-          ? noThread(thread, t)
-          : thread?.status === 'ok'
-            ? html`${this.#list(t)}${this.#composer(thread, t)}`
-            : html`<p class="efs-quiet" role="status">${t('files.thread.reading')}</p>`
-      }
+      <details class="efs-thread-details">
+        <summary>
+          <h4 class="efs-thread-title" id=${id} tabindex="-1">${this.#summary(t)}</h4>
+        </summary>
+        <div class="wa-stack wa-gap-s efs-thread-body">
+          ${thread?.status === 'ok' ? html`<p class="efs-thread-head">${this.#placeName(thread)}</p>` : nothing}
+          ${
+            thread?.status === 'personal' ||
+            thread?.status === 'refused' ||
+            thread?.status === 'foldUnavailable'
+              ? noThread(thread, t)
+              : thread?.status === 'ok'
+                ? html`${this.#list(t)}${this.#composer(thread, t)}`
+                : html`<p class="efs-quiet" role="status">${t('files.thread.reading')}</p>`
+          }
+        </div>
+      </details>
     </section>`;
+  }
+
+  /**
+   * The disclosure's name: "Discussion", with its count once a page is read ("Discussion (3)"),
+   * marked "+" while more may follow (a next page, or a thread the network couldn't vouch was
+   * whole). Every comment listed counts, whichever filter is on.
+   */
+  #summary(t: Translator['t']): string {
+    const s = this.#state.get();
+    if (this.#thread.get()?.status !== 'ok' || s.phase !== 'page') return t('files.thread.title');
+    const count = listedRows(s).length;
+    return t(
+      s.next || s.coverage !== 'COMPLETE' ? 'files.thread.summaryMore' : 'files.thread.summary',
+      {
+        count,
+      },
+    );
   }
 
   /**

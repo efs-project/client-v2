@@ -27,7 +27,7 @@ import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settin
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
-import { type PollDecides, settingPoll, settingRow } from './polls.ts';
+import { type PollDecides, settingRow } from './polls.ts';
 
 export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
 export const loadBiomapper = (): Promise<BiomapperModule> =>
@@ -258,24 +258,38 @@ export function gateCopy(label: GateLabel): GateCopy {
 }
 
 /**
- * A poll's plain facts, shown above its question in chrome (PM 2026-12-10: the thing a vote changes
- * is on screen beside the vote). Who asked is the poll entry's author, named by the pane; these are
- * the other three: who can vote (the SDK's gate label, through gateCopy), what the winner decides
- * (a setting poll's: its setting, SETTING_POLLS; a plain poll's: nothing, no line), and that it is a standing
- * poll. No poll has an end time, so none of these implies one.
+ * A poll's facts in its "About this poll" (slice 2, 2026-12-12: the words a vote needs are on the
+ * panel; the rest, with its jargon, is one disclosure). Who asked is the poll entry's author, named
+ * by the pane; these are who can vote in full (the SDK's gate label, through gateCopy) and that it
+ * is a standing poll. What the winner does is the panel's own line under the question
+ * (pollWords). No poll has an end time, so none of these implies one.
  */
 export interface PollFacts {
   readonly who: MessageId;
-  readonly decides?: MessageId;
   readonly standing: MessageId;
 }
 
 export function pollFacts(gate: GateLabel, decides: PollDecides | undefined): PollFacts {
   return {
     who: gateCopy(gate).who,
-    ...(decides !== undefined ? { decides: settingPoll(decides).what } : {}),
     // A plain poll applies nothing: its line never says "applies" (PM 2026-12-10).
     standing: decides !== undefined ? 'files.poll.standing' : 'files.poll.standingPlain',
+  };
+}
+
+/**
+ * The line under the choices: how many have voted, one vote each, by the gate's label (only a
+ * VERIFIED_HUMANS gate's votes are said to be people's). None with no votes: the no-votes line
+ * (tieLine) says so.
+ */
+export function totalLine(
+  gate: GateLabel,
+  total: number,
+): { readonly id: MessageId; readonly values: { readonly count: number } } | undefined {
+  if (total <= 0) return undefined;
+  return {
+    id: gate.label === 'VERIFIED_HUMANS' ? 'files.poll.total.verified' : 'files.poll.total',
+    values: { count: total },
   };
 }
 
@@ -435,23 +449,6 @@ export function sendsWherePlanned(
 ): boolean {
   if (!elsewhere) return planChain === filesChain;
   return elsewhere.chainId === planChain && elsewhere.reader.chainId === planChain;
-}
-
-/**
- * Why the winner is the one shown: a setting poll's is that setting (its row's words: the
- * folder's look, its front page); a plain poll's (`decides` undefined) only leads, and changes
- * nothing.
- */
-export function decidedCopy(
-  decidedBy: 'votes' | 'tie' | 'no-votes',
-  decides: PollDecides | undefined,
-): MessageId {
-  if (decides !== undefined) return settingPoll(decides).decided[decidedBy];
-  return decidedBy === 'votes'
-    ? 'files.poll.plain.decided.votes'
-    : decidedBy === 'tie'
-      ? 'files.poll.plain.decided.tie'
-      : 'files.poll.plain.decided.none';
 }
 
 /** The one quiet line a poll shows when it isn't shown in full. */
