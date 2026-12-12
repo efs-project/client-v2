@@ -910,6 +910,7 @@
   "files.poll.review.sendRetract": "Take back",
   "files.view.themed": "Theme: {$label}, chosen by this folder's poll.",
   "files.view.loading": "Reading the theme this folder's poll chose ({$label})…",
+  "files.view.loadingNext": "Reading the new look the poll chose ({$label})…",
   "files.view.plainOn": "Plain view: this folder's theme ({$label}) is off on this device.",
   "files.view.stale": "This folder's theme poll couldn't be refreshed just now: this is the look the chain last told us it chose.",
   "files.view.notUsed": "This folder's poll chose {$label}, but its theme couldn't be used, so the folder is shown plain.",

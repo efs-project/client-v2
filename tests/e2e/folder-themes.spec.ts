@@ -6,6 +6,7 @@
 // The pack (tests/e2e/theme-pack/) is seeded from Node as the two editors, the poll contracts
 // included (local chain only). The sanitizer's rules themselves are tested in themes.spec.ts.
 
+import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
@@ -456,6 +457,129 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     chain.step(
       'The start link, loaded fresh: the folder opens on its Governance, the poll in view',
     );
+  } finally {
+    await chain.finish();
+  }
+});
+
+interface LookSample {
+  /** 'frame': painted (an animation frame); 'change': a DOM change, painted or not. */
+  readonly kind: string;
+  readonly caption: string;
+  /** The index of the choice the poll says is shown now. */
+  readonly shown: string;
+  readonly border: string;
+}
+
+/**
+ * What the page shows of the look's change, sampled on every animation frame (what is painted)
+ * and on every DOM change (what was ever there): the view bar's line, which choice the poll says is
+ * shown now, and the folder area's border (Bold's while its sheet is on).
+ */
+async function watchLook(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __look: LookSample[]; __lookStop: boolean };
+    w.__look = [];
+    w.__lookStop = false;
+    const sample = (kind: string) => {
+      const caption =
+        document
+          .querySelector('efs-files-wiki .efs-view-bar .efs-view-caption')
+          ?.textContent?.replace(/\s+/g, ' ')
+          .trim() ?? '';
+      const poll = document.querySelector('efs-files-poll');
+      const shown = poll
+        ? [...poll.querySelectorAll('.efs-poll-choice')]
+            .filter((c) => c.querySelector('.efs-poll-shown'))
+            .map((c) => c.getAttribute('data-index'))
+            .join(',')
+        : '';
+      const view = document
+        .querySelector('efs-files-folder-view')
+        ?.shadowRoot?.querySelector('.efs-view');
+      const border = view ? getComputedStyle(view).borderTopColor : 'missing';
+      w.__look.push({ kind, caption, shown, border });
+    };
+    const frame = () => {
+      if (w.__lookStop) return;
+      sample('frame');
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    const observer = new MutationObserver(() => {
+      if (w.__lookStop) observer.disconnect();
+      else sample('change');
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+  });
+}
+
+const VOTE_CASE = 'client-folder-themes-vote';
+
+test('a vote that changes the winner says at once that the new look is being read, the old theme on meanwhile, and never the old label beside the new "Shown now"', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${VOTE_CASE}.json`),
+    `replay needs tests/e2e/transcripts/${VOTE_CASE}.json (pnpm transcripts:record)`,
+  );
+  test.setTimeout(Math.max(120_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_CASE,
+    'The theme gallery (Bold applies, no votes); anvil #6, let in at the TEST gate, votes Quiet at 1280 px.',
+  );
+  try {
+    await chain.seedPack(PACK);
+    await chain.testPollGate();
+    chain.step('Editor A seeds the theme gallery; anvil #6 is let in at the TEST gate');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, chain);
+    await expect(page.locator('.efs-view-caption')).toContainText(/Theme:.*Bold/);
+    await expect.poll(() => border(page)).toBe(BOLD);
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(/Your wallet is on/);
+    await page.keyboard.press('Escape');
+    chain.step('At 1280 px: Bold applies; connected as anvil #6');
+
+    // At 1280 px the poll is a tab beside the Wiki: the person chooses it and votes Quiet.
+    await press(page.getByRole('tab', { name: 'Governance' }));
+    const poll = page.locator('efs-files-poll');
+    const quiet = poll.locator('.efs-poll-choice[data-index="1"]');
+    await expect(poll.locator('.efs-poll-choice[data-index="0"] .efs-poll-shown')).toHaveCount(1);
+    await press(quiet.locator('wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    await watchLook(page);
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(quiet).toContainText('1 vote');
+    await expect(quiet.locator('.efs-poll-shown')).toHaveCount(1);
+    // Read: Quiet names no theme, so the folder is shown plain, said with its label.
+    await expect(page.locator('efs-files-wiki .efs-view-bar')).not.toHaveAttribute('data-next', '');
+    await expect(page.locator('.efs-view-caption')).toContainText(/Quiet/);
+    await expect.poll(() => border(page)).not.toBe(BOLD);
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as { __look: LookSample[]; __lookStop: boolean };
+      w.__lookStop = true;
+      return w.__look;
+    });
+    // From the frame Quiet is shown now, the bar never names Bold as the look.
+    const mixed = seen.filter(
+      (s) => s.kind === 'frame' && s.shown === '1' && /Bold/.test(s.caption),
+    );
+    expect(mixed, 'a frame with Bold named beside "Shown now" on Quiet').toEqual([]);
+    // It says the new look is being read, Bold's sheet still on, before Quiet's look applies.
+    const reading = /^Reading the new look the poll chose \(.?Quiet.?\)…$/;
+    const first = seen.findIndex((s) => reading.test(s.caption));
+    expect(first, 'the "Reading the new look" line').toBeGreaterThanOrEqual(0);
+    expect(seen[first]?.border).toBe(BOLD);
+    const applied = seen.findIndex((s) => s.border !== BOLD && s.border !== 'missing');
+    expect(first).toBeLessThan(applied);
+    chain.step('Voted Quiet: "Reading the new look the poll chose (Quiet)…", Bold on, then Quiet');
   } finally {
     await chain.finish();
   }

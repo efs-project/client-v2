@@ -92,6 +92,11 @@ type FolderViewState =
       readonly label: string;
       readonly sheet: CSSStyleSheet;
       readonly dropped: number;
+      /**
+       * A new winner's label while its look is read: this sheet stays on until then, and the bar
+       * says the new look is being read (never this label beside the poll's new "Shown now").
+       */
+      readonly next?: string;
     }
   | { readonly phase: 'plain'; readonly label: string; readonly why: PlainWhy };
 
@@ -132,6 +137,8 @@ export class EfsFilesWiki extends EfsElement {
   #viewRun: AbortController | undefined;
   /** The folder the view was read for: a new winner there keeps the theme while it is read. */
   #viewHere: string | undefined;
+  /** The winner (its target) the view was read for: only another one is said as new. */
+  #viewTarget: string | undefined;
   /** The plain-view switch is being saved (a local setting). */
   #savingPlain = state(false);
   /** prefers-reduced-motion: reduce, followed live (a change reads the theme again). */
@@ -209,6 +216,7 @@ export class EfsFilesWiki extends EfsElement {
       this.#viewRun?.abort();
       if (!key || !efs || !won || !s) {
         this.#viewHere = undefined;
+        this.#viewTarget = undefined;
         queueMicrotask(() => this.#view.set({ phase: 'none' }));
         return;
       }
@@ -219,8 +227,19 @@ export class EfsFilesWiki extends EfsElement {
       // A new winner for the same folder: its theme stays until the next one is read (no flash to
       // the default look between); another folder starts with the spinner.
       const hold = this.#viewHere === here && this.#view.get().phase === 'themed';
+      const another = this.#viewTarget?.toLowerCase() !== won.target.toLowerCase();
       this.#viewHere = here;
-      if (!hold) queueMicrotask(() => this.#view.set({ phase: 'loading', label: won.label }));
+      this.#viewTarget = won.target;
+      // From the moment the winner changes the bar says its look is being read, in the same
+      // update as the poll's new "Shown now": held (the last theme stays on meanwhile), or with
+      // the spinner in its place.
+      queueMicrotask(() => {
+        if (run.signal.aborted) return;
+        const was = this.#view.get();
+        if (hold && was.phase === 'themed') {
+          if (another) this.#view.set({ ...was, next: won.label });
+        } else this.#view.set({ phase: 'loading', label: won.label });
+      });
       loadView({
         efs,
         target: won.target,
@@ -494,12 +513,19 @@ export class EfsFilesWiki extends EfsElement {
       ? undefined
       : view.phase === 'loading'
         ? html`<wa-spinner></wa-spinner> ${t('files.view.loading', { label: view.label })}`
-        : plain
-          ? t('files.view.plainOn', { label: view.label })
-          : view.phase === 'themed'
-            ? t('files.view.themed', { label: view.label })
-            : t('files.view.notUsed', { label: view.label });
-    return html`<div class="wa-stack wa-gap-2xs efs-view-bar" data-phase=${view.phase}>
+        : view.phase === 'themed' && view.next !== undefined
+          ? html`<wa-spinner></wa-spinner> ${t('files.view.loadingNext', { label: view.next })}`
+          : plain
+            ? t('files.view.plainOn', { label: view.label })
+            : view.phase === 'themed'
+              ? t('files.view.themed', { label: view.label })
+              : t('files.view.notUsed', { label: view.label });
+    const next = view.phase === 'themed' ? view.next : undefined;
+    return html`<div
+      class="wa-stack wa-gap-2xs efs-view-bar"
+      data-phase=${view.phase}
+      ?data-next=${next !== undefined}
+    >
       ${line === undefined ? nothing : html`<p class="efs-view-caption" role="status">${line}</p>`}
       ${
         view.phase === 'plain' && !plain
