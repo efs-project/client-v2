@@ -1849,3 +1849,43 @@ efs-files-folder-view {
 .efs-wiki-empty {
   padding-block: var(--wa-space-s);
 }
+.efs-wiki-empty > p {
+  margin: 0;
+}
+
+/* The Selected item's heading: the kind as a small monospace label above the name (James,
+   2026-12-12: calm, terminal-like accents), the name itself in the body face, wrapping anywhere
+   (a long hash-like name never pushes the pane sideways). */
+.efs-selected-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-3xs);
+  margin-block-end: var(--wa-space-m);
+}
+.efs-selected-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  margin: 0;
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xs);
+  letter-spacing: 0.02em;
+}
+.efs-selected-name {
+  margin: 0;
+  font-size: var(--wa-font-size-l);
+  font-weight: var(--wa-font-weight-semibold);
+  line-height: var(--wa-line-height-condensed);
+  overflow-wrap: anywhere;
+}
+
+/* The Wiki's one vote line: a status readout, monospace and small, its link inline. */
+.efs-vote-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  margin: 0;
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xs);
+}

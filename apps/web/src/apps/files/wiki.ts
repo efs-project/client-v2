@@ -45,7 +45,7 @@ import {
   pageToRead,
   placeWinner,
 } from './front-page.ts';
-import type { PlaceOutcome } from './governance.ts';
+import { type PlaceOutcome, pollIdentity } from './governance.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
@@ -125,7 +125,12 @@ function outcomeAt(
   place: string,
 ): PlaceOutcome | undefined {
   return setting.outcome
-    ? { place, outcome: setting.outcome, ...(setting.mine ? { mine: true as const } : {}) }
+    ? {
+        place,
+        poll: pollIdentity(setting.source.file.subject, setting.source.author),
+        outcome: setting.outcome,
+        ...(setting.mine ? { mine: true as const } : {}),
+      }
     : undefined;
 }
 
