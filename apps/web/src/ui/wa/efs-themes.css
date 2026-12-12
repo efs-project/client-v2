@@ -60,6 +60,27 @@
     --wa-color-brand-on-loud: #020a04;
   }
 
+  /* Dark, the rest of v1's look (James 2026-12-12: "theming v2 like v1 … Matrix esque vibe"):
+     monospace type throughout (the system's own; nothing is loaded), long-form reading in the
+     system sans as v1's prose was, rounder corners, and thin green outlines. The panel outline is
+     decoration (#1a5530); a form control's outline marks the control, so it is a green at 5.4:1
+     on raised (4.7:1 at worst through the translucent panels of cypher-look.css, above 3:1). */
+  .efs-theme-cypher.wa-dark,
+  .efs-theme-cypher .wa-dark {
+    --wa-font-family-body:
+      ui-monospace, "SFMono-Regular", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+    --wa-font-family-longform: ui-sans-serif, system-ui, sans-serif;
+    --wa-border-radius-scale: 0.6;
+    --wa-color-surface-border: #1a5530;
+    --wa-form-control-border-color: #2f9e55;
+  }
+
+  /* v1's buttons are pills. */
+  .efs-theme-cypher.wa-dark wa-button,
+  .efs-theme-cypher .wa-dark wa-button {
+    --wa-form-control-border-radius: var(--wa-border-radius-pill);
+  }
+
   /* ---------- paper: a quiet reading theme ---------- */
   .efs-theme-paper,
   .efs-theme-paper .wa-light,

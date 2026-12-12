@@ -21,6 +21,7 @@ const TOP: Readonly<Record<string, MessageId>> = {
   appearance: 'settings.appearance.heading',
   'appearance.mode': 'settings.appearance.mode',
   'appearance.theme': 'settings.appearance.theme',
+  'appearance.animatedBackground': 'settings.appearance.animatedBackground',
   network: 'settings.network.heading',
   'network.overrides': 'settings.network.heading',
   'network.selected': 'settings.network.select',

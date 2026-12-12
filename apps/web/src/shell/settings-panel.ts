@@ -264,7 +264,7 @@ export class EfsSettingsPanel extends EfsElement {
 
   #appearance() {
     const t = this.translator.t.bind(this.translator);
-    const { mode, theme } = this.os.appearance.get();
+    const { mode, theme, animatedBackground } = this.os.appearance.get();
     const readOnly = this.os.settingsInfo.get().readOnly;
     return html`<section class="wa-stack wa-gap-m" data-section="appearance">
       <h3 tabindex="-1">${t('settings.appearance.heading')}</h3>
@@ -296,6 +296,22 @@ export class EfsSettingsPanel extends EfsElement {
       >
         ${THEMES.map((x) => html`<wa-option value=${x}>${t(THEME_LABEL[x])}</wa-option>`)}
       </wa-select>
+      <div class="wa-stack wa-gap-2xs">
+        <wa-switch
+          class="efs-animated-background"
+          ?checked=${animatedBackground}
+          ?disabled=${readOnly}
+          @change=${(event: Event) => {
+            const on = (event.target as HTMLInputElement).checked;
+            void this.#save((s) => ({
+              ...s,
+              appearance: { ...s.appearance, animatedBackground: on },
+            }));
+          }}
+          >${t('settings.appearance.animatedBackground')}</wa-switch
+        >
+        <p class="efs-quiet">${t('settings.appearance.animatedBackgroundHint')}</p>
+      </div>
     </section>`;
   }
 

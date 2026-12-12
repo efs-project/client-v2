@@ -335,7 +335,15 @@ export interface UserSettings {
   readonly schema: typeof SETTINGS_SCHEMA;
   /** Compare-and-set counter; every successful save increments it. */
   readonly revision: number;
-  readonly appearance: { readonly mode: ColorMode; readonly theme: ThemeId };
+  readonly appearance: {
+    readonly mode: ColorMode;
+    readonly theme: ThemeId;
+    /**
+     * The cypher theme's moving background (a drifting grid and falling code). On by default;
+     * off, or under the system's reduced-motion setting, it stands still.
+     */
+    readonly animatedBackground: boolean;
+  };
   readonly network: {
     readonly selected?: string;
     readonly overrides: Readonly<Record<string, NetworkOverrides>>;
@@ -633,7 +641,7 @@ function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | u
 export const DEFAULT_SETTINGS: UserSettings = {
   schema: SETTINGS_SCHEMA,
   revision: 0,
-  appearance: { mode: 'system', theme: 'cypher' },
+  appearance: { mode: 'system', theme: 'cypher', animatedBackground: true },
   network: { overrides: {} },
   content: { publisherLocations: false },
   saving: { bundle: true },
@@ -1051,6 +1059,12 @@ export function readSettings(raw: unknown): SettingsRead {
     THEMES,
     DEFAULT_SETTINGS.appearance.theme,
   );
+  if (
+    appearance.animatedBackground !== undefined &&
+    typeof appearance.animatedBackground !== 'boolean'
+  ) {
+    issues.push({ at: ['appearance', 'animatedBackground'], kind: 'invalidValue' });
+  }
   if (network.selected !== undefined && typeof network.selected !== 'string') {
     issues.push({ at: ['network', 'selected'], kind: 'invalidValue' });
   }
@@ -1068,7 +1082,13 @@ export function readSettings(raw: unknown): SettingsRead {
       typeof raw.revision === 'number' && Number.isSafeInteger(raw.revision) && raw.revision >= 0
         ? raw.revision
         : 0,
-    appearance: { ...appearance, mode, theme },
+    // Only an explicit false stills it.
+    appearance: {
+      ...appearance,
+      mode,
+      theme,
+      animatedBackground: appearance.animatedBackground !== false,
+    },
     network: {
       ...network,
       ...(typeof network.selected === 'string' ? { selected: network.selected } : {}),

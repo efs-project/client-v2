@@ -1,0 +1,216 @@
+/* The cypher theme's dark look, after v1's (James 2026-12-12: "an animated cypherpunk background
+   … some transparency and Matrix esque vibe"): a slowly drifting green grid and falling code
+   behind the whole app, and the app's frame (header, location bar, navigation, panes) as
+   translucent dark glass over it. Tokens only; the colours are the theme's (ui/wa/efs-themes.css).
+
+   Cheap by construction: the two layers are fixed pseudo-elements painted once, then moved only
+   by `transform` (composited, no layout or repaint); they sit under everything (z-index -1 in the
+   body's stacking context, over its opaque surface) and take no pointer events. They stand still under the system's reduced
+   motion and when the person turns "Animated background" off (`efs-still`, platform/appearance.ts).
+
+   Legibility (WCAG 1.4.3, 1.4.11), worked for the brightest spot behind a panel: a grid line (the
+   green at 30%) under a falling glyph's head (the green at 35%), seen through glass of the surface
+   at 86%. That lowers a text colour's contrast by at most a factor of 0.875 against the plain
+   surface: quiet text stays 6.2:1 or more, normal text 12:1, the green 11:1, a form control's
+   outline 4.7:1. Nothing with text sits on the bare background. The trusted surfaces
+   (`.efs-trusted`), dialogs and drawers keep their opaque surfaces. */
+
+html.efs-theme-cypher.wa-dark {
+  --efs-glass: color-mix(in srgb, var(--wa-color-surface-default) 88%, transparent);
+  --efs-glass-lowered: color-mix(in srgb, var(--wa-color-surface-lowered) 88%, transparent);
+  --efs-grid-line: color-mix(in srgb, var(--wa-color-brand-fill-loud) 50%, transparent);
+  --efs-rain: color-mix(in srgb, var(--wa-color-brand-fill-loud) 40%, transparent);
+  --efs-glow: color-mix(in srgb, var(--wa-color-brand-fill-loud) 12%, transparent);
+  --efs-glow-inset: color-mix(in srgb, var(--wa-color-brand-fill-loud) 3%, transparent);
+}
+
+/* The body keeps the opaque surface (the page's colour, what contrast is measured on); as its
+   own stacking context it paints the backdrop layers over that and under all its content. The
+   page itself is clear (Web Awesome paints <wa-page> with the surface). */
+html.efs-theme-cypher.wa-dark body {
+  isolation: isolate;
+}
+
+html.efs-theme-cypher.wa-dark wa-page.efs-page {
+  background-color: transparent;
+}
+
+html.efs-theme-cypher.wa-dark body::before,
+html.efs-theme-cypher.wa-dark body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* The grid: one cell larger than the screen on the start sides, moved one cell, so the loop is
+   seamless. */
+html.efs-theme-cypher.wa-dark body::before {
+  inset-block: -3rem 0;
+  inset-inline: -3rem 0;
+  background-image:
+    linear-gradient(var(--efs-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--efs-grid-line) 1px, transparent 1px);
+  background-size: 3rem 3rem;
+  animation: efs-grid-drift 5s linear infinite;
+}
+
+/* Falling code: narrow streaks, bright at the head, cut into glyph-high cells by the mask. The
+   layer is two screens tall and falls one screen; every tile's height divides a screen, so the
+   loop is seamless. */
+html.efs-theme-cypher.wa-dark body::after {
+  inset-inline: 0;
+  inset-block-start: -100vh;
+  block-size: 200vh;
+  background-image:
+    radial-gradient(0.3rem 9rem at 50% 100%, var(--efs-rain), transparent),
+    radial-gradient(0.3rem 6rem at 50% 100%, var(--efs-rain), transparent),
+    radial-gradient(0.3rem 12rem at 50% 100%, var(--efs-rain), transparent),
+    radial-gradient(0.3rem 7rem at 50% 100%, var(--efs-rain), transparent);
+  background-size:
+    13.75rem 50vh,
+    18.75rem 25vh,
+    23.75rem 100vh,
+    31.25rem 33.3333vh;
+  background-position:
+    1.25rem 0,
+    8.75rem 11vh,
+    16.25rem 37vh,
+    5rem 23vh;
+  mask-image: repeating-linear-gradient(#000 0 0.55rem, transparent 0.55rem 0.8rem);
+  animation: efs-rain 11s linear infinite;
+}
+
+@keyframes efs-grid-drift {
+  to {
+    transform: translate3d(3rem, 3rem, 0);
+  }
+}
+
+@keyframes efs-rain {
+  to {
+    transform: translate3d(0, 100vh, 0);
+  }
+}
+
+html.efs-theme-cypher.wa-dark.efs-still body::before,
+html.efs-theme-cypher.wa-dark.efs-still body::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.efs-theme-cypher.wa-dark body::before,
+  html.efs-theme-cypher.wa-dark body::after {
+    animation: none;
+  }
+}
+
+/* Less transparency, more contrast or the system's colours: no backdrop, solid surfaces. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  html.efs-theme-cypher.wa-dark body::before,
+  html.efs-theme-cypher.wa-dark body::after {
+    display: none;
+  }
+
+  html.efs-theme-cypher.wa-dark {
+    --efs-glass: var(--wa-color-surface-default);
+    --efs-glass-lowered: var(--wa-color-surface-lowered);
+  }
+}
+
+/* ---------- the frame, as glass ---------- */
+html.efs-theme-cypher.wa-dark {
+  & .efs-boot,
+  & .efs-unsupported,
+  & .efs-pane,
+  & .efs-pane-tabs,
+  & .efs-center,
+  & wa-page.efs-page::part(menu) {
+    background-color: var(--efs-glass);
+  }
+
+  /* Panes and the navigation column float as rounded glass panels with a thin green outline, the
+     grid bright in the seams between them. The seam is each panel's own transparent border (the
+     glass is clipped inside it), so no box moves or changes size. */
+  & .efs-pane,
+  & .efs-pane-tabs,
+  & wa-page.efs-page::part(menu) {
+    border: var(--wa-space-xs) solid transparent;
+    border-radius: var(--wa-border-radius-l);
+    background-clip: padding-box;
+    outline: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+    outline-offset: calc(-1 * var(--wa-space-xs));
+    box-shadow: inset 0 0 1.25rem var(--efs-glow-inset);
+  }
+
+  /* The navigation column is narrow (15rem): a thinner seam, and less padding inside. */
+  & wa-page.efs-page::part(menu) {
+    border-width: var(--wa-space-2xs);
+    outline-offset: calc(-1 * var(--wa-space-2xs));
+  }
+
+  & .efs-navigation {
+    padding: var(--wa-space-xs);
+  }
+
+  /* As tabs, the tab group is the panel; its panes are not a second layer. */
+  & .efs-pane-tabs .efs-pane {
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    box-shadow: none;
+    background-color: transparent;
+  }
+
+  /* The divider is a control (it drags), so it keeps 3:1: the form controls' green (5:1). */
+  & wa-split-panel.efs-split::part(divider) {
+    background-color: var(--wa-form-control-border-color);
+  }
+
+  /* The selected folder: a filled green pill with a green outline (the outline is what marks it,
+     at 3:1 or more; the fill alone is too close to the glass). */
+  & wa-tree-item[selected]::part(item) {
+    border-inline-start-color: transparent;
+    border-radius: var(--wa-border-radius-pill);
+    background-color: var(--wa-color-brand-fill-quiet);
+    outline: var(--wa-border-width-s) solid var(--wa-color-brand-border-loud);
+    outline-offset: calc(-1 * var(--wa-border-width-s));
+    color: var(--wa-color-brand-on-quiet);
+  }
+
+  /* Small labels letter-spaced, as v1's. */
+  & .efs-pane-title,
+  & .efs-menu-heading {
+    letter-spacing: 0.08em;
+  }
+
+  & wa-button[variant="brand"]:not([appearance~="outlined"], [appearance~="plain"])::part(button) {
+    box-shadow: 0 0 0.75rem var(--efs-glow);
+  }
+}
+
+/* Where the page is an app and nothing scrolls under them (app.css, the 30rem queries), the
+   header, the location bar and a pane's tab strip are glass too. On a phone the page scrolls
+   beneath them, so there they stay solid. */
+@media (min-width: 30rem) and (min-height: 30rem) {
+  html.efs-theme-cypher.wa-dark {
+    /* Web Awesome paints these two parts (page.md, Backgrounds); the slotted rows are clear. */
+    & wa-page.efs-page::part(header) {
+      background-color: var(--efs-glass);
+    }
+
+    & wa-page.efs-page::part(subheader) {
+      background-color: var(--efs-glass-lowered);
+    }
+
+    & .efs-header,
+    & .efs-subheader {
+      background-color: transparent;
+    }
+
+    & .efs-pane-tabs::part(nav) {
+      background-color: transparent;
+    }
+  }
+}

@@ -4,6 +4,7 @@
 // site's static files until an app reads through the selected RPC.
 
 import '../ui/app.css';
+import '../ui/cypher-look.css';
 import { APPS } from '../apps/registry.ts';
 import { accountNamesOf } from '../platform/account-names.ts';
 import { followSystemScheme, readMirroredAppearance } from '../platform/appearance.ts';

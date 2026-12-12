@@ -168,10 +168,15 @@ async function watchShow(dialog: Locator): Promise<() => Promise<void>> {
 
 /**
  * axe once the page is still: a dialog mid-animation (WebKit fades it in) measures as low contrast,
- * so it waits for every animation to finish first.
+ * so it waits for every animation that ends to finish first. The cypher dark backdrop's drift
+ * (ui/cypher-look.css) never ends by design and sits under the page, so it isn't waited for.
  */
 const axe = async (page: Page) => {
-  await page.waitForFunction(() => document.getAnimations().length === 0);
+  await page.waitForFunction(
+    () =>
+      document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .length === 0,
+  );
   return (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`,
   );

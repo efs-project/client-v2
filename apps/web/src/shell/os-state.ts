@@ -53,8 +53,8 @@ export function createOsState(input: OsStateInput, scope: OwnerScope): OsState {
     return networkState(config.get(), settings.get(), now);
   });
   const appearance = computed<Appearance>(() => {
-    const { mode, theme } = settings.get().appearance;
-    return { mode, theme };
+    const { mode, theme, animatedBackground } = settings.get().appearance;
+    return { mode, theme, animatedBackground };
   });
 
   // The appearance classes on <html> always follow the settings and the system preference.

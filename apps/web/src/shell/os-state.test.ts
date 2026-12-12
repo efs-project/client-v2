@@ -72,7 +72,10 @@ describe('createOsState', () => {
     await tick();
     expect(root.classes).toContain('wa-light');
     expect(root.classes).not.toContain('wa-dark');
-    await os.updateSettings((s) => ({ ...s, appearance: { mode: 'dark', theme: 'paper' } }));
+    await os.updateSettings((s) => ({
+      ...s,
+      appearance: { mode: 'dark', theme: 'paper', animatedBackground: true },
+    }));
     await tick();
     expect(root.classes).toContain('wa-dark');
     expect(root.classes).toContain('efs-theme-paper');
@@ -96,13 +99,20 @@ describe('createOsState', () => {
     const store = memorySettingsStore();
     const a = setup(store);
     const b = setup(store);
-    await a.os.updateSettings((s) => ({ ...s, appearance: { mode: 'light', theme: 'paper' } }));
+    await a.os.updateSettings((s) => ({
+      ...s,
+      appearance: { mode: 'light', theme: 'paper', animatedBackground: true },
+    }));
     const result = await b.os.updateSettings((s) => ({
       ...s,
-      appearance: { mode: 'dark', theme: 'cypher' },
+      appearance: { mode: 'dark', theme: 'cypher', animatedBackground: true },
     }));
     expect(result.status).toBe('CONFLICT');
-    expect(b.os.settings.get().appearance).toEqual({ mode: 'light', theme: 'paper' });
+    expect(b.os.settings.get().appearance).toEqual({
+      mode: 'light',
+      theme: 'paper',
+      animatedBackground: true,
+    });
     expect(b.os.settings.get().revision).toBe(1);
     a.scope.dispose();
     b.scope.dispose();

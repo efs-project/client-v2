@@ -962,6 +962,21 @@ describe('readSettings: nothing in an imported file is dropped without saying wh
     ]);
   });
 
+  it('the animated background is on unless the file says false; a non-boolean is said', () => {
+    const read = (animatedBackground: unknown) =>
+      readSettings({ schema: 'efs-settings/1', appearance: { animatedBackground } });
+    const on = (r: ReturnType<typeof read>) =>
+      r.status === 'OK' && r.settings.appearance.animatedBackground;
+    expect(on(readSettings({ schema: 'efs-settings/1' }))).toBe(true);
+    expect(on(read(false))).toBe(false);
+    expect(on(read(true))).toBe(true);
+    const odd = read('off');
+    expect(on(odd)).toBe(true);
+    expect(odd.status === 'OK' && odd.issues).toEqual([
+      { at: ['appearance', 'animatedBackground'], kind: 'invalidValue' },
+    ]);
+  });
+
   it('a clean file has none', () => {
     const read = readSettings({ schema: 'efs-settings/1', appearance: { mode: 'dark' } });
     expect(read.status === 'OK' && read.issues).toEqual([]);

@@ -531,6 +531,8 @@
   "settings.appearance.theme": "\u202ETheme\u202C",
   "settings.appearance.theme.cypher": "\u202ECypher\u202C",
   "settings.appearance.theme.paper": "\u202EPaper\u202C",
+  "settings.appearance.animatedBackground": "\u202EAnimated background\u202C",
+  "settings.appearance.animatedBackgroundHint": "\u202EThe Cypher theme's dark background drifts slowly. Turn this off for a still one. It is always still when your system asks for reduced motion.\u202C",
   "settings.network.heading": "\u202ENetwork\u202C",
   "settings.network.select": "\u202EDefault network\u202C",
   "settings.network.none": "\u202EThis site doesn't define any networks.\u202C",

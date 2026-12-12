@@ -95,6 +95,8 @@
       theme +
       ' wa-' +
       scheme;
+    // Animated background turned off (src/platform/appearance.ts STILL_CLASS).
+    if (saved && saved.animatedBackground === false) root.className += ' efs-still';
     root.style.colorScheme = scheme;
   })();
 

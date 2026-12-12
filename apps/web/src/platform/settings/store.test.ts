@@ -8,7 +8,7 @@ describe('settings store (compare-and-set)', () => {
     const store = memorySettingsStore();
     const saved = await store.save({
       ...DEFAULT_SETTINGS,
-      appearance: { mode: 'dark', theme: 'cypher' },
+      appearance: { mode: 'dark', theme: 'cypher', animatedBackground: true },
     });
     expect(saved.status).toBe('SAVED');
     const loaded = await store.load();
