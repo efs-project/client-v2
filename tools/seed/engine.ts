@@ -159,6 +159,7 @@ export interface RunResult {
 
 type Planned = {
   readonly status: string;
+  readonly pollDigest?: string;
   readonly parts?: readonly unknown[];
   readonly review?: Record<string, unknown>;
   readonly refused?: readonly { readonly code: string }[];
@@ -345,12 +346,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
    * chain, each holding its pinned code (checked at one block there; else nothing is sent), and the
    * generation read there, then the poll file, like any other.
    */
-  const planCountedPoll = async (
-    step: Extract<Step, { do: 'poll' }>,
-    chainId: number,
-    w: (typeof writers)[CuratorKey],
-    lens: import('@efs/sdk').Lens,
-  ): Promise<Planned> => {
+  const countedPollBytes = async (step: Extract<Step, { do: 'poll' }>, chainId: number) => {
     const refuse = (r: string | undefined) => {
       if (r) throw new SeedStop(`${r}. ${nothingSent()}`);
     };
@@ -382,7 +378,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     log(
       `  generation ${g.generation} (read at the count chain's finalized block ${g.block}), scope ${scope}`,
     );
-    const bytes = bio.encodePoll({
+    return bio.encodePoll({
       format: bio.POLL_FORMAT,
       question: step.question,
       choices: step.choices.map((c) => ({
@@ -397,13 +393,23 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         scope: scope as never,
       },
     });
-    return files.planCreateFile(efs, w, {
+  };
+
+  const planCountedPoll = async (
+    step: Extract<Step, { do: 'poll' }>,
+    chainId: number,
+    w: (typeof writers)[CuratorKey],
+    lens: import('@efs/sdk').Lens,
+  ): Promise<Planned> => {
+    const bytes = await countedPollBytes(step, chainId);
+    const planned = await files.planCreateFile(efs, w, {
       folder: out(step.in, 'folder').ref as ParentRef,
       name: step.name,
       content: bytes,
       mediaType: 'application/json',
       lens,
-    }) as Promise<Planned>;
+    });
+    return { ...planned, pollDigest: sha256Of(bytes) } as Planned;
   };
 
   const plan = async (step: Step): Promise<Planned> => {
@@ -560,8 +566,25 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         `${label}: the poll could not be opened (${opened.status}${'why' in opened ? `: ${opened.why}` : ''}). ${nothingSent()}`,
       );
     const poll = opened.poll;
+    if (
+      !pollStep ||
+      poll.file.revision !== out(step.poll, 'file').revision ||
+      poll.author.toLowerCase() !== writers[pollStep.by].principal.toLowerCase()
+    )
+      throw new SeedStop(
+        `${label}: unexpected poll revision or author. Nothing more was sent. Check the poll before continuing.`,
+      );
+    const interrupted = o.progress.get(step.id)?.state === 'started';
     const allow: TxRecord[] = [];
-    if (!o.readOnly && poll.gate.label === 'TEST' && poll.poll.count.kind === 'counter') {
+    if (
+      !interrupted &&
+      !o.readOnly &&
+      poll.gate.label === 'TEST' &&
+      poll.poll.count.kind === 'counter'
+    ) {
+      // Plain transactions have no SDK journal. Mark intent before even the
+      // first allow so a crash never authorizes another pending transaction.
+      put(step.id, { state: 'started', digest, out: { kind: 'vote' }, parts: 2, txs: [] });
       const sentAllow = await allowInTestGate(countRpc, wallet, me, poll.poll.count.scope, me);
       if (sentAllow) {
         allow.push(sentAllow);
@@ -601,6 +624,12 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           await finalAt(label, result.basis, countRpc);
           break;
         }
+        // A pending transaction can already make the node's estimate say
+        // SameChoice. It is not evidence of a finalized vote.
+        if (interrupted)
+          throw new SeedStop(
+            `${label}: the earlier vote is not final. Nothing more was sent. Wait for finality and retry; unresolved transactions need operator review.`,
+          );
         if (Date.now() - since > finalityMs)
           throw new SeedStop(
             `${label}: this curator's choice is not final after ${minutes(finalityMs)}. Nothing more was sent. Run again later.`,
@@ -613,6 +642,10 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       log(`${label}: already this curator's vote (nothing to send)`);
       return;
     }
+    if (interrupted)
+      throw new SeedStop(
+        `${label}: an earlier allow or vote may still be pending. Nothing more was sent. Wait for finality and retry; unresolved transactions need operator review.`,
+      );
     if (o.readOnly) throw new WouldSend();
     if (planned.status !== 'PLANNED')
       throw new SeedStop(
@@ -716,11 +749,13 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
    * Anything else stops the run with what to do.
    */
   const settle = async (
-    key: CuratorKey,
+    step: Step,
+    record: StartedRecord,
     sequenceId: string,
     label: string,
     first?: Progressed,
   ): Promise<Settled> => {
+    const key = step.by;
     const w = writers[key];
     const until = Date.now() + (o.settleTimeoutMs ?? 10 * 60_000);
     let resumed = false;
@@ -757,6 +792,15 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         p = a; // COMPLETE after all (settled above), or a part still in flight: settle it first
         if (a.state === 'COMPLETE') continue;
       } else if ((p.state === 'PARTIAL' || p.state === 'NOT_STARTED') && !resumed) {
+        // Already landed history is settled above. Resume reuses the original
+        // bytes, so check today's pinned code and generation before signing.
+        if (step.do === 'poll' && readOnlyCount && o.countChain) {
+          const fresh = await countedPollBytes(step, o.countChain.chainId);
+          if (!record.pollDigest || record.pollDigest !== sha256Of(fresh))
+            throw new SeedStop(
+              `${label}: the finalized generation or poll bytes changed, or the original scope is missing. Nothing more was sent. This save needs operator review.`,
+            );
+        }
         log(
           `  resuming save ${sequenceId.slice(0, 10)}… (${p.committed} of ${p.total} parts landed)`,
         );
@@ -1151,7 +1195,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           log(`${label}: settling the save started earlier`);
           rec = { ...rec, sequenceId };
           put(step.id, rec);
-          const end = await settle(step.by, sequenceId, label);
+          const end = await settle(step, rec, sequenceId, label);
           if (end.kind === 'landed') {
             finish(step, digest, outputsOf(rec, end.p, label), rec, rec.txs ?? [], false);
             log(`${label}: saved (settled)`);
@@ -1229,10 +1273,16 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       const v = outOf(step, planned.review);
       const parts = Number(planned.review.parts ?? planned.parts.length);
       // A step planned again keeps its recorded outputs until the new plan's save lands (FIX 3a).
-      const started: StartedRecord =
-        rec?.state === 'started'
+      if (rec?.state === 'started' && planned.pollDigest && rec.pollDigest !== planned.pollDigest)
+        throw new SeedStop(
+          `${label}: counted poll generation changed or is unknown. Nothing more was sent. This save needs operator review.`,
+        );
+      const started: StartedRecord = {
+        ...(rec?.state === 'started'
           ? { ...withoutSave(rec), planned: v, parts }
-          : { state: 'started', digest, out: v, parts, txs: [] };
+          : { state: 'started' as const, digest, out: v, parts, txs: [] }),
+        ...(planned.pollDigest ? { pollDigest: planned.pollDigest } : {}),
+      };
       rec = started;
       put(step.id, started);
       const earlier = started.txs ?? [];
@@ -1258,7 +1308,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       const sent: StartedRecord = { ...started, sequenceId: result.sequenceId, txs };
       rec = sent;
       put(step.id, sent);
-      const end = await settle(step.by, result.sequenceId, label, result);
+      const end = await settle(step, sent, result.sequenceId, label, result);
       if (end.kind === 'refused') {
         refusals++;
         if (refusals > MAX_REFUSALS)

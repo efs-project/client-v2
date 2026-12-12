@@ -159,7 +159,8 @@ Funded in order it leaves about 23,000 spare:
 3. Fund each curator the rest of what `--plan` prints for it (its "must hold", or the funding
    table's figure with the margin), then send.
 
-`--plan` prints each curator's need, so step 3 needs no arithmetic by hand.
+For the live pack, `--plan` excludes the unmeasured `view-poll` step. See the
+[live poll allowance](#live-poll-allowance) before using Curator A's figure.
 
 The run, once funded:
 
@@ -355,6 +356,10 @@ is the final word (below). Messages are abbreviated here:
 or a curator has an unmatched open save, the seed stops before sending. Restore the matching
 progress and pack or review that save before continuing. A journal entry alone cannot authorize a
 resend. `--plan` reconciles a copy in memory; a complete but unfinalized step is still outstanding.
+An interrupted, unpublished counted poll must still match the original finalized generation
+and pinned code before it can resume. If they changed, review the old intent first. A vote
+requires the recorded poll revision and author. An unresolved TEST-gate approval or vote
+requires operator review; the seed never automatically repeats a started vote.
 
 **The chain is the record.** If `progress.json` is lost, or the journals too, run the same command
 again. Before pricing anything, the seed reads the chain; it signs and sends nothing. For each step
@@ -443,6 +448,8 @@ must hold 50,739.3530 eHMND. Its writes include the front pages and two more pol
 (`featured-poll`, 2,065.7659 eHMND) and the wiki poll (`wiki-poll`, 2,055.8059 eHMND). Curator B
 votes three times: 77.6684 eHMND in the view poll (the TEST-gate allow and the vote), then 57.0134
 eHMND in each of the other two (the vote alone: the gate already lets B in, the scope being the same).
+
+### Live poll allowance
 
 **The live pack** extends `humanode-library` and has no reference of its own: `--plan` prices its 36
 library steps from the library's reference (a step a pack inherits takes the figure of the pack it
