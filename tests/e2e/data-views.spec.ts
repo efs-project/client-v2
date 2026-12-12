@@ -235,17 +235,21 @@ test('a ;view link draws its View from the first frame; a poll link never says "
       .filter({ hasText: 'Which project should the library feature first?' });
     await expect(poll).toBeVisible();
     await quiet(page, chain);
-    // Its heading: the kind line above its title (a poll's is its question, from the place's
-    // one poll read); the pane named for assistive tech.
-    await expect(page.locator('.efs-selected-head .efs-selected-kind')).toContainText('Poll');
+    // Its kind is the pane's header (its type's icon and word); the pane is named for assistive
+    // tech by the item (a poll's title is its question, from the place's one poll read).
+    const selectedPane = page.locator('efs-pane-host .efs-pane[data-view="preview"]');
+    await expect(selectedPane.locator('.efs-pane-head .efs-pane-title-text')).toHaveText('Poll');
     // One title: the poll's own (its question); the heading doesn't repeat it (PM 2026-12-12).
     await expect(page.locator('.efs-selected-head .efs-selected-name')).toHaveCount(0);
     await expect(poll.locator('.efs-poll-title')).toHaveText(
       'Which project should the library feature first?',
     );
     await expect(
-      page.locator('efs-pane-host .efs-pane[data-view="preview"] .efs-pane-title'),
-    ).toHaveText(/^Selected item: \W*featured\.poll\.json\W*$/);
+      selectedPane.getByRole('heading', {
+        level: 2,
+        name: /^Selected item: \W*featured\.poll\.json\W*$/,
+      }),
+    ).toHaveCount(1);
     expect(
       await page.evaluate(() => (window as unknown as { openingSeen: number }).openingSeen),
     ).toBe(0);

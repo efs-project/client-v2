@@ -22,7 +22,7 @@ import type { FolderRow } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
-import { type AppHost, PANE_REVEAL_EVENT } from '../../shell/apps.ts';
+import { type AppHost, PANE_REVEAL_EVENT, type PaneAction } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
@@ -485,41 +485,38 @@ export class EfsFilesWiki extends EfsElement {
    * Plain view, and Edit README as a pencil at the inline end (James, 2026-12-11: "little edit
    * buttons next to the header text on columns").
    */
-  headerActions() {
+  headerActions(): readonly PaneAction[] {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = readerNotice(this, this.host, t) ? undefined : this.#page();
-    if (!s) return nothing;
+    if (!s) return [];
     const front = this.#front();
     const plain = this.#plainSwitch(s, front);
     // Edit README only while the README is what the area shows (not under a voted front page).
-    const edit = front === undefined || front.show === 'readme' ? this.#editAction(s) : nothing;
-    if (plain === nothing && edit === nothing) return nothing;
-    return html`${plain}${edit}`;
+    const edit = front === undefined || front.show === 'readme' ? this.#editAction(s) : undefined;
+    return [plain, edit].filter((a): a is PaneAction => a !== undefined);
   }
 
   /**
    * The switch that views this folder plain (no theme, and its README in place of a front page
    * chosen by vote). Shown whenever the view bar says what the folder's setting polls chose.
    */
-  #plainSwitch(s: Page, front: FrontPage | undefined) {
+  #plainSwitch(s: Page, front: FrontPage | undefined): PaneAction | undefined {
     const t = this.host.translator.t.bind(this.host.translator);
-    if (!this.#settingShown(s, this.#view(), front)) return nothing;
+    if (!this.#settingShown(s, this.#view(), front)) return undefined;
     const folder = parentKey(s.folder);
-    const plain = this.host.plainViews.get().has(folder);
-    return html`<wa-switch
-      class="efs-view-plain"
-      size="small"
-      .checked=${plain}
-      ?disabled=${this.#savingPlain.get()}
-      @change=${async (event: Event) => {
-        const box = event.target as HTMLInputElement;
+    return {
+      kind: 'switch',
+      id: 'view-plain',
+      label: t('files.view.plain'),
+      checked: this.host.plainViews.get().has(folder),
+      disabled: this.#savingPlain.get(),
+      onChange: async (checked) => {
         this.#savingPlain.set(true);
-        const r = await this.host.setPlainView(folder, box.checked);
+        const r = await this.host.setPlainView(folder, checked);
         this.#savingPlain.set(false);
-        if (r !== 'SAVED') box.checked = !box.checked;
-      }}
-      >${t('files.view.plain')}</wa-switch
-    >`;
+        return r === 'SAVED';
+      },
+    };
   }
 
   /** A setting of the place on screen (place-settings.ts), or undefined with none on screen. */
@@ -681,7 +678,7 @@ export class EfsFilesWiki extends EfsElement {
    * hide or restyle it (docs/design/themes.md). "Write a README" is the Overview's: this pane is
    * shown only where there is one. Shown only where it can act (as before): nothing disabled.
    */
-  #editAction(s: Page) {
+  #editAction(s: Page): PaneAction | undefined {
     const t = this.host.translator.t.bind(this.host.translator);
     const readme = this.#readme.get();
     const row = readmeRow(s.rows);
@@ -693,18 +690,15 @@ export class EfsFilesWiki extends EfsElement {
       this.host.location.get().kind === 'realm' &&
       !this.host.saving.hosting.shared;
     if (!writable || readme.phase !== 'shown' || row?.target?.kind !== 'file' || !readmeLink) {
-      return nothing;
+      return undefined;
     }
-    return html`<wa-button
-        size="s"
-        appearance="plain"
-        id="efs-readme-edit"
-        class="efs-readme-edit"
-        @click=${() => this.#editReadme(s, row, readmeLink)}
-        >${appIcon('pencil', t('files.overview.readmeEdit'))}</wa-button
-      ><wa-tooltip for="efs-readme-edit" placement="bottom"
-        >${t('files.overview.readmeEdit')}</wa-tooltip
-      >`;
+    return {
+      kind: 'button',
+      id: 'readme-edit',
+      label: t('files.overview.readmeEdit'),
+      icon: 'pencil',
+      onActivate: () => this.#editReadme(s, row, readmeLink),
+    };
   }
 
   /**

@@ -40,22 +40,25 @@ function builtHead(): { css: string; csp: string } {
   return { css, csp };
 }
 
-/** The page: the top bar (never themed), then the area with two panes and a dialog in it. */
+/** The page: the top bar (never themed), then the area with two panes (Web Awesome cards, as the
+ * pane host draws them) and a dialog in it. */
 const BODY = `<header id="top" class="efs-topbar"><span id="top-name">EFS</span></header>
 <div class="efs-area">
-  <section class="efs-pane" id="wiki" aria-labelledby="wiki-title">
-    <header class="efs-pane-head"><h2 class="efs-pane-title" id="wiki-title">Wiki</h2></header>
-    <p id="text">Read me first. <a id="link" href="#more">More</a></p>
-  </section>
-  <section class="efs-pane" id="selected" aria-labelledby="selected-title">
-    <header class="efs-pane-head"><h2 class="efs-pane-title" id="selected-title">Selected item</h2></header>
+  <wa-card class="efs-pane" id="wiki" with-header>
+    <div slot="header" class="efs-pane-head"><h2 class="efs-pane-title" id="wiki-title">Wiki</h2></div>
+    <div class="efs-pane-body"><p id="text">Read me first. <a id="link" href="#more">More</a></p></div>
+  </wa-card>
+  <wa-card class="efs-pane" id="selected" with-header>
+    <div slot="header" class="efs-pane-head"><h2 class="efs-pane-title" id="selected-title">Selected item</h2></div>
+    <div class="efs-pane-body">
     <div class="efs-trusted efs-poll-status" id="trusted">
       <span id="badge" class="efs-poll-mark efs-poll-mark-result efs-trusted" data-variant="warning">TEST</span>
       <span id="cost">Cost: 0.0215 HMND</span>
       <button id="vote" type="button">Vote (TEST)</button>
     </div>
     <wa-dialog id="dialog"><p id="dialog-cost">Cost: 0.0215 HMND</p></wa-dialog>
-  </section>
+    </div>
+  </wa-card>
 </div>`;
 
 /**

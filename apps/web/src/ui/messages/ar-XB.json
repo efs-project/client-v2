@@ -48,6 +48,7 @@
   "shell.navigation.close": "\u202EHide navigation\u202C",
   "shell.navigation.label": "\u202EApp navigation\u202C",
   "shell.pane.resize": "\u202EResize \u202C{$before}\u202E and \u202C{$after}",
+  "shell.pane.more": "\u202EMore\u202C",
   "shell.app.loading": "\u202ELoading the app…\u202C",
   "shell.app.failed": "\u202EThis app didn't load. Your connection or a browser extension may have blocked it.\u202C",
   "shell.app.retry": "\u202ETry again\u202C",

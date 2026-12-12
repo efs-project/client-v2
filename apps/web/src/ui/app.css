@@ -391,9 +391,10 @@ efs-pane-host {
 /* A folder's look (docs/design/themes.md): the area around the panes takes the theme's tokens
    and backdrop (its own sheet, apps/files/theme-file.ts); here, how the panes sit on it. Each pane
    keeps its box (a theme never moves a divider or changes a pane's width): a transparent gutter
-   inside its edge lets the backdrop show, and inside that the pane is an opaque card of the
-   theme's default surface with the theme's panel line, so text is only ever on a solid colour
-   the contrast floor has checked.
+   inside its edge lets the backdrop show, and inside that the pane is Web Awesome's card
+   (`wa-card`, shell/pane-card.ts), drawn from the theme's tokens: an opaque card of its default
+   surface with its panel line and corners, so text is only ever on a solid colour the contrast
+   floor has checked.
    On a wide screen a band of the backdrop shows above the cards too; the cards keep their widths
    (it takes height only), and on a phone there is no band. Under the cypher look the area's
    opaque backdrop covers the app's grid, and the app's glass panels are left to the panes outside
@@ -419,18 +420,17 @@ efs-pane-host {
   }
 }
 
-.efs-area[data-efs-theme] .efs-pane {
-  box-sizing: border-box;
+/* The card's own border is the gutter (so its box stays the pane's), its panel line an outline
+   just inside it; the surface is the card's. As a tab the tab group is the surface. */
+.efs-area[data-efs-theme] .efs-pane:not([appearance="plain"]) {
   border: var(--efs-area-gutter) solid transparent;
   border-radius: calc(var(--wa-panel-border-radius) + var(--efs-area-gutter));
   outline: var(--wa-panel-border-width) var(--wa-panel-border-style) var(--wa-color-surface-border);
   outline-offset: calc(-1 * var(--efs-area-gutter));
   background-clip: padding-box;
-  background-color: var(--wa-color-surface-default);
-  box-shadow: none;
 }
 
-/* The head's band follows the card's corners. */
+/* The header's band follows the card's corners. */
 .efs-area[data-efs-theme] .efs-pane-head {
   border-start-start-radius: var(--wa-panel-border-radius);
   border-start-end-radius: var(--wa-panel-border-radius);
@@ -533,29 +533,78 @@ html {
   min-inline-size: 0;
 }
 
+/* A pane is Web Awesome's card (`wa-card`, shell/pane-card.ts): its surface, colours and type
+   are the card's, from the tokens. In the app's own look panes sit flat, one line between them
+   (a folder's theme makes them floating cards, above; the cypher look glass ones,
+   ui/cypher-look.css). The card's body is the pane's height less its header, and the view
+   scrolls in it (.efs-pane-body). */
 .efs-pane {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   min-block-size: 100%;
-  border-inline-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  border: 0 solid var(--wa-color-surface-border);
+  border-inline-end-width: var(--wa-border-width-s);
+  border-radius: 0;
+  box-shadow: none;
 }
 
-/* A pane's header: its title, and at the inline end the view's header actions (`headerActions`),
-   wrapping under the title where the pane is too narrow for both. */
+.efs-pane::part(header) {
+  padding: 0;
+  border-block-end: 0;
+}
+
+.efs-pane::part(body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  padding: 0;
+}
+
+/* Every pane's header, one line and always the same height: one row of Web Awesome controls at
+   their small size (the token below), the title at the start and the view's header actions at
+   the end. The title shortens with an ellipsis; actions that don't fit go into the header's More
+   menu (pane-host.ts #fold), so the header never grows with what it holds. */
 .efs-pane-head {
+  --efs-pane-head-block-size: calc(var(--wa-form-control-height) + 2 * var(--wa-space-2xs));
+
+  box-sizing: border-box;
+  display: flex;
   align-items: center;
-  padding-block: var(--wa-space-xs);
+  gap: var(--wa-space-s);
+  block-size: var(--efs-pane-head-block-size);
   padding-inline: var(--wa-space-m);
+  font-size: var(--wa-font-size-s);
   border-block-end: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
-/* As tall as an action's 24px target, so a header with actions is as tall as one without. */
 .efs-pane-title {
+  flex: 1 1 0;
+  min-inline-size: min(5rem, 100%);
   margin: 0;
-  min-block-size: 24px;
   font-size: var(--wa-font-size-s);
   font-weight: var(--wa-font-weight-semibold);
   color: var(--wa-color-text-quiet);
+}
+
+.efs-pane-title-text {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  min-inline-size: 0;
+}
+
+.efs-pane-title-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.efs-pane-head > .efs-pane-actions {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
 }
 
 /* As a tab, the front view's header actions (pane-host.ts #placeActions). Until measured, and

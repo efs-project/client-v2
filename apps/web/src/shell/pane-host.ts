@@ -40,6 +40,7 @@ import {
   type TabDefault,
   type ViewDescriptor,
 } from './apps.ts';
+import { paneCard } from './pane-card.ts';
 import { frontTab, revealFronts } from './pane-tabs.ts';
 import { arrangePanes, firstWidth, groupFit, type PaneFit } from './pane-widths.ts';
 
@@ -134,6 +135,15 @@ export class EfsPaneHost extends EfsElement {
    * what it sits between: Web Awesome names every divider "Resize" and takes no label.
    */
   #clamps = new Map<number, { min: string; max: string; label: string }>();
+  /**
+   * Side by side, how many of each pane's header actions are in its "More" menu, and the header's
+   * width when the last one went there (wider again, they come back and are measured anew).
+   */
+  #folded = new Map<string, number>();
+  #foldedAt = new Map<string, number>();
+  /** Watches each side-by-side header and its actions for size (#fold). */
+  #headObserver: ResizeObserver | undefined;
+  #headsWatched = new Set<Element>();
 
   protected override createRenderRoot() {
     return this;
@@ -150,6 +160,7 @@ export class EfsPaneHost extends EfsElement {
     });
     this.#observer.observe(this);
     this.#actionsObserver = new ResizeObserver(() => this.#placeActions());
+    this.#headObserver = new ResizeObserver(() => this.#fold());
     this.#stripObserver = new ResizeObserver((entries) => {
       const groups = new Set<HTMLElement>();
       for (const entry of entries) {
@@ -210,6 +221,8 @@ export class EfsPaneHost extends EfsElement {
     this.removeEventListener('pointerdown', this.#onPointerDown);
     this.#observer?.disconnect();
     this.#actionsObserver?.disconnect();
+    this.#headObserver?.disconnect();
+    this.#headsWatched.clear();
     this.#stripObserver?.disconnect();
     this.#stripWatched.clear();
     this.#actionsWatched.clear();
@@ -280,38 +293,21 @@ export class EfsPaneHost extends EfsElement {
   }
 
   /**
-   * A pane: its header (the title, and the view's `headerActions` at its inline end), then the
-   * view. As a tab the tab names the pane, so the title is for screen readers only and the
-   * actions come out of the header, just before the view: app.css places them in the tab strip's
-   * row (or under it, #placeActions), and in the tab order they come after the tabs and before
-   * the view. A tab panel not in front is not displayed, so neither are its actions.
+   * A pane: its card (pane-card.ts), drawn from the view's declaration alone. Side by side the
+   * header's actions that don't fit go into its "More" menu, as many as measured (#fold).
    */
   #pane(view: string, tabbed = false) {
     const descriptor = this.views.get(view);
     if (!descriptor) return nothing;
-    const element = this.#element(view);
-    const named = descriptor.label?.get();
-    const title = named ?? this.translator.t(descriptor.title);
-    const titleClass = descriptor.label ? 'efs-pane-title wa-visually-hidden' : 'efs-pane-title';
-    const actions = element ? descriptor.headerActions?.(element) : undefined;
-    const shown =
-      actions === undefined || actions === null || actions === nothing
-        ? nothing
-        : html`<div class="wa-cluster wa-gap-s efs-pane-actions" role="group" aria-label=${title}>
-            ${actions}
-          </div>`;
-    const head = tabbed
-      ? html`<h2 class=${titleClass}>${title}</h2>${shown}`
-      : descriptor.label && shown === nothing
-        ? html`<h2 class=${titleClass}>${title}</h2>`
-        : html`<div class="wa-split wa-gap-s efs-pane-head">
-            <h2 class=${titleClass}>${title}</h2>
-            ${shown}
-          </div>`;
-    return html`<div class="efs-pane" data-view=${view} data-role=${this.#role(view)}>
-      ${head}
-      <div class="efs-pane-body">${element}</div>
-    </div>`;
+    return paneCard({
+      view,
+      role: this.#role(view),
+      descriptor,
+      element: this.#element(view),
+      translator: this.translator,
+      tabbed,
+      folded: this.#folded.get(view) ?? 0,
+    });
   }
 
   /** The view a slot shows: its one view, or its tab in front. */
@@ -534,6 +530,48 @@ export class EfsPaneHost extends EfsElement {
   }
 
   /**
+   * Keeps every side-by-side header one line: where its actions don't fit beside the title (its
+   * shortest, app.css), the last of them shown goes into the "More" menu, one per render until they
+   * fit; where the header is wider than when the last one went, they all come back and are
+   * measured again. Measured after each render and whenever a header or its actions change size
+   * (a control upgrading, a font arriving, a divider moved).
+   */
+  #fold(): void {
+    const watch = new Set<Element>();
+    let again = false;
+    for (const head of this.querySelectorAll<HTMLElement>(
+      'wa-card.efs-pane[data-view] > .efs-pane-head',
+    )) {
+      const view = (head.parentElement as HTMLElement).dataset.view as string;
+      const actions = head.querySelector<HTMLElement>(':scope > .efs-pane-actions');
+      watch.add(head);
+      if (actions) watch.add(actions);
+      const folded = this.#folded.get(view) ?? 0;
+      const width = head.clientWidth;
+      if (folded > 0 && width > (this.#foldedAt.get(view) ?? Number.POSITIVE_INFINITY) + 1) {
+        this.#folded.delete(view);
+        this.#foldedAt.delete(view);
+        again = true;
+        continue;
+      }
+      if (!actions || width === 0 || actions.scrollWidth <= actions.clientWidth + 1) continue;
+      const element = this.#elements.get(view);
+      const count = (element && this.views.get(view)?.headerActions?.(element)?.length) || 0;
+      if (folded >= count) continue;
+      this.#folded.set(view, folded + 1);
+      this.#foldedAt.set(view, width);
+      again = true;
+    }
+    const observer = this.#headObserver;
+    if (observer) {
+      for (const was of this.#headsWatched) if (!watch.has(was)) observer.unobserve(was);
+      for (const now of watch) if (!this.#headsWatched.has(now)) observer.observe(now);
+      this.#headsWatched = watch;
+    }
+    if (again) this.requestUpdate();
+  }
+
+  /**
    * Keeps each pane of tabs' front tab wholly inside its strip: when the front or the tabs change
    * (a link's view fronted, tabs joining before it; PM 2026-12-11: at 390 px the Preview, last of
    * five, read "P" behind the scroll button), and whenever the strip or a tab changes size (its
@@ -623,6 +661,7 @@ export class EfsPaneHost extends EfsElement {
       });
     }
     this.#placeActions();
+    this.#fold();
     this.#keepFrontInView();
     restoreRadioStops(this);
     const focused = this.#focused;

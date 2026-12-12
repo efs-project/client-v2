@@ -17,6 +17,7 @@ import type { GatewayKind } from '../platform/settings/public-gateways.ts';
 import type { WalletChain } from '../platform/wallet/connect.ts';
 import type { ReadonlySignal } from '../state/signals.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
+import type { AppIcon } from '../ui/wa/icon-ids.ts';
 import type { DraftStore } from './drafts.ts';
 import type { Drive } from './drives.ts';
 import type { GatewayActivity } from './gateway-activity.ts';
@@ -41,9 +42,50 @@ export interface PaneLayout {
   readonly panes: readonly PaneSpec[];
 }
 
+/**
+ * One control in a pane's header (ViewDescriptor `headerActions`), as data: the pane host draws it
+ * as a Web Awesome control at the header's one size, beside the title where it fits, else as an
+ * item of the header's "More" menu (a `wa-dropdown`). So every pane's header is the same height,
+ * and an app never draws header chrome itself.
+ */
+export type PaneAction =
+  | {
+      /** A setting that is on or off: a `wa-switch`, or a checkbox item in the menu. */
+      readonly kind: 'switch';
+      /** Unique in the pane; also the control's class, for tests and tools (`efs-<id>`). */
+      readonly id: string;
+      readonly label: string;
+      readonly checked: boolean;
+      readonly disabled?: boolean;
+      /** Turned on or off by the person. Resolves false when it didn't take: the control goes back. */
+      onChange(checked: boolean): Promise<boolean> | boolean;
+    }
+  | {
+      /** A command: an icon `wa-button` named by its label (shown as a tooltip), or a menu item. */
+      readonly kind: 'button';
+      readonly id: string;
+      readonly label: string;
+      readonly icon: AppIcon;
+      readonly disabled?: boolean;
+      onActivate(): void;
+    };
+
+/** What a pane's header shows as its title, where that says more than the view's title. */
+export interface PaneHeading {
+  readonly icon?: AppIcon;
+  readonly text: string;
+}
+
 export interface ViewDescriptor {
   readonly id: string;
   readonly title: MessageId;
+  /** The icon before the title in the pane's header. */
+  readonly icon?: AppIcon;
+  /**
+   * The header's title when it says more than `title` (the Selected item's kind: "Poll", "File"),
+   * with its own icon. Undefined: `icon` and `title`.
+   */
+  readonly heading?: ReadonlySignal<PaneHeading | undefined>;
   /**
    * The narrowest the view may be side by side, in rem (default 18). Where the panes don't all fit
    * at their minimums, they are tabs instead: never squeezed below them.
@@ -72,8 +114,8 @@ export interface ViewDescriptor {
   readonly role?: PaneRole;
   /**
    * The pane's name for assistive tech, when it says more than `title` ("Selected item: README.md"):
-   * the pane's heading then reads it, and is not shown (the view shows its own visible heading).
-   * The tab, where the pane is one, keeps `title`.
+   * the pane's heading reads it (what the header shows, `heading`, is then for the eye only). The
+   * tab, where the pane is one, keeps `title`.
    */
   readonly label?: ReadonlySignal<string | undefined>;
   /**
@@ -85,12 +127,13 @@ export interface ViewDescriptor {
   create(scope: OwnerScope): HTMLElement;
   /**
    * Controls for the pane's header, at its inline end (a pane's chrome, never its content): beside
-   * the title side by side; as a tab, in the tab strip's row while its tab is in front, or just
-   * under the tabs where both don't fit. Either way they come before the view in the tab order.
-   * Called with the view's element (from `create`) whenever the pane host renders; a signal it
-   * reads renders the header again. Return `nothing` (or undefined) when there are none now.
+   * the title side by side, those that don't fit in the header's "More" menu; as a tab, in the tab
+   * strip's row while its tab is in front, or just under the tabs where both don't fit. Either way
+   * they come before the view in the tab order. Called with the view's element (from `create`)
+   * whenever the pane host renders; a signal it reads renders the header again. Empty (or
+   * undefined) when there are none now.
    */
-  headerActions?(element: HTMLElement): unknown;
+  headerActions?(element: HTMLElement): readonly PaneAction[] | undefined;
 }
 
 /** Where the app is: its own UI route, or a realm link it is the handler for. */

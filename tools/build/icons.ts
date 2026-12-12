@@ -21,6 +21,7 @@ export const APP_ICONS = [
   'arrow-right',
   'arrow-up',
   'ban',
+  'book-open',
   'check-to-slot',
   'bars',
   'circle-check',
