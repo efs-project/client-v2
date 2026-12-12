@@ -6,6 +6,9 @@ import type { Address, Efs, Lens } from '@efs/sdk';
 import { type AccountNames, NO_NETWORK_NAMES } from '../../platform/account-names.ts';
 import { authorsOf } from '../../session/lens-everyone.ts';
 import { shortAccount } from '../../shell/wallet-state.ts';
+import type { MessageId, MessageValues, Translator } from '../../ui/i18n.ts';
+import { messageParts } from '../../ui/message-parts.ts';
+import { type PersonSize, person } from '../../ui/person-element.ts';
 
 /** "0x0000…2266": enough to tell ids apart, in full in the title. */
 export const shortId = (id: string): string =>
@@ -32,6 +35,26 @@ export function authorLabel(
   if (d.kind === 'principal') return shortId(d.id);
   const { name } = names.of(d.address);
   return name ? `${name} · ${shortAccount(d.address)}` : shortAccount(d.address);
+}
+
+/**
+ * `principal` as a person (ui/person-element.ts): the address (or a contract principal's id) and
+ * the one lookup's name for it, resolved as authorLabel does.
+ */
+export function authorWho(
+  efs: Efs | undefined,
+  principal: string,
+  contracts?: readonly string[],
+  names: AccountNames = NO_NETWORK_NAMES,
+): { readonly address: string; readonly name?: string } {
+  if (!efs) return { address: principal };
+  const d = efs.lens.displayOf(
+    principal as never,
+    contracts ? { contracts: contracts as readonly Address[] } : undefined,
+  );
+  if (d.kind === 'principal') return { address: d.id };
+  const { name } = names.of(d.address);
+  return name ? { address: d.address, name } : { address: d.address };
 }
 
 /**
@@ -87,4 +110,25 @@ export function chosenWords(
 /** A list as the locale writes one ("you, Satoshi Nakamoto"). */
 export function listText(locale: string, items: readonly string[]): string {
   return new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(items);
+}
+
+/**
+ * A message whose named arguments are accounts, each shown as a person (ui/person-element.ts,
+ * `inline` by default: prose keeps its line) where the argument was: "Showing <person>'s version
+ * first." `people` maps an argument to its principal; `values` holds the others.
+ */
+export function whoMessage(
+  translator: Translator,
+  id: MessageId,
+  people: Readonly<Record<string, string>>,
+  efs: Efs | undefined,
+  names: AccountNames,
+  values: MessageValues = {},
+  size: PersonSize = 'inline',
+) {
+  const parts: Record<string, unknown> = {};
+  for (const [key, principal] of Object.entries(people)) {
+    parts[key] = person({ ...authorWho(efs, principal, undefined, names), size, translator });
+  }
+  return messageParts(translator.t.bind(translator), id, values, parts);
 }
