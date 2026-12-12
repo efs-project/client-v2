@@ -739,9 +739,9 @@ test('a first file at a shared path nobody registered: New text file and Write a
       location.hash = '#/fresh/place';
     });
     // Without its slash (PM review, blocker 1): nothing can be named place at a path nobody
-    // registered, so the path below opens, with its slash.
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/fresh/place/');
+    // registered, so the path below is shown, the address kept (PM 2026-12-11).
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
+    expect(new URL(page.url()).hash).toBe('#/fresh/place');
     const registers =
       /also creates the shared path\W+\/fresh\/place\/\W+.*for everyone and for good/s;
     const review = page.locator('wa-dialog.efs-edit-review');

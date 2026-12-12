@@ -14,11 +14,12 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
+import type { ShownListing } from './folder-model.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import type { FolderNav } from './navigation.ts';
 import { type TypedLink, typedLink } from './path-bar.ts';
-import { linkState, placeLink, withoutLens } from './target.ts';
+import { copyLink, crumbLink, linkState, placeLink, withoutLens } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { wordShown } from './topic-model.ts';
 import { authorLabel } from './who.ts';
@@ -85,6 +86,7 @@ export class EfsFilesView extends EfsElement {
     nav: { attribute: false },
     place: { attribute: false },
     trail: { attribute: false },
+    listed: { attribute: false },
   };
   declare kind: FilesViewKind;
   declare host: AppHost;
@@ -93,6 +95,8 @@ export class EfsFilesView extends EfsElement {
   declare place: { get(): PlaceLink | undefined } | undefined;
   /** The path above a folder opened by its link (folder-trail-state.ts). */
   declare trail: TrailState | undefined;
+  /** What Files lists now (its own read): Copy link at a name not found goes by it. */
+  declare listed: { get(): ShownListing | undefined } | undefined;
 
   /** The edit state; undefined at rest. */
   #editing = state<Editing | undefined>(undefined);
@@ -484,7 +488,10 @@ export class EfsFilesView extends EfsElement {
     // up, opened and listed in the reader's own view, and the page says so, with no link carrying
     // the `@`. A place's tag lists still read in it, as before; its named entries don't.
     const l = linkState(location);
-    if (l.status === 'named') {
+    // A name nothing has in the reader's view shows the sub-path below it: said as at that place.
+    const shown = this.place?.get();
+    const fell = shown?.status === 'topic' && shown.fellFrom !== undefined;
+    if (l.status === 'named' && !fell) {
       return html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-not-applied">
         ${appIcon('circle-info')}<span>${t('files.lens.notAtPaths')}</span>
       </p>`;
@@ -494,7 +501,7 @@ export class EfsFilesView extends EfsElement {
         <a href=${formatRealmRoute(location.realm, mine)}>${t('files.lens.useMine')}</a>
       </p>
       ${
-        l.status === 'topic' && l.words
+        fell || (l.status === 'topic' && l.words)
           ? html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-not-applied">
               ${appIcon('circle-info')}<span>${t('files.lens.notAtPathEntries')}</span>
             </p>`
@@ -510,23 +517,23 @@ export class EfsFilesView extends EfsElement {
    */
   #sharedLink(): string | undefined {
     const location = this.host.location.get();
-    const shown = this.#shownLink();
-    if (location.kind !== 'realm' || shown === undefined) return undefined;
+    if (location.kind !== 'realm') return undefined;
     if (!('network' in this.host.network.get())) return undefined;
-    return new URL(formatSharedRoute(location.realm, shown), window.location.href).href;
+    // What the page has proved, never a read of its own (target.ts copyLink, PM 2026-12-11).
+    const passed = copyLink(
+      location.link,
+      linkState(location),
+      this.place?.get(),
+      this.listed?.get(),
+    );
+    return new URL(formatSharedRoute(location.realm, passed), window.location.href).href;
   }
 
-  /**
-   * The link of what the reader sees (undefined outside a realm link): at a name link with `@`
-   * the suggestion isn't applied (the page says so), so no link the bar writes carries it; a place
-   * link keeps it, its tag lists read in it (PM ruling).
-   */
+  /** The place on screen's link, for the last crumb (target.ts crumbLink). */
   #shownLink(): string | undefined {
     const location = this.host.location.get();
     if (location.kind !== 'realm') return undefined;
-    return linkState(location).status === 'named'
-      ? (withoutLens(location.link) ?? location.link)
-      : location.link;
+    return crumbLink(location.link, linkState(location), this.place?.get());
   }
 
   /** The bar at rest: the breadcrumb, Copy link and the edit button. */

@@ -5,7 +5,8 @@
 // Shared paths (PM 2026-12-09): links are read with the SDK's shared-path grammar
 // (`parseLink(…, { paths: true })`, its default fold). A place is written with its trailing `/`
 // (`#/humanode/`); a link without one names something at its parent first (`#/humanode/README.md`,
-// case kept) and, when nothing is named that, the sub-path. Address links (`#/0x…/…`) keep the
+// case kept) and, when nothing is named that in the reader's view, shows the sub-path below it,
+// the address kept (PM 2026-12-11). Address links (`#/0x…/…`) keep the
 // home grammar (names under an address, case kept): the client has no reader for an address's
 // paths of words yet.
 
@@ -23,6 +24,7 @@ import type {
 import type { ParentRef, PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
 import type { AppLocation } from '../../shell/apps.ts';
+import type { ShownListing } from './folder-model.ts';
 import type { ObjectKind } from './object-kind.ts';
 import type { PreviewTarget } from './preview-model.ts';
 
@@ -44,8 +46,9 @@ export type LinkState =
     }
   /**
    * A name at a shared path, or at the realm's root (`parent` undefined): a link without a trailing
-   * `/`. Looked up first, case kept (object-kind.ts); when nothing is named that, `sub` (the same
-   * words as a sub-path, when they fold to one) opens instead.
+   * `/`. Looked up first, case kept (object-kind.ts); when nothing is named that in the reader's
+   * view, `sub` (the same words as a sub-path, when they fold to one) is shown below it, and the
+   * address stays this link (shownLink).
    */
   | {
       readonly status: 'named';
@@ -55,7 +58,7 @@ export type LinkState =
       /**
        * The link's suggested view, as written. Not applied at a shared path yet (PM 2026-12-09):
        * the name is looked up and opened in the reader's own place Lens, and the page says so.
-       * Kept only so the address keeps its `@` when the name falls to its sub-path.
+       * Kept for the sub-path shown when nothing is named that: its tag lists read in it.
        */
       readonly suggested?: SuggestedLens;
       readonly canonical: string;
@@ -93,6 +96,12 @@ export type LinkState =
       readonly words?: readonly string[];
       readonly lens?: Lens;
       readonly canonical: string;
+      /**
+       * Shown for a name link that found nothing named so in the reader's view (shownLink): that
+       * name link, which stays the address (PM 2026-12-11: an absence is never written into it).
+       * `canonical` is the sub-path's own place link, what the page shows and Copy link copies.
+       */
+      readonly fellFrom?: string;
     }
   /** An address (a home), and names below it (readable once homes are folders' parents). */
   | {
@@ -229,16 +238,67 @@ function parse(text: string): LinkParse | PlaceLinkParse {
 
 /**
  * What the Preview and the panes show for the route's link: a name at a path that turned out to be
- * a file is that file (its object link inside, its readable link in the address bar).
+ * a file is that file (its object link inside, its readable link in the address bar); a name that
+ * nothing has in the reader's view is the sub-path below it (its place link inside, the name link
+ * in the address bar), with the link's suggested view for its tag lists, as a place link has.
  */
 export function shownLink(l: LinkState, kind: ObjectKind): LinkState {
-  if (l.status !== 'named' || kind.status !== 'file' || !kind.named) return l;
+  if (l.status !== 'named') return l;
+  if (kind.status === 'path' && kind.notNamed) {
+    const words = kind.path.words;
+    return {
+      status: 'topic',
+      segments: words,
+      words,
+      ...(l.suggested ? { lens: acceptSuggestedLens(l.suggested) } : {}),
+      canonical: placeLink(words, l.suggested),
+      fellFrom: l.canonical,
+    };
+  }
+  if (kind.status !== 'file' || !kind.named) return l;
   return {
     status: 'target',
     target: { kind: 'file', subject: kind.named.subject },
     canonical: link({ kind: 'object', subject: kind.named.subject }),
     readable: l.canonical,
   };
+}
+
+/**
+ * The link of the place on screen, for the location bar's last crumb (undefined: none). At a name
+ * link with `@` the suggestion isn't applied (the page says so), so the crumb doesn't carry it; a
+ * place link keeps it, its tag lists read in it (PM ruling). At a name nothing has in the reader's
+ * view, the place on screen is the sub-path below it: its place link, with its slash, in every
+ * case (a step in the path, PM 2026-12-11).
+ */
+export function crumbLink(here: string, l: LinkState, shown: LinkState | undefined): string {
+  if (l.status !== 'named') return here;
+  if (shown?.status === 'topic' && shown.fellFrom !== undefined) return shown.canonical;
+  return withoutLens(here) ?? here;
+}
+
+/**
+ * The link Copy link passes on (PM 2026-12-11), decided only from what the page has proved, with no
+ * read of its own. At a name nothing has in the reader's view, the sub-path's place link (with its
+ * slash) only once the listing's own read of that sub-path proved it a registered place; while
+ * that read proves it absent (nobody registered it), hasn't answered, or can't answer, the name
+ * link as in the address (without a suggested view, as at any name link). Elsewhere the crumb's.
+ */
+export function copyLink(
+  here: string,
+  l: LinkState,
+  shown: LinkState | undefined,
+  listed: ShownListing | undefined,
+): string {
+  if (l.status !== 'named' || shown?.status !== 'topic' || shown.fellFrom === undefined)
+    return crumbLink(here, l, shown);
+  const words = shown.words ?? [];
+  const proved =
+    listed?.phase === 'page' &&
+    !listed.unregistered &&
+    listed.folder.kind === 'path' &&
+    listed.folder.words.join('/') === words.join('/');
+  return proved ? shown.canonical : (withoutLens(here) ?? here);
 }
 
 /**

@@ -53,11 +53,6 @@ export interface FolderNav {
    */
   readonly paths: ReadonlySignal<readonly PathRef[]>;
   /**
-   * A link named something not at its parent, so its sub-path opened instead: Entries says so at
-   * that sub-path (`words`), until the person goes elsewhere (PM 2026-12-09).
-   */
-  readonly notNamed: ReadonlySignal<NotNamed | undefined>;
-  /**
    * A file this tab just saved, by the readable link it is opened with: that link opens the file
    * by its subject, with no name lookup (which may lag the save). Read without removing it
    * (`savedAt`), so a run cut short and run again still has it; removed once its answer is set
@@ -75,7 +70,6 @@ export interface FolderNav {
    */
   readonly startAt: ReadonlySignal<StartAt | undefined>;
   reachedStart(at: StartAt | undefined): void;
-  notNamedAt(n: NotNamed | undefined): void;
   /**
    * Whether the person has been browsing folders in this tab (they opened the realm's root). Until
    * then a file link opened fresh lists nothing: no reads it doesn't need.
@@ -194,17 +188,6 @@ export function ownerOf(p: ParentRef): PrincipalId | undefined {
   return p.kind === 'path' ? undefined : p.owner;
 }
 
-export interface NotNamed {
-  /** The sub-path that opened instead, and its link (the redirect's). */
-  readonly words: readonly string[];
-  readonly link: string;
-  /** Not yet arrived at: the redirect to `link` is the one navigation that keeps it. */
-  readonly pending: boolean;
-  readonly name: string;
-  /** The parent path's words; undefined at the realm's root. */
-  readonly parent: readonly string[] | undefined;
-}
-
 /** Where a start link that is a name landed (`link`), and that start link (`from`). */
 export interface StartAt {
   readonly from: string;
@@ -225,7 +208,6 @@ export function createFolderNav(): FolderNav {
   const base = state<HomeRef | PathRef | undefined>(undefined);
   const homes = state<readonly HomeRef[]>([]);
   const paths = state<readonly PathRef[]>([]);
-  const notNamed = state<NotNamed | undefined>(undefined);
   const saved = new Map<string, string>();
   const startAt = state<StartAt | undefined>(undefined);
   const rememberHome = (home: HomeRef) => {
@@ -307,7 +289,6 @@ export function createFolderNav(): FolderNav {
     homes,
     rememberHome,
     paths,
-    notNamed,
     startAt,
     reachedStart(at) {
       const now = startAt.get();
@@ -324,9 +305,6 @@ export function createFolderNav(): FolderNav {
     },
     leftFor(link) {
       for (const readable of saved.keys()) if (readable !== link) saved.delete(readable);
-    },
-    notNamedAt(n) {
-      if (notNamed.get() !== n) notNamed.set(n);
     },
     arriveHome(home) {
       browsing.set(true);
