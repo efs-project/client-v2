@@ -38,12 +38,13 @@ in any card.
 
 ## Themes (`themes/` in Humanode projects)
 
-Three themes for the library's view poll, written by hand for this pack: Night grid, Dawn gradient
-and Paper. Each is a view settings file (`<name>.view.json`, efs-view/1), a stylesheet
-(`<name>.css`, written against the theme surface in the client's `docs/design/themes.md`) and a
-background image (`<name>.svg`). The SVGs have no text, fonts, scripts, links or embedded images.
-Colours avoid the orange-to-red gradient Humanode uses in its own artwork; every text colour in the
-stylesheets is at least 7:1 against the panel behind it.
+Three themes for the library's view poll, written by hand for this pack: Cypherpunk, Humanode and
+Solarpunk. Each is a theme file (`<name>.theme.json`, efs-theme/1, the client's
+`docs/design/themes.md`): Web Awesome tokens in a light and a dark set, and a backdrop of
+gradients. Humanode's dark backdrop also names one EFS image, `starfield.svg`, made for this pack
+(generated dots, no text, fonts, scripts, links or embedded images). No logos. The prism colours
+(#F2A65A, #E0527A, #7B4BD6) are this pack's own; every text and indicator colour holds the client's
+floor (4.5:1 text, 3:1 indicators) against every surface, in both sets.
 
 ## Left out
 

@@ -1,21 +1,21 @@
 {
-  "about": "One-person-one-vote poll for the library's view: the governed place is the shared path /humanode/ (path step \"projects\"), where curator a names the poll file view.poll.json. Candidates are view settings files (efs-view/1) at /humanode/themes/; each names a theme as a path from the poll's place (at a shared path, the names above the last are sub-paths). Not an efs-seed/1 step: humanode-library-rehearsal maps it to a poll step.",
+  "about": "One-person-one-vote poll for the library's theme: the governed place is the shared path /humanode/ (path step \"projects\"), where curator a names the poll file view.poll.json. Candidates are theme files (efs-theme/1) at /humanode/themes/: Web Awesome tokens in a light and a dark set, and a backdrop of gradients and EFS images named as paths from the poll's place (at a shared path, the names above the last are sub-paths). Places under /humanode/ take the winner too (nearest first). Not an efs-seed/1 step: humanode-library-rehearsal maps it to a poll step.",
   "question": "Which theme should the Humanode library use?",
   "candidates": [
     {
-      "step": "view-night-grid",
-      "file": "themes/night-grid.view.json",
-      "description": "Night grid: a dark sky with a faint grid, monospace type, and the entries as a grid of cards."
+      "step": "theme-cypherpunk",
+      "file": "themes/cypherpunk.theme.json",
+      "description": "Cypherpunk: an amber CRT terminal at night, a green-bar printout by day; monospace, square corners, dashed rules."
     },
     {
-      "step": "view-dawn-gradient",
-      "file": "themes/dawn-gradient.view.json",
-      "description": "Dawn gradient: indigo fading to cream, a serif voice, and the entries as rounded chips that flow."
+      "step": "theme-humanode",
+      "file": "themes/humanode.theme.json",
+      "description": "Humanode: deep space with a starfield and a prism wash at night, a lilac dawn by day; a clean geometric sans."
     },
     {
-      "step": "view-paper",
-      "file": "themes/paper.view.json",
-      "description": "Paper: warm ruled paper, a book face, and the entries as a ruled index with sizes at the right."
+      "step": "theme-solarpunk",
+      "file": "themes/solarpunk.theme.json",
+      "description": "Solarpunk: sun and green hills by day, fireflies over a teal night; rounded type and soft corners."
     }
   ]
 }

@@ -197,84 +197,39 @@
       "words": ["humanode", "themes"]
     },
     {
-      "id": "img-night-grid",
+      "id": "img-starfield",
       "by": "a",
       "do": "file",
       "in": "themes",
-      "name": "night-grid.svg",
-      "text": "night-grid.svg",
+      "name": "starfield.svg",
+      "text": "starfield.svg",
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "css-night-grid",
+      "id": "theme-cypherpunk",
       "by": "a",
       "do": "file",
       "in": "themes",
-      "name": "night-grid.css",
-      "text": "night-grid.css",
-      "mediaType": "text/css"
-    },
-    {
-      "id": "view-night-grid",
-      "by": "a",
-      "do": "file",
-      "in": "themes",
-      "name": "night-grid.view.json",
-      "text": "night-grid.view.json",
+      "name": "cypherpunk.theme.json",
+      "text": "cypherpunk.theme.json",
       "mediaType": "application/json"
     },
     {
-      "id": "img-dawn-gradient",
+      "id": "theme-humanode",
       "by": "a",
       "do": "file",
       "in": "themes",
-      "name": "dawn-gradient.svg",
-      "text": "dawn-gradient.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
-      "id": "css-dawn-gradient",
-      "by": "a",
-      "do": "file",
-      "in": "themes",
-      "name": "dawn-gradient.css",
-      "text": "dawn-gradient.css",
-      "mediaType": "text/css"
-    },
-    {
-      "id": "view-dawn-gradient",
-      "by": "a",
-      "do": "file",
-      "in": "themes",
-      "name": "dawn-gradient.view.json",
-      "text": "dawn-gradient.view.json",
+      "name": "humanode.theme.json",
+      "text": "humanode.theme.json",
       "mediaType": "application/json"
     },
     {
-      "id": "img-paper",
+      "id": "theme-solarpunk",
       "by": "a",
       "do": "file",
       "in": "themes",
-      "name": "paper.svg",
-      "text": "paper.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
-      "id": "css-paper",
-      "by": "a",
-      "do": "file",
-      "in": "themes",
-      "name": "paper.css",
-      "text": "paper.css",
-      "mediaType": "text/css"
-    },
-    {
-      "id": "view-paper",
-      "by": "a",
-      "do": "file",
-      "in": "themes",
-      "name": "paper.view.json",
-      "text": "paper.view.json",
+      "name": "solarpunk.theme.json",
+      "text": "solarpunk.theme.json",
       "mediaType": "application/json"
     },
     {

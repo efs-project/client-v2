@@ -1,0 +1,183 @@
+{
+  "schema": "efs-theme/1",
+  "about": "Humanode. Dark: near-black space, a starfield (starfield.svg, an EFS image beside this file), thin vertical hairlines and a prism wash, amber to rose to violet, as the accent rule and the selected state. Light: dawn, pale lilac-white with deep indigo text and the same wash fading from the top. White geometric sans.",
+  "dark": {
+    "tokens": {
+      "--wa-color-surface-default": "#0b0b12",
+      "--wa-color-surface-raised": "#12121c",
+      "--wa-color-surface-lowered": "#06060a",
+      "--wa-color-surface-border": "#2e2848",
+      "--wa-color-text-normal": "#f5f3fb",
+      "--wa-color-text-quiet": "#aaa4c6",
+      "--wa-color-text-link": "#f2a65a",
+      "--wa-color-focus": "#e0527a",
+      "--wa-color-brand-fill-quiet": "#221840",
+      "--wa-color-brand-fill-normal": "#33245e",
+      "--wa-color-brand-fill-loud": "#9a6cf7",
+      "--wa-color-brand-border-quiet": "#221840",
+      "--wa-color-brand-border-normal": "#4b3590",
+      "--wa-color-brand-border-loud": "#e0527a",
+      "--wa-color-brand-on-quiet": "#f5f3fb",
+      "--wa-color-brand-on-normal": "#f5f3fb",
+      "--wa-color-brand-on-loud": "#0b0b12",
+      "--wa-color-neutral-fill-quiet": "#17172a",
+      "--wa-color-neutral-fill-normal": "#1f1f33",
+      "--wa-color-neutral-fill-loud": "#f5f3fb",
+      "--wa-color-neutral-border-quiet": "#1f1f33",
+      "--wa-color-neutral-border-normal": "#2e2848",
+      "--wa-color-neutral-border-loud": "#6e6890",
+      "--wa-color-neutral-on-quiet": "#f5f3fb",
+      "--wa-color-neutral-on-normal": "#f5f3fb",
+      "--wa-color-neutral-on-loud": "#0b0b12",
+      "--wa-form-control-background-color": "#06060a",
+      "--wa-form-control-border-color": "#6e6890",
+      "--wa-form-control-value-color": "#f5f3fb",
+      "--wa-form-control-label-color": "#f5f3fb",
+      "--wa-form-control-hint-color": "#aaa4c6",
+      "--wa-form-control-activated-color": "#e0527a",
+      "--wa-tooltip-background-color": "#f5f3fb",
+      "--wa-tooltip-border-color": "#f5f3fb",
+      "--wa-tooltip-content-color": "#0b0b12",
+      "--wa-color-shadow": "#7b4bd659",
+      "--wa-font-family-body": "geometric",
+      "--wa-font-family-heading": "geometric",
+      "--wa-font-family-code": "mono",
+      "--wa-font-family-longform": "geometric",
+      "--wa-font-weight-heading": 300,
+      "--wa-border-radius-scale": 0.5,
+      "--wa-panel-border-radius": "2px",
+      "--wa-shadow-offset-y-scale": 0,
+      "--wa-shadow-blur-scale": 8,
+      "--wa-shadow-spread-scale": 0
+    },
+    "backdrop": {
+      "color": "#06060a",
+      "layers": [
+        { "image": "themes/starfield.svg", "size": ["24rem", "24rem"], "tile": "repeat" },
+        {
+          "gradient": {
+            "type": "linear",
+            "repeating": true,
+            "angle": 90,
+            "stops": [
+              { "color": "#ffffff14", "at": "0px" },
+              { "color": "#ffffff14", "at": "1px" },
+              { "color": "#ffffff00", "at": "1px" },
+              { "color": "#ffffff00", "at": "6rem" }
+            ]
+          }
+        },
+        {
+          "gradient": {
+            "type": "radial",
+            "shape": "ellipse",
+            "extent": "farthest-side",
+            "at": ["50%", "0%"],
+            "stops": [
+              { "color": "#f2a65a40", "at": "0%" },
+              { "color": "#e0527a30", "at": "35%" },
+              { "color": "#7b4bd624", "at": "65%" },
+              { "color": "#06060a00", "at": "100%" }
+            ]
+          }
+        }
+      ]
+    },
+    "rule": {
+      "width": "3px",
+      "gradient": {
+        "type": "linear",
+        "angle": 90,
+        "stops": [{ "color": "#f2a65a" }, { "color": "#e0527a" }, { "color": "#7b4bd6" }]
+      }
+    }
+  },
+  "light": {
+    "tokens": {
+      "--wa-color-surface-default": "#fdfcff",
+      "--wa-color-surface-raised": "#ffffff",
+      "--wa-color-surface-lowered": "#efeaf6",
+      "--wa-color-surface-border": "#d6cbea",
+      "--wa-color-text-normal": "#1a1533",
+      "--wa-color-text-quiet": "#4f4670",
+      "--wa-color-text-link": "#6a35c2",
+      "--wa-color-focus": "#d43f69",
+      "--wa-color-brand-fill-quiet": "#ece2fb",
+      "--wa-color-brand-fill-normal": "#dccbf6",
+      "--wa-color-brand-fill-loud": "#6a35c2",
+      "--wa-color-brand-border-quiet": "#ece2fb",
+      "--wa-color-brand-border-normal": "#c2a8ee",
+      "--wa-color-brand-border-loud": "#d43f69",
+      "--wa-color-brand-on-quiet": "#1a1533",
+      "--wa-color-brand-on-normal": "#1a1533",
+      "--wa-color-brand-on-loud": "#ffffff",
+      "--wa-color-neutral-fill-quiet": "#f1edf7",
+      "--wa-color-neutral-fill-normal": "#e6e0f0",
+      "--wa-color-neutral-fill-loud": "#1a1533",
+      "--wa-color-neutral-border-quiet": "#e6e0f0",
+      "--wa-color-neutral-border-normal": "#d6cbea",
+      "--wa-color-neutral-border-loud": "#857ba3",
+      "--wa-color-neutral-on-quiet": "#1a1533",
+      "--wa-color-neutral-on-normal": "#1a1533",
+      "--wa-color-neutral-on-loud": "#ffffff",
+      "--wa-form-control-background-color": "#ffffff",
+      "--wa-form-control-border-color": "#857ba3",
+      "--wa-form-control-value-color": "#1a1533",
+      "--wa-form-control-label-color": "#1a1533",
+      "--wa-form-control-hint-color": "#4f4670",
+      "--wa-form-control-activated-color": "#6a35c2",
+      "--wa-tooltip-background-color": "#1a1533",
+      "--wa-tooltip-border-color": "#1a1533",
+      "--wa-tooltip-content-color": "#ffffff",
+      "--wa-color-shadow": "#6a35c229",
+      "--wa-font-family-body": "geometric",
+      "--wa-font-family-heading": "geometric",
+      "--wa-font-family-code": "mono",
+      "--wa-font-family-longform": "geometric",
+      "--wa-font-weight-heading": 300,
+      "--wa-border-radius-scale": 0.5,
+      "--wa-panel-border-radius": "2px",
+      "--wa-shadow-offset-y-scale": 2,
+      "--wa-shadow-blur-scale": 6,
+      "--wa-shadow-spread-scale": 0
+    },
+    "backdrop": {
+      "color": "#f6f3fa",
+      "layers": [
+        {
+          "gradient": {
+            "type": "linear",
+            "repeating": true,
+            "angle": 90,
+            "stops": [
+              { "color": "#1a15330f", "at": "0px" },
+              { "color": "#1a15330f", "at": "1px" },
+              { "color": "#1a153300", "at": "1px" },
+              { "color": "#1a153300", "at": "6rem" }
+            ]
+          }
+        },
+        {
+          "gradient": {
+            "type": "linear",
+            "angle": 180,
+            "stops": [
+              { "color": "#f2a65a80", "at": "0rem" },
+              { "color": "#e0527a52", "at": "8rem" },
+              { "color": "#7b4bd629", "at": "18rem" },
+              { "color": "#f6f3fa00", "at": "30rem" }
+            ]
+          }
+        }
+      ]
+    },
+    "rule": {
+      "width": "3px",
+      "gradient": {
+        "type": "linear",
+        "angle": 90,
+        "stops": [{ "color": "#f2a65a" }, { "color": "#e0527a" }, { "color": "#7b4bd6" }]
+      }
+    }
+  }
+}

@@ -487,12 +487,13 @@ Other places:
   Hal Finney's BotKiller card (versions in the Preview): ${links.botkiller}
 
 What to try:
-  1. The folder opens on its poll (the Governance pane): the Test badge and five votes, Night
-     grid 1, Dawn gradient 2 (Hal Finney, Phil Zimmermann), Paper 2 (Wei Dai, Adam Back): a
-     tie, so Dawn gradient (listed first) is shown. One more vote for Paper makes Paper win;
-     one more for Night grid makes a three-way tie, which Night grid (first) wins. Its README
-     (the Wiki pane) wears the theme, with the line that says the poll chose it; Plain view
-     there turns the theme off on this device. Below it, a plain poll (featured.poll.json:
+  1. The folder opens on its poll (the Governance pane): the Test badge and five votes,
+     Cypherpunk 1, Humanode 2 (Hal Finney, Phil Zimmermann), Solarpunk 2 (Wei Dai, Adam Back):
+     a tie, so Humanode (listed first) is shown. One more vote for Solarpunk makes Solarpunk
+     win; one more for Cypherpunk makes a three-way tie, which Cypherpunk (first) wins. All
+     three panes wear the theme (light or dark, as the reader's appearance), and so do the
+     folders under /humanode/; the Wiki's line says the poll chose it, and Plain view there
+     turns the theme off on this device. Below it, a plain poll (featured.poll.json:
      four votes, Vortex leads) that changes nothing. Each poll's Discussion has four seeded
      comments by the cast.
   2. Open botkiller.md: Earlier revisions has Hal Finney's first version (the correction is the
