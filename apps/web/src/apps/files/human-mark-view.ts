@@ -32,8 +32,8 @@ export function humanBadge(ctx: MarkContext | undefined, account: string | undef
   if (!ctx || !isAccount(account)) return nothing;
   if (ctx.marks.of(ctx.source, account, ctx.scope).get() !== 'verified') return nothing;
   const id = tooltipId();
-  return html`<wa-badge class="efs-human-badge" variant="success" appearance="outlined" id=${id}
-      >${appIcon('user-check')} ${ctx.t('files.human.verified')}</wa-badge
+  return html`<span class="efs-human-badge" id=${id}
+      >${appIcon('user-check')} ${ctx.t('files.human.verified')}</span
     ><wa-tooltip for=${id}>${ctx.t('files.human.title', { network: ctx.source.network })}</wa-tooltip>`;
 }
 

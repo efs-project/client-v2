@@ -92,7 +92,7 @@ test("Versions: the view's decision first, the Lens tier, then everyone else (pu
     expect(
       await versions(page)
         .locator('[slot="summary"]')
-        .evaluate((el) => el === document.activeElement),
+        .evaluate((el) => el.parentElement === document.activeElement),
     ).toBe(true);
     await expect(versions(page).locator('[slot="summary"]')).toHaveText(
       /^\s*Versions · 3 people\s*$/,
