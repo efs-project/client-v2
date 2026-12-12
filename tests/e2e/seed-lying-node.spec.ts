@@ -427,3 +427,89 @@ test('the whole rehearsal pack, undisturbed and disturbed, ends the same', async
     await c.stop();
   }
 });
+
+// FROM FIX 1. A deployment whose execution set has no native read-set guard (activation.capabilities
+// bit 0 off) is refused before anything is sent, unless the operator names the flag. Every run that
+// may send copies the state folder aside first, folders 700 and files 600; keys never go in it.
+test('no read-set guard: refused unless --without-read-set-guard; the state folder is copied aside on every run, and keys are refused in it (FIX 1)', async () => {
+  test.setTimeout(600_000);
+  const { readFileSync: read, statSync, existsSync, readdirSync } = await import('node:fs');
+  const c = await startSeedChain();
+  const dir = mkdtempSync(join(tmpdir(), 'efs-seed-noguard-'));
+  try {
+    const doc = JSON.parse(read(c.deploymentPath, 'utf8')) as {
+      activation: { capabilities: number };
+    };
+    doc.activation.capabilities = 0;
+    const noGuard = join(dir, 'efs-deployment.json');
+    writeFileSync(noGuard, JSON.stringify(doc));
+
+    // The seed layer stops it, before the first send.
+    let r = await runSeedCli(c, { deployment: noGuard });
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toMatch(
+      /The deployment document's activation\.capabilities is 0: its execution set has no native read-set guard \(capability b0\)\..* Nothing was sent\. .*pass --without-read-set-guard\./,
+    );
+    expect(await sendsOf(c)).toEqual({ a: 0, b: 0 });
+    // --plan says so too.
+    r = await runSeedCli(c, { deployment: noGuard, extra: ['--plan'] });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(
+      "REFUSED unless --without-read-set-guard: the deployment document's activation.capabilities is 0",
+    );
+
+    // Named, the seed goes on (and says so); what the chain and the SDK then make of the document is
+    // theirs. Killed once the first step (a path, nothing sent) is done.
+    r = await runSeedCli(c, {
+      deployment: noGuard,
+      extra: ['--without-read-set-guard'],
+      kill: { at: 'progress', step: 'lib', state: 'done' },
+    });
+    expect(r.out).toContain(
+      'No read-set guard on this deployment: sending anyway (--without-read-set-guard).',
+    );
+
+    // A key inside the state folder: refused, nothing sent.
+    const inside = join(c.state, 'a.key');
+    r = await runSeedCli(c, { extra: ['--key-file-a', inside] });
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toContain(`--key-file-a ${inside} is inside the state folder ${c.state}`);
+
+    // The real document: the run finishes; it copied the state folder aside first.
+    r = await runSeedCli(c);
+    finished(r);
+    const copied = r.out.match(/State copied aside \(folders 700, files 600\): (\S+)/)?.[1];
+    expect(copied, r.out).toBeDefined();
+    const at = copied as string;
+    expect(at.startsWith(`${c.state}.backups/`)).toBe(true);
+    // A copy of the state as this run found it: the earlier runs' progress (lib done) and journals.
+    expect(JSON.parse(read(join(at, 'progress.json'), 'utf8')).steps.lib.state).toBe('done');
+    const modes: string[] = [];
+    const walk = (p: string) => {
+      const s = statSync(p);
+      modes.push(`${s.isDirectory() ? 'd' : 'f'}${(s.mode & 0o777).toString(8)}`);
+      if (s.isDirectory()) for (const e of readdirSync(p)) walk(join(p, e));
+    };
+    walk(`${c.state}.backups`);
+    expect(modes.length).toBeGreaterThan(3);
+    expect(
+      modes.every((m) => m === 'd700' || m === 'f600'),
+      modes.join(' '),
+    ).toBe(true);
+    // Every run: a rerun of the finished pack copies the folder again, journals and all.
+    r = await runSeedCli(c);
+    finished(r);
+    const again = r.out.match(/State copied aside \(folders 700, files 600\): (\S+)/)?.[1];
+    expect(again, r.out).toBeDefined();
+    expect(again).not.toBe(at);
+    for (const k of ['a', 'b'])
+      expect(existsSync(join(again as string, `journal-${k}`))).toBe(true);
+    expect(
+      JSON.parse(read(join(again as string, 'progress.json'), 'utf8')).steps['vote-b'].state,
+    ).toBe('done');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(`${c.state}.backups`, { recursive: true, force: true });
+    await c.stop();
+  }
+});

@@ -24,6 +24,9 @@
 //     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
 //     --head NAME               the chain's head in the printed links (default: its short name in
 //                               serve:network's presets, else the chain number)
+//     --without-read-set-guard  send even though the deployment document says its execution set has
+//                               no native read-set guard (activation.capabilities bit 0 off);
+//                               refused without it
 //     --finality-timeout-min N  how long a step that landed may take to be final before the run stops,
 //                               saying so (default 10; a step is done only when final, and the next one
 //                               is planned only then)
@@ -38,10 +41,20 @@
 //                               refused.
 //
 // Re-running is always safe: what is done is skipped, a save that may have been sent is settled
-// from the journal first, and nothing is sent twice (engine.ts).
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+// from the journal first, what the chain already has is proven and recorded, and nothing is sent
+// twice (engine.ts). Each run that may send first copies the state folder aside, into
+// <state>.backups/<UTC time>/.
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Journal } from '@efs/sdk/actions';
 import { PRESETS } from '../serve/network-site.ts';
@@ -71,6 +84,45 @@ import {
 import { localWallet } from './wallet.ts';
 
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
+/** Sends on a deployment whose execution set has no native read-set guard (FIX 1). */
+export const NO_GUARD_FLAG = 'without-read-set-guard';
+
+/**
+ * Copies the state folder aside before a run that may send (FIX 1, PM 2026-12-11): into
+ * `<state>.backups/<UTC time>/`, folders mode 700 and files mode 600, so a run that goes wrong can
+ * be looked at as it was. The state folder holds progress.json and the two journals (signed
+ * transactions, never a key); keys are refused inside it. Returns where it went, or undefined
+ * when there is no state folder yet.
+ */
+export function backUpState(state: string, now = new Date()): string | undefined {
+  if (!existsSync(state)) return undefined;
+  const stamp = now.toISOString().replace(/[:.]/g, '-');
+  const root = `${resolve(state)}.backups`;
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  chmodSync(root, 0o700);
+  const to = join(root, stamp);
+  const copy = (from: string, into: string) => {
+    mkdirSync(into, { mode: 0o700 });
+    chmodSync(into, 0o700);
+    for (const e of readdirSync(from, { withFileTypes: true })) {
+      const a = join(from, e.name);
+      const b = join(into, e.name);
+      if (e.isDirectory()) copy(a, b);
+      else if (e.isFile()) {
+        copyFileSync(a, b);
+        chmodSync(b, 0o600);
+      }
+    }
+  };
+  copy(state, to);
+  return to;
+}
+
+/** A path inside `dir` (or `dir` itself). */
+const inside = (path: string, dir: string) => {
+  const r = relative(resolve(dir), resolve(path));
+  return r === '' || (!r.startsWith('..') && !r.startsWith('/'));
+};
 export const GAS_SCHEMA = 'efs-seed-gas/1';
 const DEFAULT_CONTENT = resolve(import.meta.dirname, 'content', 'arcade');
 
@@ -363,6 +415,7 @@ export const SEED_OPTIONS = {
   'count-rpc': { type: 'string' },
   'finality-timeout-min': { type: 'string', default: '10' },
   [LIVE_FLAG]: { type: 'boolean', default: false },
+  [NO_GUARD_FLAG]: { type: 'boolean', default: false },
 } as const;
 
 const stop = (message: string, code = 2): never => {
@@ -398,7 +451,10 @@ export async function runCli(
     realmId: string;
     chain?: { feeSchedule?: string; baseFee?: { fixed?: string } };
     genesis?: { blockNumber?: number; blockHash?: string };
+    activation?: { capabilities?: number };
   };
+  const capabilities = deployment.activation?.capabilities;
+  const guarded = typeof capabilities === 'number' && (capabilities & 1) === 1;
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
   const seed = loadSeed(values.content);
@@ -493,6 +549,24 @@ export async function runCli(
       `Demo keys (test networks only): ${dir}${demo.created.length ? ` (created now: ${demo.created.map((k) => `seed-${k}.key`).join(', ')})` : ''}. Keys are never printed.`,
     );
   }
+  const state =
+    values.state ??
+    join(
+      homedir(),
+      '.config',
+      'efs',
+      'seed',
+      `${chainId}-${deployment.realmId.slice(2, 12)}-${basename(resolve(values.content))}`,
+    );
+  // Keys never live in the state folder (it is copied aside on every run, FIX 1).
+  for (const [what, path] of [
+    ['--key-file-a', keyFiles.a],
+    ['--key-file-b', keyFiles.b],
+  ] as const)
+    if (path && inside(path, state))
+      stop(
+        `${what} ${path} is inside the state folder ${state}: keys never go there (it is copied aside on every run). Nothing was sent.`,
+      );
   // Who: the keys when given (always, to send), else the addresses (plan only).
   const keys: Partial<Record<CuratorKey, `0x${string}`>> = {};
   const accounts = {} as Record<CuratorKey, string>;
@@ -524,16 +598,11 @@ export async function runCli(
         );
   }
 
-  const state =
-    values.state ??
-    join(
-      homedir(),
-      '.config',
-      'efs',
-      'seed',
-      `${chainId}-${deployment.realmId.slice(2, 12)}-${basename(resolve(values.content))}`,
-    );
   const progressPath = join(state, 'progress.json');
+  if (!values.plan) {
+    const copied = backUpState(state);
+    if (copied) console.log(`State copied aside (folders 700, files 600): ${copied}`);
+  }
   const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
   const readReference = (path: string) =>
     existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as GasReference) : undefined;
@@ -665,6 +734,10 @@ export async function runCli(
       `Seed: ${values.content} (${seed.steps.length} steps; curators "${seed.names.a}" and "${seed.names.b}")`,
     );
     console.log(`Network: chain ${chainId} at ${shownRpc(url)}; price ${priceLine}`);
+    if (!guarded)
+      console.log(
+        `REFUSED unless --${NO_GUARD_FLAG}: the deployment document's activation.capabilities is ${capabilities ?? 'missing'} (no native read-set guard, capability b0).`,
+      );
     console.log(
       `Gas: ${
         !reference
@@ -775,6 +848,14 @@ export async function runCli(
     stop(
       `${shownRpc(url)} is not this machine: sending would write to a live network. Nothing was sent. Rehearse on a local chain first; --plan shows the cost; to send for real, pass --${LIVE_FLAG}.`,
     );
+  // The read-set guard (capability b0 of activation.capabilities, FIX 1): without it a plan made on
+  // a stale read is refused only late, as a CAS revert after the step's work, gas spent.
+  if (!guarded && !values[NO_GUARD_FLAG])
+    stop(
+      `The deployment document's activation.capabilities is ${capabilities ?? 'missing'}: its execution set has no native read-set guard (capability b0). A save planned on a stale read is then refused only late, as a reverted transaction (its gas spent). Nothing was sent. Check the deployment document is the live one; to send anyway, pass --${NO_GUARD_FLAG}.`,
+    );
+  if (!guarded)
+    console.log(`No read-set guard on this deployment: sending anyway (--${NO_GUARD_FLAG}).`);
   console.log(`Funding check at ${priceLine}.`);
   for (const k of CURATORS) {
     const refused = fundingRefusal({
