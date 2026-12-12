@@ -187,16 +187,14 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
       .locator('efs-files-poll')
       .filter({ hasText: 'Which file should we read first?' });
     await expect(poll).toBeVisible();
-    // The Test badge on the kind line, outside "About this poll"; the jargon (the test gate,
-    // standing, where it is counted) only inside it, closed.
-    await expect(poll.locator('.efs-poll-mark-result')).toHaveText('Test');
-    await expect(poll.locator('.efs-poll-kind')).toContainText(
-      /Poll, saved as\W+lunch\.poll\.json/,
-    );
+    // The Test badge beside the question, outside "About this poll"; the jargon (the test gate,
+    // standing, where it is counted) and the file's name only inside it, closed.
+    await expect(poll.locator('.efs-poll-title-row .efs-poll-mark-result')).toHaveText('Test');
     await expect(poll.locator('.efs-poll-title')).toHaveText('Which file should we read first?');
     await expect(poll.locator('.efs-poll-does')).toHaveText(
-      'A question: the winner changes nothing here.',
+      'A plain poll: it records what people chose.',
     );
+    await expect(poll.locator('.efs-poll-saved')).toHaveText(/^\W*lunch\.poll\.json\W*$/);
     const about = poll.locator('details.efs-poll-about');
     await expect(about).not.toHaveAttribute('open');
     await expect(about.locator('summary')).toHaveText('About this poll');
@@ -216,11 +214,14 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
     await press(review.locator('wa-button.efs-poll-send'));
-    // Counted, read back, then what it did: the choice leads now, linked to its file.
+    // Counted, read back, then what it did: a plain poll's choice only leads, said in words.
     const outcome = poll.locator('.efs-poll-outcome');
     await expect(outcome).toContainText('Your vote is counted.');
-    await expect(outcome.locator('.efs-poll-effect a')).toHaveText(/ leads now\.$/);
-    await expect(outcome.locator('.efs-poll-effect a')).toHaveAttribute('href', /~efs\/v\//);
+    await expect(outcome.locator('.efs-poll-effect')).toHaveText(/ leads now\.$/);
+    // Beside the vote, the rules a Test poll's vote is under.
+    await expect(poll.locator('.efs-poll-rules')).toHaveText(
+      'Test poll: anyone can be let in; its votes are not people. Public. You can change or withdraw it.',
+    );
     await expect(poll.locator('.efs-poll-choice[data-index="1"] .efs-poll-count')).toHaveText(
       /^1 vote, \W*100\W*%$/,
     );
@@ -311,7 +312,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     // Governance says why, in plain words (nothing says "curator"; PM 2026-12-11).
     await expect(
       page.locator('efs-files-poll').filter({ hasText: 'Which page should greet visitors?' }),
-    ).toContainText(/No votes yet: \W*\S+\W* applies, as the first choice\./);
+    ).toContainText(/No votes yet: the first listed applies \(\W*\S+\W*\)\./);
     // A second front-page poll isn't offered here.
     await startPoll(page);
     await expect(form(page).locator('wa-radio.efs-poll-start-decides-front')).toHaveAttribute(

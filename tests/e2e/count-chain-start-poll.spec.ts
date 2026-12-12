@@ -58,7 +58,7 @@ const choice = (page: Page, n: number) =>
   form(page)
     .locator('.efs-poll-start-choice')
     .nth(n - 1);
-const counted = new RegExp(`Counted on\\s*.?${COUNT_LABEL.replace(/[()]/g, '\\$&')}.?\\.`);
+const counted = new RegExp(`^\\W*${COUNT_LABEL.replace(/[()]/g, '\\$&')}\\W*$`);
 
 test('two chains: Start a poll offers the count network TEST gate, saves on the files chain, and the vote is counted on the count chain', async ({
   page,

@@ -124,7 +124,7 @@ test('one mark per vote: the leader’s in the accent, yours ringed, the number 
   await expect(choice(page, 1).locator('a.efs-poll-label')).toHaveCount(0);
   // The total, as people on a verified-humans gate; the most votes decide it: no tie line.
   await expect(page.locator('.efs-poll-total')).toHaveText(
-    /^\W*8\W* verified humans have voted, one vote each\. You can change yours at any time\.$/,
+    /^\W*8\W* verified humans have voted, one vote each\.$/,
   );
   await expect(page.locator('.efs-poll-decided')).toHaveCount(0);
   // The rows start where the lines around them start: no list indent.
@@ -134,6 +134,28 @@ test('one mark per vote: the leader’s in the accent, yours ringed, the number 
       .first()
       .evaluate((el) => Math.round(el.getBoundingClientRect().left));
   expect(await left('.efs-poll-choice-head')).toBe(await left('.efs-poll-total'));
+  // The label has the row's full width (line 1); the action ends the count's line (line 3), at
+  // the pane's floor width too (PM 2026-12-12: "Start here" broke beside the button).
+  for (const width of ['28rem', '20rem']) {
+    await page.evaluate(
+      (w) => document.getElementById('panel')?.style.setProperty('inline-size', w),
+      width,
+    );
+    const boxes = await choice(page, 0).evaluate((li) => {
+      const box = (sel: string) => li.querySelector(sel)?.getBoundingClientRect();
+      return {
+        row: li.getBoundingClientRect(),
+        head: box('.efs-poll-choice-head'),
+        count: box('.efs-poll-count'),
+        act: box('.efs-poll-choice-act'),
+      };
+    });
+    expect(Math.round(boxes.head?.width ?? 0), width).toBe(Math.round(boxes.row.width));
+    expect(boxes.act && boxes.count && boxes.act.top < boxes.count.bottom, width).toBe(true);
+    expect(boxes.act && boxes.count && boxes.act.bottom > boxes.count.top, width).toBe(true);
+    expect(Math.round((boxes.act?.right ?? 0) - boxes.row.right), width).toBe(0);
+    expect((boxes.head?.bottom ?? 0) <= (boxes.count?.top ?? 0), width).toBe(true);
+  }
 });
 
 test('past 40 votes for a choice, every choice is a proportional bar; 40 is still marks', async ({
@@ -183,7 +205,7 @@ test('past 40 votes for a choice, every choice is a proportional bar; 40 is stil
   await expect(page.locator('.efs-poll-total')).not.toContainText(/human/);
 });
 
-test('a tie says in one line which choice applies, as the earlier; never two Leading; no votes, the first', async ({
+test('a tie says in one line that the first listed applies, and which; never two Leading; no votes, the same', async ({
   page,
 }) => {
   await open(page);
@@ -199,7 +221,7 @@ test('a tie says in one line which choice applies, as the earlier; never two Lea
   await expect(choice(page, 1).locator('.efs-poll-leading')).toBeVisible();
   await expect(choice(page, 2).locator('.efs-poll-leading')).toHaveCount(0);
   await expect(page.locator('.efs-poll-decided')).toHaveText(
-    /^Tied: \W*Dawn gradient\W* applies, as the earlier choice\.$/,
+    /^Tied: the first listed applies \(\W*Dawn gradient\W*\)\.$/,
   );
   // The tied runner-up's marks aren't the leader's colour.
   const brand = await accent(page);
@@ -215,7 +237,7 @@ test('a tie says in one line which choice applies, as the earlier; never two Lea
     gate: 'TEST',
   });
   await expect(page.locator('.efs-poll-decided')).toHaveText(
-    /^Tied: \W*Dawn gradient\W* leads, as the earlier choice\.$/,
+    /^Tied: the first listed leads \(\W*Dawn gradient\W*\)\.$/,
   );
 
   // No votes: the first choice, said so; one Leading; no total line.
@@ -230,7 +252,7 @@ test('a tie says in one line which choice applies, as the earlier; never two Lea
   await expect(page.locator('.efs-poll-leading')).toHaveCount(1);
   await expect(choice(page, 0).locator('.efs-poll-leading')).toBeVisible();
   await expect(page.locator('.efs-poll-decided')).toHaveText(
-    /^No votes yet: \W*Paper\W* applies, as the first choice\.$/,
+    /^No votes yet: the first listed applies \(\W*Paper\W*\)\.$/,
   );
   await expect(page.locator('.efs-poll-total')).toHaveCount(0);
   await expect(page.locator('.efs-poll-count').first()).toHaveText(/^\W*0\W* votes, \W*0\W*%$/);

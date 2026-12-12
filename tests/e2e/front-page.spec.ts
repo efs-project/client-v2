@@ -86,12 +86,13 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
             ?.contains(document.querySelector('.efs-front-line')),
       ),
     ).toBe(true);
-    // The poll in Governance: what it decides, with its count.
-    const poll = page.getByRole('region', { name: 'Poll: front page' });
-    await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's front page");
-    await expect(poll.locator('.efs-poll-decided')).toContainText(
-      "The choice with the most votes is this folder's front page.",
+    // The poll's panel: named by its question; what the winner does; Guide leads by votes (no
+    // tie line).
+    const poll = page.getByRole('region', { name: 'Which page should greet visitors?' });
+    await expect(poll.locator('.efs-poll-does')).toHaveText(
+      "The winner becomes this folder's front page, right away.",
     );
+    await expect(poll.locator('.efs-poll-decided')).toHaveCount(0);
     await shot(page, 'front-page-voted-1440');
     chain.step('Guide, voted, is the front page; the line names the question and links both');
 
@@ -165,14 +166,12 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
     // choice wins). Back on this window, the poll is read again with no reload; Guide stays shown
     // while it is read (never the README or a spinner), then Welcome replaces it. The reader is on
     // the Overview tab: a change nobody here caused moves no tab, focus or scroll (PM 2026-12-10);
-    // only Governance's "Shown now" moves.
+    // only the poll's "Leading" moves.
     await press(page.getByRole('tab', { name: 'Overview' }));
     const focusedBefore = await page.evaluate(() => document.activeElement?.outerHTML ?? '');
-    await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText('Guide');
+    await expect(poll.locator('.efs-poll-choice[data-winner]')).toContainText('Guide');
     await expect(
-      page.locator('efs-files-poll[data-decides="look"] .efs-poll-choice', {
-        hasText: 'Shown now',
-      }),
+      page.locator('efs-files-poll[data-decides="look"] .efs-poll-choice[data-winner]'),
     ).toContainText('Framed');
     await chain.actAs?.(5, async ({ efs, account, rpc, wallet }) => {
       const [bio, { allowInTestGate }] = await Promise.all([
@@ -217,11 +216,9 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
       window.dispatchEvent(new Event('focus'));
     });
     await expect(line(page)).toContainText(/Front page:.*Welcome/);
-    await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText(
-      'Welcome',
-    );
+    await expect(poll.locator('.efs-poll-choice[data-winner]')).toContainText('Welcome');
     const look = page.locator('efs-files-poll[data-decides="look"]');
-    await expect(look.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText('Plain');
+    await expect(look.locator('.efs-poll-choice[data-winner]')).toContainText('Plain');
     await expect(area(page).locator('.efs-front-page .efs-readme-body')).toContainText(
       'The first page a visitor sees',
     );

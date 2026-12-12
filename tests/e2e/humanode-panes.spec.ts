@@ -165,7 +165,7 @@ test('at 1280 px a vote that changes the look leaves the voter on Governance, th
     // The seed's tie: one "Leading", and one line naming the choice that applies and why.
     await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
     await expect(poll.locator('.efs-poll-decided')).toHaveText(
-      /^Tied: \W*Dawn gradient\W* applies, as the earlier choice\.$/,
+      /^Tied: the first listed applies \(\W*Dawn gradient\W*\)\.$/,
     );
     await shot(page, 'poll-before-vote-1280');
     await press(paper.locator('wa-button.efs-poll-vote'));
@@ -174,13 +174,16 @@ test('at 1280 px a vote that changes the look leaves the voter on Governance, th
     await press(review.locator('wa-button.efs-poll-send'));
 
     // The vote changed the look (Paper leads); the voter stays on the poll and sees it counted,
-    // then what it did, linked to Paper's settings file.
+    // then what it did: the look is said, never a link (it shows where it applies). The box is
+    // those two lines; the transaction is under About.
     const outcome = poll.locator('.efs-poll-outcome');
     await expect(outcome).toContainText('Your vote is counted.');
-    await expect(outcome.locator('.efs-poll-effect a')).toHaveText(
+    await expect(outcome.locator('.efs-poll-effect')).toHaveText(
       /^This folder's look is now \W*Paper\W*\.$/,
     );
-    await expect(outcome.locator('.efs-poll-effect a')).toHaveAttribute('href', /~efs\/v\//);
+    await expect(outcome.locator('.efs-poll-effect a, .efs-poll-effect button')).toHaveCount(0);
+    await expect(outcome.locator('.efs-tx')).toHaveCount(0);
+    await expect(poll.locator('details.efs-poll-about .efs-poll-tx .efs-tx')).toHaveCount(1);
     await expect(paper.locator('.efs-poll-count')).toHaveText(/^\W*2\W* votes, \W*\d+\W*%$/);
     await expect(paper.locator('.efs-poll-leading')).toHaveText('Leading');
     await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
