@@ -277,6 +277,19 @@ export class EfsFilesWiki extends EfsElement {
    * a third of its pane (or all of it, when it is shorter): the browser's own clipping says how
    * much shows (an IntersectionObserver, read once). No smooth scroll under prefers-reduced-motion.
    */
+  /**
+   * Focuses the line that says what the front page is (the Selected item's "The front page is now
+   * …" brought the Wiki forward): scrolled into view, then focused, once it is drawn.
+   */
+  focusFront(): void {
+    void this.updateComplete.then(() => {
+      const line = this.querySelector<HTMLElement>('.efs-front-line');
+      if (!line) return;
+      line.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+      line.focus({ preventScroll: true });
+    });
+  }
+
   #showArea(): void {
     const area = this.querySelector('efs-files-folder-view');
     if (!area) return;
@@ -573,7 +586,7 @@ export class EfsFilesWiki extends EfsElement {
     if (front.show === 'page') {
       const pageLink = link({ kind: 'revision', recordId: front.winner.target as never });
       const question = html`<span translate="no" dir="auto">${front.winner.question}</span>`;
-      return html`<p class="efs-front-line" data-front=${state} role="status">
+      return html`<p class="efs-front-line" data-front=${state} role="status" tabindex="-1">
         ${t('files.wiki.front.chosen', { label: front.winner.label })}
         ${this.#pollLink(s, 'front-page', question, 'efs-front-poll')}
         <span aria-hidden="true">·</span>
@@ -601,7 +614,7 @@ export class EfsFilesWiki extends EfsElement {
         : front.why === 'page-unreadable'
           ? t('files.wiki.front.pageUnreadable', { label: front.winner.label })
           : t('files.wiki.front.pollUnreadable');
-    return html`<p class="efs-quiet efs-front-line" data-front=${state} role="status">
+    return html`<p class="efs-quiet efs-front-line" data-front=${state} role="status" tabindex="-1">
       ${why} ${front.why === 'plain' ? nothing : seePoll}
     </p>`;
   }

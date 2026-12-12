@@ -50,7 +50,11 @@ describe('tieLine', () => {
       values: { label: 'Paper' },
     });
     expect(tieLine('no-votes', 'Paper', true)?.id).toBe('files.poll.noVotes.applies');
-    expect(en['files.poll.tied.applies']).toMatch(/^Tied: .* applies, as the earlier choice\.$/);
+    // Never "the community chose": the rule, then the choice it gives.
+    expect(en['files.poll.tied.applies']).toMatch(/^Tied: the first listed applies \(.*\)\.$/);
+    expect(en['files.poll.noVotes.applies']).toMatch(
+      /^No votes yet: the first listed applies \(.*\)\.$/,
+    );
   });
   it('a plain poll’s leader only leads', () => {
     expect(tieLine('tie', 'Paper', false)?.id).toBe('files.poll.tied.leads');

@@ -16,6 +16,7 @@ import type { AppHost } from '../../shell/apps.ts';
 import { html, nothing } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
+import { PollCounts } from './poll-counts.ts';
 import type { SettingOutcome } from './poll-model.ts';
 import { POLL_SUFFIX, type PollDecides, SETTING_POLLS } from './polls.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
@@ -89,6 +90,11 @@ export interface SelectedContext {
   decided(decides: PollDecides, outcome: SettingOutcome | undefined, mine: boolean): void;
   /** Where comment threads are read and planned (thread-source.ts). */
   readonly threads: ThreadSourceLoader | undefined;
+  /**
+   * Brings the Wiki pane forward and focuses its front page's line (slice 2: a front-page poll's
+   * "The front page is now …" goes there, never away). Absent: the line is plain words.
+   */
+  showWiki?(): void;
 }
 
 /**
@@ -157,7 +163,29 @@ export const POLL_TYPE: DataType = {
     row.target?.kind === 'file' &&
     row.name.endsWith(POLL_SUFFIX) &&
     row.name.length > POLL_SUFFIX.length,
-  row: (entry, ctx) => ctx.standard(entry),
+  // Its own row (poll-row.ts): the question, what it sets and the votes, the leader, who can vote
+  // and your vote, read through the place's one count read for all its polls (poll-counts.ts).
+  row: (entry, ctx) => {
+    const { row } = entry;
+    if (row.target?.kind !== 'file') return ctx.standard(entry);
+    const decides = SETTING_POLLS.find((s) => s.name === row.name)?.decides;
+    const counts = ctx.services.service('poll-counts', (scope) => new PollCounts(scope));
+    return html`<li class="efs-entry efs-poll-entry" data-kind="poll">
+      <efs-files-poll-row
+        .host=${ctx.host}
+        .efs=${ctx.efs}
+        .counts=${counts}
+        .file=${row.target}
+        .lens=${ctx.lensFor(row.author)}
+        .name=${row.name}
+        .decides=${decides}
+        .selected=${ctx.selected}
+        .onSelect=${() => ctx.select()}
+      ></efs-files-poll-row>
+    </li>`;
+  },
+  // The panel shows the outcome and never feeds a folder setting (PM 2026-12-12): the place's own
+  // setting reader does.
   selected: (entry, ctx) => {
     const { row } = entry;
     if (row.target?.kind !== 'file') return nothing;
@@ -173,12 +201,8 @@ export const POLL_TYPE: DataType = {
       .decides=${decides}
       .folder=${ctx.folder}
       .threads=${ctx.threads}
+      .showWiki=${ctx.showWiki ? () => ctx.showWiki?.() : undefined}
       data-decides=${decides ?? nothing}
-      .onOutcome=${
-        decides !== undefined
-          ? (next: SettingOutcome | undefined, mine: boolean) => ctx.decided(decides, next, mine)
-          : undefined
-      }
     ></efs-files-poll>`;
   },
   // The leading choice's picture when its choices are pictures or looks, else what it sets.

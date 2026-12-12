@@ -18,6 +18,7 @@ import {
   pollRow,
   readerConfigs,
   reviewWhat,
+  rulesLine,
   sameOutcome,
   sendOutcome,
   sendsWherePlanned,
@@ -263,6 +264,20 @@ describe('totalLine: how many voted, said as people only on a verified-humans ga
     });
     expect(totalLine(test, 3)).toEqual({ id: 'files.poll.total', values: { count: 3 } });
     expect(en['files.poll.total']).not.toMatch(/human/);
+  });
+});
+
+describe('rulesLine: beside the vote, who it counts for, public, changeable', () => {
+  it('a verified round; a test poll says its votes are not people; none when unknown', () => {
+    expect(rulesLine({ label: 'VERIFIED_HUMANS', currentGeneration: true } as never)).toBe(
+      'files.poll.rules.verified',
+    );
+    expect(rulesLine({ label: 'TEST' } as never)).toBe('files.poll.rules.test');
+    expect(rulesLine({ label: 'CUSTOM' } as never)).toBe('files.poll.rules.custom');
+    expect(rulesLine({ label: 'UNKNOWN', reason: { code: 'X' } } as never)).toBeUndefined();
+    expect(en['files.poll.rules.test']).toMatch(/not people/);
+    for (const id of ['verified', 'test', 'custom'] as const)
+      expect(en[`files.poll.rules.${id}`]).toMatch(/Public\. You can change or withdraw it\.$/);
   });
 });
 

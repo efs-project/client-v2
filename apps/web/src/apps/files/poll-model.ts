@@ -321,6 +321,24 @@ export function gateSentence(gate: GateLabel): MessageId | undefined {
   return gate.label === 'CUSTOM' || gate.label === 'UNKNOWN' ? gateCopy(gate).line : undefined;
 }
 
+/**
+ * The one line beside the vote action, by the SDK's gate label (PM working rulings, 2026-12-12):
+ * who a vote counts for, that it is public, and that it can be changed or withdrawn. A test poll
+ * says its votes are not people. None for UNKNOWN: who may vote couldn't be read.
+ */
+export function rulesLine(gate: GateLabel): MessageId | undefined {
+  switch (gate.label) {
+    case 'VERIFIED_HUMANS':
+      return 'files.poll.rules.verified';
+    case 'TEST':
+      return 'files.poll.rules.test';
+    case 'CUSTOM':
+      return 'files.poll.rules.custom';
+    case 'UNKNOWN':
+      return undefined;
+  }
+}
+
 /** What the page offers the connected account, from its eligibility as the SDK read it. */
 export interface VoterOffer {
   /** Vote and Change: never for an account the gate refuses (the plan would refuse it too). */

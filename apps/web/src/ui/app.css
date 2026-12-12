@@ -1545,7 +1545,6 @@ efs-files-folder-view {
 /* A poll in the Selected item pane (poll.ts, slice 2): the kind line, the question as its heading,
    what the winner does, then the choices as large rows. Calm and roomy, one accent (the brand
    fill), app tokens only, so a theme reaches it; no card inside the pane's own surface. */
-.efs-poll-kind,
 .efs-poll-does,
 .efs-poll-total,
 .efs-poll-decided,
@@ -1554,10 +1553,33 @@ efs-files-folder-view {
   margin: 0;
 }
 
-.efs-poll-kind {
-  color: var(--wa-color-text-quiet);
-  font-size: var(--wa-font-size-s);
-  overflow-wrap: anywhere;
+.efs-poll-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--wa-space-2xs) var(--wa-space-s);
+}
+
+/* A button that reads as a link: an action in a sentence that goes nowhere (it brings a pane
+   forward), so it is never an <a>. */
+button.efs-link-button {
+  block-size: auto;
+  padding: 0;
+  white-space: normal;
+  vertical-align: baseline;
+  border: 0;
+  background: none;
+  color: var(--wa-color-text-link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+button.efs-link-button:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
 }
 
 .efs-poll-title {
@@ -1664,6 +1686,100 @@ efs-files-folder-view {
   color: var(--wa-color-success-on-quiet);
 }
 
+/* A poll's row in the Data pane (poll-row.ts): one press selects it. The icon spans the lines;
+   each line has its height from the first frame, so the counts arriving move nothing. */
+.efs-entry.efs-poll-entry {
+  display: block;
+  padding-block: 0;
+}
+
+efs-files-poll-row {
+  display: block;
+}
+
+button.efs-poll-row {
+  display: grid;
+  align-items: start;
+  justify-content: stretch;
+  block-size: auto;
+  white-space: normal;
+  border-radius: 0;
+  vertical-align: baseline;
+  grid-template-columns: var(--wa-space-xl) minmax(0, 1fr);
+  gap: var(--wa-space-3xs) var(--wa-space-s);
+  inline-size: 100%;
+  padding-block: var(--wa-space-s);
+  padding-inline: var(--wa-space-xs);
+  border: 0;
+  border-inline-start: var(--wa-border-width-l) solid transparent;
+  background: none;
+  color: var(--wa-color-text-normal);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.efs-poll-row:hover {
+  background-color: var(--wa-color-neutral-fill-quiet);
+}
+
+button.efs-poll-row:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: calc(-1 * var(--wa-focus-ring-width));
+}
+
+button.efs-poll-row[aria-current="true"] {
+  border-inline-start-color: var(--wa-color-brand-fill-loud);
+  background-color: var(--wa-color-brand-fill-quiet);
+}
+
+.efs-poll-row-icon {
+  grid-row: span 2;
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-l);
+  line-height: var(--wa-line-height-condensed);
+}
+
+.efs-poll-row-title {
+  font-weight: var(--wa-font-weight-semibold);
+  line-height: var(--wa-line-height-condensed);
+  overflow-wrap: anywhere;
+}
+
+.efs-poll-row-placeholder {
+  color: var(--wa-color-text-quiet);
+  font-weight: var(--wa-font-weight-normal);
+}
+
+.efs-poll-row-details {
+  grid-column: 2;
+  display: grid;
+  gap: var(--wa-space-3xs);
+  font-size: var(--wa-font-size-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.efs-poll-row-details > * {
+  min-block-size: calc(1em * var(--wa-line-height-normal));
+  overflow-wrap: anywhere;
+}
+
+.efs-poll-row-file,
+.efs-poll-row-sets {
+  color: var(--wa-color-text-quiet);
+}
+
+.efs-poll-row-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--wa-space-s);
+}
+
+.efs-poll-row-gate {
+  margin-inline-start: 0;
+}
+
 /* The verified-human mark beside a name (apps/files/human-mark.ts). Its slot is the icon's size
    (user-check is 1.25 by 1) whether or not it fills, and never breaks from the name, so the line
    doesn't move when the answer arrives. The icon is a non-text indicator (WCAG 1.4.11): the
@@ -1713,10 +1829,12 @@ efs-files-folder-view {
 .efs-poll-choice {
   display: grid;
   margin: 0;
+  /* The label gets the row's full width; the count's line ends with the one action. */
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    "head act"
-    "tally count";
+    "head head"
+    "tally tally"
+    "count act";
   align-items: center;
   gap: var(--wa-space-xs) var(--wa-space-m);
   padding-block: var(--wa-space-m);
@@ -1764,7 +1882,6 @@ a.efs-poll-label:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--wa-space-2xs);
-  min-block-size: var(--wa-form-control-height);
   color: var(--wa-color-text-normal);
   font-size: var(--wa-font-size-s);
   font-weight: var(--wa-font-weight-semibold);
@@ -1778,7 +1895,10 @@ a.efs-poll-label:hover {
 
 .efs-poll-count {
   grid-area: count;
-  justify-self: end;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--wa-form-control-height);
   color: var(--wa-color-text-quiet);
   font-size: var(--wa-font-size-s);
   white-space: nowrap;

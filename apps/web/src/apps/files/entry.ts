@@ -17,6 +17,7 @@ import type {
   TabDefault,
   ViewDescriptor,
 } from '../../shell/apps.ts';
+import { PANE_REVEAL_EVENT } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
@@ -130,6 +131,12 @@ interface Shared {
   readonly pollAsked: Signal.State<
     { readonly decides: PollDecides; readonly seq: number } | undefined
   >;
+  /**
+   * Moves each time the Selected item asks for the Wiki (a front-page poll's "The front page is
+   * now …", PM 2026-12-12): the Wiki comes forward (its tab in front where it is one) and its front
+   * page's line takes focus. Never a navigation.
+   */
+  readonly wikiAsked: Signal.State<number>;
   /** The folder page on screen, when it is a folder (a shared path counts; a tag's list doesn't). */
   readonly folderPage: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined>;
   /**
@@ -182,6 +189,20 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
     shared.nav.rememberName(row.target.subject, row.name);
     host.openLink(withView(fileLink(s.folder, row.name, row.target.subject), GOVERNANCE_VIEW.id));
   };
+  // Brought into sight because the Selected item asked for it (wikiAsked): its front page's line
+  // takes focus. Brought into sight for another reason (the person's own vote changed the look),
+  // focus stays where it is.
+  let focused = shared.wikiAsked.get();
+  element.addEventListener(
+    PANE_REVEAL_EVENT,
+    () => {
+      const asked = shared.wikiAsked.get();
+      if (asked === focused) return;
+      focused = asked;
+      element.focusFront();
+    },
+    { signal: scope.signal },
+  );
   element.start(scope);
   return element;
 }
@@ -387,6 +408,7 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
             decided: (decides, next, mine) =>
               decide(shared.settings, parentKey(selected.folder), decides, next, mine),
             threads: loadThreadSource,
+            showWiki: () => shared.wikiAsked.set(shared.wikiAsked.get() + 1),
           })
         : element;
     const own = out !== element;
@@ -516,6 +538,7 @@ export const entry: AppEntry = {
       pollAsked: state<{ readonly decides: PollDecides; readonly seq: number } | undefined>(
         undefined,
       ),
+      wikiAsked: state(0),
       folderPage: computed(() => {
         const s = shown.get();
         return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
@@ -587,6 +610,17 @@ export const entry: AppEntry = {
         }
       });
     }
+    // The Selected item asked for the Wiki (wikiAsked): it comes forward wherever it is, even from
+    // the tab in front of its pane (no `from`), and its element is told (it focuses its line).
+    let wikiSeen = shared.wikiAsked.get();
+    effect(scope, () => {
+      const asked = shared.wikiAsked.get();
+      if (asked === wikiSeen) return;
+      wikiSeen = asked;
+      revealSeq += 1;
+      const seq = revealSeq;
+      queueMicrotask(() => reveal.set({ view: 'wiki', seq }));
+    });
     // Whether the folder on screen has a Wiki: its README, or the front page its poll chose.
     const parts = computed<FolderParts>(() => {
       const s = shown.get();
