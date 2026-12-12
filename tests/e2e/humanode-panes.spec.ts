@@ -11,7 +11,7 @@
 // Live only until their transcripts are recorded (the lead records them): replay skips a case whose
 // transcript doesn't exist yet.
 
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
@@ -31,6 +31,14 @@ const FILE_LINK = 'client-humanode-file-link-390';
 const VOTE = 'client-humanode-vote-1280';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
+
+/** EFS_POLL_SHOTS=<dir>: screenshots of the poll before and after the vote go there. */
+const SHOTS = process.env.EFS_POLL_SHOTS;
+async function shot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+}
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -159,14 +167,34 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
       hasText: 'Which theme should the Humanode library use?',
     });
     const paper = poll.locator('.efs-poll-choice[data-index="2"]');
-    await expect(paper.locator('.efs-poll-count')).toHaveText(/^\W*1 vote\W*$/);
+    await expect(paper.locator('.efs-poll-count')).toHaveText(/^1 vote, \W*\d+\W*%$/);
+    // The seed's tie: one "Leading", and one line naming the choice that applies and why.
+    await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
+    await expect(poll.locator('.efs-poll-decided')).toHaveText(
+      /^Tied: \W*Dawn gradient\W* applies, as the earlier choice\.$/,
+    );
+    await shot(page, 'poll-before-vote-1280');
     await press(paper.locator('wa-button.efs-poll-vote'));
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
     await press(review.locator('wa-button.efs-poll-send'));
 
-    // The vote changed the look (Paper leads); the voter stays on the poll and sees it counted.
-    await expect(paper.locator('.efs-poll-count')).toHaveText(/^\W*2 votes\W*$/);
+    // The vote changed the look (Paper leads); the voter stays on the poll and sees it counted,
+    // then what it did, linked to Paper's settings file.
+    const outcome = poll.locator('.efs-poll-outcome');
+    await expect(outcome).toContainText('Your vote is counted.');
+    await expect(outcome.locator('.efs-poll-effect a')).toHaveText(
+      /^This folder's look is now \W*Paper\W*\.$/,
+    );
+    await expect(outcome.locator('.efs-poll-effect a')).toHaveAttribute('href', /~efs\/v\//);
+    await expect(paper.locator('.efs-poll-count')).toHaveText(/^\W*2\W* votes, \W*\d+\W*%$/);
+    await expect(paper.locator('.efs-poll-leading')).toHaveText('Leading');
+    await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
+    await expect(poll.locator('.efs-poll-decided')).toHaveCount(0);
+    // Two marks for Paper, the last one the voter's, ringed.
+    await expect(paper.locator('.efs-tally-mark')).toHaveCount(2);
+    await expect(paper.locator('.efs-tally-mark').last()).toHaveAttribute('data-mine', '');
+    await shot(page, 'poll-after-vote-1280');
     await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Paper/);
     await settled(page);
     await expect(poll).toBeVisible();
