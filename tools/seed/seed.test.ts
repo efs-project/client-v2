@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseSeed } from './content.ts';
+import { adoptedPast } from './engine.ts';
 import type { StepRecord } from './progress.ts';
 import {
   backUpState,
@@ -333,6 +334,34 @@ describe('the funding guard before sending (PM 2026-12-10)', () => {
   });
 });
 
+describe('already superseded adoption', () => {
+  const basis = { blockNumber: 8n, blockHash: '0xabc' };
+  it('stops when the path from the planner’s newer HEAD cannot be read', async () => {
+    await expect(
+      adoptedPast(
+        'adopt',
+        'newer',
+        'base',
+        async () => ({ status: 'UNKNOWN' }),
+        async () => {},
+      ),
+    ).rejects.toThrow(/UNKNOWN/);
+  });
+  it('waits for the actual proof block, not just the earlier plan', async () => {
+    await expect(
+      adoptedPast(
+        'adopt',
+        'newer',
+        'base',
+        async () => ({ status: 'PRESENT', file: { parent: 'base' }, basis }),
+        async (at) => {
+          if (at.blockNumber === 8n) throw new Error('block 8 not final');
+        },
+      ),
+    ).rejects.toThrow(/block 8 not final/);
+  });
+});
+
 describe('backUpState (FIX 1)', () => {
   it('copies the state folder aside, dated, folders 700 and files 600, and leaves it as it was', async () => {
     const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync, rmSync } =
@@ -344,12 +373,17 @@ describe('backUpState (FIX 1)', () => {
       const state = join(root, 'state');
       mkdirSync(join(state, 'journal-a', 'sequences'), { recursive: true, mode: 0o755 });
       writeFileSync(join(state, 'progress.json'), '{"steps":{}}', { mode: 0o644 });
-      writeFileSync(join(state, 'journal-a', 'sequences', 's.json'), '{"x":1}', { mode: 0o644 });
+      const record = `0x${'a'.repeat(64)}.json`;
+      writeFileSync(join(state, 'journal-a', 'sequences', record), '{"x":1}', { mode: 0o644 });
+      writeFileSync(join(state, 'journal-a', 'sequences', 'alias.json'), 'unrelated');
+      writeFileSync(join(state, 'stray.key'), 'unrelated');
+      mkdirSync(join(state, '..keys'));
+      writeFileSync(join(state, '..keys', 'a.key'), 'unrelated');
 
       const at = backUpState(state, new Date('2026-12-12T03:41:05.123Z'));
       expect(at).toBe(join(`${state}.backups`, '2026-12-12T03-41-05-123Z'));
       expect(readFileSync(join(at as string, 'progress.json'), 'utf8')).toBe('{"steps":{}}');
-      expect(readFileSync(join(at as string, 'journal-a', 'sequences', 's.json'), 'utf8')).toBe(
+      expect(readFileSync(join(at as string, 'journal-a', 'sequences', record), 'utf8')).toBe(
         '{"x":1}',
       );
       const modes: string[] = [];

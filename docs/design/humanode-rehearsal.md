@@ -354,6 +354,11 @@ is the final word (below). Messages are abbreviated here:
 | `activation.capabilities … no native read-set guard` | The deployment document is not for an execution set with the read-set guard (capability b0). Without it, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head (or lags behind it) can still land, on a chain it never saw, so a record could be sent twice. Other stale saves are refused only late, as reverted transactions with their gas spent. The stop, `--plan` and a run with the flag all print this. | Check that `--deployment` is the network's current document. Pass `--without-read-set-guard` only if that is known and accepted. |
 | `Curator X … holds … but needs … (Priced at P gwei a gas: …)` | The funding check failed, at the price it names: the higher of the node's price and the document's fixed fee, read on every run because Humanode's fee is not constant. | Fund the curator. Only the steps still to send are counted. |
 
+**Interrupted saves.** Keep the original pack and progress together. If a step's content changed,
+or a curator has an unmatched open save, the seed stops before sending. Restore the matching
+progress and pack or review that save before continuing. A journal entry alone cannot authorize a
+resend. `--plan` reconciles a copy in memory; a complete but unfinalized step is still outstanding.
+
 **The chain is the record.** If `progress.json` is lost, or the journals too, run the same command
 again. Before pricing anything, the seed reads the chain; it signs and sends nothing. For each step
 the planner says this curator already has, it proves the entry is this step's product:
@@ -369,9 +374,11 @@ It prints what it proved under `Read from the chain first (nothing sent)`, and t
 counts only the steps after that. The run then proves them again, records the chain's ids, and goes
 on.
 
-**Backups.** Every run that may send first copies the state folder to
+**Backups.** Every run that may send first copies only `progress.json` and the SDK's attempt and
+sequence records for curators A and B to
 `<state>.backups/<UTC time>/` (folders mode 700, files mode 600) and prints where. Keys never go in
-the state folder: a `--key-file` inside it is refused. To see a run as it was, read the copy. To go
+the state folder or backups: a `--key-file` or demo key directory inside either is refused,
+including symlink aliases. To see a run as it was, read the copy. To go
 back to it, stop any run, move the state folder aside, and copy the backup in its place. Copies are
 never pruned: delete old ones by hand once a seed is complete.
 
