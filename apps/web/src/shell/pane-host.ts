@@ -264,7 +264,9 @@ export class EfsPaneHost extends EfsElement {
     const descriptor = this.views.get(view);
     if (!descriptor) return nothing;
     const element = this.#element(view);
-    const title = this.translator.t(descriptor.title);
+    const named = descriptor.label?.get();
+    const title = named ?? this.translator.t(descriptor.title);
+    const titleClass = descriptor.label ? 'efs-pane-title wa-visually-hidden' : 'efs-pane-title';
     const actions = element ? descriptor.headerActions?.(element) : undefined;
     const shown =
       actions === undefined || actions === null || actions === nothing
@@ -273,11 +275,13 @@ export class EfsPaneHost extends EfsElement {
             ${actions}
           </div>`;
     const head = tabbed
-      ? html`<h2 class="efs-pane-title">${title}</h2>${shown}`
-      : html`<div class="wa-split wa-gap-s efs-pane-head">
-          <h2 class="efs-pane-title">${title}</h2>
-          ${shown}
-        </div>`;
+      ? html`<h2 class=${titleClass}>${title}</h2>${shown}`
+      : descriptor.label && shown === nothing
+        ? html`<h2 class=${titleClass}>${title}</h2>`
+        : html`<div class="wa-split wa-gap-s efs-pane-head">
+            <h2 class=${titleClass}>${title}</h2>
+            ${shown}
+          </div>`;
     return html`<div class="efs-pane" data-view=${view} data-role=${this.#role(view)}>
       ${head}
       <div class="efs-pane-body">${element}</div>

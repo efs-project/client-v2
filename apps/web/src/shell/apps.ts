@@ -70,6 +70,12 @@ export interface ViewDescriptor {
    * (shell/pane-widths.ts). Default `reading`.
    */
   readonly role?: PaneRole;
+  /**
+   * The pane's name for assistive tech, when it says more than `title` ("Selected item: README.md"):
+   * the pane's heading then reads it, and is not shown (the view shows its own visible heading).
+   * The tab, where the pane is one, keeps `title`.
+   */
+  readonly label?: ReadonlySignal<string | undefined>;
   /** Creates the view's element. Called once per pane; the element lives in `scope`. */
   create(scope: OwnerScope): HTMLElement;
   /**

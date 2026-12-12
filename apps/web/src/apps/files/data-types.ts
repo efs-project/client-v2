@@ -11,6 +11,7 @@
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FileRef, FolderRow, ParentRef } from '@efs/sdk/files';
+import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { html, nothing } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
@@ -36,8 +37,30 @@ export interface CreateAction {
   readonly icon: AppIcon;
 }
 
+/**
+ * What the rows of one place share, created once per place listed (a new place, or a new reader
+ * session, starts afresh; the old one's scope is disposed): one count read for all of a folder's
+ * polls, say. A type asks by a key of its own; the first ask creates it, every later one at the
+ * same place gets the same object.
+ */
+export interface PlaceServices {
+  service<T>(key: string, create: (scope: OwnerScope) => T): T;
+}
+
 /** What a type draws a row with, in the Data pane. */
 export interface RowContext {
+  readonly host: AppHost;
+  /** The reader session, once it is open. */
+  readonly efs: Efs | undefined;
+  /** The place the row is listed at, and its key (navigation.ts parentKey). */
+  readonly folder: ParentRef;
+  readonly place: string;
+  /** The Lens an entry by `author` is read in at this place (pollLens); undefined: no session. */
+  lensFor(author: string): Lens | undefined;
+  /** Selects the entry: opens it in the Selected item pane, in the View in use. */
+  select(): void;
+  /** What the place's rows share (PlaceServices). */
+  readonly services: PlaceServices;
   /**
    * The Data pane's standard row for an entry: its open link (a file's or a folder's), name, kind
    * word, size, and the person's own actions (select, rename, move, remove, tag).
@@ -79,6 +102,8 @@ export type Thumbnail =
 
 /** What a type finds a thumbnail with, beyond the entry's own row. */
 export interface ThumbnailContext {
+  /** What the place's rows share (a poll's counts, for its leader): absent outside a listing. */
+  readonly services?: PlaceServices;
   /** A folder's thumbnail property (an image file), once properties are read (slice 3). */
   folderThumbnail?(entry: DataEntry): FileRef | undefined;
   /** A poll's leading choice, when its choices are pictures (or looks): its picture (slice 2). */
@@ -98,6 +123,11 @@ export interface DataType {
   row(entry: DataEntry, ctx: RowContext): unknown;
   /** Draws an entry in the Selected item pane. */
   selected(entry: DataEntry, ctx: SelectedContext): unknown;
+  /**
+   * It draws its Selected item itself (not the general Preview): a link to one waits for its entry
+   * to be listed instead of opening the Preview meanwhile.
+   */
+  readonly ownSelected?: true;
   /** Its thumbnail: in Data rows, the Selected item's heading, beside a folder's name. */
   thumbnail(entry: DataEntry, ctx: ThumbnailContext): Thumbnail;
   /** What it offers to make, in the create menu of a View it is shown in. */
@@ -121,6 +151,7 @@ export const POLL_TYPE: DataType = {
   label: 'files.kind.poll',
   icon: 'check-to-slot',
   home: 'governance',
+  ownSelected: true,
   recognises: (row) =>
     row.kind === 'file' &&
     row.target?.kind === 'file' &&
@@ -244,7 +275,11 @@ export const FILE_TYPE = fileType(
   'files.kind.file',
   'file',
   (row) => row.kind === 'file' && row.target?.kind === 'file',
-  [{ id: 'text', label: 'files.new.textFile', icon: 'file' }, UPLOAD],
+  [
+    { id: 'text', label: 'files.new.textFile', icon: 'file' },
+    { id: 'readme', label: 'files.overview.readmeWrite', icon: 'file' },
+    UPLOAD,
+  ],
 );
 
 /** Anything else (an `other` or `invalid` entry): shown, never opened as something it isn't. */
@@ -273,6 +308,11 @@ export const DATA_TYPES: readonly DataType[] = [
 /** The type of an entry: the first that recognises it. */
 export function typeOf(row: FolderRow, types: readonly DataType[] = DATA_TYPES): DataType {
   return types.find((t) => t.recognises(row)) ?? OTHER_TYPE;
+}
+
+/** The type a file entry by this name would be (a link that names an entry not yet listed). */
+export function typeOfName(name: string, types: readonly DataType[] = DATA_TYPES): DataType {
+  return typeOf({ kind: 'file', name, target: { kind: 'file' } } as unknown as FolderRow, types);
 }
 
 /** A place's rows as entries, in the listing's order. */

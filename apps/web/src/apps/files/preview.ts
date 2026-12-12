@@ -158,8 +158,14 @@ export class EfsFilesPreview extends EfsElement {
     composer: { attribute: false },
     tagEdits: { attribute: false },
     openTag: { attribute: false },
+    headed: { attribute: false },
   };
   declare host: AppHost;
+  /**
+   * True while the Selected item pane draws the item's own heading (its name and kind) above the
+   * Preview: the Preview leaves out its name then, so it isn't said twice.
+   */
+  declare headed: ReadonlySignal<boolean> | undefined;
   /** Moves each time a tag save from this tab settles: the file's Tags read again. */
   declare tagEdits: ReadonlySignal<number> | undefined;
   /** Opens a tag's own list (the plain tag for one word). */
@@ -1523,7 +1529,7 @@ export class EfsFilesPreview extends EfsElement {
     const name = file ? this.nav?.nameFor(file.file) : undefined;
     return html`<div class="wa-stack wa-gap-2xs efs-preview-head">
       ${
-        name
+        name && !this.headed?.get()
           ? html`<h3 class="efs-preview-title" translate="no" dir="auto">
               ${visible(labelParts(name), t)}
             </h3>`

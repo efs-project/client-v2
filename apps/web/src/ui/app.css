@@ -45,7 +45,7 @@ efs-shell {
 
 /* ---------- shell ---------- */
 .efs-page {
-  --menu-width: 18rem;
+  --menu-width: 15rem;
 }
 
 .efs-page[view="mobile"] {

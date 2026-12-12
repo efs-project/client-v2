@@ -31,8 +31,13 @@ export interface DataViewSpec {
    * (Files). Either way it never shows a type homed elsewhere, unless the person asked (`also`).
    */
   readonly picks: { readonly types: readonly DataTypeId[] } | 'unhomed';
-  /** A narrower choice within those (Media: files whose names say image, audio or video). */
+  /** A narrower choice within those. */
   narrow?(entry: DataEntry): boolean;
+  /**
+   * What it lists: the place's own entries (the default), or what people have tagged at the place
+   * (Tagged: a shared path's tag list, offered only where the place has one).
+   */
+  readonly source?: 'entries' | 'tagged';
   readonly layout: DataLayout;
   /** What it says with no entry to show. */
   readonly empty: MessageId;
@@ -51,7 +56,7 @@ export const FILES_VIEW: DataViewSpec = {
   picks: 'unhomed',
   layout: 'rows',
   empty: 'files.views.files.empty',
-  creates: ['folder', 'text', 'upload'],
+  creates: ['folder', 'text', 'readme', 'upload'],
 };
 
 /** Governance: the place's polls. */
@@ -75,8 +80,25 @@ export const MEDIA_VIEW: DataViewSpec = {
   creates: ['upload'],
 };
 
+/** Tagged: what people have tagged at a shared path (its tag list, as it was below Files). */
+export const TAGGED_VIEW: DataViewSpec = {
+  id: 'tagged',
+  label: 'files.views.tagged',
+  icon: 'tag',
+  picks: { types: [] },
+  source: 'tagged',
+  layout: 'rows',
+  empty: 'files.views.tagged.empty',
+  creates: [],
+};
+
 /** The built-in Views, in button order; the first is the default. */
-export const DATA_VIEWS: readonly DataViewSpec[] = [FILES_VIEW, GOVERNANCE_VIEW, MEDIA_VIEW];
+export const DATA_VIEWS: readonly DataViewSpec[] = [
+  FILES_VIEW,
+  GOVERNANCE_VIEW,
+  MEDIA_VIEW,
+  TAGGED_VIEW,
+];
 
 /** The home View of a type: its own, else the first View that picks the unhomed (Files). */
 export function homeOf(type: DataType, views: readonly DataViewSpec[] = DATA_VIEWS): DataViewId {
@@ -126,6 +148,8 @@ export function createsOf(
     .flatMap((t) => t.creates)
     .filter((c, i, list) => list.findIndex((d) => d.id === c.id) === i);
   if (!view.creates) return all;
+  // An action no type offers is the View's own ("Write a README" in Files).
+  if (view.creates.length === 0) return [];
   return view.creates.flatMap((id) => all.filter((c) => c.id === id));
 }
 

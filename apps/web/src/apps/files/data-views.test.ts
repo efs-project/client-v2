@@ -8,6 +8,7 @@ import {
   GOVERNANCE_VIEW,
   homedElsewhere,
   MEDIA_VIEW,
+  TAGGED_VIEW,
   viewFromAddress,
   viewInAddress,
   visibleEntries,
@@ -87,12 +88,17 @@ describe('data views', () => {
     expect(names(GOVERNANCE_VIEW)).toEqual(['wiki.poll.json', 'lunch.poll.json']);
   });
 
+  it('Tagged shows none of the place’s entries (it lists what is tagged there)', () => {
+    expect(names(TAGGED_VIEW)).toEqual([]);
+  });
+
   it('Media shows the image, audio and video types', () => {
     expect(names(MEDIA_VIEW)).toEqual(['talk.mp4', 'logo.PNG']);
   });
 
   it('each View offers its own types’ create actions', () => {
-    expect(createsOf(FILES_VIEW).map((c) => c.id)).toEqual(['folder', 'text', 'upload']);
+    expect(createsOf(FILES_VIEW).map((c) => c.id)).toEqual(['folder', 'text', 'readme', 'upload']);
+    expect(createsOf(TAGGED_VIEW)).toEqual([]);
     expect(createsOf(GOVERNANCE_VIEW).map((c) => c.id)).toEqual(['poll']);
     expect(createsOf(MEDIA_VIEW).map((c) => c.id)).toEqual(['upload']);
   });
@@ -106,6 +112,6 @@ describe('data views', () => {
   });
 
   it('writes no View in the address for Files', () => {
-    expect(DATA_VIEWS.map((v) => viewInAddress(v))).toEqual([undefined, 'governance', 'media']);
+    expect(DATA_VIEWS.map((v) => viewInAddress(v))).toEqual([undefined, 'governance', 'media', 'tagged']);
   });
 });

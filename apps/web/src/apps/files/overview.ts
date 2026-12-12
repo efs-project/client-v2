@@ -54,8 +54,8 @@ export class EfsFilesOverview extends EfsElement {
   /** A tag or an address shown in Files instead of a folder: said in a line, no summary. */
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
   /**
-   * Under the Data pane's heading (the Overview pane is gone): only the site's home at the root
-   * and "Write a README" where the folder has none. No summary, no counts.
+   * Under the Data pane's View buttons (the Overview pane is gone): only the site's home at the
+   * realm root ("Write a README" is an item in Files' Add menu). No summary, no counts.
    */
   declare slim: boolean | undefined;
 
@@ -238,7 +238,7 @@ export class EfsFilesOverview extends EfsElement {
         const location = this.host.location.get();
         return this.#homeLine(location.kind === 'realm' && location.link === '');
       }
-      return html`${this.#homeLine(this.#isRoot(s))}${this.#writeAction(s)}`;
+      return this.#homeLine(this.#isRoot(s));
     }
     if (place) {
       return html`<p class="efs-quiet efs-overview-place">

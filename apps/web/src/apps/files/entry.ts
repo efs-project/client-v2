@@ -5,7 +5,7 @@
 // later. A pane with nothing to show isn't shown (`hidden`). Loaded lazily by the shell;
 // everything it starts belongs to the scope it is given.
 
-import type { ParentRef } from '@efs/sdk/files';
+import type { FolderRow, ParentRef } from '@efs/sdk/files';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type {
   AppEntry,
@@ -20,10 +20,11 @@ import type {
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
-import { nothing, render } from '../../ui/element.ts';
+import { html, nothing, render } from '../../ui/element.ts';
+import { appIcon } from '../../ui/icons.ts';
 import { type Composer, createComposer } from './compose.ts';
-import { type DataEntry, typeOf } from './data-types.ts';
-import { DATA_VIEWS, GOVERNANCE_VIEW } from './data-views.ts';
+import { type DataEntry, typeOf, typeOfName } from './data-types.ts';
+import { DATA_VIEWS, type DataViewSpec, GOVERNANCE_VIEW } from './data-views.ts';
 import type { EfsFilesDataViews } from './data-views-bar.ts';
 import { registerFilesElements } from './define.ts';
 import {
@@ -136,8 +137,20 @@ interface Shared {
    * the location row's view control (Everyone) both set it.
    */
   readonly topicView: Signal.State<TopicView>;
-  /** The Data View in use, in the address's `;view` (view-slot.ts). */
+  /** The Data View asked for, in the address's `;view` (view-slot.ts). */
   readonly views: ViewSlot;
+  /** The Data View in effect: the one asked for, or Files where it isn't offered here. */
+  readonly dataView: ReadonlySignal<DataViewSpec>;
+  /** The Views offered here: Tagged only where the place has a tag list (a shared path's). */
+  readonly offered: ReadonlySignal<readonly DataViewSpec[]>;
+  /** The place lists only what is tagged there (a tag the fold refused as a path). */
+  readonly tagOnly: ReadonlySignal<boolean>;
+  /** A one-word tag shows its word's page (rather than its own list). */
+  readonly wordPage: ReadonlySignal<boolean>;
+  /** What the Selected item is called, while one is shown (its entry's name, else its link's). */
+  readonly itemName: ReadonlySignal<string | undefined>;
+  /** The route names an entry of a type that draws itself, not listed yet: nothing is drawn. */
+  readonly waiting: ReadonlySignal<boolean>;
   /**
    * The Selected item, when the route's link is an entry the folder on screen lists: its type
    * draws it in the Selected item pane.
@@ -241,8 +254,8 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   box.className = 'efs-entries-host';
   const bar = document.createElement('efs-files-data-views') as EfsFilesDataViews;
   bar.host = host;
-  bar.views = DATA_VIEWS;
-  bar.current = shared.views.view;
+  bar.offered = shared.offered;
+  bar.current = shared.dataView;
   bar.choose = (v) => shared.views.setView(v);
   const head = document.createElement('efs-files-overview') as EfsFilesOverview;
   head.host = host;
@@ -256,7 +269,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   head.start(scope);
   const reader = settingReader(host, shared, scope);
   const list = document.createElement('efs-files-listing') as EfsFilesListing;
-  list.dataView = shared.views.view;
+  list.dataView = shared.dataView;
   list.host = host;
   list.nav = shared.nav;
   list.object = shared.object;
@@ -265,10 +278,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   // A tag is also a shared path (James's model, PM 2026-12-09): like an address, it lists its own
   // named entries here (like a folder), with what's tagged at it below. Only a tag whose words the
   // fold refused has no path: then the tag's list alone.
-  const tagged = computed(() => {
-    const p = shared.place.get();
-    return p?.status === 'topic' && !p.words;
-  });
+  const tagged = shared.tagOnly;
   list.suspended = tagged;
   // A shared path's sub-paths: raw (every author's), in their own group below its entries.
   const subpaths = document.createElement('efs-files-subpaths') as EfsFilesSubpaths;
@@ -284,10 +294,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   topic.plain = shared.plain;
   topic.view = shared.topicView;
   // A one-word tag is its word's page, unless its own list was asked for (plain).
-  const isWord = computed(() => {
-    const p = shared.place.get();
-    return p?.status === 'topic' && p.segments.length === 1 && shared.plain.get() !== p.canonical;
-  });
+  const isWord = shared.wordPage;
   topic.place = computed(() => {
     const p = shared.place.get();
     // Names under an address resolve to their own link (the object resolver): nothing lists here.
@@ -302,15 +309,17 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   word.plain = shared.plain;
   box.append(bar, head, list, subpaths, topic, word, reader);
   effect(scope, () => {
-    // The View buttons where the pane lists a place's own entries.
-    bar.hidden = tagged.get() || !shared.folderPage.get();
-    list.hidden = tagged.get();
-    // A shared path's sub-paths and what is tagged there are the place itself, shown with Files;
-    // another View shows only its own entries.
-    const ownView = !tagged.get() && shared.views.view.get().id !== DATA_VIEWS[0]?.id;
-    subpaths.hidden = ownView || subpaths.path.get() === undefined;
-    topic.hidden = ownView || topic.place.get() === undefined;
-    word.hidden = !isWord.get();
+    // A tag the fold refused as a path lists only what is tagged there: no Views, no entries.
+    // Elsewhere the pane shows only the View in effect: Tagged, what is tagged at the place; Files,
+    // the place's entries and its sub-paths; any other, only its own entries.
+    const only = tagged.get();
+    const view = shared.dataView.get();
+    const tagView = only || view.source === 'tagged';
+    bar.hidden = only || !shared.folderPage.get();
+    list.hidden = tagView;
+    subpaths.hidden = tagView || view.id !== DATA_VIEWS[0]?.id || subpaths.path.get() === undefined;
+    topic.hidden = !tagView || topic.place.get() === undefined;
+    word.hidden = !tagView || !isWord.get();
   });
   // Leaving the plain tag (another place, or none) ends it.
   effect(scope, () => {
@@ -339,7 +348,26 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   element.target = shared.link;
   const drawn = document.createElement('div');
   drawn.className = 'efs-selected-drawn';
-  box.append(element, drawn);
+  const heading = document.createElement('div');
+  heading.className = 'efs-selected-head';
+  element.headed = computed(() => shared.selected.get() !== undefined);
+  box.append(heading, element, drawn);
+  // The item's heading: its name, and its kind under it (its type's word). Only for a listed entry;
+  // anything else (a file opened by its object link, a new file) keeps the Preview's own.
+  effect(scope, () => {
+    const selected = shared.selected.get();
+    const t = host.translator.t.bind(host.translator);
+    heading.hidden = !selected;
+    render(
+      selected
+        ? html`<p class="efs-quiet efs-selected-kind">
+              ${appIcon(selected.entry.type.icon)} ${t(selected.entry.type.label)}
+            </p>
+            <h3 class="efs-selected-name" translate="no" dir="auto">${selected.entry.row.name}</h3>`
+        : nothing,
+      heading,
+    );
+  });
   // The Selected item's type draws it (data-types.ts): the Preview for a file or a folder, its
   // own for a type that has one (a poll). Nothing here knows which.
   effect(scope, () => {
@@ -362,7 +390,9 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
           })
         : element;
     const own = out !== element;
-    element.hidden = own;
+    // A link to an entry that draws itself (a poll) waits for it to be listed: no Preview meanwhile.
+    const waiting = !selected && shared.waiting.get();
+    element.hidden = own || waiting;
     drawn.hidden = !own;
     render(own ? out : nothing, drawn);
   });
@@ -435,6 +465,40 @@ export const entry: AppEntry = {
       queueMicrotask(() => plain.set(canonical));
     });
     const shown = state<ShownListing | undefined>(undefined);
+    // The place lists only what is tagged there; a one-word tag shows its word's page; and whether
+    // the place has a tag list at all (the Tagged View): as the Data pane shows them.
+    const tagOnly = computed(() => {
+      const p = place.get();
+      return p?.status === 'topic' && !p.words;
+    });
+    const wordPage = computed(() => {
+      const p = place.get();
+      return p?.status === 'topic' && p.segments.length === 1 && plain.get() !== p.canonical;
+    });
+    const tagList = computed(() => {
+      const p = place.get();
+      if (!p || tagOnly.get()) return false;
+      return wordPage.get() || !(p.status === 'home' && p.names.length > 0);
+    });
+    // The Selected item: the entry the route's link names, in the place listed (by its file, or by
+    // its name at a shared path before openObject has answered for a readable link).
+    const selectedEntry = computed(() => {
+      const s = shown.get();
+      if (s?.phase !== 'page' || notFolder(place.get())) return undefined;
+      const l = link.get();
+      let row: FolderRow | undefined;
+      if (l.status === 'target' && l.target.kind === 'file') {
+        const subject = l.target.subject.toLowerCase();
+        row = s.rows.find(
+          (r) => r.target?.kind === 'file' && r.target.subject.toLowerCase() === subject,
+        );
+      } else if (l.status === 'named' && l.parent && s.folder.kind === 'path') {
+        const here = s.folder.words.join('/');
+        if (l.parent.words.join('/') === here)
+          row = s.rows.find((r) => r.kind === 'file' && r.name === l.name);
+      }
+      return row ? { entry: { row, type: typeOf(row) }, folder: s.folder } : undefined;
+    });
     const shared: Shared = {
       nav,
       trail,
@@ -458,17 +522,31 @@ export const entry: AppEntry = {
       }),
       topicView: state<TopicView>(DEFAULT_TOPIC_VIEW),
       views: dataViews,
-      selected: computed(() => {
-        const l = link.get();
-        if (l.status !== 'target' || l.target.kind !== 'file') return undefined;
-        const s = shown.get();
-        if (s?.phase !== 'page' || notFolder(place.get())) return undefined;
-        const subject = l.target.subject.toLowerCase();
-        const row = s.rows.find(
-          (r) => r.target?.kind === 'file' && r.target.subject.toLowerCase() === subject,
-        );
-        return row ? { entry: { row, type: typeOf(row) }, folder: s.folder } : undefined;
+      dataView: computed(() => {
+        const v = dataViews.view.get();
+        return v.source === 'tagged' && !tagList.get() ? (DATA_VIEWS[0] ?? v) : v;
       }),
+      offered: computed(() => DATA_VIEWS.filter((v) => v.source !== 'tagged' || tagList.get())),
+      tagOnly,
+      wordPage,
+      itemName: computed(() => {
+        const l = link.get();
+        if (l.status === 'named') return l.name;
+        if (l.status !== 'target' || l.target.kind !== 'file') return undefined;
+        return selectedEntry.get()?.entry.row.name ?? nav.nameFor(l.target.subject);
+      }),
+      waiting: computed(() => {
+        if (selectedEntry.get()) return false;
+        const l = link.get();
+        const name =
+          l.status === 'named'
+            ? l.name
+            : l.status === 'target' && l.target.kind === 'file'
+              ? nav.nameFor(l.target.subject)
+              : undefined;
+        return name !== undefined && typeOfName(name).ownSelected === true;
+      }),
+      selected: selectedEntry,
     };
     // Whether a tag's (or an address's) list shows, with its view control: as `entries` decides
     // (not a one-word tag's word page, not an address with names below it).
@@ -556,6 +634,12 @@ export const entry: AppEntry = {
         {
           id: 'preview',
           title: 'files.selected.title',
+          label: computed(() => {
+            const name = shared.itemName.get();
+            return name === undefined
+              ? undefined
+              : host.translator.t('files.selected.label', { name });
+          }),
           minRem: MIN_REM.preview,
           idealRem: IDEAL_REM.preview,
           create: (s) => preview(host, shared, s),
