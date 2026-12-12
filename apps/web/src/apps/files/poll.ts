@@ -128,6 +128,14 @@ type Action =
       readonly effectFrom?: number;
     };
 
+/** Sent on `document` by the Selected item's panel each time it has read its poll. */
+const POLL_READ_EVENT = 'efs-poll-read';
+interface PanelRead {
+  readonly subject: string;
+  readonly author: string;
+  readonly view: Extract<PollView, { phase: 'shown' }>;
+}
+
 /**
  * Polls the Selected item's panel shows (by file subject; how many panels): the place's hidden
  * setting reader leaves their returns to the panel. Page state, like the DOM it mirrors.
@@ -228,6 +236,7 @@ export class EfsFilesPoll extends EfsElement {
     window.addEventListener('focus', this.#onReturn);
     document.addEventListener('visibilitychange', this.#onReturn);
     document.addEventListener(POLL_COUNTED_EVENT, this.#onCounted);
+    document.addEventListener(POLL_READ_EVENT, this.#onPanelRead);
   }
 
   /**
@@ -243,6 +252,7 @@ export class EfsFilesPoll extends EfsElement {
     window.removeEventListener('focus', this.#onReturn);
     document.removeEventListener('visibilitychange', this.#onReturn);
     document.removeEventListener(POLL_COUNTED_EVENT, this.#onCounted);
+    document.removeEventListener(POLL_READ_EVENT, this.#onPanelRead);
     queueMicrotask(() => {
       if (!this.isConnected) this.#leave();
     });
@@ -365,6 +375,21 @@ export class EfsFilesPoll extends EfsElement {
    * (no flash); a setting poll then follows nextOutcome. Focus and visibilitychange often fire
    * together: one read.
    */
+  /**
+   * The Selected item's panel read a poll: the place's setting reader showing the same poll (its
+   * file subject and author, the poll's identity, never just its name) takes that read as its own,
+   * so its outcome (the look, the front page) follows without a second read. Only a reader with no
+   * place read of its own (no counts: the hidden setting reader) listens.
+   */
+  #onPanelRead = (event: Event): void => {
+    if (this.counts || !this.file) return;
+    const { subject, author, view } = (event as CustomEvent<PanelRead>).detail;
+    if (subject !== this.file.subject) return;
+    const now = this.#view.get();
+    if (now.phase !== 'shown' || now.poll.author.toLowerCase() !== author.toLowerCase()) return;
+    this.#settle(view);
+  };
+
   #onReturn = (): void => {
     if (document.visibilityState !== 'visible') return;
     // The place's setting reader leaves a return to the Selected item's panel showing the same
@@ -587,8 +612,16 @@ export class EfsFilesPoll extends EfsElement {
     if (this.file) {
       if (view.phase === 'shown') {
         this.counts?.note(this.file.subject, view.poll.poll.question);
-        // Its rows take this read (poll-counts.ts): one read of the poll, shared.
-        this.counts?.offer(this.file.subject, view.poll, view.result);
+        // Its rows take this read (poll-counts.ts): one read of the poll, shared. So does the
+        // place's setting reader, for the same poll (its file and author): #onPanelRead.
+        if (this.counts) {
+          this.counts.offer(this.file.subject, view.poll, view.result);
+          document.dispatchEvent(
+            new CustomEvent<PanelRead>(POLL_READ_EVENT, {
+              detail: { subject: this.file.subject, author: view.poll.author, view },
+            }),
+          );
+        }
       } else if (
         view.phase === 'invalid' ||
         view.phase === 'other-chain' ||
