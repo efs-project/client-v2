@@ -144,7 +144,7 @@ test.skip(
   'the live chain runs in Chromium only',
 );
 
-test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file opens by its readable name, case kept, and a name not there opens the sub-path', async ({
+test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file opens by its readable name, case kept, and a name not there shows the sub-path, the address kept (PM 2026-12-11)', async ({
   page,
 }) => {
   const chain = await testChain(
@@ -190,12 +190,24 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
       }, to);
     const text = preview(page).locator('.efs-preview-text');
 
-    // Without its slash, guide is a name first: nothing at the root has it, so the sub-path
-    // opens, written with its slash.
+    // Without its slash, guide is a name first: nothing at the root has it, so the sub-path is
+    // shown below it. The address stays as typed: the lookup's answer says nothing about the
+    // sub-path, though guide/ is a registered place (PM 2026-12-11). Once the listing's own read
+    // has proved it registered (its rows show), Copy link gives the place by its link with the
+    // slash: the unambiguous link to pass on.
     await open(page, chain, './#/guide');
-    await expect.poll(hash).toBe('#/guide/');
     const intro = row(page, 'Intro.txt').locator('a.efs-entry-open');
     await expect(intro).toBeVisible();
+    expect(hash()).toBe('#/guide');
+    const copyLink = page.locator('efs-files-view').getByRole('button', { name: 'Copy link' });
+    await press(copyLink);
+    const copies = () =>
+      page.evaluate(() =>
+        (window as unknown as { copied: string[] }).copied.map((u) =>
+          new URL(u).hash.replace(/^#[^/]*/, ''),
+        ),
+      );
+    expect(await copies()).toEqual(['/guide/']);
     // Its row links by its readable name at the path, never by an id. A path with entries needs no
     // word about the name that wasn't there.
     await expect(intro).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
@@ -217,7 +229,7 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await expect(text).toHaveText('Hello from the guide.\n');
     await go('#/guide/');
     chain.step(
-      "#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt, in Files and on the Wiki; the Wiki's README and card open by their readable links",
+      "#/guide: no name guide at the root, so the path guide/ shows, the address kept and Copy link giving guide/; Intro.txt links as guide/Intro.txt, in Files and on the Wiki; the Wiki's README and card open by their readable links",
     );
 
     await press(intro);
@@ -249,22 +261,25 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     await expect(page.locator('.efs-suggested-view')).toHaveCount(0);
     await expect(page.locator('a[href*="@"]')).toHaveCount(0);
     await expect.poll(hash).toMatch(/^#\/@[^/]+\/guide\/Intro\.txt$/);
-    await press(page.locator('efs-files-view').getByRole('button', { name: 'Copy link' }));
-    const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
-    expect(copied.map((u) => new URL(u).hash.replace(/^#[^/]*/, ''))).toEqual(['/guide/Intro.txt']);
+    await press(copyLink);
+    // The reload above started the page's list of copies afresh.
+    expect(await copies()).toEqual(['/guide/Intro.txt']);
     chain.step(
       "#/@[#6]/guide/Intro.txt: the file in the reader's view, said so; no link with the @; Copy link copies guide/Intro.txt",
     );
 
-    // A name keeps its case: intro.txt is not its name, so the sub-path guide/intro.txt/ opens.
+    // A name keeps its case: intro.txt is not its name, so the sub-path guide/intro.txt/ is
+    // shown, the address kept.
     await go('#/guide/intro.txt');
-    await expect.poll(hash).toBe('#/guide/intro.txt/');
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
     await expect(entries(page).locator('.efs-entries-not-named')).toHaveText(
-      /Nothing is named\W+intro\.txt\W+at\W+\/guide\//,
+      /Nothing in your view is named\W+intro\.txt\W+at\W+\/guide\//,
     );
+    expect(hash()).toBe('#/guide/intro.txt');
     await chain.idle(500);
-    chain.step('#/guide/intro.txt: no file by that name (case kept), so its sub-path opens');
+    chain.step(
+      '#/guide/intro.txt: no file by that name (case kept), so its sub-path shows, the address kept',
+    );
 
     // A name at the root that is a folder: that folder, by its own link.
     await go('#/manual');
@@ -328,22 +343,25 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     const text = preview(page).locator('.efs-preview-text');
 
     // Blocker 1 and the retired old form: `files` is a path nobody registered, so nothing can be
-    // named notes there; the sub-path opens, and says why.
+    // named notes there; the sub-path shows, and says why. The address is never the sub-path's
+    // (PM 2026-12-11: an absence is never written into the address).
     await open(page, chain, './#/files/notes');
-    await expect.poll(hash).toBe('#/files/notes/');
-    await expect(notNamed).toHaveText(/Nothing is named\W+notes\W+at\W+\/files\/\W+so this is/);
+    await expect(notNamed).toHaveText(
+      /Nothing in your view is named\W+notes\W+at\W+\/files\/\W+so this is/,
+    );
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');
+    expect(hash()).toBe('#/files/notes');
     await settled();
     chain.step(
-      '#/files/notes (an old form, a path nobody registered): files/notes/ opens, saying nothing is named notes at /files/',
+      '#/files/notes (an old form, a path nobody registered): files/notes/ shows, the address kept, saying nothing is named notes at /files/',
     );
 
     // A tag link without its slash: the same.
     await go('#/cars/tesla');
-    await expect.poll(hash).toBe('#/cars/tesla/');
-    await expect(notNamed).toHaveText(/Nothing is named\W+tesla\W+at\W+\/cars\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+tesla\W+at\W+\/cars\//);
+    expect(hash()).toBe('#/cars/tesla');
     await settled();
-    chain.step('#/cars/tesla: cars/tesla/ opens');
+    chain.step('#/cars/tesla: cars/tesla/ shows, the address kept');
 
     // A word the grammar refuses, without the slash: a name at the root, not there, and no path
     // below it to open.
@@ -355,25 +373,25 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await settled();
     chain.step('#/Straße: no name Straße at the root, and no path of that word: said so');
 
-    // A hidden name: hidden for the reader, so the sub-path opens, said not named there.
+    // A hidden name: hidden for the reader, so the sub-path shows, said not named there.
     await go('#/guide/Gone.txt');
-    await expect.poll(hash).toBe('#/guide/gone.txt/');
-    await expect(notNamed).toHaveText(/Nothing is named\W+Gone\.txt\W+at\W+\/guide\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+Gone\.txt\W+at\W+\/guide\//);
+    expect(hash()).toBe('#/guide/Gone.txt');
     await settled();
     chain.step(
-      '#/guide/Gone.txt (removed by #0): guide/gone.txt/ opens, saying Gone.txt is not there',
+      '#/guide/Gone.txt (removed by #0): guide/gone.txt/ shows, the address kept, saying Gone.txt is not there',
     );
 
     // The sender's Lens arriving with a name link at a shared path: not applied yet (PM ruling,
-    // 2026-12-09). The name is looked up in the reader's view (Mine.txt isn't in it), the page says
-    // so with no link carrying the `@`, and the address keeps the `@` as given.
+    // 2026-12-09). The name is looked up in the reader's view (Mine.txt isn't in it), and the
+    // address stays the name link as given, `@` included (PM 2026-12-11).
     const suggested = suggestLens({ principals: [chain.ids.p6, chain.ids.p0] } as never);
     const notApplied = page.locator('.efs-suggested-not-applied');
     await go(`#/${link({ kind: 'place', name: { parent: guide, name: 'Mine.txt' }, suggested })}`);
-    await expect.poll(hash).toMatch(/^#\/@[^/]+\/guide\/mine\.txt\/$/);
-    await expect(notNamed).toHaveText(/Nothing is named\W+Mine\.txt\W+at\W+\/guide\//);
-    // A place link now (the fall-through): its tag lists read in the suggestion, its named
-    // entries don't, and the second line says exactly that.
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+Mine\.txt\W+at\W+\/guide\//);
+    expect(hash()).toMatch(/^#\/@[^/]+\/guide\/Mine\.txt$/);
+    // The sub-path shown below it is said as at that place: its tag lists read in the suggestion,
+    // its named entries don't, and the second line says exactly that.
     await expect(notApplied).toHaveText(
       "The entries named at this path are in your view: suggested views aren't applied to them yet.",
     );
@@ -381,7 +399,7 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await expect(text).toHaveCount(0);
     await settled();
     chain.step(
-      "#/@[#6, #0]/guide/Mine.txt: not applied; in the reader's view Mine.txt isn't there, so guide/mine.txt/ (the @ kept), saying so",
+      "#/@[#6, #0]/guide/Mine.txt: not applied; in the reader's view Mine.txt isn't there, so guide/mine.txt/ shows, the address (its @ too) kept, saying so",
     );
 
     // Going elsewhere takes the line away, and coming back by the tree doesn't bring it back.
@@ -413,11 +431,11 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     expect(hash()).toBe('#/zzfresh/place');
     await page.unroute('**/*', parentDown);
     await press(outcome.getByRole('button', { name: 'Try again' }));
-    await expect.poll(hash).toBe('#/zzfresh/place/');
-    await expect(notNamed).toHaveText(/Nothing is named\W+place\W+at\W+\/zzfresh\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+place\W+at\W+\/zzfresh\//);
+    expect(hash()).toBe('#/zzfresh/place');
     await settled();
     chain.step(
-      "#/zzfresh/place with the parent's read refused: Try again, the link kept; once it answers, zzfresh/place/",
+      "#/zzfresh/place with the parent's read refused: Try again, the link kept; once it answers, zzfresh/place/ shows, the link still kept",
     );
 
     // A read that can't answer at all: Try again, and never the sub-path.
@@ -429,30 +447,31 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     expect(hash()).toBe('#/guide/Nope.txt');
     await page.unroute('**/*', down);
     await press(outcome.getByRole('button', { name: 'Try again' }));
-    await expect.poll(hash).toBe('#/guide/nope.txt/');
-    await expect(notNamed).toHaveText(/Nothing is named\W+Nope\.txt\W+at\W+\/guide\//);
+    await expect(notNamed).toHaveText(/Nothing in your view is named\W+Nope\.txt\W+at\W+\/guide\//);
+    expect(hash()).toBe('#/guide/Nope.txt');
     await settled();
     chain.step(
-      '#/guide/Nope.txt with the node refusing reads: Try again, the link kept; once it answers, guide/nope.txt/',
+      '#/guide/Nope.txt with the node refusing reads: Try again, the link kept; once it answers, guide/nope.txt/ shows, the link still kept',
     );
 
     // The site's start link is a name with a capital, loaded fresh where the panes are tabs: the
-    // path it falls to is the start page, on its Overview (PM review 5; James, 2026-12-10: the
-    // start folder opens on its poll, else its README, else its Overview; nothing is named here).
+    // path shown below it is the start page, on its Overview, and the address stays the start link
+    // (PM review 5; PM 2026-12-11; James, 2026-12-10: the start folder opens on its poll, else its
+    // README, else its Overview; nothing is named here).
     // At 600 px the Overview and Files are tabs: under 40 rem of pane area, one pane at a time,
     // though their floors would fit (shell/pane-widths.ts ONE_PANE_UNDER_REM, PM 2026-12-11).
     await page.setViewportSize({ width: 600, height: 768 });
     await serveConfig(page, { ...TEST_CONFIG, home: '#/Guide' });
     await page.goto('./');
     await booted(page);
-    await expect.poll(hash).toBe('#/guide/');
+    await expect.poll(hash).toBe('#/Guide');
     await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
     await chain.idle(500);
     await settled();
-    chain.step('The start link #/Guide, loaded fresh: guide/ on its Overview');
+    chain.step('The start link #/Guide, loaded fresh: guide/ on its Overview, the address kept');
   } finally {
     await chain.finish();
   }
