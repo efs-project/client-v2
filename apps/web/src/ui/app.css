@@ -381,10 +381,55 @@ main.efs-main {
 }
 
 /* ---------- panes ---------- */
+.efs-area,
 efs-pane-host {
   display: block;
   block-size: 100%;
   min-inline-size: 0;
+}
+
+/* A folder's look (docs/design/themes.md): the area around the panes takes the theme's tokens
+   and backdrop (its own sheet, apps/files/theme-file.ts); here, how the panes sit on it. Each pane
+   keeps its box (a theme never moves a divider or changes a pane's width): a transparent gutter
+   inside its edge lets the backdrop show, and inside that the pane is an opaque card of the
+   theme's default surface with the theme's panel line, so text is only ever on a solid colour
+   the contrast floor has checked. */
+.efs-area[data-efs-theme] {
+  --efs-area-gutter: 0.375rem;
+
+  color: var(--wa-color-text-normal);
+  font-family: var(--wa-font-family-body);
+  font-weight: var(--wa-font-weight-body);
+}
+
+.efs-area[data-efs-theme] .efs-pane {
+  box-sizing: border-box;
+  border: var(--efs-area-gutter) solid transparent;
+  border-radius: calc(var(--wa-panel-border-radius) + var(--efs-area-gutter));
+  outline: var(--wa-panel-border-width) var(--wa-panel-border-style) var(--wa-color-surface-border);
+  outline-offset: calc(-1 * var(--efs-area-gutter));
+  background-clip: padding-box;
+  background-color: var(--wa-color-surface-default);
+  box-shadow: none;
+}
+
+/* The head's band follows the card's corners. */
+.efs-area[data-efs-theme] .efs-pane-head {
+  border-start-start-radius: var(--wa-panel-border-radius);
+  border-start-end-radius: var(--wa-panel-border-radius);
+  background-color: var(--wa-color-surface-raised);
+}
+
+.efs-area[data-efs-theme] .efs-pane-title {
+  color: var(--wa-color-text-normal);
+  font-family: var(--wa-font-family-heading);
+  font-weight: var(--wa-font-weight-heading);
+}
+
+/* As tabs (narrow screens): the strip and the panel are the theme's surfaces too. */
+.efs-area[data-efs-theme] .efs-pane-tabs {
+  border-radius: var(--wa-panel-border-radius);
+  background-color: var(--wa-color-surface-default);
 }
 
 /* Constrained to the pane width so Web Awesome scrolls the tab strip instead of the page. */

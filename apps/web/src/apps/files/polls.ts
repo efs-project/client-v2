@@ -21,8 +21,12 @@ export const POLL_SUFFIX = '.poll.json';
 /** The front-page poll: its winner (a revision of a Markdown file) is what the Wiki shows. */
 export const WIKI_POLL = 'wiki.poll.json';
 
-/** What a setting poll's winner is: the folder's look, or its front page. */
-export type PollDecides = 'look' | 'front-page';
+/**
+ * What a setting poll's winner is: the folder's look (`theme`, its own key, never `efs/view`: a
+ * look chooses colours, a View chooses data; planning Reviews/2026-12-12-voting-codex-reply.md),
+ * or its front page.
+ */
+export type PollDecides = 'theme' | 'front-page';
 
 /** One setting a poll can decide. A new one is a row here, and a consumer that reads its winner. */
 export interface SettingPoll {
@@ -40,6 +44,12 @@ export interface SettingPoll {
    * look's, as before), or naming its file as a plain poll's does ('named').
    */
   readonly notices: 'folder' | 'named';
+  /**
+   * The setting carries down a shared path: where no poll decides it at a place, the nearest
+   * folder above with one does (James, 2026-12-08: nearest folder first for every setting that
+   * inherits). The look does; the front page is the place's own.
+   */
+  readonly inherits?: true;
 }
 
 /** A plain poll's words: it sets nothing (it's a question), and its winner only leads. */
@@ -52,12 +62,13 @@ export const PLAIN_POLL = {
 /** The setting polls, in the order Governance shows them (before the plain polls). */
 export const SETTING_POLLS: readonly SettingPoll[] = [
   {
-    decides: 'look',
+    decides: 'theme',
     name: VIEW_POLL,
     sets: 'files.poll.sets.look',
     does: 'files.poll.does.look',
     effect: { now: 'files.poll.effect.look.now', still: 'files.poll.effect.look.still' },
     notices: 'folder',
+    inherits: true,
   },
   {
     decides: 'front-page',

@@ -37,7 +37,7 @@ import {
   type ShownListing,
 } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
-import { askerName, decide, type EfsFilesGovernance, type SettingSinks } from './governance.ts';
+import { askerName, type EfsFilesGovernance, type SettingSinks } from './governance.ts';
 import {
   type FolderParts,
   folderTabs,
@@ -46,6 +46,7 @@ import {
   openingView,
 } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
+import { createLook, type Look } from './look.ts';
 import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
 import { readerFailed } from './notice.ts';
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
@@ -123,6 +124,11 @@ interface Shared {
    * (place-settings.ts): what the Wiki and the theme ask, never the listing's rows.
    */
   readonly placeSettings: PlaceSettings;
+  /**
+   * The theme the look poll chose for the folder on screen (look.ts): what the Wiki's line says,
+   * and the area's sheet the shell adopts around the panes.
+   */
+  readonly look: Look;
   /** What a place's rows share (place-services.ts): the Data pane's rows and the Selected item. */
   readonly services: PlaceServicesHub;
   /**
@@ -184,6 +190,7 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   element.shown = shared.shown;
   element.place = shared.place;
   element.settings = shared.placeSettings;
+  element.look = shared.look.state;
   element.composer = shared.composer;
   // "See the vote": the poll selected in the Governance View, by its link in the place. A place
   // without a path (a folder opened by its object link) has no link naming the poll in it (a
@@ -193,10 +200,10 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
     const s = shared.folderPage.get();
     const setting = s ? shared.placeSettings.settingFor(parentKey(s.folder), decides) : undefined;
     if (!s || setting?.status !== 'poll') return;
-    const { name, file } = setting.source;
+    // The poll where it is: this folder's, or (a theme) the nearest folder above with one.
+    const { name, file, folder } = setting.source;
     shared.nav.rememberName(file.subject, name);
-    const at =
-      s.folder.kind === 'path' ? fileLink(s.folder, name, file.subject) : parentLink(s.folder);
+    const at = folder.kind === 'path' ? fileLink(folder, name, file.subject) : parentLink(folder);
     host.openLink(withView(at, GOVERNANCE_VIEW.id));
   };
   // Brought into sight because the Selected item asked for it (wikiAsked): its front page's line
@@ -585,6 +592,10 @@ export const entry: AppEntry = {
       },
     );
     const placeSettings = createPlaceSettings({ host, place: settingsPlace, scope });
+    const folderPage = computed(() => {
+      const s = shown.get();
+      return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
+    });
     const shared: Shared = {
       services: createPlaceServicesHub(scope),
       nav,
@@ -605,10 +616,8 @@ export const entry: AppEntry = {
         undefined,
       ),
       wikiAsked: state(0),
-      folderPage: computed(() => {
-        const s = shown.get();
-        return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
-      }),
+      folderPage,
+      look: createLook({ host, scope, settings: placeSettings, folderPage }),
       topicView: state<TopicView>(DEFAULT_TOPIC_VIEW),
       views: dataViews,
       dataView: computed(() => {
@@ -823,6 +832,8 @@ export const entry: AppEntry = {
         return folderTabs(parentKey(s.folder), front);
       }),
       reveal,
+      // The folder's theme on the area around the three panes, while it applies (look.ts).
+      area: shared.look.area,
       // Whose view this is, for the location row's view control: a link's own Lens (the sender's
       // suggested view, with the way back to the person's own), and a tag list's Everyone.
       lensView: computed<AppLensView | undefined>(() => {

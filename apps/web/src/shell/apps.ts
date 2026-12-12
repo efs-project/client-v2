@@ -214,6 +214,17 @@ export interface LensHost {
  * What the app's current view says about whose view it reads, for the header's view control: one
  * place answers "whose stuff am I seeing".
  */
+/**
+ * A look for the area around an app's panes: a stylesheet whose rules all sit under
+ * `.efs-area[data-efs-theme="<id>"]` (and the pin, apps/files/theme-file.ts), made by the app from
+ * checked values only.
+ */
+export interface AppArea {
+  /** The area's `data-efs-theme`: client-made, `[a-z0-9-]+`. */
+  readonly id: string;
+  readonly sheet: CSSStyleSheet;
+}
+
 export interface AppLensView {
   /**
    * The link carries a Lens (the sender's suggested view, read for this link only): its principals,
@@ -393,6 +404,13 @@ export interface AppMount {
   readonly title?: ReadonlySignal<string | undefined>;
   /** Whose view the app's current view reads, for the header's view control (AppLensView). */
   readonly lensView?: ReadonlySignal<AppLensView | undefined>;
+  /**
+   * The look of the area around the app's panes (the File Browser's folder theme,
+   * docs/design/themes.md): the shell adopts its sheet and marks the area with its id and the
+   * reader's scheme. Never the top bar, the location bar, the navigation tree or the saves banner.
+   * Undefined: the app's own look.
+   */
+  readonly area?: ReadonlySignal<AppArea | undefined>;
 }
 
 export interface AppEntry {

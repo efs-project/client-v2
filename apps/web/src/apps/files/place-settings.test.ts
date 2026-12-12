@@ -10,6 +10,7 @@ import {
   createPlaceSettings,
   type LookupEntry,
   lookUpWith,
+  placesUp,
   type SettingLookup,
   type SettingsLookUp,
 } from './place-settings.ts';
@@ -65,7 +66,7 @@ describe('a place’s settings, looked up by name (never from a listing)', () =>
         lens: { place: { reader: '0xreader', owner: '0xowner', base: 'site-default-list' } },
       });
     }
-    expect(found.look).toEqual({ status: 'none' });
+    expect(found.theme).toEqual({ status: 'none' });
     expect(found['front-page']).toMatchObject({ status: 'poll', source: { name: WIKI_POLL } });
   });
 
@@ -73,7 +74,7 @@ describe('a place’s settings, looked up by name (never from a listing)', () =>
     const found = await lookUpWith(
       entries({ [VIEW_POLL]: { author: '0xlook' }, [WIKI_POLL]: { author: '0xfront' } }),
     )(efs, PATH, '0xreader', signal);
-    expect(found.look).toMatchObject({ status: 'poll', source: { lens: { from: ['0xlook'] } } });
+    expect(found.theme).toMatchObject({ status: 'poll', source: { lens: { from: ['0xlook'] } } });
     expect(found['front-page']).toMatchObject({
       status: 'poll',
       source: { lens: { from: ['0xfront'] } },
@@ -101,8 +102,82 @@ describe('a place’s settings, looked up by name (never from a listing)', () =>
       undefined,
       signal,
     );
-    expect(found.look).toEqual({ status: 'none' });
+    expect(found.theme).toEqual({ status: 'none' });
     expect(found['front-page']).toEqual({ status: 'unknown' });
+  });
+  it('the theme inherits: the place and each shared path above it, all at once, the nearest deciding', async () => {
+    const deep: ParentRef = { kind: 'path', words: ['humanode', 'library', 'notes'] };
+    const asked: string[] = [];
+    const lookupEntry = (async (_efs: Efs, e: { folder: ParentRef; name: string }) => {
+      const at = e.folder.kind === 'path' ? e.folder.words.join('/') : '?';
+      asked.push(`${e.name}@${at}`);
+      // A theme poll at the root word and one level down; none at the place itself.
+      if (e.name === VIEW_POLL && (at === 'humanode' || at === 'humanode/library'))
+        return {
+          kind: 'efs.entry',
+          status: 'PRESENT',
+          entry: e,
+          selected: {
+            name: e.name,
+            kind: 'file',
+            author: `0x${at}`,
+            target: { kind: 'file', subject: '0xt' },
+          },
+        };
+      return { kind: 'efs.entry', status: 'ABSENT_PROVEN', entry: e };
+    }) as unknown as LookupEntry;
+    const found = await lookUpWith(lookupEntry)(efs, deep, undefined, signal);
+    expect(found.theme).toMatchObject({
+      status: 'poll',
+      source: {
+        at: parentKey({ kind: 'path', words: ['humanode', 'library'] }),
+        author: '0xhumanode/library',
+      },
+    });
+    expect(asked.filter((a) => a.startsWith(VIEW_POLL)).sort()).toEqual(
+      [
+        `${VIEW_POLL}@humanode`,
+        `${VIEW_POLL}@humanode/library`,
+        `${VIEW_POLL}@humanode/library/notes`,
+      ].sort(),
+    );
+    // The front page does not inherit: the place only.
+    expect(asked.filter((a) => a.startsWith(WIKI_POLL))).toEqual([
+      `${WIKI_POLL}@humanode/library/notes`,
+    ]);
+  });
+
+  it('a nearer place that can’t answer is unknown, never a farther poll', async () => {
+    const deep: ParentRef = { kind: 'path', words: ['humanode', 'library'] };
+    const lookupEntry = (async (_efs: Efs, e: { folder: ParentRef; name: string }) => {
+      const at = e.folder.kind === 'path' ? e.folder.words.join('/') : '?';
+      if (e.name === VIEW_POLL && at === 'humanode/library')
+        return { kind: 'efs.entry', status: 'UNKNOWN', entry: e };
+      if (e.name === VIEW_POLL && at === 'humanode')
+        return {
+          kind: 'efs.entry',
+          status: 'PRESENT',
+          entry: e,
+          selected: {
+            name: e.name,
+            kind: 'file',
+            author: '0xroot',
+            target: { kind: 'file', subject: '0xt' },
+          },
+        };
+      return { kind: 'efs.entry', status: 'ABSENT_PROVEN', entry: e };
+    }) as unknown as LookupEntry;
+    const found = await lookUpWith(lookupEntry)(efs, deep, undefined, signal);
+    expect(found.theme).toEqual({ status: 'unknown' });
+  });
+
+  it('a folder opened by its own link: the place only', () => {
+    expect(placesUp(FOLDER, true)).toEqual([FOLDER]);
+    expect(placesUp(PATH, false)).toEqual([PATH]);
+    expect(placesUp({ kind: 'path', words: ['a', 'b'] }, true)).toEqual([
+      { kind: 'path', words: ['a', 'b'] },
+      { kind: 'path', words: ['a'] },
+    ]);
   });
 });
 
@@ -113,6 +188,8 @@ describe('the settings service: entering a place looks its settings up; settingF
   const poll: SettingLookup = {
     status: 'poll',
     source: {
+      at: parentKey(PATH),
+      folder: PATH,
       name: WIKI_POLL,
       author: '0xfront' as never,
       file: { kind: 'file', subject: '0xwiki' } as never,
@@ -123,7 +200,7 @@ describe('the settings service: entering a place looks its settings up; settingF
   it('reading until the lookup answers; the poll’s outcome once counted; again only on another place', async () => {
     const scope = createScope();
     const place = state<ParentRef | undefined>(PATH);
-    let answer!: (v: Record<'look' | 'front-page', SettingLookup>) => void;
+    let answer!: (v: Record<'theme' | 'front-page', SettingLookup>) => void;
     const lookUp = vi.fn<SettingsLookUp>(
       () =>
         new Promise((done) => {
@@ -133,10 +210,10 @@ describe('the settings service: entering a place looks its settings up; settingF
     const settings = createPlaceSettings({ host: host(state(pinned)), place, scope, lookUp });
     expect(settings.settingFor(parentKey(PATH), 'front-page')).toEqual({ status: 'reading' });
     await vi.waitFor(() => expect(lookUp).toHaveBeenCalledTimes(1));
-    answer({ look: { status: 'none' }, 'front-page': poll });
+    answer({ theme: { status: 'none' }, 'front-page': poll });
     const key = parentKey(PATH);
     await vi.waitFor(() => expect(settings.settingFor(key, 'front-page').status).toBe('poll'));
-    expect(settings.settingFor(key, 'look')).toEqual({ status: 'none' });
+    expect(settings.settingFor(key, 'theme')).toEqual({ status: 'none' });
     // The hidden reader counts the poll it found; its outcome comes back through the sinks.
     expect(settings.polls.get().map((p) => p.poll.name)).toEqual([WIKI_POLL]);
     const won = { phase: 'won' as const, winner: { target: '0xpage', label: 'A', question: 'Q' } };
@@ -171,16 +248,16 @@ describe('the settings service: entering a place looks its settings up; settingF
     const scope = createScope();
     const place = state<ParentRef | undefined>(FOLDER);
     const lookUp = vi.fn<SettingsLookUp>(async () => ({
-      look: poll,
+      theme: poll,
       'front-page': { status: 'none' },
     }));
     const settings = createPlaceSettings({ host: host(state(pinned)), place, scope, lookUp });
     const key = parentKey(FOLDER);
-    await vi.waitFor(() => expect(settings.settingFor(key, 'look').status).toBe('poll'));
+    await vi.waitFor(() => expect(settings.settingFor(key, 'theme').status).toBe('poll'));
     place.set(undefined);
     await new Promise((r) => setTimeout(r, 0));
     place.set(FOLDER);
-    await vi.waitFor(() => expect(settings.settingFor(key, 'look').status).toBe('poll'));
+    await vi.waitFor(() => expect(settings.settingFor(key, 'theme').status).toBe('poll'));
     expect(settings.polls.get()).toHaveLength(1);
     scope.dispose();
   });
@@ -188,8 +265,8 @@ describe('the settings service: entering a place looks its settings up; settingF
   it('a save that lands (a poll started here, say) looks the place up again, keeping the last answer meanwhile', async () => {
     const scope = createScope();
     const saves = state<unknown[]>([]);
-    let answer: Record<'look' | 'front-page', SettingLookup> = {
-      look: { status: 'none' },
+    let answer: Record<'theme' | 'front-page', SettingLookup> = {
+      theme: { status: 'none' },
       'front-page': { status: 'none' },
     };
     const lookUp = vi.fn<SettingsLookUp>(async () => answer);
@@ -201,7 +278,7 @@ describe('the settings service: entering a place looks its settings up; settingF
     });
     const key = parentKey(PATH);
     await vi.waitFor(() => expect(settings.settingFor(key, 'front-page').status).toBe('none'));
-    answer = { look: { status: 'none' }, 'front-page': poll };
+    answer = { theme: { status: 'none' }, 'front-page': poll };
     // Sent, not landed: nothing yet.
     saves.set([{ sequenceId: 's1', final: false, total: 1, committed: 0 }]);
     await new Promise((r) => setTimeout(r, 0));
@@ -215,7 +292,7 @@ describe('the settings service: entering a place looks its settings up; settingF
 
   it('a selected poll that is not the place’s setting poll (another file, or another author’s entry) never changes the look or the front page', async () => {
     const scope = createScope();
-    const lookUp = vi.fn<SettingsLookUp>(async () => ({ look: poll, 'front-page': poll }));
+    const lookUp = vi.fn<SettingsLookUp>(async () => ({ theme: poll, 'front-page': poll }));
     const settings = createPlaceSettings({
       host: host(state(pinned)),
       place: state<ParentRef | undefined>(PATH),
@@ -223,21 +300,21 @@ describe('the settings service: entering a place looks its settings up; settingF
       lookUp,
     });
     const key = parentKey(PATH);
-    await vi.waitFor(() => expect(settings.settingFor(key, 'look').status).toBe('poll'));
+    await vi.waitFor(() => expect(settings.settingFor(key, 'theme').status).toBe('poll'));
     const won = { phase: 'won' as const, winner: { target: '0xevil', label: 'X', question: 'Q' } };
     // Another poll file at this place, and the same file shown by another author: ignored.
-    decide(settings.sinks, key, pollIdentity('0xother', '0xfront'), 'look', won, true);
+    decide(settings.sinks, key, pollIdentity('0xother', '0xfront'), 'theme', won, true);
     decide(settings.sinks, key, pollIdentity('0xwiki', '0xsomeone'), 'front-page', won, true);
     await new Promise((r) => setTimeout(r, 0));
-    expect(settings.settingFor(key, 'look')).toMatchObject({ status: 'poll', outcome: undefined });
+    expect(settings.settingFor(key, 'theme')).toMatchObject({ status: 'poll', outcome: undefined });
     expect(settings.settingFor(key, 'front-page')).toMatchObject({
       status: 'poll',
       outcome: undefined,
     });
     // The place's own poll, by its identity: counted.
-    decide(settings.sinks, key, pollIdentity('0xwiki', '0xfront'), 'look', won, false);
+    decide(settings.sinks, key, pollIdentity('0xwiki', '0xfront'), 'theme', won, false);
     await vi.waitFor(() =>
-      expect(settings.settingFor(key, 'look')).toMatchObject({ outcome: won }),
+      expect(settings.settingFor(key, 'theme')).toMatchObject({ outcome: won }),
     );
     scope.dispose();
   });
