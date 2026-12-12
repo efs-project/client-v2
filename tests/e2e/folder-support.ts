@@ -15,21 +15,45 @@ export const row = (page: Page, name: string) =>
 export const dialog = (page: Page) => page.locator('efs-files-listing wa-dialog.efs-folder-save');
 export const send = (page: Page) => dialog(page).locator('wa-button.efs-folder-send');
 
-/** What the Files pane's Add menu holds, by its item's class, in the menu's order. */
+/**
+ * What the Files View's Add menu holds, by its item's class, in the menu's order. "Write a README"
+ * only where the place has none; "Start a poll" is the Governance View's own button
+ * (`startPollButton`), not in this menu (data-views.ts).
+ */
 export const ADD_ITEMS = [
   'efs-new-folder',
   'efs-new-file',
+  'efs-readme-write',
   'efs-upload',
-  'efs-start-poll',
 ] as const;
 export type AddItem = (typeof ADD_ITEMS)[number];
-/** The Files pane's Add button (the menu's trigger). */
+/** The Data pane's Add button (the menu's trigger). */
 export const addButton = (page: Page) =>
   entries(page).locator('wa-dropdown.efs-add-menu > wa-button.efs-add');
 export const addItem = (page: Page, item: AddItem) =>
   entries(page).locator(`wa-dropdown.efs-add-menu > wa-dropdown-item.${item}`);
 
-/** Chooses `item` from the Files pane's Add menu, by pointer. */
+/** The Data View buttons (Files, Governance, Media, Tagged), each by its id. */
+export const viewButton = (page: Page, view: string) =>
+  page.locator(`efs-files-data-views wa-radio.efs-data-view[data-view="${view}"]`);
+
+/** Chooses a Data View by its button, and waits until it is the one checked. */
+export async function chooseView(page: Page, view: string): Promise<void> {
+  await press(viewButton(page, view));
+  await expect(viewButton(page, view)).toHaveAttribute('aria-checked', 'true');
+}
+
+/** "Start a poll": the Governance View's one create action, a button of its own. */
+export const startPollButton = (page: Page) =>
+  entries(page).locator('wa-button.efs-add-only.efs-start-poll');
+
+/** Opens Start a poll: the Governance View, then its own button. */
+export async function startPollForm(page: Page): Promise<void> {
+  await chooseView(page, 'governance');
+  await press(startPollButton(page));
+}
+
+/** Chooses `item` from the Data pane's Add menu, by pointer. */
 export async function addNew(page: Page, item: AddItem): Promise<void> {
   await press(addButton(page));
   await expect(addItem(page, item)).toBeVisible();
@@ -44,8 +68,15 @@ export async function addByKeys(page: Page, item: AddItem): Promise<void> {
   await addButton(page).focus();
   await expect(addButton(page)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(addItem(page, ADD_ITEMS[0])).toBeFocused();
-  for (let i = 0; i < ADD_ITEMS.indexOf(item); i++) await page.keyboard.press('ArrowDown');
+  const items = entries(page).locator('wa-dropdown.efs-add-menu > wa-dropdown-item');
+  await expect(items.first()).toBeFocused();
+  // The items this menu holds here (Write a README only where there is none), in order.
+  const held = await items.evaluateAll((els) =>
+    els.map((el) => [...el.classList].find((c) => c.startsWith('efs-')) ?? ''),
+  );
+  const at = held.indexOf(item);
+  expect(at, `${item} in the Add menu`).toBeGreaterThanOrEqual(0);
+  for (let i = 0; i < at; i++) await page.keyboard.press('ArrowDown');
   await expect(addItem(page, item)).toBeFocused();
   await page.keyboard.press('Enter');
 }
@@ -164,3 +195,14 @@ export const picker = (page: Page) => page.locator('efs-files-folder-picker');
 export const pickerRow = (page: Page, name: string) =>
   picker(page).locator('.efs-entry', { has: page.locator('.efs-entry-name', { hasText: name }) });
 export const moveHere = (page: Page) => dialog(page).locator('wa-button.efs-move-here');
+
+/** The poll shown as the Selected item: a poll is drawn there, never in a pane of its own. */
+export const selectedPoll = (page: Page) =>
+  page.locator('efs-pane-host .efs-selected-drawn efs-files-poll');
+
+/** Selects the poll `name` from the Governance View: it opens as the Selected item. */
+export async function openPoll(page: Page, name: string): Promise<void> {
+  await chooseView(page, 'governance');
+  await press(row(page, name).locator('.efs-entry-open'));
+  await expect(selectedPoll(page)).toBeVisible();
+}

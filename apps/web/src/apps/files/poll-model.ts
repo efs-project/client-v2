@@ -33,16 +33,13 @@ export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
 export const loadBiomapper = (): Promise<BiomapperModule> =>
   import('@efs/sdk/integrations/biomapper');
 
-/** The folder's view poll entry: its own file named VIEW_POLL (exactly), if any. */
-export function pollRow(rows: readonly FolderRow[]): FolderRow | undefined {
-  return settingRow(rows, 'look');
-}
-
 /** The choice the poll's count picked: its target revision, its label, and the poll's question. */
 export interface PollWinner {
   readonly target: string;
   readonly label: string;
   readonly question: string;
+  /** Why it won: most votes, a tie (the first tied choice), or no votes yet (the first choice). */
+  readonly decidedBy?: 'votes' | 'tie' | 'no-votes';
 }
 
 /**
@@ -112,7 +109,15 @@ export function settingOutcome(view: PollView): SettingOutcome | undefined {
       // a target for every choice, but a poll file from elsewhere need not).
       return winner.target === undefined
         ? { phase: 'no-change', label: winner.label, question }
-        : { phase: 'won', winner: { target: winner.target, label: winner.label, question } };
+        : {
+            phase: 'won',
+            winner: {
+              target: winner.target,
+              label: winner.label,
+              question,
+              decidedBy: winner.decidedBy,
+            },
+          };
     }
     default:
       return { phase: 'failed' };
@@ -135,7 +140,9 @@ export function sameOutcome(a: SettingOutcome | undefined, b: SettingOutcome | u
     (a.stale === undefined) === (b.stale === undefined) &&
     a.winner.target === b.winner.target &&
     a.winner.label === b.winner.label &&
-    a.winner.question === b.winner.question
+    a.winner.question === b.winner.question &&
+    // The Wiki's line says why it won (by votes, a tie, no votes yet): a change there is news.
+    a.winner.decidedBy === b.winner.decidedBy
   );
 }
 

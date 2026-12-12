@@ -157,6 +157,7 @@ test('only the expected custom elements are registered', async ({ page }) => {
   expect(names.filter((n) => n.startsWith('efs-')).sort()).toEqual([
     'efs-endpoint-list',
     'efs-file-editor',
+    'efs-files-data-views',
     'efs-files-file-history',
     'efs-files-file-locations',
     'efs-files-file-tags',

@@ -20,7 +20,17 @@ import { TEST_SCOPE } from '../../tools/seed/engine.ts';
 import { allowInTestGate, pollContracts } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { editor, expect, objectLink, preview } from './edit-support.ts';
-import { addNew, dialog, entries, row, send } from './folder-support.ts';
+import {
+  addNew,
+  chooseView,
+  dialog,
+  entries,
+  openPoll,
+  row,
+  selectedPoll,
+  send,
+  startPollButton,
+} from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -95,7 +105,7 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     );
     const countBlock = Number(await countRpc('eth_blockNumber'));
 
-    // 1440 px: the folder's panes (Governance a tab among them), Files and the Preview.
+    // 1440 px: the Wiki, Data and the Selected item side by side.
     await page.setViewportSize({ width: 1440, height: 900 });
     await chain.attach(page);
     // The page's reads on the files chain (eth_call), to show a network switch repeats none.
@@ -137,10 +147,8 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     chain.step('Joseph saves joseph.txt in Theme gallery: listed, "yours"');
 
     // He votes on the folder's poll: the wallet switches to the count chain and stays there.
-    const governance = page.getByRole('tab', { name: 'Governance' });
-    await press(governance);
-    await expect(governance).toHaveAttribute('aria-selected', 'true');
-    const poll = page.locator('efs-files-poll').filter({ hasText: QUESTION });
+    await openPoll(page, 'view.poll.json');
+    const poll = selectedPoll(page).filter({ hasText: QUESTION });
     await expect(poll).toBeVisible();
     await press(poll.locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
     const vote = page.locator('wa-dialog.efs-poll-review');
@@ -191,8 +199,9 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     await expect(page.locator('wa-dialog.efs-wallet-dialog')).not.toHaveAttribute('open');
     chain.step('The editor: "Switch it to Testnet to save"; Open wallet; nothing sent');
 
-    // The folder dialogs say the same, never "Connect a wallet" (he is connected): Start a poll…
-    await addNew(page, 'efs-start-poll');
+    // The folder dialogs say the same, never "Connect a wallet" (he is connected): Start a poll
+    // (the Governance View's own button)…
+    await press(startPollButton(page));
     const pollForm = page.locator('efs-files-poll-start wa-dialog.efs-poll-start');
     await expect(pollForm).toHaveAttribute('open', '');
     await expect(pollForm).toContainText(switchToSave);
@@ -203,8 +212,9 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     await expect(pollForm).not.toHaveAttribute('open');
     expect(chain.rpcSends.length).toBe(sendsAtSwitch);
 
-    // …and New folder, whose "Switch wallet to Testnet" switches (one prompt) and sends nothing:
+    // …and New folder (Files' Add menu), whose "Switch wallet to Testnet" switches (one prompt) and sends nothing:
     // the dialog then offers Review, and only the person's Review and Send save.
+    await chooseView(page, 'files');
     await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('later');
     await expect(dialog(page)).toContainText(switchToSave);

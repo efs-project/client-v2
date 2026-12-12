@@ -1,4 +1,3 @@
-import type { FolderRow } from '@efs/sdk/files';
 import type { VotePlanResult, VoteSendResult } from '@efs/sdk/integrations/biomapper';
 import { describe, expect, it } from 'vitest';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
@@ -16,7 +15,6 @@ import {
   nextOutcome,
   pollFacts,
   pollNotice,
-  pollRow,
   readerConfigs,
   reviewWhat,
   sameOutcome,
@@ -27,25 +25,6 @@ import {
   viewOfOpen,
   voterOffer,
 } from './poll-model.ts';
-import { VIEW_POLL } from './view-model.ts';
-
-const row = (name: string, kind: 'file' | 'folder' = 'file') =>
-  ({
-    name,
-    kind,
-    target: kind === 'file' ? { kind: 'file', subject: `0x${name.length}` } : { kind: 'folder' },
-  }) as unknown as FolderRow;
-
-describe('pollRow', () => {
-  it('finds the folder’s own file named exactly view.poll.json', () => {
-    expect(pollRow([row('README.md'), row(VIEW_POLL)])?.name).toBe(VIEW_POLL);
-  });
-  it('ignores other cases, folders and other names', () => {
-    expect(pollRow([row('View.poll.json')])).toBeUndefined();
-    expect(pollRow([row(VIEW_POLL, 'folder')])).toBeUndefined();
-    expect(pollRow([row('poll.json')])).toBeUndefined();
-  });
-});
 
 describe('gateCopy: the SDK’s label only (PM rules, 2026-12-08)', () => {
   it('VERIFIED_HUMANS names Biomapper, and says when the generation has ended', () => {
@@ -281,7 +260,7 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
   it('the SDK’s winner, with the question, and nothing recomputed', () => {
     expect(settingOutcome({ phase: 'shown', poll, result: result('PRESENT', 2) })).toEqual({
       phase: 'won',
-      winner: { target: '0x2', label: 'Page 2', question: 'Which page?' },
+      winner: { target: '0x2', label: 'Page 2', question: 'Which page?', decidedBy: 'votes' },
     });
   });
   it('a count that couldn’t be read is a failure, never a winner', () => {
@@ -326,6 +305,9 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
       ({ phase: 'won', winner: { target, label: 'A', question: 'Q' } }) as const;
     expect(sameOutcome(won('0x1'), won('0x1'))).toBe(true);
     expect(sameOutcome(won('0x1'), won('0x2'))).toBe(false);
+    const by = (decidedBy: 'votes' | 'tie') =>
+      ({ phase: 'won', winner: { target: '0x1', label: 'A', question: 'Q', decidedBy } }) as const;
+    expect(sameOutcome(by('tie'), by('votes'))).toBe(false);
     expect(sameOutcome(won('0x1'), { phase: 'failed' })).toBe(false);
     expect(sameOutcome(undefined, { phase: 'failed' })).toBe(false);
   });
@@ -351,7 +333,7 @@ describe('nextOutcome: a setting poll keeps the winner it read through a read th
         kept: true,
         outcome: {
           phase: 'won',
-          winner: { target: '0x2', label: 'Page 2', question: 'Which page?' },
+          winner: { target: '0x2', label: 'Page 2', question: 'Which page?', decidedBy: 'votes' },
           stale: { retry },
         },
       });
@@ -373,7 +355,7 @@ describe('nextOutcome: a setting poll keeps the winner it read through a read th
         kept: false,
         outcome: {
           phase: 'won',
-          winner: { target: '0x3', label: 'Page 3', question: 'Which page?' },
+          winner: { target: '0x3', label: 'Page 3', question: 'Which page?', decidedBy: 'votes' },
         },
       },
     );

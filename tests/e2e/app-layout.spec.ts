@@ -13,7 +13,7 @@ test.skip(
   'the live chain runs in Chromium only',
 );
 
-/** How many files the root gets: more than Files shows at once at 1440 × 600. */
+/** How many files the root gets: more than Data shows at once at 1440 × 600. */
 const MANY = 16;
 const name = (i: number) => `note-${String(i).padStart(2, '0')}.txt`;
 
@@ -158,7 +158,7 @@ async function drag(page: Page, handle: Locator, dx: number): Promise<void> {
   await page.mouse.up();
 }
 
-test('an app, not a page: no page scroll, Files scrolls inside, every divider drags and stays', async ({
+test('an app, not a page: no page scroll, Data scrolls inside, every divider drags and stays', async ({
   page,
   browserName,
 }) => {
@@ -190,16 +190,16 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
     const pageScroll = () =>
       page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
     expect(await pageScroll()).toBe(0);
-    // List or Icons ("Show as") is at the top of Files, in view without scrolling.
+    // List or Icons ("Show as") is at the top of Data, in view without scrolling.
     await expect(entries(page).getByRole('radio', { name: 'Icons' })).toBeInViewport();
-    // Files scrolls inside its own pane (its body), and the page doesn't move.
+    // Data scrolls inside its own pane (its body), and the page doesn't move.
     const body = page.locator('efs-pane-host .efs-pane[data-view="files"] > .efs-pane-body');
     await expect.poll(() => body.evaluate((b) => b.scrollHeight > b.clientHeight)).toBe(true);
     await row(page, name(MANY - 1)).scrollIntoViewIfNeeded();
     await expect.poll(() => body.evaluate((b) => b.scrollTop)).toBeGreaterThan(0);
     expect(await page.evaluate(() => scrollY)).toBe(0);
     expect(await pageScroll()).toBe(0);
-    chain.step('At 1440 px the page never scrolls; Files scrolls in its own pane');
+    chain.step('At 1440 px the page never scrolls; Data scrolls in its own pane');
 
     // Scrolling by wheel and by keyboard, in every arrangement: a view scrolls itself, never the
     // pane beside it or the page (James 2026-12-11: the wheel didn't scroll a tabbed view, a body
@@ -235,93 +235,65 @@ test('an app, not a page: no page scroll, Files scrolls inside, every divider dr
       await expect(readmeLink).toBeFocused();
     };
 
-    // Side by side (1440 × 600: Overview | Wiki | Files).
+    // Side by side (1440 × 600: Wiki | Data; the tree behind its button).
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
-    await wheelScrollsOnly(page, 'files', ['overview', 'wiki']);
-    await wheelScrollsOnly(page, 'wiki', ['overview', 'files']);
-    await keysScroll(page, 'wiki', wikiText, tabToReadmeLink, ['overview', 'files']);
+    await wheelScrollsOnly(page, 'files', ['wiki']);
+    await wheelScrollsOnly(page, 'wiki', ['files']);
+    await keysScroll(page, 'wiki', wikiText, tabToReadmeLink, ['files']);
     chain.step('Side by side, the wheel and the keys scroll the view they are in, and only it');
 
-    // As tabs beside a pane (1280 × 600: Overview and Wiki as tabs, the Wiki in front | Files).
-    await page.setViewportSize({ width: 1280, height: 600 });
-    await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
-    await expect(
-      page.locator('efs-pane-host .efs-split-slot > .efs-pane[data-view="files"]'),
-    ).toHaveCount(1);
-    await wheelScrollsOnly(page, 'wiki', ['files']);
-    await wheelScrollsOnly(page, 'files', ['wiki']);
-    await tabFromWikiTab();
-    await keysScroll(page, 'wiki', wikiText, tabToReadmeLink, ['files']);
-    chain.step(
-      'As tabs beside a pane, the wheel and the keys scroll the view in front, and only it',
-    );
-
-    // Every view a tab (600 px: one pane at a time).
+    // Every view a tab (600 px: one pane at a time). With a README the Wiki is in front.
     await page.setViewportSize({ width: 600, height: 600 });
     await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
     await wheelScrollsOnly(page, 'wiki', []);
     await tabFromWikiTab();
     await keysScroll(page, 'wiki', wikiText, tabToReadmeLink, []);
-    await press(page.getByRole('tab', { name: 'Files' }));
+    await press(page.getByRole('tab', { name: 'Data' }));
     await wheelScrollsOnly(page, 'files', []);
     chain.step('Every view a tab, the wheel and the keys scroll the view in front');
 
-    // 1512 px: Overview | Wiki | Files, each at its ideal width or more. By default the Overview
-    // (a couple of lines) is narrow and the Wiki wide (PM 2026-12-10), yet both dividers drag:
-    // neither default is a cap or a floor (James: a pane that "literally can't be resized").
+    // 1512 px, the design width: the tree a column, then Wiki | Data. The Wiki at its ideal
+    // (25rem), Data the rest and never the narrower; the divider drags both ways (James: a pane
+    // that "literally can't be resized").
     await page.setViewportSize({ width: 1512, height: 900 });
-    await expect(page.locator('efs-pane-host .efs-pane')).toHaveCount(3);
-    const at1512 = { overview: await width(page, 'overview') };
-    expect(await width(page, 'wiki')).toBeGreaterThan(at1512.overview + 100);
+    await expect(page.locator('efs-pane-host .efs-pane')).toHaveCount(2);
+    const at1512 = { wiki: await width(page, 'wiki'), files: await width(page, 'files') };
+    expect(Math.abs(at1512.wiki - 25 * 16)).toBeLessThan(2);
+    expect(at1512.files).toBeGreaterThan(at1512.wiki);
     await drag(page, divider(page, 0), 80);
-    await expect.poll(() => width(page, 'overview')).toBeGreaterThan(at1512.overview + 60);
-    // The rest is laid out again across what the Overview left: Files from there.
-    const files1512 = await width(page, 'files');
-    await drag(page, divider(page, 1), -80);
-    await expect.poll(() => width(page, 'files')).toBeGreaterThan(files1512 + 60);
+    await expect.poll(() => width(page, 'wiki')).toBeGreaterThan(at1512.wiki + 60);
+    await drag(page, divider(page, 0), -160);
+    await expect.poll(() => width(page, 'files')).toBeGreaterThan(at1512.files + 60);
     expect(await pageScroll()).toBe(0);
-    chain.step('At 1512 px the Wiki is wider than the Overview by default; both dividers drag');
+    chain.step('At 1512 px the Wiki is at its ideal and Data takes the rest; the divider drags');
 
-    // 1920 px: Overview | Wiki | Files, side by side. The prose panes sit under their cap (42rem)
-    // and Files takes the rest.
+    // 1920 px: Wiki | Data. The Wiki sits under its cap (42rem), Data takes the rest.
     await page.setViewportSize({ width: 1920, height: 1080 });
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
-    await expect(page.locator('efs-pane-host .efs-pane')).toHaveCount(3);
+    await expect(page.locator('efs-pane-host .efs-pane')).toHaveCount(2);
     expect(await pageScroll()).toBe(0);
-    const before = {
-      overview: await width(page, 'overview'),
-      wiki: await width(page, 'wiki'),
-      files: await width(page, 'files'),
-    };
-    expect(before.overview).toBeLessThanOrEqual(42 * 16 + 1);
+    const before = { wiki: await width(page, 'wiki'), files: await width(page, 'files') };
     expect(before.wiki).toBeLessThanOrEqual(42 * 16 + 1);
-
-    // The divider right of a prose pane (Overview | the rest), by pointer: 80px wider.
+    // By pointer: 80px wider Wiki, narrower Data.
     await drag(page, divider(page, 0), 80);
-    await expect.poll(() => width(page, 'overview')).toBeGreaterThan(before.overview + 60);
-    const overview = await width(page, 'overview');
-    // The divider left of Files (Wiki | Files), by pointer: 80px narrower Wiki, wider Files.
-    await drag(page, divider(page, 1), -80);
-    await expect.poll(() => width(page, 'files')).toBeGreaterThan(before.files - 80 + 60);
-    const files = await width(page, 'files');
-    expect(Math.abs((await width(page, 'overview')) - overview)).toBeLessThan(2);
-    // And by keyboard: the Wiki | Files divider, one press right.
-    await divider(page, 1).focus();
+    await expect.poll(() => width(page, 'wiki')).toBeGreaterThan(before.wiki + 60);
+    const wikiWidth = await width(page, 'wiki');
+    // And by keyboard: one press right.
+    await divider(page, 0).focus();
     await page.keyboard.press('ArrowRight');
-    await expect.poll(() => width(page, 'files')).toBeLessThan(files - 4);
-    const keyed = await width(page, 'files');
-    chain.step('At 1920 px both dividers move by pointer, and by keyboard');
+    await expect.poll(() => width(page, 'wiki')).toBeGreaterThan(wikiWidth + 4);
+    const keyed = await width(page, 'wiki');
+    chain.step('At 1920 px the divider moves by pointer, and by keyboard');
 
-    // A re-render (the window a little narrower, then back) keeps both where they were put.
+    // A re-render (the window a little narrower, then back) keeps it where it was put.
     await page.setViewportSize({ width: 1900, height: 1080 });
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await expect.poll(() => width(page, 'overview')).toBeCloseTo(overview, -1);
-    await expect.poll(() => width(page, 'files')).toBeCloseTo(keyed, -1);
-    // A prose pane stops at its cap: dragged far right, the Overview is 42rem at most.
+    await expect.poll(() => width(page, 'wiki')).toBeCloseTo(keyed, -1);
+    // A prose pane stops at its cap: dragged far right, the Wiki is 42rem at most.
     await drag(page, divider(page, 0), 600);
-    await expect.poll(() => width(page, 'overview')).toBeLessThanOrEqual(42 * 16 + 1);
+    await expect.poll(() => width(page, 'wiki')).toBeLessThanOrEqual(42 * 16 + 1);
     expect(await pageScroll()).toBe(0);
-    chain.step('Moved dividers stay after a re-render; a prose pane stops at its cap');
+    chain.step('A moved divider stays after a re-render; the Wiki stops at its cap');
   } finally {
     await chain.finish();
   }

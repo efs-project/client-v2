@@ -27,15 +27,15 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
-import type { MessageId, Translator } from '../../ui/i18n.ts';
+import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import type { Composer } from './compose.ts';
 import {
   type ListingState,
   notFolder,
   placeLens,
   readmeRow,
   type ShownListing,
-  settingLens,
 } from './folder-model.ts';
 import {
   type FrontPage,
@@ -45,16 +45,18 @@ import {
   pageToRead,
   placeWinner,
 } from './front-page.ts';
-import type { SettingSinks } from './governance.ts';
+import type { PlaceOutcome } from './governance.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
 import { type FolderNav, parentKey } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import type { PlaceSetting, PlaceSettings } from './place-settings.ts';
 import type { PollWinner } from './poll-model.ts';
-import { type PollDecides, settingRow } from './polls.ts';
+import type { PollDecides } from './polls.ts';
 import { type PreviewReads, runPreview } from './preview-model.ts';
+import { placeName, readmeWritable, writeReadme } from './readme-write.ts';
 import { fileLink, parentLink } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { loadView } from './view-load.ts';
@@ -97,6 +99,36 @@ type FolderViewState =
 
 type Page = Extract<ListingState, { phase: 'page' }>;
 
+/** What the Wiki's one line under its heading says about the vote that chose its look or page. */
+type VoteState =
+  | 'chosen'
+  | 'default'
+  | 'tie'
+  | 'stale'
+  | 'reading'
+  | 'failed'
+  | 'plain'
+  | 'unusable';
+
+/** Chosen by votes, by a tie (the first tied choice), or the default (no votes yet). */
+function byVotes(winner: PollWinner): VoteState {
+  return winner.decidedBy === 'tie'
+    ? 'tie'
+    : winner.decidedBy === 'no-votes'
+      ? 'default'
+      : 'chosen';
+}
+
+/** A poll setting's outcome as the place's (front-page.ts reads it so), when there is one. */
+function outcomeAt(
+  setting: Extract<PlaceSetting, { status: 'poll' }>,
+  place: string,
+): PlaceOutcome | undefined {
+  return setting.outcome
+    ? { place, outcome: setting.outcome, ...(setting.mine ? { mine: true as const } : {}) }
+    : undefined;
+}
+
 export class EfsFilesWiki extends EfsElement {
   static override properties = {
     host: { attribute: false },
@@ -105,6 +137,7 @@ export class EfsFilesWiki extends EfsElement {
     place: { attribute: false },
     settings: { attribute: false },
     showPoll: { attribute: false },
+    composer: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -112,15 +145,22 @@ export class EfsFilesWiki extends EfsElement {
   declare shown: ReadonlySignal<ShownListing | undefined>;
   /** A tag or an address shown in Files instead of a folder: no folder's README then. */
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
-  /** What the folder's setting polls decided (the Governance pane's), each for its place. */
-  declare settings: SettingSinks | undefined;
+  /**
+   * The settings of the place on screen (place-settings.ts): its look and its front page, asked by
+   * `settingFor` only. Nothing here reads the listing or a DataType for a setting.
+   */
+  declare settings: PlaceSettings | undefined;
   /**
    * Shows a setting's poll in the Governance pane: the place's own link, with that pane brought to
    * the front (entry.ts). Undefined: the link only.
    */
   declare showPoll: ((decides: PollDecides, placeLink: string) => void) | undefined;
+  /** "New text file"'s composer: "Write the front page" starts README.md with it. */
+  declare composer: Composer | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
+  /** "Write the front page" couldn't be started (a shared path's key couldn't be worked out). */
+  #writeFailed = state(false);
   #loaded: string | undefined;
   #run: AbortController | undefined;
   /** Bumped when a save of the README lands, so it is read again. */
@@ -199,10 +239,11 @@ export class EfsFilesWiki extends EfsElement {
       const reduceMotion = this.#reduceMotion.get();
       const efs = verifiedEfs(this.host.reader.get());
       const s = this.#page();
-      const w = this.settings?.look.get();
       const here = s ? parentKey(s.folder) : undefined;
+      const look = this.#setting(here, 'look');
       // A stale winner (its poll's last read failed for now) still applies: no flash (placeWinner).
-      const won = here && s && settingRow(s.rows, 'look') ? placeWinner(w, here) : undefined;
+      const won =
+        here && look?.status === 'poll' ? placeWinner(outcomeAt(look, here), here) : undefined;
       const key = efs && won && here ? `${here}|${won.target}|${reduceMotion}` : undefined;
       if (key === this.#viewKey) return;
       this.#viewKey = key;
@@ -215,7 +256,7 @@ export class EfsFilesWiki extends EfsElement {
       const run = new AbortController();
       this.#viewRun = run;
       const folder = s.folder;
-      const lens = settingLens(efs, s.folder, s.rows, readerOf(this.host), 'look');
+      const lens = look?.status === 'poll' ? look.source.lens : placeLens(efs, folder, undefined);
       // A new winner for the same folder: its theme stays until the next one is read (no flash to
       // the default look between); another folder starts with the spinner.
       const hold = this.#viewHere === here && this.#view.get().phase === 'themed';
@@ -300,10 +341,11 @@ export class EfsFilesWiki extends EfsElement {
     const s = this.#page();
     if (!s) return undefined;
     const place = parentKey(s.folder);
+    const front = this.#setting(place, 'front-page');
     return {
       place,
-      poll: settingRow(s.rows, 'front-page') !== undefined,
-      outcome: this.settings?.['front-page'].get(),
+      poll: front?.status === 'poll',
+      outcome: front?.status === 'poll' ? outcomeAt(front, place) : undefined,
       plain: this.host.plainViews.get().has(place),
     };
   }
@@ -411,6 +453,12 @@ export class EfsFilesWiki extends EfsElement {
     if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
     const s = this.#page();
     if (!s) return nothing;
+    if (!readmeRow(s.rows)) {
+      const front = this.#setting(parentKey(s.folder), 'front-page')?.status;
+      // Not known yet: nothing (no "no front page" a moment before a voted one).
+      if (front === 'reading' || front === undefined) return nothing;
+      if (front !== 'poll') return this.#noFront(s);
+    }
     const view = this.#view.get();
     const plain = this.host.plainViews.get().has(parentKey(s.folder));
     const theme = view.phase === 'themed' && !plain ? view.sheet : undefined;
@@ -424,11 +472,55 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
+   * A folder with no front page (no README, no poll choosing one): the Wiki is still there (James,
+   * 2026-12-12: "Always show the community wiki"), at its floor width (entry.ts `quiet`), with one
+   * quiet line and, for a connected person who can write here, "Write the front page": the Add
+   * menu's "Write a README" (readme-write.ts).
+   */
+  #noFront(s: Page) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const location = this.host.location.get();
+    const writable =
+      location.kind === 'realm' &&
+      this.composer !== undefined &&
+      readerOf(this.host) !== undefined &&
+      !this.host.saving.hosting.shared &&
+      readmeWritable(s, false);
+    const write = async () => {
+      if (location.kind !== 'realm') return;
+      this.#writeFailed.set(false);
+      const efs = verifiedEfs(this.host.reader.get());
+      const name = placeName(this.nav, t('files.location.root'));
+      if (!(await writeReadme(this.composer, efs, s, name, location.link))) {
+        this.#writeFailed.set(true);
+      }
+    };
+    return html`<div class="wa-stack wa-gap-s efs-wiki-empty">
+      <p class="efs-quiet">${t('files.wiki.noFront')}</p>
+      ${
+        writable
+          ? html`<div class="wa-cluster wa-gap-xs">
+              <wa-button size="s" class="efs-front-write" @click=${() => void write()}
+                ><span slot="start">${appIcon('file')}</span>${t('files.wiki.writeFront')}</wa-button
+              >
+              ${
+                this.#writeFailed.get()
+                  ? html`<span class="efs-quiet" role="status">${t('files.overview.readmeWriteFailed')}</span>`
+                  : nothing
+              }
+            </div>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  /**
    * Whether the Wiki says what a setting poll chose (its look, its front page): then its view bar
    * shows, and the Plain view switch in the pane's header with it.
    */
   #settingShown(s: Page, view: FolderViewState, front: FrontPage | undefined): boolean {
-    const look = view.phase !== 'none' && settingRow(s.rows, 'look') !== undefined;
+    const look =
+      view.phase !== 'none' && this.#setting(parentKey(s.folder), 'look')?.status === 'poll';
     const frontPoll = front !== undefined && !(front.show === 'readme' && front.why === undefined);
     return look || frontPoll;
   }
@@ -476,66 +568,103 @@ export class EfsFilesWiki extends EfsElement {
     </label>`;
   }
 
+  /** A setting of the place on screen (place-settings.ts), or undefined with none on screen. */
+  #setting(place: string | undefined, key: PollDecides): PlaceSetting | undefined {
+    return place === undefined ? undefined : this.settings?.settingFor(place, key);
+  }
+
   /**
-   * What the folder's setting polls chose (its look, its front page), in chrome; its Plain view
-   * switch is in the pane's header. Shown while either poll is there.
+   * What the folder's setting polls chose, in chrome, as ONE small line under the Wiki's heading
+   * (2026-12-12): "Chosen by vote · See the vote", or its other words for no votes yet, a tie, a
+   * reading that couldn't be refreshed, Plain view, or a choice that can't be shown. It speaks for
+   * the front page's poll where one decides it, else for the look's; "See the vote" opens that
+   * poll, selected, in Governance. A theme that couldn't be used, or was trimmed, keeps its own
+   * quiet reason after it. The Plain view switch is in the pane's header.
    */
   #viewBar(s: Page, view: FolderViewState, plain: boolean, front: FrontPage | undefined) {
     if (!this.#settingShown(s, view, front)) return nothing;
-    const look = view.phase !== 'none' && settingRow(s.rows, 'look') !== undefined;
-    const frontLine = this.#frontLine(s, front);
     const t = this.host.translator.t.bind(this.host.translator);
     const folder = parentKey(s.folder);
-    // The look's poll kept its last winner through a read that failed for now: said, with Try again.
-    const w = this.settings?.look.get();
-    const lookStale =
-      look && w?.place === folder && w.outcome.phase === 'won' ? w.outcome.stale : undefined;
-    const line = !look
-      ? undefined
-      : view.phase === 'loading'
-        ? html`<wa-spinner></wa-spinner> ${t('files.view.loading', { label: view.label })}`
-        : plain
-          ? t('files.view.plainOn', { label: view.label })
-          : view.phase === 'themed'
-            ? t('files.view.themed', { label: view.label })
-            : t('files.view.notUsed', { label: view.label });
-    return html`<div class="wa-stack wa-gap-2xs efs-view-bar" data-phase=${view.phase}>
-      ${line === undefined ? nothing : html`<p class="efs-view-caption" role="status">${line}</p>`}
+    const said = this.#voteState(folder, view, plain, front);
+    if (!said) return nothing;
+    const { decides, state, stale } = said;
+    const words: Record<VoteState, MessageId> = {
+      chosen: 'files.wiki.vote.chosen',
+      default: 'files.wiki.vote.default',
+      tie: 'files.wiki.vote.tie',
+      stale: 'files.wiki.vote.stale',
+      reading: 'files.wiki.vote.reading',
+      failed: 'files.wiki.vote.failed',
+      plain: 'files.wiki.vote.plain',
+      unusable: 'files.wiki.vote.unusable',
+    };
+    const lookShown = decides === 'look' || this.#setting(folder, 'look')?.status === 'poll';
+    // The look the vote chose, by its choice's label, for tests and tools (the line names no choice).
+    const lookLabel = view.phase === 'none' ? undefined : view.label;
+    return html`<div
+      class="wa-stack wa-gap-2xs efs-view-bar"
+      data-phase=${view.phase}
+      data-look=${lookLabel ?? nothing}
+    >
+      <p class="efs-quiet efs-vote-line" data-state=${state} data-decides=${decides} role="status">
+        ${state === 'reading' ? html`<wa-spinner></wa-spinner>` : nothing}
+        ${t(words[state])}
+        <span aria-hidden="true">·</span>
+        ${this.#pollLink(s, decides, t('files.wiki.vote.see'), 'efs-vote-see')}
+        ${
+          stale
+            ? html`<wa-button size="s" appearance="plain" class="efs-vote-retry" @click=${stale.retry}
+                >${t('files.poll.tryAgain')}</wa-button
+              >`
+            : nothing
+        }
+      </p>
       ${
-        view.phase === 'plain' && !plain
+        lookShown && view.phase === 'plain' && !plain
           ? html`<p class="efs-quiet efs-view-why">
               ${t(PLAIN_WHY[view.why])} ${t('files.view.why')}
               <code translate="no" dir="ltr">${view.why}</code>
             </p>`
-          : view.phase === 'themed' && view.dropped > 0 && !plain
+          : lookShown && view.phase === 'themed' && view.dropped > 0 && !plain
             ? html`<p class="efs-quiet efs-view-dropped">
                 ${t('files.view.dropped', { count: view.dropped })}
               </p>`
             : nothing
       }
-      ${
-        lookStale && !plain
-          ? html`<p class="efs-view-stale" role="status">
-              ${this.#staleNote(t('files.view.stale'), lookStale.retry, t)}
-            </p>`
-          : nothing
-      }
-      ${frontLine}
     </div>`;
   }
 
-  /**
-   * Said after a setting's line when its poll's last read failed for now (PM 2026-12-10): the
-   * winner shown is what the chain last told us, with Try again (the poll's own full read).
-   */
-  #staleNote(text: string, retry: () => void, t: Translator['t']) {
-    return html`<span class="efs-quiet efs-setting-stale"
-      >${text}
-      <wa-button size="s" appearance="plain" @click=${retry}>${t('files.poll.tryAgain')}</wa-button></span
-    >`;
+  /** What the one line says, and for which poll: the front page's where it decides, else the look's. */
+  #voteState(
+    folder: string,
+    view: FolderViewState,
+    plain: boolean,
+    front: FrontPage | undefined,
+  ):
+    | { decides: PollDecides; state: VoteState; stale?: { readonly retry: () => void } }
+    | undefined {
+    if (front && !(front.show === 'readme' && front.why === undefined)) {
+      const decides = 'front-page' as const;
+      if (front.show === 'waiting') return { decides, state: 'reading' };
+      if (front.show === 'page') {
+        if (front.stale) return { decides, state: 'stale', stale: front.stale };
+        return { decides, state: byVotes(front.winner) };
+      }
+      if (front.why === 'plain') return { decides, state: 'plain' };
+      return { decides, state: front.why === 'page-unreadable' ? 'unusable' : 'failed' };
+    }
+    const look = this.#setting(folder, 'look');
+    if (look?.status !== 'poll' || view.phase === 'none') return undefined;
+    const decides = 'look' as const;
+    if (view.phase === 'loading') return { decides, state: 'reading' };
+    if (plain) return { decides, state: 'plain' };
+    if (view.phase === 'plain') return { decides, state: 'unusable' };
+    const w = look.outcome;
+    if (w?.phase === 'won' && w.stale) return { decides, state: 'stale', stale: w.stale };
+    return { decides, state: w?.phase === 'won' ? byVotes(w.winner) : 'chosen' };
   }
 
-  /** A link to a setting's poll: the place's own link, its Governance pane brought forward. */
+  /** A link to a setting's poll: the place's own link; pressed, the poll selected in Governance. */
   #pollLink(s: Page, decides: PollDecides, text: unknown, cls: string) {
     const location = this.host.location.get();
     if (location.kind !== 'realm') return text;
@@ -551,59 +680,6 @@ export class EfsFilesWiki extends EfsElement {
       }}
       >${text}</a
     >`;
-  }
-
-  /**
-   * The one chrome line about the front page (front-page.ts): chosen by vote (the question, linked
-   * to the poll in Governance, and the page's own link), or why the README is shown instead.
-   */
-  #frontLine(s: Page, front: FrontPage | undefined) {
-    if (!front || (front.show === 'readme' && front.why === undefined)) return nothing;
-    const t = this.host.translator.t.bind(this.host.translator);
-    const location = this.host.location.get();
-    const seePoll = this.#pollLink(
-      s,
-      'front-page',
-      t('files.wiki.front.seePoll'),
-      'efs-front-poll',
-    );
-    const state = front.show === 'readme' ? front.why : front.show;
-    // Waiting: said once, in the README's place (#frontBody).
-    if (front.show === 'waiting') return nothing;
-    if (front.show === 'page') {
-      const pageLink = link({ kind: 'revision', recordId: front.winner.target as never });
-      const question = html`<span translate="no" dir="auto">${front.winner.question}</span>`;
-      return html`<p class="efs-front-line" data-front=${state} role="status">
-        ${t('files.wiki.front.chosen', { label: front.winner.label })}
-        ${this.#pollLink(s, 'front-page', question, 'efs-front-poll')}
-        <span aria-hidden="true">·</span>
-        ${
-          location.kind === 'realm'
-            ? html`<a
-                class="efs-front-page-link"
-                href=${formatRealmRoute(location.realm, pageLink)}
-                @click=${(event: MouseEvent) => {
-                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
-                    return;
-                  event.preventDefault();
-                  this.host.openLink(pageLink);
-                }}
-                >${t('files.wiki.front.open')}</a
-              >`
-            : nothing
-        }
-        ${front.stale ? this.#staleNote(t('files.wiki.front.stale'), front.stale.retry, t) : nothing}
-      </p>`;
-    }
-    const why =
-      front.why === 'plain'
-        ? t('files.wiki.front.plain')
-        : front.why === 'page-unreadable'
-          ? t('files.wiki.front.pageUnreadable', { label: front.winner.label })
-          : t('files.wiki.front.pollUnreadable');
-    return html`<p class="efs-quiet efs-front-line" data-front=${state} role="status">
-      ${why} ${front.why === 'plain' ? nothing : seePoll}
-    </p>`;
   }
 
   /** The README's link, as its Files row links it (readable at a shared path). */

@@ -16,7 +16,7 @@ import { TEST_SCOPE } from '../../tools/seed/engine.ts';
 import { allowInTestGate, pollContracts } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save } from './edit-support.ts';
-import { addNew, dialog, row, send } from './folder-support.ts';
+import { dialog, row, selectedPoll, send, startPollForm } from './folder-support.ts';
 import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -84,7 +84,7 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
     );
     const countBlock = Number(await countRpc('eth_blockNumber'));
 
-    // 1440 px: Governance and Files side by side.
+    // 1440 px: the Wiki, Data and the Selected item side by side.
     await page.setViewportSize({ width: 1440, height: 900 });
     await chain.attach(page);
     await serveConfig(page, configFor(counts));
@@ -100,8 +100,9 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
     await page.keyboard.press('Escape');
     chain.step('Open the realm root; connect as Satoshi (a dev account, on the files chain)');
 
-    // The form: one gate, the count network's TEST gate, saying where it is counted.
-    await addNew(page, 'efs-start-poll');
+    // The form (the Governance View's Start a poll): one gate, the count network's TEST gate,
+    // saying where it is counted.
+    await startPollForm(page);
     await expect(form(page)).toHaveAttribute('open', '');
     await expect(form(page).locator('.efs-poll-start-cannot')).toHaveCount(0);
     const gateOption = form(page).locator('wa-radio.efs-poll-start-gate-option');
@@ -138,8 +139,10 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
     expect(Number(await countRpc('eth_blockNumber'))).toBe(countBlock);
     chain.step('Saved on the files chain: one send there, none on the count chain');
 
-    // Governance shows it, read on the count chain and named by the config's label, TEST.
-    const poll = page.locator('efs-files-poll').filter({ hasText: QUESTION });
+    // Governance lists it; selected, it is read on the count chain and named by the config's
+    // label, TEST.
+    await press(row(page, 'first-read.poll.json').locator('.efs-entry-open'));
+    const poll = selectedPoll(page).filter({ hasText: QUESTION });
     await expect(poll).toBeVisible();
     await expect(poll.locator('.efs-poll-counted')).toHaveText(counted);
     await expect(poll.locator('.efs-poll-mark-result')).toHaveText('Test');

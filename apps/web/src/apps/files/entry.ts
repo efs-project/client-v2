@@ -35,14 +35,7 @@ import {
   type ShownListing,
 } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
-import {
-  askerName,
-  decide,
-  type EfsFilesGovernance,
-  type PollSource,
-  type SettingSinks,
-  settingSinks,
-} from './governance.ts';
+import { askerName, decide, type EfsFilesGovernance, type SettingSinks } from './governance.ts';
 import {
   type FolderParts,
   folderTabs,
@@ -55,7 +48,8 @@ import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './n
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
 import { IDEAL_REM, MIN_REM, PROSE_MAX_REM } from './pane-fits.ts';
-import { type PollDecides, pollsAt, SETTING_POLLS, settingRow } from './polls.ts';
+import { createPlaceSettings, hasFrontPoll, type PlaceSettings } from './place-settings.ts';
+import { type PollDecides, SETTING_POLLS } from './polls.ts';
 import type { EfsFilesPreview } from './preview.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
@@ -63,6 +57,7 @@ import {
   fileLink,
   type LinkState,
   linkState,
+  parentLink,
   placeLink,
   sameLink,
   shownLink,
@@ -119,6 +114,11 @@ interface Shared {
    */
   readonly settings: SettingSinks;
   /**
+   * The settings of the place on screen (its front page, its look), looked up on entering it
+   * (place-settings.ts): what the Wiki and the theme ask, never the listing's rows.
+   */
+  readonly placeSettings: PlaceSettings;
+  /**
    * A pane asked for on a link (the Wiki's "the poll in Governance"): that link opens on it, until
    * the route moves to another link. No pane id goes into a link: the link is the place's own.
    */
@@ -170,49 +170,37 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   element.nav = shared.nav;
   element.shown = shared.shown;
   element.place = shared.place;
-  element.settings = shared.settings;
-  // "The poll in Governance": the place's own link, opening on the Governance pane (a tab brought
-  // forward where panes are tabs). Pressed again on the same link, it is brought forward again.
-  // Either way that poll is scrolled into view there and its heading focused (Governance already
-  // on screen at 1512 px and up does nothing visible otherwise: the poll may sit below another).
+  element.settings = shared.placeSettings;
+  element.composer = shared.composer;
+  // "See the vote": the poll selected in the Governance View, by its link in the place. A place
+  // without a path (a folder opened by its object link) has no link naming the poll in it (a
+  // file's object link leaves its folder behind, and the poll would show as a plain file): there
+  // it opens the place's Governance View, the poll among its rows.
   element.showPoll = (decides) => {
     const s = shared.folderPage.get();
-    const row = s ? settingRow(s.rows, decides) : undefined;
-    if (!s || row?.target?.kind !== 'file') return;
-    shared.nav.rememberName(row.target.subject, row.name);
-    host.openLink(withView(fileLink(s.folder, row.name, row.target.subject), GOVERNANCE_VIEW.id));
+    const setting = s ? shared.placeSettings.settingFor(parentKey(s.folder), decides) : undefined;
+    if (!s || setting?.status !== 'poll') return;
+    const { name, file } = setting.source;
+    shared.nav.rememberName(file.subject, name);
+    const at =
+      s.folder.kind === 'path' ? fileLink(s.folder, name, file.subject) : parentLink(s.folder);
+    host.openLink(withView(at, GOVERNANCE_VIEW.id));
   };
   element.start(scope);
   return element;
 }
 
 /**
- * The folder's setting polls (the look, the front page), read where nobody sees them: the Wiki takes
- * its look and its front page from what they decide (the settings sinks). Governance is a Data View
- * now, and a poll is shown in the Selected item pane; until a setting comes from the poll type's
- * own reads (slice 3 moves both to properties), this keeps them read at every folder, as the
- * Governance pane did.
+ * The folder's setting polls (the look, the front page), counted where nobody sees them: the
+ * settings service (place-settings.ts) finds them by name on entering the place, this counts them,
+ * and their outcomes go to its sinks. The SDK's settings read replaces both after the re-vendor.
  */
 function settingReader(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   const element = document.createElement('efs-files-governance') as EfsFilesGovernance;
   element.host = host;
   element.hidden = true;
   element.className = 'efs-setting-reader';
-  element.sources = computed<readonly PollSource[]>(() => {
-    const s = shared.folderPage.get();
-    const efs = verifiedEfs(host.reader.get());
-    if (!s || !efs) return [];
-    const place = parentKey(s.folder);
-    return pollsAt(s.rows)
-      .filter((poll) => poll.decides !== undefined)
-      .map((poll) => ({
-        efs,
-        place,
-        folder: s.folder,
-        poll,
-        lens: pollLens(efs, s.folder, poll.author, readerOf(host)),
-      }));
-  });
+  element.sources = shared.placeSettings.polls;
   element.settings = shared.settings;
   element.threads = loadThreadSource;
   element.start(scope);
@@ -274,6 +262,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   list.nav = shared.nav;
   list.object = shared.object;
   list.composer = shared.composer;
+  list.settings = shared.placeSettings;
   list.shown = shared.shown;
   // A tag is also a shared path (James's model, PM 2026-12-09): like an address, it lists its own
   // named entries here (like a folder), with what's tagged at it below. Only a tag whose words the
@@ -358,12 +347,20 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     const selected = shared.selected.get();
     const t = host.translator.t.bind(host.translator);
     heading.hidden = !selected;
+    // Its type's title (a poll's question, a file's name); the line held while that is read.
+    const title = selected?.entry.type.title(selected.entry, {});
     render(
       selected
         ? html`<p class="efs-quiet efs-selected-kind">
               ${appIcon(selected.entry.type.icon)} ${t(selected.entry.type.label)}
             </p>
-            <h3 class="efs-selected-name" translate="no" dir="auto">${selected.entry.row.name}</h3>`
+            ${
+              title?.status === 'ready'
+                ? html`<h3 class="efs-selected-name" translate="no" dir="auto">${title.text}</h3>`
+                : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
+                    <span class="wa-visually-hidden" translate="no" dir="auto">${selected.entry.row.name}</span>
+                  </h3>`
+            }`
         : nothing,
       heading,
     );
@@ -384,8 +381,12 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
             lensFor: (author) => pollLens(efs, selected.folder, author as never, readerOf(host)),
             nameOf: (principal) => askerName(efs, principal, names),
             preview: () => element,
-            decided: (decides, next, mine) =>
-              decide(shared.settings, parentKey(selected.folder), decides, next, mine),
+            // What it decides, as it reads or is voted on: the look and the front page follow at
+            // once. Never a clear: the settings service's own reader keeps counting the poll, so
+            // this element leaving (another entry selected) takes nothing away.
+            decided: (decides, next, mine) => {
+              if (next) decide(shared.settings, parentKey(selected.folder), decides, next, mine);
+            },
             threads: loadThreadSource,
           })
         : element;
@@ -499,6 +500,17 @@ export const entry: AppEntry = {
       }
       return row ? { entry: { row, type: typeOf(row) }, folder: s.folder } : undefined;
     });
+    // The folder the browser is at, as a place key: entering another one looks its settings up.
+    const settingsPlace = computed<ParentRef | undefined>(
+      () => {
+        const s = shown.get();
+        return s?.phase === 'page' && !notFolder(place.get()) ? s.folder : undefined;
+      },
+      {
+        equals: (a, b) => (a ? parentKey(a) : undefined) === (b ? parentKey(b) : undefined),
+      },
+    );
+    const placeSettings = createPlaceSettings({ host, place: settingsPlace, scope });
     const shared: Shared = {
       nav,
       trail,
@@ -511,7 +523,8 @@ export const entry: AppEntry = {
       plain,
       tagEdits: watchTagSaves(host, scope),
       openTag,
-      settings: settingSinks(),
+      settings: placeSettings.sinks,
+      placeSettings,
       asked: state<{ readonly link: string; readonly view: OpeningView } | undefined>(undefined),
       pollAsked: state<{ readonly decides: PollDecides; readonly seq: number } | undefined>(
         undefined,
@@ -593,7 +606,10 @@ export const entry: AppEntry = {
       if (notFolder(place.get())) return 'plain';
       if (!s || s.phase === 'loading') return 'pending';
       if (s.phase !== 'page') return 'plain';
-      return readmeRow(s.rows) || settingRow(s.rows, 'front-page') ? 'readme' : 'plain';
+      if (readmeRow(s.rows)) return 'readme';
+      const front = placeSettings.settingFor(parentKey(s.folder), 'front-page');
+      if (front.status === 'reading') return 'pending';
+      return front.status === 'poll' ? 'readme' : 'plain';
     });
     // A new file is written where it was started: leaving that place ends the composer (its text
     // stays kept, and the folder's listing offers it back).
@@ -613,6 +629,15 @@ export const entry: AppEntry = {
           minRem: MIN_REM.wiki,
           idealRem: IDEAL_REM.wiki,
           maxRem: PROSE_MAX_REM,
+          // No README and no poll choosing a front page: one line, at the Wiki's floor.
+          quiet: computed(() => {
+            const s = shared.folderPage.get();
+            return (
+              s !== undefined &&
+              !readmeRow(s.rows) &&
+              !hasFrontPoll(shared.placeSettings, parentKey(s.folder))
+            );
+          }),
           create: (s) => wiki(host, shared, s),
           // Plain view and Edit README, in the Wiki's header: chrome, outside the folder's themed area.
           headerActions: (element) => (element as EfsFilesWiki).headerActions(),
@@ -700,12 +725,15 @@ export const entry: AppEntry = {
         });
       }),
       frontAgain: nav.fronts,
-      // Where they are tabs, at a folder with a README (or a front-page poll) the Wiki shows before
-      // the Overview; else at one with a poll, Governance does (link-view.ts).
+      // Where they are tabs: the Wiki first at a folder with a front page (a README, or one a poll
+      // chose), else Data (link-view.ts).
       tabDefault: computed<TabDefault | undefined>(() => {
         const s = shared.folderPage.get();
         if (!s) return undefined;
-        return folderTabs(parentKey(s.folder));
+        const front =
+          readmeRow(s.rows) !== undefined ||
+          hasFrontPoll(shared.placeSettings, parentKey(s.folder));
+        return folderTabs(parentKey(s.folder), front);
       }),
       reveal,
       // Whose view this is, for the location row's view control: a link's own Lens (the sender's
@@ -744,8 +772,8 @@ export const entry: AppEntry = {
       hidden: computed(() => {
         const hidden = new Set<string>();
         const s = shared.folderPage.get();
-        // The Wiki: a README, or a front page chosen by a poll (its line says so when it can't be).
-        if (!s || (!readmeRow(s.rows) && !settingRow(s.rows, 'front-page'))) hidden.add('wiki');
+        // The Wiki: always there at a folder (James, 2026-12-12), quiet with no front page.
+        if (!s) hidden.add('wiki');
         const l = link.get();
         const kind = shared.object.kind.get().status;
         const nothingToPreview =

@@ -9,8 +9,10 @@ import {
   readableLink,
   sameLink,
   shownLink,
+  viewOf,
   waitsForName,
   withoutLens,
+  withView,
 } from './target.ts';
 
 const SUBJECT = `0x${'ab'.repeat(32)}` as const;
@@ -161,6 +163,39 @@ describe('withoutLens', () => {
     expect(withoutLens(link({ kind: 'revision', recordId: RECORD }))).toBeUndefined();
     expect(withoutLens('~efs/o/0x1234?lenses=0x1')).toBeUndefined();
     expect(withoutLens(`${object}?lens=${account}&lenses=${account}`)).toBeUndefined();
+  });
+});
+
+describe('the `;view` slot: which Data View a link opens on (2026-12-12)', () => {
+  const account = `0x${'12'.repeat(20)}`;
+
+  it('reads the View a link names; none, the root or no link says nothing', () => {
+    expect(viewOf('humanode/;governance')).toBe('governance');
+    expect(viewOf('humanode/;media')).toBe('media');
+    expect(viewOf('humanode/;tagged')).toBe('tagged');
+    expect(viewOf('humanode/')).toBeUndefined();
+    expect(viewOf('')).toBeUndefined();
+    expect(viewOf('~efs/o/0x1234')).toBeUndefined();
+  });
+
+  it('writes a View into a link and takes it out, the rest of the link as it was', () => {
+    expect(withView('humanode/', 'governance')).toBe('humanode/;governance');
+    expect(withView('humanode/;governance', 'media')).toBe('humanode/;media');
+    expect(withView('humanode/;governance', undefined)).toBe('humanode/');
+    expect(withView('humanode/README.md', 'tagged')).toBe('humanode/README.md;tagged');
+    // Unchanged: the same string back, so the address doesn't move.
+    expect(withView('humanode/', undefined)).toBe('humanode/');
+    // The sender's Lens stays with the link.
+    const lensed = withView(`humanode/?lenses=${account}`, 'governance');
+    expect(viewOf(lensed)).toBe('governance');
+    expect(withoutLens(lensed)).toBe('humanode/;governance');
+    expect(lensed).toBe(`@${account}/humanode/;governance`);
+    expect(withView(lensed, undefined)).toBe(`@${account}/humanode/`);
+  });
+
+  it("the realm's root has no slot, and a link that won't parse is left alone", () => {
+    expect(withView('', 'governance')).toBe('');
+    expect(withView('~efs/o/0x1234', 'governance')).toBe('~efs/o/0x1234');
   });
 });
 
