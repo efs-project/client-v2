@@ -1,0 +1,93 @@
+import type { FolderRow } from '@efs/sdk/files';
+import { describe, expect, it } from 'vitest';
+import { entriesOf, typeOf } from './data-types.ts';
+import {
+  createsOf,
+  DATA_VIEWS,
+  FILES_VIEW,
+  GOVERNANCE_VIEW,
+  homedElsewhere,
+  MEDIA_VIEW,
+  viewFromAddress,
+  viewInAddress,
+  visibleEntries,
+} from './data-views.ts';
+
+const row = (name: string, kind: 'file' | 'folder' | 'other' = 'file') =>
+  ({
+    name,
+    kind,
+    author: '0xa',
+    target:
+      kind === 'file'
+        ? { kind: 'file', subject: `0x${name}` }
+        : kind === 'folder'
+          ? { kind: 'folder' }
+          : null,
+  }) as unknown as FolderRow;
+
+const ROWS = [
+  row('README.md'),
+  row('themes', 'folder'),
+  row('wiki.poll.json'),
+  row('lunch.poll.json'),
+  row('talk.mp4'),
+  row('logo.PNG'),
+  row('odd', 'other'),
+];
+const names = (view: typeof FILES_VIEW, also?: ReadonlySet<string>) =>
+  visibleEntries(view, entriesOf(ROWS), also).map((e) => e.row.name);
+
+describe('data types', () => {
+  it('recognises a poll by its name, a folder and a file by their kind, anything else as other', () => {
+    expect(ROWS.map((r) => typeOf(r).id)).toEqual([
+      'file',
+      'folder',
+      'poll',
+      'poll',
+      'file',
+      'file',
+      'other',
+    ]);
+    expect(typeOf(row('.poll.json')).id).toBe('file');
+    expect(typeOf(row('x.poll.json', 'folder')).id).toBe('folder');
+  });
+});
+
+describe('data views', () => {
+  it('Files shows every type without another home, and leaves the polls to Governance', () => {
+    expect(names(FILES_VIEW)).toEqual(['README.md', 'themes', 'talk.mp4', 'logo.PNG', 'odd']);
+  });
+
+  it('Files lists a poll as the file it is when the person asks for polls there', () => {
+    expect(names(FILES_VIEW, new Set(['poll']))).toEqual(ROWS.map((r) => r.name));
+    expect(homedElsewhere(FILES_VIEW).map((t) => t.id)).toEqual(['poll']);
+    expect(homedElsewhere(GOVERNANCE_VIEW)).toEqual([]);
+  });
+
+  it('Governance shows the polls, in the listing’s order', () => {
+    expect(names(GOVERNANCE_VIEW)).toEqual(['wiki.poll.json', 'lunch.poll.json']);
+  });
+
+  it('Media shows files whose names say image, audio or video', () => {
+    expect(names(MEDIA_VIEW)).toEqual(['talk.mp4', 'logo.PNG']);
+  });
+
+  it('each View offers its own types’ create actions', () => {
+    expect(createsOf(FILES_VIEW).map((c) => c.id)).toEqual(['folder', 'text', 'upload']);
+    expect(createsOf(GOVERNANCE_VIEW).map((c) => c.id)).toEqual(['poll']);
+    expect(createsOf(MEDIA_VIEW).map((c) => c.id)).toEqual(['upload']);
+  });
+
+  it('reads the View from the address: none is Files, old pane names open Files', () => {
+    expect(viewFromAddress(undefined)).toBe(FILES_VIEW);
+    expect(viewFromAddress('governance')).toBe(GOVERNANCE_VIEW);
+    expect(viewFromAddress('media')).toBe(MEDIA_VIEW);
+    for (const old of ['overview', 'wiki', 'files', 'preview', 'nonsense'])
+      expect(viewFromAddress(old)).toBe(FILES_VIEW);
+  });
+
+  it('writes no View in the address for Files', () => {
+    expect(DATA_VIEWS.map((v) => viewInAddress(v))).toEqual([undefined, 'governance', 'media']);
+  });
+});
