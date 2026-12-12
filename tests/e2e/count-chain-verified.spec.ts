@@ -29,6 +29,7 @@ import {
 import { POLL_ARTIFACTS } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
+import { openPoll, selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -367,17 +368,11 @@ async function open(page: Page, chain: TestChain): Promise<void> {
   await serveDeployment(page, chain.deployment);
   await page.goto(`./#/${objectLink(chain.ids.place as string)}`);
   await booted(page);
-  // At the suite's 1280 px the folder's Overview, Wiki and Governance share a pane as tabs, and a
-  // folder with a README opens on its Wiki, the poll one tab away (PM 2026-12-11): the person
-  // chooses Governance to see it.
-  await press(page.getByRole('tab', { name: 'Governance' }));
-  await expect(page.getByRole('tab', { name: 'Governance' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // The poll is drawn as the Selected item, chosen from the Governance View.
+  await openPoll(page, 'view.poll.json');
 }
 
-const poll = (page: Page) => page.locator('efs-files-poll');
+const poll = (page: Page) => selectedPoll(page);
 
 test('a poll counted on 5234 with all three pins holding says "Verified unique humans" and "Counted on Humanode.", with no test wording', async ({
   page,

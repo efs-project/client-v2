@@ -31,7 +31,6 @@ import { placeKey, touchesOf } from '../../shell/save-hold.ts';
 import { saveOutcome } from '../../shell/save-outcome.ts';
 import { type RowSave, rowSave, SHOW_SAVE_EVENT } from '../../shell/save-row-state.ts';
 import { unsettled } from '../../shell/saves-state.ts';
-import { shortAccount } from '../../shell/wallet-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
@@ -75,7 +74,7 @@ import { lensToggle } from './lens-toggle.ts';
 import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import type { EfsFilesPollStart } from './poll-start.ts';
 import { choiceFiles } from './poll-start-model.ts';
-import { settingRow } from './polls.ts';
+import { placeName, readmeWritable, writeReadme } from './readme-write.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel } from './who.ts';
@@ -91,6 +90,7 @@ import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navi
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import { PlaceKeys, realmOf, writesAt } from './place-keys.ts';
+import { hasFrontPoll, type PlaceSettings } from './place-settings.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
 import { addressLinkLine, fileLink, followMove, linkState, waitsForName } from './target.ts';
 
@@ -190,6 +190,7 @@ export class EfsFilesListing extends EfsElement {
     shown: { attribute: false },
     suspended: { attribute: false },
     dataView: { attribute: false },
+    settings: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -203,6 +204,8 @@ export class EfsFilesListing extends EfsElement {
   declare suspended: { get(): boolean } | undefined;
   /** The Data View in use: which entries show, and how (data-views.ts). Files when unset. */
   declare dataView: ReadonlySignal<DataViewSpec> | undefined;
+  /** The place's settings (place-settings.ts): whether a front-page poll already decides here. */
+  declare settings: PlaceSettings | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -526,11 +529,7 @@ export class EfsFilesListing extends EfsElement {
 
   /** The name the place now shown goes by: its row's name, the address's, or the root's. */
   #folderName(): string {
-    const last = this.nav.path.get().at(-1)?.name;
-    if (last !== undefined) return last;
-    const base = this.nav.base.get();
-    if (base?.kind === 'path') return `/${base.words.join('/')}/`;
-    return base ? shortAccount(base.address) : this.host.translator.t('files.location.root');
+    return placeName(this.nav, this.host.translator.t('files.location.root'));
   }
 
   /** Whether `author` is the connected account. */
@@ -736,27 +735,7 @@ export class EfsFilesListing extends EfsElement {
   async #writeReadme(s: Extract<PaneState, { phase: 'page' }>): Promise<void> {
     const location = this.host.location.get();
     if (location.kind !== 'realm') return;
-    const folder = s.folder;
-    const base = { folderName: this.#folderName(), name: 'README.md', route: location.link };
-    if (folder.kind === 'folder') {
-      this.composer?.start({ folder, key: folder.directory.toLowerCase(), ...base });
-      return;
-    }
-    if (folder.kind !== 'path') return;
-    // A shared path's key is its topic id (what saves' effects name), from the SDK's tags code.
-    const efs = this.#efs;
-    if (!efs) return;
-    try {
-      const { placeRefId } = await import('@efs/sdk/tags');
-      this.composer?.start({
-        folder,
-        key: placeRefId(efs, folder).toLowerCase(),
-        ...base,
-        ...(s.unregistered ? { newPath: true } : {}),
-      });
-    } catch (error) {
-      console.error(error);
-    }
+    await writeReadme(this.composer, this.#efs, s, this.#folderName(), location.link);
   }
 
   /** The Data View in use (Files when none is given). */
@@ -955,9 +934,19 @@ export class EfsFilesListing extends EfsElement {
         : html`<span class="efs-entry-actions">
             ${tag} ${block} ${lensToggle(this.host, this.#efs, row.author)}
           </span>`;
-    const name = html`<span class="efs-entry-name" translate="no" dir="auto" title=${row.name}
-      >${row.name}</span
-    >`;
+    // Its type's title (a poll's question, a file's name); its line held while that is read.
+    const title = typeOf(row).title(
+      { row, type: typeOf(row) },
+      { services: this.#servicesFor(folder) },
+    );
+    const name =
+      title.status === 'ready'
+        ? html`<span class="efs-entry-name" translate="no" dir="auto" title=${title.text}
+            >${title.text}</span
+          >`
+        : html`<span class="efs-entry-name efs-title-pending" aria-busy="true"
+            ><span class="wa-visually-hidden" translate="no" dir="auto">${row.name}</span></span
+          >`;
     const target = row.target;
     let open: unknown;
     if (row.kind === 'folder' && target?.kind === 'folder') {
@@ -1229,11 +1218,7 @@ export class EfsFilesListing extends EfsElement {
     // What this View makes: its types' create actions (data-views.ts createsOf). "Write a README"
     // only where the place has none on any page read (all read: one on a later page isn't
     // missed), at a folder or a shared path (an address's README is its owner's business).
-    const noReadme =
-      s !== undefined &&
-      s.next === undefined &&
-      !readmeRow(s.rows) &&
-      (folder.kind === 'folder' || folder.kind === 'path');
+    const noReadme = s !== undefined && readmeWritable(s, readmeRow(s.rows) !== undefined);
     const creates = createsOf(this.#view()).filter((c) => c.id !== 'readme' || noReadme);
     if (creates.length === 0) return nothing;
     const run = (id: string) => {
@@ -1728,7 +1713,8 @@ export class EfsFilesListing extends EfsElement {
       ...(s.unregistered ? { newPath: true } : {}),
       files: choiceFiles(s.rows),
       // One front-page poll a folder: a second would only hide behind the first, or hide it.
-      ...(settingRow(s.rows, 'front-page') ? { frontPagePoll: true } : {}),
+      // Asked of the place's settings, never found among the rows (a filter or a page can hide it).
+      ...(hasFrontPoll(this.settings, parentKey(folder)) ? { frontPagePoll: true } : {}),
     });
   }
 

@@ -41,10 +41,11 @@ export function openingView(o: Opening): OpeningView | undefined {
 
 /**
  * Which tab shows first at a folder (`place`, its key) where its panes share one as tabs: the
- * first, unless the person chose another there (it stands while they stay).
+ * first (the Wiki) where it has a front page; with none, Data, the Wiki then being one quiet line
+ * (James, 2026-12-12: the Wiki is always there). The person's choice there stands while they stay.
  */
-export function folderTabs(place: string): TabDefault {
-  return { place };
+export function folderTabs(place: string, front: boolean): TabDefault {
+  return front ? { place } : { place, prefer: { view: 'files', over: 'wiki' } };
 }
 
 /**

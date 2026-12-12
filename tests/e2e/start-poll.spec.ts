@@ -14,7 +14,15 @@ import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
-import { addNew, dialog, row, seededRandom, send } from './folder-support.ts';
+import {
+  dialog,
+  row,
+  seededRandom,
+  selectedPoll,
+  send,
+  startPollForm,
+  viewButton,
+} from './folder-support.ts';
 import { choose, press } from './press.ts';
 import {
   booted,
@@ -51,9 +59,9 @@ const choice = (page: Page, n: number) =>
     .locator('.efs-poll-start-choice')
     .nth(n - 1);
 
-/** Opens Start a poll from the Files pane's actions. */
+/** Opens Start a poll: the Governance View's own button. */
 async function startPoll(page: Page): Promise<void> {
-  await addNew(page, 'efs-start-poll');
+  await startPollForm(page);
   await expect(form(page)).toHaveAttribute('open', '');
 }
 
@@ -67,7 +75,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
   );
   try {
     const gate = await chain.testPollGate();
-    // 1440 px: Governance and Files side by side.
+    // 1440 px: the Wiki, Data and the Selected item side by side.
     await page.setViewportSize({ width: 1440, height: 900 });
     await seededRandom(page);
     await chain.attach(page);
@@ -182,10 +190,9 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Send: one approval; lunch.poll.json is listed');
 
-    // Governance shows it, counted through the TEST gate; anvil #6 (let in) votes.
-    const poll = page
-      .locator('efs-files-poll')
-      .filter({ hasText: 'Which file should we read first?' });
+    // Governance lists it; selected, it is counted through the TEST gate; anvil #6 (let in) votes.
+    await press(row(page, 'lunch.poll.json').locator('.efs-entry-open'));
+    const poll = selectedPoll(page).filter({ hasText: 'Which file should we read first?' });
     await expect(poll).toBeVisible();
     await expect(poll.locator('.efs-poll-mark-result')).toHaveText('Test');
     await press(poll.locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
@@ -219,11 +226,16 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     // A guest again (a wallet connects only on a click): this press connects, as at the start, so
     // #6's pages are in its view. It is pressed at once, across the banner's filling: its rows are
     // held from the first paint (banner-hint.ts), so the button stays put and the click holds.
+    // Back at the root (the poll's own object link leaves its folder behind), then reloaded.
+    await page.evaluate(() => {
+      location.hash = '#/';
+    });
     await page.reload();
     await booted(page);
     await pressAcrossBannerFill(page, page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(/Your wallet is on/);
     await page.keyboard.press('Escape');
+    await expect(viewButton(page, 'files')).toHaveAttribute('aria-checked', 'true');
     await expect(row(page, 'welcome.md')).toBeVisible();
     await expect(row(page, 'start-here.md')).toBeVisible();
     chain.step('#6 writes welcome.md and start-here.md at the root, from Node');
@@ -271,13 +283,19 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     expect(sendRequests(chain)).toHaveLength(3);
     chain.step('Review says what it decides; one approval; wiki.poll.json is listed');
 
-    // With no votes the first choice leads: the Wiki shows it in the README's place.
-    await expect(page.locator('efs-files-wiki .efs-front-line')).toContainText(
-      new RegExp(`Front page:.*${first}`),
+    // With no votes the first choice leads: the Wiki shows it in the README's place, its one line
+    // saying it is the default.
+    const voteLine = page.locator('efs-files-wiki .efs-vote-line');
+    await expect(voteLine).toHaveAttribute('data-decides', 'front-page');
+    await expect(voteLine).toHaveAttribute('data-state', 'default');
+    await expect(voteLine).toContainText('The default: no votes yet');
+    await expect(page.locator('efs-files-wiki .efs-front-page .efs-readme-body')).toContainText(
+      first === 'welcome' ? 'The library, at a glance.' : 'Read this first.',
     );
-    // Governance says why, in plain words (nothing says "curator"; PM 2026-12-11).
+    // The poll says why, in plain words (nothing says "curator"; PM 2026-12-11).
+    await press(row(page, 'wiki.poll.json').locator('.efs-entry-open'));
     await expect(
-      page.locator('efs-files-poll').filter({ hasText: 'Which page should greet visitors?' }),
+      selectedPoll(page).filter({ hasText: 'Which page should greet visitors?' }),
     ).toContainText("No votes yet, so the first choice listed is this folder's front page.");
     // A second front-page poll isn't offered here.
     await startPoll(page);
@@ -295,8 +313,8 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     // the screen, every field within it, and nothing scrolls sideways.
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 720 });
-      const filesTab = page.getByRole('tab', { name: 'Files' });
-      if (await filesTab.isVisible()) await press(filesTab);
+      const dataTab = page.getByRole('tab', { name: 'Data' });
+      if (await dataTab.isVisible()) await press(dataTab);
       await startPoll(page);
       await press(form(page).locator('wa-radio.efs-poll-start-decides-nothing'));
       const panel = await form(page).locator('wa-input.efs-poll-start-question').boundingBox();

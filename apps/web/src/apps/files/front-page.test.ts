@@ -1,8 +1,5 @@
-import type { Efs } from '@efs/sdk';
-import type { FolderRow, ParentRef } from '@efs/sdk/files';
 import { describe, expect, it } from 'vitest';
 import en from '../../ui/messages/en.json' with { type: 'json' };
-import { settingLens } from './folder-model.ts';
 import {
   type FrontPageInput,
   frontPage,
@@ -12,8 +9,6 @@ import {
   placeWinner,
 } from './front-page.ts';
 import { nextOutcome, type PollWinner } from './poll-model.ts';
-import { WIKI_POLL } from './polls.ts';
-import { VIEW_POLL } from './view-model.ts';
 
 const HERE = 'path:humanode';
 const WIN: PollWinner = {
@@ -78,8 +73,8 @@ describe('frontPage: every failure shows the README, says so, and never a fallba
     const failed = input({ outcome: { place: HERE, outcome: { phase: 'failed' } } });
     expect(frontPage(failed)).toEqual({ show: 'readme', why: 'poll-unreadable' });
     expect(pageToRead(failed)).toBeUndefined();
-    expect(en['files.wiki.front.pollUnreadable']).toBe(
-      "This folder's front-page poll couldn't be read, so its README is shown.",
+    expect(en['files.wiki.vote.failed']).toBe(
+      "The vote couldn't be read, so the folder is shown as it is",
     );
   });
 
@@ -139,7 +134,7 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
     });
     // Its page is not read again: the same winner, the same read.
     expect(pageToRead(input({ outcome: outcome && { place: HERE, outcome } }))).toEqual(WIN);
-    expect(en['files.wiki.front.stale']).toMatch(/couldn't be refreshed.*chain last told us/);
+    expect(en['files.wiki.vote.stale']).toMatch(/as last read: it couldn't be refreshed/);
   });
 
   it('the look: its winner still applies (the theme stays), and the line says it couldn’t refresh', () => {
@@ -147,7 +142,7 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
     const look = outcome && { place: HERE, outcome };
     expect(placeWinner(look, HERE)).toEqual(WIN);
     expect(look?.outcome.phase === 'won' && look.outcome.stale?.retry).toBe(retry);
-    expect(en['files.view.stale']).toMatch(/couldn't be refreshed.*chain last told us/);
+    expect(en['files.wiki.vote.stale']).toMatch(/as last read: it couldn't be refreshed/);
   });
 
   it('with no successful read first, each shows its default and says the poll couldn’t be read', () => {
@@ -181,38 +176,5 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
       why: 'plain',
     });
     expect(holdLastPage(reading, undefined)).toEqual({ show: 'waiting' });
-  });
-});
-
-describe('the Lens rule: the look’s, for the front page too (settingLens)', () => {
-  const efs = {
-    lens: {
-      default: 'site-default-list',
-      from: (principals: readonly string[]) => ({ from: principals }),
-      place: (o: unknown) => ({ place: o }),
-    },
-  } as unknown as Efs;
-  const row = (name: string, author: string) =>
-    ({ name, kind: 'file', author, target: { kind: 'file', subject: `0x${name}` } }) as never;
-  const rows: FolderRow[] = [row(VIEW_POLL, '0xlook'), row(WIKI_POLL, '0xfront')];
-
-  it('at a shared path: only the author whose front-page entry the place shows', () => {
-    const path: ParentRef = { kind: 'path', words: ['humanode'] };
-    expect(settingLens(efs, path, rows, '0xreader', 'front-page')).toEqual({ from: ['0xfront'] });
-    expect(settingLens(efs, path, rows, '0xreader', 'look')).toEqual({ from: ['0xlook'] });
-  });
-
-  it('in a folder: the place Lens (the reader, the owner, then the site’s default list)', () => {
-    const folder = { kind: 'folder', directory: '0xd', owner: '0xowner' } as never;
-    expect(settingLens(efs, folder, rows, '0xreader', 'front-page')).toEqual({
-      place: { reader: '0xreader', owner: '0xowner', base: 'site-default-list' },
-    });
-  });
-
-  it('no entry for the setting: the place Lens, never another setting’s author', () => {
-    const path: ParentRef = { kind: 'path', words: ['humanode'] };
-    expect(settingLens(efs, path, [row(VIEW_POLL, '0xlook')], undefined, 'front-page')).toEqual({
-      place: { base: 'site-default-list' },
-    });
   });
 });

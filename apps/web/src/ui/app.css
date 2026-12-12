@@ -59,6 +59,11 @@ efs-shell {
 .efs-page[data-nav-closed]::part(menu) {
   display: none;
 }
+/* The navigation button at every width (James, 2026-12-12): Web Awesome's layers.css hides
+   `[data-toggle-nav]` in its desktop view, where this button shows and hides the column. */
+.efs-page[view="desktop"] .efs-nav-toggle[data-toggle-nav] {
+  display: inline-flex;
+}
 
 /* Phones with a notch or home indicator (viewport-fit=cover): keep content in the safe area.
    Safe-area insets are physical by definition, so these are the one physical-side exception. */
@@ -1829,4 +1834,18 @@ efs-files-folder-view {
   color: var(--wa-color-danger-on-quiet);
   margin: 0;
   font-size: var(--wa-font-size-s);
+}
+
+/* A title still being read (data-types.ts ItemTitle): its line held, so nothing moves when it comes. */
+.efs-title-pending {
+  display: inline-block;
+  inline-size: min(12rem, 60%);
+  block-size: 1lh;
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-neutral-fill-quiet);
+}
+
+/* The Wiki of a folder with no front page: one quiet line, and "Write the front page". */
+.efs-wiki-empty {
+  padding-block: var(--wa-space-s);
 }

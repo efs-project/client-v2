@@ -233,6 +233,7 @@ export class EfsPaneHost extends EfsElement {
     const descriptor = this.views?.get(view);
     const min = descriptor?.minRem ?? MIN_PANE_REM;
     const fit = { min, role: descriptor?.role ?? 'reading' };
+    if (descriptor?.quiet?.get()) return { ...fit, max: min };
     const max = descriptor?.maxRem;
     const ideal = descriptor?.idealRem;
     const withIdeal = ideal !== undefined && ideal > min && (max === undefined || ideal < max);

@@ -112,6 +112,11 @@ describe('data views', () => {
   });
 
   it('writes no View in the address for Files', () => {
-    expect(DATA_VIEWS.map((v) => viewInAddress(v))).toEqual([undefined, 'governance', 'media', 'tagged']);
+    expect(DATA_VIEWS.map((v) => viewInAddress(v))).toEqual([
+      undefined,
+      'governance',
+      'media',
+      'tagged',
+    ]);
   });
 });

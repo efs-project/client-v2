@@ -76,6 +76,11 @@ export interface ViewDescriptor {
    * The tab, where the pane is one, keeps `title`.
    */
   readonly label?: ReadonlySignal<string | undefined>;
+  /**
+   * While true, the view has next to nothing to show (one line: the Wiki of a folder with no front
+   * page): side by side it sits at its minimum, capped there, and the others take the rest.
+   */
+  readonly quiet?: ReadonlySignal<boolean>;
   /** Creates the view's element. Called once per pane; the element lives in `scope`. */
   create(scope: OwnerScope): HTMLElement;
   /**

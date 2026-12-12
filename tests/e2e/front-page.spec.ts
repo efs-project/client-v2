@@ -1,7 +1,8 @@
 // A folder's front-page poll in the real app (wiki.poll.json, docs/design/file-operations.md): the
-// voted page shows in the Wiki in the README's place, with one chrome line saying it was chosen by
-// vote (the question linked to the poll in Governance, and the page's own link); Plain view shows
-// the README; a folder whose wiki.poll.json isn't a poll shows its README and says so. The rules
+// voted page shows in the Wiki in the README's place, with one chrome line under the Wiki's heading,
+// "Chosen by vote · See the vote" (other words for a default, a tie, Plain view or a poll that
+// can't be read), whose link selects the poll in the Governance View; Plain view shows the README;
+// a folder whose wiki.poll.json isn't a poll shows its README and says so. The rules
 // themselves are unit-tested (front-page.test.ts, poll-model.test.ts, polls.test.ts).
 //
 // The pack (tests/e2e/front-page-pack/) is seeded from Node as the two editors, the poll contracts
@@ -12,6 +13,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
+import { selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment } from './support.ts';
 
@@ -31,14 +33,14 @@ test.skip(
 );
 
 const area = (page: Page) => page.locator('efs-files-folder-view');
-const line = (page: Page) => page.locator('efs-files-wiki .efs-front-line');
+/** The Wiki's one vote line (wiki.ts #viewBar). */
+const line = (page: Page) => page.locator('efs-files-wiki .efs-vote-line');
 const plainSwitch = (page: Page) =>
   page.locator('.efs-view-plain').getByRole('checkbox', { name: 'Plain view' });
 
 async function open(page: Page, chain: TestChain, folder: string): Promise<void> {
   await page.goto(`./#/${objectLink(chain.ids[`pack.${folder}`] as string)}`);
   await booted(page);
-  await press(page.getByRole('tab', { name: 'Wiki' }));
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -47,7 +49,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
-test('the voted front page shows in the README’s place, said in chrome; Plain view and a broken poll show the README', async ({
+test('the voted front page shows in the README’s place, one line saying so; See the vote selects the poll; Plain view and a broken poll show the README', async ({
   page,
 }) => {
   test.setTimeout(Math.max(120_000, test.info().timeout));
@@ -67,13 +69,10 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
     await open(page, chain, 'voted');
 
     // The vote's winner (Guide, not the first choice) in the README's place, formatted as the
-    // README is, inside the folder's own area; the line is in chrome.
-    await expect(line(page)).toHaveAttribute('data-front', 'page');
-    await expect(line(page)).toContainText(/Front page:.*Guide.*chosen by vote in the poll/);
-    await expect(line(page).locator('.efs-front-poll')).toHaveText(
-      'Which page should greet visitors?',
-    );
-    await expect(line(page).locator('.efs-front-page-link')).toHaveAttribute('href', /~efs\/v\//);
+    // README is, inside the folder's own area; the one line is in chrome, above it.
+    await expect(line(page)).toHaveAttribute('data-decides', 'front-page');
+    await expect(line(page)).toHaveAttribute('data-state', 'chosen');
+    await expect(line(page)).toHaveText(/^\W*Chosen by vote\W*See the vote\W*$/);
     await expect(area(page).locator('.efs-front-page .efs-readme-body')).toContainText(
       'The page the vote picked',
     );
@@ -83,22 +82,14 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
         () =>
           !document
             .querySelector('efs-files-folder-view')
-            ?.contains(document.querySelector('.efs-front-line')),
+            ?.contains(document.querySelector('.efs-vote-line')),
       ),
     ).toBe(true);
-    // The poll in Governance: what it decides, with its count.
-    const poll = page.getByRole('region', { name: 'Poll: front page' });
-    await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's front page");
-    await expect(poll.locator('.efs-poll-decided')).toContainText(
-      "The choice with the most votes is this folder's front page.",
-    );
     await shot(page, 'front-page-voted-1440');
-    chain.step('Guide, voted, is the front page; the line names the question and links both');
+    chain.step('Guide, voted, is the front page; one line: Chosen by vote · See the vote');
 
-    // Where Governance is a tab (1024 px), the question opens it. The resize only moves the panes:
-    // no poll is read again, so the Wiki's theme stays as it was the whole time. (A move used to
-    // read both polls again: "Reading the theme…" for a moment, two rows tall, then one, and the
-    // line jumped 25 px between Firefox's mousedown and mouseup; the click was lost, 2026-12-11.)
+    // See the vote: the poll, selected from the Governance View. Nothing is read again for it, so
+    // the Wiki's theme stays as it was the whole time.
     await expect(page.locator('efs-files-wiki .efs-view-bar')).toHaveAttribute(
       'data-phase',
       'themed',
@@ -116,64 +107,53 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
         return seen;
       };
     });
-    await page.setViewportSize({ width: 1024, height: 768 });
-    await press(page.getByRole('tab', { name: 'Wiki' }));
-    await press(line(page).locator('.efs-front-poll'));
-    await expect(page.getByRole('tab', { name: 'Governance' })).toHaveAttribute(
-      'aria-selected',
-      'true',
+    // The folder here is opened by its object link, which can't name the poll in it: See the vote
+    // opens its Governance View, and the poll is one press away (a shared path's selects it:
+    // data-views.spec.ts).
+    const placeHash = new URL(page.url()).hash;
+    await press(line(page).locator('a.efs-vote-see'));
+    await expect.poll(() => new URL(page.url()).hash).toBe(`${placeHash};governance`);
+    await press(
+      page
+        .locator('efs-files-listing .efs-entry')
+        .filter({ has: page.locator('.efs-entry-name', { hasText: 'wiki.poll.json' }) })
+        .locator('.efs-entry-open'),
     );
-    await expect(poll).toBeVisible();
+    await expect(
+      page.locator('efs-files-data-views wa-radio.efs-data-view[data-view="governance"]'),
+    ).toHaveAttribute('aria-checked', 'true');
+    const poll = selectedPoll(page);
+    await expect(poll.locator('.efs-poll-decides')).toHaveText("This folder's front page");
+    await expect(poll.locator('.efs-poll-decided')).toContainText(
+      "The choice with the most votes is this folder's front page.",
+    );
     const lookSeen = await page.evaluate(() =>
       (window as unknown as { lookSeen: () => string[] }).lookSeen(),
     );
     expect(lookSeen.filter((phase) => phase !== 'themed')).toEqual([]);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    chain.step('The question in the line brings the poll in Governance forward');
-
-    // Where Governance is already on screen (1512 px), the front-page poll sits below the look's:
-    // the question scrolls it into view and focuses its heading.
-    // The window is made shorter than where that poll's heading starts, measured, so it is off
-    // screen in every engine (fonts differ: at 1512×700 WebKit fits both polls).
-    await page.setViewportSize({ width: 1512, height: 900 });
-    const title = poll.locator('.efs-poll-title');
-    await expect(page.locator('efs-pane-host .efs-pane[data-view="governance"]')).toBeVisible();
-    const top = await title.evaluate((el) => {
-      // Governance scrolled to its start (an earlier step may have scrolled it).
-      for (let at = el.parentElement; at; at = at.parentElement) at.scrollTop = 0;
-      return el.getBoundingClientRect().top;
-    });
-    await page.setViewportSize({ width: 1512, height: Math.min(700, Math.floor(top) - 40) });
-    await expect(title).not.toBeInViewport();
-    await press(line(page).locator('.efs-front-poll'));
-    await expect(title).toBeFocused();
-    await expect(title).toBeInViewport();
-    await page.setViewportSize({ width: 1440, height: 900 });
-    chain.step('With Governance on screen, the question brings the front-page poll into view');
+    chain.step('See the vote selects the front-page poll in the Governance View');
 
     // Plain view: the README, said so; nothing sent, no wallet.
-    await press(page.getByRole('tab', { name: 'Wiki' }));
     await plainSwitch(page).check();
-    await expect(line(page)).toHaveAttribute('data-front', 'plain');
+    await expect(line(page)).toHaveAttribute('data-state', 'plain');
     await expect(area(page).locator('.efs-readme-body')).toContainText('The README');
     await expect(area(page).locator('.efs-front-page')).toHaveCount(0);
     await plainSwitch(page).uncheck();
-    await expect(line(page)).toHaveAttribute('data-front', 'page');
+    await expect(line(page)).toHaveAttribute('data-state', 'chosen');
     chain.step('Plain view shows the README');
 
     // Another window votes (from Node: a fifth account for Welcome, a 1-1 tie, so the first
     // choice wins). Back on this window, the poll is read again with no reload; Guide stays shown
-    // while it is read (never the README or a spinner), then Welcome replaces it. The reader is on
-    // the Overview tab: a change nobody here caused moves no tab, focus or scroll (PM 2026-12-10);
-    // only Governance's "Shown now" moves.
-    await press(page.getByRole('tab', { name: 'Overview' }));
-    const focusedBefore = await page.evaluate(() => document.activeElement?.outerHTML ?? '');
+    // while it is read (never the README or a spinner), then Welcome replaces it. A change nobody
+    // here caused moves no View, focus or scroll (PM 2026-12-10); only the poll's "Shown now" moves.
+    const focusedBefore = await page.evaluate(
+      () =>
+        (document.activeElement &&
+          `${document.activeElement.tagName}.${document.activeElement.className}`) ??
+        '',
+    );
+    const hashBefore = new URL(page.url()).hash;
     await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText('Guide');
-    await expect(
-      page.locator('efs-files-poll[data-decides="look"] .efs-poll-choice', {
-        hasText: 'Shown now',
-      }),
-    ).toContainText('Framed');
     await chain.actAs?.(5, async ({ efs, account, rpc, wallet }) => {
       const [bio, { allowInTestGate }] = await Promise.all([
         import('@efs/sdk/integrations/biomapper'),
@@ -202,13 +182,14 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
         if (sent.status !== 'COMMITTED') throw new Error(`sendVote: ${sent.status}`);
       }
     });
-    await expect(line(page)).toContainText(/Front page:.*Guide/);
+    await expect(line(page)).toHaveAttribute('data-state', 'chosen');
     await page.evaluate(() => {
       const seen: string[] = [];
       (window as unknown as { frontSeen: string[] }).frontSeen = seen;
+      // The line's state on each change in the Wiki: never reading, failed or the README between.
       new MutationObserver(() => {
-        const at = document.querySelector('efs-files-wiki .efs-front-line');
-        seen.push(at?.getAttribute('data-front') ?? 'gone');
+        const at = document.querySelector('efs-files-wiki .efs-vote-line');
+        seen.push(at?.getAttribute('data-state') ?? 'gone');
       }).observe(document.querySelector('efs-files-wiki') as Node, {
         subtree: true,
         childList: true,
@@ -216,29 +197,31 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
       });
       window.dispatchEvent(new Event('focus'));
     });
-    await expect(line(page)).toContainText(/Front page:.*Welcome/);
+    await expect(line(page)).toHaveAttribute('data-state', 'tie');
+    await expect(line(page)).toContainText('A tied vote: its first choice');
     await expect(poll.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText(
       'Welcome',
     );
-    const look = page.locator('efs-files-poll[data-decides="look"]');
-    await expect(look.locator('.efs-poll-choice', { hasText: 'Shown now' })).toContainText('Plain');
     await expect(area(page).locator('.efs-front-page .efs-readme-body')).toContainText(
       'The first page a visitor sees',
     );
     const seen = await page.evaluate(
       () => (window as unknown as { frontSeen: string[] }).frontSeen,
     );
-    expect(seen.filter((s) => s !== 'page')).toEqual([]);
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(await page.evaluate(() => document.activeElement?.outerHTML ?? '')).toBe(focusedBefore);
-    chain.step('Another window’s vote shows on coming back to this one: no flash, no tab moved');
+    expect(seen.filter((s) => s !== 'chosen' && s !== 'tie')).toEqual([]);
+    expect(new URL(page.url()).hash).toBe(hashBefore);
+    expect(
+      await page.evaluate(
+        () =>
+          (document.activeElement &&
+            `${document.activeElement.tagName}.${document.activeElement.className}`) ??
+          '',
+      ),
+    ).toBe(focusedBefore);
+    chain.step('Another window’s vote shows on coming back to this one: no flash, nothing moved');
 
     // The Welcome page's long heading wraps to the Wiki at 1280 and 1512 px: nothing in the
     // folder's area is wider than its box, and the page doesn't scroll sideways.
-    await press(page.getByRole('tab', { name: 'Wiki' }));
     for (const width of [1280, 1512]) {
       await page.setViewportSize({ width, height: 800 });
       await expect(
@@ -266,9 +249,10 @@ test('the voted front page shows in the README’s place, said in chrome; Plain 
 
     // A wiki.poll.json that isn't a poll: the README, and the line that it couldn't be read.
     await open(page, chain, 'broken');
-    await expect(line(page)).toHaveAttribute('data-front', 'poll-unreadable');
+    await expect(line(page)).toHaveAttribute('data-decides', 'front-page');
+    await expect(line(page)).toHaveAttribute('data-state', 'failed');
     await expect(line(page)).toContainText(
-      "This folder's front-page poll couldn't be read, so its README is shown.",
+      "The vote couldn't be read, so the folder is shown as it is",
     );
     await expect(area(page).locator('.efs-readme-body')).toContainText('The README');
     await expect(area(page).locator('.efs-front-page')).toHaveCount(0);

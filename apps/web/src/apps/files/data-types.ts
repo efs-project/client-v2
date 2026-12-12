@@ -110,6 +110,27 @@ export interface ThumbnailContext {
   pollPicture?(entry: DataEntry): FileRef | undefined;
 }
 
+/**
+ * An item's title, as its rows and the Selected item's heading show it: a poll's is its question, a
+ * file's its name. `pending` while the type still reads it: the caller reserves its line (never the
+ * name first and the title a moment later).
+ */
+export type ItemTitle =
+  | { readonly status: 'ready'; readonly text: string }
+  | { readonly status: 'pending' };
+
+/** What a type finds an entry's title with, beyond its row. */
+export interface TitleContext {
+  /** What the place's rows share (a poll's read, for its question): absent outside a listing. */
+  readonly services?: PlaceServices;
+}
+
+/** The entry's own name as its title: every type's until it has a better one. */
+export const nameTitle = (entry: DataEntry): ItemTitle => ({
+  status: 'ready',
+  text: entry.row.name,
+});
+
 export interface DataType {
   readonly id: DataTypeId;
   /** Its kind word ("Poll"), beside its name in a row. */
@@ -119,6 +140,11 @@ export interface DataType {
   recognises(row: FolderRow): boolean;
   /** The View whose entries these are: every other View leaves them out by default. None: Files. */
   readonly home?: string;
+  /**
+   * The entry's title (a poll's question, a file's name): in its row and the Selected item's
+   * heading. Synchronous: `pending` while it is read.
+   */
+  title(entry: DataEntry, ctx: TitleContext): ItemTitle;
   /** Draws an entry as a row in the Data pane. */
   row(entry: DataEntry, ctx: RowContext): unknown;
   /** Draws an entry in the Selected item pane. */
@@ -157,6 +183,8 @@ export const POLL_TYPE: DataType = {
     row.target?.kind === 'file' &&
     row.name.endsWith(POLL_SUFFIX) &&
     row.name.length > POLL_SUFFIX.length,
+  // Its question, once slice 2 reads it here (pending meanwhile); its file name until then.
+  title: nameTitle,
   row: (entry, ctx) => ctx.standard(entry),
   selected: (entry, ctx) => {
     const { row } = entry;
@@ -197,6 +225,7 @@ export const FOLDER_TYPE: DataType = {
   label: 'files.kind.folder',
   icon: 'folder',
   recognises: (row) => row.kind === 'folder' && row.target?.kind === 'folder',
+  title: nameTitle,
   row: (entry, ctx) => ctx.standard(entry),
   selected: (_entry, ctx) => ctx.preview(),
   // Its thumbnail property (an image file), else the folder icon.
@@ -229,6 +258,7 @@ function fileType(
     label,
     icon,
     recognises,
+    title: nameTitle,
     row: (entry, ctx) => ctx.standard(entry),
     selected: (_entry, ctx) => ctx.preview(),
     thumbnail: (entry) =>
@@ -288,6 +318,7 @@ export const OTHER_TYPE: DataType = {
   label: 'files.kind.other',
   icon: 'circle-info',
   recognises: () => true,
+  title: nameTitle,
   row: (entry, ctx) => ctx.standard(entry),
   selected: (_entry, ctx) => ctx.preview(),
   thumbnail: () => iconOf(OTHER_TYPE),

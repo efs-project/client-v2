@@ -12,7 +12,7 @@ const TARGET = ['chrome120', 'edge120', 'firefox124', 'safari17.4'];
  * `mobile-breakpoint` in shell.ts; tests/e2e/csp.spec.ts recomputes it from the live page and
  * fails with the new value when either changes.
  */
-export const WA_PAGE_STYLE_HASH = 'sha256-5QexDz4MCAlG+maTPq7mDQOdrdkJYbAt6hIzY4FLazc=';
+export const WA_PAGE_STYLE_HASH = 'sha256-S6+S7RfRJWDJE9GeVusyONT6Bv5LGiWE2SrbjnnliTM=';
 /**
  * sha256 of the one inline style attribute Web Awesome renders from markup: <wa-page>'s
  * `style="display: block; height: 0;"` on an empty measuring div. Allowed by exact value
