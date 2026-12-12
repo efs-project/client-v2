@@ -1,48 +1,75 @@
-// The theme test page's script (themes.spec.ts): the client's own theme code, unchanged, with the
-// SDK's file reads replaced by an in-memory folder (sdk-files-stub.ts). Built for the test only;
-// never shipped.
+// The theme test page's script (themes.spec.ts): the client's own theme code (theme-load.ts, then
+// theme-file.ts), unchanged, with the SDK's file reads replaced by an in-memory folder
+// (sdk-files-stub.ts). It applies a theme the way the shell does (shell.ts): the sheet adopted on
+// the document, the area marked with the theme's id and the reader's scheme. Built for the test
+// only; never shipped.
 
-import { EfsFilesFolderView } from '../../../apps/web/src/apps/files/folder-view.ts';
-import { buildTheme } from '../../../apps/web/src/apps/files/theme.ts';
-import { loadView } from '../../../apps/web/src/apps/files/view-load.ts';
-import { html } from '../../../apps/web/src/ui/element.ts';
+import { loadTheme, type ThemeLoad } from '../../../apps/web/src/apps/files/theme-load.ts';
 import { setFiles } from './sdk-files-stub.ts';
 
-customElements.define('efs-files-folder-view', EfsFilesFolderView);
+let adopted: CSSStyleSheet | undefined;
+let runs = 0;
 
-/** The folder area as the Wiki fills it (wiki.ts), with `theme` adopted (or none). */
-async function mount(theme: CSSStyleSheet | undefined): Promise<void> {
-  const view = document.querySelector('efs-files-folder-view') as EfsFilesFolderView;
-  view.content = html`<article class="efs-readme">
-      <div class="efs-readme-body"><p>Read me first.</p></div>
-    </article>
-    <section class="efs-view-list-section">
-      <h3 class="efs-view-list-title">In this folder</h3>
-      <ul class="efs-view-list">
-        <li class="efs-view-item" data-kind="file">
-          <a class="efs-view-name" href="#"><span class="efs-view-name-text">notes.txt</span></a>
-          <span class="efs-view-kind">Text</span><span class="efs-view-size">1 KB</span>
-        </li>
-        <li class="efs-view-item" data-kind="folder">
-          <button class="efs-view-name" type="button"><span class="efs-view-name-text">more</span></button>
-          <span class="efs-view-kind">Folder</span>
-        </li>
-      </ul>
-    </section>`;
-  view.theme = theme;
-  await view.updateComplete;
+/** The area as the shell marks it: the theme's id while one applies, and the scheme. */
+function mark(id: string | undefined): void {
+  const area = document.querySelector('.efs-area') as HTMLElement;
+  const scheme = document.documentElement.classList.contains('wa-dark') ? 'dark' : 'light';
+  area.className = id ? `efs-area wa-${scheme}` : 'efs-area';
+  if (id) area.dataset.efsTheme = id;
+  else delete area.dataset.efsTheme;
+}
+
+/** Plain view: the sheet taken away, the area the app's again. */
+function plain(): void {
+  if (adopted)
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== adopted);
+  adopted = undefined;
+  mark(undefined);
+}
+
+/**
+ * Reads the theme file `theme` (its text, as the poll's winner) and the images in `files` (paths
+ * from the poll's folder), as the client does, and applies it when it holds.
+ */
+async function apply(
+  theme: string,
+  files: Record<string, string | number[]> = {},
+  o: { reducedMotion?: boolean } = {},
+): Promise<ThemeLoad> {
+  plain();
+  setFiles({ 'rev:0x7e': theme, ...files });
+  const id = `t${++runs}`;
+  const load = await loadTheme({
+    efs: {} as never,
+    target: '0x7e',
+    folder: { kind: 'folder', directory: '0xd', owner: '0x0' } as never,
+    lens: undefined,
+    signal: new AbortController().signal,
+    reducedMotion: o.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches,
+    id,
+  });
+  if (load.phase !== 'themed') return load;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(load.css);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  adopted = sheet;
+  mark(id);
+  return load;
+}
+
+/** The reader's scheme, as the shell sets it (on <html>, and on the area while themed). */
+function scheme(s: 'light' | 'dark'): void {
+  const root = document.documentElement.classList;
+  root.remove('wa-light', 'wa-dark');
+  root.add(`wa-${s}`);
+  mark(document.querySelector<HTMLElement>('.efs-area')?.dataset.efsTheme);
 }
 
 declare global {
   interface Window {
-    efsTheme: {
-      buildTheme: typeof buildTheme;
-      loadView: typeof loadView;
-      setFiles: typeof setFiles;
-      mount: typeof mount;
-    };
+    efsTheme: { apply: typeof apply; plain: typeof plain; scheme: typeof scheme };
   }
 }
 
-window.efsTheme = { buildTheme, loadView, setFiles, mount };
+window.efsTheme = { apply, plain, scheme };
 document.documentElement.dataset.harness = 'ready';

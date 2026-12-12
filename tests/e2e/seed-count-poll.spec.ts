@@ -49,8 +49,8 @@ const pollSeed = (withVote = false, countedOn?: number) =>
           by: 'a',
           do: 'file',
           in: 'place',
-          name: 'bold.view.json',
-          text: 'bold.view.json',
+          name: 'bold.theme.json',
+          text: 'bold.theme.json',
           mediaType: 'application/json',
         },
         {

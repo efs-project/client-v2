@@ -133,7 +133,7 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE,
-    'The humanode demo seed (Dawn gradient and Paper tied, Dawn gradient shown); anvil #6, let into the TEST gate, votes Paper at 1280 px on the poll selected from the Governance View.',
+    'The humanode demo seed (Humanode and Solarpunk tied, Humanode shown); anvil #6, let into the TEST gate, votes Solarpunk at 1280 px on the poll selected from the Governance View; /humanode/themes/ below takes it too.',
   );
   try {
     await chain.seedPack(HUMANODE_CONTENT);
@@ -146,9 +146,16 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     await page.goto('./#/humanode/');
     await booted(page);
 
-    // The three panes side by side, no tabs; the Wiki has the look the poll chose.
+    // The three panes side by side, no tabs; the Wiki has the look the poll chose, and the
+    // area of the three panes wears it.
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
-    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Dawn gradient/);
+    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Humanode/);
+    await expect(page.locator('.efs-area')).toHaveAttribute('data-efs-theme', /^t\d+$/);
+    const card = () =>
+      page
+        .locator('efs-pane-host .efs-pane[data-view="wiki"]')
+        .evaluate((p) => getComputedStyle(p).backgroundColor);
+    const humanodeCard = await card();
     // The poll, from the Governance View, as the Selected item.
     await press(page.locator('efs-files-data-views wa-radio[data-view="governance"]'));
     const pollRow = page
@@ -166,44 +173,63 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     const poll = selectedPoll(page).filter({
       hasText: 'Which theme should the Humanode library use?',
     });
-    const paper = poll.locator('.efs-poll-choice[data-index="2"]');
-    await expect(paper.locator('.efs-poll-count')).toHaveText(/^1 vote, \W*\d+\W*%$/);
+    const solar = poll.locator('.efs-poll-choice[data-index="2"]');
+    await expect(solar.locator('.efs-poll-count')).toHaveText(/^1 vote, \W*\d+\W*%$/);
     // The seed's tie: one "Leading", and one line naming the choice that applies and why.
     await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
     await expect(poll.locator('.efs-poll-decided')).toHaveText(
-      /^Tied: the first listed applies \(\W*Dawn gradient\W*\)\.$/,
+      /^Tied: the first listed applies \(\W*Humanode\W*\)\.$/,
     );
     await shot(page, 'poll-before-vote-1280');
-    await press(paper.locator('wa-button.efs-poll-vote'));
+    await press(solar.locator('wa-button.efs-poll-vote'));
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
     await press(review.locator('wa-button.efs-poll-send'));
 
-    // The vote changed the look (Paper leads); the voter stays on the poll and sees it counted,
+    // The vote changed the look (Solarpunk leads); the voter stays on the poll and sees it counted,
     // then what it did: the look is said, never a link (it shows where it applies). The box is
     // those two lines; the transaction is under About.
     const outcome = poll.locator('.efs-poll-outcome');
     await expect(outcome).toContainText('Your vote is counted.');
     await expect(outcome.locator('.efs-poll-effect')).toHaveText(
-      /^\s*This folder's look is now \W*Paper\W*\.\s*$/,
+      /^\s*This folder's look is now \W*Solarpunk\W*\.\s*$/,
     );
     await expect(outcome.locator('.efs-poll-effect a, .efs-poll-effect button')).toHaveCount(0);
     await expect(outcome.locator('.efs-tx')).toHaveCount(0);
     await expect(poll.locator('details.efs-poll-about .efs-poll-tx .efs-tx')).toHaveCount(1);
-    await expect(paper.locator('.efs-poll-count')).toHaveText(/^\W*2\W* votes, \W*\d+\W*%$/);
-    await expect(paper.locator('.efs-poll-leading')).toHaveText('Leading');
+    await expect(solar.locator('.efs-poll-count')).toHaveText(/^\W*2\W* votes, \W*\d+\W*%$/);
+    await expect(solar.locator('.efs-poll-leading')).toHaveText('Leading');
     await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
     await expect(poll.locator('.efs-poll-decided')).toHaveCount(0);
-    // Two marks for Paper, the last one the voter's, ringed.
-    await expect(paper.locator('.efs-tally-mark')).toHaveCount(2);
-    await expect(paper.locator('.efs-tally-mark').last()).toHaveAttribute('data-mine', '');
+    // Two marks for Solarpunk, the last one the voter's, ringed.
+    await expect(solar.locator('.efs-tally-mark')).toHaveCount(2);
+    await expect(solar.locator('.efs-tally-mark').last()).toHaveAttribute('data-mine', '');
     await shot(page, 'poll-after-vote-1280');
-    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Paper/);
+    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Solarpunk/);
+    await expect.poll(card).not.toBe(humanodeCard);
+    const solarCard = await card();
     await settled(page);
     await expect(poll).toBeVisible();
-    await expect(paper.locator('.efs-poll-yours')).toBeVisible();
+    await expect(solar.locator('.efs-poll-yours')).toBeVisible();
     await expect.poll(() => new URL(page.url()).hash).toContain('view.poll.json');
-    chain.step('Voted Paper: the poll stays selected with Paper at 2 votes; the look is Paper');
+    chain.step(
+      'Voted Solarpunk: the poll stays selected with Solarpunk at 2 votes; the look is Solarpunk',
+    );
+
+    // Nearest first: /humanode/themes/ has no theme poll of its own and takes /humanode/'s.
+    await page.goto('./#/humanode/themes/');
+    await booted(page);
+    // No README there, so no line in the Wiki; the area wears Solarpunk all the same, and Plain
+    // view is offered for it.
+    await expect(page.locator('.efs-area')).toHaveAttribute('data-efs-theme', /^t\d+$/);
+    await expect.poll(card).toBe(solarCard);
+    await expect(
+      page.getByRole('group', { name: 'Wiki', exact: true }).getByRole('checkbox', {
+        name: 'Plain view',
+      }),
+    ).toBeVisible();
+    await settled(page);
+    chain.step('/humanode/themes/ below wears Solarpunk too (nearest first)');
   } finally {
     await chain.finish();
   }

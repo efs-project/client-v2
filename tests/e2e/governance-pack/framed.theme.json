@@ -1,0 +1,60 @@
+{
+  "schema": "efs-theme/1",
+  "about": "TEST ONLY: Framed. Navy cards with a thick yellow panel line, monospace, no images.",
+  "light": {
+    "tokens": {
+      "--wa-color-surface-default": "#0a141e",
+      "--wa-color-surface-raised": "#13212f",
+      "--wa-color-surface-lowered": "#050a10",
+      "--wa-color-surface-border": "#ffd400",
+      "--wa-color-text-normal": "#ffffff",
+      "--wa-color-text-quiet": "#c9d6e3",
+      "--wa-color-text-link": "#ffd400",
+      "--wa-color-focus": "#ffd400",
+      "--wa-color-brand-fill-quiet": "#1d3247",
+      "--wa-color-brand-fill-normal": "#27425e",
+      "--wa-color-brand-fill-loud": "#ffd400",
+      "--wa-color-brand-on-quiet": "#ffffff",
+      "--wa-color-brand-on-normal": "#ffffff",
+      "--wa-color-brand-on-loud": "#0a141e",
+      "--wa-color-neutral-fill-quiet": "#16263a",
+      "--wa-color-neutral-on-quiet": "#ffffff",
+      "--wa-font-family-body": "mono",
+      "--wa-font-family-heading": "mono",
+      "--wa-panel-border-style": "solid",
+      "--wa-panel-border-width": "4px",
+      "--wa-panel-border-radius": "0px"
+    },
+    "backdrop": {
+      "color": "#ffd400"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "--wa-color-surface-default": "#0a141e",
+      "--wa-color-surface-raised": "#13212f",
+      "--wa-color-surface-lowered": "#050a10",
+      "--wa-color-surface-border": "#ffd400",
+      "--wa-color-text-normal": "#ffffff",
+      "--wa-color-text-quiet": "#c9d6e3",
+      "--wa-color-text-link": "#ffd400",
+      "--wa-color-focus": "#ffd400",
+      "--wa-color-brand-fill-quiet": "#1d3247",
+      "--wa-color-brand-fill-normal": "#27425e",
+      "--wa-color-brand-fill-loud": "#ffd400",
+      "--wa-color-brand-on-quiet": "#ffffff",
+      "--wa-color-brand-on-normal": "#ffffff",
+      "--wa-color-brand-on-loud": "#0a141e",
+      "--wa-color-neutral-fill-quiet": "#16263a",
+      "--wa-color-neutral-on-quiet": "#ffffff",
+      "--wa-font-family-body": "mono",
+      "--wa-font-family-heading": "mono",
+      "--wa-panel-border-style": "solid",
+      "--wa-panel-border-width": "4px",
+      "--wa-panel-border-radius": "0px"
+    },
+    "backdrop": {
+      "color": "#ffd400"
+    }
+  }
+}
