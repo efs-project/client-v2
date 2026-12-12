@@ -450,7 +450,7 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
     // view" is the view's, not the poll's).
     // By role, as before the view control: a hidden control (the thread's) isn't one to press.
     await expect(poll(page).locator('wa-button:visible')).toHaveCount(0);
-    await press(poll(page).locator('details.efs-poll-about > summary'));
+    await press(poll(page).locator('wa-details.efs-poll-about > [slot="summary"]'));
     await expect(poll(page).getByRole('button', { name: /from my view/ })).toHaveCount(1);
     await expect(poll(page).locator('.efs-poll-who')).toHaveText(
       "Set by a gate this app doesn't know",

@@ -137,7 +137,7 @@ export class EfsFileVersions extends EfsElement {
         this.#state.set({ phase: 'closed' });
         this.#busy.set(undefined);
         this.#requested.set(undefined);
-        const details = this.querySelector('details');
+        const details = this.querySelector<HTMLElement & { open: boolean }>(':scope > wa-details');
         if (details) details.open = false;
       });
       return;
@@ -152,7 +152,8 @@ export class EfsFileVersions extends EfsElement {
   /** What was read may be stale: open, it reads again in place; closed, when next opened. */
   #readAgain(): void {
     if (this.#state.get().phase === 'closed') return;
-    const open = this.querySelector('details')?.open === true;
+    const open =
+      this.querySelector<HTMLElement & { open: boolean }>(':scope > wa-details')?.open === true;
     queueMicrotask(() => {
       if (open) void this.#load(this.contains(document.activeElement) ? 'refresh' : undefined);
       else this.#state.set({ phase: 'closed' });
@@ -487,21 +488,24 @@ export class EfsFileVersions extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     if (!this.subject) return nothing;
     const count = versionsCount(this.#state.get());
-    return html`<details
-      class="efs-file-versions"
-      @toggle=${(event: Event) => {
-        const open = (event.target as HTMLDetailsElement).open;
-        if (open && this.#state.get().phase === 'closed') void this.#load();
+    return html`<wa-details
+      class="efs-section efs-file-versions"
+      appearance="plain"
+      icon-placement="start"
+      @wa-show=${(event: Event) => {
+        // Only its own opening: a nested Web Awesome element's wa-show bubbles here too.
+        if (event.target !== event.currentTarget) return;
+        if (this.#state.get().phase === 'closed') void this.#load();
       }}
     >
-      <summary>
+      <span slot="summary">
         ${
           count === undefined
             ? t('files.versions.title')
             : t('files.versions.titleCount', { count })
         }
-      </summary>
+      </span>
       <div class="wa-stack wa-gap-s efs-file-versions-body">${this.#body(t)}</div>
-    </details>`;
+    </wa-details>`;
   }
 }

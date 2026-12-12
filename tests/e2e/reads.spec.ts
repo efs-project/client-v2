@@ -147,7 +147,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
     await expect(preview(page)).toContainText(
       'Contents verified against the published fingerprint',
     );
-    await expect(preview(page)).toContainText('18 bytes');
+    await expect(preview(page)).toContainText(/\b18\W+byte\b/);
     const downloading = page.waitForEvent('download');
     await press(preview(page).getByRole('button', { name: 'Save a copy' }));
     expect((await downloading).suggestedFilename()).toMatch(/^efs-[0-9a-f]{12}\.txt$/);
@@ -208,7 +208,7 @@ test.describe('verified reads (recorded chain traffic)', () => {
       'Contents verified against the published fingerprint',
     );
     await expect(preview(page)).toContainText("can't preview this kind of file");
-    await expect(preview(page)).toContainText('20,000 bytes');
+    await expect(preview(page)).toContainText('20 kB');
     await expect(preview(page).getByRole('button', { name: 'Save a copy' })).toBeVisible();
     expect(replay.misses).toEqual([]);
   });

@@ -233,6 +233,14 @@ export class EfsFilesPreview extends EfsElement {
   /** The last Copy of a fingerprint: which one, and whether the clipboard took it. */
   #copied = state<{ readonly sha256: string; readonly state: CopyState } | undefined>(undefined);
 
+  /** "Show details" opened or closed by the person: a setting on this device. Only its own
+   * wa-show and wa-hide count (the sections inside it are Web Awesome details too, and theirs
+   * bubble). */
+  #detailsToggled = (event: Event, now: boolean): void => {
+    if (event.target !== event.currentTarget) return;
+    if (now !== this.host.folderView.get().details) void this.host.setFolderView({ details: now });
+  };
+
   #copyFingerprint = (sha256: string, copy: CopyState): void => {
     this.#copied.set({ sha256, state: copy });
   };
@@ -1670,18 +1678,17 @@ export class EfsFilesPreview extends EfsElement {
           : nothing
       }
     </div>`;
-    return html`<details
-      class="efs-preview-more"
+    return html`<wa-details
+      class="efs-section efs-preview-more"
       ?open=${open}
-      @toggle=${(event: Event) => {
-        const now = (event.target as HTMLDetailsElement).open;
-        if (now !== this.host.folderView.get().details)
-          void this.host.setFolderView({ details: now });
-      }}
+      appearance="plain"
+      icon-placement="start"
+      @wa-show=${(event: Event) => this.#detailsToggled(event, true)}
+      @wa-hide=${(event: Event) => this.#detailsToggled(event, false)}
     >
-      <summary>${t('files.preview.showDetails')}</summary>
+      <span slot="summary">${t('files.preview.showDetails')}</span>
       ${open ? body() : nothing}
-    </details>`;
+    </wa-details>`;
   }
 
   /**

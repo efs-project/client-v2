@@ -149,9 +149,9 @@ test("a setting saved before a new link's hashchange arrives never rewrites the 
     await booted(page);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
     await page.evaluate((to) => history.pushState(history.state, '', to), moved);
-    const details = preview(page).locator('details.efs-preview-more');
+    const details = preview(page).locator('wa-details.efs-preview-more');
     const opening = (await details.getAttribute('open')) === null;
-    await press(details.locator(':scope > summary'));
+    await press(details.locator(':scope > [slot="summary"]'));
     // Once the record holds the change, the redirect has run again on it.
     await expect.poll(() => savedDetails(page), moved).toBe(opening);
     await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));

@@ -139,7 +139,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await showDetails(page);
     const fileTags = preview(page).locator('efs-files-file-tags');
     const fileTag = (path: string) => fileTags.locator('.efs-file-tag', { hasText: path });
-    await press(fileTags.locator('summary'));
+    await press(fileTags.locator('[slot="summary"]'));
     await expect(fileTag('/notes/todo')).toHaveCount(1);
     await expect(fileTag('/my_notes')).toHaveCount(0);
     await press(preview(page).locator('wa-button.efs-preview-tag'));
@@ -173,7 +173,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     // reads them again too.
     await press(mine.locator('.efs-topic-row button.efs-entry-open').first());
     await expect(preview(page).locator('.efs-preview-text')).toContainText('Try the demo');
-    await press(fileTags.locator('summary'));
+    await press(fileTags.locator('[slot="summary"]'));
     await expect(fileTag('/my_notes')).toHaveCount(1);
     await press(mine.locator('wa-button.efs-topic-untag'));
     const untag = page.locator('efs-files-folder-save.efs-topic-tag-dialog wa-dialog');

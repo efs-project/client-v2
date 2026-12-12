@@ -165,7 +165,7 @@ export class EfsFileTags extends EfsElement {
       this.#state.set({ phase: 'closed' });
       this.#paths.set(new Map());
       this.#names.set(new Map());
-      const details = this.querySelector('details');
+      const details = this.querySelector<HTMLElement & { open: boolean }>(':scope > wa-details');
       if (details) details.open = false;
     });
   }
@@ -173,7 +173,8 @@ export class EfsFileTags extends EfsElement {
   /** What was read may be stale: open, it reads again; closed, it reads when next opened. */
   #readAgain(): void {
     if (this.#state.get().phase === 'closed') return;
-    const open = this.querySelector('details')?.open === true;
+    const open =
+      this.querySelector<HTMLElement & { open: boolean }>(':scope > wa-details')?.open === true;
     queueMicrotask(() => {
       if (open) void this.#load();
       else this.#state.set({ phase: 'closed' });
@@ -361,15 +362,18 @@ export class EfsFileTags extends EfsElement {
     // Read here so a settled tag save re-renders this section (updated() then reads again).
     this.edits?.get();
     if (!this.subject) return nothing;
-    return html`<details
-      class="efs-file-tags"
-      @toggle=${(event: Event) => {
-        const open = (event.target as HTMLDetailsElement).open;
-        if (open && this.#state.get().phase === 'closed') void this.#load();
+    return html`<wa-details
+      class="efs-section efs-file-tags"
+      appearance="plain"
+      icon-placement="start"
+      @wa-show=${(event: Event) => {
+        // Only its own opening: a nested Web Awesome element's wa-show bubbles here too.
+        if (event.target !== event.currentTarget) return;
+        if (this.#state.get().phase === 'closed') void this.#load();
       }}
     >
-      <summary>${t('files.fileTags.title')}</summary>
+      <span slot="summary">${t('files.fileTags.title')}</span>
       <div class="wa-stack wa-gap-s efs-file-tags-body">${this.#body(t)}</div>
-    </details>`;
+    </wa-details>`;
   }
 }

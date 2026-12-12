@@ -136,7 +136,7 @@ test.describe(() => {
       );
       await showDetails(page);
       const fileTags = preview(page).locator('efs-files-file-tags');
-      await press(fileTags.locator('summary'));
+      await press(fileTags.locator('[slot="summary"]'));
       const chip = fileTags.locator('.efs-file-tag');
       await expect(chip).toHaveCount(1, { timeout: 30_000 });
       await settled(page);
@@ -149,7 +149,7 @@ test.describe(() => {
       await load(page, chain, `#/${objectLink(song)}`, false);
       await expect(preview(page).locator('.efs-preview-text')).toHaveText('song\n');
       await showDetails(page);
-      await press(fileTags.locator('summary'));
+      await press(fileTags.locator('[slot="summary"]'));
       await expect(chip).toHaveCount(1, { timeout: 30_000 });
       await settled(page);
       await expect(chip.locator('.efs-entry-name')).toHaveText('/Tunes');

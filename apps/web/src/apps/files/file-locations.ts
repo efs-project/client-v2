@@ -90,7 +90,7 @@ export class EfsFileLocations extends EfsElement {
       this.#catchUp.reset();
       queueMicrotask(() => {
         this.#state.set({ phase: 'closed' });
-        const details = this.querySelector('details');
+        const details = this.querySelector<HTMLElement & { open: boolean }>(':scope > wa-details');
         if (details) details.open = false;
       });
       return;
@@ -98,7 +98,8 @@ export class EfsFileLocations extends EfsElement {
     if (this.stamp !== this.#stampSeen) {
       this.#stampSeen = this.stamp;
       if (this.#state.get().phase === 'closed') return;
-      const open = this.querySelector('details')?.open === true;
+      const open =
+        this.querySelector<HTMLElement & { open: boolean }>(':scope > wa-details')?.open === true;
       queueMicrotask(() => {
         if (open) void this.#load();
         else this.#state.set({ phase: 'closed' });
@@ -212,15 +213,18 @@ export class EfsFileLocations extends EfsElement {
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     if (!this.file) return nothing;
-    return html`<details
-      class="efs-file-locations"
-      @toggle=${(event: Event) => {
-        const open = (event.target as HTMLDetailsElement).open;
-        if (open && this.#state.get().phase === 'closed') void this.#load();
+    return html`<wa-details
+      class="efs-section efs-file-locations"
+      appearance="plain"
+      icon-placement="start"
+      @wa-show=${(event: Event) => {
+        // Only its own opening: a nested Web Awesome element's wa-show bubbles here too.
+        if (event.target !== event.currentTarget) return;
+        if (this.#state.get().phase === 'closed') void this.#load();
       }}
     >
-      <summary>${t('files.locations.title')}</summary>
+      <span slot="summary">${t('files.locations.title')}</span>
       <div class="wa-stack wa-gap-s efs-file-locations-body">${this.#body(t)}</div>
-    </details>`;
+    </wa-details>`;
   }
 }

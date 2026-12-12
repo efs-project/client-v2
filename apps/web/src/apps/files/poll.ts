@@ -1154,8 +1154,8 @@ export class EfsFilesPoll extends EfsElement {
         ? counted.values.network
         : t('files.poll.about.chain', { chain: counted.values.chain })
       : (this.#filesNetworkLabel() ?? t('files.poll.about.here'));
-    return html`<details class="efs-poll-about">
-      <summary>${t('files.poll.about.title')}</summary>
+    return html`<wa-details class="efs-section efs-poll-about" appearance="plain" icon-placement="start">
+      <span slot="summary">${t('files.poll.about.title')}</span>
       <div class="efs-poll-facts-box">
         <dl class="efs-facts efs-poll-facts">
           ${
@@ -1216,7 +1216,7 @@ export class EfsFilesPoll extends EfsElement {
           }
         </dl>
       </div>
-    </details>`;
+    </wa-details>`;
   }
 
   /** The person's own part: connect, whether they may vote, and taking their vote back. */
