@@ -259,8 +259,8 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     });
     // The poll and the vote are still confirming, so the banner lists them again after the reload.
     // A guest again (a wallet connects only on a click): this press connects, as at the start, so
-    // #6's pages are in its view. It is pressed at once, across the banner's filling: its rows are
-    // held from the first paint (banner-hint.ts), so the button stays put and the click holds.
+    // #6's pages are in its view. It is pressed at once, as the notifications arrive: they float over
+    // the page, so the button stays put and the click holds.
     // Back at the root (the poll's own object link leaves its folder behind), then reloaded.
     await page.evaluate(() => {
       location.hash = '#/';

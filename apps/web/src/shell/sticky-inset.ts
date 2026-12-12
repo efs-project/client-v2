@@ -1,4 +1,4 @@
-// What stays stuck at the top of the page while it scrolls: <wa-page>'s banner, header and
+// What stays stuck at the top of the page while it scrolls: <wa-page>'s header and
 // location bar and, at phone width, the pane tab strip under them (app.css). At 320 px that is
 // over a third of the screen, and a control taking focus just under its edge counts as already in
 // view, so the browser leaves it hidden there (WCAG 2.4.11). The stack's block size goes on the
@@ -22,7 +22,7 @@ export const STICKY_INSET = '--efs-sticky-inset';
 /** The parts of the stack, top to bottom; each sticks just under the ones before it. */
 function stackOf(page: Element): Element[] {
   // <wa-page>'s own banner, header and subheader parts are what stick (and what it measures for
-  // their offsets), not the elements slotted into them: the saves banner is an inline element.
+  // their offsets), not the elements slotted into them.
   const parts = [
     ...(page.shadowRoot?.querySelectorAll(
       '[part~="banner"], [part~="header"], [part~="subheader"]',
