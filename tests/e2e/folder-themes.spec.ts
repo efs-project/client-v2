@@ -33,7 +33,16 @@ const THEMED = /^t\d+$/;
 /** The Wiki pane's header actions (chrome, named by the pane), where Plain view is. */
 const wikiActions = (page: Page) => page.getByRole('group', { name: 'Wiki', exact: true });
 const plainSwitch = (page: Page) =>
-  wikiActions(page).getByRole('checkbox', { name: 'Plain view', exact: true });
+  wikiActions(page).getByRole('switch', { name: 'Plain view', exact: true });
+/**
+ * Turns Plain view on or off as a person does: a press on the Web Awesome switch (its inner input
+ * is visually hidden, so Playwright's check() never finds it actionable), then its state.
+ */
+async function setPlain(page: Page, on: boolean): Promise<void> {
+  await press(wikiActions(page).locator('wa-switch.efs-view-plain'));
+  if (on) await expect(plainSwitch(page)).toBeChecked();
+  else await expect(plainSwitch(page)).not.toBeChecked();
+}
 /**
  * Plain view sits in the Wiki pane's header row, at its inline end: the pane's own header side by
  * side, else the tab strip it shares (James, 2026-12-11). Its box top is within the row's box, it
@@ -62,7 +71,7 @@ async function inHeaderRow(page: Page): Promise<void> {
   });
   expect(row).toBeDefined();
   const box = await plainSwitch(page).boundingBox();
-  const target = await wikiActions(page).locator('label').boundingBox();
+  const target = await wikiActions(page).locator('wa-switch.efs-view-plain').boundingBox();
   const actions = await wikiActions(page).boundingBox();
   if (!row || !box || !target || !actions) throw new Error('Plain view or its header not laid out');
   expect(box.y).toBeGreaterThanOrEqual(row.top);
@@ -402,7 +411,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // Plain view: off for this folder, at once, with nothing sent and no wallet asked.
     const wallet = chain.walletCalls.length;
     const sends = chain.rpcSends.length;
-    await plainSwitch(page).check();
+    await setPlain(page, true);
     await expect(area(page)).not.toHaveAttribute('data-efs-theme');
     await expect.poll(() => border(page)).not.toBe(BOLD);
     await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'plain');
@@ -420,7 +429,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     chain.step('After a reload the folder is still plain');
 
     // And back.
-    await plainSwitch(page).uncheck();
+    await setPlain(page, false);
     await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     await expect.poll(() => border(page)).toBe(BOLD);
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
@@ -433,10 +442,10 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect.poll(() => wikiShare(page)).toBeLessThan(READING);
     const moved = await wikiShare(page);
     expect(moved).toBeGreaterThan(0.15);
-    await plainSwitch(page).check();
+    await setPlain(page, true);
     await expect(area(page)).not.toHaveAttribute('data-efs-theme');
     expect(Math.abs((await wikiShare(page)) - moved)).toBeLessThan(0.01);
-    await plainSwitch(page).uncheck();
+    await setPlain(page, false);
     await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     expect(Math.abs((await wikiShare(page)) - moved)).toBeLessThan(0.01);
     chain.step('A divider the person moved stays where they put it');

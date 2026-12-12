@@ -506,21 +506,20 @@ export class EfsFilesWiki extends EfsElement {
     if (!this.#settingShown(s, this.#view(), front)) return nothing;
     const folder = parentKey(s.folder);
     const plain = this.host.plainViews.get().has(folder);
-    return html`<label class="efs-view-plain">
-      <input
-        type="checkbox"
-        .checked=${plain}
-        ?disabled=${this.#savingPlain.get()}
-        @change=${async (event: Event) => {
-          const box = event.target as HTMLInputElement;
-          this.#savingPlain.set(true);
-          const r = await this.host.setPlainView(folder, box.checked);
-          this.#savingPlain.set(false);
-          if (r !== 'SAVED') box.checked = !box.checked;
-        }}
-      />
-      ${t('files.view.plain')}
-    </label>`;
+    return html`<wa-switch
+      class="efs-view-plain"
+      size="small"
+      .checked=${plain}
+      ?disabled=${this.#savingPlain.get()}
+      @change=${async (event: Event) => {
+        const box = event.target as HTMLInputElement;
+        this.#savingPlain.set(true);
+        const r = await this.host.setPlainView(folder, box.checked);
+        this.#savingPlain.set(false);
+        if (r !== 'SAVED') box.checked = !box.checked;
+      }}
+      >${t('files.view.plain')}</wa-switch
+    >`;
   }
 
   /** A setting of the place on screen (place-settings.ts), or undefined with none on screen. */
@@ -582,14 +581,22 @@ export class EfsFilesWiki extends EfsElement {
       </p>
       ${
         lookShown && view.phase === 'plain' && !plain
-          ? html`<p class="efs-quiet efs-view-why" data-why=${view.why}>
-              ${this.#why(view)} ${t('files.view.why')}
-              <code translate="no" dir="ltr">${view.why}</code>
-            </p>`
+          ? html`<wa-callout
+              variant="warning"
+              size="small"
+              class="efs-view-why"
+              data-why=${view.why}
+              ><span slot="icon">${appIcon('triangle-exclamation')}</span>
+              <p>
+                ${this.#why(view)} ${t('files.view.why')}
+                <code translate="no" dir="ltr">${view.why}</code>
+              </p></wa-callout
+            >`
           : lookShown && view.phase === 'themed' && view.dropped > 0 && !plain
-            ? html`<p class="efs-quiet efs-view-dropped">
-                ${t('files.view.dropped', { count: view.dropped })}
-              </p>`
+            ? html`<wa-callout variant="neutral" size="small" class="efs-view-dropped"
+                ><span slot="icon">${appIcon('circle-info')}</span>
+                <p>${t('files.view.dropped', { count: view.dropped })}</p></wa-callout
+              >`
             : nothing
       }
     </div>`;
