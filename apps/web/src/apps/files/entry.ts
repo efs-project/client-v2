@@ -425,11 +425,14 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
               ${appIcon(selected.entry.type.icon)} ${t(selected.entry.type.label)}
             </p>
             ${
-              title?.status === 'ready'
-                ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
+              // A type that draws its own Selected item (a poll) titles itself there: one title.
+              selected.entry.type.ownSelected
+                ? nothing
+                : title?.status === 'ready'
+                  ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
                     ${visible(labelParts(title.text), t)}
                   </h3>`
-                : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
+                  : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
                     <span class="wa-visually-hidden" translate="no" dir="auto">${selected.entry.row.name}</span>
                   </h3>`
             }`
