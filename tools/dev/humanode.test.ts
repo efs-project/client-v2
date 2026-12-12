@@ -106,16 +106,16 @@ const tally = (votes: Map<number, number>, choices: number) => {
 describe("the Humanode demo's seeded votes", () => {
   const votes = seededVotes();
 
-  it('view poll: (Night grid, Dawn gradient, Paper) = (1, 2, 2), so Dawn gradient shows', () => {
+  it('view poll: (Cypherpunk, Humanode, Solarpunk) = (1, 2, 2), so Humanode shows', () => {
     const counts = tally(votes['view-poll'], 3);
     expect(counts).toEqual([1, 2, 2]);
     expect(shown(counts)).toBe(1);
   });
 
   it('one more vote for either theme not shown changes the look', () => {
-    // One more Paper: Paper leads alone.
+    // One more Solarpunk: Solarpunk leads alone.
     expect(shown([1, 2, 3])).toBe(2);
-    // One more Night grid: a three-way tie, which Night grid (the first choice) wins.
+    // One more Cypherpunk: a three-way tie, which Cypherpunk (the first choice) wins.
     expect(shown([2, 2, 2])).toBe(0);
     // Both from the seeded tally, not from a copy of it.
     const counts = tally(votes['view-poll'], 3);

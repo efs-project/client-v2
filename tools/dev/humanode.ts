@@ -62,11 +62,11 @@ export interface CastMember {
 }
 
 /**
- * The cast, in the Connect list's order (v1's). The view poll's seeded tally (Night grid, Dawn
- * gradient, Paper) is (1, 2, 2): Hal Finney for Dawn gradient and Wei Dai for Paper (seed.json),
- * then Chaum, Zimmermann and Back. A tie goes to the earliest tied choice, so Dawn gradient shows;
- * one more Paper makes Paper win, and one more Night grid makes a three-way tie that Night grid
- * (the first choice) wins. Satoshi, Lubin, May and Carnley have no view-poll vote: theirs is the
+ * The cast, in the Connect list's order (v1's). The view poll's seeded tally (Cypherpunk,
+ * Humanode, Solarpunk) is (1, 2, 2): Hal Finney for Humanode and Wei Dai for Solarpunk
+ * (seed.json), then Chaum, Zimmermann and Back. A tie goes to the earliest tied choice, so
+ * Humanode shows; one more Solarpunk makes Solarpunk win, and one more Cypherpunk makes a
+ * three-way tie that Cypherpunk (the first choice) wins. Satoshi, Lubin, May and Carnley have no view-poll vote: theirs is the
  * person at the keyboard's to cast. The plain poll (Botkiller, Biomapper, Vortex): Wei Dai for
  * Vortex (seed.json), then Chaum, Zimmermann and Back over all three.
  */
@@ -100,22 +100,22 @@ export const HUMANODE_COMMENTS: readonly CastComment[] = [
   {
     by: EDITOR_A,
     poll: 'view-poll',
-    text: 'I voted Dawn gradient: it is calm to read for a long time, and the cards still stand out. Happy to be outvoted if Paper reads better.',
+    text: 'I voted Humanode: the starfield is calm to read on for a long time, and the prism makes the selected row obvious. Happy to be outvoted by Solarpunk.',
   },
   {
     by: 6,
     poll: 'view-poll',
-    text: 'Paper for me. Plain text, high contrast, nothing between you and the words.',
+    text: 'Solarpunk for me. Sun, hills and rounded type: a library you want to sit in.',
   },
   {
     by: 7,
     poll: 'view-poll',
-    text: 'Night grid looks best on a dark screen late at night. I have not voted yet.',
+    text: 'Cypherpunk looks best on a dark screen late at night, amber like an old terminal. I have not voted yet.',
   },
   {
     by: EDITOR_A,
     poll: 'view-poll',
-    text: 'For anyone still deciding: the winner styles this folder only, and you can change your vote at any time.',
+    text: 'For anyone still deciding: the winner styles this folder and the folders under it, and you can change your vote at any time.',
   },
   {
     by: 4,
