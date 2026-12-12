@@ -471,6 +471,8 @@ test('Move a file: the picker opens where it is, walks by names, and it lands in
     await press(row(page, 'archive').locator('button.efs-entry-open'));
     await expect(row(page, 'note.txt').locator('.efs-entry-whose')).toHaveCount(0);
     await expect(row(page, 'note.txt')).toBeVisible();
+    // The folder's own settings (its theme, nearest folder first) are still being read when the row shows.
+    await chain.idle(500);
     chain.step('archive/ lists note.txt');
   } finally {
     await chain.finish();
