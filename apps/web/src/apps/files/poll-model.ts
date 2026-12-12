@@ -11,7 +11,6 @@
 // - A setting poll's outcome (settingOutcome) is what leaves the pane for the setting's consumer:
 //   its winner, or that it failed (invalid, unreadable, or counted where this site has no reader).
 
-import type { FolderRow } from '@efs/sdk/files';
 import type {
   CountChain,
   CountReader,
@@ -20,6 +19,7 @@ import type {
   OpenedPoll,
   PollOpenResult,
   PollResult,
+  VotePlan,
   VotePlanResult,
   VoteSendResult,
 } from '@efs/sdk/integrations/biomapper';
@@ -27,7 +27,7 @@ import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settin
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
-import { type PollDecides, settingRow } from './polls.ts';
+import type { PollDecides } from './polls.ts';
 
 export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
 export const loadBiomapper = (): Promise<BiomapperModule> =>
@@ -586,12 +586,44 @@ export function reviewWhat(
     : { id: 'files.poll.review.vote', values: { label: review.choice.label } };
 }
 
-/**
- * After a send: what to say, whether to read the poll again, and whether voting stays locked until
- * the person checks again. A vote isn't journaled, so SUBMITTED and AMBIGUOUS never allow another
- * send until a fresh read of the account's vote (LIMITATIONS: sending the same vote twice reverts
- * the second, and its fee is spent).
- */
+/** A failed external lookup has no count block. Leave it out so the SDK can retry on that chain. */
+export function basisForCount(
+  open: Pick<Extract<PollOpenResult, { status: 'PRESENT' }>, 'basis' | 'countBasis'>,
+  chainId: number,
+) {
+  const basis = open.countBasis ?? open.basis;
+  return basis.chainId === chainId ? basis : undefined;
+}
+
+/** A setting can keep its old tally during an outage; the old wallet's vote isn't shared. */
+export function voterFor(result: PollResult, account: string | undefined) {
+  return result.status === 'PRESENT' &&
+    account &&
+    result.voter?.account.toLowerCase() === account.toLowerCase()
+    ? result.voter
+    : undefined;
+}
+
+/** A successful transaction is not a fresh tally. Never use the files chain's block as the floor. */
+export function reflectsVote(
+  plan: Pick<VotePlan, 'chainId' | 'pollId' | 'account' | 'action' | 'choice'>,
+  floor: bigint,
+  result: PollResult,
+): boolean {
+  if (
+    result.status !== 'PRESENT' ||
+    result.pollId !== plan.pollId ||
+    result.countChain.chainId !== plan.chainId ||
+    result.basis.chainId !== plan.chainId ||
+    result.basis.blockNumber < floor ||
+    result.voter?.account.toLowerCase() !== plan.account.toLowerCase()
+  )
+    return false;
+  const vote = result.voter.vote;
+  return plan.action === 'retract' ? !vote.voted : vote.voted && vote.choice === plan.choice;
+}
+
+/** A receipt or an uncertain send keeps voting locked until a matching voter read. */
 export interface SendOutcome {
   readonly message: MessageId;
   /** The message's values: the count network's name for a wrong-network refusal. */
@@ -615,8 +647,9 @@ export function sendOutcome(
   r: VoteSendResult,
   action: 'vote' | 'retract',
   elsewhere?: string,
+  reflected = false,
 ): SendOutcome {
-  const said = sendSaid(r, action, elsewhere);
+  const said = sendSaid(r, action, elsewhere, reflected);
   return 'txHash' in r && r.txHash !== undefined ? { ...said, txHash: r.txHash } : said;
 }
 
@@ -624,10 +657,18 @@ function sendSaid(
   r: VoteSendResult,
   action: 'vote' | 'retract',
   elsewhere: string | undefined,
+  reflected: boolean,
 ): SendOutcome {
   const network = elsewhere ?? '';
   switch (r.status) {
     case 'COMMITTED':
+      if (!reflected)
+        return {
+          message: 'files.poll.awaitingCount',
+          variant: 'warning',
+          reread: true,
+          locked: true,
+        };
       return elsewhere !== undefined
         ? {
             message:
@@ -675,12 +716,13 @@ function sendSaid(
  * Whether what the poll says after a vote (its outcome: "Your vote is counted on …") goes when
  * the poll is read again: it was said to the account that voted, so another account (or none)
  * no longer hears it (PM 2026-12-10: the Deployer, who can't vote, still saw the last account's
- * green outcome). A vote in progress is never cut; another poll clears everything already.
+ * green outcome). An old review isn't consent from a new voter. A wallet send already under
+ * way still needs its answer; another poll clears the panel, not the outstanding transaction.
  */
 export function outcomeGoes(
   phase: string,
   wasVoter: string | undefined,
   voter: string | undefined,
 ): boolean {
-  return phase === 'said' && (wasVoter ?? '') !== (voter ?? '');
+  return phase !== 'sending' && phase !== 'idle' && (wasVoter ?? '') !== (voter ?? '');
 }
