@@ -60,6 +60,28 @@ export function settingSinks(): SettingSinks {
   ) as unknown as SettingSinks;
 }
 
+/**
+ * Hands on what a setting poll decided for a place: into its setting's sink, unless it says what
+ * the sink already holds. `undefined`: the poll no longer says (the sink forgets it for that place).
+ */
+export function decide(
+  sinks: SettingSinks | undefined,
+  place: string,
+  decides: PollDecides,
+  next: SettingOutcome | undefined,
+  mine: boolean,
+): void {
+  const sink = sinks?.[decides];
+  if (!sink) return;
+  const was = sink.get();
+  if (next === undefined) {
+    if (was?.place === place) sink.set(undefined);
+    return;
+  }
+  if (was?.place === place && sameOutcome(was.outcome, next)) return;
+  sink.set({ place, outcome: next, ...(mine ? { mine: true as const } : {}) });
+}
+
 export class EfsFilesGovernance extends EfsElement {
   static override properties = {
     host: { attribute: false },
@@ -105,15 +127,7 @@ export class EfsFilesGovernance extends EfsElement {
     next: SettingOutcome | undefined,
     mine: boolean,
   ): void {
-    const sink = this.settings?.[decides];
-    if (!sink) return;
-    const was = sink.get();
-    if (next === undefined) {
-      if (was?.place === place) sink.set(undefined);
-      return;
-    }
-    if (was?.place === place && sameOutcome(was.outcome, next)) return;
-    sink.set({ place, outcome: next, ...(mine ? { mine: true as const } : {}) });
+    decide(this.settings, place, decides, next, mine);
   }
 
   override render() {

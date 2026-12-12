@@ -52,6 +52,14 @@ efs-shell {
   --menu-width: auto;
 }
 
+/* The person closed the navigation column where it has room (the navigation button). */
+.efs-page[data-nav-closed] {
+  --menu-width: 0px;
+}
+.efs-page[data-nav-closed]::part(menu) {
+  display: none;
+}
+
 /* Phones with a notch or home indicator (viewport-fit=cover): keep content in the safe area.
    Safe-area insets are physical by definition, so these are the one physical-side exception. */
 .efs-page {
