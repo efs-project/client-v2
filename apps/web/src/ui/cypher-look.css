@@ -13,7 +13,10 @@
    at 88%: quiet text stays 6.4:1 or more, normal text 12.9:1, the green 12.4:1, a form control's
    outline 5:1 (cypher-look.test.ts computes them from this file). Nothing with text sits on the
    bare background. The trusted surfaces
-   (`.efs-trusted`), dialogs and drawers keep their opaque surfaces. */
+   (`.efs-trusted`), dialogs and drawers keep their opaque surfaces. Inside a folder's themed area
+   (`.efs-area[data-efs-theme]`, docs/design/themes.md) the panes are the theme's opaque cards on
+   the theme's own backdrop, so the glass, divider and listing-icon rules below leave that area
+   alone (its dividers are the theme's: app.css, "A folder's look"). */
 
 html.efs-theme-cypher.wa-dark {
   --efs-glass: color-mix(in srgb, var(--wa-color-surface-default) 88%, transparent);
@@ -154,8 +157,8 @@ html.efs-theme-cypher.wa-dark:not(.efs-still, :has(wa-split-panel[data-resizing]
 html.efs-theme-cypher.wa-dark {
   & .efs-boot,
   & .efs-unsupported,
-  & .efs-pane,
-  & .efs-pane-tabs,
+  & .efs-pane:not(:where(.efs-area[data-efs-theme] *)),
+  & .efs-pane-tabs:not(:where(.efs-area[data-efs-theme] *)),
   & .efs-center,
   & wa-page.efs-page::part(menu) {
     background-color: var(--efs-glass);
@@ -164,8 +167,8 @@ html.efs-theme-cypher.wa-dark {
   /* Panes and the navigation column float as rounded glass panels with a thin green outline, the
      grid bright in the seams between them. The seam is each panel's own transparent border (the
      glass is clipped inside it), so no box moves or changes size. */
-  & .efs-pane,
-  & .efs-pane-tabs,
+  & .efs-pane:not(:where(.efs-area[data-efs-theme] *)),
+  & .efs-pane-tabs:not(:where(.efs-area[data-efs-theme] *)),
   & wa-page.efs-page::part(menu) {
     border: var(--wa-space-xs) solid transparent;
     border-radius: var(--wa-border-radius-l);
@@ -186,7 +189,7 @@ html.efs-theme-cypher.wa-dark {
   }
 
   /* As tabs, the tab group is the panel; its panes are not a second layer. */
-  & .efs-pane-tabs .efs-pane {
+  & .efs-pane-tabs .efs-pane:not(:where(.efs-area[data-efs-theme] *)) {
     border: 0;
     border-radius: 0;
     outline: none;
@@ -200,7 +203,7 @@ html.efs-theme-cypher.wa-dark {
      is the bright green and glows more. Both lines keep 3:1 or more against the bar
      (cypher-look.test.ts), so it stays findable at rest. The width is Web Awesome's (pane-host.ts
      counts it). */
-  & wa-split-panel.efs-split::part(divider) {
+  & wa-split-panel.efs-split:not(:where(.efs-area[data-efs-theme] *))::part(divider) {
     background-color: var(--wa-color-surface-default);
     background-image: linear-gradient(var(--efs-divider-line), var(--efs-divider-line));
     background-size: var(--wa-border-width-s) 100%;
@@ -209,9 +212,12 @@ html.efs-theme-cypher.wa-dark {
     box-shadow: 0 0 0.375rem var(--efs-divider-glow);
   }
 
-  & wa-split-panel.efs-split::part(divider):hover,
-  & wa-split-panel.efs-split::part(divider):focus-visible,
-  & wa-split-panel.efs-split[data-resizing]::part(divider) {
+  & wa-split-panel.efs-split:not(:where(.efs-area[data-efs-theme] *))::part(divider):hover,
+  & wa-split-panel.efs-split:not(:where(.efs-area[data-efs-theme] *))::part(divider):focus-visible,
+  &
+    wa-split-panel.efs-split[data-resizing]:not(:where(.efs-area[data-efs-theme] *))::part(
+      divider
+    ) {
     background-image: linear-gradient(
       var(--efs-divider-line-active),
       var(--efs-divider-line-active)
@@ -230,7 +236,7 @@ html.efs-theme-cypher.wa-dark {
     color: var(--wa-color-brand-on-quiet);
   }
 
-  & .efs-entry-open > wa-icon {
+  & .efs-entry-open:not(:where(.efs-area[data-efs-theme] *)) > wa-icon {
     color: var(--efs-entry-icon);
   }
 
@@ -240,7 +246,12 @@ html.efs-theme-cypher.wa-dark {
     letter-spacing: 0.08em;
   }
 
-  & wa-button[variant="brand"]:not([appearance~="outlined"], [appearance~="plain"])::part(button) {
+  &
+    wa-button[variant="brand"]:not(
+      [appearance~="outlined"],
+      [appearance~="plain"],
+      :where(.efs-area[data-efs-theme] *)
+    )::part(button) {
     box-shadow: 0 0 0.75rem var(--efs-glow);
   }
 }
@@ -264,7 +275,7 @@ html.efs-theme-cypher.wa-dark {
       background-color: transparent;
     }
 
-    & .efs-pane-tabs::part(nav) {
+    & .efs-pane-tabs:not(:where(.efs-area[data-efs-theme] *))::part(nav) {
       background-color: transparent;
     }
   }

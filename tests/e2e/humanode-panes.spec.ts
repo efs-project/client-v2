@@ -11,7 +11,8 @@
 // Live only until their transcripts are recorded (the lead records them): replay skips a case whose
 // transcript doesn't exist yet.
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
@@ -61,6 +62,12 @@ const inStrip = (t: Locator) =>
     const box = el.getBoundingClientRect();
     return box.left >= strip.left - 0.5 && box.right <= strip.right + 0.5 && box.width > 0;
   });
+
+/** "#rrggbb" as the browser computes it. */
+const rgbOf = (hex: string) => {
+  const n = (i: number) => Number.parseInt(hex.slice(i, i + 2), 16);
+  return `rgb(${n(1)}, ${n(3)}, ${n(5)})`;
+};
 
 test('at 390 px a file link fronts the Selected item, wholly in the tab strip, as the Wiki joins before it; a folder link fronts Data', async ({
   page,
@@ -208,6 +215,23 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Solarpunk/);
     await expect.poll(card).not.toBe(humanodeCard);
     const solarCard = await card();
+    // The dividers between themed panes are the theme's too (a light theme gets no dark bar):
+    // its default surface, and a line in its loud brand border, which the floor holds at 3:1.
+    const solarLight = JSON.parse(
+      readFileSync(
+        join(HUMANODE_CONTENT, '..', 'humanode-library', 'solarpunk.theme.json'),
+        'utf8',
+      ),
+    ).light.tokens as Record<string, string>;
+    const divider = await page
+      .locator('efs-pane-host wa-split-panel.efs-split')
+      .first()
+      .evaluate((split) => {
+        const s = getComputedStyle(split.shadowRoot?.querySelector('[part~="divider"]') as Element);
+        return { bar: s.backgroundColor, line: s.backgroundImage };
+      });
+    expect(divider.bar).toBe(solarCard);
+    expect(divider.line).toContain(rgbOf(solarLight['--wa-color-brand-border-loud'] as string));
     await settled(page);
     await expect(poll).toBeVisible();
     await expect(solar.locator('.efs-poll-yours')).toBeVisible();
