@@ -224,7 +224,7 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     await expect(page.locator('.efs-area')).toHaveAttribute('data-efs-theme', /^t\d+$/);
     await expect.poll(card).toBe(solarCard);
     await expect(
-      page.getByRole('group', { name: 'Wiki', exact: true }).getByRole('checkbox', {
+      page.getByRole('group', { name: 'Wiki', exact: true }).getByRole('switch', {
         name: 'Plain view',
       }),
     ).toBeVisible();
