@@ -170,7 +170,7 @@ const iconOf = (type: DataType): Thumbnail => ({ kind: 'icon', icon: type.icon }
 
 /** The icon of what a setting poll sets. */
 const SETS_ICON: Readonly<Record<PollDecides, AppIcon>> = {
-  look: 'palette',
+  theme: 'palette',
   'front-page': 'house',
 };
 

@@ -1,20 +1,15 @@
-// The folder's own area: its README, summary and file list, in a shadow root of its own, where a
-// theme the folder's poll chose (theme.ts) is adopted and nowhere else.
+// The folder's own area in the Wiki: its README (or front page) and its entry list, in a shadow
+// root of its own. Until 2026-12-12 a folder's CSS theme was adopted here, and only here; a
+// folder's look is now a token theme on the whole area of panes (docs/design/themes.md), which
+// reaches in by inheritance like any other custom property, so this box no longer takes a sheet.
 //
-// Confinement (PM, 2026-12-08): the host is `contain: layout paint; isolation: isolate;
-// overflow: clip` (app.css), so nothing inside paints outside its box, a `position: fixed` inside
-// is fixed to the box, and its stacking stays inside. The theme can't reach the host (theme.ts
-// drops :host) or anything outside the shadow root. The poll, its label and costs, every dialog
-// and the plain-view switch are rendered outside, in the Governance pane and the Wiki's chrome.
-//
+// The host stays `contain: layout paint; isolation: isolate; overflow: clip` (app.css).
 // Base styles: the page's own stylesheets, linked again inside (same files, same CSP), plus the
-// page's adopted sheets; then the wrap floor (below); the theme comes last.
+// page's adopted sheets; then the wrap floor (below).
 //
-// The wrap floor (PM 2026-12-10: at 1280 and 1512 px a theme's README was cut off mid-word, the
-// area's grid as wide as its widest entry and the rest clipped): the area is never wider than its
-// box, its parts never forced wider than it by their content, and text breaks anywhere it must
-// to fit. Its own cascade layer, named before any of the theme's, with !important: a theme's
-// rules, important or not, can't undo it (theme.ts caps a theme's own widths).
+// The wrap floor (PM 2026-12-10: at 1280 and 1512 px a README was cut off mid-word, the area's
+// grid as wide as its widest entry and the rest clipped): the area is never wider than its box,
+// its parts never forced wider than it by their content, and text breaks anywhere it must.
 
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 
@@ -46,12 +41,9 @@ function floorSheet(): CSSStyleSheet {
 export class EfsFilesFolderView extends EfsElement {
   static override properties = {
     content: { attribute: false },
-    theme: { attribute: false },
   };
   /** What the folder shows (the Wiki builds it). */
   declare content: unknown;
-  /** The poll's theme, cleaned (theme.ts); undefined is the plain view. */
-  declare theme: CSSStyleSheet | undefined;
 
   /** The page's <style> sheets (dev only: Vite's), copied as constructed sheets, by their text. */
   #copies = new Map<string, CSSStyleSheet>();
@@ -74,12 +66,7 @@ export class EfsFilesFolderView extends EfsElement {
   override updated(): void {
     const root = this.shadowRoot;
     if (!root) return;
-    root.adoptedStyleSheets = [
-      ...this.#pageSheets(),
-      floorSheet(),
-      ...(this.theme ? [this.theme] : []),
-    ];
-    this.toggleAttribute('data-themed', this.theme !== undefined);
+    root.adoptedStyleSheets = [...this.#pageSheets(), floorSheet()];
   }
 
   override render() {

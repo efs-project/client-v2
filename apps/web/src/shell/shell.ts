@@ -11,6 +11,7 @@ import {
   sameRoute,
 } from '../boot/route.ts';
 import { type AccountNames, accountNamesOf } from '../platform/account-names.ts';
+import { effectiveScheme } from '../platform/appearance.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
 import {
@@ -227,6 +228,21 @@ export class EfsShell extends EfsElement {
       this.#stickyInset = followStickyInset(page, this.#shellScope);
       this.#followNav(page);
     }
+    // The app's area look (AppMount.area): its sheet adopted on the document while it applies,
+    // and taken away when it no longer does (another theme, Plain view, another app).
+    let adopted: CSSStyleSheet | undefined;
+    const adopt = (sheet: CSSStyleSheet | undefined) => {
+      if (sheet === adopted) return;
+      const others = document.adoptedStyleSheets.filter((s) => s !== adopted);
+      document.adoptedStyleSheets = sheet ? [...others, sheet] : others;
+      adopted = sheet;
+    };
+    effect(this.#shellScope, () => {
+      const slot = this.#slot.get();
+      const area = slot?.status === 'ready' ? slot.mount.area?.get() : undefined;
+      adopt(area?.sheet);
+    });
+    this.#shellScope.defer(() => adopt(undefined));
     // Unsaved edits live only in this tab: ask before a reload or closing the tab loses them.
     // Listening only while one exists keeps the page eligible for the back/forward cache
     // otherwise. (iOS Safari has no beforeunload: there, nothing asks.)
@@ -915,7 +931,14 @@ export class EfsShell extends EfsElement {
     const linkView = slot.mount.linkView;
     const view = typeof linkView === 'string' || !linkView ? linkView : linkView.get();
     const again = slot.mount.frontAgain?.get() ?? 0;
-    return html`<efs-pane-host
+    // The area around the panes, where an app's look applies (AppMount.area): it carries the
+    // reader's scheme too, so Web Awesome re-derives its tokens from the look's own there.
+    const area = slot.mount.area?.get();
+    const scheme = effectiveScheme(this.os.appearance.get().mode, this.os.prefersDark.get());
+    return html`<div
+      class=${area ? `efs-area wa-${scheme}` : 'efs-area'}
+      data-efs-theme=${area?.id ?? nothing}
+    ><efs-pane-host
       .panes=${resolveLayout(slot.mount.defaultLayout, slot.mount.views)}
       .views=${slot.mount.views}
       .translator=${this.translator}
@@ -924,7 +947,7 @@ export class EfsShell extends EfsElement {
       .hiddenViews=${slot.mount.hidden?.get()}
       .tabDefault=${slot.mount.tabDefault?.get()}
       .reveal=${slot.mount.reveal?.get()}
-    ></efs-pane-host>`;
+    ></efs-pane-host></div>`;
   }
 
   /**

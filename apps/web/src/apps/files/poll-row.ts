@@ -25,7 +25,7 @@ let rows = 0;
 
 /** The icon of what a poll sets (none: a plain poll's). */
 export const SETS_ICON: Readonly<Record<PollDecides, AppIcon>> = {
-  look: 'palette',
+  theme: 'palette',
   'front-page': 'house',
 };
 

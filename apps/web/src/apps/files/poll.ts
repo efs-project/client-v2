@@ -1090,7 +1090,7 @@ export class EfsFilesPoll extends EfsElement {
         tally,
         ...(total ? { total } : {}),
         ...(decided ? { decided } : {}),
-        ...(this.decides === 'look'
+        ...(this.decides === 'theme'
           ? {}
           : { linkOf: (target: string) => this.#revisionLink(target) }),
         ...(canVote
