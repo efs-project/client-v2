@@ -200,6 +200,7 @@ test('the voted front page shows in the README’s place, one line saying so; Se
         childList: true,
         attributes: true,
       });
+      window.dispatchEvent(new Event('blur'));
       window.dispatchEvent(new Event('focus'));
     });
     await expect(line(page)).toHaveAttribute('data-state', 'tie');

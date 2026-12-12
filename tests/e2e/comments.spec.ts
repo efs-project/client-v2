@@ -222,7 +222,11 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
       await press(dialog(page).locator('wa-button.efs-folder-send'));
       await held.reached;
       const reads = await pollReads(page);
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.evaluate(() => {
+        // A return: the window left (blur), then focused again (page-return.ts).
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      });
       await expect.poll(() => pollReads(page)).toBeGreaterThan(reads);
       await pollsSettled(page);
       held.release();

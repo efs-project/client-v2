@@ -638,7 +638,11 @@ test('a poll counting an earlier Biomapper generation keeps its label, says so, 
     hold.until = new Promise<void>((r) => {
       release = r;
     });
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await expect.poll(asked).toBe(before + 1);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await chain.idle(300);
@@ -680,7 +684,11 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
     // The count RPC goes away; the person comes back to the page: the re-read fails, silently,
     // and nothing shown is taken away.
     fail.value = true;
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await chain.idle(500);
     await expect(poll(page).locator('.efs-poll-unavailable')).toHaveCount(0);
     await expect(poll(page).locator('.efs-poll-choice')).toHaveCount(2);
@@ -700,7 +708,11 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
 
     // The RPC back, nothing changed: a return re-read that lands clears the old "Couldn't check".
     fail.value = false;
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText('');
     await expect(poll(page).locator('.efs-poll-verify-link')).toBeVisible();
     chain.step('The RPC back, back on the page: the old "Couldn\'t check" line goes');
@@ -715,7 +727,11 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
       release = r;
     });
     await poll(page).locator('wa-button.efs-poll-eligibility-check').focus();
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await expect.poll(asked).toBe(before + 1);
     const wallet = page.locator('efs-wallet wa-button.efs-wallet-button');
     await wallet.focus();
@@ -771,7 +787,11 @@ test('a refused account that voted keeps Take back (no Vote or Change); a re-rea
     });
     const asked = seen.filter((m) => m === 'gate.eligible').length;
     eligible.value = true;
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await press(retract);
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
@@ -781,7 +801,11 @@ test('a refused account that voted keeps Take back (no Vote or Change); a re-rea
     release();
     hold.until = undefined;
     // And a return during the review starts no read.
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => {
+      // A return: the window left (blur), then focused again (page-return.ts).
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await chain.idle(500);
     await expect(review).toHaveAttribute('open', '');
     await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(0);

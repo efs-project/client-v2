@@ -90,8 +90,10 @@ test('the Data View is in the address: Files writes nothing, Back and Forward st
     chain.step('#/humanode/: Files, no ;view in the address, no poll among its rows');
 
     // Switching View re-lists nothing: the panes see the link without its ;view. Governance's
-    // rows count their polls (one shared read, poll-counts.ts) the first time they are drawn;
-    // from then on, a switch reads nothing (Media, Tagged). (Counted from a quiet page.)
+    // rows count their polls (one shared read, poll-counts.ts) the first time they are drawn, and
+    // Tagged reads its word page the first time it is drawn (never while hidden: a hidden page's
+    // reads raced the person's first click, comments.spec); from then on, a switch reads nothing.
+    // (Counted from a quiet page.)
     await chooseView(page, 'governance');
     await expect.poll(() => hash(page)).toMatch(/\/humanode\/;governance$/);
     await expect(row(page, 'featured.poll.json')).toBeVisible();
@@ -107,13 +109,18 @@ test('the Data View is in the address: Files writes nothing, Back and Forward st
       reads += 1;
       methods.push(r.postData()?.match(/"method":"([^"]+)"/)?.[1] ?? '?');
     });
-    await chooseView(page, 'media');
-    await expect.poll(() => hash(page)).toMatch(/\/humanode\/;media$/);
     await chooseView(page, 'tagged');
     await expect.poll(() => hash(page)).toMatch(/\/humanode\/;tagged$/);
     await expect(entries(page)).toBeHidden();
     // "Paths under this one" is Files' only.
     await expect(page.locator('efs-files-subpaths')).toBeHidden();
+    await quiet(page, chain);
+    reads = 0;
+    methods.length = 0;
+    await chooseView(page, 'media');
+    await expect.poll(() => hash(page)).toMatch(/\/humanode\/;media$/);
+    await chooseView(page, 'tagged');
+    await expect.poll(() => hash(page)).toMatch(/\/humanode\/;tagged$/);
     await settled(page);
     expect(reads, `switching View reads nothing from the chain: ${methods.join(' ')}`).toBe(0);
     chain.step('Governance, Media, Tagged: each in the address; no chain read');
@@ -122,6 +129,9 @@ test('the Data View is in the address: Files writes nothing, Back and Forward st
     await page.goBack();
     await expect.poll(() => hash(page)).toMatch(/;media$/);
     await expect(checkedView(page)).toHaveAttribute('data-view', 'media');
+    await page.goBack();
+    await expect.poll(() => hash(page)).toMatch(/;tagged$/);
+    await expect(checkedView(page)).toHaveAttribute('data-view', 'tagged');
     await page.goBack();
     await expect.poll(() => hash(page)).toMatch(/;governance$/);
     await expect(checkedView(page)).toHaveAttribute('data-view', 'governance');

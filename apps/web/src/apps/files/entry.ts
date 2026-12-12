@@ -329,7 +329,35 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   const word = document.createElement('efs-files-word') as EfsFilesWord;
   word.host = host;
   word.nav = shared.nav;
-  word.place = computed(() => (isWord.get() ? shared.place.get() : undefined));
+  // Shown (and read) in the Tagged View, and in any View where the address is only a word (its
+  // place read, with nothing named there). Never for a place whose read failed: '#/humanode/'
+  // unread is a place, not a word page. A hidden word page reads nothing: it read on every place
+  // that is also a word, its names racing the person's first click (comments.spec, WebKit).
+  let wasShown: { readonly at: string; readonly shown: boolean } | undefined;
+  const wordShown = computed(() => {
+    if (!isWord.get()) return false;
+    const at = shared.place.get()?.canonical ?? '';
+    const tagView =
+      tagged.get() || shared.dataView.get().source === 'tagged' || shared.plain.get() !== undefined;
+    const listed = shared.shown.get();
+    // While the place is read again, as it was (no word page dropped and read again each time).
+    const shown =
+      tagView ||
+      (listed === undefined && wasShown?.at === at
+        ? wasShown.shown
+        : listed?.phase === 'page' && listed.rows.length === 0);
+    wasShown = { at, shown };
+    return shown;
+  });
+  // Once drawn at a place, its read stays while the place does: a View switched away and back
+  // reads nothing again (data-views.spec), as Governance's rows count once.
+  let readAt: string | undefined;
+  word.place = computed(() => {
+    const p = isWord.get() ? shared.place.get() : undefined;
+    if (!p) return undefined;
+    if (wordShown.get()) readAt = p.canonical;
+    return readAt === p.canonical ? p : undefined;
+  });
   word.opened = shared.opened;
   word.plain = shared.plain;
   box.append(bar, head, list, subpaths, topic, word, reader);
@@ -345,12 +373,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     list.hidden = tagView;
     subpaths.hidden = tagView || view.id !== DATA_VIEWS[0]?.id || subpaths.path.get() === undefined;
     topic.hidden = !tagView || topic.place.get() === undefined;
-    // A one-word tag's word page: in the Tagged View, and in any View where the address is only
-    // a word (its place read, with nothing named there). Never for a place whose read failed or is
-    // still out: '#/humanode/' unread is a place, not a word page.
-    const listed = shared.shown.get();
-    const onlyAWord = listed?.phase === 'page' && listed.rows.length === 0;
-    word.hidden = !isWord.get() || !(tagView || onlyAWord);
+    word.hidden = !wordShown.get();
   });
   // Leaving the plain tag (another place, or none) ends it.
   effect(scope, () => {

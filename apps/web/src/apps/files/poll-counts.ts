@@ -19,6 +19,7 @@ import type { CountReader, OpenedPoll, PollResult } from '@efs/sdk/integrations/
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
+import { onPageReturn } from './page-return.ts';
 import {
   type BiomapperModule,
   elsewhereOf,
@@ -83,11 +84,7 @@ export class PollCounts {
 
   constructor(scope: OwnerScope) {
     this.#signal = scope.signal;
-    const again = () => {
-      if (document.visibilityState === 'visible') this.#again();
-    };
-    window.addEventListener('focus', again, { signal: this.#signal });
-    document.addEventListener('visibilitychange', again, { signal: this.#signal });
+    onPageReturn(this.#signal, () => this.#again());
     document.addEventListener(
       POLL_COUNTED_EVENT,
       (event) => this.#again((event as CustomEvent<string>).detail),

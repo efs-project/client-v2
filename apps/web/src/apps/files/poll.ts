@@ -52,6 +52,7 @@ import { labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
+import { onPageReturn } from './page-return.ts';
 import { choicesView } from './poll-choices.ts';
 import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import {
@@ -231,10 +232,13 @@ export class EfsFilesPoll extends EfsElement {
     void this.#reread('return');
   }
 
+  /** Ends this connection's return listener (onPageReturn). */
+  #returns = new AbortController();
+
   override connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener('focus', this.#onReturn);
-    document.addEventListener('visibilitychange', this.#onReturn);
+    this.#returns = new AbortController();
+    onPageReturn(this.#returns.signal, this.#onReturn);
     document.addEventListener(POLL_COUNTED_EVENT, this.#onCounted);
     document.addEventListener(POLL_READ_EVENT, this.#onPanelRead);
   }
@@ -249,8 +253,7 @@ export class EfsFilesPoll extends EfsElement {
    */
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    window.removeEventListener('focus', this.#onReturn);
-    document.removeEventListener('visibilitychange', this.#onReturn);
+    this.#returns.abort();
     document.removeEventListener(POLL_COUNTED_EVENT, this.#onCounted);
     document.removeEventListener(POLL_READ_EVENT, this.#onPanelRead);
     queueMicrotask(() => {
@@ -369,11 +372,11 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   /**
-   * Back on the page (the tab shown again, or the window focused; never a timer): the poll is read
-   * again (PM 2026-12-10), so a vote from another window shows here without a reload, and an
-   * account that verified meanwhile gets its Vote buttons. What is shown stays while it is read
-   * (no flash); a setting poll then follows nextOutcome. Focus and visibilitychange often fire
-   * together: one read.
+   * Back on the page after leaving it (the tab shown again, or the window focused again;
+   * never a timer, nor a focus with no leave before it: page-return.ts): the poll is read again
+   * (PM 2026-12-10), so a vote from another window shows here without a reload, and an account
+   * that verified meanwhile gets its Vote buttons. What is shown stays while it is read (no
+   * flash); a setting poll then follows nextOutcome. One read per return.
    */
   /**
    * The Selected item's panel read a poll: the place's setting reader showing the same poll (its
@@ -391,7 +394,6 @@ export class EfsFilesPoll extends EfsElement {
   };
 
   #onReturn = (): void => {
-    if (document.visibilityState !== 'visible') return;
     // The place's setting reader leaves a return to the Selected item's panel showing the same
     // poll: one read per return, not two. (A vote there is still read here: POLL_COUNTED.)
     if (!this.counts && this.file && SHOWN_IN_PANEL.has(this.file.subject)) return;
