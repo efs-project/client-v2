@@ -45,6 +45,7 @@ export const APP_ICONS = [
   'list',
   'music',
   'network-wired',
+  'palette',
   'pen-to-square',
   'pencil',
   'photo-film',

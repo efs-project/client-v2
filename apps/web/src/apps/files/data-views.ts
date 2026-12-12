@@ -21,7 +21,7 @@ export type DataViewId = string;
 /** How a View lays its entries out: a list, cards (rows with more lines), or a grid of tiles. */
 export type DataLayout = 'rows' | 'cards' | 'grid';
 
-export interface DataView {
+export interface DataViewSpec {
   readonly id: DataViewId;
   /** Its button's label. */
   readonly label: MessageId;
@@ -43,47 +43,19 @@ export interface DataView {
   readonly creates?: readonly string[];
 }
 
-const MEDIA_EXTENSIONS = new Set([
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'webp',
-  'avif',
-  'svg',
-  'mp3',
-  'ogg',
-  'oga',
-  'opus',
-  'wav',
-  'flac',
-  'm4a',
-  'aac',
-  'mp4',
-  'webm',
-  'ogv',
-  'mov',
-  'm4v',
-]);
-
-/** Whether a name says image, audio or video (a row has no content type; the Preview sniffs). */
-export function mediaName(name: string): boolean {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 && MEDIA_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
-}
-
 /** Files: the place's folders and files (every type without another home). The default. */
-export const FILES_VIEW: DataView = {
+export const FILES_VIEW: DataViewSpec = {
   id: 'files',
   label: 'files.views.files',
   icon: 'folder',
   picks: 'unhomed',
   layout: 'rows',
   empty: 'files.views.files.empty',
+  creates: ['folder', 'text', 'upload'],
 };
 
 /** Governance: the place's polls. */
-export const GOVERNANCE_VIEW: DataView = {
+export const GOVERNANCE_VIEW: DataViewSpec = {
   id: 'governance',
   label: 'files.views.governance',
   icon: 'check-to-slot',
@@ -92,28 +64,27 @@ export const GOVERNANCE_VIEW: DataView = {
   empty: 'files.views.governance.empty',
 };
 
-/** Media: images, audio and video, as tiles (they are files: Files lists them too). */
-export const MEDIA_VIEW: DataView = {
+/** Media: the image, audio and video types, as tiles (their home is Files: listed there too). */
+export const MEDIA_VIEW: DataViewSpec = {
   id: 'media',
   label: 'files.views.media',
   icon: 'photo-film',
-  picks: { types: ['file'] },
-  narrow: (entry) => mediaName(entry.row.name),
+  picks: { types: ['image', 'audio', 'video'] },
   layout: 'grid',
   empty: 'files.views.media.empty',
   creates: ['upload'],
 };
 
 /** The built-in Views, in button order; the first is the default. */
-export const DATA_VIEWS: readonly DataView[] = [FILES_VIEW, GOVERNANCE_VIEW, MEDIA_VIEW];
+export const DATA_VIEWS: readonly DataViewSpec[] = [FILES_VIEW, GOVERNANCE_VIEW, MEDIA_VIEW];
 
 /** The home View of a type: its own, else the first View that picks the unhomed (Files). */
-export function homeOf(type: DataType, views: readonly DataView[] = DATA_VIEWS): DataViewId {
+export function homeOf(type: DataType, views: readonly DataViewSpec[] = DATA_VIEWS): DataViewId {
   return type.home ?? views.find((v) => v.picks === 'unhomed')?.id ?? FILES_VIEW.id;
 }
 
 /** Whether a View picks a type, before the person's own additions. */
-function picks(view: DataView, type: DataType, views: readonly DataView[]): boolean {
+function picks(view: DataViewSpec, type: DataType, views: readonly DataViewSpec[]): boolean {
   if (view.picks === 'unhomed') return homeOf(type, views) === view.id;
   return view.picks.types.includes(type.id);
 }
@@ -123,10 +94,10 @@ function picks(view: DataView, type: DataType, views: readonly DataView[]): bool
  * type homed elsewhere that the person asked for here (`also`).
  */
 export function visibleEntries(
-  view: DataView,
+  view: DataViewSpec,
   entries: readonly DataEntry[],
   also: ReadonlySet<DataTypeId> = new Set(),
-  views: readonly DataView[] = DATA_VIEWS,
+  views: readonly DataViewSpec[] = DATA_VIEWS,
 ): readonly DataEntry[] {
   return entries.filter(
     (e) => (picks(view, e.type, views) || also.has(e.type.id)) && (view.narrow?.(e) ?? true),
@@ -135,9 +106,9 @@ export function visibleEntries(
 
 /** The types homed in another View that this View can show on request (Files' "Polls"). */
 export function homedElsewhere(
-  view: DataView,
+  view: DataViewSpec,
   types: readonly DataType[] = DATA_TYPES,
-  views: readonly DataView[] = DATA_VIEWS,
+  views: readonly DataViewSpec[] = DATA_VIEWS,
 ): readonly DataType[] {
   if (view.picks !== 'unhomed') return [];
   return types.filter((t) => homeOf(t, views) !== view.id && t.home !== undefined);
@@ -145,11 +116,15 @@ export function homedElsewhere(
 
 /** The create actions a View offers: of the types it picks, in its own order when it names one. */
 export function createsOf(
-  view: DataView,
+  view: DataViewSpec,
   types: readonly DataType[] = DATA_TYPES,
-  views: readonly DataView[] = DATA_VIEWS,
+  views: readonly DataViewSpec[] = DATA_VIEWS,
 ): readonly DataType['creates'][number][] {
-  const all = types.filter((t) => picks(view, t, views)).flatMap((t) => t.creates);
+  // Each action once (every media type offers Upload), at its first place.
+  const all = types
+    .filter((t) => picks(view, t, views))
+    .flatMap((t) => t.creates)
+    .filter((c, i, list) => list.findIndex((d) => d.id === c.id) === i);
   if (!view.creates) return all;
   return view.creates.flatMap((id) => all.filter((c) => c.id === id));
 }
@@ -161,16 +136,16 @@ export function createsOf(
  */
 export function viewFromAddress(
   view: string | undefined,
-  views: readonly DataView[] = DATA_VIEWS,
-): DataView {
+  views: readonly DataViewSpec[] = DATA_VIEWS,
+): DataViewSpec {
   const found = view === undefined ? undefined : views.find((v) => v.id === view);
   return found ?? views[0] ?? FILES_VIEW;
 }
 
 /** The `;view` a View writes in the address: none for the default (the first). */
 export function viewInAddress(
-  view: DataView,
-  views: readonly DataView[] = DATA_VIEWS,
+  view: DataViewSpec,
+  views: readonly DataViewSpec[] = DATA_VIEWS,
 ): DataViewId | undefined {
   return view.id === (views[0] ?? FILES_VIEW).id ? undefined : view.id;
 }

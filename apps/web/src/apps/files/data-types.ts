@@ -10,13 +10,13 @@
 // Preview, a place's reads), so it never reaches into the listing or the Preview.
 
 import type { Efs, Lens } from '@efs/sdk';
-import type { FolderRow, ParentRef } from '@efs/sdk/files';
+import type { FileRef, FolderRow, ParentRef } from '@efs/sdk/files';
 import type { AppHost } from '../../shell/apps.ts';
 import { html, nothing } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
 import type { SettingOutcome } from './poll-model.ts';
-import { POLL_SUFFIX, SETTING_POLLS } from './polls.ts';
+import { POLL_SUFFIX, type PollDecides, SETTING_POLLS } from './polls.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
 
 /** A type's id. */
@@ -68,6 +68,23 @@ export interface SelectedContext {
   readonly threads: ThreadSourceLoader | undefined;
 }
 
+/**
+ * An entry's thumbnail: an image file in EFS (its bytes read and verified like any file's, after
+ * the row is drawn, into a box of reserved size; SVG only ever as an image, never inline), or an
+ * icon.
+ */
+export type Thumbnail =
+  | { readonly kind: 'icon'; readonly icon: AppIcon }
+  | { readonly kind: 'image'; readonly file: FileRef; readonly name: string };
+
+/** What a type finds a thumbnail with, beyond the entry's own row. */
+export interface ThumbnailContext {
+  /** A folder's thumbnail property (an image file), once properties are read (slice 3). */
+  folderThumbnail?(entry: DataEntry): FileRef | undefined;
+  /** A poll's leading choice, when its choices are pictures (or looks): its picture (slice 2). */
+  pollPicture?(entry: DataEntry): FileRef | undefined;
+}
+
 export interface DataType {
   readonly id: DataTypeId;
   /** Its kind word ("Poll"), beside its name in a row. */
@@ -81,9 +98,19 @@ export interface DataType {
   row(entry: DataEntry, ctx: RowContext): unknown;
   /** Draws an entry in the Selected item pane. */
   selected(entry: DataEntry, ctx: SelectedContext): unknown;
+  /** Its thumbnail: in Data rows, the Selected item's heading, beside a folder's name. */
+  thumbnail(entry: DataEntry, ctx: ThumbnailContext): Thumbnail;
   /** What it offers to make, in the create menu of a View it is shown in. */
   readonly creates: readonly CreateAction[];
 }
+
+const iconOf = (type: DataType): Thumbnail => ({ kind: 'icon', icon: type.icon });
+
+/** The icon of what a setting poll sets. */
+const SETS_ICON: Readonly<Record<PollDecides, AppIcon>> = {
+  look: 'palette',
+  'front-page': 'house',
+};
 
 /**
  * A poll: a file named `<something>.poll.json` (polls.ts; a client convention). Its home is
@@ -123,6 +150,13 @@ export const POLL_TYPE: DataType = {
       }
     ></efs-files-poll>`;
   },
+  // The leading choice's picture when its choices are pictures or looks, else what it sets.
+  thumbnail: (entry, ctx) => {
+    const file = ctx.pollPicture?.(entry);
+    if (file) return { kind: 'image', file, name: entry.row.name };
+    const decides = SETTING_POLLS.find((s) => s.name === entry.row.name)?.decides;
+    return { kind: 'icon', icon: decides ? SETS_ICON[decides] : 'check-to-slot' };
+  },
   creates: [{ id: 'poll', label: 'files.pollStart.action', icon: 'check-to-slot' }],
 };
 
@@ -134,22 +168,84 @@ export const FOLDER_TYPE: DataType = {
   recognises: (row) => row.kind === 'folder' && row.target?.kind === 'folder',
   row: (entry, ctx) => ctx.standard(entry),
   selected: (_entry, ctx) => ctx.preview(),
+  // Its thumbnail property (an image file), else the folder icon.
+  thumbnail: (entry, ctx) => {
+    const file = ctx.folderThumbnail?.(entry);
+    return file ? { kind: 'image', file, name: entry.row.name } : iconOf(FOLDER_TYPE);
+  },
   creates: [{ id: 'folder', label: 'files.new.folder', icon: 'folder-plus' }],
 };
 
-/** A file: any other file entry, previewed by its content (the Preview sniffs before it shows). */
-export const FILE_TYPE: DataType = {
-  id: 'file',
-  label: 'files.kind.file',
-  icon: 'file',
-  recognises: (row) => row.kind === 'file' && row.target?.kind === 'file',
-  row: (entry, ctx) => ctx.standard(entry),
-  selected: (_entry, ctx) => ctx.preview(),
-  creates: [
-    { id: 'text', label: 'files.new.textFile', icon: 'file' },
-    { id: 'upload', label: 'files.new.upload', icon: 'upload' },
-  ],
-};
+const extensionIn =
+  (extensions: readonly string[]) =>
+  (row: FolderRow): boolean => {
+    if (row.kind !== 'file' || row.target?.kind !== 'file') return false;
+    const dot = row.name.lastIndexOf('.');
+    return dot > 0 && extensions.includes(row.name.slice(dot + 1).toLowerCase());
+  };
+
+/** A file type: previewed by its content; an image is its own thumbnail, any other its icon. */
+function fileType(
+  id: DataTypeId,
+  label: MessageId,
+  icon: AppIcon,
+  recognises: (row: FolderRow) => boolean,
+  creates: readonly CreateAction[],
+  ownThumbnail = false,
+): DataType {
+  const type: DataType = {
+    id,
+    label,
+    icon,
+    recognises,
+    row: (entry, ctx) => ctx.standard(entry),
+    selected: (_entry, ctx) => ctx.preview(),
+    thumbnail: (entry) =>
+      ownThumbnail && entry.row.target?.kind === 'file'
+        ? { kind: 'image', file: entry.row.target, name: entry.row.name }
+        : iconOf(type),
+    creates,
+  };
+  return type;
+}
+
+const UPLOAD: CreateAction = { id: 'upload', label: 'files.new.upload', icon: 'upload' };
+
+/**
+ * Images, audio and video, by the name's extension (a row has no content type; the Preview sniffs
+ * the bytes before it shows anything). Their home is Files; the Media View lays them out as tiles.
+ */
+export const IMAGE_TYPE = fileType(
+  'image',
+  'files.kind.image',
+  'image',
+  extensionIn(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg']),
+  [UPLOAD],
+  true,
+);
+export const AUDIO_TYPE = fileType(
+  'audio',
+  'files.kind.audio',
+  'music',
+  extensionIn(['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac']),
+  [UPLOAD],
+);
+export const VIDEO_TYPE = fileType(
+  'video',
+  'files.kind.video',
+  'film',
+  extensionIn(['mp4', 'webm', 'ogv', 'mov', 'm4v']),
+  [UPLOAD],
+);
+
+/** A file: any other file entry. */
+export const FILE_TYPE = fileType(
+  'file',
+  'files.kind.file',
+  'file',
+  (row) => row.kind === 'file' && row.target?.kind === 'file',
+  [{ id: 'text', label: 'files.new.textFile', icon: 'file' }, UPLOAD],
+);
 
 /** Anything else (an `other` or `invalid` entry): shown, never opened as something it isn't. */
 export const OTHER_TYPE: DataType = {
@@ -159,11 +255,20 @@ export const OTHER_TYPE: DataType = {
   recognises: () => true,
   row: (entry, ctx) => ctx.standard(entry),
   selected: (_entry, ctx) => ctx.preview(),
+  thumbnail: () => iconOf(OTHER_TYPE),
   creates: [],
 };
 
 /** The types, asked in this order: the most specific first, OTHER_TYPE last (it takes anything). */
-export const DATA_TYPES: readonly DataType[] = [POLL_TYPE, FOLDER_TYPE, FILE_TYPE, OTHER_TYPE];
+export const DATA_TYPES: readonly DataType[] = [
+  POLL_TYPE,
+  FOLDER_TYPE,
+  IMAGE_TYPE,
+  AUDIO_TYPE,
+  VIDEO_TYPE,
+  FILE_TYPE,
+  OTHER_TYPE,
+];
 
 /** The type of an entry: the first that recognises it. */
 export function typeOf(row: FolderRow, types: readonly DataType[] = DATA_TYPES): DataType {
