@@ -5,7 +5,6 @@
 
 import { html } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
-import { appIcon } from '../../ui/icons.ts';
 
 /** "0x" and the first 8 hex digits, "…", the last 8: enough to match by eye. Short input as is. */
 export function shortFingerprint(hex: string): string {
@@ -14,11 +13,16 @@ export function shortFingerprint(hex: string): string {
 
 export type CopyState = 'idle' | 'copied' | 'failed';
 
-/** The line: label, the short value (its whole value hidden for no one: copy gives it), Copy. */
+/**
+ * The line: label, the short value (its whole value hidden for no one: copy gives it), Copy (Web
+ * Awesome's copy button, which writes the whole value; its outcome is announced here too). No
+ * built-in tooltip: it names the button by aria-labelledby, which left it unnamed in Chromium
+ * (3.15, as ui/tx-hash.ts).
+ */
 export function fingerprintLine(
   sha256: string,
   copy: CopyState,
-  onCopy: () => void,
+  onCopy: (outcome: Exclude<CopyState, 'idle'>) => void,
   t: Translator['t'],
 ) {
   const short = shortFingerprint(sha256);
@@ -28,12 +32,16 @@ export function fingerprintLine(
     ><span class="wa-visually-hidden"
       >${t('files.preview.fingerprintShortened', { start: short.slice(0, 10), end: short.slice(-8) })}</span
     >
-    <wa-button size="s" appearance="plain" class="efs-fingerprint-copy" @click=${onCopy}
-      ><span slot="start">${appIcon('copy')}</span>${t('files.preview.fingerprintCopy')}<span
-        class="wa-visually-hidden"
-        > ${t('files.preview.fingerprintCopyHidden')}</span
-      ></wa-button
-    >
+    <wa-copy-button
+      class="efs-fingerprint-copy"
+      value=${sha256}
+      copy-label=${t('files.preview.fingerprintCopy')}
+      success-label=${t('files.preview.fingerprintCopied')}
+      error-label=${t('files.preview.fingerprintCopyFailedShort')}
+      tooltip="none"
+      @wa-copy=${() => onCopy('copied')}
+      @wa-error=${() => onCopy('failed')}
+    ></wa-copy-button>
     ${
       copy === 'idle'
         ? html`<span role="status"></span>`

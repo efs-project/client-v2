@@ -50,7 +50,7 @@ test('Earlier revisions: the revisions this version was edited from, newest firs
     await settled(page);
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).nth(0)).toContainText(/Revision\W+0x/);
-    await expect(rows(page).nth(0)).toContainText('8 bytes');
+    await expect(rows(page).nth(0)).toContainText(/\b8\W+byte\b/);
     await expect(rows(page).nth(1)).toContainText(`${SEEDED.length} bytes`);
     await expect(section(page).locator('.efs-history-end')).toHaveText(
       "That's the first revision.",

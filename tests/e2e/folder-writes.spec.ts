@@ -895,8 +895,8 @@ test('a new version of a listed file updates its row without a reload: its size,
     await fileAtRoot(chain, 6, 'small.txt', 'short\n');
     await fileAtRoot(chain, 6, 'big.txt', 'a little longer\n');
     await openRoot(page, chain);
-    await expect(row(page, 'small.txt')).toContainText(/\b6\W+bytes/);
-    await expect(row(page, 'big.txt')).toContainText(/\b16\W+bytes/);
+    await expect(row(page, 'small.txt')).toContainText(/\b6\W+byte\b/);
+    await expect(row(page, 'big.txt')).toContainText(/\b16\W+byte\b/);
     chain.step('small.txt 6 bytes, big.txt 16 bytes');
 
     await press(row(page, 'small.txt').getByRole('link', { name: 'small.txt' }));
@@ -911,7 +911,7 @@ test('a new version of a listed file updates its row without a reload: its size,
     chain.step('Edit small.txt to 27 bytes; one send; Saved · confirming');
 
     // The row lists the new size with no reload, and the sort by size uses it.
-    await expect(row(page, 'small.txt')).toContainText(/\b27\W+bytes/);
+    await expect(row(page, 'small.txt')).toContainText(/\b27\W+byte\b/);
     await pick(entries(page).locator('wa-dropdown.efs-entries-sort'), 'size');
     // A folder has no size: last. The fixture seed's own files sit at the root too
     // (efs-fixture-seed/6), so the order is read among these three names only.

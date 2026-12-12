@@ -86,6 +86,7 @@ import { authorLabel } from './who.ts';
 
 import { markOnce } from '../../platform/marks.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
+import { fileSize } from '../../ui/file-size.ts';
 import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
@@ -830,11 +831,7 @@ export class EfsFilesListing extends EfsElement {
     const writable = this.#keyOf(folder) !== undefined;
     const meta = html`<span class="efs-entry-meta efs-quiet">
       <span>${t(typeOf(row).label)}</span>
-      ${
-        row.size !== undefined
-          ? html`<span>${t('files.list.size', { size: Number(row.size) })}</span>`
-          : nothing
-      }
+      ${row.size !== undefined ? html`<span>${fileSize(row.size)}</span>` : nothing}
       ${this.#whose(row, ownerOf(folder))}
       ${
         this.#hasDraft(row)

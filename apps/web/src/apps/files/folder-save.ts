@@ -64,6 +64,7 @@ import {
 import { shortAccount } from '../../shell/wallet-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing } from '../../ui/element.ts';
+import { fileSizeExact } from '../../ui/file-size.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
@@ -1734,7 +1735,7 @@ export class EfsFolderSave extends EfsElement {
                   <dt>${t('files.link.fingerprint')}</dt>
                   <dd><code translate="no" dir="ltr" class="efs-hash">${print.sha256}</code></dd>
                   <dt>${t('review.size')}</dt>
-                  <dd>${t('files.upload.size', { size: Number(print.length) })}</dd>
+                  <dd>${fileSizeExact(print.length, t)}</dd>
                 </dl>`
               : html`<p class="efs-folder-name-error" role="alert">
                   ${
@@ -3108,7 +3109,7 @@ export class EfsFolderSave extends EfsElement {
         <dt>${t('files.link.fingerprint')}</dt>
         <dd><code translate="no" dir="ltr" class="efs-hash">${r.sha256}</code></dd>
         <dt>${t('review.size')}</dt>
-        <dd>${t('files.upload.size', { size: Number(r.size) })}</dd>
+        <dd>${fileSizeExact(r.size, t)}</dd>
       </dl>
       <p class="efs-upload-type">
         ${
@@ -3161,7 +3162,7 @@ export class EfsFolderSave extends EfsElement {
         <dt>${t('files.link.fingerprint')}</dt>
         <dd><code translate="no" dir="ltr" class="efs-hash">${r.sha256}</code></dd>
         <dt>${t('review.size')}</dt>
-        <dd>${t('files.upload.size', { size: Number(r.size) })}</dd>
+        <dd>${fileSizeExact(r.size, t)}</dd>
       </dl>`;
   }
 
@@ -3206,7 +3207,7 @@ export class EfsFolderSave extends EfsElement {
           ${p.countedOn ? html` ${t('files.pollStart.gate.countedOn', { network: p.countedOn })}` : nothing}
         </dd>
       </dl>
-      <p>${t('files.upload.size', { size: Number(r.size) })}</p>
+      <p>${fileSizeExact(r.size, t)}</p>
       ${instead}
       <p class="efs-quiet">
         ${t(p.decides === 'front-page' ? 'files.pollStart.review.afterFront' : 'files.pollStart.review.after')}
@@ -3277,7 +3278,7 @@ export class EfsFolderSave extends EfsElement {
                 : t('files.upload.typeUnknown')
             }
           </p>
-          <p>${t('files.upload.size', { size: Number(r.size) })}</p>`;
+          <p>${fileSizeExact(r.size, t)}</p>`;
       }
       case 'efs.addLocationReview':
         return this.#locationReview(r, ask);
@@ -3333,7 +3334,7 @@ export class EfsFolderSave extends EfsElement {
                 : t('files.upload.typeUnknown')
             }
           </p>
-          <p>${t('files.upload.size', { size: Number(r.size) })}</p>
+          <p>${fileSizeExact(r.size, t)}</p>
           ${instead(r, r.name)}`;
       case 'efs.createFolderReview':
         return html`<p>${t('files.save.createsFolder', { name: r.name, folder: ask.kind === 'createFolder' ? ask.folderName : '' })}</p>

@@ -27,6 +27,7 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { fileSize } from '../../ui/file-size.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import type { Composer } from './compose.ts';
@@ -826,7 +827,7 @@ export class EfsFilesWiki extends EfsElement {
         <span class="efs-view-kind">${t(row.kind === 'folder' ? 'files.kind.folder' : 'files.kind.file')}</span>
         ${
           row.size !== undefined
-            ? html`<span class="efs-view-size">${t('files.list.size', { size: Number(row.size) })}</span>`
+            ? html`<span class="efs-view-size">${fileSize(row.size)}</span>`
             : nothing
         }
       </li>`;
