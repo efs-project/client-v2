@@ -7,7 +7,6 @@
 // <svg><use href> through Lit instead, and never contacts a CDN.
 
 import { registerIconLibrary } from '@awesome.me/webawesome/dist/components/icon/library.js';
-import '@awesome.me/webawesome/dist/components/badge/badge.js';
 import '@awesome.me/webawesome/dist/components/breadcrumb/breadcrumb.js';
 import '@awesome.me/webawesome/dist/components/breadcrumb-item/breadcrumb-item.js';
 import '@awesome.me/webawesome/dist/components/button/button.js';

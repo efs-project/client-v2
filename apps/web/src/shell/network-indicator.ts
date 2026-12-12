@@ -215,8 +215,8 @@ export class EfsNetworkIndicator extends EfsElement {
       <span class="efs-network-text">${this.#text(view)}</span>
       ${
         view.testnet
-          ? html`<wa-badge slot="end" class="efs-testnet-tag" variant="neutral" appearance="outlined"
-              >${this.translator.t('network.indicator.testnet')}</wa-badge
+          ? html`<span slot="end" class="efs-testnet-tag"
+              >${this.translator.t('network.indicator.testnet')}</span
             >`
           : nothing
       }
