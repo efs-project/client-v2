@@ -104,10 +104,13 @@ efs-shell {
   padding: var(--wa-space-s);
 }
 
-/* The Files location bar (views.ts): the path bar, then the suggested-view lines under it. */
+/* The Files location bar (views.ts): the path bar, then the suggested-view lines under it. It
+   takes the rest of the location row beside the navigation button, whatever its words: sized by
+   its words (`auto`), a longer name or the view's names, once read, wrapped the whole bar onto a
+   line of its own below the button, moving it and everything under it. */
 efs-files-view {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--wa-space-2xs) var(--wa-space-s);
@@ -157,14 +160,17 @@ efs-files-view .efs-suggested-not-applied {
   word-break: normal;
 }
 
-/* The shell's view control at the bar's inline end (views.ts), at rest and editing alike: it
-   gives way to the path (its names cut to fit) and never pushes the bar past the screen. */
+/* The shell's view control at the bar's inline end (views.ts), at rest and editing alike. Its box
+   is the control's whole share of the bar (min(24rem, `--efs-lens-share`)) whatever it says, from
+   the first paint: its words change as the view's names are read (one name or five, "View" before
+   the session opens), and a box that followed them moved Copy link and the pencil under a press,
+   up to 239 px, and could wrap the path (tests/e2e/location-bar-stable.spec.ts). The names are
+   cut to fit inside it (lens-control.ts); it gives way only to the bar's own width, never to its
+   words, and never pushes the bar past the screen. */
 .efs-pathbar-end {
   display: flex;
-  flex: 0 1 auto;
-  justify-content: flex-end;
+  flex: 0 1 min(24rem, calc(var(--efs-lens-share) * 100%));
   min-inline-size: 0;
-  max-inline-size: min(24rem, calc(var(--efs-lens-share) * 100%));
 }
 
 /* Editing: the input takes the row, Go beside it; the label is for screen readers only. */
@@ -198,6 +204,11 @@ efs-files-view .efs-suggested-not-applied {
    whole row, and Copy link, the pencil and the view control go on their own line below, the
    control at its end with most of that line. After the base rules, so it wins over them. */
 @media (max-width: 30rem) {
+  /* The bar takes a line of its own under the navigation button, whatever it says. */
+  efs-files-view {
+    flex-basis: 100%;
+  }
+
   .efs-pathbar {
     --efs-lens-share: 0.7;
     flex-wrap: wrap;
@@ -209,7 +220,10 @@ efs-files-view .efs-suggested-not-applied {
     flex-basis: 100%;
   }
 
+  /* The rest of its line after Copy link and the pencil, up to its share: never a line of its own. */
   .efs-pathbar-end {
+    flex: 1 1 0;
+    max-inline-size: min(24rem, calc(var(--efs-lens-share) * 100%));
     margin-inline-start: auto;
   }
 }
@@ -573,13 +587,31 @@ efs-lens-control {
   max-inline-size: 100%;
 }
 
-.efs-lens-button::part(base) {
+.efs-lens-button::part(button) {
   max-inline-size: 100%;
 }
 
 .efs-lens-button::part(label) {
   min-inline-size: 0;
   overflow: hidden;
+}
+
+/* In the path bar the chip fills its slot (`.efs-pathbar-end`), one box whatever it says. The
+   eye and the names from the chip's start, so the eye never moves either. The label takes the
+   rest, so what isn't words (lens-control.ts measures it) is the padding and the eye, never the
+   room the names don't use. */
+.efs-pathbar-end .efs-lens-button {
+  flex: 1 1 0;
+  margin-inline-start: 0;
+}
+
+.efs-pathbar-end .efs-lens-button::part(button) {
+  justify-content: flex-start;
+}
+
+.efs-pathbar-end .efs-lens-button::part(label) {
+  flex: 1 1 0;
+  text-align: start;
 }
 
 /* Names first, as many as fit (lens-control.ts measures), then "+N": the first name is cut with an

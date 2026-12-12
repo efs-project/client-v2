@@ -123,11 +123,12 @@ export class EfsLensControl extends EfsElement {
   }
 
   /**
-   * Names first, as many as fit: the chip may take the end of its row up to its cap (app.css
-   * `.efs-pathbar-end`: min(24rem, the bar's `--efs-lens-share`), 40% or, narrow, 70% on its own
-   * line); what its eye and padding take is the chip's width less
-   * its words'. Each name is measured in the chip's own font. The room is also the words' own
-   * width cap (`--efs-lens-room`), so a first name too long for it ends in an ellipsis.
+   * Names first, as many as fit: in the path bar the chip fills its slot (app.css
+   * `.efs-pathbar-end`: min(24rem, the bar's `--efs-lens-share`), 40% or, narrow, 70% of the line
+   * below the path), one box whatever it says; elsewhere it may take the end of its row up to that
+   * cap. What its eye and padding take is the chip's width less its words'. Each name is measured
+   * in the chip's own font. The room is also the words' own width cap (`--efs-lens-room`), so a
+   * first name too long for it ends in an ellipsis.
    */
   #measure(): void {
     const button = this.querySelector<HTMLElement>('wa-button.efs-lens-button');
@@ -148,12 +149,15 @@ export class EfsLensControl extends EfsElement {
       ? Math.max(0, box.width - label.width) +
         Math.max(0, rtl ? label.right - said.right : said.left - label.left)
       : Math.max(0, box.width - said.width);
+    // In the path bar the chip fills its slot, whose box is its share of the bar whatever it says
+    // (app.css `.efs-pathbar-end`); elsewhere it's sized by its words, up to the same cap.
+    const slot = this.closest('.efs-pathbar-end');
     const share =
       Number.parseFloat(getComputedStyle(row).getPropertyValue('--efs-lens-share')) || 0.4;
-    const room = Math.max(
-      0,
-      Math.min(24 * rem, row.getBoundingClientRect().width * share) - chrome,
-    );
+    const cap = slot
+      ? slot.getBoundingClientRect().width
+      : Math.min(24 * rem, row.getBoundingClientRect().width * share);
+    const room = Math.max(0, cap - chrome);
     words.style.setProperty('--efs-lens-room', `${Math.floor(room)}px`);
     this.#measureCanvas ??= document.createElement('canvas');
     const ctx = this.#measureCanvas.getContext('2d');
