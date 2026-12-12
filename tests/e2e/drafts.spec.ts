@@ -214,8 +214,8 @@ test('at 320 px the kept-edit note and "Discard your edit?" fit without scrollin
 }, info) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await openSeeded(page);
-  // Narrow: the panes are tabs, and the Preview is one of them.
-  await press(page.getByRole('tab', { name: 'Preview' }));
+  // Narrow: the panes are tabs, and the Selected item is one of them.
+  await press(page.getByRole('tab', { name: 'Selected item' }));
   await press(preview(page).locator('wa-button.efs-edit-start'));
   await textarea(page).fill('Meeting moved to 11:00.\n');
   await leaveAndComeBack(page);

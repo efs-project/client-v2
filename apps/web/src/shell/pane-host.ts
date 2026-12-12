@@ -599,6 +599,7 @@ export class EfsPaneHost extends EfsElement {
     }
     this.#placeActions();
     this.#keepFrontInView();
+    restoreRadioStops(this);
     const focused = this.#focused;
     this.#focused = null;
     if (!focused?.isConnected || this.contains(document.activeElement)) return;
@@ -661,5 +662,29 @@ export class EfsPaneHost extends EfsElement {
       }
     }
     return this.#split(slots, width);
+  }
+}
+
+/**
+ * A radio group is one tab stop: its checked radio (else its first). A wa-radio makes itself a tab
+ * stop again whenever it is connected (WA 3.15 setInitialAttributes), and its group doesn't hear
+ * of a move: a view moved between arrangements had every radio of its List/Icons switch and Data
+ * Views in the tab order (layout.spec.ts, Shift+Tab at 320 px). Put back as the group keeps it.
+ */
+function restoreRadioStops(root: ParentNode): void {
+  for (const group of root.querySelectorAll<HTMLElement & { disabled?: boolean }>(
+    'wa-radio-group',
+  )) {
+    const radios = [
+      ...group.querySelectorAll<HTMLElement & { checked?: boolean; disabled?: boolean }>(
+        'wa-radio',
+      ),
+    ].filter((radio) => radio.closest('wa-radio-group') === group);
+    const enabled = radios.filter((radio) => !radio.disabled && !group.disabled);
+    const stop = enabled.find((radio) => radio.checked) ?? enabled[0];
+    for (const radio of radios) {
+      const index = radio === stop ? 0 : -1;
+      if (radio.tabIndex !== index) radio.tabIndex = index;
+    }
   }
 }

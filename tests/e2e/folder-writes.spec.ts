@@ -762,12 +762,12 @@ test('a first file at a shared path nobody registered: New text file and Write a
     await expect(review).toHaveCount(0);
     chain.step('New text file at fresh/place: the review says it also creates the path');
 
-    // Write a README from the Overview: the same editor, the same line.
+    // Write the front page from the Wiki (a README): the same editor, the same line.
     // Cancel, and discard the text: then the README is a new file of its own.
     await press(editorFor(page).locator('wa-button.efs-edit-cancel'));
     await press(page.locator('wa-dialog.efs-edit-discard wa-button.efs-edit-discard-yes'));
     await expect(editorFor(page)).toHaveCount(0);
-    await press(page.locator('efs-files-overview wa-button.efs-readme-write'));
+    await press(page.locator('efs-files-wiki wa-button.efs-front-write'));
     await editorFor(page).locator('textarea.efs-edit-text').fill('# Place\n');
     await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
     await expect(review).toContainText(/Creates\W+README\.md\W+in/);
@@ -788,7 +788,7 @@ test('a first file at a shared path nobody registered: New text file and Write a
   }
 });
 
-test('README from the Overview and the Wiki: Write a README where there is none, saved, shown in the Wiki; then Edit README opens it in the editor, also from a cold Preview', async ({
+test('README from the Wiki: Write the front page where there is none, saved, shown in the Wiki; then Edit README opens it in the editor, also from a cold Preview', async ({
   page,
 }) => {
   const chain = await testChain('client-readme-actions', 'notes/ by anvil #6 at the root.');
@@ -799,14 +799,15 @@ test('README from the Overview and the Wiki: Write a README where there is none,
     chain.step('anvil #6 (the test wallet) creates notes/ at the root');
     await openRoot(page, chain);
     await press(row(page, 'notes').locator('button.efs-entry-open'));
-    const overview = page.locator('efs-files-overview');
     const wiki = page.locator('efs-files-wiki');
-    // No README: no Wiki pane (James, 2026-12-10), and Write a README in the Overview.
-    await expect(wiki).toHaveCount(0);
+    // No README: the Wiki is still there (PM, slice 1), saying so, with Write the front page.
+    await expect(wiki.locator('.efs-wiki-empty')).toContainText(
+      'This folder has no front page yet.',
+    );
     await expect(page.locator('wa-button.efs-readme-edit')).toHaveCount(0);
 
-    // Write: README.md, named already, in the Preview's editor (no dialog).
-    await press(overview.locator('wa-button.efs-readme-write'));
+    // Write: README.md, named already, in the Selected item's editor (no dialog).
+    await press(wiki.locator('wa-button.efs-front-write'));
     await expect(editorFor(page)).toContainText('A new text file in');
     await expect(editorFor(page).locator('wa-input.efs-new-name')).toHaveJSProperty(
       'value',
@@ -842,7 +843,7 @@ test('README from the Overview and the Wiki: Write a README where there is none,
       preview(page).locator('.efs-preview-markdown').getByRole('heading', { name: 'Notes' }),
     ).toBeVisible();
     await expect(wiki.locator('.efs-readme-body')).toContainText('What this is for.');
-    await expect(overview.locator('wa-button.efs-readme-write')).toHaveCount(0);
+    await expect(wiki.locator('wa-button.efs-front-write')).toHaveCount(0);
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Review and send: README.md opens by its link; the Wiki shows it');
 
@@ -2109,10 +2110,9 @@ test("a folder opened by its link whose names reach the root but lead elsewhere 
   }
 });
 
-const overview = (page: Page) => page.locator('efs-files-overview');
 const wiki = (page: Page) => page.locator('efs-files-wiki');
 
-test("the Wiki shows a folder's README formatted (verified text only), links kept safe; the Overview its summary", async ({
+test("the Wiki shows a folder's README formatted (verified text only), links kept safe", async ({
   page,
 }) => {
   const chain = await testChain(
@@ -2148,11 +2148,9 @@ test("the Wiki shows a folder's README formatted (verified text only), links kep
       );
     });
     await openRoot(page, chain);
-    await expect(overview(page).locator('.efs-folder-summary')).toContainText(
-      "The realm's shared folder.",
-    );
-    await expect(wiki(page)).toHaveCount(0);
-    chain.step('The root has no README: the Overview shows its summary, and there is no Wiki');
+    const empty = wiki(page).locator('.efs-wiki-empty');
+    await expect(empty).toContainText('This folder has no front page yet.');
+    chain.step('The root has no README: the Wiki says it has no front page yet');
 
     await press(row(page, 'guide').locator('button.efs-entry-open'));
     const body = wiki(page).locator('.efs-readme-body');
@@ -2167,11 +2165,7 @@ test("the Wiki shows a folder's README formatted (verified text only), links kep
     await expect(wiki(page).locator('script')).toHaveCount(0);
     await expect(body.locator('a', { hasText: 'not a link' })).toHaveCount(0);
     await expect(wiki(page).locator('.efs-readme-caption')).toContainText('README.md');
-    // The Overview stays a short summary: the README is the Wiki's.
-    await expect(overview(page).locator('.efs-folder-summary')).toContainText('guide');
-    await expect(overview(page).locator('.efs-readme-body')).toHaveCount(0);
     const axe = await new AxeBuilder({ page })
-      .include('efs-files-overview')
       .include('efs-files-wiki')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
@@ -2181,9 +2175,7 @@ test("the Wiki shows a folder's README formatted (verified text only), links kep
     // An EFS link in the README opens in the app.
     await press(body.locator('a', { hasText: 'the root' }));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
-    await expect(overview(page).locator('.efs-folder-summary')).toContainText(
-      "The realm's shared folder.",
-    );
+    await expect(empty).toContainText('This folder has no front page yet.');
     await chain.idle(500);
     chain.step('Its EFS link opens the root, in the app');
   } finally {

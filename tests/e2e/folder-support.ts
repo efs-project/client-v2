@@ -10,7 +10,12 @@ import { booted, serveConfig, serveDeployment } from './support.ts';
 
 export const entries = (page: Page) => page.locator('efs-files-listing');
 export const row = (page: Page, name: string) =>
-  entries(page).locator('.efs-entry', { has: page.locator('.efs-entry-name', { hasText: name }) });
+  entries(page).locator('.efs-entry', {
+    // A poll's row (poll-row.ts) names its file under its question.
+    has: page.locator('.efs-entry-name, .efs-poll-row-file', { hasText: name }),
+  });
+/** What opens a row: its name's link, or a poll row's own button. */
+export const OPEN = '.efs-entry-open, .efs-poll-row';
 /** The folder listing's dialog (the Preview and a tag's list have their own, for tags). */
 export const dialog = (page: Page) => page.locator('efs-files-listing wa-dialog.efs-folder-save');
 export const send = (page: Page) => dialog(page).locator('wa-button.efs-folder-send');
@@ -203,6 +208,6 @@ export const selectedPoll = (page: Page) =>
 /** Selects the poll `name` from the Governance View: it opens as the Selected item. */
 export async function openPoll(page: Page, name: string): Promise<void> {
   await chooseView(page, 'governance');
-  await press(row(page, name).locator('.efs-entry-open'));
+  await press(row(page, name).locator(OPEN));
   await expect(selectedPoll(page)).toBeVisible();
 }

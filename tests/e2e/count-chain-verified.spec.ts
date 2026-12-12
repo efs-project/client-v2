@@ -671,8 +671,9 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
     const seen = await mockCount(page, pins, allPins(pins), { eligible, fail, hold });
     await open(page, chain);
     await connect(page);
-    const caption = page.locator('.efs-view-caption');
-    await expect(caption).toContainText('The README');
+    // The look the poll chose, on the Wiki's view bar.
+    const caption = page.locator('.efs-view-bar');
+    await expect(caption).toHaveAttribute('data-look', /The README/);
     await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(/doesn't let/);
     chain.step('Connected, refused; the poll chose The README');
 
@@ -683,7 +684,7 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
     await chain.idle(500);
     await expect(poll(page).locator('.efs-poll-unavailable')).toHaveCount(0);
     await expect(poll(page).locator('.efs-poll-choice')).toHaveCount(2);
-    await expect(caption).toContainText('The README');
+    await expect(caption).toHaveAttribute('data-look', /The README/);
     await expect(poll(page).locator('.efs-poll-recheck-status')).toHaveText('');
     // Check again says it couldn't, and still keeps everything.
     await press(poll(page).locator('wa-button.efs-poll-eligibility-check'));
@@ -691,7 +692,7 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
       "Couldn't check right now.",
     );
     await expect(poll(page).locator('.efs-poll-choice')).toHaveCount(2);
-    await expect(caption).toContainText('The README');
+    await expect(caption).toHaveAttribute('data-look', /The README/);
     await expect(poll(page).locator('.efs-poll-verify-link')).toBeVisible();
     chain.step(
       'The count RPC gone: the poll, its choice and the verify line stay; "Couldn\'t check"',

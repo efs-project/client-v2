@@ -16,7 +16,7 @@ import { TEST_SCOPE } from '../../tools/seed/engine.ts';
 import { allowInTestGate, pollContracts } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save } from './edit-support.ts';
-import { dialog, row, selectedPoll, send, startPollForm } from './folder-support.ts';
+import { dialog, OPEN, row, selectedPoll, send, startPollForm } from './folder-support.ts';
 import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -141,7 +141,7 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
 
     // Governance lists it; selected, it is read on the count chain and named by the config's
     // label, TEST.
-    await press(row(page, 'first-read.poll.json').locator('.efs-entry-open'));
+    await press(row(page, 'first-read.poll.json').locator(OPEN));
     const poll = selectedPoll(page).filter({ hasText: QUESTION });
     await expect(poll).toBeVisible();
     await expect(poll.locator('.efs-poll-counted')).toHaveText(counted);

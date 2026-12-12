@@ -183,10 +183,10 @@ test('the retired old forms are plain paths: never redirected', async ({ page })
 test("the start link at a shared path, with its trailing slash: the bare address opens it on its Overview (without the slash: folders.spec, the PM's review)", async ({
   page,
 }) => {
-  // Narrow enough that the Overview and Files are tabs: 600 px, under 40 rem of pane area, is one
+  // Narrow enough that the Wiki and Data are tabs: 600 px, under 40 rem of pane area, is one
   // pane at a time though their floors would fit (shell/pane-widths.ts ONE_PANE_UNDER_REM, PM
   // 2026-12-11). With the RPC down nothing is listed, so no poll or README pane: the start folder
-  // opens on its Overview.
+  // opens on its Wiki.
   await page.setViewportSize({ width: 600, height: 768 });
   await serveConfig(page, { ...TEST_CONFIG, home: '#/humanode/' });
   await rpcDown(page);
@@ -194,22 +194,16 @@ test("the start link at a shared path, with its trailing slash: the bare address
   await booted(page);
   // A place is written with its trailing slash (PM 2026-12-09): the start link as configured.
   await expect.poll(() => hash(page)).toBe('#/humanode/');
-  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
   // A phone's 412 px: one pane at a time too, the same tab in front.
   await page.setViewportSize({ width: 412, height: 768 });
-  await expect(page.getByRole('tab', { name: 'Files' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expect(page.getByRole('tab', { name: 'Data' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
   await page.setViewportSize({ width: 600, height: 768 });
-  // Any other path opens on its Files, as before.
+  // Any other path opens on its Data, as before.
   await page.goto('./#/humanode/themes/');
   await booted(page);
-  await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test("a link's Lens is the sender's suggested view, with the way back to the reader's own", async ({

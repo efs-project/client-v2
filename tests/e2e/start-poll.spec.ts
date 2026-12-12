@@ -16,6 +16,7 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
 import {
   dialog,
+  OPEN,
   row,
   seededRandom,
   selectedPoll,
@@ -191,7 +192,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     chain.step('Send: one approval; lunch.poll.json is listed');
 
     // Governance lists it; selected, it is counted through the TEST gate; anvil #6 (let in) votes.
-    await press(row(page, 'lunch.poll.json').locator('.efs-entry-open'));
+    await press(row(page, 'lunch.poll.json').locator(OPEN));
     const poll = selectedPoll(page).filter({ hasText: 'Which file should we read first?' });
     await expect(poll).toBeVisible();
     // The Test badge beside the question, outside "About this poll"; the jargon (the test gate,
@@ -224,7 +225,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     // Counted, read back, then what it did: a plain poll's choice only leads, said in words.
     const outcome = poll.locator('.efs-poll-outcome');
     await expect(outcome).toContainText('Your vote is counted.');
-    await expect(outcome.locator('.efs-poll-effect')).toHaveText(/ leads now\.$/);
+    await expect(outcome.locator('.efs-poll-effect')).toHaveText(/ leads now\.\s*$/);
     // Beside the vote, the rules a Test poll's vote is under.
     await expect(poll.locator('.efs-poll-rules')).toHaveText(
       'Test poll: anyone can be let in; its votes are not people. Public. You can change or withdraw it.',
@@ -327,7 +328,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
       first === 'welcome' ? 'The library, at a glance.' : 'Read this first.',
     );
     // The poll says why, in plain words (nothing says "curator"; PM 2026-12-11).
-    await press(row(page, 'wiki.poll.json').locator('.efs-entry-open'));
+    await press(row(page, 'wiki.poll.json').locator(OPEN));
     await expect(
       selectedPoll(page).filter({ hasText: 'Which page should greet visitors?' }),
     ).toContainText(/No votes yet: the first listed applies \(\W*\S+\W*\)\./);

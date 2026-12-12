@@ -153,8 +153,8 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     await press(page.locator('efs-files-data-views wa-radio[data-view="governance"]'));
     const pollRow = page
       .locator('efs-files-listing .efs-entry')
-      .filter({ has: page.locator('.efs-entry-name', { hasText: 'view.poll.json' }) });
-    await press(pollRow.locator('.efs-entry-open'));
+      .filter({ has: page.locator('.efs-poll-row-file', { hasText: 'view.poll.json' }) });
+    await press(pollRow.locator('.efs-poll-row'));
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
       /Your wallet is on .*Testnet/,
@@ -185,7 +185,7 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     const outcome = poll.locator('.efs-poll-outcome');
     await expect(outcome).toContainText('Your vote is counted.');
     await expect(outcome.locator('.efs-poll-effect')).toHaveText(
-      /^This folder's look is now \W*Paper\W*\.$/,
+      /^\s*This folder's look is now \W*Paper\W*\.\s*$/,
     );
     await expect(outcome.locator('.efs-poll-effect a, .efs-poll-effect button')).toHaveCount(0);
     await expect(outcome.locator('.efs-tx')).toHaveCount(0);

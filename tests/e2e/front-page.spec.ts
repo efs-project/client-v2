@@ -116,8 +116,8 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     await press(
       page
         .locator('efs-files-listing .efs-entry')
-        .filter({ has: page.locator('.efs-entry-name', { hasText: 'wiki.poll.json' }) })
-        .locator('.efs-entry-open'),
+        .filter({ has: page.locator('.efs-poll-row-file', { hasText: 'wiki.poll.json' }) })
+        .locator('.efs-poll-row'),
     );
     await expect(
       page.locator('efs-files-data-views wa-radio.efs-data-view[data-view="governance"]'),

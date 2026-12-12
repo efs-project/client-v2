@@ -78,10 +78,10 @@ test('Governance: four polls as rows, read together, the counts filling reserved
     await booted(page);
     await expect(page.locator('wa-radio.efs-data-view[value="governance"]')).toBeVisible();
     // The Wiki's own setting reads (look, front page) are done before anything is counted.
-    await expect(page.locator('efs-files-wiki .efs-front-line')).toContainText(
-      /Front page:.*Guide/,
+    await expect(page.locator('efs-files-wiki .efs-front-page')).toContainText(
+      'a short guide to this folder',
     );
-    await expect(page.locator('.efs-view-caption')).toContainText(/Framed/);
+    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Framed/);
     await chain.idle(500);
 
     // Every request from the press on: the count chain's, and the files chain's.
@@ -236,8 +236,11 @@ test('a front-page vote says what it did; its line brings the Wiki forward and f
     await page.setViewportSize({ width: 1512, height: 860 });
     await page.goto(`./#/${objectLink(chain.ids['pack.four'] as string)}`);
     await booted(page);
-    const front = page.locator('efs-files-wiki .efs-front-line');
-    await expect(front).toContainText(/Front page:.*Guide/);
+    // The Wiki's one vote line (front-page.ts), and the page the vote picked under it.
+    const front = page.locator('efs-files-wiki .efs-vote-line');
+    const chosen = page.locator('efs-files-wiki .efs-front-page');
+    await expect(front).toHaveAttribute('data-state', 'chosen');
+    await expect(chosen).toContainText('a short guide to this folder');
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(/Your wallet is on/);
     await page.keyboard.press('Escape');
@@ -259,7 +262,7 @@ test('a front-page vote says what it did; its line brings the Wiki forward and f
     const show = outcome.locator('button.efs-poll-effect-show');
     await expect(show).toHaveText(/front page is now \W*Welcome\W*/);
     await expect(outcome.locator('.efs-poll-effect a')).toHaveCount(0);
-    await expect(front).toContainText(/Front page:.*Welcome/);
+    await expect(chosen).toContainText('The first page a visitor sees');
     // The row heard of the vote: its count moved with no reload.
     await expect(row(page, 'wiki.poll.json').locator('.efs-poll-row-votes')).toHaveText(
       /^\W*2\W* votes$/,

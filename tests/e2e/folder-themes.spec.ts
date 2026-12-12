@@ -340,7 +340,8 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
       await page.setViewportSize(size);
       await expect(plainSwitch(page)).toBeVisible();
       await expect(page.locator('efs-files-folder-view .efs-view-plain')).toHaveCount(0);
-      await inHeaderRow(page);
+      // Laid out again for the new width (the panes settle a frame or two after the resize).
+      await expect(() => inHeaderRow(page)).toPass();
     }
     // The one line saying what the vote chose stays in the body, above the themed area.
     await expect(

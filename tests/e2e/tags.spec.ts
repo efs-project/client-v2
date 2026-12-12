@@ -889,7 +889,7 @@ test('320 px: a tag, a word page, an address view and a file with Versions open 
     await page.setViewportSize({ width: 320, height: 640 });
 
     await open(page, chain, './#/photos/sunsets/');
-    await press(page.getByRole('tab', { name: 'Files' }));
+    await press(page.getByRole('tab', { name: 'Data' }));
     await expect(section(page, 'public').or(section(page, 'lens'))).toHaveCount(1);
     await settled(page);
     expect(await sideways(page)).toEqual({ scroll: 0, past: [] });

@@ -88,8 +88,16 @@ test('the Data View is in the address: Files writes nothing, Back and Forward st
     await expect(row(page, 'featured.poll.json')).toHaveCount(0);
     chain.step('#/humanode/: Files, no ;view in the address, no poll among its rows');
 
-    // Switching View reads nothing: the panes see the link without its ;view. (Counted from a
-    // quiet page: the first reads have all answered.)
+    // Switching View re-lists nothing: the panes see the link without its ;view. Governance's
+    // rows count their polls (one shared read, poll-counts.ts) the first time they are drawn;
+    // from then on, a switch reads nothing (Media, Tagged). (Counted from a quiet page.)
+    await chooseView(page, 'governance');
+    await expect.poll(() => hash(page)).toMatch(/\/humanode\/;governance$/);
+    await expect(row(page, 'featured.poll.json')).toBeVisible();
+    await expect(row(page, 'botkiller.md')).toHaveCount(0);
+    await expect(
+      page.locator('efs-files-poll-row .efs-poll-row[data-phase="reading"]'),
+    ).toHaveCount(0);
     await chain.idle(1000);
     let reads = 0;
     const methods: string[] = [];
@@ -98,10 +106,6 @@ test('the Data View is in the address: Files writes nothing, Back and Forward st
       reads += 1;
       methods.push(r.postData()?.match(/"method":"([^"]+)"/)?.[1] ?? '?');
     });
-    await chooseView(page, 'governance');
-    await expect.poll(() => hash(page)).toMatch(/\/humanode\/;governance$/);
-    await expect(row(page, 'featured.poll.json')).toBeVisible();
-    await expect(row(page, 'botkiller.md')).toHaveCount(0);
     await chooseView(page, 'media');
     await expect.poll(() => hash(page)).toMatch(/\/humanode\/;media$/);
     await chooseView(page, 'tagged');
@@ -217,10 +221,11 @@ test('a ;view link draws its View from the first frame; a poll link never says "
       .filter({ hasText: 'Which project should the library feature first?' });
     await expect(poll).toBeVisible();
     await settled(page);
-    // Its heading: the kind line above the name; the pane named for assistive tech.
+    // Its heading: the kind line above its title (a poll's is its question, from the place's
+    // one poll read); the pane named for assistive tech.
     await expect(page.locator('.efs-selected-head .efs-selected-kind')).toContainText('Poll');
     await expect(page.locator('.efs-selected-head .efs-selected-name')).toHaveText(
-      'featured.poll.json',
+      'Which project should the library feature first?',
     );
     await expect(
       page.locator('efs-pane-host .efs-pane[data-view="preview"] .efs-pane-title'),

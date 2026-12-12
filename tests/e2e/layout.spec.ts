@@ -461,14 +461,15 @@ test('1280 × 400, fresh boot: a control focused just under the sticky stack aft
 }) => {
   // Under 30rem tall (a laptop at 200% zoom, say) the page scrolls as a document under the stack.
   // A block after the shell makes room to scroll, touching neither the page nor the stack: the
-  // inset stays what boot left it. The divider between the Wiki and Data is the first control
-  // under the location bar.
+  // inset stays what boot left it. A row's open link is the control: short, so it can come out
+  // whole (the divider between the Wiki and Data runs the panes' full 421 px, taller than what
+  // shows under the stack, so no scroll could bring all of it clear).
   await page.setViewportSize({ width: 1280, height: 400 });
   await BOOTS.listing?.(page);
   await page.goto('./');
   await booted(page);
-  const divider = page.locator('efs-pane-host wa-split-panel > [part~="divider"]').first();
-  await expect(divider).toBeVisible();
+  const open = page.locator('efs-files-listing .efs-entry .efs-entry-open').first();
+  await expect(open).toBeVisible();
   await expect(page.locator('wa-page efs-files-view wa-breadcrumb-item').first()).toBeVisible();
   await frames(page);
   await page.evaluate(() => {
@@ -476,6 +477,6 @@ test('1280 × 400, fresh boot: a control focused just under the sticky stack aft
     room.style.blockSize = '100vh';
     document.body.append(room);
   });
-  const { top, bottom } = await focusUnderStack(page, divider);
+  const { top, bottom } = await focusUnderStack(page, open);
   expect(top).toBeGreaterThanOrEqual(bottom);
 });

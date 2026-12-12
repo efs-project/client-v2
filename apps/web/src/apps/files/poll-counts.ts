@@ -30,9 +30,8 @@ import {
 
 /**
  * Sent (bubbling to `document`) by a poll's panel once a vote it sent has been read back (detail:
- * the poll file's subject): the place's rows, and any other element showing that poll, read it
- * again. The panel and the rows are in different panes; until the Selected item shares the place's
- * services, this is how they hear of it.
+ * the poll file's subject): the place's rows and the settings service's hidden reader (entry.ts)
+ * read it again. The one name for a counted vote.
  */
 export const POLL_COUNTED_EVENT = 'efs-poll-counted';
 
