@@ -86,6 +86,9 @@ import { localWallet } from './wallet.ts';
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
 /** Sends on a deployment whose execution set has no native read-set guard (FIX 1). */
 export const NO_GUARD_FLAG = 'without-read-set-guard';
+/** What is lost without the read-set guard, in plain words: printed at the stop, in --plan and when sending anyway. */
+export const NO_GUARD_LOSS =
+  "Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head (or lags behind it) can still land, on a chain it never saw, so a record could be sent twice. Other stale saves are refused only late, as reverted transactions with their gas spent.";
 
 /**
  * Copies the state folder aside before a run that may send (FIX 1, PM 2026-12-11): into
@@ -736,7 +739,7 @@ export async function runCli(
     console.log(`Network: chain ${chainId} at ${shownRpc(url)}; price ${priceLine}`);
     if (!guarded)
       console.log(
-        `REFUSED unless --${NO_GUARD_FLAG}: the deployment document's activation.capabilities is ${capabilities ?? 'missing'} (no native read-set guard, capability b0).`,
+        `REFUSED unless --${NO_GUARD_FLAG}: the deployment document's activation.capabilities is ${capabilities ?? 'missing'} (no native read-set guard, capability b0). ${NO_GUARD_LOSS}`,
       );
     console.log(
       `Gas: ${
@@ -852,10 +855,12 @@ export async function runCli(
   // a stale read is refused only late, as a CAS revert after the step's work, gas spent.
   if (!guarded && !values[NO_GUARD_FLAG])
     stop(
-      `The deployment document's activation.capabilities is ${capabilities ?? 'missing'}: its execution set has no native read-set guard (capability b0). A save planned on a stale read is then refused only late, as a reverted transaction (its gas spent). Nothing was sent. Check the deployment document is the live one; to send anyway, pass --${NO_GUARD_FLAG}.`,
+      `The deployment document's activation.capabilities is ${capabilities ?? 'missing'}: its execution set has no native read-set guard (capability b0). ${NO_GUARD_LOSS} Nothing was sent. Check the deployment document is the live one; to send anyway, pass --${NO_GUARD_FLAG}.`,
     );
   if (!guarded)
-    console.log(`No read-set guard on this deployment: sending anyway (--${NO_GUARD_FLAG}).`);
+    console.log(
+      `No read-set guard on this deployment: sending anyway (--${NO_GUARD_FLAG}). ${NO_GUARD_LOSS}`,
+    );
   console.log(`Funding check at ${priceLine}.`);
   for (const k of CURATORS) {
     const refused = fundingRefusal({

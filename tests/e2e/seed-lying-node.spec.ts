@@ -448,14 +448,14 @@ test('no read-set guard: refused unless --without-read-set-guard; the state fold
     let r = await runSeedCli(c, { deployment: noGuard });
     expect(r.code, r.out).toBe(2);
     expect(r.out).toMatch(
-      /The deployment document's activation\.capabilities is 0: its execution set has no native read-set guard \(capability b0\)\..* Nothing was sent\. .*pass --without-read-set-guard\./,
+      /The deployment document's activation\.capabilities is 0: its execution set has no native read-set guard \(capability b0\)\. Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head \(or lags behind it\) can still land, on a chain it never saw, so a record could be sent twice\. .* Nothing was sent\. .*pass --without-read-set-guard\./,
     );
     expect(await sendsOf(c)).toEqual({ a: 0, b: 0 });
     // --plan says so too.
     r = await runSeedCli(c, { deployment: noGuard, extra: ['--plan'] });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain(
-      "REFUSED unless --without-read-set-guard: the deployment document's activation.capabilities is 0",
+    expect(r.out).toMatch(
+      /REFUSED unless --without-read-set-guard: the deployment document's activation\.capabilities is 0 \(no native read-set guard, capability b0\)\. Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head \(or lags behind it\) can still land, on a chain it never saw, so a record could be sent twice\./,
     );
 
     // Named, the seed goes on (and says so); what the chain and the SDK then make of the document is
@@ -465,8 +465,8 @@ test('no read-set guard: refused unless --without-read-set-guard; the state fold
       extra: ['--without-read-set-guard'],
       kill: { at: 'progress', step: 'lib', state: 'done' },
     });
-    expect(r.out).toContain(
-      'No read-set guard on this deployment: sending anyway (--without-read-set-guard).',
+    expect(r.out).toMatch(
+      /No read-set guard on this deployment: sending anyway \(--without-read-set-guard\)\. Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head \(or lags behind it\) can still land, on a chain it never saw, so a record could be sent twice\./,
     );
 
     // A key inside the state folder: refused, nothing sent.
