@@ -57,6 +57,7 @@
   "files.overview.title": "Overview",
   "files.wiki.title": "Wiki",
   "files.wiki.noFront": "This folder has no front page yet.",
+  "files.wiki.unread": "This folder couldn't be read just now, so its front page can't be shown.",
   "files.wiki.vote.chosen": "Chosen by vote",
   "files.wiki.vote.default": "The default: no votes yet",
   "files.wiki.vote.tie": "A tied vote: its first choice",

@@ -470,7 +470,13 @@ export class EfsFilesWiki extends EfsElement {
     const notice = readerNotice(this, this.host, t);
     if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
     const s = this.#page();
-    if (!s) return nothing;
+    if (!s) {
+      // Always there at a place (James, 2026-12-12): where its read failed, one quiet line says
+      // why. While the place is still read: nothing yet (no line a moment before the page).
+      const shown = this.shown.get();
+      const why = shown && shown.phase !== 'page' ? t('files.wiki.unread') : undefined;
+      return why ? html`<p class="efs-quiet efs-wiki-why" role="status">${why}</p>` : nothing;
+    }
     if (!readmeRow(s.rows)) {
       const front = this.#setting(parentKey(s.folder), 'front-page')?.status;
       // Not known yet: nothing (no "no front page" a moment before a voted one).

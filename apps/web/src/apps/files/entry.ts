@@ -47,6 +47,7 @@ import {
 } from './link-view.ts';
 import type { EfsFilesListing } from './listing.ts';
 import { createFolderNav, type FolderNav, landedFromStart, parentKey } from './navigation.ts';
+import { readerFailed } from './notice.ts';
 import { type ObjectKindState, objectKindState, readerOf } from './object-kind.ts';
 import type { EfsFilesOverview } from './overview.ts';
 import { IDEAL_REM, MIN_REM, PROSE_MAX_REM } from './pane-fits.ts';
@@ -344,8 +345,12 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     list.hidden = tagView;
     subpaths.hidden = tagView || view.id !== DATA_VIEWS[0]?.id || subpaths.path.get() === undefined;
     topic.hidden = !tagView || topic.place.get() === undefined;
-    // A one-word tag's word page is the place's own page, in any View (as before the Views).
-    word.hidden = !isWord.get();
+    // A one-word tag's word page: in the Tagged View, and in any View where the address is only
+    // a word (its place read, with nothing named there). Never for a place whose read failed or is
+    // still out: '#/humanode/' unread is a place, not a word page.
+    const listed = shared.shown.get();
+    const onlyAWord = listed?.phase === 'page' && listed.rows.length === 0;
+    word.hidden = !isWord.get() || !(tagView || onlyAWord);
   });
   // Leaving the plain tag (another place, or none) ends it.
   effect(scope, () => {
@@ -827,10 +832,15 @@ export const entry: AppEntry = {
       // while the banner reopens a draft ("Review changes"), which it takes.
       hidden: computed(() => {
         const hidden = new Set<string>();
-        const s = shared.folderPage.get();
-        // The Wiki: always there at a folder (James, 2026-12-12), quiet with no front page.
-        if (!s) hidden.add('wiki');
+        // The Wiki is always there at a place (James, 2026-12-12): quiet with no front page, and
+        // saying why where the place's read failed (no Wiki tab vanishing with the network). Not
+        // for a file's link, nor with no network to read from at all.
         const l = link.get();
+        const listed = shared.shown.get();
+        const place = l.status === 'topic' || (l.status === 'home' && l.names.length === 0);
+        const unread =
+          place && (readerFailed(host) || (listed !== undefined && listed.phase !== 'page'));
+        if (!shared.folderPage.get() && !unread) hidden.add('wiki');
         const kind = shared.object.kind.get().status;
         const nothingToPreview =
           l.status === 'none' ||
