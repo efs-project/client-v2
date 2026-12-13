@@ -30,6 +30,7 @@ const CONFIG = {
 };
 const FILE_LINK = 'client-humanode-file-link-390';
 const VOTE = 'client-humanode-vote-1280';
+const VOTE_RELOAD = 'client-humanode-vote-reload';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
@@ -255,6 +256,86 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
     await settled(page);
     chain.step('/humanode/themes/ below wears Solarpunk too (nearest first)');
   } finally {
+    await chain.finish();
+  }
+});
+
+// Known limit (PM 2026-12-13, ruled not to fix now): a vote's lock lives in the page's memory
+// (poll.ts PENDING, per chain, poll and account, for the tab), so a reload while the vote's wallet
+// request is still open forgets the vote was in flight. With the connection restored on load, Vote
+// and its Send are offered again at once: a second vote could be sent while the first still waits
+// in the wallet. docs/design/writes.md says so ("check the wallet before voting again"). This case
+// documents today's behaviour; when the lock is made to survive a reload it flips.
+test('known limit: a reload during a vote forgets it was in flight; reconnected, Vote is offered again', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_RELOAD), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_RELOAD,
+    'The humanode demo seed; anvil #6, let into the TEST gate, votes Solarpunk and the wallet request stays open; the page is reloaded: reconnected, the poll offers Vote and Send again (known limit). The held request is then answered.',
+  );
+  let release = () => {};
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await chain.attach(page);
+    await serveConfig(page, CONFIG);
+    await serveDeployment(page, chain.deployment);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('./#/humanode/');
+    await booted(page);
+    await press(page.locator('efs-files-data-views wa-radio[data-view="governance"]'));
+    const pollRow = page
+      .locator('efs-files-listing .efs-entry')
+      .filter({ has: page.locator('.efs-poll-row-file', { hasText: 'view.poll.json' }) });
+    await press(pollRow.locator('.efs-poll-row'));
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
+      /Your wallet is on .*Testnet/,
+    );
+    await page.keyboard.press('Escape');
+    await settled(page);
+    const poll = () =>
+      selectedPoll(page).filter({ hasText: 'Which theme should the Humanode library use?' });
+    const solar = () => poll().locator('.efs-poll-choice[data-index="2"]');
+    const review = page.locator('wa-dialog.efs-poll-review');
+    chain.step('The look poll selected; connected as anvil #6');
+
+    // Send, and the wallet request stays open (the person hasn't answered it yet).
+    const held = chain.holdNextSend();
+    release = () => held.release();
+    await press(solar().locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await held.reached;
+    // While this page lives, voting is locked: every Vote button is disabled.
+    await expect(poll().locator('wa-button.efs-poll-vote:not([disabled])')).toHaveCount(0);
+    await expect(solar().locator('wa-button.efs-poll-vote')).toHaveAttribute('disabled', '');
+    chain.step('Vote Solarpunk, Send: the wallet request stays open; voting is locked');
+
+    // Reloaded with the request still open: reconnected silently, the poll read again.
+    const hash = new URL(page.url()).hash;
+    await page.reload();
+    await booted(page);
+    expect(new URL(page.url()).hash).toBe(hash);
+    await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+      'data-status',
+      'CONNECTED',
+    );
+    await settled(page);
+    // TODAY: the lock is gone with the page. Vote is offered again and its review can Send: a
+    // second wallet request, while the first is still waiting.
+    await expect(solar().locator('wa-button.efs-poll-vote')).not.toHaveAttribute('disabled', '');
+    await press(solar().locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await expect(review.locator('wa-button.efs-poll-send')).toHaveJSProperty('disabled', false);
+    chain.step('Reloaded: reconnected; Vote and Send are offered again (known limit)');
+    await page.keyboard.press('Escape');
+  } finally {
+    // The person answers the first request at last: it is sent, so nothing is left held.
+    release();
     await chain.finish();
   }
 });
