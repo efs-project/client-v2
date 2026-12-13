@@ -221,3 +221,162 @@ test('two tabs: a Web Lock is shared between them; localStorage under it, and In
   expect(doubleIdb, 'IndexedDB readwrite: no double take').toBe(0);
   expect(missingIdb, 'IndexedDB readwrite: every key taken once').toBe(0);
 });
+
+// Part 3, the save journal's pattern (vendored SDK web/journal.js; actions/send.js:771-897): one
+// exclusive Web Lock per account; inside it, each read is a NEW readonly IndexedDB transaction and
+// each write a SEPARATE readwrite transaction with durability "strict", awaited to `complete`
+// before the lock is released. The question: does the next holder, in the other tab, always see
+// the last committed write? Three forms, both pages racing for the lock, EFS_PROBE_ROUNDS each:
+//   3a counter: read (readonly, get by key), then put the value + 1 (readwrite): a stale read
+//      repeats a value. Each stored value carries its writer, so cross-tab handoffs are counted.
+//   3b put-if-absent: per round i, read key i (readonly), put it if absent (readwrite): the
+//      journal's check-then-write shape. Both pages taking one i is a double take.
+//   3c the journal's own shape: a store keyed by planId with a "lock" index; per round i, getAll
+//      on the index (as `unresolved(lock)`), and only if no record holds nonce i, put a new
+//      record with this page's planId (as nonceInFlight, then put SUBMISSION_POSSIBLE). Two
+//      records for one nonce is a double take.
+// The numbers are printed and annotated, then zero is asserted: every measured run was zero.
+
+interface JournalRun {
+  readonly wrote: readonly number[];
+  readonly handoffs: number;
+  readonly taken: readonly number[];
+  readonly journaled: readonly number[];
+}
+
+/** In the page: the three forms, each round inside the one Web Lock. */
+const journalRounds = ([n, me]: readonly [number, string]): Promise<JournalRun> =>
+  (async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('efs-probe-journal', 1);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore('kv');
+        const attempts = open.result.createObjectStore('attempts', { keyPath: 'planId' });
+        attempts.createIndex('lock', 'lock', { unique: false });
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+      open.onblocked = () => reject(new Error('blocked'));
+    });
+    const opts = { durability: 'strict' } as IDBTransactionOptions;
+    const read = <T>(store: string, fn: (s: IDBObjectStore) => IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        const t = db.transaction(store, 'readonly', opts);
+        const req = fn(t.objectStore(store));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    const write = (store: string, fn: (s: IDBObjectStore) => void) =>
+      new Promise<void>((resolve, reject) => {
+        const t = db.transaction(store, 'readwrite', opts);
+        fn(t.objectStore(store));
+        t.oncomplete = () => resolve();
+        t.onerror = () => reject(t.error);
+        t.onabort = () => reject(t.error);
+      });
+    const locked = (fn: () => Promise<void>) =>
+      navigator.locks.request('efs-probe-journal', { mode: 'exclusive' }, fn);
+    const wrote: number[] = [];
+    let handoffs = 0;
+    for (let i = 0; i < n; i++)
+      await locked(async () => {
+        const got = (await read('kv', (s) => s.get('counter'))) as
+          | { v: number; by: string }
+          | undefined;
+        if (got && got.by !== me) handoffs++;
+        const v = (got?.v ?? 0) + 1;
+        await write('kv', (s) => s.put({ v, by: me }, 'counter'));
+        wrote.push(v);
+      });
+    const taken: number[] = [];
+    for (let i = 0; i < n; i++)
+      await locked(async () => {
+        const got = await read('kv', (s) => s.get(`take-${i}`));
+        if (got !== undefined) return;
+        await write('kv', (s) => s.put(me, `take-${i}`));
+        taken.push(i);
+      });
+    const journaled: number[] = [];
+    for (let i = 0; i < n; i++)
+      await locked(async () => {
+        const rows = (await read('attempts', (s) => s.index('lock').getAll('L'))) as {
+          nonce: number;
+        }[];
+        if (rows.some((r) => r.nonce === i)) return;
+        await write('attempts', (s) =>
+          s.put({ planId: `${me}-${i}`, lock: 'L', nonce: i, stage: 'SUBMISSION_POSSIBLE' }),
+        );
+        journaled.push(i);
+      });
+    db.close();
+    return { wrote, handoffs, taken, journaled };
+  })();
+
+test('two tabs: the save journal pattern (Web Lock, readonly read, separate strict readwrite put), counted', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(900_000);
+  const other = await page.context().newPage();
+  await probePage(page);
+  await probePage(other);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const del = indexedDB.deleteDatabase('efs-probe-journal');
+        del.onsuccess = () => resolve();
+        del.onerror = () => resolve();
+        del.onblocked = () => resolve();
+      }),
+  );
+  const [a, b] = await Promise.all([
+    page.evaluate(journalRounds, [ROUNDS, 'a'] as const),
+    other.evaluate(journalRounds, [ROUNDS, 'b'] as const),
+  ]);
+  const final = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('efs-probe-journal', 1);
+        open.onsuccess = () => {
+          const req = open.result.transaction('kv', 'readonly').objectStore('kv').get('counter');
+          req.onsuccess = () => {
+            resolve((req.result as { v: number } | undefined)?.v ?? 0);
+            open.result.close();
+          };
+          req.onerror = () => reject(req.error);
+        };
+        open.onerror = () => reject(open.error);
+      }),
+  );
+  const numbers = {
+    engine: browserName,
+    rounds: ROUNDS,
+    counter: {
+      sections: a.wrote.length + b.wrote.length,
+      handoffs: a.handoffs + b.handoffs,
+      staleReads: repeats(a.wrote, b.wrote),
+      expected: 2 * ROUNDS,
+      final,
+    },
+    putIfAbsent: {
+      doubleTakes: both(a.taken, b.taken),
+      untaken: ROUNDS - new Set([...a.taken, ...b.taken]).size,
+    },
+    journalShape: {
+      doubleTakes: both(a.journaled, b.journaled),
+      untaken: ROUNDS - new Set([...a.journaled, ...b.journaled]).size,
+    },
+  };
+  console.log(`JOURNAL ${JSON.stringify(numbers)}`);
+  test.info().annotations.push({ type: 'journal', description: JSON.stringify(numbers) });
+  await other.close();
+
+  // Asserted: zero in every measured run (2026-12-13, 2,000 rounds a page, three runs in each of
+  // Chromium, Firefox and WebKit; EFS/shots/2026-12-13-journal-visibility).
+  expect(numbers.counter.staleReads, 'journal pattern: no stale read').toBe(0);
+  expect(numbers.counter.final, 'journal pattern: every increment kept').toBe(2 * ROUNDS);
+  expect(numbers.putIfAbsent.doubleTakes, 'put-if-absent: no double take').toBe(0);
+  expect(numbers.putIfAbsent.untaken, 'put-if-absent: every key taken').toBe(0);
+  expect(numbers.journalShape.doubleTakes, 'journal shape: one record per nonce').toBe(0);
+  expect(numbers.journalShape.untaken, 'journal shape: every nonce journaled').toBe(0);
+});
