@@ -7,6 +7,7 @@
 // one whose poll chose a theme takes it (place-settings.ts). The theme's code (parser, floor and
 // CSS) loads only when a theme is chosen (theme-load.ts, imported on first use).
 
+import type { Lens } from '@efs/sdk';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppArea, AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
@@ -49,6 +50,32 @@ export interface Look {
 
 let areas = 0;
 
+/**
+ * Which theme read a look is: the deployment, the poll's place and the Lens it is read in (the
+ * source author's own, whose images a relative URL names), the winner (the theme file the poll
+ * selected) and reduced motion. Two Lenses, or two deployments, never share a read: B taking over
+ * the same theme revision from A reads B's images, never A's (Codex, 2026-12-13).
+ */
+export function lookKey(o: {
+  readonly deployment: {
+    readonly chainId: number;
+    readonly realmId: string;
+    readonly ledger: string;
+    readonly genesisBlockHash?: string | undefined;
+  };
+  readonly at: string;
+  readonly lens: Lens;
+  readonly target: string;
+  readonly reduce: boolean;
+}): string {
+  const d = o.deployment;
+  const deployment = [d.chainId, d.realmId, d.ledger, d.genesisBlockHash ?? '']
+    .join(':')
+    .toLowerCase();
+  const lens = JSON.stringify(o.lens.principals).toLowerCase();
+  return JSON.stringify([deployment, o.at, lens, o.target.toLowerCase(), o.reduce]);
+}
+
 export function createLook(o: {
   readonly host: AppHost;
   readonly scope: OwnerScope;
@@ -80,7 +107,13 @@ export function createLook(o: {
     // theme already read, with no read again.
     const next =
       efs && won && here && setting?.status === 'poll'
-        ? `${setting.source.at}|${won.target}|${reduce}`
+        ? lookKey({
+            deployment: efs.deployment,
+            at: setting.source.at,
+            lens: setting.source.lens,
+            target: won.target,
+            reduce,
+          })
         : undefined;
     const was = look.get();
     if (next === key) {
