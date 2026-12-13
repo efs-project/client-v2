@@ -46,6 +46,7 @@ const VOTE_STALE_COUNTED = 'client-humanode-vote-stale-review-counted';
 const VOTE_STALE_ALLOWED = 'client-humanode-vote-stale-review-allowed';
 const VOTE_STORE_BLOCKED = 'client-humanode-vote-store-blocked';
 const VOTE_COUNTED_RESET = 'client-humanode-vote-counted-reset';
+const VOTE_REFUSED_OVER_COUNTED = 'client-humanode-vote-refused-over-counted';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
@@ -757,34 +758,38 @@ async function statuses(page: Page): Promise<string[]> {
  * This browser's stored vote claims (the `efs-vote-claims` IndexedDB store: one record per key),
  * as the page sees them; none when the store was never made.
  */
-async function storedClaims(page: Page): Promise<Record<string, { id: string; status: string }>> {
+async function storedClaims(
+  page: Page,
+): Promise<Record<string, { id: string; status: string; counted?: string }>> {
   return page.evaluate(
     () =>
-      new Promise<Record<string, { id: string; status: string }>>((resolve, reject) => {
-        const open = indexedDB.open('efs-vote-claims');
-        open.onupgradeneeded = () => open.transaction?.abort();
-        open.onerror = () => resolve({});
-        open.onsuccess = () => {
-          const db = open.result;
-          if (!db.objectStoreNames.contains('claims')) {
-            db.close();
-            resolve({});
-            return;
-          }
-          const t = db.transaction('claims', 'readonly');
-          const keys = t.objectStore('claims').getAllKeys();
-          const values = t.objectStore('claims').getAll();
-          t.oncomplete = () => {
-            const out: Record<string, { id: string; status: string }> = {};
-            (keys.result as string[]).forEach((k, i) => {
-              out[k] = JSON.parse(String((values.result as unknown[])[i]));
-            });
-            db.close();
-            resolve(out);
+      new Promise<Record<string, { id: string; status: string; counted?: string }>>(
+        (resolve, reject) => {
+          const open = indexedDB.open('efs-vote-claims');
+          open.onupgradeneeded = () => open.transaction?.abort();
+          open.onerror = () => resolve({});
+          open.onsuccess = () => {
+            const db = open.result;
+            if (!db.objectStoreNames.contains('claims')) {
+              db.close();
+              resolve({});
+              return;
+            }
+            const t = db.transaction('claims', 'readonly');
+            const keys = t.objectStore('claims').getAllKeys();
+            const values = t.objectStore('claims').getAll();
+            t.oncomplete = () => {
+              const out: Record<string, { id: string; status: string; counted?: string }> = {};
+              (keys.result as string[]).forEach((k, i) => {
+                out[k] = JSON.parse(String((values.result as unknown[])[i]));
+              });
+              db.close();
+              resolve(out);
+            };
+            t.onerror = () => reject(t.error);
           };
-          t.onerror = () => reject(t.error);
-        };
-      }),
+        },
+      ),
   );
 }
 
@@ -1669,6 +1674,63 @@ test('a vote seen counted above the head of a test network: the reset is said, a
     await chain.idle(500);
     expect(sends(chain)).toHaveLength(1);
     chain.step('Above the head: the reset said; Allow another vote deletes the record');
+  } finally {
+    await chain.finish();
+  }
+});
+
+// The wallet refuses a change of a vote this browser saw counted: the change's attempt had taken
+// over the counted record, carrying its block (`after`); its NOT_SENT writes counted(N) back rather
+// than deleting, so the browser never forgets the counted vote (a lagging tab still can't take
+// below N: vote-claim.test.ts). Voting stays offered.
+test('a change of a counted vote that the wallet refuses: the record is counted at the same block again, Vote offered', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_REFUSED_OVER_COUNTED),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_REFUSED_OVER_COUNTED,
+    'The humanode demo seed; anvil #6 votes Solarpunk, counted; then changes to Humanode and the wallet refuses: the counted record comes back at the same block.',
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await lookSettled(page, /Solarpunk/);
+    await expect.poll(async () => statuses(page)).toEqual(['counted']);
+    const [key, first] = Object.entries(await storedClaims(page))[0] ?? [];
+    expect(first?.counted).toMatch(/^\d+$/);
+    await chain.idle(500);
+    chain.step('Voted Solarpunk: counted, and settled');
+
+    chain.refuseSend(1);
+    await press(choice(page, 1).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Not sent. Nothing was paid.',
+    );
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await expect
+      .poll(async () => (await storedClaims(page))[key as string])
+      .toMatchObject({ status: 'counted', counted: first?.counted });
+    await expect(lookPoll(page).locator('wa-button.efs-poll-vote:not([disabled])')).not.toHaveCount(
+      0,
+    );
+    expect(sends(chain)).toHaveLength(2);
+    chain.step('Change to Humanode, refused: counted at the same block again; Vote offered');
   } finally {
     await chain.finish();
   }

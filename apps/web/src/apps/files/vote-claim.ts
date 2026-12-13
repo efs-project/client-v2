@@ -74,6 +74,13 @@ export interface VoteClaim {
    * account's vote still differ from `choice`. Evidence older than this proves nothing.
    */
   readonly floor: string;
+  /**
+   * The block (decimal) of the counted record this attempt took over, if it took over one: the
+   * newest thing this browser knew of the voter's vote. Kept by marks; the wallet's NOT_SENT or
+   * REVERTED writes counted(after) back instead of deleting (cleared), so the browser never forgets
+   * it; settling keeps the larger of it and the new block. Only the person's recovery drops it.
+   */
+  readonly after?: string;
 }
 
 /**
@@ -83,7 +90,7 @@ export interface VoteClaim {
  * on a read at or past that block (claimStore take). A build before it reads it as unreadable
  * (parseClaim there knows only asked and sent): it fails closed.
  */
-export interface CountedClaim extends Omit<VoteClaim, 'status'> {
+export interface CountedClaim extends Omit<VoteClaim, 'status' | 'after'> {
   readonly status: 'counted';
   /** The count-chain block (decimal) at which this browser saw the vote included. */
   readonly counted: string;
@@ -138,8 +145,8 @@ export type SeenClaim =
   | { readonly key: string; readonly id: null; readonly raw: string };
 
 /**
- * Which entry a conditional clear may remove: an attempt id (the automatic settlement, by a
- * matching receipt or read-back), an attempt exactly as the person was shown it (the recovery: a
+ * Which entry a conditional clear may remove: an attempt id (the automatic clear: the wallet's
+ * NOT_SENT or REVERTED, or a take abandoned before the wallet), an attempt exactly as the person was shown it (the recovery: a
  * hash or status added since is a change), or an exact unreadable value.
  */
 export type ClearTarget = string | Observed | { readonly raw: string };
@@ -273,6 +280,9 @@ function parseClaim(value: unknown): StoredClaim | undefined {
     (c.status === 'counted'
       ? typeof c.counted !== 'string' || !/^\d+$/.test(c.counted)
       : c.counted !== undefined) ||
+    // `after` only on asked or sent, only a decimal block.
+    (c.after !== undefined &&
+      (c.status === 'counted' || typeof c.after !== 'string' || !/^\d+$/.test(c.after))) ||
     (c.hash !== undefined && typeof c.hash !== 'string') ||
     !choiceOk ||
     typeof c.floor !== 'string' ||
@@ -289,7 +299,11 @@ function parseClaim(value: unknown): StoredClaim | undefined {
   } as const;
   return c.status === 'counted'
     ? { ...base, status: 'counted', counted: c.counted as string }
-    : { ...base, status: c.status };
+    : {
+        ...base,
+        status: c.status,
+        ...(typeof c.after === 'string' ? { after: c.after } : {}),
+      };
 }
 
 /** One stored record (undefined: none), as a claim state. */
@@ -326,8 +340,11 @@ export function mayTake(state: ClaimState, basis: bigint | undefined): 'take' | 
  * the larger block; any other record is left alone.
  */
 export function settled(state: ClaimState, id: string, block: bigint): CountedClaim | undefined {
-  if (state.kind === 'held' && state.claim.id === id)
-    return { ...state.claim, status: 'counted', counted: block.toString() };
+  if (state.kind === 'held' && state.claim.id === id) {
+    const { after, ...claim } = state.claim;
+    const at = after !== undefined && BigInt(after) > block ? BigInt(after) : block;
+    return { ...claim, status: 'counted', counted: at.toString() };
+  }
   if (state.kind === 'counted' && state.claim.id === id && BigInt(state.claim.counted) < block)
     return { ...state.claim, counted: block.toString() };
   return undefined;
@@ -341,6 +358,39 @@ export function settled(state: ClaimState, id: string, block: bigint): CountedCl
 export function mayMark(state: ClaimState, id: string, next: VoteClaim): boolean {
   if (state.kind !== 'held' || state.claim.id !== id) return false;
   return state.claim.hash === undefined || next.hash === state.claim.hash;
+}
+
+/** What a take writes over `state`: the claim, carrying the block of a counted record it replaces. */
+export function takenOver(state: ClaimState, claim: VoteClaim): VoteClaim {
+  if (state.kind !== 'counted') return claim;
+  const { after: _, ...rest } = claim;
+  return { ...rest, after: state.claim.counted };
+}
+
+/** What a mark writes over `state` (mayMark passed): `next`, with the stored `after` kept as it is. */
+export function marked(state: ClaimState, next: VoteClaim): VoteClaim {
+  const { after: _, ...rest } = next;
+  const after = state.kind === 'held' ? state.claim.after : undefined;
+  return after === undefined ? rest : { ...rest, after };
+}
+
+/**
+ * What a clear of `target` writes over `state`, or undefined (refused: not that entry). The person's
+ * recovery (an entry as shown, or exact bytes) deletes outright. An attempt's automatic clear (by its
+ * id: the wallet's NOT_SENT or REVERTED, or a take abandoned before the wallet) deletes it unless it
+ * took over a counted record: then it writes that record back, counted at `after`, keeping this
+ * attempt's id (so a later settle by the same id still keeps the larger block) and its other fields.
+ */
+export function cleared(
+  target: ClearTarget,
+  state: ClaimState,
+): { readonly next: string | undefined } | undefined {
+  if (!isTarget(target, state)) return undefined;
+  if (typeof target === 'string' && state.kind === 'held' && state.claim.after !== undefined) {
+    const { after, status: _, ...claim } = state.claim;
+    return { next: entryRaw({ ...claim, status: 'counted', counted: after }) };
+  }
+  return { next: undefined };
 }
 
 /**
@@ -391,7 +441,8 @@ export interface ClaimStore {
   /**
    * Removes the claim only while it is still `target`: attempt id `target`, that attempt exactly
    * as shown, or (`{ raw }`, the person's recovery of a value that can't be read) that exact
-   * record. True once that has completed.
+   * record. An attempt's own clear (by id) that took over a counted record writes it back instead
+   * (cleared). True once that has completed.
    */
   clear(key: string, target: ClearTarget): Promise<boolean>;
   /**
@@ -451,7 +502,7 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
         key,
         (s) => {
           const may = mayTake(s, basis);
-          if (may === 'take') return { next: entryRaw(claim) };
+          if (may === 'take') return { next: entryRaw(takenOver(s, claim)) };
           refused = may;
           return undefined;
         },
@@ -464,7 +515,7 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
       const r = await write(
         key,
         (s) => {
-          if (mayMark(s, id, next)) return { next: entryRaw(next) };
+          if (mayMark(s, id, next)) return { next: entryRaw(marked(s, next)) };
           hashChange = s.kind === 'held' && s.claim.id === id;
           return undefined;
         },
@@ -486,13 +537,7 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
       return r === 'done';
     },
     async clear(key, target) {
-      return (
-        (await write(
-          key,
-          (s) => (isTarget(target, s) ? { next: undefined } : undefined),
-          'default',
-        )) === 'done'
-      );
+      return (await write(key, (s) => cleared(target, s), 'default')) === 'done';
     },
     subscribe(changed, until) {
       listeners.add(changed);

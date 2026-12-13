@@ -10,6 +10,7 @@ import {
   claimKey,
   claimMismatch,
   claimStore,
+  cleared,
   countedAboveHead,
   entryRaw,
   entryState,
@@ -439,7 +440,7 @@ describe('the settlement record: counted(N)', () => {
     expect(entryState(origin.items.get(KEY))).toEqual({ kind: 'counted', claim: counted('120') });
     // At or past N: taken over (a real change of vote).
     expect(await b.take(KEY, mine, 120n)).toBe('taken');
-    expect(b.read(KEY)).toEqual({ kind: 'held', claim: mine });
+    expect(b.read(KEY)).toEqual({ kind: 'held', claim: { ...mine, after: '120' } });
   });
   it('the recovery removes a counted record exactly as it was shown', async () => {
     const origin = fakeOrigin();
@@ -585,5 +586,79 @@ describe('idbBackend: a dead handle is never reused (WebKit drops IndexedDB conn
     await claims.refresh();
     expect(dbs).toHaveLength(2);
     expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+  });
+});
+
+describe('a take over a counted record carries its block (`after`): never forgotten', () => {
+  const counted = (n: string, id = 'a1'): CountedClaim => ({
+    ...CLAIM,
+    id,
+    status: 'counted',
+    counted: n,
+  });
+  const Y: VoteClaim = { ...CLAIM, id: 'y1', choice: 1, floor: '130' };
+  /** counted(120) stored, then Y taken over it at basis 125. */
+  async function overCounted() {
+    const origin = fakeOrigin();
+    origin.items.set(KEY, entryRaw(counted('120')));
+    const a = await ready(origin.tab());
+    expect(await a.take(KEY, Y, 125n)).toBe('taken');
+    expect(a.read(KEY)).toEqual({ kind: 'held', claim: { ...Y, after: '120' } });
+    return { origin, a };
+  }
+  it('parses `after` only as a decimal block, only on asked or sent', () => {
+    const raw = entryRaw({ ...Y, after: '120' });
+    expect(entryState(raw)).toEqual({ kind: 'held', claim: { ...Y, after: '120' } });
+    for (const bad of [
+      { ...Y, after: 120 },
+      { ...Y, after: '0x78' },
+      { ...counted('120'), after: '100' },
+    ]) {
+      const r = JSON.stringify(bad);
+      expect(entryState(r)).toEqual({ kind: 'unreadable', raw: r });
+    }
+  });
+  it("NOT_SENT (the attempt's own clear): counted(N) again, Y's id kept; a take below N is behind", async () => {
+    const { origin, a } = await overCounted();
+    expect(await a.clear(KEY, 'y1')).toBe(true);
+    const { after: _, ...y } = { ...Y, after: '120' };
+    expect(a.read(KEY)).toEqual({
+      kind: 'counted',
+      claim: { ...y, status: 'counted', counted: '120' },
+    });
+    const b = await ready(origin.tab());
+    expect(await b.take(KEY, { ...CLAIM, id: 'b1' }, 119n)).toBe('behind');
+    expect(await b.take(KEY, { ...CLAIM, id: 'b1' }, 120n)).toBe('taken');
+  });
+  it('REVERTED after the hash was marked: the same, and the mark kept `after`', async () => {
+    const { origin, a } = await overCounted();
+    // The page marks with its own copy of the claim, which has no `after`: the stored one stays.
+    expect(await a.mark(KEY, 'y1', { ...Y, status: 'sent', hash: '0x9' })).toBe(true);
+    expect(a.read(KEY)).toMatchObject({ kind: 'held', claim: { after: '120', hash: '0x9' } });
+    expect(await a.clear(KEY, 'y1')).toBe(true);
+    expect(a.read(KEY)).toMatchObject({ kind: 'counted', claim: { id: 'y1', counted: '120' } });
+    const b = await ready(origin.tab());
+    expect(await b.take(KEY, { ...CLAIM, id: 'b1' }, 119n)).toBe('behind');
+  });
+  it('Y settles at M >= N: counted(M); at a block below N (impossible, but kept safe): counted(N)', async () => {
+    const { a } = await overCounted();
+    expect(await a.settle(KEY, 'y1', 140n)).toBe(true);
+    expect(a.read(KEY)).toMatchObject({ kind: 'counted', claim: { id: 'y1', counted: '140' } });
+    expect(a.read(KEY)).not.toHaveProperty('claim.after');
+    const again = await overCounted();
+    expect(await again.a.settle(KEY, 'y1', 110n)).toBe(true);
+    expect(again.a.read(KEY)).toMatchObject({ kind: 'counted', claim: { counted: '120' } });
+  });
+  it('Allow another vote on Y (the person, deliberately): deleted outright, N forgotten', async () => {
+    const { origin, a } = await overCounted();
+    const seen = seenClaim(KEY, a.read(KEY));
+    if (!seen) throw new Error('seen');
+    expect(await a.clear(KEY, seenTarget(seen))).toBe(true);
+    expect(origin.items.has(KEY)).toBe(false);
+  });
+  it('cleared: another attempt or a changed entry refuses; a plain attempt deletes', () => {
+    expect(cleared('zz', { kind: 'held', claim: { ...Y, after: '1' } })).toBeUndefined();
+    expect(cleared('y1', { kind: 'held', claim: Y })).toEqual({ next: undefined });
+    expect(cleared('y1', { kind: 'counted', claim: counted('5', 'y1') })).toBeUndefined();
   });
 });
