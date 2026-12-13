@@ -322,6 +322,8 @@ export interface FakeWallet {
    * wallet_addEthereumChain adds it (which, like MetaMask, then switches to it). Unset: every chain.
    */
   readonly knownChains?: readonly number[];
+  /** False: the wallet grants this site no account now (eth_accounts answers []). */
+  readonly granted?: boolean;
 }
 
 /**
@@ -348,7 +350,7 @@ export async function installWallets(page: Page, wallets: readonly FakeWallet[])
             if (w.refuse) throw Object.assign(new Error('User rejected'), { code: 4001 });
             return [w.account];
           }
-          if (method === 'eth_accounts') return [w.account];
+          if (method === 'eth_accounts') return w.granted === false ? [] : [w.account];
           if (method === 'eth_chainId') return `0x${chainId.toString(16)}`;
           if (method === 'wallet_switchEthereumChain') {
             const wanted = Number.parseInt((params as [{ chainId: string }])[0].chainId, 16);

@@ -561,6 +561,7 @@ export class EfsSettingsPanel extends EfsElement {
         )}
       </p>
       <p class="efs-quiet">${t('settings.data.perSite')}</p>
+      ${info.sharedGateway ? nothing : html`<p class="efs-quiet efs-settings-wallet-kept">${t('settings.data.wallet')}</p>`}
       <div class="wa-cluster wa-gap-xs">
         <wa-button size="s" @click=${() => this.#export()}
           ><span slot="start">${appIcon('download')}</span>${t('settings.data.export')}</wa-button

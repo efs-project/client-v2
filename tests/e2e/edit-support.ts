@@ -118,6 +118,22 @@ export async function editAndConnect(page: Page, chain: TestChain, text: string)
   chain.step('Connect (eth_requestAccounts, eth_chainId)');
 }
 
+/**
+ * Edit in a tab that opened already connected: another tab of this browser connected first, and
+ * a load restores a remembered connection silently (shell/wallet-state.ts; no Connect to press).
+ */
+export async function editConnected(page: Page, chain: TestChain, text: string): Promise<void> {
+  await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+    'data-status',
+    'CONNECTED',
+  );
+  chain.step('Opened connected: the connection this browser remembers (eth_accounts, eth_chainId)');
+  await press(preview(page).locator('wa-button.efs-edit-start'));
+  await page.locator('textarea.efs-edit-text').fill(text);
+  await expect(page.locator('wa-button.efs-edit-connect')).toHaveCount(0);
+  chain.step('Edit; type the new text');
+}
+
 /** "Review and save": the review dialog, open. */
 export async function openReview(page: Page, chain: TestChain): Promise<Locator> {
   const reviewButton = page.locator('wa-button.efs-edit-review-button');
@@ -138,8 +154,11 @@ export async function editAndReview(
   chain: TestChain,
   text: string,
   shared = false,
+  /** The tab opened already connected (another tab connected first): see editConnected. */
+  connected = false,
 ): Promise<Locator> {
-  await editAndConnect(page, chain, text);
+  if (connected) await editConnected(page, chain, text);
+  else await editAndConnect(page, chain, text);
   const review = await openReview(page, chain);
   await expect(review).toContainText('Your edit appears to anyone whose lens includes you.');
   await expect(review).toContainText('One approval in your wallet.');

@@ -1,6 +1,7 @@
-// Finding the person's wallets (EIP-6963), only when they ask to connect. Loaded lazily: this
-// module is never part of the startup set (check-graph forbids platform/wallet there), and
-// nothing here runs during a guest visit.
+// Finding the person's wallets (EIP-6963), only when they ask to connect, or after a reload for
+// the one wallet they connected before on this device (findWallet). Loaded lazily: this module is
+// never part of the startup set (check-graph forbids platform/wallet there), and nothing here runs
+// during a guest visit.
 
 /** The slice of EIP-1193 the client uses. */
 export interface Eip1193Provider {
@@ -82,4 +83,48 @@ export async function discoverWallets(
   return isProvider(injected)
     ? [{ uuid: 'legacy', name: '', icon: '', rdns: 'legacy', provider: injected }]
     : [];
+}
+
+/**
+ * The wallet with this reverse-DNS id (EIP-6963 uuids change on every page load; the rdns doesn't),
+ * as soon as it announces itself, within `windowMs`; "legacy" is an injected `window.ethereum`
+ * when no wallet announces. Undefined when it isn't there (removed, or disabled).
+ */
+export async function findWallet(
+  target: Window,
+  rdns: string,
+  signal: AbortSignal,
+  windowMs = 1000,
+): Promise<WalletOption | undefined> {
+  let match: WalletOption | undefined;
+  let any = false;
+  let done = () => {};
+  const onAnnounce = (event: Event) => {
+    const option = readAnnouncement((event as CustomEvent).detail);
+    if (!option) return;
+    any = true;
+    if (option.rdns === rdns && !match) {
+      match = option;
+      done();
+    }
+  };
+  target.addEventListener('eip6963:announceProvider', onAnnounce);
+  try {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, windowMs);
+      done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      signal.addEventListener('abort', done, { once: true });
+      target.dispatchEvent(new Event('eip6963:requestProvider'));
+    });
+  } finally {
+    target.removeEventListener('eip6963:announceProvider', onAnnounce);
+  }
+  if (match || rdns !== 'legacy' || any) return match;
+  const injected = (target as unknown as { ethereum?: unknown }).ethereum;
+  return isProvider(injected)
+    ? { uuid: 'legacy', name: '', icon: '', rdns: 'legacy', provider: injected }
+    : undefined;
 }
