@@ -74,6 +74,12 @@ describe('lensSource: a request is planned through its own folder, never the one
 });
 
 describe('placesOf', () => {
+  it('a path folder save names no folder entry (held by its marks, from its review)', () => {
+    expect(placesOf({ kind: 'newFolder', path: ['james'] })).toEqual([]);
+    expect(placesOf({ kind: 'folderMark', path: ['james'], act: 'unmark' })).toEqual([]);
+    expect(lensSource({ kind: 'newFolder', path: ['james'] })).toEqual({ from: 'none' });
+  });
+
   it('lower-cases the folder id and keeps the name exactly', () => {
     expect(placesOf({ kind: 'createFolder', folder, name: 'Notes' })).toEqual([
       { folder: DIR.toLowerCase(), name: 'Notes' },
@@ -170,6 +176,27 @@ describe('planRequest', () => {
     planTag: vi.fn(async () => ({ status: 'PLANNED' })),
     planDeny: vi.fn(async () => ({ status: 'PLANNED' })),
     planUntag: vi.fn(async () => ({ status: 'PLANNED' })),
+    planNewFolder: vi.fn(async () => ({ status: 'PLANNED' })),
+    planFolderMark: vi.fn(async () => ({ status: 'PLANNED' })),
+  });
+
+  it("New folder at a path goes to planNewFolder with the folder's own words; its marks to planFolderMark; never planCreateFolder", async () => {
+    const p = planners();
+    const run = (r: Parameters<typeof planRequest>[3]) =>
+      planRequest(p as unknown as FolderPlanners, efs, writer, r, lens, signal);
+    await run({ kind: 'newFolder', path: ['james'] });
+    await run({ kind: 'newFolder', path: ['humanode', 'x'] });
+    await run({ kind: 'folderMark', path: ['james'], act: 'unmark' });
+    await run({ kind: 'folderMark', path: ['humanode', 'x'], act: 'notThis' });
+    expect(p.planNewFolder.mock.calls.map((c) => (c as unknown[])[2])).toEqual([
+      { path: ['james'] },
+      { path: ['humanode', 'x'] },
+    ]);
+    expect(p.planFolderMark.mock.calls.map((c) => (c as unknown[])[2])).toEqual([
+      { path: ['james'], act: 'unmark' },
+      { path: ['humanode', 'x'], act: 'notThis' },
+    ]);
+    expect(p.planCreateFolder).not.toHaveBeenCalled();
   });
 
   it('a planner Lens lists an author: the everyone token is left out; the token alone plans with the writer', async () => {

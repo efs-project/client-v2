@@ -1,0 +1,285 @@
+// The folders of a place (the root, or a shared path) under the reader's view: the path folders a
+// Lens author marks there (the SDK's subFolders, "marked" group). The folder is the path (James,
+// 2026-12-13): each opens its path, and the person's own row offers "Stop showing it here" and
+// "Hide it here" (planFolderMark). Rename and Move are listed with their reason: a path folder is
+// its words. Every author's registered sub-paths stay in their own raw group (subpaths.ts), never
+// mixed in here.
+
+import type { Efs } from '@efs/sdk';
+import type { ParentRef } from '@efs/sdk/files';
+import type { SubfolderRow, SubfoldersCursor, SubfoldersPage } from '@efs/sdk/tags';
+import type { OwnerScope } from '../../platform/scope.ts';
+import type { AppHost } from '../../shell/apps.ts';
+import { verifiedEfs } from '../../shell/reader-state.ts';
+import { effect } from '../../state/effect.ts';
+import { type ReadonlySignal, state } from '../../state/signals.ts';
+import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { appIcon } from '../../ui/icons.ts';
+import { visible, wordParts } from '../../ui/visible-text.ts';
+import { placeLens, rootFolder } from './folder-model.ts';
+import type { EfsFolderSave } from './folder-save.ts';
+import { readerOf } from './object-kind.ts';
+import { placeLink } from './target.ts';
+import { authorLabel } from './who.ts';
+
+const loadTags = async () => import('@efs/sdk/tags');
+
+export type SubfoldersState =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'unknown' }
+  | {
+      readonly phase: 'page';
+      readonly rows: readonly SubfolderRow[];
+      readonly next?: SubfoldersCursor;
+      readonly more?: 'loading' | 'failed';
+    };
+
+/** A page read into the state: marked rows with a word, appended to what was shown before. */
+export function fromSubfoldersPage(
+  page: SubfoldersPage,
+  before?: Extract<SubfoldersState, { phase: 'page' }>,
+): SubfoldersState {
+  if (page.status !== 'PRESENT') {
+    // The root lists no unmarked children (NOT_LISTED); only "marked" is asked for, so this is
+    // never that. UNKNOWN: unknown, never "no folders".
+    return before ? { ...before, more: 'failed' } : { phase: 'unknown' };
+  }
+  const rows = page.rows.filter((r) => r.group === 'marked' && r.word !== '');
+  return {
+    phase: 'page',
+    rows: [...(before?.rows ?? []), ...rows],
+    ...(!page.finished && page.next ? { next: page.next } : {}),
+  };
+}
+
+/** The parent as the listing reads it: a shared path, or the realm's root folder for the root. */
+export function parentOf(efs: Efs, words: readonly string[]): ParentRef {
+  return words.length > 0 ? { kind: 'path', words } : rootFolder(efs);
+}
+
+export class EfsFilesSubfolders extends EfsElement {
+  static override properties = {
+    host: { attribute: false },
+    parent: { attribute: false },
+  };
+  declare host: AppHost;
+  /** The place whose folders are listed: a shared path's words, [] for the root; none reads nothing. */
+  declare parent: ReadonlySignal<readonly string[] | undefined>;
+
+  #state = state<SubfoldersState | undefined>(undefined);
+  #scope: OwnerScope | undefined;
+  #run: OwnerScope | undefined;
+  #loaded: string | undefined;
+  #efs: Efs | undefined;
+  /** Saves already re-read for (once each). */
+  #synced = new Set<string>();
+
+  protected override createRenderRoot() {
+    return this;
+  }
+
+  start(scope: OwnerScope): void {
+    this.#scope = scope;
+    effect(scope, () => {
+      const efs = verifiedEfs(this.host.reader.get());
+      const words = this.parent.get();
+      const reader = readerOf(this.host) ?? '';
+      const key = efs && words ? `${words.join('/')}|${reader}` : undefined;
+      if (key === this.#loaded && efs === this.#efs) return;
+      this.#loaded = key;
+      this.#efs = efs;
+      queueMicrotask(() => this.#start(efs, words));
+    });
+    // A save that landed may have changed a mark here (a New folder, Stop showing): read again.
+    effect(scope, () => {
+      let landed = false;
+      for (const p of this.host.saving.saves.get()) {
+        if (p.state !== 'COMPLETE' || this.#synced.has(p.sequenceId)) continue;
+        this.#synced.add(p.sequenceId);
+        landed = true;
+      }
+      if (landed) queueMicrotask(() => this.#retry());
+    });
+  }
+
+  #start(efs: Efs | undefined, words: readonly string[] | undefined): void {
+    this.#run?.dispose();
+    this.#run = undefined;
+    this.#state.set(undefined);
+    if (!efs || !words || !this.#scope || this.#scope.signal.aborted) return;
+    const run = this.#scope.child();
+    this.#run = run;
+    void this.#read(efs, words, run.signal);
+  }
+
+  async #read(efs: Efs, words: readonly string[], signal: AbortSignal): Promise<void> {
+    const before = this.#state.get();
+    const cursor = before?.phase === 'page' ? before.next : undefined;
+    if (before?.phase === 'page' && cursor) this.#state.set({ ...before, more: 'loading' });
+    else this.#state.set({ phase: 'loading' });
+    try {
+      const { subFolders } = await loadTags();
+      const reader = readerOf(this.host);
+      const page = await subFolders(efs, words.length > 0 ? words : { kind: 'root' }, {
+        lens: placeLens(efs, parentOf(efs, words), reader),
+        groups: ['marked'],
+        counts: false,
+        ...(reader ? { me: reader as `0x${string}` } : {}),
+        ...(cursor ? { cursor } : {}),
+        signal,
+      });
+      if (signal.aborted) return;
+      this.#state.set(
+        fromSubfoldersPage(page, before?.phase === 'page' && cursor ? before : undefined),
+      );
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      this.#state.set(
+        before?.phase === 'page' && cursor ? { ...before, more: 'failed' } : { phase: 'unknown' },
+      );
+    }
+  }
+
+  #more(): void {
+    const efs = verifiedEfs(this.host.reader.get());
+    const words = this.parent.get();
+    if (efs && words && this.#run) void this.#read(efs, words, this.#run.signal);
+  }
+
+  #retry(): void {
+    this.#loaded = undefined;
+    this.#start(verifiedEfs(this.host.reader.get()), this.parent.get());
+  }
+
+  #ask(path: readonly string[], act: 'unmark' | 'notThis'): void {
+    this.querySelector<EfsFolderSave>('efs-files-folder-save')?.open({
+      kind: 'folderMark',
+      path,
+      act,
+    });
+  }
+
+  override render() {
+    const words = this.parent?.get();
+    const c = this.#state.get();
+    const efs = verifiedEfs(this.host.reader.get());
+    if (!words || !c || c.phase === 'loading' || !efs) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    const dialog = html`<efs-files-folder-save
+      .host=${this.host}
+      .efs=${efs}
+      .lens=${efs.lens.default}
+    ></efs-files-folder-save>`;
+    const heading = html`<h4 class="efs-topic-heading">${t('files.subfolders.heading')}</h4>`;
+    if (c.phase === 'unknown') {
+      return html`<section class="wa-stack wa-gap-2xs efs-subfolders" data-section="subfolders">
+        ${heading}
+        <p class="efs-quiet">${t('files.subfolders.unknown')}</p>
+        <div>
+          <wa-button size="s" @click=${() => this.#retry()}>${t('outcome.retry')}</wa-button>
+        </div>
+        ${dialog}
+      </section>`;
+    }
+    // No folder marked here in this view: no group at all (the place's own entries say the rest).
+    if (c.rows.length === 0 && !c.next) return dialog;
+    const reader = readerOf(this.host);
+    const writable = reader !== undefined && this.host.saving.availability.get().status === 'READY';
+    return html`<section class="wa-stack wa-gap-2xs efs-subfolders" data-section="subfolders">
+      ${heading}
+      <ul class="efs-entries" role="list">
+        ${c.rows.map((row) => {
+          const path = [...words, row.word];
+          const label = visible(wordParts(row.word), t);
+          const mine = row.mine?.state === 'pinned' || row.mine?.state === 'walk';
+          return html`<li class="efs-entry efs-subfolder" data-name=${row.word}>
+            <button
+              type="button"
+              class="efs-entry-open"
+              @click=${() => {
+                try {
+                  this.host.openLink(placeLink(path));
+                } catch (error) {
+                  console.error(error);
+                }
+              }}
+            >
+              ${appIcon('folder')}
+              <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+            </button>
+            <span class="efs-entry-meta efs-quiet">
+              ${
+                row.author
+                  ? t('files.subfolders.by', {
+                      author: authorLabel(efs, row.author, undefined, this.host.names.get()),
+                    })
+                  : nothing
+              }
+            </span>
+            ${writable ? this.#menu(row.word, path, mine) : nothing}
+          </li>`;
+        })}
+      </ul>
+      ${
+        c.more === 'failed'
+          ? html`<p class="efs-quiet">${t('files.subfolders.unknown')}</p>`
+          : c.next
+            ? html`<div>
+                <wa-button
+                  size="s"
+                  class="efs-subfolders-more"
+                  ?loading=${c.more === 'loading'}
+                  @click=${() => this.#more()}
+                  >${t('files.list.keepLooking')}</wa-button
+                >
+              </div>`
+            : nothing
+      }
+      ${dialog}
+    </section>`;
+  }
+
+  /**
+   * A path folder's actions: Stop showing it here (only where the reader shows it), Hide it here,
+   * and Rename and Move listed with their reason (unavailable: a path folder is its words).
+   */
+  #menu(word: string, path: readonly string[], mine: boolean) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    return html`<wa-dropdown
+      class="efs-subfolder-menu"
+      @wa-select=${(event: CustomEvent<{ item: HTMLElement & { value?: string } }>) => {
+        const { item } = event.detail;
+        if (item.dataset.unavailable !== undefined) {
+          event.preventDefault();
+          return;
+        }
+        if (item.value === 'unmark' || item.value === 'notThis') this.#ask(path, item.value);
+      }}
+    >
+      <wa-button slot="trigger" size="s" appearance="plain" class="efs-subfolder-actions"
+        >${appIcon('ellipsis', t('files.subfolders.actions', { name: word }))}</wa-button
+      >
+      ${
+        mine
+          ? html`<wa-dropdown-item value="unmark" class="efs-subfolder-unmark"
+              >${t('files.subfolders.unmark')}</wa-dropdown-item
+            >`
+          : nothing
+      }
+      <wa-dropdown-item value="notThis" class="efs-subfolder-hide"
+        >${t('files.subfolders.hide')}</wa-dropdown-item
+      >
+      <wa-dropdown-item value="rename" class="efs-subfolder-rename" data-unavailable
+        >${t('files.subfolders.rename')}<span class="efs-add-reason"
+          >${t('files.subfolders.renameNo')}</span
+        ></wa-dropdown-item
+      >
+      <wa-dropdown-item value="move" class="efs-subfolder-move" data-unavailable
+        >${t('files.subfolders.move')}<span class="efs-add-reason"
+          >${t('files.subfolders.moveNo')}</span
+        ></wa-dropdown-item
+      >
+    </wa-dropdown>`;
+  }
+}

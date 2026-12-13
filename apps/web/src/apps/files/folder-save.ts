@@ -23,6 +23,7 @@ import type {
   RevisionRef,
 } from '@efs/sdk/files';
 import type {
+  FolderReview as PathFolderReview,
   TagPlace,
   TagReview,
   TagTarget,
@@ -265,6 +266,8 @@ const loadPlanners = async (): Promise<Omit<FolderPlanners, 'planTextTag'>> => {
     planLabel: tags.planLabel,
     planSame: tags.planSame,
     planBroader: tags.planBroader,
+    planNewFolder: tags.planNewFolder,
+    planFolderMark: tags.planFolderMark,
     planCreateFile: files.planCreateFile,
     planCreateFolder: files.planCreateFolder,
     planEditFile: files.planEditFile,
@@ -280,7 +283,26 @@ const loadPlanners = async (): Promise<Omit<FolderPlanners, 'planTextTag'>> => {
 
 /** What the dialog is asked to do. Create and Rename are named in the dialog first. */
 export type FolderAsk =
-  | { readonly kind: 'createFolder'; readonly folder: ParentRef; readonly folderName: string }
+  | {
+      readonly kind: 'createFolder';
+      readonly folder: ParentRef;
+      readonly folderName: string;
+      /**
+       * The place's own words when it is a shared path or the root ([]): the new folder IS the path
+       * (its words plus the name typed), planned with planNewFolder. Always set where New folder is
+       * offered (the app no longer makes owned folder objects).
+       */
+      readonly path?: readonly string[];
+    }
+  /**
+   * A path folder's own mark, planned as soon as the dialog opens: "Stop showing it here"
+   * (unmark) or "Hide it here" (notThis). `path`: the folder's words, root first.
+   */
+  | {
+      readonly kind: 'folderMark';
+      readonly path: readonly string[];
+      readonly act: 'unmark' | 'notThis';
+    }
   /**
    * Add a location (v1 parity F2): another place the file shown's bytes are stored. Its length and
    * SHA-256 are the revision on screen's, so nothing is read from this device; only the address is
@@ -848,7 +870,11 @@ export class EfsFolderSave extends EfsElement {
   #request(ask: FolderAsk, name: string): FolderRequest {
     switch (ask.kind) {
       case 'createFolder':
-        return { kind: 'createFolder', folder: ask.folder, name };
+        return ask.path
+          ? { kind: 'newFolder', path: [...ask.path, name] }
+          : { kind: 'createFolder', folder: ask.folder, name };
+      case 'folderMark':
+        return { kind: 'folderMark', path: ask.path, act: ask.act };
       case 'createFile':
         throw new Error('a new file is planned in the editor');
       case 'upload':
@@ -985,6 +1011,13 @@ export class EfsFolderSave extends EfsElement {
       else if (plan.status === 'NOT_A_REVISION')
         // Not a version of this file (or none this app can open): said as that, never as a code.
         this.#phase.set({ phase: 'plan-failed', request, code: 'NOT_A_REVISION' });
+      else if (plan.status === 'REFUSED' && plan.kind === 'efs.folderPlan' && 'code' in plan)
+        // A path folder's mark: refused as a whole (already so, or nothing of yours to take back).
+        this.#phase.set({
+          phase: 'refused',
+          request,
+          refused: [{ index: 0, code: `FOLDER_${plan.code}`, name: '' }],
+        });
       else if (plan.status === 'REFUSED' && plan.kind === 'efs.topicStatementPlan')
         // A tag's name: one statement, refused as a whole (its own codes, named apart).
         this.#phase.set({
@@ -1074,12 +1107,20 @@ export class EfsFolderSave extends EfsElement {
       : review.kind === 'efs.textTagReview'
         ? // A comment is a tag of its text record at the thread's topic (effect "tags.tag").
           [statementKey(review.place.id, review.record)]
-        : review.kind === 'efs.topicStatementReview'
-          ? review.purpose === 'label'
-            ? [statementKey(review.subject.id, `label:${review.lang ?? ''}`)]
-            : // The tags.same / tags.broader effect's own key (shell/save-hold.ts).
-              [statementKey(review.subject.id, `tags.${review.purpose}:${review.other?.id ?? ''}`)]
-          : undefined;
+        : review.kind === 'efs.folderReview'
+          ? // A path folder's marks: one statement per (parent, child) level it writes.
+            review.marks.map((m) => statementKey(m.parent.id, `mark:${m.child.id}`))
+          : review.kind === 'efs.topicStatementReview'
+            ? review.purpose === 'label'
+              ? [statementKey(review.subject.id, `label:${review.lang ?? ''}`)]
+              : // The tags.same / tags.broader effect's own key (shell/save-hold.ts).
+                [
+                  statementKey(
+                    review.subject.id,
+                    `tags.${review.purpose}:${review.other?.id ?? ''}`,
+                  ),
+                ]
+            : undefined;
   }
 
   /**
@@ -3221,6 +3262,80 @@ export class EfsFolderSave extends EfsElement {
     </div>`;
   }
 
+  /**
+   * A path folder's save in plain words: what the folder is, what the save writes at each level
+   * (the folder's own mark, then the marks above it the plan reports), and what it leaves alone.
+   */
+  #pathFolderReview(r: PathFolderReview) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const folder = pathParts(r.folder.words);
+    const parent = pathParts(r.parent.words);
+    let says: unknown;
+    if (r.act === 'newFolder') {
+      const id: MessageId =
+        r.outcome === 'NEW_FOLDER'
+          ? 'files.pathFolder.review.new'
+          : r.outcome === 'SHOWN_AGAIN'
+            ? 'files.pathFolder.review.shownAgain'
+            : r.outcome === 'ALREADY_PINNED'
+              ? 'files.pathFolder.review.alreadyPinned'
+              : 'files.pathFolder.review.pinned';
+      says = tRich(t, id, { folder, parent });
+    } else if (r.act === 'unmark') {
+      const id: MessageId =
+        r.unpin === 'KEPT_DATA_INSIDE' || r.unpin === 'KEPT_DATA_UNKNOWN'
+          ? 'files.pathFolder.review.unmarkKeptData'
+          : r.unpin === 'KEPT_OTHER_BITS'
+            ? 'files.pathFolder.review.unmarkKeptOther'
+            : 'files.pathFolder.review.unmark';
+      says = tRich(t, id, { folder, parent });
+    } else if (r.act === 'notThis') {
+      says = tRich(t, 'files.pathFolder.review.hide', { folder, parent });
+    } else {
+      says = tRich(t, 'files.pathFolder.review.unhide', { folder, parent });
+    }
+    const level = (m: PathFolderReview['marks'][number]) =>
+      tRich(
+        t,
+        m.after === null
+          ? 'files.pathFolder.mark.release'
+          : m.after < 0
+            ? 'files.pathFolder.mark.hide'
+            : 'files.pathFolder.mark.show',
+        { folder: pathParts(m.child.words), parent: pathParts(m.parent.words) },
+      );
+    return html`<p class="efs-path-folder-says">${says}</p>
+      ${
+        r.newTopics.length > 0
+          ? html`<p class="efs-path-folder-registers">
+              ${tRich(t, 'files.pathFolder.registers', {
+                count: r.newTopics.length,
+                paths: pathParts(r.newTopics.at(-1)?.words ?? r.folder.words),
+              })}
+            </p>`
+          : nothing
+      }
+      ${
+        r.marks.length > 0
+          ? html`<p>${t('files.pathFolder.writes', { count: r.marks.length })}</p>
+              <ul class="efs-folder-items efs-path-folder-marks">
+                ${r.marks.map((m) => html`<li>${level(m)}</li>`)}
+              </ul>`
+          : nothing
+      }
+      ${
+        r.hiddenAbove.length > 0
+          ? html`<p class="efs-path-folder-hidden-above">
+              ${tRich(t, 'files.pathFolder.hiddenAbove', {
+                paths: pathParts(r.hiddenAbove[0]?.words ?? []),
+              })}
+            </p>`
+          : nothing
+      }
+      ${reviewNamingLines(t, r.folder.words, r.folder.typed, r.typedLabels, this.#typedBefore.get())}
+      <p class="efs-quiet efs-path-folder-public">${t('files.pathFolder.public')}</p>`;
+  }
+
   #reviewLines(ask: FolderAsk, plan: Planned) {
     const t = this.host.translator.t.bind(this.host.translator);
     const r = plan.review;
@@ -3440,6 +3555,8 @@ export class EfsFolderSave extends EfsElement {
       }
       case 'efs.tagReview':
         return ask.kind === 'tag' ? this.#tagReview(ask, r) : nothing;
+      case 'efs.folderReview':
+        return this.#pathFolderReview(r);
       case 'efs.hideReview': {
         // Whose entry the block covers, for whom it stops showing, and who still sees it.
         return html`<ul class="efs-folder-items">
@@ -3560,7 +3677,11 @@ export class EfsFolderSave extends EfsElement {
                                       ? ask.how === 'same'
                                         ? 'files.join.sameTitle'
                                         : 'files.join.underTitle'
-                                      : 'files.remove.title';
+                                      : ask?.kind === 'folderMark'
+                                        ? ask.act === 'unmark'
+                                          ? 'files.pathFolder.unmarkTitle'
+                                          : 'files.pathFolder.hideTitle'
+                                        : 'files.remove.title';
     const many = (ask?.kind === 'remove' || ask?.kind === 'move') && ask.entries.length > 1;
     const first =
       ask?.kind === 'remove' || ask?.kind === 'move' ? ask.entries[0]?.entry : undefined;

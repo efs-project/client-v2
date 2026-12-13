@@ -69,19 +69,13 @@ describe('import rules', () => {
 });
 
 /**
- * SDK writers the client must not call yet (sdk-v2 3b5b6e4 pack note): the folder-mark writers file
- * marks under a purpose word no contract knows (the ruled child-mark/1 comes with the next
- * contracts re-vendor) and their cascade is not on SDK main; planPublishRecords publishes records of
- * any Type, permanently, with no typed journal effect. Lift a name only when its slice lands.
+ * SDK writers the client must not call yet (sdk-v2 3b5b6e4 pack note): planPublishRecords publishes
+ * records of any Type, permanently, with no typed journal effect; the raw mark actions bypass the
+ * planners' walk and review. Lift a name only when its slice lands. planNewFolder and planFolderMark
+ * were lifted by the folder-is-path slice (PM order 2026-12-13): the vendored contracts know
+ * CHILD_MARK (24b1c72), and the client calls only those two planners, each with its review.
  */
-const HELD_SDK_WRITERS = [
-  'planNewFolder',
-  'planFolderMark',
-  'markAction',
-  'notThisAction',
-  'unmarkAction',
-  'planPublishRecords',
-];
+const HELD_SDK_WRITERS = ['markAction', 'notThisAction', 'unmarkAction', 'planPublishRecords'];
 
 describe('held SDK writers', () => {
   for (const file of sources()) {

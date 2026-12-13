@@ -16,6 +16,7 @@ import { EfsFilesPollRow } from './poll-row.ts';
 import { EfsFilesPollStart } from './poll-start.ts';
 import { EfsFilesPreview } from './preview.ts';
 import { EfsFilesRemoved } from './removed-list.ts';
+import { EfsFilesSubfolders } from './subfolders.ts';
 import { EfsFilesSubpaths } from './subpaths.ts';
 import { EfsTagPicker } from './tag-picker.ts';
 import { EfsFilesThread } from './thread.ts';
@@ -62,6 +63,9 @@ export function registerFilesElements(): void {
   }
   if (!customElements.get('efs-files-folder-save')) {
     customElements.define('efs-files-folder-save', EfsFolderSave);
+  }
+  if (!customElements.get('efs-files-subfolders')) {
+    customElements.define('efs-files-subfolders', EfsFilesSubfolders);
   }
   if (!customElements.get('efs-files-subpaths')) {
     customElements.define('efs-files-subpaths', EfsFilesSubpaths);

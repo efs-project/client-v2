@@ -57,6 +57,7 @@ import { createPlaceSettings, hasFrontPoll, type PlaceSettings } from './place-s
 import { POLL_COUNTED_EVENT } from './poll-counts.ts';
 import { type PollDecides, SETTING_POLLS } from './polls.ts';
 import type { EfsFilesPreview } from './preview.ts';
+import type { EfsFilesSubfolders } from './subfolders.ts';
 import type { EfsFilesSubpaths } from './subpaths.ts';
 import { watchTagSaves } from './tag-edits.ts';
 import {
@@ -319,6 +320,16 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     const p = shared.place.get();
     return p?.status === 'topic' && p.words ? { kind: 'path', words: p.words } : undefined;
   });
+  // The folders here (the folder is the path): those a Lens author marks at the root or at a
+  // shared path, through subFolders, above the raw sub-paths and never mixed with them.
+  const subfolders = document.createElement('efs-files-subfolders') as EfsFilesSubfolders;
+  subfolders.host = host;
+  subfolders.parent = computed(() => {
+    const p = shared.place.get();
+    if (p?.status === 'topic' && p.words) return p.words;
+    const location = host.location.get();
+    return location.kind === 'realm' && location.link === '' ? [] : undefined;
+  });
   const topic = document.createElement('efs-files-topic') as EfsFilesTopic;
   topic.host = host;
   topic.nav = shared.nav;
@@ -367,7 +378,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   });
   word.opened = shared.opened;
   word.plain = shared.plain;
-  box.append(bar, head, list, subpaths, topic, word, reader);
+  box.append(bar, head, list, subfolders, subpaths, topic, word, reader);
   effect(scope, () => {
     // A tag the fold refused as a path lists only what is tagged there: no Views, no entries.
     // Elsewhere the pane shows only the View in effect: Tagged, what is tagged at the place; Files,
@@ -379,6 +390,8 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     bar.hidden = only || !shared.folderPage.get();
     list.hidden = tagView;
     subpaths.hidden = tagView || view.id !== DATA_VIEWS[0]?.id || subpaths.path.get() === undefined;
+    subfolders.hidden =
+      tagView || view.id !== DATA_VIEWS[0]?.id || subfolders.parent.get() === undefined;
     topic.hidden = !tagView || topic.place.get() === undefined;
     word.hidden = !wordShown.get();
   });
@@ -390,6 +403,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
       queueMicrotask(() => shared.plain.set(undefined));
   });
   list.start(scope);
+  subfolders.start(scope);
   subpaths.start(scope);
   topic.start(scope);
   word.start(scope);

@@ -13,6 +13,8 @@ import type {
   RevisionRef,
 } from '@efs/sdk/files';
 import type {
+  FolderAct,
+  FolderPlanResult as FolderMarkPlanResult,
   TagPlace,
   TagPlanResult,
   TagTarget,
@@ -40,13 +42,35 @@ export type FolderPlanners = Pick<
 > &
   Pick<
     typeof import('@efs/sdk/tags'),
-    'planTag' | 'planDeny' | 'planUntag' | 'planLabel' | 'planSame' | 'planBroader'
+    | 'planTag'
+    | 'planDeny'
+    | 'planUntag'
+    | 'planLabel'
+    | 'planSame'
+    | 'planBroader'
+    | 'planNewFolder'
+    | 'planFolderMark'
   > &
   /** A comment (thread-source.ts): the SDK's planTextTag, through the thread source. */
   Pick<ThreadSource, 'planTextTag'>;
 
 export type FolderRequest =
   | { readonly kind: 'createFolder'; readonly folder: ParentRef; readonly name: string }
+  /**
+   * New folder at a shared path or the root (the folder is the path): `path` is the new folder's
+   * own words, root first, its last word the name typed. The SDK registers each missing level,
+   * pins the folder with the writer's mark, and marks the levels above (planNewFolder).
+   */
+  | { readonly kind: 'newFolder'; readonly path: readonly string[] }
+  /**
+   * The writer's own mark of a path folder in its parent: "Stop showing it here" (unmark) or
+   * "Hide it here" (notThis). A statement about the place: it holds no folder name.
+   */
+  | {
+      readonly kind: 'folderMark';
+      readonly path: readonly string[];
+      readonly act: Extract<FolderAct, 'unmark' | 'notThis'>;
+    }
   /** Upload: a new file from bytes, with the media type its bytes support ("" unknown). */
   | {
       readonly kind: 'createFile';
@@ -239,6 +263,8 @@ export function placesOf(
     case 'same':
     case 'broader':
     case 'comment':
+    case 'newFolder':
+    case 'folderMark':
       // A tag (or a tag's name, or a link between tags) is a statement about a tag or an address, never a folder entry:
       // it holds no name.
       return [];
@@ -287,6 +313,8 @@ export function lensSource(
     case 'same':
     case 'broader':
     case 'comment':
+    case 'newFolder':
+    case 'folderMark':
       return { from: 'none' };
   }
 }
@@ -300,6 +328,8 @@ export type AnyFolderPlan =
   | TagPlanResult
   | TextTagPlanResult
   | TopicStatementPlanResult
+  /** New folder at a path, and a path folder's own mark (folder marks, planNewFolder). */
+  | FolderMarkPlanResult
   /** A linked file's plan may be LOCATION_UNVERIFIED: its address didn't read back (PM D1). */
   | import('@efs/sdk/files').CreateFilePlanResult
   /** A new version: also BASE_CHANGED (the file moved on since it was opened). */
@@ -452,6 +482,11 @@ export function planRequest(
     case 'comment':
       // The writer's own statement too: no Lens decides it.
       return planners.planTextTag(efs, writer, { topic: r.topic, text: r.text }, o);
+    case 'newFolder':
+      // The writer's own marks: no Lens decides them.
+      return planners.planNewFolder(efs, writer, { path: r.path }, o);
+    case 'folderMark':
+      return planners.planFolderMark(efs, writer, { path: r.path, act: r.act }, o);
   }
 }
 
@@ -518,6 +553,9 @@ const REFUSAL: Readonly<Record<string, MessageId>> = {
   TEXT_NOT_ALLOWED: 'files.thread.refused.notAllowed',
   ALREADY_TAGGED: 'files.thread.refused.already',
   TOPIC_ABSENT: 'files.thread.refused.topicAbsent',
+  // A path folder's marks (planNewFolder, planFolderMark), named apart from a tag's.
+  FOLDER_UNCHANGED: 'files.pathFolder.refused.unchanged',
+  FOLDER_NOT_STATED: 'files.pathFolder.refused.notStated',
 };
 
 /** The words for a refusal code; an unknown code is shown raw, never as success. */
