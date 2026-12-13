@@ -1883,44 +1883,6 @@ efs-files-folder-view {
   gap: var(--wa-space-m);
 }
 
-/* The plain view's entries (the theme surface, docs/design/themes.md). */
-.efs-view-list-title {
-  margin: 0;
-  font-size: var(--wa-font-size-m);
-}
-
-.efs-view-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: var(--wa-space-3xs);
-}
-
-.efs-view-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--wa-space-xs);
-}
-
-.efs-view-name {
-  min-block-size: 24px;
-  font: inherit;
-  color: var(--wa-color-text-link);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  text-align: start;
-}
-
-.efs-view-kind,
-.efs-view-size {
-  color: var(--wa-color-text-quiet);
-  font-size: var(--wa-font-size-s);
-}
-
 /* A poll in the Selected item pane (poll.ts, slice 2): the kind line, the question as its heading,
    what the winner does, then the choices as large rows. Calm and roomy, one accent (the brand
    fill), app tokens only, so a theme reaches it; no card inside the pane's own surface. */

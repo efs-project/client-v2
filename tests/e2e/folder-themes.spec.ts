@@ -264,9 +264,9 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
           .some((el) => a?.contains(el as Element));
       }),
     ).toBe(false);
-    // The README and the list are in the themed area; the poll and its TEST mark are not.
+    // The README is in the themed area (the Wiki lists no files: James, 2026-12-13); the poll and
+    // its TEST mark are not.
     await expect(host(page).locator('.efs-readme-body')).toContainText('Theme gallery');
-    await expect(host(page).locator('.efs-view-item')).not.toHaveCount(0);
     // The poll, selected from the Governance View: the SDK's label is TEST; the badge says it in
     // words (files.poll.mark.test).
     await openPoll(page, 'view.poll.json');
