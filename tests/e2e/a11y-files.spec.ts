@@ -13,6 +13,7 @@ import {
   dialog,
   entries,
   fileAtRoot,
+  folderRow,
   openRoot,
   picker,
   pickerRow,
@@ -162,14 +163,19 @@ test('New folder by keyboard: the name takes focus; Enter twice before the name 
     await page.keyboard.type('projects');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
-    await expect(dialog(page)).toContainText(/Creates the folder\W+projects\W+in\W+Root/);
+    await expect(dialog(page)).toContainText(
+      /\/projects\W+becomes a folder in\W+\/\W+and you show it there/,
+    );
     // Exactly one plan for this naming (the dialog counts them: data-plans).
-    await expect(page.locator('efs-files-folder-save')).toHaveAttribute('data-plans', '1');
+    await expect(page.locator('efs-files-listing efs-files-folder-save')).toHaveAttribute(
+      'data-plans',
+      '1',
+    );
     expect(await axe(page), 'review').toEqual([]);
     chain.step('Keyboard: New folder, type, Enter: reviewed');
     await activate(page, send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
-    await expect(row(page, 'projects')).toBeVisible();
+    await expect(folderRow(page, 'projects')).toBeVisible();
     await expect(addButton(page)).toBeFocused();
     expect(await axe(page), 'after the save').toEqual([]);
     expect(sendRequests(chain)).toHaveLength(1);

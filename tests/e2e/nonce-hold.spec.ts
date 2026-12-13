@@ -18,7 +18,7 @@
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { editAndReview, expect, save, sendRequests, start } from './edit-support.ts';
-import { addNew, dialog, openRoot, row, send } from './folder-support.ts';
+import { addNew, dialog, folderRow, openRoot, send } from './folder-support.ts';
 import { press } from './press.ts';
 
 test.skip(CHAIN_MODE !== 'live', 'live only: no transcripts are recorded for these cases');
@@ -63,7 +63,7 @@ test('an earlier save left unanswered in the wallet: reject it there, then Send 
     chain.refuseSend(2);
     await press(send(two));
     await expect(dialog(two)).not.toHaveAttribute('open');
-    await expect(row(two, 'held').locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(folderRow(two, 'held')).toBeVisible();
     expect(chain.broadcasts).toHaveLength(1);
     chain.step('Tab 2: Send anyway (passHold): one broadcast; the folder lands');
 
@@ -119,7 +119,7 @@ test('an earlier save still pending: this one waits for it, with no Send anyway;
     chain.step("Tab 1's save is mined");
     await press(send(two));
     await expect(dialog(two)).not.toHaveAttribute('open');
-    await expect(row(two, 'later').locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(folderRow(two, 'later')).toBeVisible();
     expect(chain.broadcasts).toHaveLength(2);
     chain.step('Tab 2: Send again: one broadcast; the folder lands');
   } finally {

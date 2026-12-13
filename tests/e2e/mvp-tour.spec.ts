@@ -10,6 +10,7 @@ import {
   addNew,
   dialog,
   entries,
+  expectNoNewFolder,
   renameName,
   row,
   seededRandom,
@@ -44,7 +45,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
   test.setTimeout(180_000);
   const chain = await testChain(
     'client-mvp-tour',
-    "pnpm demo's seed, with dev-account personas. As Satoshi Nakamoto in Notes/: New folder, New text file, Rename, Remove, Restore; tag todo.txt from the Preview as \"My Notes\" (saved as /my_notes), then take it back; attach a file at Hal Finney's address; filter Notes/ and photos/sunsets by kind. Then switch to Hal: the curators line changes, and Satoshi's name for photos/sunsets still applies. One RPC eth_sendTransaction per save.",
+    "pnpm demo's seed, with dev-account personas. As Satoshi Nakamoto in Notes/: New folder not offered (a folder object), New text file, Rename, Remove, Restore; tag todo.txt from the Preview as \"My Notes\" (saved as /my_notes), then take it back; attach a file at Hal Finney's address; filter Hal Finney's address and photos/sunsets by kind. Then switch to Hal: the curators line changes, and Satoshi's name for photos/sunsets still applies. One RPC eth_sendTransaction per save.",
   );
   const walletButton = page.locator('efs-wallet wa-button.efs-wallet-button');
   const chooser = page.locator('wa-dialog.efs-dev-accounts');
@@ -91,16 +92,9 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     // 1. Folders and files, in Notes/ (Satoshi's).
     await press(row(page, 'Notes').locator('button.efs-entry-open'));
     await expect(row(page, 'todo.txt')).toBeVisible();
-    await addNew(page, 'efs-new-folder');
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('drafts');
-    await press(dialog(page).locator('wa-button.efs-folder-review'));
-    await press(send(page));
-    await expect(dialog(page)).not.toHaveAttribute('open');
-    // Notes/ is Satoshi's: his own rows carry no label, and are his to change.
-    await expect(row(page, 'drafts').locator('wa-button.efs-entry-remove')).toHaveCount(1);
-    await expect(row(page, 'drafts').locator('.efs-entry-whose')).toHaveCount(0);
-    await saved('New folder drafts');
-    chain.step('Notes/ (his): New folder drafts, his to change');
+    // Notes/ is a folder object: New folder isn't offered in it (the folder is the path).
+    await expectNoNewFolder(page);
+    chain.step('Notes/ (his): New folder is not offered, with its reason');
 
     await addNew(page, 'efs-new-file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('plan.txt');
@@ -109,7 +103,9 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await press(editor.locator('wa-button.efs-edit-review-button'));
     await press(page.locator('wa-dialog.efs-edit-review wa-button.efs-review-send'));
     await expect(save(page, 'confirming').or(save(page, 'saved'))).toContainText('Saved');
+    // Notes/ is Satoshi's: his own rows carry no label, and are his to change.
     await expect(row(page, 'plan.txt').locator('wa-button.efs-entry-rename')).toHaveCount(1);
+    await expect(row(page, 'plan.txt').locator('.efs-entry-whose')).toHaveCount(0);
     await saved('New text file plan.txt');
     chain.step('New text file plan.txt: written, reviewed, Saved · confirming, listed');
 
@@ -215,14 +211,12 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     chain.step("Hal Finney's address: New text file hello-hal.txt; listed there as yours");
 
     // 4. Kind filters, with what they leave out counted.
-    await go('#/');
-    await press(row(page, 'Notes').locator('button.efs-entry-open'));
-    await expect(row(page, 'drafts')).toBeVisible();
+    await expect(row(page, 'music')).toBeVisible();
     await pick(entries(page).locator('wa-dropdown.efs-entries-filter'), 'folder');
-    await expect(row(page, 'drafts')).toBeVisible();
-    await expect(row(page, 'todo.txt')).toHaveCount(0);
+    await expect(row(page, 'music')).toBeVisible();
+    await expect(row(page, 'about.txt')).toHaveCount(0);
     await expect(entries(page)).toContainText(/\d+\W+other entries hidden by the filter/);
-    chain.step('Notes/ filtered to Folders: drafts; the files are counted as hidden');
+    chain.step("Hal Finney's address filtered to Folders: music; the files are counted as hidden");
 
     await go(`#/${ids['demo.tag']}`);
     await showTagged(page);

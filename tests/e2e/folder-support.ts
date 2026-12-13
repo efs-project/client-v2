@@ -2,7 +2,7 @@
 // seeded randomness, opening the realm root connected as anvil #6, entries prepared from Node,
 // and the listing's and dialogs' locators. The chain and wallet come from chain.ts.
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { TestChain } from './chain.ts';
 import { expect } from './edit-support.ts';
 import { press } from './press.ts';
@@ -19,6 +19,9 @@ export const OPEN = '.efs-entry-open, .efs-poll-row';
 /** The folder listing's dialog (the Preview and a tag's list have their own, for tags). */
 export const dialog = (page: Page) => page.locator('efs-files-listing wa-dialog.efs-folder-save');
 export const send = (page: Page) => dialog(page).locator('wa-button.efs-folder-send');
+/** A path folder's row in the place's "Folders" group (marked folders, through subFolders). */
+export const folderRow = (page: Page, word: string) =>
+  page.locator(`efs-files-subfolders section.efs-subfolders li.efs-subfolder[data-name="${word}"]`);
 
 /**
  * A Rename's name field, once the dialog has shown: on wa-after-show it selects the name up to
@@ -261,4 +264,46 @@ export async function openPoll(page: Page, name: string): Promise<void> {
   await chooseView(page, 'governance');
   await press(row(page, name).locator(OPEN));
   await expect(selectedPoll(page)).toBeVisible();
+}
+
+/**
+ * New folder is not offered here (inside a folder object, or at an address): the Add menu keeps the
+ * item, unavailable, with its reason. Closes the menu again.
+ */
+export async function expectNoNewFolder(page: Page): Promise<void> {
+  await press(addButton(page));
+  const item = addItem(page, 'efs-new-folder');
+  await expect(item).toHaveAttribute('data-unavailable', '');
+  await expect(item.locator('.efs-no-new-folder')).toContainText("New folder isn't offered here");
+  await page.keyboard.press('Escape');
+  await expect(item).toBeHidden();
+}
+
+/**
+ * New text file `name` here, written as `text`, reviewed (`check` looks at the review first) and
+ * sent; once saved it opens by its link, and the page goes back to where it was (a link followed in
+ * the app), so the caller can read the row.
+ */
+export async function newTextFile(
+  page: Page,
+  name: string,
+  text: string,
+  check?: (review: Locator) => Promise<void>,
+): Promise<void> {
+  const back = new URL(page.url()).hash;
+  const editor = page.locator('efs-files-preview efs-file-editor');
+  await addNew(page, 'efs-new-file');
+  await dialog(page).locator('wa-input.efs-folder-name input').fill(name);
+  await press(dialog(page).locator('wa-button.efs-folder-write'));
+  await expect(dialog(page)).not.toHaveAttribute('open');
+  await editor.locator('textarea.efs-edit-text').fill(text);
+  await press(editor.locator('wa-button.efs-edit-review-button'));
+  const review = page.locator('wa-dialog.efs-edit-review');
+  await expect(review).toContainText(/Creates/);
+  await check?.(review);
+  await press(review.locator('wa-button.efs-review-send'));
+  await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
+  await page.evaluate((h) => {
+    location.hash = h;
+  }, back);
 }

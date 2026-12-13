@@ -3345,6 +3345,9 @@ export class EfsFolderSave extends EfsElement {
         return publicLine(t, linked(r.locator), testnet);
       case 'efs.createFolderReview':
         return publicLine(t, 'folder', testnet);
+      // A new path folder: the same line as any new folder. A mark change says its own (below).
+      case 'efs.folderReview':
+        return r.act === 'newFolder' ? publicLine(t, 'folder', testnet) : nothing;
       case 'efs.moveReview':
         return publicLine(t, 'change', testnet);
       default:
@@ -3428,7 +3431,11 @@ export class EfsFolderSave extends EfsElement {
           : nothing
       }
       ${reviewNamingLines(t, r.folder.words, r.folder.typed, r.typedLabels, this.#typedBefore.get())}
-      <p class="efs-quiet efs-path-folder-public">${t('files.pathFolder.public')}</p>`;
+      ${
+        r.act === 'newFolder'
+          ? nothing
+          : html`<p class="efs-quiet efs-path-folder-public">${t('files.pathFolder.public')}</p>`
+      }`;
   }
 
   #reviewLines(ask: FolderAsk, plan: Planned) {

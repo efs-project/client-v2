@@ -183,7 +183,7 @@ export class EfsFilesSubfolders extends EfsElement {
       </section>`;
     }
     // No folder marked here in this view: no group at all (the place's own entries say the rest).
-    if (c.rows.length === 0 && !c.next) return dialog;
+    if (c.rows.length === 0 && !c.next) return nothing;
     const reader = readerOf(this.host);
     const writable = reader !== undefined && this.host.saving.availability.get().status === 'READY';
     return html`<section class="wa-stack wa-gap-2xs efs-subfolders" data-section="subfolders">
