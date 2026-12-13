@@ -167,6 +167,8 @@ function devConfig(
                 chainId: localCountChainId(chainId),
                 rpcs: [{ url: countRpcUrl, label: 'Second local anvil' }],
                 nativeCurrency: { name: 'Humanode', symbol: 'HMND', decimals: 18 },
+                // An anvil chain: its coin has no value, and a re-seed resets it.
+                testnet: true,
               },
             ],
           }
@@ -180,6 +182,9 @@ function devConfig(
           deployment: `deployments/${NETWORK_ID}.json`,
           release: `deployments/${NETWORK_ID}-release.json`,
           rpcs: [{ url: rpcUrl, label: 'Local anvil' }],
+          // An anvil chain: a test network (the header says so; a public line names a reset, and
+          // a vote's claim from before a re-seed is said as reset: poll.ts).
+          testnet: true,
           // No gateway lists: the client's default public gateways (carriers.ts), listed in Settings.
           // "EFS dev accounts" in the wallet picker: names and addresses; the chain signs.
           devAccounts,
