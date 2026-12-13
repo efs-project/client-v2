@@ -1,0 +1,235 @@
+// A vote's claim in this browser (`efs-vote-claim` in localStorage; docs/design/writes.md, "A vote
+// in flight"). Written BEFORE the wallet is asked to send a vote, so a second click, in this tab
+// after a reload or in another tab of the same site, finds it and asks nothing: a vote whose wallet
+// request is still open would otherwise be offered again, and both could be paid for.
+//
+// One JSON map, keyed by `<count chainId>:<counter>:<poll id>:<voter>` (lowercase), so another
+// account, poll or counter is never locked by it. Each entry holds only what reconciliation needs
+// (PM 2026-12-13): a format version, the attempt's id, asked or sent, the hash once the wallet
+// answered one, the choice (or retract), the block read-back must reach, and when. The key holds
+// the voter's address until the claim is cleared.
+//
+// Every write (take, mark, clear) is made under the Web Locks API's `efs-vote-claim` lock, so no
+// tab's read-modify-write drops another vote's entry. A browser without it, or whose lock request
+// fails, takes no claim, so sends no vote (fail closed: SDK owner review, 2026-12-13). Each attempt
+// carries its own id, and marking or clearing is conditional on the entry still holding that id: a
+// late answer from an abandoned wallet prompt never changes a newer claim (another tab's, or one
+// made after the person's recovery).
+//
+// Cleared only by: the wallet's explicit answer that nothing was sent (NOT_SENT) or that it was
+// mined and changed nothing (REVERTED); reconciliation (the vote read back by the existing read-back
+// at or past the entry's block, which is after the page last saw the account's vote differ:
+// poll-model.ts reflectsVote, never a matching tally or an equal earlier choice); or the person's
+// deliberate recovery, after a warning. Never by a timer, and never silently retried. A value this
+// page can't parse counts as a claim (fail closed) until that recovery.
+//
+// Never on a shared gateway origin (whose storage other sites share): there is no store, so no
+// vote can be sent (poll.ts). It cannot see other browsers or devices.
+
+export const CLAIM_KEY = 'efs-vote-claim';
+const VERSION = 1;
+
+export interface VoteClaim {
+  readonly v: typeof VERSION;
+  /** This attempt's id: marks and clears apply only while the entry still holds it. */
+  readonly id: string;
+  /** When the wallet was about to be asked (ms since the epoch, this device's clock). */
+  readonly at: number;
+  readonly status: 'asked' | 'sent';
+  /** The vote's transaction, once the wallet answered one. */
+  readonly hash?: string;
+  readonly choice: number | 'retract';
+  /**
+   * The first block read-back may count (decimal): after the last read in which the page saw the
+   * account's vote still differ from `choice`. Evidence older than this proves nothing.
+   */
+  readonly floor: string;
+}
+
+export type ClaimState =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'held'; readonly claim: VoteClaim }
+  /** Something is stored for it, or for the whole map, that this page can't read: a claim. */
+  | { readonly kind: 'unreadable' };
+
+/** Why a claim couldn't be taken (nothing is sent): storage refused, or no Web Locks. */
+export type TakeResult = 'taken' | 'held' | 'failed' | 'nolock';
+
+export function claimKey(chainId: number, counter: string, pollId: string, voter: string): string {
+  return `${chainId}:${counter.toLowerCase()}:${pollId.toLowerCase()}:${voter.toLowerCase()}`;
+}
+
+/** A fresh attempt id (random, from the platform's generator: available on any origin). */
+export function attemptId(fill: (bytes: Uint8Array<ArrayBuffer>) => unknown): string {
+  const bytes = new Uint8Array(12);
+  fill(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function parseClaim(value: unknown): VoteClaim | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const c = value as Record<string, unknown>;
+  const choiceOk =
+    c.choice === 'retract' ||
+    (typeof c.choice === 'number' && Number.isInteger(c.choice) && c.choice >= 0);
+  if (
+    c.v !== VERSION ||
+    typeof c.id !== 'string' ||
+    c.id === '' ||
+    typeof c.at !== 'number' ||
+    (c.status !== 'asked' && c.status !== 'sent') ||
+    (c.hash !== undefined && typeof c.hash !== 'string') ||
+    !choiceOk ||
+    typeof c.floor !== 'string' ||
+    !/^\d+$/.test(c.floor)
+  )
+    return undefined;
+  return {
+    v: VERSION,
+    id: c.id,
+    at: c.at,
+    status: c.status,
+    ...(typeof c.hash === 'string' ? { hash: c.hash } : {}),
+    choice: c.choice as number | 'retract',
+    floor: c.floor,
+  };
+}
+
+/** The map as stored; undefined when it isn't one this page can read. */
+function parseMap(raw: string | null): Record<string, unknown> | undefined {
+  if (raw === null) return {};
+  try {
+    const map = JSON.parse(raw) as unknown;
+    return typeof map === 'object' && map !== null && !Array.isArray(map)
+      ? (map as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The claim for `key` in a stored value. */
+export function claimIn(raw: string | null, key: string): ClaimState {
+  const map = parseMap(raw);
+  if (!map) return { kind: 'unreadable' };
+  if (!Object.hasOwn(map, key)) return { kind: 'none' };
+  const claim = parseClaim(map[key]);
+  return claim ? { kind: 'held', claim } : { kind: 'unreadable' };
+}
+
+/**
+ * The stored value with `key` set to `claim` (or removed: undefined), every other entry kept.
+ * Null: nothing left to store. Removing from a value that can't be read removes it whole (only the
+ * person's recovery does that: it can't be read, so no entry in it can be kept).
+ */
+export function withClaim(
+  raw: string | null,
+  key: string,
+  claim: VoteClaim | undefined,
+): string | null {
+  const map = parseMap(raw);
+  if (!map) {
+    if (claim === undefined) return null;
+    throw new Error('efs-vote-claim: the stored value is unreadable');
+  }
+  const next = { ...map };
+  if (claim === undefined) delete next[key];
+  else next[key] = claim;
+  return Object.keys(next).length === 0 ? null : JSON.stringify(next);
+}
+
+export interface ClaimStore {
+  read(key: string): ClaimState;
+  /**
+   * Takes the claim before the wallet is asked, under the lock: `taken` (stored and read back),
+   * `held` (one is there already, or unreadable), `failed` (storage refused it) or `nolock` (no
+   * Web Locks, or the lock request failed). Only `taken` may send.
+   */
+  take(key: string, claim: VoteClaim): Promise<TakeResult>;
+  /** Replaces the claim, under the lock, only while it still holds attempt `id`. */
+  mark(key: string, id: string, next: VoteClaim): Promise<boolean>;
+  /**
+   * Removes the claim, under the lock, only while it still holds attempt `id`. `id` undefined: the
+   * person's recovery of a value that can't be read (removed whole).
+   */
+  clear(key: string, id: string | undefined): Promise<boolean>;
+}
+
+/** Whether a `storage` event (another tab's change) is about the claims. */
+export const claimsChanged = (event: StorageEvent): boolean =>
+  event.key === CLAIM_KEY || event.key === null;
+
+/** The claims in this window's localStorage. Never made on a shared gateway (poll.ts). */
+export function browserClaims(win: Window): ClaimStore {
+  const storage = (): Storage => win.localStorage;
+  const set = (raw: string | null) => {
+    if (raw === null) storage().removeItem(CLAIM_KEY);
+    else storage().setItem(CLAIM_KEY, raw);
+  };
+  /** `fn` under the lock; undefined when there is no lock to hold (nothing is written then). */
+  const locked = async <T>(fn: () => T): Promise<{ readonly value: T } | undefined> => {
+    const locks = win.navigator.locks;
+    if (!locks) return undefined;
+    try {
+      return { value: await locks.request(CLAIM_KEY, { mode: 'exclusive' }, () => fn()) };
+    } catch {
+      return undefined;
+    }
+  };
+  /** Rewrites `key`'s entry if `ok(state)`; false on refusal or storage failure. */
+  const rewrite = (
+    key: string,
+    ok: (state: ClaimState) => boolean,
+    next: VoteClaim | undefined,
+  ): boolean => {
+    try {
+      const raw = storage().getItem(CLAIM_KEY);
+      if (!ok(claimIn(raw, key))) return false;
+      set(withClaim(raw, key, next));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const holds = (id: string) => (s: ClaimState) => s.kind === 'held' && s.claim.id === id;
+  return {
+    read(key) {
+      try {
+        return claimIn(storage().getItem(CLAIM_KEY), key);
+      } catch {
+        // Storage can't be read at all: nothing can have been claimed here (take fails too).
+        return { kind: 'none' };
+      }
+    },
+    async take(key, claim) {
+      const got = await locked((): TakeResult => {
+        let raw: string | null;
+        try {
+          raw = storage().getItem(CLAIM_KEY);
+        } catch {
+          return 'failed';
+        }
+        if (claimIn(raw, key).kind !== 'none') return 'held';
+        try {
+          set(withClaim(raw, key, claim));
+          return holds(claim.id)(claimIn(storage().getItem(CLAIM_KEY), key)) ? 'taken' : 'failed';
+        } catch {
+          return 'failed';
+        }
+      });
+      return got?.value ?? 'nolock';
+    },
+    async mark(key, id, next) {
+      return (await locked(() => rewrite(key, holds(id), next)))?.value ?? false;
+    },
+    async clear(key, id) {
+      return (
+        (
+          await locked(() =>
+            rewrite(key, id === undefined ? (s) => s.kind === 'unreadable' : holds(id), undefined),
+          )
+        )?.value ?? false
+      );
+    },
+  };
+}
