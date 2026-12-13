@@ -27,6 +27,7 @@ import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import {
   continueListing,
   type FolderReads,
@@ -53,6 +54,21 @@ import {
   treeView,
 } from './tree-model.ts';
 import { shortId } from './who.ts';
+
+/**
+ * A node's name: on one line, cut with an ellipsis where the column is narrower (app.css), never
+ * broken mid-word. The whole name is in its tooltip (shown on hover) and is the item's accessible
+ * name, so a cut name is never all a reader gets: each item says it as its `aria-label`, since Web
+ * Awesome points the label's `aria-labelledby` at the tooltip, whose text is hidden until it
+ * shows, and the item's name from its content would then be empty.
+ */
+function nameLabel(key: string, label: string, dir: 'ltr' | 'auto') {
+  const id = tooltipId('tree', key);
+  return html`<span id=${id} class="efs-tree-label" translate="no" dir=${dir}>${label}</span>${tooltip(
+    id,
+    html`<span translate="no" dir=${dir}>${label}</span>`,
+  )}`;
+}
 
 const loadFiles = async () => import('@efs/sdk/files');
 const loadReads = async (): Promise<FolderReads> => {
@@ -409,6 +425,7 @@ export class EfsFilesTree extends EfsElement {
     return html`<wa-tree-item
       data-key=${key}
       data-name=${label}
+      aria-label=${label}
       class=${icon === 'hard-drive' ? 'efs-tree-folder efs-drive efs-drive-in-view' : 'efs-tree-folder'}
       ?expanded=${expanded && !leaf(view)}
       ?selected=${key === current}
@@ -425,7 +442,7 @@ export class EfsFilesTree extends EfsElement {
       }}
     >
       ${appIcon(icon)}
-      <span class="efs-tree-label" translate="no" dir=${icon === 'house' ? 'ltr' : 'auto'}>${label}</span>
+      ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto')}
       ${reading}
       ${view.folders.map((f) => {
         const path = [...at.path, { folder: f.folder, name: f.name }];
@@ -454,6 +471,7 @@ export class EfsFilesTree extends EfsElement {
     const label = node.words.join('/');
     return html`<wa-tree-item
       class="efs-tree-folder efs-tree-path"
+      aria-label=${label}
       data-key=${key}
       data-action="path"
       data-open=${node.path.words.join('/')}
@@ -461,7 +479,7 @@ export class EfsFilesTree extends EfsElement {
       ?selected=${key === current}
     >
       ${appIcon('folder')}
-      <span class="efs-tree-label" translate="no" dir="auto">${label}</span>
+      ${nameLabel(key, label, 'auto')}
       ${node.children.map((c) => this.#pathItem(c, current))}
     </wa-tree-item>`;
   }
@@ -515,9 +533,10 @@ export class EfsFilesTree extends EfsElement {
         class="efs-tree-folder efs-tree-walked"
         expanded
         data-key="~walked"
+        aria-label=${label}
         data-open=${f.folder.directory}
       >
-        ${appIcon('folder')} <span class="efs-tree-label" translate="no" dir="auto">${label}</span>
+        ${appIcon('folder')} ${nameLabel(`~walked:${i}`, label, 'auto')}
         ${node(i + 1)}
       </wa-tree-item>`;
     };
@@ -598,9 +617,10 @@ export class EfsFilesTree extends EfsElement {
       data-action="drive"
       data-open=${drive.id}
       data-name=${drive.label}
+      aria-label=${drive.label}
     >
       ${appIcon('hard-drive')}
-      <span class="efs-tree-label" translate="no" dir="auto">${drive.label}</span>
+      ${nameLabel(`~drive:${drive.id}`, drive.label, 'auto')}
     </wa-tree-item>`;
   }
 }

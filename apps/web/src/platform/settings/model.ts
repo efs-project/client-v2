@@ -363,6 +363,11 @@ export interface UserSettings {
      */
     readonly bundle: boolean;
   };
+  /**
+   * The widths the person dragged (the folder tree's column, each pane divider), on this device
+   * only. Absent until the first drag.
+   */
+  readonly layout?: LayoutWidths;
   /** How each view shows a place, the person's own choice on this device (`views.folder`). */
   readonly views: {
     readonly folder: FolderViewOptions;
@@ -370,6 +375,48 @@ export interface UserSettings {
   };
   /** Fields this version doesn't understand, kept verbatim. */
   readonly [unknownField: string]: unknown;
+}
+
+/**
+ * Widths the person set by dragging a divider, in CSS pixels, as the dividers keep them (James,
+ * 2026-12-13: "just save whatever is needed locally without any rules stopping you"). Only what a
+ * drag set is here; the rest stays the layout's default. Each value is clamped where it is used
+ * (the tree by shell/tree-width.ts, a pane by its floor and cap), so a value saved on a wider
+ * window or another text size still lays out.
+ */
+export interface LayoutWidths {
+  /** The folder tree's column, where the window has room for it beside the panes. */
+  readonly tree?: number;
+  /** The pane before each divider, by the views from that divider on (pane-host.ts `slotsKey`). */
+  readonly panes?: Readonly<Record<string, number>>;
+}
+
+/** A saved width this client takes: a finite number of pixels, more than 0, under 100,000. */
+export function layoutWidth(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 100_000
+    ? value
+    : undefined;
+}
+
+/**
+ * The saved widths this client can use. Anything else (not a number, a key too long to be a
+ * views key) is dropped without a word: a width is not worth a warning, and the default stands.
+ */
+export function readLayout(raw: unknown): LayoutWidths | undefined {
+  if (!isRecord(raw)) return undefined;
+  const tree = layoutWidth(raw.tree);
+  const panes = isRecord(raw.panes)
+    ? Object.fromEntries(
+        Object.entries(raw.panes).flatMap(([key, value]) => {
+          const width = layoutWidth(value);
+          return width !== undefined && key.length > 0 && key.length <= 512 ? [[key, width]] : [];
+        }),
+      )
+    : {};
+  const layout: { tree?: number; panes?: Record<string, number> } = {};
+  if (tree !== undefined) layout.tree = tree;
+  if (Object.keys(panes).length > 0) layout.panes = panes;
+  return Object.keys(layout).length > 0 ? layout : undefined;
 }
 
 /** The Folder view's Entries, as rows or as tiles. */
@@ -1061,7 +1108,7 @@ export function readSettings(raw: unknown): SettingsRead {
   if (saving.bundle !== undefined && typeof saving.bundle !== 'boolean') {
     issues.push({ at: ['saving', 'bundle'], kind: 'invalidValue' });
   }
-  const settings: UserSettings = {
+  let settings: UserSettings = {
     ...raw,
     views: { ...views, folder: readFolderView(views.folder, issues) },
     schema: SETTINGS_SCHEMA,
@@ -1088,6 +1135,12 @@ export function readSettings(raw: unknown): SettingsRead {
     // now and need none (2026-12-12). No choice of the person's; the next write leaves it out.
     saving: withoutBannerRows({ ...saving, bundle: saving.bundle !== false }),
   };
+  {
+    // Kept only as this client reads it (never the raw value an older or broken writer left).
+    const { layout: _raw, ...rest } = settings;
+    const layout = readLayout(raw.layout);
+    settings = layout ? { ...rest, layout } : (rest as UserSettings);
+  }
   if (raw.schema !== SETTINGS_SCHEMA) {
     if (typeof raw.schema === 'string' && raw.schema.startsWith('efs-settings/')) {
       return { status: 'NEWER', settings, schema: raw.schema };

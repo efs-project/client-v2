@@ -11,7 +11,8 @@
 // follow the person's text size, and the panes are laid out again when the host's width changes.
 // Each 4px divider takes its width from the panes, so it is counted wherever they are measured.
 // Every divider moves, by pointer or keyboard, between the floors and the cap of the panes on its
-// sides; a divider the person has moved keeps that width, in pixels, for the session.
+// sides; a divider the person has moved keeps that width, in pixels, and the shell saves it on this
+// device (settings `layout.panes`), so it is laid out the same after a reload (James, 2026-12-13).
 //
 // A pane of tabs shows the latest of its views chosen, else its first, or the app's `tabDefault`
 // (pane-tabs.ts); the app's `reveal` brings a view into sight (its tab in front, then told so).
@@ -58,6 +59,9 @@ const MIN_TRAVEL_REM = 4;
 /** A slot side by side: one view, or several shown as tabs. */
 type Slot = readonly string[];
 
+/** Widths of the pane before each divider, in pixels, by the views from that divider on. */
+export type PaneWidths = Readonly<Record<string, number>>;
+
 const slotKey = (slot: Slot) => slot.join(',');
 const slotsKey = (slots: readonly Slot[]) => slots.map(slotKey).join('|');
 
@@ -71,6 +75,8 @@ export class EfsPaneHost extends EfsElement {
     hiddenViews: { attribute: false },
     tabDefault: { attribute: false },
     reveal: { attribute: false },
+    savedWidths: { attribute: false },
+    keepWidth: { attribute: false },
   };
   declare panes: readonly PaneSpec[];
   declare views: ReadonlyMap<string, ViewDescriptor>;
@@ -88,6 +94,10 @@ export class EfsPaneHost extends EfsElement {
   declare tabDefault: TabDefault | undefined;
   /** A view to bring into sight, once per `seq` (the app's `reveal`). */
   declare reveal: RevealRequest | undefined;
+  /** The widths the person set before (saved on this device), laid out as their own moves. */
+  declare savedWidths: PaneWidths | undefined;
+  /** Told each width the person sets, to keep it (the shell saves it). */
+  declare keepWidth: ((key: string, px: number) => void) | undefined;
 
   #scope: OwnerScope | undefined;
   #elements = new Map<string, HTMLElement>();
@@ -393,7 +403,8 @@ export class EfsPaneHost extends EfsElement {
     const floorRest =
       fits.slice(1).reduce((sum, f) => sum + f.min, 0) + (rest.length - 1) * divider;
     const key = slotsKey(slots);
-    const moved = this.#moved.get(key);
+    // A saved width is clamped like a move, so one saved on a wider window still lays out.
+    const moved = this.#moved.get(key) ?? this.savedWidths?.[key];
     const start =
       moved === undefined
         ? firstWidth(fits, width, divider)
@@ -446,6 +457,7 @@ export class EfsPaneHost extends EfsElement {
     const px = (position / 100) * split.getBoundingClientRect().width - DIVIDER_PX / 2;
     this.#moved.set(key, px);
     this.#rendered.set(key, position);
+    this.keepWidth?.(key, Math.round(px));
     this.requestUpdate();
   }
 

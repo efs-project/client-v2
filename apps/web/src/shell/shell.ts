@@ -14,6 +14,7 @@ import { type AccountNames, accountNamesOf } from '../platform/account-names.ts'
 import { effectiveScheme } from '../platform/appearance.ts';
 import type { Hosting } from '../platform/hosting.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
+import type { LayoutWidths } from '../platform/settings/model.ts';
 import {
   checkEndpoint,
   EMPTY_CONFIG,
@@ -55,6 +56,7 @@ import {
 } from './lens-state.ts';
 import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
+import type { PaneWidths } from './pane-host.ts';
 import type { ReaderSession } from './reader-state.ts';
 import { shownOutcome } from './save-outcome.ts';
 import { SHOW_SAVE_EVENT, sayUrgently } from './save-row-state.ts';
@@ -62,6 +64,7 @@ import { describeSave, type EfsSavesBanner, type ViewNotice } from './saves-bann
 import type { SavesSession } from './saves-state.ts';
 import type { EfsSettingsPanel } from './settings-panel.ts';
 import { followStickyInset } from './sticky-inset.ts';
+import { clampTreeWidth, treeWidth } from './tree-width.ts';
 import type { WalletSession } from './wallet-state.ts';
 import type { EfsWallet } from './wallet-ui.ts';
 import type { WriterSession } from './writer-state.ts';
@@ -75,6 +78,23 @@ import type { WriterSession } from './writer-state.ts';
  * apps/files/pane-fits.ts): a column at 1512 px (94.5 rem), the drawer at 1280.
  */
 const NAVIGATION_ROOM_REM = 93;
+
+/** How long a divider rests before its width is saved (one settings write per drag). */
+const LAYOUT_SAVE_MS = 400;
+
+/**
+ * Whether an event came from this split's own divider (in its shadow root), not a pane split's
+ * inside it: their keys and clicks pass through the tree's split on their way.
+ */
+const onOwnDivider = (event: Event): boolean =>
+  event
+    .composedPath()
+    .some(
+      (node) =>
+        node instanceof Element &&
+        node.part.contains('divider') &&
+        (node.getRootNode() as ShadowRoot).host === event.currentTarget,
+    );
 
 const rootPx = (): number =>
   Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -155,6 +175,17 @@ export class EfsShell extends EfsElement {
   });
   #navClosed = state(false);
   #navObserver: MutationObserver | undefined;
+  /**
+   * The widths dragged in this tab (the tree's, each pane's), ahead of the settings record: they
+   * hold for the tab even where the record can't be written (a newer client's), and while a save
+   * waits. `null` for the tree: put back to its default.
+   */
+  #widths = state<{ readonly tree?: number | null; readonly panes?: Record<string, number> }>({});
+  /** The tree divider's width as last rendered, in pixels: a reposition at it is not a drag. */
+  #treeRendered: number | undefined;
+  /** What waits to be saved, and its timer: a drag fires many repositions, saved once it rests. */
+  #layoutPending: { tree?: number | null; panes?: Record<string, number> } = {};
+  #layoutTimer: ReturnType<typeof setTimeout> | undefined;
   /** Keeps the page's scroll-padding clear of its sticky stack (WCAG 2.4.11; sticky-inset.ts). */
   #stickyInset: { settle(): void } | undefined;
 
@@ -307,6 +338,110 @@ export class EfsShell extends EfsElement {
     else if (page && this.#shellScope)
       this.#stickyInset = followStickyInset(page, this.#shellScope);
     if (page && !this.#navObserver) this.#followNav(page);
+    // Web Awesome names every divider "Resize" and takes no label: the tree's says what it sizes.
+    const split = this.querySelector<HTMLElement & { updateComplete: Promise<unknown> }>(
+      'wa-split-panel.efs-tree-split',
+    );
+    void split?.updateComplete.then(() =>
+      split.shadowRoot
+        ?.querySelector('[part~="divider"]')
+        ?.setAttribute('aria-label', this.translator.t('shell.navigation.resize')),
+    );
+  }
+
+  #keepPaneWidth = (key: string, px: number): void => this.#keepWidths({ panes: { [key]: px } });
+
+  /** The widths in force: this tab's drags over the saved ones (the settings record's `layout`). */
+  #layout(): { readonly tree: number | undefined; readonly panes: PaneWidths } {
+    const saved: LayoutWidths = this.os.settings.get().layout ?? {};
+    const tab = this.#widths.get();
+    return {
+      tree: tab.tree === null ? undefined : (tab.tree ?? saved.tree),
+      panes: { ...saved.panes, ...tab.panes },
+    };
+  }
+
+  /**
+   * Keeps a drag for this tab at once, and saves it to the settings record (this device only)
+   * once the dragging rests: one write per drag, not one per frame. Where the record can't be
+   * written (storage refused, a newer client's record, a shared gateway) the tab still keeps it.
+   */
+  #keepWidths(change: { tree?: number | null; panes?: Record<string, number> }): void {
+    const tab = this.#widths.get();
+    this.#widths.set({
+      ...tab,
+      ...('tree' in change ? { tree: change.tree } : {}),
+      ...(change.panes ? { panes: { ...tab.panes, ...change.panes } } : {}),
+    });
+    const pending = this.#layoutPending;
+    this.#layoutPending = {
+      ...pending,
+      ...('tree' in change ? { tree: change.tree } : {}),
+      ...(change.panes ? { panes: { ...pending.panes, ...change.panes } } : {}),
+    };
+    clearTimeout(this.#layoutTimer);
+    this.#layoutTimer = setTimeout(() => void this.#saveWidths(), LAYOUT_SAVE_MS);
+  }
+
+  async #saveWidths(): Promise<void> {
+    const change = this.#layoutPending;
+    this.#layoutPending = {};
+    this.#layoutTimer = undefined;
+    await this.os.updateSettings((s) => {
+      const was: LayoutWidths = s.layout ?? {};
+      const panes = { ...was.panes, ...change.panes };
+      const tree = 'tree' in change ? (change.tree ?? undefined) : was.tree;
+      const layout: { tree?: number; panes?: Record<string, number> } = {};
+      if (tree !== undefined) layout.tree = tree;
+      if (Object.keys(panes).length > 0) layout.panes = panes;
+      const { layout: _was, ...rest } = s;
+      return Object.keys(layout).length > 0 ? { ...rest, layout } : rest;
+    });
+  }
+
+  /**
+   * The tree's divider moved. At the width last rendered it is the render's own event; otherwise
+   * the person dragged it (a pointer or the arrow keys): kept within the limits (tree-width.ts),
+   * for the tab and on this device. A pane divider's event bubbles here too; only its own counts.
+   */
+  #onTreeMoved = (event: Event): void => {
+    if (event.target !== event.currentTarget) return;
+    const split = event.currentTarget as HTMLElement & { positionInPixels: number };
+    const px = split.positionInPixels;
+    // No column (the drawer, or closed): no divider to drag, only the render's own events.
+    if (this.#treeRendered === undefined || Math.abs(px - this.#treeRendered) < 1) return;
+    const kept = Math.round(clampTreeWidth(px, rootPx()));
+    this.#treeRendered = kept;
+    // Web Awesome clamps what it draws to --min and --max, not its position: put the position at
+    // the width drawn, so the keys step from there and its value says what is shown. After its
+    // update: a property set while it updates is not seen by its own watchers.
+    if (Math.abs(kept - px) >= 1) {
+      const s = split as typeof split & { updateComplete: Promise<unknown> };
+      void s.updateComplete.then(() => {
+        if (this.#treeRendered === kept) split.positionInPixels = kept;
+      });
+    }
+    this.#keepWidths({ tree: kept });
+  };
+
+  /** Home on the tree's divider, or a double click on it: the default width again. */
+  #onTreeKey = {
+    capture: true,
+    handleEvent: (event: KeyboardEvent): void => {
+      if (event.key !== 'Home' || !onOwnDivider(event)) return;
+      // Ahead of Web Awesome's own Home (position 0, which would only hit the minimum).
+      event.preventDefault();
+      event.stopPropagation();
+      this.#resetTree();
+    },
+  };
+
+  #onTreeDoubleClick = (event: Event): void => {
+    if (onOwnDivider(event)) this.#resetTree();
+  };
+
+  #resetTree(): void {
+    this.#keepWidths({ tree: null });
   }
 
   /** Follows <wa-page>'s view and drawer, for the navigation button's name and state. */
@@ -901,7 +1036,7 @@ export class EfsShell extends EfsElement {
     this.querySelector<EfsWallet>('efs-wallet')?.request();
   }
 
-  #main(slot: AppSlot | undefined, t: Translator['t']) {
+  #main(slot: AppSlot | undefined, t: Translator['t'], widths: PaneWidths) {
     if (!slot || slot.status === 'loading') {
       return html`<div class="efs-center wa-stack wa-gap-s" role="status">
         <wa-spinner></wa-spinner><p>${t('shell.app.loading')}</p>
@@ -961,6 +1096,8 @@ export class EfsShell extends EfsElement {
       .hiddenViews=${slot.mount.hidden?.get()}
       .tabDefault=${slot.mount.tabDefault?.get()}
       .reveal=${slot.mount.reveal?.get()}
+      .savedWidths=${widths}
+      .keepWidth=${this.#keepPaneWidth}
     ></efs-pane-host></div>`;
   }
 
@@ -1035,9 +1172,19 @@ export class EfsShell extends EfsElement {
     const saves = this.saves.state.get();
     const nav = this.#nav.get();
     const navShown = nav.view === 'desktop' ? !this.#navClosed.get() : nav.open;
+    // Where the window has room, the tree is a column beside the panes with a divider of its own
+    // (the panes' Web Awesome split, James 2026-12-13); in the drawer (narrower) it has none. The
+    // split is always there, so <main> and the panes in it are never drawn anew: with no column
+    // it shows only its end (`data-solo`, app.css). Its start side is primary, so a window resize
+    // keeps the tree's width in pixels and the panes take the difference.
+    const column = !!mount?.navigation && nav.view === 'desktop' && !this.#navClosed.get();
+    const layout = this.#layout();
+    const treePx = Math.round(treeWidth(layout.tree, rootPx()));
+    this.#treeRendered = column ? treePx : undefined;
     return html`<wa-page
         mobile-breakpoint=${`${NAVIGATION_ROOM_REM}rem`}
         ?data-nav-closed=${nav.view === 'desktop' && this.#navClosed.get()}
+        ?data-nav-column=${column}
         view=${this.#initialView}
         class="efs-page"
         @click=${this.#onPageClick}
@@ -1086,13 +1233,30 @@ export class EfsShell extends EfsElement {
           ${mount?.placesViewControl ? nothing : this.#viewControl()}
         </div>
         ${
-          mount?.navigation
+          mount?.navigation && !column
             ? html`<nav slot="navigation" class="efs-navigation" aria-label=${t('shell.navigation.label')}>
                 ${mount.navigation}
               </nav>`
             : nothing
         }
-        <main id="efs-main" class="efs-main">${this.#main(slot, t)}</main>
+        <wa-split-panel
+          class="efs-tree-split"
+          primary="start"
+          ?data-solo=${!column}
+          position-in-pixels=${treePx}
+          @wa-reposition=${this.#onTreeMoved}
+          @keydown=${this.#onTreeKey}
+          @dblclick=${this.#onTreeDoubleClick}
+        >
+          ${
+            column
+              ? html`<nav slot="start" class="efs-navigation" aria-label=${t('shell.navigation.label')}>
+                  ${mount?.navigation}
+                </nav>`
+              : nothing
+          }
+          <main slot="end" id="efs-main" class="efs-main">${this.#main(slot, t, layout.panes)}</main>
+        </wa-split-panel>
       </wa-page>
       ${
         // The saves notifications float over the page, outside it (no layout of theirs to move,
