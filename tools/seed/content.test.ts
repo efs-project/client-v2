@@ -263,3 +263,50 @@ describe('each committed gas reference (PM 2026-12-13)', () => {
       expect(ref.measuredOn.releaseDigest).toMatch(/^0x[0-9a-f]{64}$/);
     });
 });
+
+describe('the library-marks pack (PM 2026-12-13)', () => {
+  const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
+  it('holds only mark steps: each curator shows /humanode/ and each library folder it has files in', () => {
+    const library = loadSeed(dir('humanode-library'));
+    const marks = loadSeed(dir('humanode-library-marks'));
+    expect(marks.steps.every((s) => s.do === 'mark')).toBe(true);
+    expect(marks.names).toEqual(library.names);
+    // Where each curator has files or links in the library, by the path steps' words.
+    const words = new Map(
+      library.steps.flatMap((s) => (s.do === 'path' ? [[s.id, s.words.join('/')] as const] : [])),
+    );
+    const has = new Set(
+      library.steps.flatMap((s) =>
+        (s.do === 'file' || s.do === 'link') && words.has(s.in)
+          ? [`${s.by}:${words.get(s.in)}`]
+          : [],
+      ),
+    );
+    const marked = marks.steps.map((s) => (s.do === 'mark' ? `${s.by}:${s.words.join('/')}` : ''));
+    for (const k of has) expect(marked, k).toContain(k);
+    for (const by of ['a', 'b']) expect(marked).toContain(`${by}:humanode`);
+    // Each curator's /humanode/ first, so the deeper marks find it pinned.
+    for (const by of ['a', 'b'])
+      expect(marked.filter((k) => k.startsWith(`${by}:`))[0]).toBe(`${by}:humanode`);
+  });
+
+  it('a mark step takes folded words the chain accepts, and enters the digest', () => {
+    const one = parseSeed(doc([{ id: 'm', by: 'a', do: 'mark', words: ['humanode'] }]), read);
+    expect(one.steps[0]).toEqual({ id: 'm', by: 'a', do: 'mark', words: ['humanode'] });
+    const two = parseSeed(doc([{ id: 'm', by: 'a', do: 'mark', words: ['humanode', 'x'] }]), read);
+    expect(two.digest).not.toBe(one.digest);
+    for (const bad of [[], ['Humanode'], ['a/b'], 'humanode'])
+      expect(() => parseSeed(doc([{ id: 'm', by: 'a', do: 'mark', words: bad }]), read)).toThrow(
+        /words.*folded words/,
+      );
+  });
+
+  it("adding the mark step changes nothing the library packs publish (their gas references' content digests hold)", () => {
+    for (const pack of ['humanode-library', 'humanode-library-rehearsal']) {
+      const ref = JSON.parse(readFileSync(resolve(dir(pack), 'gas-reference.json'), 'utf8')) as {
+        content: string;
+      };
+      expect(loadSeed(dir(pack)).digest, pack).toBe(ref.content);
+    }
+  });
+});

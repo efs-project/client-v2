@@ -164,6 +164,8 @@ type Planned = {
   readonly review?: Record<string, unknown>;
   readonly refused?: readonly { readonly code: string }[];
   readonly refusals?: readonly { readonly code: string }[];
+  /** A folder plan's refusal (planNewFolder): UNCHANGED when the mark is already there. */
+  readonly code?: string;
   readonly reason?: unknown;
   readonly basis?: { readonly blockNumber: bigint; readonly blockHash: string };
 };
@@ -530,6 +532,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           lens,
         }) as Promise<Planned>;
       }
+      case 'mark':
+        return tags.planNewFolder(efs, w, { path: [...step.words] }) as Promise<Planned>;
       case 'vote':
       case 'path':
         throw new Error(`seed: a ${step.do} step is not planned as a save`);
@@ -1234,6 +1238,23 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
         remember(step, v);
         log(`${label}: already this curator's version (nothing to send)`);
+        return;
+      }
+      if (planned.status === 'REFUSED' && step.do === 'mark' && planned.code === 'UNCHANGED') {
+        // The curator already shows this folder there (pinned, and the levels above): nothing to write.
+        await finalAt(label, planned.basis);
+        const v: StepOut = { kind: 'mark' };
+        const sent = rec?.state === 'started' ? (rec.txs ?? []) : [];
+        put(step.id, {
+          state: 'done',
+          digest,
+          out: v,
+          parts: 0,
+          txs: sent,
+          measured: sent.length === 0,
+        });
+        remember(step, v);
+        log(`${label}: already shown by this curator (nothing to send)`);
         return;
       }
       if (
