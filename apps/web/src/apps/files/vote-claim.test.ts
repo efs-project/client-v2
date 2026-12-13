@@ -4,9 +4,11 @@ import {
   browserClaims,
   CLAIM_KEY,
   chainWentBack,
+  claimedAlready,
   claimedBefore,
   claimIn,
   claimKey,
+  claimMismatch,
   claimsChanged,
   seenClaim,
   seenTarget,
@@ -196,7 +198,7 @@ describe('the recovery clears only the entry the person saw', () => {
     const { claims } = fakeTab();
     await claims.take(KEY, CLAIM);
     const seen = seenClaim(KEY, claims.read(KEY));
-    expect(seen).toEqual({ key: KEY, id: 'a1' });
+    expect(seen).toEqual({ key: KEY, id: 'a1', status: 'asked', hash: undefined });
     if (!seen) return;
     expect(stillSeen(seen, KEY, claims.read(KEY))).toBe(true);
     expect(await claims.clear(KEY, seenTarget(seen))).toBe(true);
@@ -283,6 +285,56 @@ describe('two unreadable values are not the same attempt', () => {
     expect(stillSeen(again, KEY, a.claims.read(KEY))).toBe(true);
     expect(await a.claims.clear(KEY, seenTarget(again))).toBe(true);
     expect(items.has(CLAIM_KEY)).toBe(false);
+  });
+});
+
+describe('the recovery clears the attempt only as it was shown', () => {
+  it('opened on X asked with no hash; X is then marked sent with a hash: not seen, clear refused, entry intact', async () => {
+    const items = new Map<string, string>();
+    const a = fakeTab(items);
+    const b = fakeTab(items);
+    await b.claims.take(KEY, CLAIM);
+    const seen = seenClaim(KEY, a.claims.read(KEY));
+    if (!seen) throw new Error('nothing seen');
+    // The wallet answers in tab B: same attempt id, now sent, with its hash.
+    const sent = { ...CLAIM, status: 'sent', hash: '0xabc' } as const;
+    expect(await b.claims.mark(KEY, 'a1', sent)).toBe(true);
+    expect(stillSeen(seen, KEY, a.claims.read(KEY))).toBe(false);
+    expect(await a.claims.clear(KEY, seenTarget(seen))).toBe(false);
+    expect(a.claims.read(KEY)).toEqual({ kind: 'held', claim: sent });
+    // Seen again as it is now (the hash shown), the recovery may clear it.
+    const now = seenClaim(KEY, a.claims.read(KEY));
+    if (!now) throw new Error('nothing seen');
+    expect(await a.claims.clear(KEY, seenTarget(now))).toBe(true);
+    expect(a.claims.read(KEY)).toEqual({ kind: 'none' });
+  });
+  it('the automatic settlement (a matching read-back) still clears by attempt id alone', async () => {
+    const { claims } = fakeTab();
+    await claims.take(KEY, CLAIM);
+    await claims.mark(KEY, 'a1', { ...CLAIM, status: 'sent', hash: '0xabc' });
+    expect(await claims.clear(KEY, 'a1')).toBe(true);
+  });
+});
+
+describe('claimMismatch: this tab holds its own attempt and another is stored', () => {
+  it('another attempt or an unreadable value stored is a mismatch; the same attempt or none is not', () => {
+    expect(claimMismatch('x1', { kind: 'held', claim: { ...CLAIM, id: 'y1' } })).toBe(true);
+    expect(claimMismatch('x1', { kind: 'unreadable', raw: '{' })).toBe(true);
+    expect(claimMismatch('x1', { kind: 'held', claim: { ...CLAIM, id: 'x1' } })).toBe(false);
+    expect(claimMismatch('x1', { kind: 'none' })).toBe(false);
+    // Nothing in memory here: a stored claim alone is recoverable as before.
+    expect(claimMismatch(undefined, { kind: 'held', claim: CLAIM })).toBe(false);
+    expect(claimMismatch(undefined, { kind: 'unreadable', raw: '{' })).toBe(false);
+  });
+});
+
+describe('claimedAlready: the early look before a network switch', () => {
+  it('no store (a shared gateway) is no claim: the take that follows refuses', async () => {
+    expect(claimedAlready(undefined, KEY)).toBe(false);
+    const { claims } = fakeTab();
+    expect(claimedAlready(claims, KEY)).toBe(false);
+    await claims.take(KEY, CLAIM);
+    expect(claimedAlready(claims, KEY)).toBe(true);
   });
 });
 

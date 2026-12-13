@@ -1007,7 +1007,7 @@ test('a recovery open on one attempt closes, clearing nothing, when another tab 
   }
 });
 
-test("a tab still holding its own old attempt X, with another tab's Y stored: the recovery shows Y and clears Y, never under X's label; X stays here", async ({
+test("a tab still holding its own old attempt X, with another tab's Y stored: no recovery there; Y is shown beside X's line, with Check again, and nothing is cleared", async ({
   page,
 }) => {
   test.skip(
@@ -1017,7 +1017,7 @@ test("a tab still holding its own old attempt X, with another tab's Y stored: th
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_RECOVER_STORED,
-    "The humanode demo seed; mining paused; tab A votes Solarpunk, its reply lost (X, kept in A's memory); tab B allows another vote on X, X is mined, B reloads, reads it back and votes Humanode, its wallet request held (Y, stored); A opens the recovery: it names Y (Humanode) and clears Y; A keeps X in memory, so no Vote there; Y is then answered and counted in B.",
+    "The humanode demo seed; mining paused; tab A votes Solarpunk, its reply lost (X, kept in A's memory); tab B allows another vote on X, X is mined, B reloads, reads it back and votes Humanode, its wallet request held (Y, stored); A, still holding X, offers no recovery: it shows Y (Humanode) beside its own line, with Check again; nothing is cleared and no Vote is offered; Y is then answered and counted in B.",
   );
   let release = () => {};
   let second: Page | undefined;
@@ -1079,36 +1079,31 @@ test("a tab still holding its own old attempt X, with another tab's Y stored: th
       'Tab B: allows another vote on X; X mined and read back; B votes Humanode, held (Y)',
     );
 
-    // Tab A holds X in memory, and Y is stored: the stored Y is what A shows, and what its
-    // recovery names and clears.
+    // Tab A holds X in memory, and Y is stored: A shows the stored Y beside its own line, with
+    // Check again, and offers no recovery (it would promise a vote A will not offer).
     await expect(lookPoll(page).locator('.efs-poll-claimed')).toContainText(CLAIMED);
     await expect(lookPoll(page).locator('.efs-poll-claim-asked')).toContainText('Humanode');
-    await press(lookPoll(page).locator('wa-button.efs-poll-recover'));
-    const recoverA = page.locator('wa-dialog.efs-poll-recover-dialog');
-    await expect(recoverA).toHaveAttribute('open', '');
-    await expect(recoverA.locator('.efs-poll-recover-asked')).toContainText('Humanode');
-    await expect(recoverA.locator('.efs-poll-recover-asked')).not.toContainText('Solarpunk');
-    await press(recoverA.locator('wa-button.efs-poll-recover-confirm'));
-    await expect(recoverA).toHaveCount(0);
-    // Y is cleared; X, this tab's own attempt in memory, stays until its own read-back: no Vote.
-    expect(await storedClaims(page)).toEqual({});
-    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await expect(lookPoll(page).locator('wa-button.efs-poll-check')).toBeVisible();
+    await expect(lookPoll(page).locator('wa-button.efs-poll-recover')).toHaveCount(0);
+    await expect(page.locator('wa-dialog.efs-poll-recover-dialog')).toHaveCount(0);
+    expect((await storedClaims(page))[key as string]).toEqual(y);
     await noVote(page);
     expect(sends(chain)).toHaveLength(2);
     await settled(page);
-    chain.step("Tab A's recovery names Y (Humanode) and clears Y; X stays in A's memory: no Vote");
+    chain.step('Tab A, still holding X: Y shown with Check again; no recovery; nothing cleared');
 
-    // Y answered: counted in B (its claim was already cleared; nothing is stored again).
+    // Y answered: counted in B, whose own read-back clears Y.
     release();
     await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
       'Your vote is counted.',
     );
     await expect(choice(other, 1).locator('.efs-poll-yours')).toBeVisible();
+    await expect.poll(async () => storedClaims(other)).toEqual({});
     await lookSettled(other, /Humanode/);
+    await settled(page);
     await chain.idle(500);
-    expect(await storedClaims(other)).toEqual({});
     expect(sends(chain)).toHaveLength(2);
-    chain.step('Y answered: Humanode counted in B; nothing stored; two wallet requests in all');
+    chain.step('Y answered: Humanode counted in B; its claim goes; two wallet requests in all');
   } finally {
     release();
     await chain.control?.automine(true);

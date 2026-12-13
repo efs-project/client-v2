@@ -109,8 +109,10 @@ import {
   type ClaimState,
   type ClaimStore,
   chainWentBack,
+  claimedAlready,
   claimedBefore,
   claimKey,
+  claimMismatch,
   claimsChanged,
   type SeenClaim,
   seenClaim,
@@ -911,9 +913,12 @@ export class EfsFilesPoll extends EfsElement {
     // This browser's claim on a vote already in flight for this ballot and account (from before a
     // reload, or another tab's): said, and the wallet is asked nothing at all, not even to switch
     // networks. Taking the claim, below, is still what decides; this only asks nothing sooner.
+    // No store at all (a shared gateway) is no claim here: the take below says it can't be taken.
     if (
-      claimsFor(this.host)?.read(claimKey(plan.chainId, plan.to, plan.pollId, plan.account))
-        .kind !== 'none'
+      claimedAlready(
+        claimsFor(this.host),
+        claimKey(plan.chainId, plan.to, plan.pollId, plan.account),
+      )
     ) {
       this.#claimTick.set(this.#claimTick.get() + 1);
       this.#setAction({ phase: 'said', message: 'files.poll.claimed', variant: 'warning' });
@@ -1681,7 +1686,14 @@ export class EfsFilesPoll extends EfsElement {
       action.phase === 'said' ? action.message : claimShown ? claimMessage : 'files.poll.ambiguous';
     const claimSaid = message === 'files.poll.claimed' || message === 'files.poll.claimReset';
     const claimHash = claimShown && held.state.kind === 'held' ? held.state.claim.hash : undefined;
-    const recoverable = locked && held.state.kind !== 'none' && !ours?.sending;
+    // Not offered while this tab still holds its own attempt and another (or an unreadable value) is
+    // stored: the stored one is shown beside this tab's line, with Check again, and nothing is
+    // cleared here (a dialog must not promise a vote this tab will not offer).
+    const recoverable =
+      locked &&
+      held.state.kind !== 'none' &&
+      !ours?.sending &&
+      !claimMismatch(ours?.claim, held.state);
     // What this browser asked for, apart from what the chain shows now (never one for the other).
     const labelOf = (i: number) =>
       (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
@@ -1775,6 +1787,11 @@ export class EfsFilesPoll extends EfsElement {
                             // Read now, as the person presses, and remembered: the dialog shows
                             // this attempt, and confirm clears it, never a newer one.
                             const now = this.#claimHeld();
+                            if (claimMismatch(ours?.claim, now.state)) {
+                              // Changed under the press: this tab's own attempt beside another.
+                              this.#claimTick.set(this.#claimTick.get() + 1);
+                              return;
+                            }
                             this.#recoverSeen = now.key ? seenClaim(now.key, now.state) : undefined;
                             this.#recoverClaim =
                               now.state.kind === 'held' ? now.state.claim : undefined;

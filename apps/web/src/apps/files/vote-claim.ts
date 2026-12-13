@@ -62,41 +62,79 @@ export type ClaimState =
  */
 export type TakeResult = 'taken' | 'held' | 'failed' | 'nolock' | 'insecure';
 
+/** What the person was shown of an attempt: its id, its status, and its hash if it had one. */
+export interface Observed {
+  readonly id: string;
+  readonly status: VoteClaim['status'];
+  readonly hash: string | undefined;
+}
+
 /**
- * The entry the person saw when they opened the recovery: its key, and its attempt id, or (id null)
- * the exact stored value this page couldn't read. Only that entry may be cleared at confirm.
+ * The entry the person saw when they opened the recovery: its key, and the attempt as shown (id,
+ * status, hash), or (id null) the exact stored value this page couldn't read. Only that entry, as
+ * it was shown, may be cleared at confirm.
  */
 export type SeenClaim =
-  | { readonly key: string; readonly id: string }
+  | ({ readonly key: string } & Observed)
   | { readonly key: string; readonly id: null; readonly raw: string };
 
-/** Which entry a conditional clear may remove: an attempt id, or an exact unreadable value. */
-export type ClearTarget = string | { readonly raw: string };
+/**
+ * Which entry a conditional clear may remove: an attempt id (the automatic settlement, by a
+ * matching receipt or read-back), an attempt exactly as the person was shown it (the recovery: a
+ * hash or status added since is a change), or an exact unreadable value.
+ */
+export type ClearTarget = string | Observed | { readonly raw: string };
 
 /** What the person is shown for `key`, as the recovery remembers it; undefined: nothing held. */
 export function seenClaim(key: string, state: ClaimState): SeenClaim | undefined {
   if (state.kind === 'none') return undefined;
-  return state.kind === 'held' ? { key, id: state.claim.id } : { key, id: null, raw: state.raw };
+  return state.kind === 'held'
+    ? { key, id: state.claim.id, status: state.claim.status, hash: state.claim.hash }
+    : { key, id: null, raw: state.raw };
 }
 
-/** The clear that removes exactly the entry seen. */
+/** The clear that removes exactly the entry seen, as it was seen. */
 export const seenTarget = (seen: SeenClaim): ClearTarget =>
-  seen.id === null ? { raw: seen.raw } : seen.id;
+  seen.id === null ? { raw: seen.raw } : { id: seen.id, status: seen.status, hash: seen.hash };
 
-/** Whether `state` is the entry `target` names: that attempt, or that exact unreadable value. */
+/** Whether `state` is the entry `target` names: that attempt (as shown), or that exact value. */
 function isTarget(target: ClearTarget, state: ClaimState): boolean {
-  return typeof target === 'string'
-    ? state.kind === 'held' && state.claim.id === target
-    : state.kind === 'unreadable' && state.raw === target.raw;
+  if (typeof target === 'string') return state.kind === 'held' && state.claim.id === target;
+  if ('raw' in target) return state.kind === 'unreadable' && state.raw === target.raw;
+  return (
+    state.kind === 'held' &&
+    state.claim.id === target.id &&
+    state.claim.status === target.status &&
+    state.claim.hash === target.hash
+  );
 }
 
 /**
- * Whether `state` (read at confirm) is still the entry the person saw: the same attempt, or the
- * same unreadable value, byte for byte (another unreadable value is another entry). Another tab's
- * newer claim, or one resolved meanwhile, is not.
+ * Whether `state` (read at confirm) is still the entry the person saw: the same attempt with the
+ * same status and hash (the wallet's hash arriving since is a change: it may have been broadcast),
+ * or the same unreadable value, byte for byte. Another tab's newer claim, or one resolved
+ * meanwhile, is not.
  */
 export function stillSeen(seen: SeenClaim, key: string, state: ClaimState): boolean {
   return key === seen.key && isTarget(seenTarget(seen), state);
+}
+
+/**
+ * Whether this tab's own attempt in memory (`ours`, its attempt id) and what is stored disagree: a
+ * different attempt stored, or an unreadable value. The recovery is not offered then: it would
+ * clear a stored entry while this tab, still holding its own attempt, offers no vote.
+ */
+export function claimMismatch(ours: string | undefined, state: ClaimState): boolean {
+  if (ours === undefined) return false;
+  return state.kind === 'unreadable' || (state.kind === 'held' && state.claim.id !== ours);
+}
+
+/**
+ * Whether a claim is already held for `key` (the early look before any network switch). No store
+ * at all (a shared gateway) is not a claim: the take that follows says it can't be taken.
+ */
+export function claimedAlready(store: ClaimStore | undefined, key: string): boolean {
+  return store !== undefined && store.read(key).kind !== 'none';
 }
 
 /**
