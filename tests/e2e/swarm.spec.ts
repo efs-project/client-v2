@@ -547,7 +547,10 @@ test("a pasted address is read back before it's linked: a web address from that 
     await locator.press('Enter');
     await expect(dialog(page).locator('.efs-link-fingerprint')).toBeVisible();
     // No plan was made (the dialog's own count for this opening), so nothing reached the planner.
-    await expect(page.locator('efs-files-folder-save')).toHaveAttribute('data-plans', '0');
+    await expect(page.locator('efs-files-listing efs-files-folder-save')).toHaveAttribute(
+      'data-plans',
+      '0',
+    );
     expect(lan).toEqual([]);
     chain.step(
       'paste.txt at https://192.168.1.5/… and https://127.1/…: refused at the address step',
