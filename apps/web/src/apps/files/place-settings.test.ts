@@ -133,6 +133,8 @@ describe('a place’s settings, looked up by name (never from a listing)', () =>
         at: parentKey({ kind: 'path', words: ['humanode', 'library'] }),
         author: '0xhumanode/library',
       },
+      // The polls further up, nearest first, for when every nearer one has no votes yet.
+      above: [{ status: 'poll', source: { author: '0xhumanode' } }],
     });
     expect(asked.filter((a) => a.startsWith(VIEW_POLL)).sort()).toEqual(
       [
@@ -241,6 +243,88 @@ describe('the settings service: entering a place looks its settings up; settingF
     place.set({ kind: 'path', words: ['other'] });
     await vi.waitFor(() => expect(lookUp).toHaveBeenCalledTimes(2));
     expect(settings.settingFor(key, 'front-page')).toEqual({ status: 'reading' });
+    scope.dispose();
+  });
+
+  it('a look poll with no votes is as if it weren’t there: none here, and the next poll up is counted and decides', async () => {
+    const scope = createScope();
+    const place = state<ParentRef | undefined>(PATH);
+    const source = (at: string, author: string, subject: string) => ({
+      at,
+      folder: PATH,
+      name: VIEW_POLL,
+      author: author as never,
+      file: { kind: 'file', subject } as never,
+      lens: {} as never,
+    });
+    const near = source(parentKey(PATH), '0xnear', '0xv1');
+    const far = source('far', '0xfar', '0xv2');
+    const lookUp = vi.fn<SettingsLookUp>(async () => ({
+      theme: { status: 'poll', source: near, above: [{ status: 'poll', source: far }] },
+      'front-page': { status: 'none' },
+    }));
+    const settings = createPlaceSettings({ host: host(state(pinned)), place, scope, lookUp });
+    const key = parentKey(PATH);
+    await vi.waitFor(() => expect(settings.settingFor(key, 'theme').status).toBe('poll'));
+    // Only the nearest is counted until it says it has no votes.
+    expect(settings.polls.get().map((p) => p.place)).toEqual([key]);
+    decide(
+      settings.sinks,
+      key,
+      pollIdentity('0xv1', '0xnear'),
+      'theme',
+      { phase: 'unvoted', question: 'Which look?' },
+      false,
+    );
+    await vi.waitFor(() => expect(settings.polls.get().map((p) => p.place)).toEqual([key, 'far']));
+    // The one above is being counted: reading, from it.
+    expect(settings.settingFor(key, 'theme')).toMatchObject({
+      status: 'poll',
+      source: { at: 'far' },
+      outcome: undefined,
+    });
+    // It has no votes either: nothing decides the look here, and the line can say why.
+    decide(
+      settings.sinks,
+      'far',
+      pollIdentity('0xv2', '0xfar'),
+      'theme',
+      { phase: 'unvoted', question: 'Up there?' },
+      false,
+    );
+    await vi.waitFor(() =>
+      expect(settings.settingFor(key, 'theme')).toEqual({ status: 'none', unvoted: near }),
+    );
+    // A vote up there: its look applies here (nearest first carries on upward).
+    const won = {
+      phase: 'won' as const,
+      winner: {
+        target: '0xpaper',
+        label: 'Paper',
+        question: 'Up there?',
+        decidedBy: 'votes' as const,
+      },
+    };
+    decide(settings.sinks, 'far', pollIdentity('0xv2', '0xfar'), 'theme', won, false);
+    await vi.waitFor(() =>
+      expect(settings.settingFor(key, 'theme')).toMatchObject({
+        status: 'poll',
+        source: { at: 'far' },
+        outcome: won,
+      }),
+    );
+    // The first vote here: this folder's own poll decides again, and only it is counted.
+    const mine = { ...won, winner: { ...won.winner, target: '0xdawn', label: 'Dawn' } };
+    decide(settings.sinks, key, pollIdentity('0xv1', '0xnear'), 'theme', mine, true);
+    await vi.waitFor(() =>
+      expect(settings.settingFor(key, 'theme')).toMatchObject({
+        status: 'poll',
+        source: { at: key },
+        outcome: mine,
+        mine: true,
+      }),
+    );
+    expect(settings.polls.get().map((p) => p.place)).toEqual([key]);
     scope.dispose();
   });
 

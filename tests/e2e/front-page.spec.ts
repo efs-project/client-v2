@@ -98,11 +98,13 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     chain.step('Guide, voted, is the front page; one line: Chosen by vote · See the vote');
 
     // See the vote: the poll, selected from the Governance View. Nothing is read again for it, so
-    // the Wiki's theme stays as it was the whole time.
+    // the Wiki's look stays as it was the whole time: the app's own, since the look's poll has no
+    // votes yet (James 2026-12-13: it sets nothing until someone votes).
     await expect(page.locator('efs-files-wiki .efs-view-bar')).toHaveAttribute(
       'data-phase',
-      'themed',
+      'none',
     );
+    await expect(page.locator('.efs-area')).not.toHaveAttribute('data-efs-theme', /./);
     await page.evaluate(() => {
       const seen: string[] = [];
       const wiki = document.querySelector('efs-files-wiki') as Node;
@@ -144,7 +146,7 @@ test('the voted front page shows in the README’s place, one line saying so; Se
     const lookSeen = await page.evaluate(() =>
       (window as unknown as { lookSeen: () => string[] }).lookSeen(),
     );
-    expect(lookSeen.filter((phase) => phase !== 'themed')).toEqual([]);
+    expect(lookSeen.filter((phase) => phase !== 'none')).toEqual([]);
     chain.step('See the vote selects the front-page poll in the Governance View');
 
     // Plain view: the README, said so; nothing sent, no wallet.

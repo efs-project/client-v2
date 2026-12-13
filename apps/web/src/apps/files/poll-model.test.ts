@@ -277,6 +277,37 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
       winner: { target: '0x2', label: 'Page 2', question: 'Which page?', decidedBy: 'votes' },
     });
   });
+  it('with no votes: the front page is its first choice; the look is nothing at all (James 2026-12-13)', () => {
+    const unvoted = {
+      status: 'PRESENT',
+      winner: { index: 0, target: '0x0', label: 'Paper', decidedBy: 'no-votes' },
+    } as never;
+    expect(settingOutcome({ phase: 'shown', poll, result: unvoted }, 'front-page')).toMatchObject({
+      phase: 'won',
+      winner: { target: '0x0', decidedBy: 'no-votes' },
+    });
+    const look = settingOutcome({ phase: 'shown', poll, result: unvoted }, 'theme');
+    expect(look).toEqual({ phase: 'unvoted', question: 'Which page?' });
+    expect(sameOutcome(look, { phase: 'unvoted', question: 'Which page?' })).toBe(true);
+    expect(sameOutcome(look, { phase: 'failed' })).toBe(false);
+    // Never kept as a winner: it isn't one.
+    expect(keepsLastWinner(look, { phase: 'unavailable', status: 'UNKNOWN' })).toBe(false);
+    // The first vote applies its choice; a tie among voted choices applies its first tied one.
+    for (const decidedBy of ['votes', 'tie'] as const)
+      expect(
+        settingOutcome(
+          {
+            phase: 'shown',
+            poll,
+            result: {
+              status: 'PRESENT',
+              winner: { index: 1, target: '0x1', label: 'Dawn', decidedBy },
+            } as never,
+          },
+          'theme',
+        ),
+      ).toMatchObject({ phase: 'won', winner: { target: '0x1', decidedBy } });
+  });
   it('a count that couldn’t be read is a failure, never a winner', () => {
     expect(settingOutcome({ phase: 'shown', poll, result: result('UNKNOWN') })).toEqual({
       phase: 'failed',

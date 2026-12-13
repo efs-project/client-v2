@@ -81,7 +81,12 @@ test('Governance: four polls as rows, read together, the counts filling reserved
     await expect(page.locator('efs-files-wiki .efs-front-page')).toContainText(
       'a short guide to this folder',
     );
-    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Framed/);
+    // The look's poll has no votes, so it sets nothing (James 2026-12-13): the app's look, once
+    // the place's setting reader has counted it.
+    await expect(
+      page.locator('.efs-setting-reader efs-files-poll[data-decides="theme"] .efs-poll-decided'),
+    ).toHaveText(/^No votes yet: this folder keeps the app.s look until someone votes\.$/);
+    await expect(page.locator('.efs-area')).not.toHaveAttribute('data-efs-theme', /./);
     await chain.idle(500);
 
     // Every request from the press on: the count chain's, and the files chain's.
@@ -140,7 +145,10 @@ test('Governance: four polls as rows, read together, the counts filling reserved
     await expect(wiki.locator('.efs-poll-row-gate')).toHaveText('Test');
     const look = row(page, 'view.poll.json');
     await expect(look.locator('.efs-poll-row-sets')).toHaveText(/^Sets the look · \W*0\W* votes$/);
-    await expect(look.locator('.efs-poll-row-lead')).toHaveText(/^Leading: \W*Framed\W*$/);
+    // No votes: nothing leads, and the row says what that means for the look.
+    await expect(look.locator('.efs-poll-row-lead')).toHaveText(
+      /^No votes yet: this folder keeps the app.s look until someone votes\.$/,
+    );
     const lunch = row(page, 'lunch.poll.json');
     await expect(lunch.locator('.efs-poll-row-sets')).toHaveText(/^A question · \W*2\W* votes$/);
     await expect(lunch.locator('.efs-poll-row-lead')).toHaveText(/^Leading: \W*Noodles\W*$/);

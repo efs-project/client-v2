@@ -6,6 +6,7 @@
 // SDK's `decidedBy`, said in one line by tieLine.
 
 import type { MessageId } from '../../ui/i18n.ts';
+import { type PollDecides, setsNothingYet } from './polls.ts';
 
 /** Past this many votes for one choice, marks give way to bars for the whole poll. */
 export const MARKS_UP_TO = 40;
@@ -70,14 +71,18 @@ export function tallyOf(input: TallyInput): Tally {
 /**
  * The one line that says why the leader leads when votes don't decide it alone: a tie (the
  * earliest tied choice) or no votes (the first choice). A setting poll's leader applies; a plain
- * poll's only leads. Nothing when the most votes decide it: "Leading" says so.
+ * poll's only leads. Nothing when the most votes decide it: "Leading" says so. A look poll with no
+ * votes applies nothing (polls.ts setsNothingYet): the folder keeps the app's look, said so.
  */
 export function tieLine(
   decidedBy: 'votes' | 'tie' | 'no-votes',
   label: string,
-  setting: boolean,
+  decides: PollDecides | undefined,
 ): { readonly id: MessageId; readonly values: { readonly label: string } } | undefined {
   if (decidedBy === 'votes') return undefined;
+  if (setsNothingYet(decides, decidedBy))
+    return { id: 'files.poll.noVotes.look', values: { label } };
+  const setting = decides !== undefined;
   const id: MessageId =
     decidedBy === 'tie'
       ? setting

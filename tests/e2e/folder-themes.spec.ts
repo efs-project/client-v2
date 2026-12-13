@@ -1,5 +1,6 @@
-// A folder's view poll in the real app (docs/design/themes.md): the poll's choice (no votes: the
-// first listed, "Bold", a theme file) themes the area of the three panes, never the top bar, the
+// A folder's view poll in the real app (docs/design/themes.md): with no votes it sets nothing, and
+// the folder keeps the app's look (James 2026-12-13); one vote for "Bold" (a theme file, from Node)
+// and its choice themes the area of the three panes, never the top bar, the
 // location bar or the tree; the poll's TEST mark keeps the app's look inside it; Plain view turns
 // the theme off for this folder, is remembered on this device across a reload, and never touches
 // the wallet or the chain. A theme never moves a divider or changes a pane's width.
@@ -208,7 +209,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
   test.setTimeout(Math.max(120_000, test.info().timeout));
   const chain = await testChain(
     'client-folder-themes',
-    'A folder with a view poll over two themes (TEST gate, no votes): Bold applies; Plain view.',
+    'A folder with a view poll over two themes (TEST gate): no votes, the app look; one vote for Bold applies; Plain view.',
   );
   try {
     await chain.seedPack(PACK);
@@ -218,12 +219,54 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // At 1280 px the Wiki and Data side by side (the link is the folder's: nothing selected).
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
 
-    // Themed: the first choice listed (no votes), inside the folder's area only; the Wiki's one
-    // line says it is the default.
+    // No votes yet: the look's poll sets nothing, so the folder keeps the app's look, no Plain
+    // view to switch; the Wiki's one line says so and links to the vote (James 2026-12-13).
     const bar = page.locator('efs-files-wiki .efs-view-bar');
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-decides', 'theme');
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'unvoted');
+    await expect(bar.locator('.efs-vote-line')).toContainText(
+      /^\W*No votes yet: this folder keeps the app.s look until someone votes\W*See the vote\W*$/,
+    );
+    await expect(area(page)).not.toHaveAttribute('data-efs-theme', /./);
+    await expect(plainSwitch(page)).toHaveCount(0);
+    chain.step('No votes: the app look, and the Wiki says so');
+
+    // One vote for Bold, from Node (anvil #5 through the TEST gate); the page reads the poll again
+    // when the window regains focus, with no reload.
+    await chain.actAs?.(5, async ({ efs, account, rpc, wallet }) => {
+      const [bio, { allowInTestGate }] = await Promise.all([
+        import('@efs/sdk/integrations/biomapper'),
+        import('../../tools/seed/poll/contracts.ts'),
+      ]);
+      const author = ((await rpc('eth_accounts')) as string[])[1]?.toLowerCase() as string;
+      const opened = await bio.openPoll(
+        efs,
+        { kind: 'file', subject: chain.ids['pack.view-poll'] } as never,
+        { lens: efs.lens.from([author as never]) },
+      );
+      if (opened.status !== 'PRESENT') throw new Error(`openPoll: ${opened.status}`);
+      const count = opened.poll.poll.count as { kind: string; scope?: string };
+      if (count.kind === 'counter' && count.scope)
+        await allowInTestGate(rpc, wallet, account, count.scope, account);
+      const planned = await bio.planVote(efs, {
+        account: account as never,
+        poll: opened.poll,
+        choice: 0,
+      });
+      if (planned.status !== 'PLANNED') throw new Error(`planVote: ${planned.status}`);
+      const sent = await bio.sendVote(efs, wallet as never, planned.plan);
+      if (sent.status !== 'COMMITTED') throw new Error(`sendVote: ${sent.status}`);
+    });
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    // Themed by the vote: Bold, inside the folder's area only; the Wiki's one line says it was
+    // chosen by vote.
     await expect(bar).toHaveAttribute('data-look', /Bold/);
     await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-decides', 'theme');
-    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'default');
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'chosen');
     // Nothing claims a verified person: the curators are made-up accounts, and the location never
     // calls one biomapped (only the SDK may decide that, and nothing here asks it).
     const location = page.locator('wa-breadcrumb:not(.efs-picker-location)');
@@ -384,7 +427,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // The one line saying what the vote chose stays in the body, above the themed area.
     await expect(
       page.locator('efs-pane-host .efs-pane[data-view="wiki"] .efs-pane-body .efs-vote-line'),
-    ).toHaveAttribute('data-state', 'default');
+    ).toHaveAttribute('data-state', 'chosen');
     // At 320 px the tabs and Plain view don't fit in one row: it takes a row just under the tabs,
     // with nothing scrolling sideways.
     await page.setViewportSize({ width: 320, height: 700 });

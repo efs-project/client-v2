@@ -19,7 +19,7 @@ import { labelParts, visible } from '../../ui/visible-text.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
 import { type PollCounts, type RowAsk, type RowRead, rowKey } from './poll-counts.ts';
 import { gateCopy, voterFor } from './poll-model.ts';
-import { type PollDecides, pollWords } from './polls.ts';
+import { type PollDecides, pollWords, setsNothingYet } from './polls.ts';
 
 let rows = 0;
 
@@ -157,7 +157,13 @@ export class EfsFilesPollRow extends EfsElement {
           ><span class="efs-poll-row-votes">${votesLine(read, t)}</span></span
         >
         <span class="efs-poll-row-lead"
-          >${result ? t('files.poll.row.leading', { label: result.winner.label }) : nothing}</span
+          >${
+            !result
+              ? nothing
+              : setsNothingYet(this.decides, result.winner.decidedBy)
+                ? t('files.poll.noVotes.look')
+                : t('files.poll.row.leading', { label: result.winner.label })
+          }</span
         >
         <span class="efs-poll-row-who"
           >${

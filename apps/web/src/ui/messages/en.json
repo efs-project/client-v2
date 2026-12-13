@@ -827,6 +827,8 @@
   "files.poll.tied.leads": "Tied: the first listed leads ({$label}).",
   "files.poll.noVotes.applies": "No votes yet: the first listed applies ({$label}).",
   "files.poll.noVotes.leads": "No votes yet: the first listed leads ({$label}).",
+  "files.poll.noVotes.look": "No votes yet: this folder keeps the app’s look until someone votes.",
+  "files.wiki.vote.unvoted": "No votes yet: this folder keeps the app’s look until someone votes",
   "files.poll.about.title": "About this poll",
   "files.poll.about.here": "This network",
   "files.poll.about.chain": "Network {$chain}",

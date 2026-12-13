@@ -95,7 +95,7 @@ import {
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
 import { effectLine, type TallyChoice, tallyOf, tieLine } from './poll-tally.ts';
-import { type PollDecides, pollWords, settingPoll } from './polls.ts';
+import { type PollDecides, pollWords, setsNothingYet, settingPoll } from './polls.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
 import { authorWho } from './who.ts';
 
@@ -644,7 +644,7 @@ export class EfsFilesPoll extends EfsElement {
     }
     // Only a setting poll keeps its winner (a plain poll decides nothing): it says a failure.
     const last = this.decides !== undefined ? this.#outcome : undefined;
-    const next = nextOutcome(last, view, () => void this.#read());
+    const next = nextOutcome(last, view, () => void this.#read(), this.decides);
     this.#stale.set(next.kept);
     if (!next.kept) this.#view.set(view);
     // The Selected item's heading reads the question through the place's shared read: a poll its
@@ -1151,20 +1151,18 @@ export class EfsFilesPoll extends EfsElement {
     t: Translator['t'],
   ) {
     const before = this.#drawn?.subject === subject ? this.#drawn.counts : undefined;
+    // A look poll with no votes applies nothing: no choice is marked as leading.
+    const none = setsNothingYet(this.decides, result.winner.decidedBy);
     const tally = tallyOf({
       choices: poll.poll.choices,
       counts: result.counts,
-      winner: result.winner.index,
+      winner: none ? -1 : result.winner.index,
       ...(myChoice !== undefined ? { mine: myChoice } : {}),
       ...(before ? { before } : {}),
     });
     this.#drawn = { subject, counts: tally.choices.map((c) => c.count) };
     const total = totalLine(poll.gate, tally.total);
-    const decided = tieLine(
-      result.winner.decidedBy,
-      result.winner.label,
-      this.decides !== undefined,
-    );
+    const decided = tieLine(result.winner.decidedBy, result.winner.label, this.decides);
     return choicesView(
       {
         tally,

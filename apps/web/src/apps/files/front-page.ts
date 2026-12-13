@@ -97,7 +97,8 @@ export function frontPage(i: FrontPageInput): FrontPage {
   if (!outcome) return { show: 'waiting' };
   if (outcome.phase === 'failed') return { show: 'readme', why: 'poll-unreadable' };
   // The winner stands for no page (a text-only choice): as with no poll, the README, no line.
-  if (outcome.phase === 'no-change') return { show: 'readme' };
+  // (A front page with no votes is its first choice: 'unvoted' is only the look's.)
+  if (outcome.phase === 'no-change' || outcome.phase === 'unvoted') return { show: 'readme' };
   const winner = outcome.winner;
   // A read for an earlier winner is no read of this one.
   const page = i.page?.target === winner.target ? i.page : undefined;
