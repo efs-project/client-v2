@@ -1100,6 +1100,7 @@
   "wallet.disconnectHint": "Disconnecting forgets the wallet in this tab. Your wallet keeps its own permission for this site until you remove it there.",
   "wallet.disconnect": "Disconnect",
   "save.saved": "Saved",
+  "save.savedName": "Saved {$name}",
   "save.confirming": "Saved · confirming",
   "save.confirmingFor": "Saved · confirming. It becomes final in about {$minutes} minutes, with or without this page open.",
   "save.partial": "Partially saved ({$committed :integer} of {$total :integer})",
