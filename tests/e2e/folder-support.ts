@@ -21,6 +21,27 @@ export const dialog = (page: Page) => page.locator('efs-files-listing wa-dialog.
 export const send = (page: Page) => dialog(page).locator('wa-button.efs-folder-send');
 
 /**
+ * A Rename's name field, once the dialog has shown: on wa-after-show it selects the name up to
+ * its last dot (folder-save.ts). Playwright's fill selects all, then inserts in a second step; a
+ * fill that lands before the dialog has shown can have that selection moved in between, and
+ * "final.txt" replaces only "draft" (WebKit, CI run 49053522556: "final.txt.txt").
+ */
+export async function renameName(page: Page) {
+  const name = dialog(page).locator('wa-input.efs-folder-name input');
+  await expect
+    .poll(() =>
+      name.evaluate((el) => {
+        const input = el as HTMLInputElement;
+        const dot = input.value.lastIndexOf('.');
+        const stem = dot > 0 ? dot : input.value.length;
+        return input.selectionStart === 0 && input.selectionEnd === stem;
+      }),
+    )
+    .toBe(true);
+  return name;
+}
+
+/**
  * What the Files View's Add menu holds, by its item's class, in the menu's order. "Write a README"
  * only where the place has none; "Start a poll" is the Governance View's own button
  * (`startPollButton`), not in this menu (data-views.ts).

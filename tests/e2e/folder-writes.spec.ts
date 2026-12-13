@@ -31,6 +31,7 @@ import {
   openRootAsGuest,
   picker,
   pickerRow,
+  renameName,
   row,
   send,
   treeAsColumn,
@@ -195,7 +196,7 @@ test('Rename opened in one folder, then Back into another whose reads are held: 
     chain.step('Into docs/ and back to the root');
 
     await press(row(page, 'draft.txt').locator('wa-button.efs-entry-rename'));
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('final.txt');
+    await (await renameName(page)).fill('final.txt');
     // Back into docs/, its reads held: the listing on screen is between folders.
     const docs = (chain.ids.docs as string).slice(2).toLowerCase();
     let answer = () => {};
@@ -536,7 +537,7 @@ test('a file open by its name, renamed then moved by the person: the address fol
 
     // Renamed by the person: once the listing shows the new name, so does the address, in place.
     await press(row(page, 'pm-pass.md').locator('wa-button.efs-entry-rename'));
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('renamed.md');
+    await (await renameName(page)).fill('renamed.md');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await expect(dialog(page)).toContainText(/Rename\W+pm-pass\.md\W+to\W+renamed\.md/);
     await press(send(page));

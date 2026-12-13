@@ -6,7 +6,16 @@
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, save } from './edit-support.ts';
-import { addNew, dialog, entries, row, seededRandom, send, showTagged } from './folder-support.ts';
+import {
+  addNew,
+  dialog,
+  entries,
+  renameName,
+  row,
+  seededRandom,
+  send,
+  showTagged,
+} from './folder-support.ts';
 import { choose, pick, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
@@ -105,7 +114,7 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     chain.step('New text file plan.txt: written, reviewed, Saved · confirming, listed');
 
     await press(row(page, 'plan.txt').locator('wa-button.efs-entry-rename'));
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('plan-v2.txt');
+    await (await renameName(page)).fill('plan-v2.txt');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await expect(dialog(page)).toContainText(/Rename\W+plan\.txt\W+to\W+plan-v2\.txt/);
     await press(send(page));
