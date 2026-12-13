@@ -45,10 +45,10 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`edit → review → send by keyboard alone; focus kept; outcome announced; axe clean (${scheme})`, async ({
     page,
   }) => {
-    // QUARANTINED (James, 2026-12-12: drop timing-flaky tests): the dark run timed out on an overloaded
+    // QUARANTINE 2026-12-12: (James: drop timing-flaky tests) the dark run timed out on an overloaded
     // CI runner (run 49067963420). The light run keeps the keyboard path; the dark look's contrast is
     // computed in cypher-look.test.ts and saves-row-contrast.test.ts.
-    test.fixme(scheme === 'dark', 'quarantined: times out on a slow runner');
+    test.fixme(scheme === 'dark', 'QUARANTINE 2026-12-12: times out on a slow runner');
     await page.emulateMedia({ colorScheme: scheme });
     const chain = await testChain('client-edit-one-approval', 'replayed for accessibility');
     try {

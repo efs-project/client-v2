@@ -158,12 +158,13 @@ async function drag(page: Page, handle: Locator, dx: number): Promise<void> {
   await page.mouse.up();
 }
 
-// QUARANTINED (James, 2026-12-12: drop timing-flaky tests): the wheel scroll and the divider drag
+// QUARANTINE 2026-12-12: (James: drop timing-flaky tests) the wheel scroll and the divider drag
 // measure before the layout settles on a slow runner (PR #78's red; WebKit under load).
-test.fixme('an app, not a page: no page scroll, Data scrolls inside, every divider drags and stays', async ({
+test('an app, not a page: no page scroll, Data scrolls inside, every divider drags and stays', async ({
   page,
   browserName,
 }) => {
+  test.fixme(true, 'QUARANTINE 2026-12-12: measures before the layout settles on a slow runner');
   test.setTimeout(120_000);
   const chain = await testChain(
     'client-app-layout',
