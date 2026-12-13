@@ -281,6 +281,31 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
     await quiet(page, chain);
     chain.step('a, U+202E, b, U+E000, c: refused (code 7), shown as U+ codes, in order');
+    // Codex's two cases (09:41): a + after the same hidden code points keeps the word as the link
+    // spelled it (code 3), so both show, each its own pill, in order; and U+202E alone folds to
+    // nothing (code 1, empty).
+    await go(page, '#/a%E2%80%AEb%E2%80%8Dc%2B/');
+    await expect(invalid).toHaveAttribute('data-rule', 'bad-word');
+    await expect(pills).toHaveCount(2);
+    await expect(pills.first()).toHaveText('U+202E');
+    await expect(pills.nth(1)).toHaveText('U+200D');
+    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('aU+202EbU+200Dc+');
+    const plus = (await invalid.locator('p').textContent()) ?? '';
+    expect(plus).not.toMatch(/[\u202E\u200D]/);
+    expect(plus.replace(/\s+/g, ' ').trim()).toBe(
+      "This link names a tag with a word the network doesn't accept: aU+202EbU+200Dc+ (a symbol other than - _ or .)",
+    );
+    await go(page, '#/%E2%80%AE/');
+    await expect(pills).toHaveCount(1);
+    await expect(pills.first()).toHaveText('U+202E');
+    const empty = (await invalid.locator('p').textContent()) ?? '';
+    expect(empty).not.toMatch(/\u202E/);
+    expect(empty.replace(/\s+/g, ' ').trim()).toBe(
+      "This link names a tag with a word the network doesn't accept: U+202E (it's empty or too long)",
+    );
+    await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
+    await quiet(page, chain);
+    chain.step('a, U+202E, b, U+200D, c, +: refused (code 3); U+202E alone: empty (code 1)');
 
     // The list release's word rules (sdk-v2 59bb9fb): a word's ASCII is only a–z, 0–9, - _ and .
     // (so c++ is refused), and a word can't end with a dot or start with a hyphen.

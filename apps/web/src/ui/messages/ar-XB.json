@@ -1078,7 +1078,7 @@
   "files.badWord.leadingDash": "\u202Eit starts with a hyphen\u202C",
   "files.badWord.foldRefused": "\u202Ethis app's rule for tag words refused it\u202C",
   "files.badWord.malformed": "\u202Ebytes that aren't valid text\u202C",
-  "files.badWord.length": "\u202Eit's too long\u202C",
+  "files.badWord.length": "\u202Eit's empty or too long\u202C",
   "files.badWord.addressShaped": "\u202Eit looks like an address\u202C",
   "files.preview.loadFailed": "\u202EPart of this client didn't load, so the file can't be shown. Try again reloads the page.\u202C",
   "settings.content.publisherLocations": "\u202EAlso fetch files from publishers' own web addresses\u202C",
