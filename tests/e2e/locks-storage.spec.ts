@@ -1,24 +1,93 @@
-// Is a Web Lock plus localStorage a sound mutex between two tabs, in each engine? The vote claim
-// (apps/files/vote-claim.ts) takes its entry with a read-check-write of localStorage inside one
-// exclusive Web Lock. That is only safe if a write made under the lock in one tab is visible to
-// the next holder's read in another tab. This pins the property with no app code and no chain:
-// two pages of one context on one origin race many rounds, and each part counts what it must.
+// Two tabs of one browser racing for one key: what the vote claim relies on, in each engine.
 //
-//   Part 1, localStorage under one Web Lock: a shared counter, read and written back +1 by both
-//   pages (lost updates: a read older than the last write made under the lock), and a take per
-//   round (both pages try to take key i, "put if absent": double takes). First, that the lock is
-//   one lock across the pages: while one holds it, the other's ifAvailable request gets null.
-//   Part 2, the same as one IndexedDB readwrite transaction each (no Web Lock): lost updates and
-//   double takes.
+// The vote claim (apps/files/vote-claim.ts, claim-db.ts) is ONE IndexedDB readwrite transaction per
+// take: read the key, write this attempt's value only if it is absent, and count it taken only on
+// the transaction's `complete`. Part 2 races that shape between two pages and ASSERTS it: no
+// double take, every key taken once, each key holding the winner's own value and never the
+// loser's. Before it, a sentinel read proves the two pages share one store at all.
 //
-// EFS_PROBE_ROUNDS sets the rounds (default 2000). The numbers are printed, then asserted: Part 2
-// must show none; Part 1 is asserted only to share the lock, and its stale reads and double takes
-// are reported, since they are what this probe measures per engine.
+// Part 1 is the shape the claim used before (localStorage read-check-write inside one Web Lock).
+// It is measured and PRINTED, never asserted: Firefox and WebKit show stale reads and double takes
+// under the lock (docs/design/writes.md has the table), which is why the claim left it. No
+// decision that can cause a send reads localStorage or sessionStorage across tabs.
+//
+// Part 3 is the save journal's pattern (a Web Lock around separate IndexedDB transactions); it
+// asserts the lock is shared, since that pattern relies on it.
+//
+// The negative: two ISOLATED contexts (separate profiles, or private sessions opened apart) do not
+// share the store, so the guard does not hold there; the last test shows both take the key.
+//
+// EFS_PROBE_ROUNDS sets the rounds (default 2000).
 
 import { expect, type Page, test } from '@playwright/test';
 
 const ROUNDS = Number(process.env.EFS_PROBE_ROUNDS ?? 2000);
 const PROBE = 'locks-probe.html';
+
+/**
+ * How many of ten tries page B is refused the lock while page A holds it (ifAvailable answers
+ * null): 10 means one lock across the pages. (Stamps from two processes can't show this: their
+ * clocks differ by more than a critical section lasts.)
+ */
+async function sharedLock(page: Page, other: Page, name: string): Promise<number> {
+  let refusals = 0;
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(
+      (n) =>
+        new Promise<void>((held) => {
+          void navigator.locks.request(n, { mode: 'exclusive' }, () => {
+            held();
+            return new Promise((r) => setTimeout(r, 300));
+          });
+        }),
+      name,
+    );
+    const refused = await other.evaluate(
+      (n) => navigator.locks.request(n, { ifAvailable: true }, (lock) => lock === null),
+      name,
+    );
+    if (refused) refusals++;
+    await other.evaluate((n) => navigator.locks.request(n, () => true), name);
+  }
+  return refusals;
+}
+
+/** Deletes a probe database (from either page). */
+const dropDb = (page: Page, name: string) =>
+  page.evaluate(
+    (n) =>
+      new Promise<void>((resolve) => {
+        const del = indexedDB.deleteDatabase(n);
+        del.onsuccess = () => resolve();
+        del.onerror = () => resolve();
+        del.onblocked = () => resolve();
+      }),
+    name,
+  );
+
+/** In a page: puts `v` (or, null, reads) the sentinel; what was put or read. */
+const sentinelIn = ([v]: readonly [string | null]): Promise<string | null> =>
+  new Promise((resolve, reject) => {
+    const open = indexedDB.open('efs-probe-sentinel', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('s');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const t = db.transaction('s', v === null ? 'readonly' : 'readwrite');
+      const req = v === null ? t.objectStore('s').get('k') : t.objectStore('s').put(v, 'k');
+      t.oncomplete = () => {
+        db.close();
+        resolve(v === null ? ((req.result as string | undefined) ?? null) : v);
+      };
+      t.onerror = () => reject(t.error);
+    };
+  });
+
+/** One page writes a sentinel into IndexedDB; what the other page reads back. */
+async function sentinel(writer: Page, reader: Page, value: string): Promise<string | null> {
+  await writer.evaluate(sentinelIn, [value] as const);
+  return reader.evaluate(sentinelIn, [null] as const);
+}
 
 async function probePage(page: Page): Promise<void> {
   await page.route(`**/${PROBE}`, (route) =>
@@ -34,7 +103,7 @@ interface LockRun {
 }
 
 /** In the page: `n` counter rounds, then `n` take rounds, each inside the one Web Lock. */
-const lockedRounds = (n: number): Promise<LockRun> =>
+const lockedRounds = ([n, me]: readonly [number, string]): Promise<LockRun> =>
   (async () => {
     const now = () => performance.timeOrigin + performance.now();
     const spans: [number, number][] = [];
@@ -53,8 +122,8 @@ const lockedRounds = (n: number): Promise<LockRun> =>
       await navigator.locks.request('efs-probe', { mode: 'exclusive' }, () => {
         const key = `efs-probe-take-${i}`;
         if (localStorage.getItem(key) === null) {
-          localStorage.setItem(key, 'x');
-          if (localStorage.getItem(key) === 'x') taken.push(i);
+          localStorage.setItem(key, `${me}-${i}`);
+          if (localStorage.getItem(key) === `${me}-${i}`) taken.push(i);
         }
       });
     }
@@ -67,7 +136,7 @@ interface IdbRun {
 }
 
 /** In the page: the same rounds, each one IndexedDB readwrite transaction (no Web Lock). */
-const idbRounds = (n: number): Promise<IdbRun> =>
+const idbRounds = ([n, me]: readonly [number, string]): Promise<IdbRun> =>
   (async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open('efs-probe', 1);
@@ -105,7 +174,7 @@ const idbRounds = (n: number): Promise<IdbRun> =>
         const get = s.get(`take-${i}`);
         get.onsuccess = () => {
           if (get.result === undefined) {
-            s.put('x', `take-${i}`);
+            s.put(`${me}-${i}`, `take-${i}`);
             done(true);
           } else done(false);
         };
@@ -116,6 +185,28 @@ const idbRounds = (n: number): Promise<IdbRun> =>
     return { wrote, taken };
   })();
 
+/** In the page: every take key's stored value. */
+const idbTakes = (): Promise<Record<string, string>> =>
+  new Promise((resolve, reject) => {
+    const open = indexedDB.open('efs-probe', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const t = db.transaction('s', 'readonly');
+      const keys = t.objectStore('s').getAllKeys();
+      const values = t.objectStore('s').getAll();
+      t.oncomplete = () => {
+        const out: Record<string, string> = {};
+        (keys.result as IDBValidKey[]).forEach((k, i) => {
+          if (typeof k === 'string' && k.startsWith('take-'))
+            out[k] = String((values.result as unknown[])[i]);
+        });
+        db.close();
+        resolve(out);
+      };
+    };
+  });
+
 /** Values written more than once: each extra one is a read that missed the last write. */
 const repeats = (a: readonly number[], b: readonly number[]) =>
   a.length + b.length - new Set([...a, ...b]).size;
@@ -124,7 +215,7 @@ const both = (a: readonly number[], b: readonly number[]) => {
   return b.filter((i) => s.has(i)).length;
 };
 
-test('two tabs: a Web Lock is shared between them; localStorage under it, and IndexedDB transactions, counted', async ({
+test('two tabs: one IndexedDB transaction per take never takes a key twice (asserted); localStorage under a Web Lock, printed', async ({
   page,
   browserName,
 }) => {
@@ -134,31 +225,18 @@ test('two tabs: a Web Lock is shared between them; localStorage under it, and In
   await probePage(other);
   await page.evaluate(() => localStorage.clear());
 
-  // The lock is one lock across the two pages: while page A holds it, page B can't have it
-  // (ifAvailable answers null), ten times over. (Stamps from two processes can't show this: their
-  // clocks differ by more than a critical section lasts.)
-  let sharedRefusals = 0;
-  for (let i = 0; i < 10; i++) {
-    await page.evaluate(
-      () =>
-        new Promise<void>((held) => {
-          void navigator.locks.request('efs-probe', { mode: 'exclusive' }, () => {
-            held();
-            return new Promise((r) => setTimeout(r, 300));
-          });
-        }),
-    );
-    const refused = await other.evaluate(() =>
-      navigator.locks.request('efs-probe', { ifAvailable: true }, (lock) => lock === null),
-    );
-    if (refused) sharedRefusals++;
-    await other.evaluate(() => navigator.locks.request('efs-probe', () => true));
-  }
+  // The two pages share one store: what one writes, the other reads.
+  await dropDb(page, 'efs-probe-sentinel');
+  const mark = `sentinel-${Math.random().toString(36).slice(2)}`;
+  expect(await sentinel(page, other, mark), 'the two pages share one IndexedDB store').toBe(mark);
 
-  // Part 1: localStorage inside one Web Lock.
+  // Printed only: whether the Web Lock is one lock across the pages (Part 1's premise).
+  const sharedRefusals = await sharedLock(page, other, 'efs-probe');
+
+  // Part 1: localStorage inside one Web Lock (printed, not asserted).
   const [a, b] = await Promise.all([
-    page.evaluate(lockedRounds, ROUNDS),
-    other.evaluate(lockedRounds, ROUNDS),
+    page.evaluate(lockedRounds, [ROUNDS, 'a'] as const),
+    other.evaluate(lockedRounds, [ROUNDS, 'b'] as const),
   ]);
   const spans = [
     ...a.spans.map(([s, e]) => ({ s, e, tab: 'a' })),
@@ -181,22 +259,22 @@ test('two tabs: a Web Lock is shared between them; localStorage under it, and In
   const doubleLs = both(a.taken, b.taken);
 
   // Part 2: IndexedDB, one readwrite transaction per round.
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const del = indexedDB.deleteDatabase('efs-probe');
-        del.onsuccess = () => resolve();
-        del.onerror = () => resolve();
-        del.onblocked = () => resolve();
-      }),
-  );
+  await dropDb(page, 'efs-probe');
   const [c, d] = await Promise.all([
-    page.evaluate(idbRounds, ROUNDS),
-    other.evaluate(idbRounds, ROUNDS),
+    page.evaluate(idbRounds, [ROUNDS, 'a'] as const),
+    other.evaluate(idbRounds, [ROUNDS, 'b'] as const),
   ]);
   const lostIdb = repeats(c.wrote, d.wrote);
   const doubleIdb = both(c.taken, d.taken);
   const missingIdb = ROUNDS - new Set([...c.taken, ...d.taken]).size;
+  // Each key holds the value of the page that was told `taken`, never the other's.
+  const stored = await other.evaluate(idbTakes);
+  const cTaken = new Set(c.taken);
+  let wrongWinner = 0;
+  for (let i = 0; i < ROUNDS; i++) {
+    const winner = cTaken.has(i) ? 'a' : 'b';
+    if (stored[`take-${i}`] !== `${winner}-${i}`) wrongWinner++;
+  }
 
   const numbers = {
     engine: browserName,
@@ -210,16 +288,21 @@ test('two tabs: a Web Lock is shared between them; localStorage under it, and In
       counter: { expected: 2 * ROUNDS, final },
       doubleTakes: doubleLs,
     },
-    indexedDB: { staleReads: lostIdb, doubleTakes: doubleIdb, untaken: missingIdb },
+    indexedDB: {
+      staleReads: lostIdb,
+      doubleTakes: doubleIdb,
+      untaken: missingIdb,
+      loserStored: wrongWinner,
+    },
   };
   console.log(`PROBE ${JSON.stringify(numbers)}`);
   test.info().annotations.push({ type: 'probe', description: JSON.stringify(numbers) });
   await other.close();
 
-  expect(sharedRefusals, 'the Web Lock is shared between the two pages').toBe(10);
   expect(lostIdb, 'IndexedDB readwrite: no stale read').toBe(0);
   expect(doubleIdb, 'IndexedDB readwrite: no double take').toBe(0);
   expect(missingIdb, 'IndexedDB readwrite: every key taken once').toBe(0);
+  expect(wrongWinner, "IndexedDB readwrite: each key holds its winner's value").toBe(0);
 });
 
 // Part 3, the save journal's pattern (vendored SDK web/journal.js; actions/send.js:771-897): one
@@ -320,15 +403,9 @@ test('two tabs: the save journal pattern (Web Lock, readonly read, separate stri
   const other = await page.context().newPage();
   await probePage(page);
   await probePage(other);
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const del = indexedDB.deleteDatabase('efs-probe-journal');
-        del.onsuccess = () => resolve();
-        del.onerror = () => resolve();
-        del.onblocked = () => resolve();
-      }),
-  );
+  // This pattern relies on the Web Lock being one lock across the pages.
+  expect(await sharedLock(page, other, 'efs-probe-journal'), 'the Web Lock is shared').toBe(10);
+  await dropDb(page, 'efs-probe-journal');
   const [a, b] = await Promise.all([
     page.evaluate(journalRounds, [ROUNDS, 'a'] as const),
     other.evaluate(journalRounds, [ROUNDS, 'b'] as const),
@@ -379,4 +456,51 @@ test('two tabs: the save journal pattern (Web Lock, readonly read, separate stri
   expect(numbers.putIfAbsent.untaken, 'put-if-absent: every key taken').toBe(0);
   expect(numbers.journalShape.doubleTakes, 'journal shape: one record per nonce').toBe(0);
   expect(numbers.journalShape.untaken, 'journal shape: every nonce journaled').toBe(0);
+});
+
+// The stated limit (docs/design/writes.md): the guard covers this site's shared browser storage
+// only. Two isolated contexts (as separate profiles, or private sessions opened apart) share no
+// store: each takes the same key, so the guard does NOT hold between them. Asserted as such, so a
+// change in that is noticed.
+test('two isolated contexts: the guard does not hold (each takes the same key)', async ({
+  browser,
+}) => {
+  const one = await browser.newContext();
+  const two = await browser.newContext();
+  try {
+    const a = await one.newPage();
+    const b = await two.newPage();
+    await probePage(a);
+    await probePage(b);
+    const mark = `sentinel-${Math.random().toString(36).slice(2)}`;
+    expect(await sentinel(a, b, mark), 'isolated contexts share no store').toBeNull();
+    const takeOnce = (me: string) =>
+      new Promise<boolean>((resolve, reject) => {
+        const open = indexedDB.open('efs-probe-isolated', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('s');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const t = db.transaction('s', 'readwrite');
+          let took = false;
+          const get = t.objectStore('s').get('k');
+          get.onsuccess = () => {
+            if (get.result === undefined) {
+              t.objectStore('s').put(me, 'k');
+              took = true;
+            }
+          };
+          t.oncomplete = () => {
+            db.close();
+            resolve(took);
+          };
+          t.onabort = () => reject(t.error);
+        };
+      });
+    expect(await a.evaluate(takeOnce, 'a'), 'the first context takes the key').toBe(true);
+    expect(await b.evaluate(takeOnce, 'b'), 'the second context takes it too: no guard').toBe(true);
+  } finally {
+    await one.close();
+    await two.close();
+  }
 });
