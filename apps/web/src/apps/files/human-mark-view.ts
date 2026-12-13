@@ -5,6 +5,7 @@
 import { html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { tooltip } from '../../ui/wa/tooltip.ts';
 import { type HumanMarks, type HumanSource, isAccount } from './human-mark.ts';
 
 /** Ids for the tooltips' anchors, unique in the page (a tooltip finds its anchor by id). */
@@ -34,7 +35,7 @@ export function humanBadge(ctx: MarkContext | undefined, account: string | undef
   const id = tooltipId();
   return html`<span class="efs-human-badge" id=${id}
       >${appIcon('user-check')} ${ctx.t('files.human.verified')}</span
-    ><wa-tooltip for=${id}>${ctx.t('files.human.title', { network: ctx.source.network })}</wa-tooltip>`;
+    >${tooltip(id, ctx.t('files.human.title', { network: ctx.source.network }))}`;
 }
 
 /**
@@ -54,7 +55,7 @@ export function humanMark(ctx: MarkContext | undefined, account: string | undefi
               >${appIcon('user-check')}<span class="wa-visually-hidden"
                 >${ctx.t('files.human.name')}</span
               ></span
-            ><wa-tooltip for=${id}>${ctx.t('files.human.title', { network: ctx.source.network })}</wa-tooltip>`
+            >${tooltip(id, ctx.t('files.human.title', { network: ctx.source.network }))}`
         : nothing
     }</span
   >`;

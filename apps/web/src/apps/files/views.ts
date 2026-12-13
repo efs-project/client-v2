@@ -13,6 +13,7 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
+import { tooltip } from '../../ui/wa/tooltip.ts';
 import { shortId } from './editor.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
@@ -562,7 +563,7 @@ export class EfsFilesView extends EfsElement {
         @click=${() => this.#edit()}
         >${appIcon('pencil', t('files.location.edit'))}</wa-button
       >
-      <wa-tooltip for="efs-pathbar-edit" placement="bottom">${t('files.location.edit')}</wa-tooltip>`;
+      ${tooltip('efs-pathbar-edit', t('files.location.edit'), 'bottom')}`;
   }
 
   /** The bar editing: the link as text, Go (or Enter); Escape or leaving it goes back. */

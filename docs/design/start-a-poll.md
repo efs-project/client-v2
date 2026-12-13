@@ -40,9 +40,8 @@ What it decides (only where there is something to decide), Name, Standing poll a
   words take the width, and at their end three icon buttons, Move up, Move down and Remove
   (`wa-button` small and plain, an `appIcon`, a `wa-tooltip` with the word, and hidden text inside
   the button for its name, "Move up choice 2", since `wa-button` doesn't pass `aria-label` on; each
-  at least a 24 px target; a tooltip shows only on focus or a real pointer move onto its button,
-  never because the layout moved a button under a still pointer, since an open WA tooltip takes the
-  next Escape for itself and the dialog would stay open). Under the words only, start-aligned, a small "Link a file" ("Link a
+  at least a 24 px target; its tooltip, like every tooltip in the app, shows only on focus or a real pointer move onto
+  its button: `ui/wa/tooltip.ts`). Under the words only, start-aligned, a small "Link a file" ("Link a
   file choice 2") shows the choice's file picker, focused; once linked that line is the picker,
   showing the file's name, and "Remove the file", which hides it again and returns focus to "Link
   a file". Tab goes words, the file line, then the moves. In a narrow dialog (under 16rem of list, as at 320 px)

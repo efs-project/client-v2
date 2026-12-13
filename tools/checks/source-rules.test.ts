@@ -95,6 +95,27 @@ describe('held SDK writers', () => {
   }
 });
 
+/**
+ * Every wa-tooltip is guarded (ui/wa/tooltip.ts): drawn only by `tooltip()` there, and the guard
+ * installed by the entry. An unguarded tooltip opened by a layout shift under a still pointer takes
+ * the next Escape, and the dialog or drawer it was meant for stays open.
+ */
+describe('wa-tooltip only through the guarded helper', () => {
+  const TOOLTIP = 'ui/wa/tooltip.ts';
+  for (const file of sources()) {
+    if (rel(file) === TOOLTIP) continue;
+    it(`${rel(file)}: draws no wa-tooltip itself and doesn't create one`, () => {
+      const code = readFileSync(file, 'utf8');
+      expect(code, `${rel(file)}: use tooltip() from ${TOOLTIP}`).not.toMatch(/<wa-tooltip\b/);
+      expect(code).not.toMatch(/createElement\(\s*['"]wa-tooltip['"]/);
+    });
+  }
+  it('boot/main.ts installs the guard on the document', () => {
+    const code = readFileSync(`${SRC}boot/main.ts`, 'utf8');
+    expect(code).toMatch(/\bguardTooltips\(\s*document\s*,/);
+  });
+});
+
 // Globals whose use during module evaluation is forbidden.
 const TRAPPED = [
   'fetch',

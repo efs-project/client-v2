@@ -26,6 +26,7 @@ import { EfsElement, html, nothing, svg } from './element.ts';
 import type { Translator } from './i18n.ts';
 import { identicon, SIZE } from './identicon.ts';
 import { messageParts } from './message-parts.ts';
+import { tooltip } from './wa/tooltip.ts';
 
 export type PersonSize = 'inline' | 'default' | 'large';
 
@@ -120,12 +121,13 @@ export class EfsPerson extends EfsElement {
       >${
         this.bare
           ? nothing
-          : html`<wa-tooltip for=${this.#id}
-                ><span translate="no" dir="ltr" class="efs-person-full">${this.address}</span></wa-tooltip
-              >${
-                this.size === 'inline'
-                  ? nothing
-                  : html`<wa-copy-button
+          : html`${tooltip(
+              this.#id,
+              html`<span translate="no" dir="ltr" class="efs-person-full">${this.address}</span>`,
+            )}${
+              this.size === 'inline'
+                ? nothing
+                : html`<wa-copy-button
                       class="efs-person-copy"
                       value=${this.address}
                       copy-label=${t('person.copy', { who: name ?? short })}
@@ -133,7 +135,7 @@ export class EfsPerson extends EfsElement {
                       error-label=${t('person.copyFailed')}
                       tooltip="none"
                     ></wa-copy-button>`
-              }`
+            }`
       }`;
   }
 }

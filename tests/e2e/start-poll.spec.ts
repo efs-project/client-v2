@@ -151,11 +151,11 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await page.keyboard.press('Tab');
     await expect(upTwo).toBeFocused();
     await question.focus();
-    // A move's tooltip shows only when asked for. Opened with no pointer move onto its button and
-    // no focus there (as a layout shift under a still pointer opens it), it is refused: an open
-    // tooltip would take the person's next Escape, and the dialog would stay open (CI WebKit, the
-    // dialog opening at 320 px under the pointer). A real hover shows it; then the first Escape
-    // closes only the tooltip (WCAG 1.4.13) and the dialog stays.
+    // A move's tooltip shows only when asked for (the app's tooltip guard, ui/wa/tooltip.ts).
+    // Opened with no pointer move onto its button and no focus there (as a layout shift under a
+    // still pointer opens it), it is refused: an open tooltip would take the person's next Escape,
+    // and the dialog would stay open. A real hover shows it; then the first Escape closes only the
+    // tooltip (WCAG 1.4.13) and the dialog stays.
     const downTip = second.locator('wa-tooltip[for$="-down"]');
     expect(
       await downTip.evaluate(
@@ -517,6 +517,19 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(0);
+      // The CI WebKit case: a move's tooltip opened by the layout under a still pointer is refused
+      // (ui/wa/tooltip.ts), so the one Escape closes the form.
+      expect(
+        await choice(page, 1)
+          .locator('wa-tooltip[for$="-down"]')
+          .evaluate(
+            async (tip: HTMLElement & { open: boolean; updateComplete: Promise<unknown> }) => {
+              tip.open = true;
+              await tip.updateComplete;
+              return tip.open;
+            },
+          ),
+      ).toBe(false);
       await page.keyboard.press('Escape');
       await expect(form(page)).not.toHaveAttribute('open');
     }

@@ -18,6 +18,7 @@ import { html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import type { AppIcon } from '../ui/wa/icon-ids.ts';
+import { tooltip } from '../ui/wa/tooltip.ts';
 import type { PaneAction, PaneRole, ViewDescriptor } from './apps.ts';
 
 /** What a pane's header says: shown (icon, text) and its name for assistive tech. */
@@ -64,7 +65,7 @@ function inline(view: string, action: PaneAction) {
       ?disabled=${action.disabled === true}
       @click=${() => action.onActivate()}
       >${appIcon(action.icon, action.label)}</wa-button
-    ><wa-tooltip for=${id} placement="bottom">${action.label}</wa-tooltip>`;
+    >${tooltip(id, action.label, 'bottom')}`;
 }
 
 /** An action in the header's "More" menu. */

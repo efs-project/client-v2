@@ -32,6 +32,7 @@ import { createWriterSession } from '../shell/writer-state.ts';
 import { computed } from '../state/signals.ts';
 import { AVAILABLE_LOCALES, loadTranslator, PSEUDO_LOCALES, SOURCE_LOCALE } from '../ui/i18n.ts';
 import { registerIconLibraries, watchIconSprite } from '../ui/wa/define.ts';
+import { guardTooltips } from '../ui/wa/tooltip.ts';
 import { parseRoute } from './route.ts';
 
 /** sessionStorage key for this tab's dev persona (local test chain only). */
@@ -57,6 +58,8 @@ async function boot(): Promise<void> {
   registerShellElements();
   const scope = createScope();
   void watchIconSprite(root, scope.signal);
+  // Every wa-tooltip shows only when asked for, so none can take an Escape meant for a dialog.
+  guardTooltips(document, scope.signal);
 
   const locale = negotiateLocale(
     navigator.languages,
