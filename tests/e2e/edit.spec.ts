@@ -52,10 +52,11 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
     "Edit docs/readme.txt as anvil #6 from a link carrying the sharer's Lens (the fixture author first): connect, review (not visible in that Lens), one approval, Saved · confirming; Show my version reads the edit back.",
   );
   try {
-    // An operator who says how long finality takes here: the confirming save says so (Sepolia).
+    // An operator who says how long finality takes here: the confirming save says so (Sepolia);
+    // marked a testnet, so the review's public line names its reset too.
     const config = {
       ...TEST_CONFIG,
-      networks: [{ ...TEST_CONFIG.networks[0], finalityMinutes: 15 }],
+      networks: [{ ...TEST_CONFIG.networks[0], finalityMinutes: 15, testnet: true }],
     };
     await start(page, chain, undefined, true, config);
     chain.step(
@@ -73,7 +74,7 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
     // the address are public and permanent (no tooltip, nothing promised about deletion).
     const disclosure = review.locator('[role="region"] p.efs-review-public');
     await expect(disclosure).toHaveText(
-      /^Your file and your address will be public and permanent: others can keep copies even after a removal or a testnet reset\. Keep your own copy\.$/,
+      /^Public and permanent: anyone can read this file and see your address, and others can keep copies after a removal or a testnet reset\.$/,
     );
     await expect(disclosure).toBeInViewport();
     expect(sends(chain)).toHaveLength(0);

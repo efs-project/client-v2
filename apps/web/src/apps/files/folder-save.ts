@@ -3231,6 +3231,8 @@ export class EfsFolderSave extends EfsElement {
   #publicLine(plan: Planned, request: FolderRequest) {
     const t = this.host.translator.t.bind(this.host.translator);
     const r = plan.review;
+    const n = this.host.network.get();
+    const testnet = 'network' in n && n.network.definition.testnet === true;
     const linked = (locator: string): PublicWhat => {
       const carrier = carrierOfLocator(locator);
       return carrier === 'swarm' || carrier === 'ipfs' ? carrier : 'link';
@@ -3238,20 +3240,20 @@ export class EfsFolderSave extends EfsElement {
     switch (r.kind) {
       case 'efs.createFileReview':
       case 'efs.editReview': {
-        if (r.layout !== 'external') return publicLine(t, 'file');
+        if (r.layout !== 'external') return publicLine(t, 'file', testnet);
         const content =
           (request.kind === 'createFile' || request.kind === 'newVersion') &&
           !(request.content instanceof Uint8Array)
             ? request.content
             : undefined;
-        return publicLine(t, linked(r.locator ?? content?.locator ?? ''));
+        return publicLine(t, linked(r.locator ?? content?.locator ?? ''), testnet);
       }
       case 'efs.addLocationReview':
-        return publicLine(t, linked(r.locator));
+        return publicLine(t, linked(r.locator), testnet);
       case 'efs.createFolderReview':
-        return publicLine(t, 'folder');
+        return publicLine(t, 'folder', testnet);
       case 'efs.moveReview':
-        return publicLine(t, 'change');
+        return publicLine(t, 'change', testnet);
       default:
         return nothing;
     }

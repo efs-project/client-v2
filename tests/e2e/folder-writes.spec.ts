@@ -84,7 +84,7 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
     // Before the wallet is asked: one line in the review's region says what becomes public.
     const disclosure = dialog(page).locator('[role="region"] p.efs-review-public');
     await expect(disclosure).toHaveText(
-      /^The folder name and your address will be public and permanent, for everyone: others can keep copies even after a removal or a testnet reset\.$/,
+      /^Public and permanent: anyone can see this folder's name and your address, and others can keep copies after a removal\.$/,
     );
     await expect(disclosure).toBeInViewport();
     expect(sendRequests(chain)).toHaveLength(0);
@@ -269,7 +269,7 @@ test('Rename: the review says links keep working and what the old name shows aft
     );
     await expect(dialog(page)).toContainText(/nothing is called\W+draft\.txt\W+here/);
     await expect(dialog(page).locator('[role="region"] p.efs-review-public')).toHaveText(
-      /^This change and your address will be public and permanent: others can keep copies even after a removal or a testnet reset\.$/,
+      /^Public and permanent: anyone can see this change and your address, and others can keep copies after a removal\.$/,
     );
     expect(sendRequests(chain)).toHaveLength(0);
     chain.step('Rename draft.txt to final.txt: planMoveEntries with a new name');
@@ -543,7 +543,7 @@ test('Move a file: the picker opens where it is, walks by names, and it lands in
     await expect(dialog(page)).toContainText(/Your entry appears in\W+archive/);
     await expect(dialog(page)).not.toContainText('Checked under this lens');
     await expect(dialog(page).locator('[role="region"] p.efs-review-public')).toHaveText(
-      /^This change and your address will be public and permanent: others can keep copies even after a removal or a testnet reset\.$/,
+      /^Public and permanent: anyone can see this change and your address, and others can keep copies after a removal\.$/,
     );
     expect(sendRequests(chain)).toHaveLength(0);
     await press(send(page));
@@ -1167,7 +1167,7 @@ test('Upload: a PNG named pic.txt is stored as image/png from its bytes, one sen
       /Its type, from its contents:\W+image\/png/,
     );
     await expect(dialog(page).locator('[role="region"] p.efs-review-public')).toHaveText(
-      /^Your file and your address will be public and permanent: others can keep copies even after a removal or a testnet reset\. Keep your own copy\.$/,
+      /^Public and permanent: anyone can read this file and see your address, and others can keep copies after a removal\.$/,
     );
     expect(sendRequests(chain)).toHaveLength(0);
     await press(send(page));

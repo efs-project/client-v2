@@ -844,6 +844,12 @@ export class EfsFileEditor extends EfsElement {
       : t('saves.chainId', { id: String(id) });
   }
 
+  /** Whether the network in view is marked as a testnet (its reset is said in the review). */
+  #onTestnet(): boolean {
+    const n = this.host.network.get();
+    return 'network' in n && n.network.definition.testnet === true;
+  }
+
   #walletNotice(t: Translator['t']) {
     const a = this.host.saving.availability.get();
     if (a.status === 'READY' || a.status === 'NO_SESSION') return nothing;
@@ -966,7 +972,7 @@ export class EfsFileEditor extends EfsElement {
         aria-label=${t('review.details')}
         tabindex="0"
       >
-        ${publicLine(t, 'file')}
+        ${publicLine(t, 'file', this.#onTestnet())}
         ${
           r.visibleInLens
             ? nothing

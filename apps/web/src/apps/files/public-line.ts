@@ -7,10 +7,13 @@ import type { Translator } from '../../ui/i18n.ts';
 
 /**
  * What the save publishes: a file's bytes on chain, bytes kept on Swarm or IPFS (public there
- * too), a link to bytes kept elsewhere, a new folder, or a change to an entry (rename, move).
+ * too, and they can leave it: keep a copy), a link to bytes kept elsewhere, a new folder, or a
+ * change to an entry (rename, move).
  */
 export type PublicWhat = 'file' | 'swarm' | 'ipfs' | 'link' | 'folder' | 'change';
 
-export function publicLine(t: Translator['t'], what: PublicWhat) {
-  return html`<p class="efs-review-public">${t('review.public', { what })}</p>`;
+/** `testnet`: the network is marked as one (efs.config.json), so a reset is said too. */
+export function publicLine(t: Translator['t'], what: PublicWhat, testnet: boolean) {
+  const text = t('review.public', { what, testnet: testnet ? 'yes' : 'no' });
+  return html`<p class="efs-review-public">${text}</p>`;
 }
