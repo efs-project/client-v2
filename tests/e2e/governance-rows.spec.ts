@@ -285,7 +285,8 @@ test('a front-page vote says what it did; its line brings the Wiki forward and f
     // 390 px: the Wiki is a tab behind the Selected item; the line brings it to the front.
     await page.setViewportSize({ width: 390, height: 844 });
     const tab = page.getByRole('tab', { name: 'Selected item' });
-    if (await tab.isVisible()) await press(tab);
+    await expect(tab).toBeVisible();
+    await press(tab);
     await expect(show).toBeVisible();
     await press(show);
     await expect(page.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
