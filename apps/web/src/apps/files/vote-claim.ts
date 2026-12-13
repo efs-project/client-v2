@@ -49,8 +49,11 @@ export interface VoteClaim {
 export type ClaimState =
   | { readonly kind: 'none' }
   | { readonly kind: 'held'; readonly claim: VoteClaim }
-  /** Something is stored for it, or for the whole map, that this page can't read: a claim. */
-  | { readonly kind: 'unreadable' };
+  /**
+   * Something is stored for it, or for the whole map, that this page can't read: a claim. `raw` is
+   * the whole stored value as read: two unreadable values are the same only when it is identical.
+   */
+  | { readonly kind: 'unreadable'; readonly raw: string };
 
 /** Why a claim couldn't be taken (nothing is sent): storage refused, or no Web Locks. */
 /**
@@ -60,29 +63,40 @@ export type ClaimState =
 export type TakeResult = 'taken' | 'held' | 'failed' | 'nolock' | 'insecure';
 
 /**
- * The entry the person saw when they opened the recovery: its key, and its attempt id (null: a
- * value this page couldn't read). Only that entry may be cleared at confirm.
+ * The entry the person saw when they opened the recovery: its key, and its attempt id, or (id null)
+ * the exact stored value this page couldn't read. Only that entry may be cleared at confirm.
  */
-export interface SeenClaim {
-  readonly key: string;
-  readonly id: string | null;
-}
+export type SeenClaim =
+  | { readonly key: string; readonly id: string }
+  | { readonly key: string; readonly id: null; readonly raw: string };
+
+/** Which entry a conditional clear may remove: an attempt id, or an exact unreadable value. */
+export type ClearTarget = string | { readonly raw: string };
 
 /** What the person is shown for `key`, as the recovery remembers it; undefined: nothing held. */
 export function seenClaim(key: string, state: ClaimState): SeenClaim | undefined {
   if (state.kind === 'none') return undefined;
-  return { key, id: state.kind === 'held' ? state.claim.id : null };
+  return state.kind === 'held' ? { key, id: state.claim.id } : { key, id: null, raw: state.raw };
+}
+
+/** The clear that removes exactly the entry seen. */
+export const seenTarget = (seen: SeenClaim): ClearTarget =>
+  seen.id === null ? { raw: seen.raw } : seen.id;
+
+/** Whether `state` is the entry `target` names: that attempt, or that exact unreadable value. */
+function isTarget(target: ClearTarget, state: ClaimState): boolean {
+  return typeof target === 'string'
+    ? state.kind === 'held' && state.claim.id === target
+    : state.kind === 'unreadable' && state.raw === target.raw;
 }
 
 /**
  * Whether `state` (read at confirm) is still the entry the person saw: the same attempt, or the
- * same unreadable value. Another tab's newer claim, or one resolved meanwhile, is not.
+ * same unreadable value, byte for byte (another unreadable value is another entry). Another tab's
+ * newer claim, or one resolved meanwhile, is not.
  */
 export function stillSeen(seen: SeenClaim, key: string, state: ClaimState): boolean {
-  if (key !== seen.key) return false;
-  return seen.id === null
-    ? state.kind === 'unreadable'
-    : state.kind === 'held' && state.claim.id === seen.id;
+  return key === seen.key && isTarget(seenTarget(seen), state);
 }
 
 /**
@@ -150,10 +164,11 @@ function parseMap(raw: string | null): Record<string, unknown> | undefined {
 /** The claim for `key` in a stored value. */
 export function claimIn(raw: string | null, key: string): ClaimState {
   const map = parseMap(raw);
-  if (!map) return { kind: 'unreadable' };
+  // A map that parses came from a non-null value (null parses as the empty map).
+  if (!map) return { kind: 'unreadable', raw: raw ?? '' };
   if (!Object.hasOwn(map, key)) return { kind: 'none' };
   const claim = parseClaim(map[key]);
-  return claim ? { kind: 'held', claim } : { kind: 'unreadable' };
+  return claim ? { kind: 'held', claim } : { kind: 'unreadable', raw: raw ?? '' };
 }
 
 /**
@@ -189,10 +204,11 @@ export interface ClaimStore {
   /** Replaces the claim, under the lock, only while it still holds attempt `id`. */
   mark(key: string, id: string, next: VoteClaim): Promise<boolean>;
   /**
-   * Removes the claim, under the lock, only while it still holds attempt `id`. `id` undefined: the
-   * person's recovery of a value that can't be read (removed whole).
+   * Removes the claim, under the lock, only while it is still `target`: attempt id `target`, or
+   * (`{ raw }`, the person's recovery of a value that can't be read) that exact stored value,
+   * removed whole.
    */
-  clear(key: string, id: string | undefined): Promise<boolean>;
+  clear(key: string, target: ClearTarget): Promise<boolean>;
 }
 
 /**
@@ -271,13 +287,9 @@ export function browserClaims(win: Window): ClaimStore {
     async mark(key, id, next) {
       return (await locked(() => rewrite(key, holds(id), next)))?.value ?? false;
     },
-    async clear(key, id) {
+    async clear(key, target) {
       return (
-        (
-          await locked(() =>
-            rewrite(key, id === undefined ? (s) => s.kind === 'unreadable' : holds(id), undefined),
-          )
-        )?.value ?? false
+        (await locked(() => rewrite(key, (s) => isTarget(target, s), undefined)))?.value ?? false
       );
     },
   };

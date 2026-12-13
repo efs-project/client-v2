@@ -114,6 +114,7 @@ import {
   claimsChanged,
   type SeenClaim,
   seenClaim,
+  seenTarget,
   stillSeen,
   type TakeResult,
   type VoteClaim,
@@ -1917,7 +1918,7 @@ export class EfsFilesPoll extends EfsElement {
       key !== undefined &&
       store !== undefined &&
       stillSeen(seen, key, now) &&
-      (await store.clear(key, seen.id ?? undefined));
+      (await store.clear(key, seenTarget(seen)));
     if (!cleared) {
       this.#claimTick.set(this.#claimTick.get() + 1);
       this.#setAction({ phase: 'idle' });

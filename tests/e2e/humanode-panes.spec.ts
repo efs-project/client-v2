@@ -41,6 +41,7 @@ const VOTE_RECOVER = 'client-humanode-vote-recover';
 const VOTE_RECOVER_STALE = 'client-humanode-vote-recover-stale';
 const VOTE_TWO_TABS_EARLY = 'client-humanode-vote-two-tabs-early';
 const VOTE_HASH_RELOAD = 'client-humanode-vote-hash-reload';
+const VOTE_RECOVER_STORED = 'client-humanode-vote-recover-stored-newer';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
@@ -62,6 +63,19 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 async function settled(page: Page): Promise<void> {
   await expect(page.locator('[data-reading]')).toHaveCount(0);
   await expect(page.locator('efs-files-poll[aria-busy="true"]')).toHaveCount(0);
+}
+
+/**
+ * The Wiki wears the look `label` (its theme file read and applied), and nothing reads: a vote
+ * that changes the look poll's winner starts that theme read after the poll's outcome is said,
+ * so a test that ends or acts on the outcome alone leaves it in flight.
+ */
+async function lookSettled(page: Page, label: RegExp): Promise<void> {
+  const bar = page.locator('.efs-view-bar');
+  await expect(bar).toHaveAttribute('data-look', label);
+  await expect(bar).toHaveAttribute('data-phase', 'themed');
+  await expect(bar.locator('.efs-vote-line')).not.toHaveAttribute('data-state', 'reading');
+  await settled(page);
 }
 
 /** Whether `tab` lies wholly inside its tab group's scrolling strip (Web Awesome's `.nav`). */
@@ -691,7 +705,7 @@ test('two tabs: a vote sent in one locks the other at once; its own review, sent
       'Your vote is counted.',
     );
     expect(sends(chain)).toHaveLength(1);
-    await settled(page);
+    await lookSettled(page, /Solarpunk/);
     await chain.idle(500);
     chain.step('The first request answered: counted; one wallet request in all');
 
@@ -702,6 +716,8 @@ test('two tabs: a vote sent in one locks the other at once; its own review, sent
     await expect(
       lookPoll(second).locator('wa-button.efs-poll-vote:not([disabled])'),
     ).not.toHaveCount(0);
+    await lookSettled(second, /Solarpunk/);
+    await chain.idle(500);
     expect(sends(chain)).toHaveLength(1);
     chain.step('The claim goes: the second tab reads again and offers Vote, with no reload');
   } finally {
@@ -787,6 +803,7 @@ test("Allow another vote: confirmed, Vote is offered and sent once more; the fir
     await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
       /Your vote is counted|The tally now shows your change|may still be waiting/,
     );
+    await lookSettled(page, /Solarpunk/);
     await chain.idle(500);
     expect((await storedClaims(second))[firstKey as string]).toEqual(newer);
     chain.step("The first request answered late: tab two's claim stands as it was");
@@ -799,7 +816,10 @@ test("Allow another vote: confirmed, Vote is offered and sent once more; the fir
     await expect(choice(second, 1).locator('.efs-poll-yours')).toBeVisible();
     await expect.poll(async () => storedClaims(second)).toEqual({});
     expect(sends(chain)).toHaveLength(2);
-    await settled(second);
+    // Humanode leads again: both tabs read its theme, and that ends before the test does.
+    await lookSettled(second, /Humanode/);
+    await lookSettled(page, /Humanode/);
+    await chain.idle(500);
     chain.step('The second request answered: Humanode counted; two wallet requests in all');
   } finally {
     releaseFirst();
@@ -873,6 +893,12 @@ test('two tabs pressing Send at once, before either wallet request is open: one 
 
     release();
     await expect.poll(() => chain.broadcasts.length).toBe(1);
+    // Counted, Solarpunk leads: each tab reads it back and wears its look before the test ends.
+    for (const p of [page, other]) {
+      await expect(choice(p, 2).locator('.efs-poll-yours')).toBeVisible();
+      await expect(lookPoll(p).locator('.efs-poll-claimed')).toHaveCount(0);
+      await lookSettled(p, /Solarpunk/);
+    }
     await chain.idle(1000);
     expect(sends(chain)).toHaveLength(1);
     chain.step('The request answered: one wallet request in all');
@@ -936,6 +962,9 @@ test('a recovery open on one attempt closes, clearing nothing, when another tab 
     await chain.control?.automine(true);
     await press(lookPoll(other).locator('wa-button.efs-poll-check'));
     await expect(lookPoll(other).locator('.efs-poll-claimed')).toHaveCount(0);
+    // X counted makes Solarpunk lead: tab B's theme read ends before B acts again.
+    await lookSettled(other, /Solarpunk/);
+    await chain.idle(500);
     const held = chain.holdNextSend();
     release = () => held.release();
     const reviewB = other.locator('wa-dialog.efs-poll-review');
@@ -964,8 +993,122 @@ test('a recovery open on one attempt closes, clearing nothing, when another tab 
       'Your vote is counted.',
     );
     await expect.poll(async () => storedClaims(other)).toEqual({});
+    // Humanode leads again: both tabs read its theme, and that ends before the test does.
+    await lookSettled(other, /Humanode/);
+    await lookSettled(page, /Humanode/);
+    await chain.idle(500);
     expect(sends(chain)).toHaveLength(2);
     chain.step('Y answered: counted; its claim goes');
+  } finally {
+    release();
+    await chain.control?.automine(true);
+    await second?.close();
+    await chain.finish();
+  }
+});
+
+test("a tab still holding its own old attempt X, with another tab's Y stored: the recovery shows Y and clears Y, never under X's label; X stays here", async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_RECOVER_STORED),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_RECOVER_STORED,
+    "The humanode demo seed; mining paused; tab A votes Solarpunk, its reply lost (X, kept in A's memory); tab B allows another vote on X, X is mined, B reloads, reads it back and votes Humanode, its wallet request held (Y, stored); A opens the recovery: it names Y (Humanode) and clears Y; A keeps X in memory, so no Vote there; Y is then answered and counted in B.",
+  );
+  let release = () => {};
+  let second: Page | undefined;
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+
+    // X: tab A's vote, in the pool, its reply lost: A keeps it in memory, and it is stored.
+    await chain.control?.automine(false);
+    chain.dropNextSendResponse();
+    const reviewA = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(reviewA).toHaveAttribute('open', '');
+    await press(reviewA.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      "We don't know yet whether your vote was sent.",
+    );
+    const [key, x] = Object.entries(await storedClaims(page))[0] ?? [];
+    expect(x?.status).toBe('asked');
+    await settled(page);
+    chain.step('Tab A votes Solarpunk: in the pool, the reply lost (X)');
+
+    // Tab B allows another vote on X (stored X goes; A's memory keeps it), X is mined, and B,
+    // having read it back, votes Humanode: its request held (Y, stored).
+    const other = await secondTab(page, chain);
+    second = other;
+    await press(lookPoll(other).locator('wa-button.efs-poll-recover'));
+    const recoverB = other.locator('wa-dialog.efs-poll-recover-dialog');
+    await expect(recoverB).toHaveAttribute('open', '');
+    await expect(recoverB.locator('.efs-poll-recover-asked')).toContainText('Solarpunk');
+    await press(recoverB.locator('wa-button.efs-poll-recover-confirm'));
+    await expect(recoverB).toHaveCount(0);
+    expect(await storedClaims(other)).toEqual({});
+    await settled(other);
+    await chain.idle(500);
+    // X mined; B (unlocked, so no Check again there) is reloaded to read it back.
+    await chain.control?.mine(1);
+    await chain.control?.automine(true);
+    await other.reload();
+    await restored(other, chain);
+    await expect(choice(other, 2).locator('.efs-poll-yours')).toBeVisible();
+    await lookSettled(other, /Solarpunk/);
+    await chain.idle(500);
+    const held = chain.holdNextSend();
+    release = () => held.release();
+    const reviewB = other.locator('wa-dialog.efs-poll-review');
+    await press(choice(other, 1).locator('wa-button.efs-poll-vote'));
+    await expect(reviewB).toHaveAttribute('open', '');
+    await press(reviewB.locator('wa-button.efs-poll-send'));
+    await held.reached;
+    const y = (await storedClaims(other))[key as string];
+    expect(y?.status).toBe('asked');
+    expect(y?.id).not.toBe(x?.id);
+    chain.step(
+      'Tab B: allows another vote on X; X mined and read back; B votes Humanode, held (Y)',
+    );
+
+    // Tab A holds X in memory, and Y is stored: the stored Y is what A shows, and what its
+    // recovery names and clears.
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+    await expect(lookPoll(page).locator('.efs-poll-claim-asked')).toContainText('Humanode');
+    await press(lookPoll(page).locator('wa-button.efs-poll-recover'));
+    const recoverA = page.locator('wa-dialog.efs-poll-recover-dialog');
+    await expect(recoverA).toHaveAttribute('open', '');
+    await expect(recoverA.locator('.efs-poll-recover-asked')).toContainText('Humanode');
+    await expect(recoverA.locator('.efs-poll-recover-asked')).not.toContainText('Solarpunk');
+    await press(recoverA.locator('wa-button.efs-poll-recover-confirm'));
+    await expect(recoverA).toHaveCount(0);
+    // Y is cleared; X, this tab's own attempt in memory, stays until its own read-back: no Vote.
+    expect(await storedClaims(page)).toEqual({});
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await noVote(page);
+    expect(sends(chain)).toHaveLength(2);
+    await settled(page);
+    chain.step("Tab A's recovery names Y (Humanode) and clears Y; X stays in A's memory: no Vote");
+
+    // Y answered: counted in B (its claim was already cleared; nothing is stored again).
+    release();
+    await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await expect(choice(other, 1).locator('.efs-poll-yours')).toBeVisible();
+    await lookSettled(other, /Humanode/);
+    await chain.idle(500);
+    expect(await storedClaims(other)).toEqual({});
+    expect(sends(chain)).toHaveLength(2);
+    chain.step('Y answered: Humanode counted in B; nothing stored; two wallet requests in all');
   } finally {
     release();
     await chain.control?.automine(true);
@@ -1008,10 +1151,16 @@ test('a hash the wallet answered is kept across a reload once the send has given
     await expect
       .poll(async () => Object.values(await storedClaims(page))[0])
       .toMatchObject({ status: 'sent', hash: tx.toLowerCase() });
+    // The root's own reads finish before the page goes, so the reload cuts nothing in flight.
+    await booted(page);
+    await settled(page);
+    await chain.idle(500);
     chain.step('Left the poll: the receipt wait ends; the claim keeps the hash');
 
+    // Reloaded on the poll: a fresh page load, straight to it (a hash change alone would start the
+    // poll's reads in the old page and the reload would cut them at a timing-dependent point).
+    await page.goto('about:blank');
     await page.goto(`./${there}`);
-    await page.reload();
     await restored(page, chain);
     await voteAgain(page, chain);
     expect(sends(chain)).toHaveLength(1);
@@ -1027,6 +1176,10 @@ test('a hash the wallet answered is kept across a reload once the send has given
       'The tally now shows your change.',
     );
     await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await expect(choice(page, 2).locator('.efs-poll-yours')).toBeVisible();
+    // Solarpunk now leads, so the Wiki reads its theme: that read ends before the test does.
+    await lookSettled(page, /Solarpunk/);
+    await chain.idle(500);
     expect(sends(chain)).toHaveLength(1);
     chain.step('Mined; Check again: read back; the claim goes; one request');
   } finally {

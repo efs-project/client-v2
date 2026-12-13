@@ -9,6 +9,7 @@ import {
   claimKey,
   claimsChanged,
   seenClaim,
+  seenTarget,
   stillSeen,
   type VoteClaim,
   withClaim,
@@ -79,7 +80,7 @@ describe('claimIn: fail closed', () => {
   });
   it('a value this page cannot parse is a claim, for every key', () => {
     for (const raw of ['{', '[]', '"x"', 'null'])
-      expect(claimIn(raw, KEY)).toEqual({ kind: 'unreadable' });
+      expect(claimIn(raw, KEY)).toEqual({ kind: 'unreadable', raw });
     for (const bad of [
       { ...CLAIM, v: 2 },
       { ...CLAIM, id: '' },
@@ -88,8 +89,10 @@ describe('claimIn: fail closed', () => {
       { ...CLAIM, floor: 'soon' },
       { ...CLAIM, hash: 5 },
       'yes',
-    ])
-      expect(claimIn(JSON.stringify({ [KEY]: bad }), KEY)).toEqual({ kind: 'unreadable' });
+    ]) {
+      const raw = JSON.stringify({ [KEY]: bad });
+      expect(claimIn(raw, KEY)).toEqual({ kind: 'unreadable', raw });
+    }
   });
   it('clearing the last entry stores nothing; clearing an unreadable value clears it whole', () => {
     expect(withClaim(withClaim(null, KEY, CLAIM), KEY, undefined)).toBeNull();
@@ -134,11 +137,12 @@ describe('browserClaims', () => {
   it('an unreadable stored value is held, until the recovery clears it whole', async () => {
     const { claims, items } = fakeTab();
     items.set(CLAIM_KEY, 'not json');
-    expect(claims.read(KEY)).toEqual({ kind: 'unreadable' });
+    expect(claims.read(KEY)).toEqual({ kind: 'unreadable', raw: 'not json' });
     expect(await claims.take(KEY, CLAIM)).toBe('held');
-    // An attempt's own clear can't remove what it can't read.
+    // An attempt's own clear can't remove what it can't read, nor can another unreadable value's.
     expect(await claims.clear(KEY, 'a1')).toBe(false);
-    expect(await claims.clear(KEY, undefined)).toBe(true);
+    expect(await claims.clear(KEY, { raw: 'not json either' })).toBe(false);
+    expect(await claims.clear(KEY, { raw: 'not json' })).toBe(true);
     expect(items.has(CLAIM_KEY)).toBe(false);
     expect(await claims.take(KEY, CLAIM)).toBe('taken');
   });
@@ -195,7 +199,7 @@ describe('the recovery clears only the entry the person saw', () => {
     expect(seen).toEqual({ key: KEY, id: 'a1' });
     if (!seen) return;
     expect(stillSeen(seen, KEY, claims.read(KEY))).toBe(true);
-    expect(await claims.clear(KEY, seen.id ?? undefined)).toBe(true);
+    expect(await claims.clear(KEY, seenTarget(seen))).toBe(true);
     expect(claims.read(KEY)).toEqual({ kind: 'none' });
   });
   it("changed at confirm (another tab's newer claim): nothing is cleared, the newer claim stands", async () => {
@@ -210,7 +214,7 @@ describe('the recovery clears only the entry the person saw', () => {
     const newer = { ...CLAIM, id: 'b1', at: 2 };
     await b.claims.take(KEY, newer);
     expect(stillSeen(seen, KEY, a.claims.read(KEY))).toBe(false);
-    expect(await a.claims.clear(KEY, seen.id ?? undefined)).toBe(false);
+    expect(await a.claims.clear(KEY, seenTarget(seen))).toBe(false);
     expect(b.claims.read(KEY)).toEqual({ kind: 'held', claim: newer });
   });
   it('changed at confirm (resolved): nothing seen any more', async () => {
@@ -222,12 +226,12 @@ describe('the recovery clears only the entry the person saw', () => {
     expect(stillSeen(seen, KEY, claims.read(KEY))).toBe(false);
   });
   it('an unreadable value is seen as unreadable; a readable claim in its place is not it', () => {
-    const seen = seenClaim(KEY, { kind: 'unreadable' });
-    expect(seen).toEqual({ key: KEY, id: null });
+    const seen = seenClaim(KEY, { kind: 'unreadable', raw: '{' });
+    expect(seen).toEqual({ key: KEY, id: null, raw: '{' });
     if (!seen) return;
-    expect(stillSeen(seen, KEY, { kind: 'unreadable' })).toBe(true);
+    expect(stillSeen(seen, KEY, { kind: 'unreadable', raw: '{' })).toBe(true);
     expect(stillSeen(seen, KEY, { kind: 'held', claim: CLAIM })).toBe(false);
-    expect(stillSeen(seen, 'other', { kind: 'unreadable' })).toBe(false);
+    expect(stillSeen(seen, 'other', { kind: 'unreadable', raw: '{' })).toBe(false);
     expect(seenClaim(KEY, { kind: 'none' })).toBeUndefined();
   });
 });
@@ -254,8 +258,31 @@ describe('an unreadable value seen never clears a readable attempt put in its pl
     if (!seen) throw new Error('nothing seen');
     items.set(CLAIM_KEY, JSON.stringify({ [KEY]: CLAIM }));
     expect(stillSeen(seen, KEY, claims.read(KEY))).toBe(false);
-    expect(await claims.clear(KEY, seen.id ?? undefined)).toBe(false);
+    expect(await claims.clear(KEY, seenTarget(seen))).toBe(false);
     expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+  });
+});
+
+describe('two unreadable values are not the same attempt', () => {
+  it('unreadable at open, another unreadable value at confirm: not seen, and nothing cleared', async () => {
+    const items = new Map<string, string>();
+    const a = fakeTab(items);
+    const b = fakeTab(items);
+    items.set(CLAIM_KEY, 'garbled at open');
+    const seen = seenClaim(KEY, a.claims.read(KEY));
+    if (!seen) throw new Error('nothing seen');
+    // Meanwhile the stored bytes change, and are still unreadable (another tab, another build).
+    items.set(CLAIM_KEY, JSON.stringify({ [KEY]: { ...CLAIM, v: 99 } }));
+    expect(a.claims.read(KEY).kind).toBe('unreadable');
+    expect(stillSeen(seen, KEY, a.claims.read(KEY))).toBe(false);
+    expect(await a.claims.clear(KEY, seenTarget(seen))).toBe(false);
+    expect(items.get(CLAIM_KEY)).toBe(JSON.stringify({ [KEY]: { ...CLAIM, v: 99 } }));
+    // The identical bytes are the same entry: cleared whole.
+    const again = seenClaim(KEY, b.claims.read(KEY));
+    if (!again) throw new Error('nothing seen');
+    expect(stillSeen(again, KEY, a.claims.read(KEY))).toBe(true);
+    expect(await a.claims.clear(KEY, seenTarget(again))).toBe(true);
+    expect(items.has(CLAIM_KEY)).toBe(false);
   });
 });
 
