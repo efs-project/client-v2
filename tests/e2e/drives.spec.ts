@@ -23,7 +23,7 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
 import { dialog, entries, row, send, treeAsColumn, withDocs } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 test.skip(CHAIN_MODE !== 'live', 'live only: the second chain is not recorded');
 test.skip(({ browserName }) => browserName !== 'chromium', 'the live chain runs in Chromium only');
@@ -96,9 +96,9 @@ async function open(page: Page, chain: TestChain, second: FixtureChain): Promise
     if (/\/deployments\/[a-z]+\.json$/.test(url)) log.deployments.push(new URL(url).pathname);
   });
   await chain.attach(page);
-  await page.route(/\/efs\.config\.json$/, (route) =>
-    route.fulfill({ contentType: 'application/json', body: JSON.stringify(configWith(second)) }),
-  );
+  // Through serveConfig: the test network's core follows the deployment served below (TEST_CONFIG
+  // names the SDK's recorded ledger, which the vendored fixture chain does not deploy at).
+  await serveConfig(page, configWith(second));
   await serveDeployment(page, chain.deployment);
   await page.route(/\/deployments\/second\.json$/, (route) =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify(second.deployment) }),
