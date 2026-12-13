@@ -454,6 +454,47 @@ describe('createSavesSession', () => {
     error.mockRestore();
   });
 
+  it('a save that never becomes final is re-checked less and less often, never stopped', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const confirming = progress({ state: 'COMPLETE', final: false });
+      const reader = state<ReaderState>({ status: 'OFF' });
+      const view = {
+        pendingSequences: vi.fn(async () => [confirming]),
+        reconcileSequence: vi.fn(async () => confirming),
+      };
+      createSavesSession(reader, createScope(), {
+        loadJournal: async () =>
+          ({
+            indexedDbJournal: () => ({
+              openSequences: async () => [{}],
+              close: () => {},
+              get: async () => undefined,
+            }),
+          }) as never,
+        loadActions: async () => ({ openJournal: () => view }) as never,
+        confirmEveryMs: 10,
+        backoffAfter: 2,
+        slowestEveryMs: 80,
+      });
+      reader.set(verified);
+      const checksBy = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        return view.reconcileSequence.mock.calls.length;
+      };
+      // The first look, then every 10 ms while the backoff hasn't started: 10, 20, 30.
+      expect(await checksBy(35)).toBe(4);
+      // Then 20, 40, 80, 80 … ms apart: never more often, and never stopped.
+      const at = await checksBy(400);
+      expect(at).toBeGreaterThan(4 + 3);
+      expect(at).toBeLessThan(4 + 10);
+      const later = await checksBy(800);
+      expect(later - at).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('only final completed and abandoned saves need no attention', () => {
     expect(needsAttention(progress({ state: 'COMPLETE', final: true }))).toBe(false);
     expect(needsAttention(progress({ state: 'ABANDONED' }))).toBe(false);

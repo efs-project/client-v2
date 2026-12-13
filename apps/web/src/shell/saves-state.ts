@@ -128,6 +128,16 @@ export interface SavesSessionOptions {
   readonly confirmEveryMs?: number;
   /** How often a sent save the network hasn't decided yet is re-checked (ms). */
   readonly settleEveryMs?: number;
+  /**
+   * Re-checks that find nothing changed before the wait between them doubles, up to
+   * `slowestEveryMs`. Each re-check is chain reads (publicationAt at the latest and the finalized
+   * block, per save); a chain whose finality stalls would otherwise be read every few seconds
+   * for as long as the tab is open, a real RPC cost on a paid endpoint. It never stops checking:
+   * the save is still settled by itself when the chain moves, only less often.
+   */
+  readonly backoffAfter?: number;
+  /** The longest wait between re-checks once backed off (ms). */
+  readonly slowestEveryMs?: number;
   /** False on a shared IPFS path gateway: the journal there can't be trusted, so it's never opened. */
   readonly enabled?: boolean;
   /** The site's drives other than the one in view, at the time of a check. */
@@ -169,6 +179,8 @@ export function createSavesSession(
     loadActions = () => import('@efs/sdk/actions'),
     confirmEveryMs = 12_000,
     settleEveryMs = 4_000,
+    backoffAfter = 5,
+    slowestEveryMs = 300_000,
     enabled = true,
     otherDrives = () => [],
   }: SavesSessionOptions = {},
@@ -289,15 +301,30 @@ export function createSavesSession(
     drafts.delete(id);
   };
 
+  /** The open saves as last scheduled, and how many checks in a row found them unchanged. */
+  let lastSeen = '';
+  let unchanged = 0;
   const schedule = (efs: Efs): void => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    const every = open.some((p) => p.state === 'IN_FLIGHT')
+    const base = open.some((p) => p.state === 'IN_FLIGHT')
       ? settleEveryMs
       : open.some((p) => p.state === 'COMPLETE' && !p.final)
         ? confirmEveryMs
         : undefined;
-    if (every === undefined) return;
+    const seen = open
+      .map((p) => `${p.sequenceId}:${p.state}:${p.final}:${p.committed}/${p.total}`)
+      .join('|');
+    if (seen !== lastSeen) {
+      lastSeen = seen;
+      unchanged = 0;
+    } else unchanged++;
+    if (base === undefined) return;
+    // Nothing moving: wait longer each time (backoffAfter, above), never past slowestEveryMs.
+    const every = Math.min(
+      Math.max(base, slowestEveryMs),
+      base * 2 ** Math.max(0, unchanged - backoffAfter),
+    );
     timer = setTimeout(() => {
       timer = undefined;
       if (!scope.signal.aborted && active === efs) check(efs);
