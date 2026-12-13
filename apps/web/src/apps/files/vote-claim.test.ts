@@ -17,6 +17,7 @@ import {
   idbBackend,
   mayMark,
   mayTake,
+  memoryForgotten,
   refusedClear,
   seenClaim,
   seenTarget,
@@ -712,5 +713,28 @@ describe('a take over a counted record carries it whole (`after`): put back exac
     expect(cleared(seenTarget(shownN), { kind: 'counted', claim: N })).toEqual({ next: undefined });
     expect(cleared('n1', { kind: 'counted', claim: N })).toBeUndefined();
     expect(cleared({ raw: '{' }, { kind: 'unreadable', raw: '{' })).toEqual({ next: undefined });
+  });
+});
+
+describe("memoryForgotten: this tab's own attempt, when the stored record has moved on", () => {
+  const counted: CountedClaim = { ...CLAIM, id: 'x1', status: 'counted', counted: '9' };
+  it('not sending, and nothing stored or a counted record: dropped', () => {
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'none' })).toBe(true);
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'counted', claim: counted })).toBe(true);
+    expect(
+      memoryForgotten({ claim: 'x1' }, { kind: 'counted', claim: { ...counted, id: 'n1' } }),
+    ).toBe(true);
+  });
+  it('still sending, its own or another attempt held, unreadable or not known: kept', () => {
+    expect(memoryForgotten({ claim: 'x1', sending: true }, { kind: 'none' })).toBe(false);
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'held', claim: { ...CLAIM, id: 'y1' } })).toBe(
+      false,
+    );
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'held', claim: { ...CLAIM, id: 'x1' } })).toBe(
+      false,
+    );
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'unreadable', raw: '{' })).toBe(false);
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'unknown', why: 'loading' })).toBe(false);
+    expect(memoryForgotten({}, { kind: 'none' })).toBe(false);
   });
 });

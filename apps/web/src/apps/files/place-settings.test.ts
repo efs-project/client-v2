@@ -10,6 +10,7 @@ import {
   createPlaceSettings,
   type LookupEntry,
   lookUpWith,
+  placeStillSelects,
   placesUp,
   type SettingLookup,
   type SettingsLookUp,
@@ -411,5 +412,56 @@ describe('the settings service: entering a place looks its settings up; settingF
       expect(settings.settingFor(key, 'theme')).toMatchObject({ outcome: won }),
     );
     scope.dispose();
+  });
+});
+
+describe('placeStillSelects: before a vote on a place setting, the place read again', () => {
+  const FILE = { kind: 'file', subject: '0xview.poll.json' } as never;
+  const ask = (lookup: LookupEntry, author = '0xA', calls: unknown[][] = []) =>
+    placeStillSelects(efs, lookup, {
+      folder: PATH,
+      name: 'view.poll.json',
+      author,
+      file: FILE,
+      reader: '0xreader',
+      signal,
+    }).then((r) => [r, calls] as const);
+  it('the same author and file at the name: same; read in the place Lens with the reader', async () => {
+    const calls: unknown[][] = [];
+    const [r] = await ask(entries({ 'view.poll.json': { author: '0xA' } }, calls), '0xa', calls);
+    expect(r).toBe('same');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[0]).toBe('view.poll.json');
+  });
+  it("another author's entry selected now (identical bytes or not): changed", async () => {
+    const [r] = await ask(entries({ 'view.poll.json': { author: '0xB' } }));
+    expect(r).toBe('changed');
+  });
+  it('the name masked or gone while the old file stays readable: changed', async () => {
+    expect((await ask(entries({ 'view.poll.json': 'MASKED' })))[0]).toBe('changed');
+    expect((await ask(entries({ 'view.poll.json': 'ABSENT_PROVEN' })))[0]).toBe('changed');
+  });
+  it("the read can't answer: unknown (never same)", async () => {
+    expect((await ask(entries({ 'view.poll.json': 'UNKNOWN' })))[0]).toBe('unknown');
+    const throws = (async () => {
+      throw new Error('rpc down');
+    }) as unknown as LookupEntry;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await ask(throws))[0]).toBe('unknown');
+    err.mockRestore();
+  });
+  it('another file at the name, by the same author: changed', async () => {
+    const other = (async (_e: Efs, entry: { name: string }) => ({
+      kind: 'efs.entry',
+      status: 'PRESENT',
+      entry,
+      selected: {
+        name: entry.name,
+        kind: 'file',
+        author: '0xA',
+        target: { kind: 'file', subject: '0xother' },
+      },
+    })) as unknown as LookupEntry;
+    expect((await ask(other))[0]).toBe('changed');
   });
 });

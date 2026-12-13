@@ -1001,12 +1001,14 @@ describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', 
         }),
       ).toBe('not-eligible');
     });
-    it('UNKNOWN keeps the published policy (the plan decides): not the same as refused', () => {
-      expect(mayStillVote({ ...base, view: at('UNKNOWN') })).toBe('send');
+    it('UNKNOWN: Vote is still shown (voterOffer, the published policy), but nothing is sent on it', () => {
+      expect(voterOffer({ label: 'TEST' } as never, 'UNKNOWN').vote).toBe(true);
+      expect(mayStillVote({ ...base, view: at('UNKNOWN') })).toBe('gate-unknown');
     });
     it('a take-back never depends on eligibility', () => {
       const retract = { ...base, plan: { account: '0xAB', action: 'retract' } as const };
       expect(mayStillVote({ ...retract, view: at('NOT_ELIGIBLE') })).toBe('send');
+      expect(mayStillVote({ ...retract, view: at('UNKNOWN') })).toBe('send');
     });
     it('not current for the ballot comes first: changed', () => {
       expect(mayStillVote({ ...base, stale: true, view: at('NOT_ELIGIBLE') })).toBe('changed');

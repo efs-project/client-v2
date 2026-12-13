@@ -60,6 +60,7 @@ import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { onPageReturn } from './page-return.ts';
+import { placeStillSelects } from './place-settings.ts';
 import { choicesView } from './poll-choices.ts';
 import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import {
@@ -115,6 +116,7 @@ import {
   claimKey,
   claimMismatch,
   countedAboveHead,
+  memoryForgotten,
   refusedClear,
   type SeenClaim,
   type StoredClaim,
@@ -176,6 +178,17 @@ function claimsFor(host: AppHost): ClaimStore | undefined {
  */
 const claimShownIn = (state: ClaimState): boolean =>
   state.kind === 'held' || state.kind === 'unreadable';
+
+/** What is said when a planned vote may not go (mayStillVote, the place check): nothing was sent. */
+const MAY_SAID: Record<
+  Exclude<ReturnType<typeof mayStillVote>, 'send'> | 'place-changed',
+  MessageId
+> = {
+  changed: 'files.poll.refreshToVote',
+  'not-eligible': 'files.poll.notEligibleNow',
+  'gate-unknown': 'files.poll.gateUnknownNow',
+  'place-changed': 'files.poll.placeChanged',
+};
 
 /** What a take that didn't succeed says (nothing was sent). */
 const TAKE_SAID: Record<Exclude<TakeResult, 'taken'>, MessageId> = {
@@ -841,12 +854,7 @@ export class EfsFilesPoll extends EfsElement {
             voter: this.#voter(),
           });
           if (may !== 'send') {
-            this.#setAction({
-              phase: 'said',
-              message:
-                may === 'not-eligible' ? 'files.poll.notEligibleNow' : 'files.poll.refreshToVote',
-              variant: 'warning',
-            });
+            this.#setAction({ phase: 'said', message: MAY_SAID[may], variant: 'warning' });
             return;
           }
           this.#setAction(
@@ -992,8 +1000,25 @@ export class EfsFilesPoll extends EfsElement {
     const check = new AbortController();
     this.#sending = check;
     let fresh: PollView;
+    // A poll offered as deciding this place's setting: the place must still select it, under the
+    // same reader and its full listed Lens, by the same entry author, naming the same file
+    // (placeStillSelects). The file stays readable after its name moves on, so the fresh read below
+    // can't see that. An exactly opened ballot (no `decides`) is voted on as it is.
+    let place: 'same' | 'changed' | 'unknown' = 'same';
     try {
       const file = this.file;
+      const { folder, name, shownBy } = this;
+      if (this.decides !== undefined && file && folder && name && shownBy) {
+        const files = await import('@efs/sdk/files');
+        place = await placeStillSelects(efs, files.lookupEntry, {
+          folder,
+          name,
+          author: shownBy,
+          file,
+          reader: this.host.saving.readingAccount.get(),
+          signal: check.signal,
+        });
+      }
       fresh = file
         ? await this.#fetch(efs, file, check.signal)
         : { phase: 'unavailable', status: 'UNKNOWN' };
@@ -1003,26 +1028,26 @@ export class EfsFilesPoll extends EfsElement {
     }
     if (this.#sending === check) this.#sending = undefined;
     if (check.signal.aborted || !still() || this.#action.get() !== checking) return;
-    // The fresh read's eligibility too: a vote (never a take-back) by an account the gate refuses
-    // now would be paid for and revert (mayStillVote; UNKNOWN keeps the published policy).
+    // The fresh read decides, and only it: a count basis (a PRESENT result: currentForVote), the
+    // reviewed ballot and vote unchanged, and a gate this read could answer. A vote (never a
+    // take-back) by an account the gate refuses, or whose eligibility couldn't be read, is not paid
+    // for (mayStillVote). The same read's count basis is what the take below rests on.
     const may = pending.has(key)
       ? 'changed'
-      : mayStillVote({
-          ballot: planned.ballot,
-          plan,
-          previous: result.review.previous,
-          view: fresh,
-          stale: false,
-          voter: this.#voter(),
-        });
+      : place !== 'same'
+        ? 'place-changed'
+        : mayStillVote({
+            ballot: planned.ballot,
+            plan,
+            previous: result.review.previous,
+            view: fresh,
+            stale: false,
+            voter: this.#voter(),
+          });
     if (may !== 'send') {
       if (fresh.phase === 'shown') this.#settle(fresh);
       else this.#stale.set(true);
-      this.#setAction({
-        phase: 'said',
-        message: may === 'not-eligible' ? 'files.poll.notEligibleNow' : 'files.poll.refreshToVote',
-        variant: 'warning',
-      });
+      this.#setAction({ phase: 'said', message: MAY_SAID[may], variant: 'warning' });
       await this.updateComplete;
       this.#refocus();
       return;
@@ -1062,8 +1087,10 @@ export class EfsFilesPoll extends EfsElement {
     };
     // The take rests on the fresh read just judged: its COUNT-chain basis (never the files chain's,
     // never a head fetched apart). A vote this browser saw counted above it refuses the take
-    // (`behind`): the person's node hasn't caught up with it. No count basis: refused whenever a
-    // counted record is there (vote-claim.ts mayTake).
+    // (`behind`): the person's node hasn't caught up with it. The two checks meet here: mayStillVote
+    // above sends only on a PRESENT read (currentForVote) whose gate it could answer, so the read the
+    // take rests on always has a count basis; the missing-basis branch (refused whenever a counted
+    // record is there: vote-claim.ts mayTake) is only a guard against a read on another count chain.
     const countBasis =
       fresh.phase === 'shown' &&
       fresh.result.status === 'PRESENT' &&
@@ -1120,6 +1147,16 @@ export class EfsFilesPoll extends EfsElement {
       const r = await this.#mod.sendVote(efs, wallet.provider, plan, {
         signal: sending.signal,
         ...(elsewhere ? { count: elsewhere.reader } : {}),
+        // The wallet's hash, the moment it gives one (before any receipt read): written to THIS
+        // attempt's record only (mark applies only while the record still holds this attempt id),
+        // so a reload or another tab sees it at once. A hash is written once: a later mark with
+        // another hash, or none, is refused (vote-claim.ts mayMark). A notice, not a confirmation:
+        // nothing is sent again because of it, and nothing waits on it.
+        onSubmitted: (txHash) => {
+          void claims
+            ?.mark(claimed, claim.id, { ...claim, status: 'sent', hash: txHash })
+            .then(() => this.#claimTick.set(this.#claimTick.get() + 1));
+        },
       });
       sent = r;
       if (r.status === 'COMMITTED') receipt = r;
@@ -1149,11 +1186,9 @@ export class EfsFilesPoll extends EfsElement {
     // recovery, or after another tab's newer claim, changes nothing.
     if (sent?.status === 'NOT_SENT' || sent?.status === 'REVERTED')
       await claims?.clear(claimed, claim.id);
-    // The hash is stored the moment sendVote's result carries it (any status with one), so a reload
-    // after that keeps it. sendVote at sdk-v2 6dbbeab returns only once the receipt wait ends (mined,
-    // waited out, or the person left the poll: SUBMITTED), and has no early-hash callback: a reload
-    // between the wallet's answer and that return keeps the lock without the hash. The SDK's planned
-    // `onSubmitted(txHash)` will close that window; nothing here retries or guesses meanwhile.
+    // The hash was stored by onSubmitted as soon as the wallet gave it; the result's hash is written
+    // again here (the same hash: allowed, no change) in case that write was refused or lost. A
+    // different hash, or none, can't replace it (mayMark). Nothing here retries a send or guesses.
     else if (sent && 'txHash' in sent && sent.txHash !== undefined)
       await claims?.mark(claimed, claim.id, { ...claim, status: 'sent', hash: sent.txHash });
     this.#claimTick.set(this.#claimTick.get() + 1);
@@ -2007,7 +2042,20 @@ export class EfsFilesPoll extends EfsElement {
         void this.updateComplete.then(() => this.#refocus());
       }
     }
-    if (was && !this.#isLocked() && !this.#acting()) {
+    // This tab's own attempt whose stored record moved on in another tab (gone, or counted): read
+    // again too, so #reconcile drops it or says it counted (memoryForgotten).
+    const forgotten = (() => {
+      if (!pendingHere || claimed === undefined || voter === undefined || view.phase !== 'shown')
+        return false;
+      const item = PENDING.get(this.host.saving)?.get(
+        voteKey(view.poll.countChain.chainId, view.poll.pollId, voter),
+      );
+      const store = claimsFor(this.host);
+      return (
+        item !== undefined && store !== undefined && memoryForgotten(item, store.read(claimed))
+      );
+    })();
+    if (was && (!this.#isLocked() || forgotten) && !this.#acting()) {
       // The other tab's vote was read back, refused or cleared: no longer "may still be waiting".
       const action = this.#action.get();
       if (action.phase === 'said' && action.message === 'files.poll.claimed')
@@ -2121,6 +2169,23 @@ export class EfsFilesPoll extends EfsElement {
       // A detached request was rejected or reverted. Show it once, including any fee/hash.
       pending?.delete(key);
       this.#setAction({ phase: 'said', ...outcome });
+      return false;
+    }
+    // Memory follows the stored record: this tab's own attempt, no longer waiting on the wallet,
+    // whose claim is gone from the store (refused or allowed again in another tab) or which the store
+    // now records as counted (read back elsewhere, or a counted record put back) is dropped, unless
+    // this read shows it counted (then it is said below). It never locks this tab for good.
+    const store = claimsFor(this.host);
+    if (
+      store &&
+      memoryForgotten(
+        item,
+        store.read(claimKey(plan.chainId, plan.to, plan.pollId, plan.account)),
+      ) &&
+      !(view.result.status === 'PRESENT' && reflectsVote(plan, floor, view.result))
+    ) {
+      pending?.delete(key);
+      this.#setAction({ phase: 'idle' });
       return false;
     }
     if (
