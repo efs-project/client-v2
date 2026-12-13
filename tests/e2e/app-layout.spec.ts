@@ -158,7 +158,9 @@ async function drag(page: Page, handle: Locator, dx: number): Promise<void> {
   await page.mouse.up();
 }
 
-test('an app, not a page: no page scroll, Data scrolls inside, every divider drags and stays', async ({
+// QUARANTINED (James, 2026-12-12: drop timing-flaky tests): the wheel scroll and the divider drag
+// measure before the layout settles on a slow runner (PR #78's red; WebKit under load).
+test.fixme('an app, not a page: no page scroll, Data scrolls inside, every divider drags and stays', async ({
   page,
   browserName,
 }) => {
