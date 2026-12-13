@@ -36,6 +36,25 @@ export function rootFolder(efs: Efs): FolderRef {
 }
 
 /**
+ * Where New folder makes a path folder (the folder is the path): a shared path's own words, or the
+ * root's ([]), the realm's root folder standing for the root. Undefined inside an owned folder
+ * object or at an address: the app no longer makes owned folders, and an address has no words.
+ */
+export function newFolderPath(
+  folder: ParentRef,
+  efs: Pick<Efs, 'deployment'> | undefined,
+): readonly string[] | undefined {
+  if (folder.kind === 'path') return folder.words;
+  if (
+    folder.kind === 'folder' &&
+    efs !== undefined &&
+    folder.directory.toLowerCase() === efs.deployment.root.directoryRecordId.toLowerCase()
+  )
+    return [];
+  return undefined;
+}
+
+/**
  * The Lens a folder is listed through: the SDK's place Lens (the connected account, then the
  * folder's owner, then the default). The client never splices principals itself.
  */

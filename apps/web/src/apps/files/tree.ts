@@ -17,7 +17,7 @@
 //   only the file's reads): the root opens then, or when the person opens it themselves.
 
 import type { Efs } from '@efs/sdk';
-import type { HomeRef, ParentRef } from '@efs/sdk/files';
+import type { HomeRef, ParentRef, PathRef } from '@efs/sdk/files';
 import { link } from '@efs/sdk/links';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
@@ -43,6 +43,7 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import { parentOf } from './subfolders.ts';
 import { placeLink } from './target.ts';
 import {
   chainKey,
@@ -114,6 +115,12 @@ export class EfsFilesTree extends EfsElement {
   #synced = new Set<string>();
   /** Each read address's chain key, as saves' effects name it (the SDK's homeId; lowercase). */
   #homeIds = new Map<string, string>();
+  /**
+   * The path folders a Lens author marks (subFolders, first page) at the root ("") and at each
+   * opened shared path, by its words: shown as path nodes beside the opened paths.
+   */
+  #marks = state<ReadonlyMap<string, readonly (readonly string[])[]>>(new Map());
+  #marksRead = new Set<string>();
 
   protected override createRenderRoot() {
     return this;
@@ -162,6 +169,8 @@ export class EfsFilesTree extends EfsElement {
       for (const p of this.host.saving.saves.get()) {
         if (p.state !== 'COMPLETE' || this.#synced.has(p.sequenceId)) continue;
         this.#synced.add(p.sequenceId);
+        // A landed save may have marked a path folder (New folder, Stop showing): read them again.
+        if (this.#marksRead.size > 0) queueMicrotask(() => this.#rereadMarks());
         const touched = [...this.#placed].filter(([key, at]) => {
           const id = chainKey(at.folder, this.#homeIds);
           return this.#nodes.get().has(key) && id !== undefined && touchesFolder(p.effect, id);
@@ -196,6 +205,65 @@ export class EfsFilesTree extends EfsElement {
       queueMicrotask(() => {
         for (const key of due) this.#read(key);
       });
+    // The root's marked folders once it is open, and each opened path's: read once a session.
+    const efs = verifiedEfs(this.host.reader.get());
+    if (efs) {
+      const parents = [
+        ...(this.#expanded.get().has(ROOT) ? [[] as readonly string[]] : []),
+        ...this.nav.paths.get().map((p) => p.words),
+      ].filter((w) => !this.#marksRead.has(w.join('/')));
+      if (parents.length > 0)
+        queueMicrotask(() => {
+          for (const words of parents) void this.#readMarks(efs, words);
+        });
+    }
+  }
+
+  #rereadMarks(): void {
+    this.#marksRead.clear();
+    this.requestUpdate();
+  }
+
+  /** The first page of path folders a Lens author marks under `words` (the root: []). */
+  async #readMarks(efs: Efs, words: readonly string[]): Promise<void> {
+    const key = words.join('/');
+    if (this.#marksRead.has(key)) return;
+    this.#marksRead.add(key);
+    try {
+      const { subFolders } = await import('@efs/sdk/tags');
+      const reader = readerOf(this.host);
+      const page = await subFolders(efs, words.length > 0 ? words : { kind: 'root' }, {
+        lens: placeLens(efs, parentOf(efs, words), reader),
+        groups: ['marked'],
+        counts: false,
+      });
+      if (page.status !== 'PRESENT' || verifiedEfs(this.host.reader.get()) !== efs) return;
+      const children = page.rows
+        .filter((r) => r.group === 'marked' && r.word !== '')
+        .map((r) => [...words, r.word]);
+      const next = new Map(this.#marks.get());
+      next.set(key, children);
+      this.#marks.set(next);
+    } catch (error) {
+      // Unread is said nowhere in the tree: the listing has the place's folders and its retry.
+      console.error(error);
+      this.#marksRead.delete(key);
+    }
+  }
+
+  /** The opened shared paths and the marked path folders, each once: what the path nodes show. */
+  #pathsShown(): readonly PathRef[] {
+    const seen = new Set<string>();
+    const out: PathRef[] = [];
+    const add = (words: readonly string[]) => {
+      const key = words.join('/');
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ kind: 'path', words });
+    };
+    for (const p of this.nav.paths.get()) add(p.words);
+    for (const list of this.#marks.get().values()) for (const words of list) add(words);
+    return out;
   }
 
   #restart(efs: Efs | undefined): void {
@@ -203,6 +271,8 @@ export class EfsFilesTree extends EfsElement {
     this.#runs.clear();
     this.#placed.clear();
     this.#nodes.set(new Map());
+    this.#marks.set(new Map());
+    this.#marksRead.clear();
     if (!efs) return;
     this.#placed.set(ROOT, { folder: rootFolder(efs), path: [] });
     if (this.#expanded.get().has(ROOT)) this.#read(ROOT);
@@ -603,7 +673,7 @@ export class EfsFilesTree extends EfsElement {
         rootName,
         current,
         'hard-drive',
-        pathForest(this.nav.paths.get()).map((node) => this.#pathItem(node, current)),
+        pathForest(this.#pathsShown()).map((node) => this.#pathItem(node, current)),
       )}
       ${this.nav.homes
         .get()

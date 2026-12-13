@@ -62,6 +62,7 @@ import {
   continueListing,
   type FolderReads,
   listingNotice,
+  newFolderPath,
   placeLens,
   pollLens,
   rootFolder,
@@ -1240,9 +1241,11 @@ export class EfsFilesListing extends EfsElement {
    */
   #addMenu(folder: ParentRef, s: Extract<PaneState, { phase: 'page' }> | undefined) {
     const t = this.host.translator.t.bind(this.host.translator);
-    // No New folder at a shared path: a sub-folder shows in a view only once a lens author can
-    // mark it (contracts step 2, held). Its sub-paths are listed below.
-    const noFolder = folder.kind === 'path';
+    // The folder is the path (James, 2026-12-13): New folder at the root or a shared path makes a
+    // path folder (planNewFolder). The app no longer makes owned folder objects, so inside one (or
+    // at an address) it isn't offered, with its reason.
+    const path = newFolderPath(folder, this.#efs);
+    const noFolder = path === undefined;
     // What this View makes: its types' create actions (data-views.ts createsOf). "Write the wiki page"
     // only where the place has none on any page read (all read: one on a later page isn't
     // missed), at a folder or a shared path (an address's page is its owner's business).
@@ -1252,7 +1255,8 @@ export class EfsFilesListing extends EfsElement {
     const run = (id: string) => {
       switch (id) {
         case 'folder':
-          this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName() });
+          if (path)
+            this.#ask({ kind: 'createFolder', folder, folderName: this.#folderName(), path });
           break;
         case 'text':
           this.#ask({
@@ -1306,7 +1310,7 @@ export class EfsFilesListing extends EfsElement {
           ?data-unavailable=${unavailable}
           ><span slot="icon">${appIcon(c.icon)}</span>${t(c.label)}${
             unavailable
-              ? html`<span class="efs-add-reason efs-no-new-folder">${t('files.path.noNewFolder')}</span>`
+              ? html`<span class="efs-add-reason efs-no-new-folder">${t('files.path.noNewFolderObject')}</span>`
               : nothing
           }</wa-dropdown-item
         >`;
