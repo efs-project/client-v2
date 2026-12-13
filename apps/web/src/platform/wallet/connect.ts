@@ -1,5 +1,6 @@
 // Connecting to a wallet and keeping up with it. Every call that can show the person a prompt
-// is named for it, and happens only from an explicit click.
+// is named for it, and happens only from an explicit click. `reconnect` never prompts: it asks a
+// wallet the person connected before, on this device, whether it still grants this site.
 
 import type { Eip1193Provider } from './discovery.ts';
 
@@ -55,6 +56,29 @@ export async function connect(provider: Eip1193Provider): Promise<ConnectResult>
     const code = codeOf(error);
     if (code === 4001) return { status: 'REFUSED' };
     if (code === -32002) return { status: 'PENDING' };
+    return { status: 'ERROR', detail: detailOf(error) };
+  }
+}
+
+export type ReconnectResult =
+  | { readonly status: 'CONNECTED'; readonly account: string; readonly chainId: number }
+  /** The wallet grants this site no account now (the person removed it there, or locked it). */
+  | { readonly status: 'NONE' }
+  | { readonly status: 'ERROR'; readonly detail: string };
+
+/**
+ * Never prompts (eth_accounts, never eth_requestAccounts): the accounts the wallet already grants
+ * this site, after a reload, for a wallet the person connected before on this device.
+ */
+export async function reconnect(provider: Eip1193Provider): Promise<ReconnectResult> {
+  try {
+    const account = firstAccount(await provider.request({ method: 'eth_accounts' }));
+    if (!account) return { status: 'NONE' };
+    const chainId = parseChainId(await provider.request({ method: 'eth_chainId' }));
+    if (chainId === undefined)
+      return { status: 'ERROR', detail: 'the wallet returned no chain id' };
+    return { status: 'CONNECTED', account, chainId };
+  } catch (error) {
     return { status: 'ERROR', detail: detailOf(error) };
   }
 }

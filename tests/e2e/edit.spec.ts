@@ -86,13 +86,13 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
   }
 });
 
-test('a reload mid-flight is settled from the ledger, wallet-free: Saved · confirming, then Saved', async ({
+test('a reload mid-flight is settled from the ledger, with no wallet prompt or send: Saved · confirming, then Saved', async ({
   page,
 }) => {
   const text = 'Meeting moved to 11:30.\n';
   const chain = await testChain(
     'client-edit-reload-resume',
-    'Edit docs/readme.txt as anvil #6; the wallet broadcasts but its answer is lost and the page is left while the transaction is pending. The next load settles it from the ledger with no wallet request (Saved · confirming); once its block is finalized, the banner says Saved. One eth_sendTransaction in all.',
+    'Edit docs/readme.txt as anvil #6; the wallet broadcasts but its answer is lost and the page is left while the transaction is pending. The next load settles it from the ledger with no wallet prompt or send, the wallet asked only eth_accounts and eth_chainId to stay connected (Saved · confirming); once its block is finalized, the banner says Saved. One eth_sendTransaction in all.',
   );
   try {
     await chain.startClock(page);
@@ -134,8 +134,12 @@ test('a reload mid-flight is settled from the ledger, wallet-free: Saved · conf
     await expect(save(page, 'confirming')).toHaveCount(0);
     // The row turned Saved on its own and gained its ×: one row's height still, nothing moved.
     expect(await headerTop(page), "the header's top, confirming then Saved").toBe(confirming);
-    // From the reload to Saved, the wallet was asked nothing at all (not only no second send).
-    expect(chain.walletCalls.slice(before), 'no wallet request after the reload').toEqual([]);
+    // From the reload to Saved, the wallet was asked only whether it still grants this site (the
+    // silent reconnect of a remembered connection, James 2026-12-13): never a prompt, never a send.
+    expect(chain.walletCalls.slice(before), 'only the silent reconnect after the reload').toEqual([
+      'eth_accounts',
+      'eth_chainId',
+    ]);
     expect(sends(chain), 'the save was sent exactly once').toHaveLength(1);
     // A plain Saved goes by itself after 5 s (James, 2026-12-13), its clock stopped while a
     // pointer is over it: 10 s with the mouse on it, still there; 5 s after it leaves, gone.

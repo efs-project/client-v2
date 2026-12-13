@@ -9,7 +9,7 @@
 import { type Page, test } from '@playwright/test';
 import { type TestChain, testChain } from './chain.ts';
 import {
-  editAndConnect,
+  editConnected,
   editor,
   expect,
   preview,
@@ -85,7 +85,7 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
 }) => {
   const chain = await testChain(
     'client-adopt',
-    "A guest opens readme.txt (by #0): no Use this version. Connected as #6 (no version of their own), it shows #0's version with Use this version. The review says it is #0's version, publishes nothing new, and stays put; one approval; one send. Once Saved the Preview says #0's version, chosen by you, Versions says the same on #6's row, and the action is gone. #0 then edits again from Node: after a reload a guest sees #0's new text, and #6, connected again, still sees the seeded text, chosen by them.",
+    "A guest opens readme.txt (by #0): no Use this version. Connected as #6 (no version of their own), it shows #0's version with Use this version. The review says it is #0's version, publishes nothing new, and stays put; one approval; one send. Once Saved the Preview says #0's version, chosen by you, Versions says the same on #6's row, and the action is gone. #0 then edits again from Node: after a reload #6 is still connected and still sees the seeded text, chosen by them; disconnected, a guest sees #0's new text.",
   );
   const d = dialog(page);
   try {
@@ -134,13 +134,23 @@ test('Use this version: a guest sees no action; connected, one bind makes it you
     // The confirming save is listed again after the reload, floating over the page: the header
     // doesn't move when it arrives.
     await reloadHoldingBanner(page, 1);
-    // A guest again (the wallet connects only on a click): the default view has #0's new text.
-    await expect(preview(page).locator('.efs-preview-text')).toHaveText('Changed by the author.\n');
-    await connect(page, chain);
+    // Still connected as #6 after the reload (James 2026-12-13): the version they chose, not #0's
+    // newer one.
+    await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+      'data-status',
+      'CONNECTED',
+    );
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
     await expect(chosen(page)).toHaveText(/^\s*[\s\S]+'s version, chosen by you\s*$/);
     await expect(useButton(page)).toHaveCount(0);
-    chain.step("Reload and connect: #6 still sees the version they chose, not #0's newer one");
+    chain.step("Reload: still connected; #6 still sees the version they chose, not #0's newer one");
+    // Disconnected, a guest: the default view has #0's new text.
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await press(
+      page.locator('wa-dialog.efs-wallet-dialog').getByRole('button', { name: 'Disconnect' }),
+    );
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('Changed by the author.\n');
+    chain.step("Disconnect: a guest sees #0's newer text");
   } finally {
     await chain.finish();
   }
@@ -252,7 +262,7 @@ test('a version being chosen holds an edit of the same file in another tab until
 }) => {
   const chain = await testChain(
     'client-adopt-holds-edit',
-    "Two tabs as anvil #6. Tab 1: Use this version on #0's readme.txt, Send; the wallet request stays open. Tab 2 opens, edits and connects: its journal check lists tab 1's save of the same file in flight, so Review waits, disabled. The wallet answers: tab 1 is Saved · confirming. Tab 2 sent nothing.",
+    "Two tabs as anvil #6. Tab 1: Use this version on #0's readme.txt, Send; the wallet request stays open. Tab 2 opens connected (this browser remembers tab 1's connection) and edits: its journal check lists tab 1's save of the same file in flight, so Review waits, disabled. The wallet answers: tab 1 is Saved · confirming. Tab 2 sent nothing.",
   );
   try {
     const one = await context.newPage();
@@ -267,7 +277,7 @@ test('a version being chosen holds an edit of the same file in another tab until
     chain.step('Tab 1: Use this version, Send; its wallet request stays open');
 
     await start(two, chain);
-    await editAndConnect(two, chain, 'From tab two.\n');
+    await editConnected(two, chain, 'From tab two.\n');
     await expect(editor(two).locator('.efs-edit-blocked')).toHaveAttribute('data-hold', 'waiting');
     await expect(two.locator('wa-button.efs-edit-review-button')).toHaveJSProperty(
       'disabled',

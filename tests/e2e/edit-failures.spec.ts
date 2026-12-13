@@ -9,6 +9,7 @@ import {
   DOUBLE_PRESSES,
   editAndConnect,
   editAndReview,
+  editConnected,
   editor,
   expect,
   openFile,
@@ -248,7 +249,7 @@ test("a second tab waits for the first tab's save, and never sends meanwhile", a
 }) => {
   const chain = await testChain(
     'client-two-tabs',
-    "Two tabs edit as anvil #6. Tab 1 sends and its wallet request stays open. Tab 2 opens: its own journal check lists tab 1's save in flight, so once connected its Review already waits, disabled. Tab 1 completes: Saved · confirming. Tab 2 made no send.",
+    "Two tabs edit as anvil #6. Tab 1 sends and its wallet request stays open. Tab 2 opens, connected already (this browser remembers tab 1's connection): its own journal check lists tab 1's save in flight, so its Review already waits, disabled. Tab 1 completes: Saved · confirming. Tab 2 made no send.",
   );
   try {
     const one = await context.newPage();
@@ -260,7 +261,8 @@ test("a second tab waits for the first tab's save, and never sends meanwhile", a
     await held.reached;
     chain.step('Tab 1: Send; its wallet request stays open');
     await start(two, chain);
-    await editAndConnect(two, chain, 'From tab two.\n');
+    // Tab 2 opens connected: this browser remembers tab 1's connection.
+    await editConnected(two, chain, 'From tab two.\n');
     // Never pressed: tab 2's journal check, as the tab loaded, already found tab 1's save (the
     // re-list at Review is the next case's).
     await expect(editor(two).locator('.efs-edit-blocked')).toHaveAttribute('data-hold', 'waiting');
@@ -288,7 +290,7 @@ test("a tab open before another tab's send finds it at Review, and never sends m
 }) => {
   const chain = await testChain(
     'client-two-tabs-relist',
-    "Two tabs edit as anvil #6. Tab 2 opens, edits and connects first: its journal check finds nothing, and Review is enabled. Tab 1 sends and its wallet request stays open. Tab 2's Review re-lists the journal, finds tab 1's save in flight and holds. Tab 1 completes: Saved · confirming. Tab 2 made no send.",
+    "Two tabs edit as anvil #6. Tab 2 opens, edits and connects first: its journal check finds nothing, and Review is enabled. Tab 1 opens connected (this browser remembers tab 2's connection), sends, and its wallet request stays open. Tab 2's Review re-lists the journal, finds tab 1's save in flight and holds. Tab 1 completes: Saved · confirming. Tab 2 made no send.",
   );
   try {
     const one = await context.newPage();
@@ -302,7 +304,7 @@ test("a tab open before another tab's send finds it at Review, and never sends m
     );
     chain.step('Tab 2: edits and connects first; nothing is in flight, Review is enabled');
     await start(one, chain);
-    const review = await editAndReview(one, chain, 'From tab one.\n');
+    const review = await editAndReview(one, chain, 'From tab one.\n', false, true);
     const held = chain.holdNextSend();
     await press(review.locator('wa-button.efs-review-send'));
     await held.reached;

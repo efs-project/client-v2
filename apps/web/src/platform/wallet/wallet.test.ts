@@ -4,10 +4,16 @@ import {
   connect,
   firstAccount,
   parseChainId,
+  reconnect,
   switchChain,
   watchWallet,
 } from './connect.ts';
-import { discoverWallets, type Eip1193Provider, readAnnouncement } from './discovery.ts';
+import {
+  discoverWallets,
+  type Eip1193Provider,
+  findWallet,
+  readAnnouncement,
+} from './discovery.ts';
 
 const provider = (answers: Record<string, unknown> = {}): Eip1193Provider => ({
   request: vi.fn(async ({ method }: { method: string }) => {
@@ -168,5 +174,59 @@ describe('connect / switchChain', () => {
     expect(chains).toEqual([11155111]);
     controller.abort();
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe('reconnect / findWallet (after a reload, never a prompt)', () => {
+  it('asks eth_accounts, never eth_requestAccounts; none granted is NONE', async () => {
+    const granted = provider({ eth_accounts: [`0x${'AB'.repeat(20)}`], eth_chainId: '0x1' });
+    expect(await reconnect(granted)).toEqual({
+      status: 'CONNECTED',
+      account: `0x${'ab'.repeat(20)}`,
+      chainId: 1,
+    });
+    const methods = (granted.request as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => (c[0] as { method: string }).method,
+    );
+    expect(methods).toEqual(['eth_accounts', 'eth_chainId']);
+    expect(await reconnect(provider({ eth_accounts: [] }))).toEqual({ status: 'NONE' });
+    expect(await reconnect(provider({ eth_accounts: { code: 4100 } }))).toMatchObject({
+      status: 'ERROR',
+    });
+  });
+
+  it('finds the wallet by rdns as soon as it announces (uuids change per load)', async () => {
+    const target = new EventTarget();
+    announce(target, { ...INFO, uuid: 'other', rdns: 'other.wallet' });
+    announce(target, { ...INFO, uuid: 'fresh-uuid' });
+    const started = Date.now();
+    const found = await findWallet(
+      target as unknown as Window,
+      'test.wallet',
+      new AbortController().signal,
+      5000,
+    );
+    expect(found?.uuid).toBe('fresh-uuid');
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(
+      await findWallet(
+        target as unknown as Window,
+        'gone.wallet',
+        new AbortController().signal,
+        10,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('"legacy" is the injected window.ethereum, only when no wallet announces', async () => {
+    const injected = Object.assign(new EventTarget(), { ethereum: provider() });
+    expect(
+      (await findWallet(injected as unknown as Window, 'legacy', new AbortController().signal, 10))
+        ?.rdns,
+    ).toBe('legacy');
+    announce(injected, INFO);
+    expect(
+      await findWallet(injected as unknown as Window, 'legacy', new AbortController().signal, 10),
+    ).toBeUndefined();
   });
 });

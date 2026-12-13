@@ -139,3 +139,24 @@ test('a shared gateway never links the manifest, even if config names its origin
   await booted(page);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
 });
+
+for (const [kind, at] of GATEWAYS) {
+  test(`a shared ${kind} gateway never restores a remembered wallet: no wallet is touched`, async ({
+    page,
+  }) => {
+    // Even with a remembered connection in this origin's storage (another site on the gateway
+    // could write one), the app reads none there and asks no wallet.
+    await page.addInitScript(() =>
+      localStorage.setItem('efs-wallet', JSON.stringify({ rdns: 'test.wallet' })),
+    );
+    await trapWallet(page);
+    await page.goto(`${at}#/~efs/app/files/`);
+    await booted(page);
+    await page.waitForTimeout(300);
+    await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+      'data-status',
+      'DISCONNECTED',
+    );
+    expect(await walletTouches(page)).toEqual([]);
+  });
+}
