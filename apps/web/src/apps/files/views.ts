@@ -269,7 +269,7 @@ export class EfsFilesView extends EfsElement {
       // opens the seeded Directory, a different parent). A crumb with no `go` is drawn as words.
       const drive = this.host.drives.get().find((d) => d.inView);
       crumbs.push({
-        name: drive?.label ?? t('files.location.root'),
+        name: drive ? visible(labelParts(drive.label), t) : t('files.location.root'),
         data: drive !== undefined,
         go: undefined,
       });
