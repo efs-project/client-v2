@@ -1089,6 +1089,7 @@
   "wallet.copyAddress": "\u202ECopy your address\u202C",
   "wallet.wallet": "\u202EWallet\u202C",
   "wallet.onNetwork": "\u202EYour wallet is on \u202C{$network}\u202E.\u202C",
+  "wallet.connectedAs": "\u202EConnected as \u202C{$account}\u202E.\u202C",
   "wallet.wrongNetwork": "\u202EThis page uses \u202C{$network}\u202E (chain \u202C{$wanted}\u202E), but your wallet is on chain \u202C{$actual}\u202E. Saving needs the same network.\u202C",
   "wallet.wrongNetworkShort": "\u202EWallet on a different network\u202C",
   "wallet.switch": "\u202ESwitch wallet to \u202C{$network}",

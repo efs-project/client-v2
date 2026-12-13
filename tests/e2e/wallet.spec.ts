@@ -20,6 +20,13 @@ const FIXTURE: FakeWallet = {
 };
 const dialog = (page: Page) => page.locator('wa-dialog.efs-wallet-dialog');
 const connectButton = (page: Page) => page.locator('efs-wallet wa-button.efs-wallet-button');
+/** Connected: the dialog closed by itself (James, 2026-12-13); the account button opens the panel. */
+async function openPanel(page: Page): Promise<void> {
+  await expect(connectButton(page)).toHaveAttribute('data-status', 'CONNECTED');
+  await expect(dialog(page)).not.toHaveAttribute('open');
+  await press(connectButton(page));
+  await expect(dialog(page)).toHaveAttribute('open');
+}
 
 test('nothing touches a wallet until the person clicks Connect', async ({ page }) => {
   await installWallets(page, [FIXTURE]);
@@ -35,6 +42,13 @@ test('nothing touches a wallet until the person clicks Connect', async ({ page }
     'test.wallet:eth_requestAccounts',
     'test.wallet:eth_chainId',
   ]);
+  // Granted: nothing more needs the person (James, 2026-12-13), so the dialog closes by itself,
+  // focus is on the account button, and the account is said once. It opens again on a click.
+  await expect(dialog(page)).not.toHaveAttribute('open');
+  await expect(connectButton(page)).toBeFocused();
+  await expect(page.locator('.efs-announcer')).toHaveText(/Connected as\W*0x1234…5678\W*\./);
+  await press(connectButton(page));
+  await expect(dialog(page)).toHaveAttribute('open');
   await expect(dialog(page)).toContainText(ACCOUNT);
   await expect(dialog(page)).toContainText(/on\W*Testnet/);
 });
@@ -46,6 +60,8 @@ test('a wallet on another chain is flagged; switching is one explicit prompt', a
   await booted(page);
   await press(connectButton(page));
   await expect(connectButton(page)).toHaveAttribute('variant', 'warning');
+  // On another network the person is needed: the dialog stays open.
+  await expect(dialog(page)).toHaveAttribute('open');
   await expect(dialog(page)).toContainText('your wallet is on chain');
   await press(dialog(page).getByRole('button', { name: /Switch wallet to\W*Testnet/ }));
   await expect(dialog(page)).toContainText(/on\W*Testnet/);
@@ -110,6 +126,7 @@ test('a test network with a faucet links it, and its swap page, in the wallet pa
   await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
+  await openPanel(page);
   await expect(dialog(page).locator('.efs-faucet')).toContainText(
     /Testnet\W*is a test network: its\W*TETH\W*has no value/,
   );
@@ -195,6 +212,7 @@ test('disconnect forgets the wallet in this tab; the dialog passes axe', async (
   await page.goto('./#/~efs/app/files/');
   await booted(page);
   await press(connectButton(page));
+  await openPanel(page);
   await expect(dialog(page)).toContainText(ACCOUNT);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

@@ -41,6 +41,14 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
   const persona = (name: string) =>
     page.locator('wa-dialog.efs-dev-accounts button.efs-entry-open', { hasText: name });
   const walletButton = page.locator('efs-wallet wa-button.efs-wallet-button');
+  const pickedAs = async (name: string) => {
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).not.toHaveAttribute('open');
+    await expect(page.locator('wa-dialog[open]')).toHaveCount(0);
+    await expect(walletButton).toBeFocused();
+    await expect(page.locator('.efs-announcer')).toHaveText(
+      new RegExp(`Connected as\\W*${name}\\W*\\.`),
+    );
+  };
   try {
     // inbox/ by Adam Back (anvil #6), opened by its own link: a folder's view includes its creator.
     await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save }) => {
@@ -79,7 +87,9 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
       .click(); // press-raw: a paragraph in the card, not a button: the card takes the click
     await expect(walletButton).toContainText(SATOSHI.name);
     await expect(page.locator('wa-dialog.efs-dev-accounts')).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    // Picked: that's the job done (James, 2026-12-13). The wallet dialog closes by itself, focus
+    // is back on the account button, and the account is said once, in the live region.
+    await pickedAs(SATOSHI.name);
     chain.step(
       "In inbox/ (Adam Back's): Connect with EFS dev accounts, labelled local-only; pick Satoshi",
     );
@@ -102,7 +112,8 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     await press(panel.locator('wa-button.efs-wallet-switch-persona'));
     await press(persona(ADAM.name));
     await expect(walletButton).toContainText(ADAM.name);
-    await page.keyboard.press('Escape');
+    // Switched: the same, no dialog left to dismiss.
+    await pickedAs(ADAM.name);
     // Satoshi's folder is now someone else's: named, not Adam's to change, and Adam (who owns
     // inbox/) may block it.
     const theirs = row(page, 'satoshi-notes');
