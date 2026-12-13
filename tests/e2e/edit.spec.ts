@@ -137,8 +137,21 @@ test('a reload mid-flight is settled from the ledger, wallet-free: Saved · conf
     // From the reload to Saved, the wallet was asked nothing at all (not only no second send).
     expect(chain.walletCalls.slice(before), 'no wallet request after the reload').toEqual([]);
     expect(sends(chain), 'the save was sent exactly once').toHaveLength(1);
-    await press(save(page, 'saved').locator('wa-button.efs-save-dismiss'));
-    await expect(page.locator('efs-saves-banner')).toHaveCount(0);
+    // A plain Saved goes by itself after 5 s (James, 2026-12-13), its clock stopped while a
+    // pointer is over it: 10 s with the mouse on it, still there; 5 s after it leaves, gone.
+    // The × still dismisses it at once (it is focusable, so its focus pauses the clock too).
+    const row = save(page, 'saved');
+    await expect(row.locator('wa-button.efs-save-dismiss')).toBeVisible();
+    await row.hover();
+    await page.clock.fastForward(10_000);
+    await expect(row, 'held while the pointer is over it').toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(4_000);
+    await expect(row, '4 s after the pointer left').toBeVisible();
+    await page.clock.fastForward(1_500);
+    await expect(page.locator('efs-saves-banner'), 'gone 5 s after the pointer left').toHaveCount(
+      0,
+    );
   } finally {
     await chain.finish();
   }

@@ -812,3 +812,49 @@ export function thrownOutcome(error: unknown): ThrownOutcome {
     ? { kind: 'again', outcome, sequenceId: fault.sequenceId }
     : { kind: 'again', outcome };
 }
+
+/**
+ * The one name a save is about, from its effect (the SDK's display data, no read): a new file or
+ * folder, a single entry moved or renamed (its new name), removed, restored, blocked or linked.
+ * Undefined for an edit (its effect names the file by id only), a save of several entries, a tag
+ * or a setting, and a save written before effects existed: then it is plain "Saved".
+ */
+export function savedName(effect: SequenceProgress['effect']): string | undefined {
+  const e = (effect ?? {}) as Record<string, unknown>;
+  const one = (list: unknown, key: string): string | undefined => {
+    if (!Array.isArray(list) || list.length !== 1) return undefined;
+    const name = (list[0] as Record<string, unknown>)[key];
+    return typeof name === 'string' && name !== '' ? name : undefined;
+  };
+  switch (effect?.kind) {
+    case 'files.create':
+    case 'files.createFolder':
+      return typeof e.name === 'string' && e.name !== '' ? e.name : undefined;
+    case 'files.move':
+      return one(e.moves, 'toName');
+    case 'files.remove':
+    case 'files.restore':
+    case 'files.hide':
+    case 'files.unhide':
+    case 'files.link':
+      return one(e.entries, 'name');
+    default:
+      return undefined;
+  }
+}
+
+/** How long a plain "Saved" stays before it goes by itself, while nobody points at or focuses it. */
+export const SAVED_STAYS_MS = 5_000;
+
+/**
+ * Whether a save's row is a plain success that goes by itself (James, 2026-12-13: "the Saved
+ * toasts never go away and don't actually show any useful information"): Saved, with nothing else
+ * to say or do. Anything else stays until dismissed: a save still confirming, one that needs the
+ * person, a failure, and a Saved row with a notice, an answer or a question on it.
+ */
+export function goesByItself(
+  outcome: SaveOutcome,
+  row: { readonly notices: number; readonly asked: boolean },
+): boolean {
+  return outcome.kind === 'saved' && row.notices === 0 && !row.asked;
+}

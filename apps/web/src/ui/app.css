@@ -1362,6 +1362,12 @@ efs-saves-banner {
   grid-area: text;
   block-size: 2lh;
   overflow: hidden;
+  /* A one-line message ("Saved") sits in the middle of its two lines, level with the row's icon,
+     which Web Awesome centres (James, 2026-12-13: "Saved" sat above its icon). Longer text starts
+     at the top as before (safe: never cut at its start). */
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
 
   & > p {
     margin: 0;

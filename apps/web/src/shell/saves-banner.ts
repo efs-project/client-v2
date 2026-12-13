@@ -29,10 +29,13 @@ import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
   finalityWait,
+  goesByItself,
   holderRow,
   isFault,
+  SAVED_STAYS_MS,
   type SaveAction,
   saveAction,
+  savedName,
   saveMessage,
   saveValues,
   sentTx,
@@ -117,6 +120,9 @@ export function describeSave(
     'network' in network ? network.network.definition.finalityMinutes : undefined,
   );
   if (wait) return t(wait.id, wait.values);
+  // Saved, and what: the name its effect gives, when it has one ("Saved hello.txt").
+  const name = outcome.kind === 'saved' ? savedName(p.effect) : undefined;
+  if (name !== undefined) return t('save.savedName', { name });
   return t(
     saveMessage(outcome),
     saveValues(outcome, shortAccount, (id) => chainName(network, id, t), translator.locale),
@@ -244,10 +250,75 @@ export class EfsSavesBanner extends EfsElement {
     if (height > 0 && height !== this.#rowBlock.get()) this.#rowBlock.set(height);
   }
 
+  /**
+   * Plain "Saved" rows go by themselves after SAVED_STAYS_MS (James, 2026-12-13), each with the
+   * time it has left. The clock stops while a pointer is over the notifications or focus is in
+   * them, as Web Awesome's toasts pause on hover and focus (WCAG 2.2.1), and while the tab is
+   * hidden (nobody has seen it yet). Web Awesome's own timer runs only inside a <wa-toast> (its
+   * startTimer is internal), which these rows don't use (docs/design/writes.md): so it is kept here,
+   * and each row's duration stays 0. Going is Dismiss: the session forgets the save.
+   */
+  #going = new Set<string>();
+  #clocks = new Map<string, { left: number; since?: number; timer?: number | undefined }>();
+  #pointer = false;
+  #focused = false;
+  #held = () => this.#pointer || this.#focused || document.visibilityState === 'hidden';
+  #onPointer = (event: PointerEvent) => {
+    if (
+      event.type === 'pointerenter' &&
+      event.pointerType !== 'mouse' &&
+      event.pointerType !== 'pen'
+    )
+      return;
+    this.#pointer = event.type === 'pointerenter';
+    this.#runClocks();
+  };
+  #onFocus = (event: FocusEvent) => {
+    this.#focused =
+      event.type === 'focusin' ||
+      (event.relatedTarget instanceof Node && this.contains(event.relatedTarget));
+    this.#runClocks();
+  };
+  #onVisibility = () => this.#runClocks();
+
+  /** Starts, stops and forgets each plain row's clock, as the rows and the pause state are now. */
+  #runClocks(): void {
+    const now = performance.now();
+    for (const [id, clock] of this.#clocks) {
+      if (this.#going.has(id)) continue;
+      if (clock.timer !== undefined) clearTimeout(clock.timer);
+      this.#clocks.delete(id);
+    }
+    for (const id of this.#going)
+      if (!this.#clocks.has(id)) this.#clocks.set(id, { left: SAVED_STAYS_MS });
+    const held = this.#held();
+    for (const [id, clock] of this.#clocks) {
+      if (held && clock.timer !== undefined) {
+        clearTimeout(clock.timer);
+        clock.left -= now - (clock.since ?? now);
+        clock.timer = undefined;
+      } else if (!held && clock.timer === undefined) {
+        clock.since = now;
+        clock.timer = window.setTimeout(
+          () => {
+            this.#clocks.delete(id);
+            this.saves.dismiss(id as Hex);
+          },
+          Math.max(0, clock.left),
+        );
+      }
+    }
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     this.#box?.observe(this, { box: 'border-box' });
     addEventListener('resize', this.#onResize);
+    this.addEventListener('pointerenter', this.#onPointer);
+    this.addEventListener('pointerleave', this.#onPointer);
+    this.addEventListener('focusin', this.#onFocus);
+    this.addEventListener('focusout', this.#onFocus);
+    document.addEventListener('visibilitychange', this.#onVisibility);
   }
 
   override updated(): void {
@@ -257,6 +328,7 @@ export class EfsSavesBanner extends EfsElement {
     }
     // A row's size can change with no change of this element's (inside the scroller): observed.
     for (const row of this.querySelectorAll('wa-toast-item')) this.#box?.observe(row);
+    this.#runClocks();
   }
 
   override disconnectedCallback(): void {
@@ -265,6 +337,14 @@ export class EfsSavesBanner extends EfsElement {
     this.#box?.disconnect();
     removeEventListener('resize', this.#onResize);
     document.documentElement.style.removeProperty(SAVES_INSET);
+    this.removeEventListener('pointerenter', this.#onPointer);
+    this.removeEventListener('pointerleave', this.#onPointer);
+    this.removeEventListener('focusin', this.#onFocus);
+    this.removeEventListener('focusout', this.#onFocus);
+    document.removeEventListener('visibilitychange', this.#onVisibility);
+    for (const clock of this.#clocks.values())
+      if (clock.timer !== undefined) clearTimeout(clock.timer);
+    this.#clocks.clear();
   }
 
   /**
@@ -551,6 +631,18 @@ export class EfsSavesBanner extends EfsElement {
     // Nothing is in flight in these states, so stopping is allowed (the SDK refuses otherwise).
     // A funds refusal is in flight too (Send again resends it): the SDK refuses to stop it.
     const canStop = !done && !settling && outcome.kind !== 'abandoned' && outcome.kind !== 'funds';
+    // Saved with nothing more to say or ask: it goes by itself (#runClocks).
+    const asked =
+      notice !== undefined ||
+      answered !== undefined ||
+      approving !== undefined ||
+      holder !== undefined ||
+      damaged ||
+      standing !== undefined ||
+      action !== undefined ||
+      this.#checkingChain.get() === p.sequenceId.toLowerCase();
+    if (goesByItself(outcome, { notices: noticeLines(p.notices).length, asked }))
+      this.#going.add(p.sequenceId);
     return html`<wa-toast-item
       variant=${variant}
       size="s"
@@ -706,6 +798,7 @@ export class EfsSavesBanner extends EfsElement {
   }
 
   override render() {
+    this.#going = new Set();
     const t = this.translator.t.bind(this.translator);
     const s = this.saves.state.get();
     if (s.status === 'LOAD_FAILED') {
