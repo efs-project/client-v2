@@ -2593,7 +2593,7 @@ test("At your own address: writes need no notice; Block someone else's entry the
     });
     await openRoot(page, chain);
     await goTo(page, `#/${six}`);
-    await expect(row(page, 'spam.txt').locator('.efs-entry-whose')).toHaveText(/0x.+'s/);
+    await expect(row(page, 'spam.txt').locator('.efs-entry-whose')).toHaveText(/0x[\s\S]+'s/);
     await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('notes');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
@@ -2668,7 +2668,7 @@ test('At your own address: Block works on a junk entry too, one that points at n
     await goTo(page, `#/${six}`);
     const junk = row(page, 'junk.bin');
     await expect(junk).toHaveAttribute('data-kind', 'other');
-    await expect(junk.locator('.efs-entry-whose')).toHaveText(/0x.+'s/);
+    await expect(junk.locator('.efs-entry-whose')).toHaveText(/0x[\s\S]+'s/);
     await press(junk.locator('wa-button.efs-entry-block'));
     await expect(dialog(page)).toContainText(
       /Block\W+junk\.bin\W+by\W+Satoshi Nakamoto · 0x.+here/,

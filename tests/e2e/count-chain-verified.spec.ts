@@ -449,7 +449,11 @@ test('the same poll with no code at the counter (before the deploy) is not "Veri
     // Nothing to retry or connect for until the counter is there (the asker's "Remove from my
     // view" is the view's, not the poll's).
     // By role, as before the view control: a hidden control (the thread's) isn't one to press.
-    await expect(poll(page).locator('wa-button:visible')).toHaveCount(0);
+    // Not inside a closed wa-details: WebKit gives its slotted content a box, so Playwright counts
+    // it visible, though nothing of it is drawn.
+    await expect(
+      poll(page).locator('wa-button:not(wa-details:not([open]) wa-button):visible'),
+    ).toHaveCount(0);
     await press(poll(page).locator('wa-details.efs-poll-about > [slot="summary"]'));
     await expect(poll(page).getByRole('button', { name: /from my view/ })).toHaveCount(1);
     await expect(poll(page).locator('.efs-poll-who')).toHaveText(
