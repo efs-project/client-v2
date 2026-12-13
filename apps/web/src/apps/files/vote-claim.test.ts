@@ -4,13 +4,17 @@ import {
   attemptId,
   type ClaimBackend,
   type ClaimsBefore,
+  type CountedClaim,
   chainWentBack,
   claimedAlready,
   claimKey,
   claimMismatch,
   claimStore,
+  countedAboveHead,
   entryRaw,
   entryState,
+  mayMark,
+  mayTake,
   refusedClear,
   seenClaim,
   seenTarget,
@@ -34,10 +38,12 @@ function fakeOrigin() {
     async readAll() {
       return o.down ?? new Map(items);
     },
-    async writeIf(key, ok, next) {
+    async writeIf(key, change) {
       if (o.down) return o.down;
-      if (!ok(items.get(key))) return 'refused';
+      const decided = change(items.get(key));
+      if (decided === undefined) return 'refused';
       if (o.writes === 'abort') return 'failed';
+      const { next } = decided;
       if (next === undefined) items.delete(key);
       else items.set(key, next);
       return 'done';
@@ -114,14 +120,14 @@ describe('claimStore', () => {
     const origin = fakeOrigin();
     const a = await ready(origin.tab());
     const b = await ready(origin.tab());
-    expect(await a.take(KEY, CLAIM)).toBe('taken');
-    expect(await b.take(KEY, { ...CLAIM, id: 'b1' })).toBe('held');
+    expect(await a.take(KEY, CLAIM, undefined)).toBe('taken');
+    expect(await b.take(KEY, { ...CLAIM, id: 'b1' }, undefined)).toBe('held');
     expect(b.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
     // The loser's attempt is never stored.
     expect(origin.items.get(KEY)).toBe(entryRaw(CLAIM));
     // Another account is not locked by it, and its record leaves this one alone.
     const other = claimKey(31337, '0xc0ffee', '0xab', '0x02');
-    expect(await b.take(other, { ...CLAIM, id: 'b2' })).toBe('taken');
+    expect(await b.take(other, { ...CLAIM, id: 'b2' }, undefined)).toBe('taken');
     expect(a.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
   });
   it('an unreadable record locks its own key only', async () => {
@@ -131,7 +137,7 @@ describe('claimStore', () => {
     const other = claimKey(31337, '0xc0ffee', '0xab', '0x02');
     expect(a.read(KEY)).toEqual({ kind: 'unreadable', raw: '{' });
     expect(a.read(other)).toEqual({ kind: 'none' });
-    expect(await a.take(other, CLAIM)).toBe('taken');
+    expect(await a.take(other, CLAIM, undefined)).toBe('taken');
   });
   it("a tab hears another tab's take (a message carrying nothing) and shows it", async () => {
     const origin = fakeOrigin();
@@ -141,7 +147,7 @@ describe('claimStore', () => {
     const mineToo: boolean[] = [];
     b.subscribe((before, mine) => heard.push([before, mine]), new AbortController().signal);
     a.subscribe((_, mine) => mineToo.push(mine), new AbortController().signal);
-    await a.take(KEY, CLAIM);
+    await a.take(KEY, CLAIM, undefined);
     await vi.waitFor(() => expect(b.read(KEY)).toEqual({ kind: 'held', claim: CLAIM }));
     // What was shown before the change is passed along; it was another tab's write.
     expect(heard.at(-1)?.[0](KEY)).toEqual({ kind: 'none' });
@@ -159,7 +165,7 @@ describe('claimStore', () => {
       origin.o.down = down;
       await a.refresh();
       expect(a.read(KEY)).toEqual({ kind: 'unknown', why: down });
-      expect(await a.take(KEY, CLAIM)).toBe(down);
+      expect(await a.take(KEY, CLAIM, undefined)).toBe(down);
       expect(origin.items.has(KEY)).toBe(false);
     }
   });
@@ -168,7 +174,7 @@ describe('claimStore', () => {
     const a = await ready(origin.tab());
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     origin.o.writes = 'abort';
-    expect(await a.take(KEY, CLAIM)).toBe('failed');
+    expect(await a.take(KEY, CLAIM, undefined)).toBe('failed');
     expect(origin.items.has(KEY)).toBe(false);
     origin.items.set(KEY, entryRaw(CLAIM));
     expect(await a.mark(KEY, 'a1', { ...CLAIM, status: 'sent' })).toBe(false);
@@ -182,20 +188,20 @@ describe('claimStore', () => {
     origin.items.set(KEY, 'not json');
     const a = await ready(origin.tab());
     expect(a.read(KEY)).toEqual({ kind: 'unreadable', raw: 'not json' });
-    expect(await a.take(KEY, CLAIM)).toBe('held');
+    expect(await a.take(KEY, CLAIM, undefined)).toBe('held');
     // An attempt's own clear can't remove what it can't read, nor can another unreadable value's.
     expect(await a.clear(KEY, 'a1')).toBe(false);
     expect(await a.clear(KEY, { raw: 'not json either' })).toBe(false);
     expect(await a.clear(KEY, { raw: 'not json' })).toBe(true);
     expect(origin.items.has(KEY)).toBe(false);
-    expect(await a.take(KEY, CLAIM)).toBe('taken');
+    expect(await a.take(KEY, CLAIM, undefined)).toBe('taken');
   });
   it('mark and clear apply only to the attempt that still holds the record', async () => {
     const origin = fakeOrigin();
     const a = await ready(origin.tab());
     expect(await a.mark(KEY, 'a1', { ...CLAIM, status: 'sent', hash: '0x12' })).toBe(false);
     expect(a.read(KEY)).toEqual({ kind: 'none' });
-    await a.take(KEY, CLAIM);
+    await a.take(KEY, CLAIM, undefined);
     expect(await a.mark(KEY, 'zz', { ...CLAIM, status: 'sent' })).toBe(false);
     expect(await a.mark(KEY, 'a1', { ...CLAIM, status: 'sent', hash: '0x12' })).toBe(true);
     expect(a.read(KEY)).toMatchObject({
@@ -211,10 +217,10 @@ describe('claimStore', () => {
     const a = await ready(origin.tab());
     const b = await ready(origin.tab());
     const asked = { ...CLAIM, id: 'tab-a' };
-    expect(await a.take(KEY, asked)).toBe('taken');
+    expect(await a.take(KEY, asked, undefined)).toBe('taken');
     expect(await b.clear(KEY, 'tab-a')).toBe(true);
     const newer = { ...CLAIM, id: 'tab-b', at: 2 };
-    expect(await b.take(KEY, newer)).toBe('taken');
+    expect(await b.take(KEY, newer, undefined)).toBe('taken');
     expect(await a.clear(KEY, 'tab-a')).toBe(false);
     expect(await a.mark(KEY, 'tab-a', { ...asked, status: 'sent', hash: '0x1' })).toBe(false);
     expect(b.read(KEY)).toEqual({ kind: 'held', claim: newer });
@@ -224,7 +230,7 @@ describe('claimStore', () => {
 describe('the recovery clears only the entry the person saw', () => {
   it('unchanged at confirm: the seen attempt is cleared', async () => {
     const a = await ready(fakeOrigin().tab());
-    await a.take(KEY, CLAIM);
+    await a.take(KEY, CLAIM, undefined);
     const seen = seenClaim(KEY, a.read(KEY));
     expect(seen).toEqual({ key: KEY, id: 'a1', status: 'asked', hash: undefined });
     if (!seen) return;
@@ -236,12 +242,12 @@ describe('the recovery clears only the entry the person saw', () => {
     const origin = fakeOrigin();
     const a = await ready(origin.tab());
     const b = await ready(origin.tab());
-    await a.take(KEY, CLAIM);
+    await a.take(KEY, CLAIM, undefined);
     const seen = seenClaim(KEY, a.read(KEY));
     if (!seen) throw new Error('nothing seen');
     await a.clear(KEY, 'a1');
     const newer = { ...CLAIM, id: 'b1', at: 2 };
-    await b.take(KEY, newer);
+    await b.take(KEY, newer, undefined);
     // Even before A has heard of it, its clear is decided by the record, not its copy.
     expect(await a.clear(KEY, seenTarget(seen))).toBe(false);
     expect(b.read(KEY)).toEqual({ kind: 'held', claim: newer });
@@ -276,7 +282,7 @@ describe('the recovery clears only the entry the person saw', () => {
     const origin = fakeOrigin();
     const a = await ready(origin.tab());
     const b = await ready(origin.tab());
-    await b.take(KEY, CLAIM);
+    await b.take(KEY, CLAIM, undefined);
     await a.refresh();
     const seen = seenClaim(KEY, a.read(KEY));
     if (!seen) throw new Error('nothing seen');
@@ -290,7 +296,7 @@ describe('the recovery clears only the entry the person saw', () => {
   });
   it('the automatic settlement (a matching read-back) still clears by attempt id alone', async () => {
     const a = await ready(fakeOrigin().tab());
-    await a.take(KEY, CLAIM);
+    await a.take(KEY, CLAIM, undefined);
     await a.mark(KEY, 'a1', { ...CLAIM, status: 'sent', hash: '0xabc' });
     expect(await a.clear(KEY, 'a1')).toBe(true);
   });
@@ -300,7 +306,7 @@ describe('a refused recovery clear is said, not closed silently', () => {
   it('the store aborting the clear: not cleared, logged, and refusedClear says failed', async () => {
     const origin = fakeOrigin();
     const a = await ready(origin.tab());
-    await a.take(KEY, CLAIM);
+    await a.take(KEY, CLAIM, undefined);
     const seen = seenClaim(KEY, a.read(KEY));
     if (!seen) throw new Error('nothing seen');
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -345,7 +351,7 @@ describe('claimedAlready: the early look before a network switch', () => {
     expect(claimedAlready(undefined, KEY)).toBe(false);
     const a = await ready(fakeOrigin().tab());
     expect(claimedAlready(a, KEY)).toBe(false);
-    await a.take(KEY, CLAIM);
+    await a.take(KEY, CLAIM, undefined);
     expect(claimedAlready(a, KEY)).toBe(true);
   });
 });
@@ -356,5 +362,160 @@ describe('chainWentBack: the head below a block already seen before the vote was
     expect(chainWentBack(CLAIM, 150n)).toBe(false);
     expect(chainWentBack(CLAIM, 99n)).toBe(true);
     expect(chainWentBack(CLAIM, 3n)).toBe(true);
+  });
+});
+
+describe('the settlement record: counted(N)', () => {
+  const counted = (n: string, id = 'a1'): CountedClaim => ({
+    ...CLAIM,
+    id,
+    status: 'counted',
+    counted: n,
+  });
+  it('parses; a counted record without a decimal block, or a claim with one, is unreadable', () => {
+    expect(entryState(entryRaw(counted('120')))).toEqual({
+      kind: 'counted',
+      claim: counted('120'),
+    });
+    for (const bad of [
+      { ...CLAIM, status: 'counted' },
+      { ...CLAIM, status: 'counted', counted: 120 },
+      { ...CLAIM, status: 'counted', counted: '0x78' },
+      { ...CLAIM, counted: '120' },
+    ]) {
+      const raw = JSON.stringify(bad);
+      expect(entryState(raw)).toEqual({ kind: 'unreadable', raw });
+    }
+  });
+  it("an older build's parser (asked or sent only) reads a counted record as unreadable", () => {
+    // parseClaim before this change, verbatim in its condition: status must be asked or sent.
+    const old = (raw: string) => {
+      const c = JSON.parse(raw) as { status?: unknown };
+      return c.status === 'asked' || c.status === 'sent' ? 'held' : 'unreadable';
+    };
+    expect(old(entryRaw(counted('120')))).toBe('unreadable');
+  });
+  it('mayTake: none or counted at or below the basis take; above it, or no basis, is behind', () => {
+    expect(mayTake({ kind: 'none' }, undefined)).toBe('take');
+    expect(mayTake({ kind: 'counted', claim: counted('120') }, 120n)).toBe('take');
+    expect(mayTake({ kind: 'counted', claim: counted('120') }, 119n)).toBe('behind');
+    expect(mayTake({ kind: 'counted', claim: counted('120') }, undefined)).toBe('behind');
+    expect(mayTake({ kind: 'held', claim: CLAIM }, 10_000n)).toBe('held');
+    expect(mayTake({ kind: 'unreadable', raw: '{' }, 10_000n)).toBe('held');
+    expect(mayTake({ kind: 'unknown', why: 'loading' }, 10_000n)).toBe('held');
+  });
+  it('settle: only the attempt still held becomes counted; another is left alone; larger N kept', async () => {
+    const origin = fakeOrigin();
+    const a = await ready(origin.tab());
+    expect(await a.settle(KEY, 'a1', 120n)).toBe(false);
+    expect(origin.items.has(KEY)).toBe(false);
+    await a.take(KEY, CLAIM, undefined);
+    expect(await a.settle(KEY, 'zz', 120n)).toBe(false);
+    expect(a.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+    expect(await a.settle(KEY, 'a1', 120n)).toBe(true);
+    expect(a.read(KEY)).toEqual({ kind: 'counted', claim: counted('120') });
+    // A later read-back at a smaller block never lowers it; a larger one raises it.
+    expect(await a.settle(KEY, 'a1', 110n)).toBe(false);
+    expect(a.read(KEY)).toEqual({ kind: 'counted', claim: counted('120') });
+    expect(await a.settle(KEY, 'a1', 130n)).toBe(true);
+    expect(a.read(KEY)).toEqual({ kind: 'counted', claim: counted('130') });
+    // A counted record is no claim: never "already claimed", never a mismatch.
+    expect(claimedAlready(a, KEY)).toBe(false);
+    expect(claimMismatch('a1', a.read(KEY))).toBe(false);
+    expect(claimMismatch('other', a.read(KEY))).toBe(false);
+    // An attempt's automatic clear (NOT_SENT, REVERTED) never removes it.
+    expect(await a.clear(KEY, 'a1')).toBe(false);
+  });
+  it('the race: B read below N, A settles, B takes: behind, nothing written', async () => {
+    const origin = fakeOrigin();
+    const a = await ready(origin.tab());
+    const b = await ready(origin.tab());
+    await a.take(KEY, CLAIM, 100n);
+    await a.settle(KEY, 'a1', 120n);
+    const mine = { ...CLAIM, id: 'b1', choice: 1 };
+    expect(await b.take(KEY, mine, 119n)).toBe('behind');
+    expect(await b.take(KEY, mine, undefined)).toBe('behind');
+    expect(entryState(origin.items.get(KEY))).toEqual({ kind: 'counted', claim: counted('120') });
+    // At or past N: taken over (a real change of vote).
+    expect(await b.take(KEY, mine, 120n)).toBe('taken');
+    expect(b.read(KEY)).toEqual({ kind: 'held', claim: mine });
+  });
+  it('the recovery removes a counted record exactly as it was shown', async () => {
+    const origin = fakeOrigin();
+    const a = await ready(origin.tab());
+    await a.take(KEY, CLAIM, undefined);
+    await a.settle(KEY, 'a1', 120n);
+    const seen = seenClaim(KEY, a.read(KEY));
+    expect(seen).toMatchObject({ id: 'a1', status: 'counted', counted: '120' });
+    if (!seen) throw new Error('seen');
+    await a.settle(KEY, 'a1', 121n);
+    expect(stillSeen(seen, KEY, a.read(KEY))).toBe(false);
+    expect(await a.clear(KEY, seenTarget(seen))).toBe(false);
+    const now = seenClaim(KEY, a.read(KEY));
+    if (!now) throw new Error('now');
+    expect(await a.clear(KEY, seenTarget(now))).toBe(true);
+    expect(origin.items.has(KEY)).toBe(false);
+  });
+  it('countedAboveHead: the head below the counted block (a reset)', () => {
+    expect(countedAboveHead(counted('120'), 119n)).toBe(true);
+    expect(countedAboveHead(counted('120'), 120n)).toBe(false);
+  });
+});
+
+describe('mark: a hash is written once per attempt (Codex 2026-12-13)', () => {
+  const sent = (hash?: string): VoteClaim => ({
+    ...CLAIM,
+    status: 'sent',
+    ...(hash ? { hash } : {}),
+  });
+  it('a hash, then a late mark with none: refused, logged, the hash kept', async () => {
+    const origin = fakeOrigin();
+    const a = await ready(origin.tab());
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await a.take(KEY, CLAIM, undefined);
+    expect(await a.mark(KEY, 'a1', sent('0x12'))).toBe(true);
+    expect(await a.mark(KEY, 'a1', sent())).toBe(false);
+    expect(a.read(KEY)).toEqual({ kind: 'held', claim: sent('0x12') });
+    expect(error).toHaveBeenCalledWith(
+      'efs-vote-claim: attempt a1 already has its hash; a late mark is refused',
+    );
+    error.mockRestore();
+  });
+  it('a hash, then a different hash: refused, the first kept', async () => {
+    const origin = fakeOrigin();
+    const a = await ready(origin.tab());
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await a.take(KEY, CLAIM, undefined);
+    await a.mark(KEY, 'a1', sent('0x12'));
+    expect(await a.mark(KEY, 'a1', sent('0x34'))).toBe(false);
+    expect(a.read(KEY)).toEqual({ kind: 'held', claim: sent('0x12') });
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+  it('the same hash again: allowed (idempotent)', async () => {
+    const origin = fakeOrigin();
+    const a = await ready(origin.tab());
+    await a.take(KEY, CLAIM, undefined);
+    await a.mark(KEY, 'a1', sent('0x12'));
+    expect(await a.mark(KEY, 'a1', sent('0x12'))).toBe(true);
+    expect(a.read(KEY)).toEqual({ kind: 'held', claim: sent('0x12') });
+  });
+  it('no hash, then a hash: allowed', async () => {
+    const origin = fakeOrigin();
+    const a = await ready(origin.tab());
+    await a.take(KEY, CLAIM, undefined);
+    expect(await a.mark(KEY, 'a1', sent())).toBe(true);
+    expect(await a.mark(KEY, 'a1', sent('0x12'))).toBe(true);
+    expect(a.read(KEY)).toEqual({ kind: 'held', claim: sent('0x12') });
+  });
+  it('mayMark: another attempt, or a counted record, is never marked', () => {
+    expect(mayMark({ kind: 'held', claim: { ...CLAIM, id: 'zz' } }, 'a1', sent('0x1'))).toBe(false);
+    expect(
+      mayMark(
+        { kind: 'counted', claim: { ...CLAIM, status: 'counted', counted: '5' } },
+        'a1',
+        sent(),
+      ),
+    ).toBe(false);
   });
 });

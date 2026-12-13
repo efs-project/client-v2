@@ -804,6 +804,7 @@
   "files.poll.claimFailed": "Nothing was sent. This browser wouldn't let the page note the vote before asking your wallet, and without that note the same vote could be paid for twice. Allow this site to store data, then try again.",
   "files.poll.claimNoStore": "Nothing was sent. This browser gives the page no storage (IndexedDB) to note the vote before asking your wallet, and without that note the same vote could be paid for twice. Use an up-to-date browser that lets this site store data to vote.",
   "files.poll.claimBlocked": "Nothing was sent. Another tab of this site, opened from an older version, is holding the page's storage, so the vote couldn't be noted before asking your wallet. Close or reload this site's other tabs, then try again.",
+  "files.poll.claimBehind": "Nothing was sent. This browser has already seen a vote of yours on this poll counted, at a newer block than your network connection shows yet. Wait a moment, then refresh to vote.",
   "files.poll.claimSlow": "Nothing was sent. This browser's storage didn't answer in time, so the vote couldn't be noted before asking your wallet. Try again.",
   "files.poll.claimChecking": "Checking whether a vote from this browser is already on its way…",
   "files.poll.claimStoreDown": "Voting is paused here: the page can't read its note of votes this browser has asked your wallet for, and without it the same vote could be paid for twice. Check again, or reload the page.",

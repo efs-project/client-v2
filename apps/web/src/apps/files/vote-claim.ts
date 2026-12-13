@@ -46,6 +46,7 @@
 // (tests/e2e/locks-storage.spec.ts). The claim's old localStorage key is removed once, unread.
 
 import {
+  type Change,
   CLAIM_DB,
   openClaimDb,
   readAllClaims,
@@ -75,9 +76,27 @@ export interface VoteClaim {
   readonly floor: string;
 }
 
+/**
+ * A vote this browser saw counted (the settlement record, PM 2026-12-13): the attempt's record
+ * after its read-back, with `counted`, a COUNT-chain block at which the vote is included (the
+ * read-back's own basis; never the floor, never a head estimate). It locks nothing; a take must rest
+ * on a read at or past that block (claimStore take). A build before it reads it as unreadable
+ * (parseClaim there knows only asked and sent): it fails closed.
+ */
+export interface CountedClaim extends Omit<VoteClaim, 'status'> {
+  readonly status: 'counted';
+  /** The count-chain block (decimal) at which this browser saw the vote included. */
+  readonly counted: string;
+}
+
+/** Any record this build reads. */
+export type StoredClaim = VoteClaim | CountedClaim;
+
 export type ClaimState =
   | { readonly kind: 'none' }
   | { readonly kind: 'held'; readonly claim: VoteClaim }
+  /** A vote seen counted: locks nothing; a take needs a read at or past its block. */
+  | { readonly kind: 'counted'; readonly claim: CountedClaim }
   /**
    * Something is stored for it that this page can't read: a claim. `raw` is the record as read:
    * two unreadable values are the same only when it is identical.
@@ -93,16 +112,20 @@ export type { Unavailable } from './claim-db.ts';
 
 /**
  * A take's answer. Only `taken` may send. `held`: a claim is there already (or unreadable).
- * `failed`: the transaction aborted or erred (nothing was taken). `missing`, `blocked`, `timeout`:
- * the store couldn't be opened (no IndexedDB; an older tab holds it; no answer in time).
+ * `behind`: this browser saw a vote counted at a block above the read the take rests on (or the
+ * read has no count basis): the person's node hasn't caught up; check again. `failed`: the
+ * transaction aborted or erred (nothing was taken). `missing`, `blocked`, `timeout`: the store
+ * couldn't be opened (no IndexedDB; an older tab holds it; no answer in time).
  */
-export type TakeResult = 'taken' | 'held' | 'failed' | Exclude<Unavailable, 'failed'>;
+export type TakeResult = 'taken' | 'held' | 'behind' | 'failed' | Exclude<Unavailable, 'failed'>;
 
 /** What the person was shown of an attempt: its id, its status, and its hash if it had one. */
 export interface Observed {
   readonly id: string;
-  readonly status: VoteClaim['status'];
+  readonly status: StoredClaim['status'];
   readonly hash: string | undefined;
+  /** A counted record's block, as shown. */
+  readonly counted?: string | undefined;
 }
 
 /**
@@ -125,17 +148,34 @@ export type ClearTarget = string | Observed | { readonly raw: string };
 export function seenClaim(key: string, state: ClaimState): SeenClaim | undefined {
   if (state.kind === 'held')
     return { key, id: state.claim.id, status: state.claim.status, hash: state.claim.hash };
+  if (state.kind === 'counted')
+    return {
+      key,
+      id: state.claim.id,
+      status: 'counted',
+      hash: state.claim.hash,
+      counted: state.claim.counted,
+    };
   return state.kind === 'unreadable' ? { key, id: null, raw: state.raw } : undefined;
 }
 
 /** The clear that removes exactly the entry seen, as it was seen. */
 export const seenTarget = (seen: SeenClaim): ClearTarget =>
-  seen.id === null ? { raw: seen.raw } : { id: seen.id, status: seen.status, hash: seen.hash };
+  seen.id === null
+    ? { raw: seen.raw }
+    : { id: seen.id, status: seen.status, hash: seen.hash, counted: seen.counted };
 
 /** Whether `state` is the entry `target` names: that attempt (as shown), or that exact value. */
 function isTarget(target: ClearTarget, state: ClaimState): boolean {
   if (typeof target === 'string') return state.kind === 'held' && state.claim.id === target;
   if ('raw' in target) return state.kind === 'unreadable' && state.raw === target.raw;
+  if (state.kind === 'counted')
+    return (
+      state.claim.id === target.id &&
+      target.status === 'counted' &&
+      state.claim.hash === target.hash &&
+      state.claim.counted === target.counted
+    );
   return (
     state.kind === 'held' &&
     state.claim.id === target.id &&
@@ -199,6 +239,14 @@ export function chainWentBack(claim: Pick<VoteClaim, 'floor'>, head: bigint): bo
   return head < BigInt(claim.floor) - 1n;
 }
 
+/**
+ * Whether the count chain's head is below the block at which this browser saw the vote counted:
+ * only a reset does that (poll.ts treats it as a claim above the head on a test network: said, and
+ * the person's recovery deletes it). Never a reason to clear by itself.
+ */
+export const countedAboveHead = (claim: CountedClaim, head: bigint): boolean =>
+  head < BigInt(claim.counted);
+
 export function claimKey(chainId: number, counter: string, pollId: string, voter: string): string {
   return `${chainId}:${counter.toLowerCase()}:${pollId.toLowerCase()}:${voter.toLowerCase()}`;
 }
@@ -210,7 +258,7 @@ export function attemptId(fill: (bytes: Uint8Array<ArrayBuffer>) => unknown): st
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function parseClaim(value: unknown): VoteClaim | undefined {
+function parseClaim(value: unknown): StoredClaim | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const c = value as Record<string, unknown>;
   const choiceOk =
@@ -221,22 +269,27 @@ function parseClaim(value: unknown): VoteClaim | undefined {
     typeof c.id !== 'string' ||
     c.id === '' ||
     typeof c.at !== 'number' ||
-    (c.status !== 'asked' && c.status !== 'sent') ||
+    (c.status !== 'asked' && c.status !== 'sent' && c.status !== 'counted') ||
+    (c.status === 'counted'
+      ? typeof c.counted !== 'string' || !/^\d+$/.test(c.counted)
+      : c.counted !== undefined) ||
     (c.hash !== undefined && typeof c.hash !== 'string') ||
     !choiceOk ||
     typeof c.floor !== 'string' ||
     !/^\d+$/.test(c.floor)
   )
     return undefined;
-  return {
+  const base = {
     v: VERSION,
     id: c.id,
     at: c.at,
-    status: c.status,
     ...(typeof c.hash === 'string' ? { hash: c.hash } : {}),
     choice: c.choice as number | 'retract',
     floor: c.floor,
-  };
+  } as const;
+  return c.status === 'counted'
+    ? { ...base, status: 'counted', counted: c.counted as string }
+    : { ...base, status: c.status };
 }
 
 /** One stored record (undefined: none), as a claim state. */
@@ -249,11 +302,46 @@ export function entryState(raw: string | undefined): ClaimState {
     return { kind: 'unreadable', raw };
   }
   const claim = parseClaim(value);
-  return claim ? { kind: 'held', claim } : { kind: 'unreadable', raw };
+  if (!claim) return { kind: 'unreadable', raw };
+  return claim.status === 'counted' ? { kind: 'counted', claim } : { kind: 'held', claim };
 }
 
 /** The record stored for a claim. */
-export const entryRaw = (claim: VoteClaim): string => JSON.stringify(claim);
+export const entryRaw = (claim: StoredClaim): string => JSON.stringify(claim);
+
+/**
+ * Whether a take resting on a read at count block `basis` may take over `state` (in the take's own
+ * transaction): nothing there, or a vote seen counted at a block the read has reached. `held` (a
+ * claim, or an unreadable record) and `behind` (counted above the read, or no basis) refuse.
+ */
+export function mayTake(state: ClaimState, basis: bigint | undefined): 'take' | 'held' | 'behind' {
+  if (state.kind === 'none') return 'take';
+  if (state.kind !== 'counted') return 'held';
+  return basis !== undefined && BigInt(state.claim.counted) <= basis ? 'take' : 'behind';
+}
+
+/**
+ * What settling attempt `id` at count block `block` writes over `state`, or undefined: only the
+ * record still holding that attempt becomes counted at `block`; that attempt's counted record keeps
+ * the larger block; any other record is left alone.
+ */
+export function settled(state: ClaimState, id: string, block: bigint): CountedClaim | undefined {
+  if (state.kind === 'held' && state.claim.id === id)
+    return { ...state.claim, status: 'counted', counted: block.toString() };
+  if (state.kind === 'counted' && state.claim.id === id && BigInt(state.claim.counted) < block)
+    return { ...state.claim, counted: block.toString() };
+  return undefined;
+}
+
+/**
+ * Whether marking attempt `id` with `next` may replace `state`: only while the record holds that
+ * attempt, and a hash is written once (Codex 2026-12-13): a late mark never replaces a stored hash
+ * with another or with none. The same hash again is allowed.
+ */
+export function mayMark(state: ClaimState, id: string, next: VoteClaim): boolean {
+  if (state.kind !== 'held' || state.claim.id !== id) return false;
+  return state.claim.hash === undefined || next.hash === state.claim.hash;
+}
 
 /**
  * What the store holds, as the claims need it: every record (one readonly transaction), and one
@@ -264,8 +352,7 @@ export interface ClaimBackend {
   readAll(): Promise<ReadonlyMap<string, string> | Unavailable>;
   writeIf(
     key: string,
-    ok: (current: string | undefined) => boolean,
-    next: string | undefined,
+    change: Change,
     durability: 'strict' | 'default',
   ): Promise<WriteResult | Unavailable>;
 }
@@ -286,11 +373,21 @@ export interface ClaimStore {
   refresh(): Promise<void>;
   /**
    * Takes the claim before the wallet is asked, in one transaction: `taken` only once it has
-   * completed with this attempt's record written. Only `taken` may send.
+   * completed with this attempt's record written. `basis` is the COUNT-chain block of the fresh
+   * read the send just judged (undefined: it had none); a vote seen counted above it refuses
+   * (`behind`). Only `taken` may send.
    */
-  take(key: string, claim: VoteClaim): Promise<TakeResult>;
-  /** Replaces the claim only while it still holds attempt `id`; true once that has completed. */
+  take(key: string, claim: VoteClaim, basis: bigint | undefined): Promise<TakeResult>;
+  /**
+   * Replaces the claim only while it still holds attempt `id`, and never changes a hash already
+   * stored (mayMark); true once that has completed. A refused hash change is logged.
+   */
   mark(key: string, id: string, next: VoteClaim): Promise<boolean>;
+  /**
+   * The vote read back as counted at count block `block`: attempt `id`'s record becomes counted
+   * there, in one transaction (settled); true once that has completed.
+   */
+  settle(key: string, id: string, block: bigint): Promise<boolean>;
   /**
    * Removes the claim only while it is still `target`: attempt id `target`, that attempt exactly
    * as shown, or (`{ raw }`, the person's recovery of a value that can't be read) that exact
@@ -328,35 +425,74 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
     signal?.post();
     await refresh(true);
   };
+  /** One conditional write: `decide` gets the record as the transaction read it. */
   const write = async (
     key: string,
-    ok: (state: ClaimState) => boolean,
-    next: string | undefined,
+    decide: (state: ClaimState) => { readonly next: string | undefined } | undefined,
     durability: 'strict' | 'default',
   ): Promise<WriteResult | Unavailable> => {
-    const r = await backend.writeIf(key, (raw) => ok(entryState(raw)), next, durability);
+    const r = await backend.writeIf(key, (raw) => decide(entryState(raw)), durability);
     if (r === 'done') await wrote();
     else if (r !== 'refused') console.error(`efs-vote-claim: the store refused the write (${r})`);
     // Refused: the record isn't what this tab showed: the copy is read again.
     if (r === 'refused') await refresh();
     return r;
   };
-  const holds = (id: string) => (s: ClaimState) => s.kind === 'held' && s.claim.id === id;
   return {
     read(key) {
       if (!started) void refresh();
       return stateIn(copy, key);
     },
     refresh: () => refresh(),
-    async take(key, claim) {
-      const r = await write(key, (s) => s.kind === 'none', entryRaw(claim), 'strict');
-      return r === 'done' ? 'taken' : r === 'refused' ? 'held' : r;
+    async take(key, claim, basis) {
+      // Why it was refused, as the transaction read it.
+      let refused: 'held' | 'behind' = 'held';
+      const r = await write(
+        key,
+        (s) => {
+          const may = mayTake(s, basis);
+          if (may === 'take') return { next: entryRaw(claim) };
+          refused = may;
+          return undefined;
+        },
+        'strict',
+      );
+      return r === 'done' ? 'taken' : r === 'refused' ? refused : r;
     },
     async mark(key, id, next) {
-      return (await write(key, holds(id), entryRaw(next), 'strict')) === 'done';
+      let hashChange = false;
+      const r = await write(
+        key,
+        (s) => {
+          if (mayMark(s, id, next)) return { next: entryRaw(next) };
+          hashChange = s.kind === 'held' && s.claim.id === id;
+          return undefined;
+        },
+        'strict',
+      );
+      if (hashChange)
+        console.error(`efs-vote-claim: attempt ${id} already has its hash; a late mark is refused`);
+      return r === 'done';
+    },
+    async settle(key, id, block) {
+      const r = await write(
+        key,
+        (s) => {
+          const next = settled(s, id, block);
+          return next ? { next: entryRaw(next) } : undefined;
+        },
+        'strict',
+      );
+      return r === 'done';
     },
     async clear(key, target) {
-      return (await write(key, (s) => isTarget(target, s), undefined, 'default')) === 'done';
+      return (
+        (await write(
+          key,
+          (s) => (isTarget(target, s) ? { next: undefined } : undefined),
+          'default',
+        )) === 'done'
+      );
     },
     subscribe(changed, until) {
       listeners.add(changed);
@@ -385,10 +521,10 @@ export function idbBackend(factory: IDBFactory | undefined): ClaimBackend {
       if (typeof d === 'string') return d;
       return (await readAllClaims(d)) ?? 'failed';
     },
-    async writeIf(key, ok, next, durability) {
+    async writeIf(key, change, durability) {
       const d = await open();
       if (typeof d === 'string') return d;
-      return writeIf(d, key, ok, next, { durability });
+      return writeIf(d, key, change, { durability });
     },
   };
 }

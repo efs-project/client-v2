@@ -95,19 +95,23 @@ export function readAllClaims(db: IDBDatabase): Promise<Map<string, string> | un
   });
 }
 
+/** What a conditional write does with what it read: `{ next }` writes it (undefined: deletes), undefined refuses. */
+export type Change = (
+  current: string | undefined,
+) => { readonly next: string | undefined } | undefined;
+
 /**
- * In ONE readwrite transaction: reads `key`, and only if `ok(what was read)` writes `next` there
- * (undefined: deletes it). `done` once the transaction has completed with the write, `refused`
- * once it has completed without it, `failed` on abort or error (even after the write's request
- * succeeded). `durability: 'strict'` for a take or mark: a claim reported taken must outlast a
+ * In ONE readwrite transaction: reads `key`, and writes there only what `change(what was read)`
+ * says (`{ next }`; undefined refuses). `done` once the transaction has completed with the write,
+ * `refused` once it has completed without it, `failed` on abort or error (even after the write's
+ * request succeeded). `durability: 'strict'` for a take or mark: a claim reported taken must outlast a
  * crash before the wallet answers. `onWritten` lets a test act on the transaction after the
  * write's request succeeded (an abort there must give `failed`).
  */
 export function writeIf(
   db: IDBDatabase,
   key: string,
-  ok: (current: string | undefined) => boolean,
-  next: string | undefined,
+  change: Change,
   o: {
     readonly durability?: 'strict' | 'default';
     readonly onWritten?: (tx: IDBTransaction) => void;
@@ -128,7 +132,9 @@ export function writeIf(
       const raw = get.result;
       const current =
         raw === undefined ? undefined : typeof raw === 'string' ? raw : JSON.stringify(raw);
-      if (!ok(current)) return;
+      const decided = change(current);
+      if (decided === undefined) return;
+      const { next } = decided;
       const write = next === undefined ? store.delete(key) : store.put(next, key);
       write.onsuccess = () => {
         wrote = true;

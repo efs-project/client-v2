@@ -76,23 +76,27 @@ describe('writeIf: an answer only on the transaction', () => {
   it('written and completed: done, with strict durability when asked', async () => {
     const items = new Map<string, unknown>();
     const { db, made } = fakeDb(items);
-    expect(await writeIf(db, 'k', (c) => c === undefined, 'v', { durability: 'strict' })).toBe(
-      'done',
-    );
+    expect(
+      await writeIf(db, 'k', (c) => (c === undefined ? { next: 'v' } : undefined), {
+        durability: 'strict',
+      }),
+    ).toBe('done');
     expect(items.get('k')).toBe('v');
     expect(made[0]?.durability).toBe('strict');
   });
   it('the condition fails: refused, nothing written', async () => {
     const items = new Map<string, unknown>([['k', 'theirs']]);
     const { db } = fakeDb(items);
-    expect(await writeIf(db, 'k', (c) => c === undefined, 'mine')).toBe('refused');
+    expect(await writeIf(db, 'k', (c) => (c === undefined ? { next: 'mine' } : undefined))).toBe(
+      'refused',
+    );
     expect(items.get('k')).toBe('theirs');
   });
   it("aborted after the write's request succeeded: failed, never done (no `taken`)", async () => {
     const items = new Map<string, unknown>();
     const { db } = fakeDb(items);
     let succeeded = false;
-    const r = await writeIf(db, 'k', (c) => c === undefined, 'v', {
+    const r = await writeIf(db, 'k', (c) => (c === undefined ? { next: 'v' } : undefined), {
       onWritten: (tx) => {
         succeeded = true;
         tx.abort();
@@ -107,7 +111,7 @@ describe('writeIf: an answer only on the transaction', () => {
         throw new DOMException('closing', 'InvalidStateError');
       },
     } as unknown as IDBDatabase;
-    expect(await writeIf(db, 'k', () => true, 'v')).toBe('failed');
+    expect(await writeIf(db, 'k', () => ({ next: 'v' }))).toBe('failed');
     expect(await readAllClaims(db)).toBeUndefined();
   });
   it('reads every record; a record stored as something else is its JSON (unreadable later)', async () => {

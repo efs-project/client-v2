@@ -114,8 +114,10 @@ import {
   claimedAlready,
   claimKey,
   claimMismatch,
+  countedAboveHead,
   refusedClear,
   type SeenClaim,
+  type StoredClaim,
   seenClaim,
   seenTarget,
   stillSeen,
@@ -167,13 +169,18 @@ function claimsFor(host: AppHost): ClaimStore | undefined {
   return CLAIMS;
 }
 
-/** Whether a claim was shown: held, or a value this page can't read. */
+/**
+ * Whether a claim was shown: held, or a value this page can't read. A vote seen counted is not one
+ * (it locks nothing and is never "may still be waiting"; a test network reset below it is said by
+ * #countedReset instead).
+ */
 const claimShownIn = (state: ClaimState): boolean =>
   state.kind === 'held' || state.kind === 'unreadable';
 
 /** What a take that didn't succeed says (nothing was sent). */
 const TAKE_SAID: Record<Exclude<TakeResult, 'taken'>, MessageId> = {
   held: 'files.poll.claimed',
+  behind: 'files.poll.claimBehind',
   failed: 'files.poll.claimFailed',
   missing: 'files.poll.claimNoStore',
   blocked: 'files.poll.claimBlocked',
@@ -295,7 +302,7 @@ export class EfsFilesPoll extends EfsElement {
   /** The entry the person saw when they opened the recovery: only it may be cleared at confirm. */
   #recoverSeen: SeenClaim | undefined;
   /** That entry as it was read then (undefined: unreadable), shown in the dialog. */
-  #recoverClaim: VoteClaim | undefined;
+  #recoverClaim: StoredClaim | undefined;
   /** A setting poll's read failed for now: the last winner is kept and shown (keepsLastWinner). */
   #stale = state(false);
   /** What the last read was for: the poll, the voter, the count RPCs and the Lens (its principals). */
@@ -1053,9 +1060,19 @@ export class EfsFilesPoll extends EfsElement {
       choice: plan.action === 'retract' ? 'retract' : (plan.choice ?? -1),
       floor: String(floor),
     };
+    // The take rests on the fresh read just judged: its COUNT-chain basis (never the files chain's,
+    // never a head fetched apart). A vote this browser saw counted above it refuses the take
+    // (`behind`): the person's node hasn't caught up with it. No count basis: refused whenever a
+    // counted record is there (vote-claim.ts mayTake).
+    const countBasis =
+      fresh.phase === 'shown' &&
+      fresh.result.status === 'PRESENT' &&
+      fresh.result.basis.chainId === plan.chainId
+        ? fresh.result.basis.blockNumber
+        : undefined;
     const took: TakeResult =
       claims && (claim.choice === 'retract' || claim.choice >= 0)
-        ? await claims.take(claimed, claim)
+        ? await claims.take(claimed, claim, countBasis)
         : 'failed';
     // `taken` is the one answer that may send: the take's transaction has completed (claim-db.ts).
     this.#claimTick.set(this.#claimTick.get() + 1);
@@ -1126,7 +1143,8 @@ export class EfsFilesPoll extends EfsElement {
     // unreadable, or another) or the wallet's explicit refusal of the request (4001, 4100, 4200,
     // -32602) with no word that a node saw it; a lost connection (4900, 4901), a timeout or any other
     // error after the request was handed over is AMBIGUOUS, so its claim stays. A counted vote's
-    // claim goes when it is read back (#reconcile). Each change
+    // claim becomes the record that it was seen counted, and at which block, when it is read back
+    // (#reconcile: settle). Each change
     // applies only while the entry is still this attempt's: an answer arriving after the person's
     // recovery, or after another tab's newer claim, changes nothing.
     if (sent?.status === 'NOT_SENT' || sent?.status === 'REVERTED')
@@ -1679,16 +1697,20 @@ export class EfsFilesPoll extends EfsElement {
     // A test network reset since the vote was asked (a local re-seed brings back the same chain,
     // counter and poll id): the head is below a block the page had already seen. Said plainly, with
     // the same confirmed recovery; never cleared by itself, and never said on another network.
+    // A vote seen counted above the head is the same case (#countedReset).
+    const countedReset = this.#countedReset(held.state);
     const reset =
-      held.state.kind === 'held' &&
-      result.status === 'PRESENT' &&
-      result.basis.chainId === (view.phase === 'shown' ? view.poll.countChain.chainId : -1) &&
-      this.#testNetwork(result.basis.chainId) &&
-      chainWentBack(held.state.claim, result.basis.blockNumber);
+      countedReset ||
+      (held.state.kind === 'held' &&
+        result.status === 'PRESENT' &&
+        result.basis.chainId === (view.phase === 'shown' ? view.poll.countChain.chainId : -1) &&
+        this.#testNetwork(result.basis.chainId) &&
+        chainWentBack(held.state.claim, result.basis.blockNumber));
     // The stored claim is shown whenever it is not this tab's own attempt in memory: another tab's,
     // one from before a reload, or a newer one beside a stale attempt here. Its hash and what it
     // asked for are never hidden behind this tab's own message.
     const claimShown =
+      countedReset ||
       held.state.kind === 'unreadable' ||
       (held.state.kind === 'held' && ours?.claim !== held.state.claim.id);
     const claimMessage: MessageId = reset ? 'files.poll.claimReset' : 'files.poll.claimed';
@@ -1706,13 +1728,16 @@ export class EfsFilesPoll extends EfsElement {
           ? claimMessage
           : (unknown ?? 'files.poll.ambiguous');
     const claimSaid = message === 'files.poll.claimed' || message === 'files.poll.claimReset';
-    const claimHash = claimShown && held.state.kind === 'held' ? held.state.claim.hash : undefined;
+    const claimHash =
+      claimShown && (held.state.kind === 'held' || held.state.kind === 'counted')
+        ? held.state.claim.hash
+        : undefined;
     // Not offered while this tab still holds its own attempt and another (or an unreadable value) is
     // stored: the stored one is shown beside this tab's line, with Check again, and nothing is
     // cleared here (a dialog must not promise a vote this tab will not offer).
     const recoverable =
       locked &&
-      (held.state.kind === 'held' || held.state.kind === 'unreadable') &&
+      (held.state.kind === 'held' || held.state.kind === 'unreadable' || countedReset) &&
       !ours?.sending &&
       !claimMismatch(ours?.claim, held.state);
     // What this browser asked for, apart from what the chain shows now (never one for the other).
@@ -1818,7 +1843,9 @@ export class EfsFilesPoll extends EfsElement {
                             }
                             this.#recoverSeen = now.key ? seenClaim(now.key, now.state) : undefined;
                             this.#recoverClaim =
-                              now.state.kind === 'held' ? now.state.claim : undefined;
+                              now.state.kind === 'held' || now.state.kind === 'counted'
+                                ? now.state.claim
+                                : undefined;
                             if (this.#recoverSeen) this.#recovering.set(true);
                           }}
                           >${t('files.poll.recover.open')}</wa-button
@@ -1826,7 +1853,9 @@ export class EfsFilesPoll extends EfsElement {
                       : nothing
                   }
                 </div>`
-              : action.phase === 'said' && action.message === 'files.poll.refreshToVote'
+              : action.phase === 'said' &&
+                  (action.message === 'files.poll.refreshToVote' ||
+                    action.message === 'files.poll.claimBehind')
                 ? html`<div class="wa-cluster wa-gap-xs">
                     <wa-button
                       size="s"
@@ -1876,7 +1905,31 @@ export class EfsFilesPoll extends EfsElement {
         voteKey(view.poll.countChain.chainId, view.poll.pollId, voter),
       ) ??
         false) ||
-      this.#claimHeld().state.kind !== 'none'
+      this.#claimLocks(this.#claimHeld().state)
+    );
+  }
+
+  /**
+   * Whether the stored state locks voting: a claim (held), an unreadable record, a store not read
+   * or not usable. A vote seen counted never does, unless a test network reset put the head below
+   * its block (#countedReset): said like a claim above the head, with the same recovery.
+   */
+  #claimLocks(state: ClaimState): boolean {
+    if (state.kind === 'none') return false;
+    if (state.kind === 'counted') return this.#countedReset(state);
+    return true;
+  }
+
+  /** A vote seen counted above the count chain's head, on a test network: only a reset does that. */
+  #countedReset(state: ClaimState): boolean {
+    const view = this.#view.get();
+    return (
+      state.kind === 'counted' &&
+      view.phase === 'shown' &&
+      view.result.status === 'PRESENT' &&
+      view.result.basis.chainId === view.poll.countChain.chainId &&
+      this.#testNetwork(view.result.basis.chainId) &&
+      countedAboveHead(state.claim, view.result.basis.blockNumber)
     );
   }
 
@@ -2029,9 +2082,10 @@ export class EfsFilesPoll extends EfsElement {
         } as Pick<VotePlan, 'chainId' | 'pollId' | 'account' | 'action' | 'choice'>;
         const floor = BigInt(from);
         if (reflectsVote(plan, floor, view.result)) {
-          // Only this entry (its attempt id): a newer claim made meanwhile stays.
+          // Settled at the read-back's own count block (never the floor): only this entry (its
+          // attempt id); a newer claim made meanwhile stays.
           void claimsFor(this.host)
-            ?.clear(held.key, held.state.claim.id)
+            ?.settle(held.key, held.state.claim.id, view.result.basis.blockNumber)
             .then(() => this.#claimTick.set(this.#claimTick.get() + 1));
           this.#setAction({
             phase: 'said',
@@ -2078,10 +2132,15 @@ export class EfsFilesPoll extends EfsElement {
       return false;
     }
     pending?.delete(key);
-    // Read back as counted: this attempt's claim goes too (only while the entry is still its own).
+    // Read back as counted: this attempt's claim becomes counted at the read-back's own count block
+    // (only while the entry is still its own; never the floor, never a head estimate).
     if (item.claim !== undefined)
       void claimsFor(this.host)
-        ?.clear(claimKey(plan.chainId, plan.to, plan.pollId, plan.account), item.claim)
+        ?.settle(
+          claimKey(plan.chainId, plan.to, plan.pollId, plan.account),
+          item.claim,
+          view.result.basis.blockNumber,
+        )
         .then(() => this.#claimTick.set(this.#claimTick.get() + 1));
     // For a lost wallet response we know only the choice on record, not which send did it.
     const said = receipt

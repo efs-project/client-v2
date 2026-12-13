@@ -69,6 +69,10 @@ jobs:
           path: apps/web
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm test:e2e
+      # Nightly only (never on a push or a pull request): the two-tab vote claim, 200 rounds per
+      # engine, replayed (docs/design/writes.md).
+      - if: github.event_name == 'schedule'
+        run: pnpm test:e2e:vote-stress
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
