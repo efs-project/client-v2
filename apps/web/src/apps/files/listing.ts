@@ -39,6 +39,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { messageParts } from '../../ui/message-parts.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
 import { person } from '../../ui/person-element.ts';
+import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import { type Composer, newFileKey } from './compose.ts';
 import {
   type DataEntry,
@@ -770,7 +771,15 @@ export class EfsFilesListing extends EfsElement {
         efs ? pollLens(efs, folder, author as never, this.#reader()) : undefined,
       select: () => this.#select(row, folder, lens),
       services: this.#servicesFor(folder),
-      standard: () => this.#row(row, folder, pending, lens),
+      standard: () =>
+        this.#row(
+          row,
+          folder,
+          pending,
+          lens,
+          view.layout === 'grid' ||
+            (view.layout === 'rows' && this.host.folderView.get().layout === 'icons'),
+        ),
       selected:
         location.kind === 'realm' &&
         row.target?.kind === 'file' &&
@@ -806,13 +815,16 @@ export class EfsFilesListing extends EfsElement {
   }
 
   /** "yours", "0x12…ab's", or nothing for the folder owner's own rows. */
-  #whose(row: FolderRow, owner: string | undefined) {
+  #whose(row: FolderRow, owner: string | undefined, card = false) {
     const t = this.host.translator.t.bind(this.host.translator);
     const author = row.author.toLowerCase();
-    if (owner && author === owner.toLowerCase()) return nothing;
     const reader = this.#reader();
     const mine =
       reader !== undefined && this.#efs?.lens.principalOf(reader as never).toLowerCase() === author;
+    // A list row leaves out the place's own owner (the location names them). A card names them
+    // too when it isn't you: its "Add to my view" needs a subject beside it (James, 2026-12-13:
+    // in the grid the author wasn't shown at all).
+    if (owner && author === owner.toLowerCase() && (!card || mine)) return nothing;
     return html`<span class="efs-entry-whose"
       >${
         mine
@@ -833,7 +845,7 @@ export class EfsFilesListing extends EfsElement {
     >`;
   }
 
-  #row(row: FolderRow, folder: ParentRef, pending: Pending, lens: Lens | undefined) {
+  #row(row: FolderRow, folder: ParentRef, pending: Pending, lens: Lens | undefined, card = false) {
     const t = this.host.translator.t.bind(this.host.translator);
     const saves = pending.get(placeKey(this.#keyOf(folder), row.name) ?? '');
     const saving = saves !== undefined;
@@ -843,7 +855,7 @@ export class EfsFilesListing extends EfsElement {
     const meta = html`<span class="efs-entry-meta efs-quiet">
       <span>${t(typeOf(row).label)}</span>
       ${row.size !== undefined ? html`<span>${fileSize(row.size)}</span>` : nothing}
-      ${this.#whose(row, ownerOf(folder))}
+      ${this.#whose(row, ownerOf(folder), card)}
       ${
         this.#hasDraft(row)
           ? html`<span class="efs-entry-unsaved-note efs-entry-draft">${t('files.list.unsavedEdit')}</span>`
@@ -862,13 +874,14 @@ export class EfsFilesListing extends EfsElement {
           : undefined;
     const tag = tagTarget
       ? html`<wa-button
+          id=${tooltipId('efs-entry-tag', row.name)}
           size="s"
           appearance="plain"
           class="efs-entry-tag"
           ?disabled=${saving || this.host.saving.hosting.shared}
           @click=${() => this.#ask({ kind: 'tag', targets: [tagTarget], names: [row.name] })}
           >${appIcon('tag', t('files.tag.buttonFor', { name: row.name }))}</wa-button
-        >`
+        >${tooltip(tooltipId('efs-entry-tag', row.name), t('files.tag.buttonFor', { name: row.name }))}`
       : nothing;
     // Block on someone else's entry, for the place's owner only: a block is the owner's own entry
     // at that name, which hides the other one for anyone whose view puts the owner first (the
@@ -879,6 +892,7 @@ export class EfsFilesListing extends EfsElement {
     const block =
       writable && owner !== undefined && this.#isMine(owner) && !this.#isMine(row.author)
         ? html`<wa-button
+            id=${tooltipId('efs-entry-block', row.name)}
             size="s"
             appearance="plain"
             class="efs-entry-block"
@@ -886,21 +900,23 @@ export class EfsFilesListing extends EfsElement {
             @click=${() =>
               this.#ask({ kind: 'hide', entries: [entry], folderName: this.#folderName() })}
             >${appIcon('ban', t('files.hide.button', { name: row.name }))}</wa-button
-          >`
+          >${tooltip(tooltipId('efs-entry-block', row.name), t('files.hide.button', { name: row.name }))}`
         : nothing;
     const actions =
       writable && this.#isMine(row.author) && row.kind !== 'invalid'
         ? html`<span class="efs-entry-actions wa-cluster wa-gap-0">
             ${tag}
             <wa-button
+              id=${tooltipId('efs-entry-rename', row.name)}
               size="s"
               appearance="plain"
               class="efs-entry-rename"
               ?disabled=${saving}
               @click=${() => this.#ask({ kind: 'rename', from: entry })}
               >${appIcon('pen-to-square', t('files.rename.button', { name: row.name }))}</wa-button
-            >
+            >${tooltip(tooltipId('efs-entry-rename', row.name), t('files.rename.button', { name: row.name }))}
             <wa-button
+              id=${tooltipId('efs-entry-move', row.name)}
               size="s"
               appearance="plain"
               class="efs-entry-move"
@@ -916,8 +932,9 @@ export class EfsFilesListing extends EfsElement {
                   start: this.nav.path.get(),
                 })}
               >${appIcon('file-export', t('files.move.button', { name: row.name }))}</wa-button
-            >
+            >${tooltip(tooltipId('efs-entry-move', row.name), t('files.move.button', { name: row.name }))}
             <wa-button
+              id=${tooltipId('efs-entry-remove', row.name)}
               size="s"
               appearance="plain"
               class="efs-entry-remove"
@@ -930,10 +947,10 @@ export class EfsFilesListing extends EfsElement {
                   hide: false,
                 })}
               >${appIcon('trash', t('files.remove.button', { name: row.name }))}</wa-button
-            >
+            >${tooltip(tooltipId('efs-entry-remove', row.name), t('files.remove.button', { name: row.name }))}
           </span>`
         : html`<span class="efs-entry-actions wa-cluster wa-gap-0">
-            ${tag} ${block} ${lensToggle(this.host, this.#efs, row.author)}
+            ${tag} ${block} ${lensToggle(this.host, this.#efs, row.author, `row:${row.name}`)}
           </span>`;
     // Its type's title (a poll's question, a file's name); its line held while that is read.
     const title = typeOf(row).title(

@@ -44,13 +44,21 @@ import {
 import type { DraftStore } from './drafts.ts';
 import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
 import type { EfsLensControl, LensControlModel } from './lens-control.ts';
-import { addTo, lensCap, ownList, removeFrom, sameList, viewSource } from './lens-state.ts';
+import {
+  addTo,
+  insertAt,
+  lensCap,
+  ownList,
+  removeFrom,
+  sameList,
+  viewSource,
+} from './lens-state.ts';
 import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
 import type { ReaderSession } from './reader-state.ts';
 import { shownOutcome } from './save-outcome.ts';
 import { SHOW_SAVE_EVENT, sayUrgently } from './save-row-state.ts';
-import { describeSave, type EfsSavesBanner } from './saves-banner.ts';
+import { describeSave, type EfsSavesBanner, type ViewNotice } from './saves-banner.ts';
 import type { SavesSession } from './saves-state.ts';
 import type { EfsSettingsPanel } from './settings-panel.ts';
 import { followStickyInset } from './sticky-inset.ts';
@@ -620,37 +628,79 @@ export class EfsShell extends EfsElement {
     this.querySelector<EfsLensControl>('efs-lens-control')?.open();
   }
 
+  /** What the last "Add to my view" or "Remove from my view" did, with Undo (the notifications). */
+  #viewNotice = state<ViewNotice | undefined>(undefined);
+
+  /** Says a view change in the notifications and to assistive tech, with its Undo. */
+  #noticeView(words: string, icon: ViewNotice['icon'], undo: () => Promise<unknown>): void {
+    const notice: ViewNotice = {
+      key: `view:${Date.now()}`,
+      words,
+      icon,
+      undo: async () => {
+        if (this.#viewNotice.get() === notice) this.#viewNotice.set(undefined);
+        await undo();
+      },
+      dismiss: () => {
+        if (this.#viewNotice.get() === notice) this.#viewNotice.set(undefined);
+      },
+    };
+    this.#viewNotice.set(notice);
+    this.#say([{ sequenceId: 'view-notice', words, urgent: false }]);
+  }
+
+  /** The person's view with `principal` put back at `at` (Undo after a remove). */
+  async #restoreTo(principal: string, at: number): Promise<'SAVED' | 'FAILED' | 'FULL'> {
+    const list = this.#lensList.get();
+    const efs = this.#lensEfs.get();
+    if (!list || !efs) return 'FAILED';
+    const check = insertAt(list, principal, at, lensCap(efs.deployment.limits.maxLensPrincipals));
+    if (check.status === 'DUPLICATE') return 'SAVED';
+    if (check.status === 'FULL') {
+      this.#openLens();
+      return 'FULL';
+    }
+    return this.#saveLens(check.list);
+  }
+
   /** "Add to my view" and "Remove from my view", as apps offer them (AppHost.lens). */
   #lensHost(): AppHost['lens'] {
-    return {
-      list: this.#lensList,
-      add: async (principal) => {
-        const list = this.#lensList.get();
-        const efs = this.#lensEfs.get();
-        if (!list || !efs) return 'FAILED';
-        // The reader's own limit, from the SDK (64 unless the deployment names fewer).
-        const check = addTo(list, principal, lensCap(efs.deployment.limits.maxLensPrincipals));
-        if (check.status === 'DUPLICATE') return 'SAVED';
-        if (check.status === 'FULL') {
-          this.#openLens();
-          return 'FULL';
-        }
-        return this.#saveLens(check.list);
-      },
-      remove: async (principal) => {
-        const list = this.#lensList.get();
-        if (!list) return 'FAILED';
-        const next = removeFrom(list, principal);
-        // The last account out would leave an empty list (everyone), which can't be read yet: the
-        // editor opens to say so, with Reset.
-        if (next.length === 0) {
-          this.#openLens();
-          return 'FAILED';
-        }
-        return this.#saveLens(next);
-      },
-      open: () => this.#openLens(),
+    const t = this.translator.t.bind(this.translator);
+    const add: AppHost['lens']['add'] = async (principal, name) => {
+      const list = this.#lensList.get();
+      const efs = this.#lensEfs.get();
+      if (!list || !efs) return 'FAILED';
+      // The reader's own limit, from the SDK (64 unless the deployment names fewer).
+      const check = addTo(list, principal, lensCap(efs.deployment.limits.maxLensPrincipals));
+      if (check.status === 'DUPLICATE') return 'SAVED';
+      if (check.status === 'FULL') {
+        this.#openLens();
+        return 'FULL';
+      }
+      const saved = await this.#saveLens(check.list);
+      if (saved === 'SAVED' && name !== undefined)
+        this.#noticeView(t('lens.added', { name }), 'user-plus', () => remove(principal));
+      return saved;
     };
+    const remove: AppHost['lens']['remove'] = async (principal, name) => {
+      const list = this.#lensList.get();
+      if (!list) return 'FAILED';
+      const at = list.findIndex((q) => q.toLowerCase() === principal.toLowerCase());
+      const next = removeFrom(list, principal);
+      // The last account out would leave an empty list (everyone), which can't be read yet: the
+      // editor opens to say so, with Reset.
+      if (next.length === 0) {
+        this.#openLens();
+        return 'FAILED';
+      }
+      const saved = await this.#saveLens(next);
+      if (saved === 'SAVED' && name !== undefined && at >= 0)
+        this.#noticeView(t('lens.removed', { name }), 'user-minus', () =>
+          this.#restoreTo(principal, at),
+        );
+      return saved;
+    };
+    return { list: this.#lensList, add, remove, open: () => this.#openLens() };
   }
 
   #hostFor(app: AppDescriptor): AppHost {
@@ -1044,9 +1094,11 @@ export class EfsShell extends EfsElement {
         // Rendered only when there is something to show.
         saves.status === 'READY' ||
         saves.status === 'LOAD_FAILED' ||
+        this.#viewNotice.get() !== undefined ||
         elsewhereLines(this.saves.elsewhere.get(), this.#drives.get()).length > 0
           ? html`<efs-saves-banner
               .saves=${this.saves}
+              .notice=${this.#viewNotice.get()}
               .drives=${this.#drives.get()}
               .drafts=${this.drafts}
               .writer=${this.writer}

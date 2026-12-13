@@ -116,6 +116,80 @@ describe('wa-tooltip only through the guarded helper', () => {
   });
 });
 
+/**
+ * The icon-only buttons in a template: a `<wa-button …>${appIcon(name, label)}</wa-button>`, the
+ * label its only words (hidden). Each with whether it has an id and a `tooltip()` right after it.
+ */
+export function iconOnlyButtons(
+  code: string,
+): { readonly at: number; readonly id: boolean; readonly tooltip: boolean }[] {
+  // `at`: the line of its </wa-button.
+  const found: { at: number; id: boolean; tooltip: boolean }[] = [];
+  const close = /<\/wa-button\s*>/g;
+  for (let m = close.exec(code); m; m = close.exec(code)) {
+    const before = code.slice(0, m.index);
+    const open = before.lastIndexOf('<wa-button');
+    if (open < 0) continue;
+    // The content: from the opening tag's last `>` (outside `${…}`) to the close.
+    const tag = before.slice(open);
+    let depth = 0;
+    let end = -1;
+    for (let i = 0; i < tag.length; i += 1) {
+      if (tag.startsWith('${', i)) depth += 1;
+      else if (tag[i] === '}' && depth > 0) depth -= 1;
+      else if (tag[i] === '>' && depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    if (end < 0) continue;
+    const content = tag.slice(end + 1).trim();
+    const call = /^\$\{appIcon\(([\s\S]*)\)\}$/.exec(content);
+    if (!call) continue;
+    // A second argument at the top level of the call: the label (an icon alone is decoration).
+    let level = 0;
+    let labelled = false;
+    for (const ch of call[1] ?? '') {
+      if (ch === '(' || ch === '{' || ch === '[') level += 1;
+      else if (ch === ')' || ch === '}' || ch === ']') level -= 1;
+      else if (ch === ',' && level === 0) labelled = true;
+    }
+    if (!labelled) continue;
+    const after = code.slice(m.index + m[0].length);
+    found.push({
+      at: before.split('\n').length,
+      id: /\bid=/.test(tag.slice(0, end)),
+      tooltip: /^\s*\$\{tooltip\(/.test(after),
+    });
+  }
+  return found;
+}
+
+/**
+ * Every icon-only button in the File Browser shows its name on hover and focus (James, 2026-12-13:
+ * "these icons don't have hover text so I have no idea what they do"): an id, and `tooltip()`
+ * right after it with the same words as its hidden label.
+ */
+describe('icon-only buttons in the File Browser have a tooltip', () => {
+  it('finds one without, and passes one with', () => {
+    const bare = "<wa-button\n  class=\"x\"\n  >${appIcon('tag', t('a', { n }))}</wa-button\n>";
+    expect(iconOnlyButtons(bare)).toEqual([{ at: 3, id: false, tooltip: false }]);
+    const tipped =
+      "<wa-button id=${id} @click=${() => go()}>${appIcon('tag', label)}</wa-button>${tooltip(id, label)}";
+    expect(iconOnlyButtons(tipped)).toEqual([{ at: 1, id: true, tooltip: true }]);
+    expect(iconOnlyButtons("<wa-button>${appIcon('tag')} Tag</wa-button>")).toEqual([]);
+  });
+  for (const file of sources(`${SRC}apps/files/`)) {
+    if (file.endsWith('.test.ts')) continue;
+    it(`${rel(file)}: each icon-only wa-button has an id and a tooltip()`, () => {
+      const missing = iconOnlyButtons(readFileSync(file, 'utf8')).filter(
+        (b) => !b.id || !b.tooltip,
+      );
+      expect(missing.map((b) => `line ${b.at}`)).toEqual([]);
+    });
+  }
+});
+
 // Globals whose use during module evaluation is forbidden.
 const TRAPPED = [
   'fetch',

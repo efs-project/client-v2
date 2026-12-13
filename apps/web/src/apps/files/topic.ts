@@ -38,6 +38,7 @@ import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, type VisibleParts, visible } from '../../ui/visible-text.ts';
+import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import {
   languageName,
@@ -892,16 +893,18 @@ export class EfsFilesTopic extends EfsElement {
     if (!mine || row.hops !== 1 || !row.said || this.host.saving.hosting.shared) return nothing;
     const said = row.said;
     const shown = row.words ? pathText(row.words) : shortId(row.id);
+    const label = t(how === 'same' ? 'files.join.removeFor' : 'files.join.removeUnderFor', {
+      other: shown,
+    });
+    const id = tooltipId('efs-synonym-remove', how, row.id);
     return html`<wa-button
-      size="s"
-      appearance="plain"
-      class="efs-synonym-remove"
-      @click=${() => this.#join(place, how, said)}
-      >${appIcon(
-        'xmark',
-        t(how === 'same' ? 'files.join.removeFor' : 'files.join.removeUnderFor', { other: shown }),
-      )}</wa-button
-    >`;
+        id=${id}
+        size="s"
+        appearance="plain"
+        class="efs-synonym-remove"
+        @click=${() => this.#join(place, how, said)}
+        >${appIcon('xmark', label)}</wa-button
+      >${tooltip(id, label)}`;
   }
 
   /** One related tag's row: its link, who said it, and Remove when it's yours. */

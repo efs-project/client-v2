@@ -29,7 +29,7 @@ A `wa-dialog` ("Whose view you see"), rendered once inside the control and never
 
 ## "Add to my view"
 
-Beside an account's name: a file row's author (Files listing, Versions), a poll's "Who asked", and a comment's author in the Governance thread (`apps/files/thread.ts`). An icon button "Add <name> to my view", or "Remove <name> from my view" when it is already there; none beside your own name. Each press saves once (one re-read). Adding past the cap opens the editor instead.
+Beside an account's name: a file row's author (Files listing, Versions), a poll's "Who asked", and a comment's author in the Governance thread (`apps/files/thread.ts`). An icon button "Add <name> to my view", or "Remove <name> from my view" when it is already there; none beside your own name. Each press saves once (one re-read). Adding past the cap opens the editor instead. Its name shows as a tooltip on hover and focus (every icon-only button in the File Browser has one; `tools/checks/source-rules.test.ts` fails one without). A press changes what every place lists, so it is said in the saves notifications, "Removed <name> from your view." or "Added <name> to your view.", with Undo (a remove's Undo puts the account back at its old place; `lens-state.ts` `insertAt`) and ×; it goes by itself after 10 s, its clock stopped while pointed at or focused. No confirm: it is undone in one press (James, 2026-12-13). On a grid card the author is named beside the button even when they own the place (a list row leaves the owner out: the location names them), so the button has a subject.
 
 ## Where it lives, and what wins
 

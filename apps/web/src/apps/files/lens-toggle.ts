@@ -7,9 +7,16 @@ import type { Efs } from '@efs/sdk';
 import type { AppHost } from '../../shell/apps.ts';
 import { html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import { authorLabel } from './who.ts';
 
-export function lensToggle(host: AppHost, efs: Efs | undefined, principal: string) {
+/**
+ * The toggle, with a visible tooltip naming the person (James, 2026-12-13: "these icons don't have
+ * hover text so I have no idea what they do"). `where` tells this toggle from others by the same
+ * author on the page (a row's name, a version's id). A press says what it did, with Undo, in the
+ * notifications (AppHost.lens): it changes what the whole page lists.
+ */
+export function lensToggle(host: AppHost, efs: Efs | undefined, principal: string, where: string) {
   const list = host.lens.list.get();
   if (!efs || !list) return nothing;
   const p = principal.toLowerCase();
@@ -18,12 +25,15 @@ export function lensToggle(host: AppHost, efs: Efs | undefined, principal: strin
   const inView = list.includes(p);
   const t = host.translator.t.bind(host.translator);
   const name = authorLabel(efs, principal, undefined, host.names.get());
+  const label = t(inView ? 'lens.remove' : 'lens.add', { name });
+  const id = tooltipId('lens', where, p);
   return html`<wa-button
-    size="s"
-    appearance="plain"
-    class="efs-lens-toggle"
-    data-in-view=${inView ? 'yes' : 'no'}
-    @click=${() => void (inView ? host.lens.remove(p) : host.lens.add(p))}
-    >${appIcon(inView ? 'user-minus' : 'user-plus', t(inView ? 'lens.remove' : 'lens.add', { name }))}</wa-button
-  >`;
+      id=${id}
+      size="s"
+      appearance="plain"
+      class="efs-lens-toggle"
+      data-in-view=${inView ? 'yes' : 'no'}
+      @click=${() => void (inView ? host.lens.remove(p, name) : host.lens.add(p, name))}
+      >${appIcon(inView ? 'user-minus' : 'user-plus', label)}</wa-button
+    >${tooltip(id, label)}`;
 }

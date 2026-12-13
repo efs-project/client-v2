@@ -94,3 +94,17 @@ export function guardTooltips(root: Document, signal: AbortSignal): void {
     { capture: true, signal },
   );
 }
+
+/**
+ * A stable id for a tooltip's anchor, from what the anchor is about (its kind, a row's name, an
+ * account): the same parts give the same id on every render, different parts a different one
+ * (FNV-1a, 32 bits, over the parts joined by NUL). Any text is safe: the id is hex.
+ */
+export function tooltipId(...parts: readonly string[]): string {
+  let hash = 0x811c9dc5;
+  for (const ch of parts.join('\u0000')) {
+    hash ^= ch.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `efs-tip-${hash.toString(16).padStart(8, '0')}`;
+}

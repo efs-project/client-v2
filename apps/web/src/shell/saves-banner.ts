@@ -73,6 +73,21 @@ export const SAVES_INSET = '--efs-saves-inset';
 const SHOWN = 3;
 
 /** One notification: its row, and its words for the one-line summary. */
+/**
+ * A change to the person's view, said here with its Undo (James, 2026-12-13: one click on a
+ * row's "Remove from my view" changed every row and said nothing). Made by the shell (AppHost.lens).
+ */
+export interface ViewNotice {
+  readonly key: string;
+  readonly words: string;
+  readonly icon: 'user-plus' | 'user-minus';
+  readonly undo: () => Promise<unknown>;
+  readonly dismiss: () => void;
+}
+
+/** How long a view notice stays (twice a Saved row's: it has an Undo to reach). */
+const VIEW_NOTICE_STAYS_MS = 10_000;
+
 interface Item {
   readonly key: string;
   readonly words: string;
@@ -154,7 +169,10 @@ export class EfsSavesBanner extends EfsElement {
     batch: { attribute: false },
     translator: { attribute: false },
     openRoute: { attribute: false },
+    notice: { attribute: false },
   };
+  /** The last change to the person's view, with Undo (shell.ts), shown first while it stays. */
+  declare notice: ViewNotice | undefined;
   declare saves: SavesSession;
   /** The site's drives: another drive's open saves are one line each, linking to it. */
   declare drives: readonly Drive[] | undefined;
@@ -258,7 +276,7 @@ export class EfsSavesBanner extends EfsElement {
    * startTimer is internal), which these rows don't use (docs/design/writes.md): so it is kept here,
    * and each row's duration stays 0. Going is Dismiss: the session forgets the save.
    */
-  #going = new Set<string>();
+  #going = new Map<string, { readonly ms: number; readonly gone: () => void }>();
   #clocks = new Map<string, { left: number; since?: number; timer?: number | undefined }>();
   #pointer = false;
   #focused = false;
@@ -289,8 +307,8 @@ export class EfsSavesBanner extends EfsElement {
       if (clock.timer !== undefined) clearTimeout(clock.timer);
       this.#clocks.delete(id);
     }
-    for (const id of this.#going)
-      if (!this.#clocks.has(id)) this.#clocks.set(id, { left: SAVED_STAYS_MS });
+    for (const [id, going] of this.#going)
+      if (!this.#clocks.has(id)) this.#clocks.set(id, { left: going.ms });
     const held = this.#held();
     for (const [id, clock] of this.#clocks) {
       if (held && clock.timer !== undefined) {
@@ -302,7 +320,7 @@ export class EfsSavesBanner extends EfsElement {
         clock.timer = window.setTimeout(
           () => {
             this.#clocks.delete(id);
-            this.saves.dismiss(id as Hex);
+            this.#going.get(id)?.gone();
           },
           Math.max(0, clock.left),
         );
@@ -642,7 +660,10 @@ export class EfsSavesBanner extends EfsElement {
       action !== undefined ||
       this.#checkingChain.get() === p.sequenceId.toLowerCase();
     if (goesByItself(outcome, { notices: noticeLines(p.notices).length, asked }))
-      this.#going.add(p.sequenceId);
+      this.#going.set(p.sequenceId, {
+        ms: SAVED_STAYS_MS,
+        gone: () => this.saves.dismiss(p.sequenceId),
+      });
     return html`<wa-toast-item
       variant=${variant}
       size="s"
@@ -798,7 +819,7 @@ export class EfsSavesBanner extends EfsElement {
   }
 
   override render() {
-    this.#going = new Set();
+    this.#going = new Map();
     const t = this.translator.t.bind(this.translator);
     const s = this.saves.state.get();
     if (s.status === 'LOAD_FAILED') {
@@ -831,7 +852,12 @@ export class EfsSavesBanner extends EfsElement {
     }
     const later = this.saves.later.get();
     const saves = s.status === 'READY' ? s.saves : [];
+    const notice = this.notice;
+    if (notice) this.#going.set(notice.key, { ms: VIEW_NOTICE_STAYS_MS, gone: notice.dismiss });
     const items: Item[] = [
+      ...(notice
+        ? [{ key: notice.key, words: notice.words, view: this.#viewNotice(notice, t) }]
+        : []),
       // Newest first (saves-state.ts).
       ...saves.map((p) => ({
         key: p.sequenceId,
@@ -902,6 +928,42 @@ export class EfsSavesBanner extends EfsElement {
         </div>
       </wa-scroller>
     </section>`;
+  }
+
+  /** "Removed Hal Finney from your view." with Undo and ×, one row as a Saved row is. */
+  #viewNotice(notice: ViewNotice, t: Translator['t']) {
+    return html`<wa-toast-item
+      variant="neutral"
+      size="s"
+      duration="0"
+      class="efs-save efs-view-notice"
+      @wa-hide=${keepItem}
+      role="group"
+      aria-labelledby=${`efs-notice-${notice.key}`}
+    >
+      <span slot="icon">${appIcon(notice.icon)}</span>
+      <div class="efs-save-row">
+        <div class="efs-save-text">
+          <p class="efs-save-message"><span id=${`efs-notice-${notice.key}`}>${notice.words}</span></p>
+        </div>
+        <div class="efs-save-actions">
+          <wa-button
+            size="s"
+            appearance="outlined"
+            class="efs-view-undo"
+            @click=${() => void notice.undo()}
+            >${t('lens.undo')}</wa-button
+          >
+          <wa-button
+            size="s"
+            appearance="plain"
+            class="efs-save-dismiss"
+            @click=${() => notice.dismiss()}
+            >${appIcon('xmark', t('saves.dismiss'))}</wa-button
+          >
+        </div>
+      </div>
+    </wa-toast-item>`;
   }
 
   /**

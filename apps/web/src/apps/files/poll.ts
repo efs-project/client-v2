@@ -1240,7 +1240,7 @@ export class EfsFilesPoll extends EfsElement {
             who
               ? html`<dt>${t('files.poll.facts.asked')}</dt>
                   <dd class="efs-poll-asked">
-                    ${this.#person(poll.author)}${humanMark(mark, this.#authorAddress(poll))}${lensToggle(this.host, this.efs, poll.author)}
+                    ${this.#person(poll.author)}${humanMark(mark, this.#authorAddress(poll))}${lensToggle(this.host, this.efs, poll.author, 'poll-asked')}
                   </dd>
                   ${
                     who.shownBy

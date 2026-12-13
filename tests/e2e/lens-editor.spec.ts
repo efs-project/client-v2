@@ -292,8 +292,28 @@ test('"Add to my view" on a file row changes what Files lists; first in the list
     const toggle = row(page, 'a.txt').locator('wa-button.efs-lens-toggle');
     await expect(toggle).toHaveAttribute('data-in-view', 'no');
     await expect(toggle).toContainText(/Add\W+Adam Back\W+0x976E…0aa9\W+to my view/);
+    // Its name shows on hover, as a tooltip with the same words (James, 2026-12-13).
+    const tip = page.locator(`wa-tooltip[for="${await toggle.getAttribute('id')}"]`);
+    await toggle.hover();
+    await expect(tip).toHaveAttribute('open', '');
+    await expect(tip).toContainText(/Add\W+Adam Back\W+0x976E…0aa9\W+to my view/);
+    await page.mouse.move(0, 0);
+    // On a card the toggle has its subject beside it: whose entry it is, though #6 owns mine/.
+    await press(page.locator('wa-radio.efs-entries-layout-icons'));
+    await expect(page.locator('efs-files-listing .efs-entries[data-layout="icons"]')).toBeVisible();
+    await expect(row(page, 'a.txt').locator('.efs-entry-whose')).toContainText('Adam Back');
+    await expect(row(page, 'a.txt').locator('wa-button.efs-lens-toggle')).toBeVisible();
+    await press(page.locator('wa-radio.efs-entries-layout-list'));
+    await expect(page.locator('efs-files-listing .efs-entries[data-layout="list"]')).toBeVisible();
+    await expect(row(page, 'a.txt').locator('.efs-entry-whose')).toHaveCount(0);
     await press(toggle);
     await expect(chip(page)).toHaveAttribute('data-source', 'yours');
+    // It says what it did, with Undo: the whole page lists differently now.
+    const notice = page.locator('efs-saves-banner .efs-view-notice');
+    await expect(notice).toContainText(/Added\W+Adam Back[\s\S]*to your view\./);
+    await expect(notice.locator('wa-button.efs-view-undo')).toBeVisible();
+    await press(notice.locator('wa-button.efs-save-dismiss'));
+    await expect(notice).toHaveCount(0);
     await expect(row(page, 'a.txt').locator('wa-button.efs-lens-toggle')).toHaveAttribute(
       'data-in-view',
       'yes',
@@ -320,8 +340,16 @@ test('"Add to my view" on a file row changes what Files lists; first in the list
     await press(row(page, 'idea.txt').locator('wa-button.efs-lens-toggle'));
     await expect(row(page, 'idea.txt')).toHaveCount(0);
     await expect(row(page, 'plan.txt')).toContainText('0xf39F…2266');
+    await expect(notice).toContainText(/Removed\W+Adam Back[\s\S]*from your view\./);
     await chain.idle(500);
     chain.step('Remove #6 from my view from its row: idea.txt goes');
+
+    // Undo puts #6 back where it was, first: board/ lists as before the remove.
+    await press(notice.locator('wa-button.efs-view-undo'));
+    await expect(notice).toHaveCount(0);
+    await expect(row(page, 'idea.txt')).toBeVisible();
+    await expect(row(page, 'plan.txt')).toContainText('0x976E…0aa9');
+    await chain.idle(500);
   } finally {
     await chain.finish();
   }
