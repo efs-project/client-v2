@@ -15,7 +15,7 @@
 // The browser's own return event (window focus, visibilitychange) is exercised by no replayed test,
 // only dispatched ones: it can't be in a transcript. The rehearsal checks it for real once.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Page, type Route, test } from '@playwright/test';
 import {
@@ -966,6 +966,62 @@ test('eligible when the review opens, refused by the read just before the wallet
     await chain.idle(500);
     expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
     chain.step('Send: the gate refuses #6 now; no transaction asked for, said plainly');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('eligible when the review opens, the gate unreadable by the read just before the wallet: Vote still shows, nothing is sent, and it says so', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' &&
+      !existsSync('tests/e2e/transcripts/client-count-unknown-before-send.json'),
+    'not recorded yet: live only',
+  );
+  const chain = await testChain(
+    'client-count-unknown-before-send',
+    "The verified poll on the mocked 5234; the gate lets the connected account in as the review opens, then can't be read: the read just before the wallet sees UNKNOWN, no transaction is asked for, and Vote is still shown.",
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible: { value: boolean | 'fail' } = { value: true };
+    const seen = await mockCount(page, pins, allPins(pins), { eligible });
+    await open(page, chain);
+    await connect(page);
+    await walletOnHumanode(page, chain);
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    chain.step('The gate lets #6 in: Vote About, the review opens');
+
+    // The gate can't be read now: the read just before the wallet gets UNKNOWN for the account.
+    const asked = seen.filter((m) => m === 'gate.eligible').length;
+    eligible.value = 'fail';
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. Whether this poll's gate lets your account vote couldn't be read just now",
+    );
+    expect(seen.filter((m) => m === 'gate.eligible').length).toBeGreaterThan(asked);
+    // The display keeps the published policy: an unreadable gate is not "no", so Vote stays.
+    await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(
+      "Couldn't check whether your account may vote.",
+    );
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    // Vote again on an unreadable gate: the plan's own read says the same, no review opens.
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    await expect(poll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. Whether this poll's gate lets your account vote couldn't be read just now",
+    );
+    await expect(review).toHaveCount(0);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    await chain.idle(500);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    chain.step(
+      "Send: the gate can't be read; no transaction asked for, said plainly; Vote still shown",
+    );
   } finally {
     await chain.finish();
   }

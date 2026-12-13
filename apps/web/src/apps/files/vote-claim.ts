@@ -208,6 +208,24 @@ export function stillSeen(seen: SeenClaim, key: string, state: ClaimState): bool
  * different attempt stored, or an unreadable value. The recovery is not offered then: it would
  * clear a stored entry while this tab, still holding its own attempt, offers no vote.
  */
+/**
+ * Whether this tab's own attempt in memory no longer follows the stored record: it is not waiting on
+ * the wallet any more, and its claim is gone (nothing stored: refused, or allowed again, in another
+ * tab) or a vote is now recorded as counted there (read back in another tab, or a counted record put
+ * back). Memory follows the store: the attempt is dropped. Another attempt stored and still held is
+ * not this: that is the mismatch (claimMismatch).
+ */
+export function memoryForgotten(
+  ours: { readonly claim?: string | undefined; readonly sending?: boolean | undefined },
+  state: ClaimState,
+): boolean {
+  return (
+    ours.claim !== undefined &&
+    ours.sending !== true &&
+    (state.kind === 'none' || state.kind === 'counted')
+  );
+}
+
 export function claimMismatch(ours: string | undefined, state: ClaimState): boolean {
   if (ours === undefined) return false;
   return state.kind === 'unreadable' || (state.kind === 'held' && state.claim.id !== ours);
