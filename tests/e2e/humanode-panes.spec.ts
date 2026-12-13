@@ -1715,7 +1715,7 @@ test('a change of a counted vote that the wallet refuses: the record is counted 
     await chain.idle(500);
     chain.step('Voted Solarpunk: counted, and settled');
 
-    chain.refuseSend(1);
+    chain.refuseSend(2);
     await press(choice(page, 1).locator('wa-button.efs-poll-vote'));
     await expect(review).toHaveAttribute('open', '');
     await press(review.locator('wa-button.efs-poll-send'));
