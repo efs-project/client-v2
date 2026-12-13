@@ -451,7 +451,7 @@ read-set guard covers more heads (arcade +6.8%, the libraries +3.2%):
 |---|---|---|---|---|---|
 | `humanode-library-rehearsal` | 52,932.0006 eHMND | 66,165.0007 eHMND | 18,640.2237 eHMND | 23,300.2797 eHMND | 89.9034, 77.6769 + 57.0220 + 57.0220 eHMND |
 | `humanode-library` | 42,080.7394 eHMND | 52,600.9243 eHMND | 18,640.3010 eHMND | 23,300.3762 eHMND | none |
-| `humanode-library-live` | 42,080.7394 eHMND + the poll step | 52,600.9243 eHMND + the poll step | 18,640.3010 eHMND | 23,300.3762 eHMND | none (people vote from the page) |
+| `humanode-library-live` (its own full reference, below) | 44,307.5040 eHMND | 55,384.3799 eHMND | 18,640.1208 eHMND | 23,300.1510 eHMND | none (people vote from the page) |
 
 So for the rehearsal pack, Curator A spends 53,021.9039 eHMND in all, writes and vote together, and
 must hold 53,721.1589 eHMND. Its writes include the front pages and two more polls: the plain poll
@@ -461,19 +461,30 @@ and 57.0220 eHMND in the other two (the vote alone: the gate already lets B in, 
 
 ### Live poll allowance
 
-**The live pack** extends `humanode-library` and has no reference of its own: `--plan` prices its 31
-library steps from the library's reference (a step a pack inherits takes the figure of the pack it
-comes from, when the step is the same in both). Its own poll step can't be measured off Humanode
-mainnet, so Curator A's figures say "not counting view-poll (no figure)" on their own lines, and the
-real run refuses a curator holding less than the priced must-hold, saying it leaves that step out.
-The closest measured write is the rehearsal's own poll file, also one transaction by Curator A:
-2,936,723 gas, 2,099.7569 eHMND (gas limit 3,927,728, 2,808.3255 eHMND). With it, Curator A writes
-about 44,180 eHMND and must hold about 44,889 eHMND when the poll step is sent.
+**The live pack** extends `humanode-library` and has no reference of its own in this repository:
+`--plan` prices its 31 library steps from the library's reference (a step a pack inherits takes the
+figure of the pack it comes from, when the step is the same in both), and that default subtotal
+leaves the poll step out: Curator A's figures say "not counting view-poll (no figure)" on their own
+lines, and the real run refuses a curator holding less than the priced must-hold, saying it leaves
+that step out. **Price the live run with a full matching reference instead**
+(`--gas-reference <file>`): one measured on this pack's own content, every step, poll included. The
+SDK owner measured one on 2026-12-13 with this publisher and sdk-v2 eb9f626 (a Testnet 5-shaped
+local chain, chain 14853, the fixture's shanghai build, a simulated count chain:
+`EFS/shots/core-cut-1213.IiDCzlxA/adoption-AVGeBEMM/run-BeXopM/gas.json`, content
+`46d7a501…cdce`, the live pack's digest): 32 steps, 29 transactions (Curator A 15, Curator B 14).
+Its poll file is 2,936,699 gas (gas limit 3,927,698), and its 31 library steps are 177,405 gas more
+than the library reference prices them, so the old figures here (the library row plus the
+rehearsal's poll file: Curator A 44,180.4963 eHMND writes, must hold 44,889.0649) undercounted. At
+715,000 gwei, from that reference:
 
-**What to send for the live run:** Curator A **55,225.6204 eHMND** (the library row's writes plus
-that poll file, with the 25% margin; the rehearsal row is more, since it also has the front pages
-and the other two polls) and Curator B **23,300.3762 eHMND** (the library row's with the margin).
-A's writes figure alone (44,180) is not enough: at the poll step A must hold about 44,889.
+- Curator A: writes **44,307.5040 eHMND**, must hold **45,016.0682 eHMND** (at the poll step).
+- Curator B: writes **18,640.1208 eHMND**, must hold **18,867.1562 eHMND**.
+
+**What to send for the live run:** Curator A **55,384.3799 eHMND** and Curator B **23,300.1510
+eHMND** (each one's writes with the 25% margin; before 2026-12-13's matching reference these were
+55,225.6204 and 23,300.3762). A's writes figure alone is not enough: at the poll step A must hold
+45,016.0682. Reprice on the real release, fee and endpoints before funding: a local run's figures
+are a guide, not a funding request.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.
