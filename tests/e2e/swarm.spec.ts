@@ -14,6 +14,7 @@ import { dialog, entries, openRoot, row, send, withDocs } from './folder-support
 import { press } from './press.ts';
 import {
   booted,
+  dialogsAtRest,
   openSettings,
   serveConfig,
   serveDeployment,
@@ -63,10 +64,12 @@ async function routeBee(page: Page) {
 }
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const axe = async (page: Page) =>
-  (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
+const axe = async (page: Page) => {
+  await dialogsAtRest(page);
+  return (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`,
   );
+};
 
 /** What overflows sideways in the folder dialog (its panel, footer, regions and buttons), if anything. */
 const overflow = (page: Page) =>

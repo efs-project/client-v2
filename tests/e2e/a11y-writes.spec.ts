@@ -9,25 +9,19 @@ import { appearanceClasses } from '../../apps/web/src/platform/appearance.ts';
 import { THEMES } from '../../apps/web/src/platform/settings/model.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview, reviewDialog, save, start } from './edit-support.ts';
+import { dialogsAtRest } from './support.ts';
 
 test.skip(CHAIN_MODE !== 'replay', 'replay only: it drives the recorded one-approval save');
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 /**
- * axe on the settled page: first every finite animation runs to its own end (the saves row slides
- * and fades in, `efs-saves-in`; measured mid-fade its colours are blended with the page behind,
- * 4.34:1 in WebKit at opacity 0.5, PR #87). The backdrop's endless ones are left running. The
+ * axe on the settled page: no dialog opening or closing and every finite animation run to its own
+ * end (dialogsAtRest; the saves row slides and fades in, `efs-saves-in`, and measured mid-fade its
+ * colours are blended with the page behind, 4.34:1 in WebKit at opacity 0.5, PR #87). The
  * settled row's contrast is computed from the CSS in ui/saves-row-contrast.test.ts.
  */
 const axe = async (page: Page) => {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  );
+  await dialogsAtRest(page);
   return (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`,
   );

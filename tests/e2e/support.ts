@@ -134,6 +134,43 @@ export async function showDetails(page: Page): Promise<void> {
   await expect(details).toHaveAttribute('open', '');
 }
 
+/**
+ * Waits until no Web Awesome dialog or drawer is opening or closing and nothing finite is
+ * animating, so an axe scan measures the page at rest. A wa-dialog fades in after its `open`
+ * attribute and its text are already there, and axe run during the fade measures the
+ * half-transparent text as low contrast (wallet.spec "the dialog passes axe", 2026-12-13).
+ *
+ * It reads the dialog's own state rather than listening for `wa-after-show`, so nothing has to be
+ * in place before the click that opens it, and no event can be missed: WA 3.15's dialog and
+ * drawer show() call showModal() and add the `show` class to the inner <dialog> in one task, and
+ * remove the class in the step that dispatches `wa-after-show` (`hide` likewise until it has
+ * closed). A dialog rendered already open shows with no animation and no event, and passes at
+ * once. The opacity check is for WebKit, whose getAnimations() doesn't list a dialog's fade
+ * (drafts.spec). Animations that never end (the cypher backdrop's drift, a spinner) aren't
+ * waited for.
+ */
+export async function dialogsAtRest(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    for (const el of document.querySelectorAll('wa-dialog, wa-drawer')) {
+      const host = el as HTMLElement & { open?: boolean };
+      const panel = host.shadowRoot?.querySelector('dialog');
+      if (!panel) {
+        if (host.open) return false;
+        continue;
+      }
+      // Asked to open (or close) but not yet begun, or part way.
+      if (Boolean(host.open) !== panel.open) return false;
+      if (['show', 'hide', 'pulse'].some((c) => panel.classList.contains(c))) return false;
+      if (panel.open && getComputedStyle(panel).opacity !== '1') return false;
+    }
+    return document
+      .getAnimations()
+      .every(
+        (a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity,
+      );
+  });
+}
+
 export async function booted(page: Page): Promise<void> {
   await page.locator('html[data-efs-booted]').waitFor({ state: 'attached' });
   await page.locator('efs-pane-host').waitFor();

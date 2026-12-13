@@ -21,7 +21,7 @@ import {
   withInbox,
 } from './folder-support.ts';
 import { press } from './press.ts';
-import { showDetails } from './support.ts';
+import { dialogsAtRest, showDetails } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
 
 test.skip(
@@ -30,18 +30,9 @@ test.skip(
 );
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-/** axe once nothing is animating (a dialog fading in or out measures as low contrast). */
+/** axe once no dialog is opening or closing and nothing finite animates (dialogsAtRest). */
 const axe = async (page: Page) => {
-  await page.waitForFunction(() =>
-    document.getAnimations().every((a) => a.playState !== 'running'),
-  );
-  // WebKit doesn't list a dialog's own transition there: wait until every open one is opaque.
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('wa-dialog[open]')].every((d) => {
-      const panel = d.shadowRoot?.querySelector('dialog');
-      return !panel || getComputedStyle(panel).opacity === '1';
-    }),
-  );
+  await dialogsAtRest(page);
   return (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`,
   );

@@ -5,10 +5,17 @@
 
 import { AxeBuilder } from '@axe-core/playwright';
 import { link } from '@efs/sdk';
-import { type Locator, type Page, test } from '@playwright/test';
+import { type Page, test } from '@playwright/test';
 import { editor, expect, preview, SEEDED } from './edit-support.ts';
 import { press } from './press.ts';
-import { booted, replayRpc, serveConfig, serveDeployment, transcript } from './support.ts';
+import {
+  booted,
+  dialogsAtRest,
+  replayRpc,
+  serveConfig,
+  serveDeployment,
+  transcript,
+} from './support.ts';
 
 const textarea = (page: Page) => page.locator('textarea.efs-edit-text');
 const discardDialog = (page: Page) => page.locator('wa-dialog.efs-edit-discard');
@@ -151,32 +158,9 @@ test('leaving the page asks first only while an edit is unsaved', async ({ page 
 });
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-/**
- * Waits, after `open()`, until the dialog has finished opening (`wa-after-show`). WebKit doesn't
- * list a dialog's own transition in getAnimations(), so axe could measure it mid-fade (as low
- * contrast). The listener is in place before anything opens: the event fires once.
- */
-async function watchShow(dialog: Locator): Promise<() => Promise<void>> {
-  await dialog.evaluate((el) => {
-    el.removeAttribute('data-test-shown');
-    el.addEventListener('wa-after-show', () => el.setAttribute('data-test-shown', ''), {
-      once: true,
-    });
-  });
-  return () => expect(dialog).toHaveAttribute('data-test-shown', '');
-}
-
-/**
- * axe once the page is still: a dialog mid-animation (WebKit fades it in) measures as low contrast,
- * so it waits for every animation that ends to finish first. The cypher dark backdrop's drift
- * (ui/cypher-look.css) never ends by design and sits under the page, so it isn't waited for.
- */
+/** axe once no dialog is opening or closing and nothing finite animates (dialogsAtRest). */
 const axe = async (page: Page) => {
-  await page.waitForFunction(
-    () =>
-      document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity)
-        .length === 0,
-  );
+  await dialogsAtRest(page);
   return (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`,
   );
@@ -193,12 +177,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.keyboard.type('Typed.');
     const cancel = editor(page).locator('wa-button.efs-edit-cancel');
     await cancel.focus();
-    const shown = await watchShow(discardDialog(page));
     await page.keyboard.press('Enter');
     await expect(discardDialog(page)).toHaveAttribute('open', '');
     // Enter on the focused default keeps the edit.
     await expect(discardDialog(page).locator('wa-button.efs-edit-keep')).toBeFocused();
-    await shown();
     expect(await axe(page), 'discard dialog').toEqual([]);
     await page.keyboard.press('Enter');
     await expect(textarea(page)).toBeFocused();

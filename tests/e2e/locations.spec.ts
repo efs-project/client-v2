@@ -13,7 +13,7 @@ import { type ActAs, testChain } from './chain.ts';
 import { expect, preview, SEEDED, save, sendRequests, start } from './edit-support.ts';
 import { openRoot, row } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, showDetails } from './support.ts';
+import { booted, dialogsAtRest, showDetails } from './support.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -125,6 +125,7 @@ test("Other locations: none at first; then the author's mirror, and a stranger's
       'Reload and open Other locations: the mirror, then the withdrawn public ipfs:// copy',
     );
 
+    await dialogsAtRest(page);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-file-locations')
       .withTags(AXE_TAGS)

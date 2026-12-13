@@ -39,7 +39,7 @@ import {
   withInbox,
 } from './folder-support.ts';
 import { pick, press } from './press.ts';
-import { booted, showDetails } from './support.ts';
+import { booted, dialogsAtRest, showDetails } from './support.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -88,6 +88,7 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
     );
     await expect(disclosure).toBeInViewport();
     expect(sendRequests(chain)).toHaveLength(0);
+    await dialogsAtRest(page);
     const axe = await new AxeBuilder({ page })
       .include('wa-dialog.efs-folder-save')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -1503,6 +1504,7 @@ test('a part declined mid-upload, scrolled down: the row says "Partially saved (
     );
     expect(said.length, 'the alert changed').toBeGreaterThan(0);
     expect(said, 'never while a modal dialog showed').not.toContain(true);
+    await dialogsAtRest(page);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-listing')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -2706,6 +2708,7 @@ test("At your own address: writes need no notice; Block someone else's entry the
       "It's your block, not a deletion",
     );
     await expect(send(page)).toHaveText('Block');
+    await dialogsAtRest(page);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-listing')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

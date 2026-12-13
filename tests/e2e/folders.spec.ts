@@ -13,7 +13,14 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
 import { frontTab, itemName, treeAsColumn, withDocs } from './folder-support.ts';
 import { pick, press } from './press.ts';
-import { booted, rpcDown, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import {
+  booted,
+  dialogsAtRest,
+  rpcDown,
+  serveConfig,
+  serveDeployment,
+  TEST_CONFIG,
+} from './support.ts';
 
 /**
  * The name lookup's check that a parent path exists: the SDK's folder page read asking for one row
@@ -627,6 +634,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     );
     await expect(preview(page).locator('.efs-preview-tag')).toBeVisible();
     await expect(preview(page).locator('efs-files-file-versions')).toBeAttached();
+    await dialogsAtRest(page);
     const opened = await new AxeBuilder({ page })
       .include('efs-files-preview')
       .withTags(TAGS)
