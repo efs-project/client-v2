@@ -33,6 +33,17 @@ export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
 export const loadBiomapper = (): Promise<BiomapperModule> =>
   import('@efs/sdk/integrations/biomapper');
 
+/**
+ * Whether a vote on `chainId` is paid in real funds on Humanode mainnet: the SDK's Biomapper chain
+ * named "Humanode" (its other, Testnet 5, is named as one), never a chain id written here.
+ */
+export function onHumanodeMainnet(
+  chains: BiomapperModule['BIOMAPPER_CHAINS'],
+  chainId: number,
+): boolean {
+  return chains[chainId]?.name === 'Humanode';
+}
+
 /** The choice the poll's count picked: its target revision, its label, and the poll's question. */
 export interface PollWinner {
   readonly target: string;
@@ -717,8 +728,12 @@ export function currentForVote(o: {
     : mine.vote.voted && mine.vote.choice === o.previous.index;
 }
 
-/** A successful transaction is not a fresh tally. Never use the files chain's block as the floor. */
-
+/**
+ * Whether a read shows the planned vote as the account's own, read at or past `floor` on the
+ * count chain. A successful transaction is not a fresh tally, and neither is a matching tally or a
+ * choice that already matched before the send: only the account's vote, read at or past the floor.
+ * Never use the files chain's block as the floor.
+ */
 export function reflectsVote(
   plan: Pick<VotePlan, 'chainId' | 'pollId' | 'account' | 'action' | 'choice'>,
   floor: bigint,

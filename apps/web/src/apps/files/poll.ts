@@ -78,6 +78,7 @@ import {
   loadBiomapper,
   maySendVote,
   nextOutcome,
+  onHumanodeMainnet,
   outcomeGoes,
   type PollView,
   pollFacts,
@@ -1078,7 +1079,12 @@ export class EfsFilesPoll extends EfsElement {
     // The claim follows the wallet's answer: gone when nothing was sent (NOT_SENT: refused, or the
     // wallet was on another chain or account) or the vote was mined and changed nothing (REVERTED);
     // marked sent, with its hash, once the wallet answered one. Anything else (no answer, a throw)
-    // leaves it asked. A counted vote's claim goes when it is read back (#reconcile). Each change
+    // leaves it asked. The SDK's NOT_SENT (sdk-v2 6dbbeab send.js, actions/send.js
+    // classifyWalletError) is either before eth_sendTransaction (the wallet's chain or account
+    // unreadable, or another) or the wallet's explicit refusal of the request (4001, 4100, 4200,
+    // -32602) with no word that a node saw it; a lost connection (4900, 4901), a timeout or any other
+    // error after the request was handed over is AMBIGUOUS, so its claim stays. A counted vote's
+    // claim goes when it is read back (#reconcile). Each change
     // applies only while the entry is still this attempt's: an answer arriving after the person's
     // recovery, or after another tab's newer claim, changes nothing.
     if (sent?.status === 'NOT_SENT' || sent?.status === 'REVERTED')
@@ -2013,7 +2019,7 @@ export class EfsFilesPoll extends EfsElement {
         ${what ? html`<p class="efs-poll-review-what">${t(what.id, what.values)}</p>` : nothing}
         <p class="efs-poll-review-gate">${this.#mark(copy, t, 'efs-poll-mark-review')} ${t(copy.line)}</p>
         <p class="efs-poll-review-public">${publicLine}</p>
-        <p class="efs-poll-cost">${planned.result.plan.chainId === 5234 ? html`<strong>${t('files.poll.review.humanode')}</strong> ` : nothing}${costLine}</p>
+        <p class="efs-poll-cost">${this.#mod && onHumanodeMainnet(this.#mod.BIOMAPPER_CHAINS, planned.result.plan.chainId) ? html`<strong>${t('files.poll.review.humanode')}</strong> ` : nothing}${costLine}</p>
         ${
           switchFirst && elsewhere
             ? html`<p class="efs-poll-review-switch">
