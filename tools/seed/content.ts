@@ -25,6 +25,10 @@
 //               unless its count chain is exactly that one (--count-rpc, or the files chain)
 //     vote    { poll: <poll step>, choice: <index> }   the curator's vote, one plain call (not journaled:
 //               a re-run reads the vote first and sends nothing when it is already this one)
+//     mark    { words: [word…] }               the curator shows the path folder /words/ in its parent
+//               (the SDK's planNewFolder: a folder mark, pinned, and the marks up the tree the plan
+//               walks). A mark the curator already has writes nothing: the planner answers UNCHANGED
+//               and the step is done. Its own small pack (library-marks), run after the library
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
@@ -140,6 +144,12 @@ export type Step =
       readonly do: 'vote';
       readonly poll: string;
       readonly choice: number;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'mark';
+      readonly words: readonly string[];
     };
 
 /**
@@ -353,7 +363,8 @@ export function parseSeed(
         if (step.in !== undefined && owner.get(step.in) !== by)
           fail(`${where}.in`, "a folder goes in its own curator's folder");
         break;
-      case 'path': {
+      case 'path':
+      case 'mark': {
         // Words as the SDK folds them, and as the chain's grammar takes them: a seed never writes
         // a word the client would fold or the chain would refuse. A word with a non-ASCII
         // character folds only once the fold is loaded (loadSeed's callers await loadWordFold).
@@ -367,7 +378,7 @@ export function parseSeed(
           })
         )
           fail(`${where}.words`, 'expected a list of folded words the chain accepts');
-        step = { id, by, do: 'path', words: s.words as string[] };
+        step = { id, by, do: s.do, words: s.words as string[] };
         break;
       }
       case 'file':
@@ -467,7 +478,7 @@ export function parseSeed(
       default:
         return fail(
           `${where}.do`,
-          'expected folder, path, file, link, tag, edit, adopt, poll or vote',
+          'expected folder, path, file, link, tag, edit, adopt, poll, vote or mark',
         );
     }
     kinds.set(id, step.do);

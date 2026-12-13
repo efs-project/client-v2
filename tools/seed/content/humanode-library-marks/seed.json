@@ -1,0 +1,19 @@
+{
+  "schema": "efs-seed/1",
+  "about": "Library marks: the two curators' folder marks for the Humanode library, its own small pack, run by the same publisher (the same two curator keys) AFTER the library (humanode-library, or its live or rehearsal pack). Each curator shows /humanode/ at the root and each library folder it has files in: A /humanode/ (its project files) and /humanode/themes/, B /humanode/getting-started/. Each step is the SDK's planNewFolder: a pinned mark, and the marks up the tree the plan walks. It changes nothing in the library pack. Safe to re-run: a mark the curator already has plans as UNCHANGED and sends nothing.",
+  "curators": {
+    "a": { "name": "Editor A" },
+    "b": { "name": "Editor B" }
+  },
+  "steps": [
+    { "id": "a-mark-humanode", "by": "a", "do": "mark", "words": ["humanode"] },
+    { "id": "a-mark-themes", "by": "a", "do": "mark", "words": ["humanode", "themes"] },
+    { "id": "b-mark-humanode", "by": "b", "do": "mark", "words": ["humanode"] },
+    {
+      "id": "b-mark-getting-started",
+      "by": "b",
+      "do": "mark",
+      "words": ["humanode", "getting-started"]
+    }
+  ]
+}
