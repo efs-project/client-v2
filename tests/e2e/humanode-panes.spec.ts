@@ -324,6 +324,13 @@ test('known limit: a reload during a vote forgets it was in flight; reconnected,
       'data-status',
       'CONNECTED',
     );
+    // The reloaded page's reads, done: the poll drawn again and not reading, then the page's RPC
+    // quiet (reconnecting reads the poll again for the account, and its Lens puts it first). A
+    // press while a read is still landing presses a choice about to be drawn again, and does
+    // nothing (settled() alone passes before the poll element exists).
+    await expect(solar().locator('wa-button.efs-poll-vote')).toBeVisible();
+    await expect(poll()).not.toHaveAttribute('aria-busy', 'true');
+    await chain.idle(500);
     await settled(page);
     // TODAY: the lock is gone with the page. Vote is offered again and its review can Send: a
     // second wallet request, while the first is still waiting.
@@ -332,7 +339,12 @@ test('known limit: a reload during a vote forgets it was in flight; reconnected,
     await expect(review).toHaveAttribute('open', '');
     await expect(review.locator('wa-button.efs-poll-send')).toHaveJSProperty('disabled', false);
     chain.step('Reloaded: reconnected; Vote and Send are offered again (known limit)');
+    // Closed unsent: the poll reads again (poll.ts: a re-read dropped for the review is done once
+    // it ends unsent). Its reads finish before the case ends.
     await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+    await expect(poll()).not.toHaveAttribute('aria-busy', 'true');
+    await chain.idle(500);
   } finally {
     // The person answers the first request at last: it is sent, so nothing is left held.
     release();
