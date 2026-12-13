@@ -53,7 +53,46 @@ export type ClaimState =
   | { readonly kind: 'unreadable' };
 
 /** Why a claim couldn't be taken (nothing is sent): storage refused, or no Web Locks. */
-export type TakeResult = 'taken' | 'held' | 'failed' | 'nolock';
+/**
+ * `insecure`: no Web Locks because the page is not a secure context (plain http on a host other
+ * than this computer: browsers give Web Locks only to https and localhost), not an old browser.
+ */
+export type TakeResult = 'taken' | 'held' | 'failed' | 'nolock' | 'insecure';
+
+/**
+ * The entry the person saw when they opened the recovery: its key, and its attempt id (null: a
+ * value this page couldn't read). Only that entry may be cleared at confirm.
+ */
+export interface SeenClaim {
+  readonly key: string;
+  readonly id: string | null;
+}
+
+/** What the person is shown for `key`, as the recovery remembers it; undefined: nothing held. */
+export function seenClaim(key: string, state: ClaimState): SeenClaim | undefined {
+  if (state.kind === 'none') return undefined;
+  return { key, id: state.kind === 'held' ? state.claim.id : null };
+}
+
+/**
+ * Whether `state` (read at confirm) is still the entry the person saw: the same attempt, or the
+ * same unreadable value. Another tab's newer claim, or one resolved meanwhile, is not.
+ */
+export function stillSeen(seen: SeenClaim, key: string, state: ClaimState): boolean {
+  if (key !== seen.key) return false;
+  return seen.id === null
+    ? state.kind === 'unreadable'
+    : state.kind === 'held' && state.claim.id === seen.id;
+}
+
+/**
+ * Whether the count chain's head is below the last block the page had seen before the vote was
+ * asked (one before the claim's floor): the chain went back, which only a reset does. Proof only
+ * on a network the site's config marks as a test network (poll.ts); never a reason to clear.
+ */
+export function chainWentBack(claim: Pick<VoteClaim, 'floor'>, head: bigint): boolean {
+  return head < BigInt(claim.floor) - 1n;
+}
 
 export function claimKey(chainId: number, counter: string, pollId: string, voter: string): string {
   return `${chainId}:${counter.toLowerCase()}:${pollId.toLowerCase()}:${voter.toLowerCase()}`;
@@ -142,8 +181,9 @@ export interface ClaimStore {
   read(key: string): ClaimState;
   /**
    * Takes the claim before the wallet is asked, under the lock: `taken` (stored and read back),
-   * `held` (one is there already, or unreadable), `failed` (storage refused it) or `nolock` (no
-   * Web Locks, or the lock request failed). Only `taken` may send.
+   * `held` (one is there already, or unreadable), `failed` (storage refused it), `insecure` (no
+   * lock: the page is not a secure context) or `nolock` (no Web Locks, or the lock request
+   * failed). Only `taken` may send.
    */
   take(key: string, claim: VoteClaim): Promise<TakeResult>;
   /** Replaces the claim, under the lock, only while it still holds attempt `id`. */
@@ -217,7 +257,7 @@ export function browserClaims(win: Window): ClaimStore {
           return 'failed';
         }
       });
-      return got?.value ?? 'nolock';
+      return got?.value ?? (win.isSecureContext === false ? 'insecure' : 'nolock');
     },
     async mark(key, id, next) {
       return (await locked(() => rewrite(key, holds(id), next)))?.value ?? false;
