@@ -13,6 +13,7 @@ import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
+import { labelText } from '../ui/visible-text.ts';
 
 /** An endpoint the URL rules refuse, said by its rule (also the settings import's list). */
 export const RULE_MESSAGES: Readonly<Record<string, MessageId>> = {
@@ -119,14 +120,14 @@ export class EfsEndpointList extends EfsElement {
                       appearance="plain"
                       ?disabled=${this.disabled || i === 0}
                       @click=${() => this.#move(i, -1)}
-                      >${appIcon('arrow-up', t('settings.endpoint.moveUp', { name }))}</wa-button
+                      >${appIcon('arrow-up', t('settings.endpoint.moveUp', { name: labelText(name) }))}</wa-button
                     >
                     <wa-button
                       size="s"
                       appearance="plain"
                       ?disabled=${this.disabled || i === list.length - 1}
                       @click=${() => this.#move(i, 1)}
-                      >${appIcon('arrow-down', t('settings.endpoint.moveDown', { name }))}</wa-button
+                      >${appIcon('arrow-down', t('settings.endpoint.moveDown', { name: labelText(name) }))}</wa-button
                     >
                     <wa-button
                       size="s"
@@ -134,7 +135,7 @@ export class EfsEndpointList extends EfsElement {
                       variant="danger"
                       ?disabled=${this.disabled}
                       @click=${() => this.#emit(list.filter((_, j) => j !== i))}
-                      >${appIcon('trash', t('settings.endpoint.remove', { name }))}</wa-button
+                      >${appIcon('trash', t('settings.endpoint.remove', { name: labelText(name) }))}</wa-button
                     >
                   </div>
                 </li>`;

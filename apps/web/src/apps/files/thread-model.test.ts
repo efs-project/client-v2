@@ -486,8 +486,9 @@ describe('the thread, page by page', () => {
     // Shown as "Author unknown", never as an empty name.
     const t = ((id: string) => id) as never;
     expect(commentAuthor(lost, (p) => p, t).values).toEqual(['files.thread.authorUnknown']);
+    // The name is shown by the names rule (ui/visible-text.ts): one run of text here.
     expect(commentAuthor(rows[0] as TextRow, (p) => `name of ${p}`, t).values).toEqual([
-      `name of ${A}`,
+      [`name of ${A}`],
     ]);
     expect(en['files.thread.authorUnknown']).toBe('Author unknown');
   });
@@ -584,7 +585,8 @@ describe('a comment as shown', () => {
     const result = commentBody({ text: '<b>bold</b> & <img src=x onerror=alert(1)>' }, t as never);
     expect(result.strings.join('')).not.toContain('<b>');
     expect(result.strings.join('')).toContain('translate="no"');
-    expect(result.values).toEqual(['<b>bold</b> & <img src=x onerror=alert(1)>']);
+    // Shown by the free-text rule (ui/visible-text.ts): one run of text, as written.
+    expect(result.values).toEqual([['<b>bold</b> & <img src=x onerror=alert(1)>']]);
   });
 
   it('an unreadable comment says so, never dropped', () => {

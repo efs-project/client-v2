@@ -22,6 +22,8 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { person } from '../../ui/person-element.ts';
+import { tRich } from '../../ui/rich.ts';
+import { labelParts } from '../../ui/visible-text.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { readerOf } from './object-kind.ts';
 import {
@@ -350,8 +352,8 @@ export class EfsFileVersions extends EfsElement {
                     // ("Show Alice's version") is its hidden text instead.
                     mine
                       ? t('files.edit.showMine')
-                      : t(gated ? 'files.versions.openLabel' : 'files.versions.showLabel', {
-                          author: label,
+                      : tRich(t, gated ? 'files.versions.openLabel' : 'files.versions.showLabel', {
+                          author: labelParts(label),
                         })
                   }</span
                 ></wa-button
@@ -504,7 +506,7 @@ export class EfsFileVersions extends EfsElement {
                 tabindex="-1"
                 data-decision=${s.decision.kind}
               >
-                ${t(line.id, author ? { author } : {})}
+                ${tRich(t, line.id, author ? { author: labelParts(author) } : {})}
               </p>`
         }
           ${this.#tier('lens', s.lens, t)}

@@ -12,6 +12,8 @@ import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { person } from '../ui/person-element.ts';
+import { tRich } from '../ui/rich.ts';
+import { labelParts, labelText } from '../ui/visible-text.ts';
 import { devAccountList, devAccountName } from './dev-accounts-ui.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
@@ -111,7 +113,12 @@ export class EfsWallet extends EfsElement {
     if (wanted !== undefined && wanted.chainId !== s.chainId) return;
     dialog.open = false;
     const t = this.translator.t.bind(this.translator);
-    this.say?.(t('wallet.connectedAs', { account: this.#persona(s) ?? shortAccount(s.account) }));
+    const persona = this.#persona(s);
+    this.say?.(
+      t('wallet.connectedAs', {
+        account: persona ? labelText(persona) : shortAccount(s.account),
+      }),
+    );
   }
 
   #connect = () => {
@@ -274,10 +281,10 @@ export class EfsWallet extends EfsElement {
           <div>${retry}</div>`;
       case 'CONNECTING':
         return html`<p class="wa-cluster wa-gap-xs" role="status">
-          <wa-spinner></wa-spinner>${t('wallet.connecting', { wallet: this.#name(s.option, t) })}
+          <wa-spinner></wa-spinner>${tRich(t, 'wallet.connecting', { wallet: labelParts(this.#name(s.option, t)) })}
         </p>`;
       case 'REFUSED':
-        return html`<p>${t('wallet.refused', { wallet: this.#name(s.option, t) })}</p>
+        return html`<p>${tRich(t, 'wallet.refused', { wallet: labelParts(this.#name(s.option, t)) })}</p>
           <div>${retry}</div>`;
       case 'PENDING':
         return html`<p>${t('wallet.pending')}</p>
@@ -345,8 +352,8 @@ export class EfsWallet extends EfsElement {
                   <span slot="icon">${appIcon('triangle-exclamation')}</span>
                   <div class="wa-stack wa-gap-xs">
                     <p>
-                      ${t('wallet.wrongNetwork', {
-                        network: wanted.label,
+                      ${tRich(t, 'wallet.wrongNetwork', {
+                        network: labelParts(wanted.label),
                         wanted: String(wanted.chainId),
                         actual: String(s.chainId),
                       })}
@@ -365,10 +372,10 @@ export class EfsWallet extends EfsElement {
                                 : SWITCH_MESSAGE[outcome],
                           );
                         }}
-                        >${t('wallet.switch', { network: wanted.label })}</wa-button
+                        >${tRich(t, 'wallet.switch', { network: labelParts(wanted.label) })}</wa-button
                       >
                     </div>
-                    ${notice ? html`<p role="status">${t(notice, { network: wanted.label })}</p>` : nothing}
+                    ${notice ? html`<p role="status">${tRich(t, notice, { network: labelParts(wanted.label) })}</p>` : nothing}
                     ${
                       notice === 'wallet.switch.unknownChainAddable' && chain
                         ? html`<div>
@@ -377,7 +384,7 @@ export class EfsWallet extends EfsElement {
                               appearance="outlined"
                               class="efs-wallet-add-chain"
                               @click=${() => void this.#add(chain)}
-                              >${t('wallet.addChain', { network: wanted.label })}</wa-button
+                              >${tRich(t, 'wallet.addChain', { network: labelParts(wanted.label) })}</wa-button
                             >
                           </div>`
                         : nothing
@@ -385,7 +392,7 @@ export class EfsWallet extends EfsElement {
                   </div>
                 </wa-callout>`
               : wanted
-                ? html`<p>${t('wallet.onNetwork', { network: wanted.label })}</p>`
+                ? html`<p>${tRich(t, 'wallet.onNetwork', { network: labelParts(wanted.label) })}</p>`
                 : nothing
           }
           ${faucetLine('network' in this.network ? this.network.network.definition : undefined, 'wallet', t)}

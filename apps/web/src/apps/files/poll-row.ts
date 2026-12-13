@@ -15,7 +15,8 @@ import type { ReadonlySignal } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
-import { labelParts, visible } from '../../ui/visible-text.ts';
+import { tRich } from '../../ui/rich.ts';
+import { freeParts, labelParts, visible } from '../../ui/visible-text.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
 import { type PollCounts, type RowAsk, type RowRead, rowKey } from './poll-counts.ts';
 import { gateCopy, voterFor } from './poll-model.ts';
@@ -38,7 +39,7 @@ const WHO: Readonly<Record<string, MessageId>> = {
 };
 
 /** The votes slot: the count, or why there is none (reserved from the first frame). */
-function votesLine(read: RowRead, t: Translator['t']): string {
+function votesLine(read: RowRead, t: Translator['t']): unknown {
   switch (read.phase) {
     case 'reading':
     case 'opened':
@@ -53,7 +54,7 @@ function votesLine(read: RowRead, t: Translator['t']): string {
       return read.view.phase === 'invalid'
         ? t('files.poll.row.invalid')
         : read.view.phase === 'other-chain'
-          ? t('files.poll.row.otherChain', { network: read.view.network })
+          ? tRich(t, 'files.poll.row.otherChain', { network: labelParts(read.view.network) })
           : t('files.poll.row.unavailable');
   }
 }
@@ -146,12 +147,12 @@ export class EfsFilesPollRow extends EfsElement {
       <span class="efs-poll-row-title" id=${`${this.#id}-title`}
         >${
           poll
-            ? html`<span translate="no" dir="auto">${visible(labelParts(poll.poll.question), t)}</span>`
-            : html`<span class="efs-poll-row-placeholder" translate="no" dir="auto">${this.name}</span>`
+            ? html`<span translate="no" dir="auto">${visible(freeParts(poll.poll.question), t)}</span>`
+            : html`<span class="efs-poll-row-placeholder" translate="no" dir="auto">${visible(labelParts(this.name), t)}</span>`
         }</span
       >
       <span class="efs-poll-row-details" id=${`${this.#id}-details`}>
-        <span class="efs-poll-row-file" translate="no" dir="auto">${this.name}</span>
+        <span class="efs-poll-row-file" translate="no" dir="auto">${visible(labelParts(this.name), t)}</span>
         <span class="efs-poll-row-sets"
           >${t(words.sets)}<span aria-hidden="true"> · </span
           ><span class="efs-poll-row-votes">${votesLine(read, t)}</span></span
@@ -162,7 +163,7 @@ export class EfsFilesPollRow extends EfsElement {
               ? nothing
               : setsNothingYet(this.decides, result.winner.decidedBy)
                 ? t('files.poll.noVotes.look')
-                : t('files.poll.row.leading', { label: result.winner.label })
+                : tRich(t, 'files.poll.row.leading', { label: freeParts(result.winner.label) })
           }</span
         >
         <span class="efs-poll-row-who"
@@ -177,7 +178,7 @@ export class EfsFilesPollRow extends EfsElement {
               : nothing
           }${
             vote
-              ? html`<span class="efs-poll-row-voted">${t('files.poll.row.voted', { label: vote.label })}</span>`
+              ? html`<span class="efs-poll-row-voted">${tRich(t, 'files.poll.row.voted', { label: freeParts(vote.label) })}</span>`
               : nothing
           }</span
         >

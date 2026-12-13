@@ -29,6 +29,7 @@ import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { labelParts, labelText, visible } from '../../ui/visible-text.ts';
 import type { Composer } from './compose.ts';
 import {
   type ListingState,
@@ -655,7 +656,7 @@ export class EfsFilesWiki extends EfsElement {
     }
     if (view.why === 'theme-contrast') return t('files.view.reason.themeUnreadable');
     return view.why === 'theme-invalid'
-      ? t('files.view.reason.themeInvalid', { at: view.at ?? '$' })
+      ? t('files.view.reason.themeInvalid', { at: labelText(view.at ?? '$') })
       : t(PLAIN_WHY[view.why]);
   }
 
@@ -734,7 +735,7 @@ export class EfsFilesWiki extends EfsElement {
         class="wa-stack wa-gap-s efs-readme efs-front-page"
         aria-label=${t('files.wiki.front.region')}
       >
-        <div class="efs-readme-body" translate="no" dir="auto">${renderMarkdown(front.blocks, this.#resolve)}</div>
+        <div class="efs-readme-body" translate="no" dir="auto">${/* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(front.blocks, this.#resolve)}</div>
         ${front.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
       </section>`;
     return this.#readmeBody(s);
@@ -769,15 +770,15 @@ export class EfsFilesWiki extends EfsElement {
                   this.nav.rememberName(row.target.subject, row.name);
                 this.host.openLink(readmeLink);
               }}
-              >${row.name}</a
+              >${visible(labelParts(row.name), t)}</a
             >`
-          : html`<span translate="no" dir="auto">${row.name}</span>`
+          : html`<span translate="no" dir="auto">${visible(labelParts(row.name), t)}</span>`
       }
     </p>`;
     if (readme.phase === 'shown') {
       return html`<section class="wa-stack wa-gap-s efs-readme" aria-label=${t('files.overview.readme')}>
         ${caption}
-        <div class="efs-readme-body" translate="no" dir="auto">${renderMarkdown(readme.blocks, this.#resolve)}</div>
+        <div class="efs-readme-body" translate="no" dir="auto">${/* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(readme.blocks, this.#resolve)}</div>
         ${readme.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
       </section>`;
     }

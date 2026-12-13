@@ -19,6 +19,8 @@ import { EfsElement, html, nothing, repeat } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { person } from '../ui/person-element.ts';
+import { tRich } from '../ui/rich.ts';
+import { labelParts, labelText } from '../ui/visible-text.ts';
 import type { AppLensView } from './apps.ts';
 import {
   ADDRESS_INPUT,
@@ -236,7 +238,7 @@ export class EfsLensControl extends EfsElement {
     this.#setList(
       list,
       t('lens.editor.moved', {
-        name: this.#name(focus.principal),
+        name: labelText(this.#name(focus.principal)),
         n: shownNumber(at, you !== undefined),
       }),
     );
@@ -260,7 +262,7 @@ export class EfsLensControl extends EfsElement {
     if (!draft || principal === undefined) return;
     const t = this.translator.t.bind(this.translator);
     const list = removeFrom(draft.list, principal);
-    this.#setList(list, t('lens.editor.removed', { name: this.#name(principal) }));
+    this.#setList(list, t('lens.editor.removed', { name: labelText(this.#name(principal)) }));
     await this.updateComplete;
     // Focus stays in the list: the row now at this place, else the one before, else the add field.
     const rows = this.querySelectorAll<HTMLElement>('.efs-lens-row wa-button.efs-lens-remove');
@@ -298,7 +300,7 @@ export class EfsLensControl extends EfsElement {
     this.#problem.set(undefined);
     if (input) input.value = '';
     const t = this.translator.t.bind(this.translator);
-    this.#setList(check.list, t('lens.editor.added', { name: this.#name(principal) }));
+    this.#setList(check.list, t('lens.editor.added', { name: labelText(this.#name(principal)) }));
   }
 
   #reset(): void {
@@ -352,7 +354,7 @@ export class EfsLensControl extends EfsElement {
     const list = link ? link.principals : this.model.list.get();
     if (!list) return [];
     const chip = chipNames(list, link ? undefined : this.model.you.get());
-    const names = chip.names.map((p) => this.#short(p));
+    const names = chip.names.map((p) => labelText(this.#short(p)));
     return chip.you ? [this.translator.t(you), ...names] : names;
   }
 
@@ -469,7 +471,7 @@ export class EfsLensControl extends EfsElement {
           ?disabled=${above === undefined}
           @click=${() =>
             above !== undefined && void this.#move(index, above, { principal, control: 'up' })}
-          >${appIcon('arrow-up', t('lens.editor.up', { name }))}</wa-button
+          >${appIcon('arrow-up', t('lens.editor.up', { name: labelText(name) }))}</wa-button
         >
         <wa-button
           size="s"
@@ -478,7 +480,7 @@ export class EfsLensControl extends EfsElement {
           ?disabled=${below === undefined}
           @click=${() =>
             below !== undefined && void this.#move(index, below, { principal, control: 'down' })}
-          >${appIcon('arrow-down', t('lens.editor.down', { name }))}</wa-button
+          >${appIcon('arrow-down', t('lens.editor.down', { name: labelText(name) }))}</wa-button
         >
         <wa-button
           size="s"
@@ -486,7 +488,7 @@ export class EfsLensControl extends EfsElement {
           variant="danger"
           class="efs-lens-remove"
           @click=${() => void this.#remove(index)}
-          >${appIcon('xmark', t('lens.editor.remove', { name }))}</wa-button
+          >${appIcon('xmark', t('lens.editor.remove', { name: labelText(name) }))}</wa-button
         >
       </span>
     </li>`;
@@ -515,11 +517,13 @@ export class EfsLensControl extends EfsElement {
               <span slot="icon">${appIcon('circle-info')}</span>
               <div class="wa-stack wa-gap-xs">
                 <p>
-                  ${t('lens.editor.link', {
+                  ${tRich(t, 'lens.editor.link', {
                     names: new Intl.ListFormat(this.translator.locale, {
                       type: 'unit',
                       style: 'short',
-                    }).format(app.link.principals.map((p) => this.#name(p))),
+                    })
+                      .formatToParts(app.link.principals.map((p) => this.#name(p)))
+                      .flatMap((x) => (x.type === 'element' ? labelParts(x.value) : [x.value])),
                   })}
                 </p>
                 ${
@@ -549,7 +553,7 @@ export class EfsLensControl extends EfsElement {
           <li class="efs-lens-you">
             ${
               you !== undefined
-                ? t('lens.editor.order.you', { name: this.#name(you) })
+                ? tRich(t, 'lens.editor.order.you', { name: labelParts(this.#name(you)) })
                 : t('lens.editor.order.youOff')
             }
           </li>

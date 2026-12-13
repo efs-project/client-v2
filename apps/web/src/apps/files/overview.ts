@@ -14,6 +14,7 @@ import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
 import type { Composer } from './compose.ts';
 import { shortId } from './editor.ts';
 import {
@@ -112,7 +113,7 @@ export class EfsFilesOverview extends EfsElement {
       },
     );
     return html`<div class="wa-stack wa-gap-xs efs-folder-summary">
-      <h3 translate="no" dir="auto">${this.#folderName(s)}</h3>
+      <h3 translate="no" dir="auto">${visible(labelParts(this.#folderName(s)), t)}</h3>
       <p class="efs-quiet">
         ${
           root
@@ -122,8 +123,8 @@ export class EfsFilesOverview extends EfsElement {
               : mine
                 ? t('files.overview.byYou')
                 : owner
-                  ? t('files.overview.by', {
-                      author: authorLabel(efs, owner, undefined, this.host.names.get()),
+                  ? tRich(t, 'files.overview.by', {
+                      author: labelParts(authorLabel(efs, owner, undefined, this.host.names.get())),
                     })
                   : nothing
         }

@@ -18,6 +18,8 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { tRich } from '../../ui/rich.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
 import { parentKey } from './navigation.ts';
 import { fromRemovedPage, type RemovedListState, removedNotice } from './removed-model.ts';
 
@@ -139,7 +141,7 @@ export class EfsFilesRemoved extends EfsElement {
     return html`<li class="efs-entry efs-entry-removed" data-state=${row.state} data-last=${row.last}>
       <span class="efs-entry-open">
         ${appIcon(icon)}
-        <span class="efs-entry-name" translate="no" dir="auto">${row.name}</span>
+        <span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(row.name), t)}</span>
       </span>
       <span class="efs-entry-meta efs-quiet">
         ${label ? t(label) : html`<code translate="no">${row.state}</code>`}
@@ -161,8 +163,8 @@ export class EfsFilesRemoved extends EfsElement {
                     composed: true,
                   }),
                 )}
-              >${t(action === 'restore' ? 'files.removed.restore' : 'files.removed.unhide', {
-                name: row.name,
+              >${tRich(t, action === 'restore' ? 'files.removed.restore' : 'files.removed.unhide', {
+                name: labelParts(row.name),
               })}</wa-button
             >`
             : nothing

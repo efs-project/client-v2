@@ -218,7 +218,10 @@ export function plainVisible(parts: VisibleParts): string {
 
 /**
  * Parts as page content: text as text, each hidden code point as its own pill element, so no text
- * can pass for one. Lit text bindings only, never markup.
+ * can pass for one. Lit text bindings only, never markup. The pill shows "U+202E"; its brackets are
+ * there but drawn at no size (`.efs-copy-bracket`), so a selection copies the bracket form,
+ * "[U+202E]", as every plain-text place does (PM 2026-12-13; measured in Chromium, Firefox and
+ * WebKit alike).
  */
 export function visible(parts: VisibleParts, t: Translator['t']) {
   return parts.map((p) =>
@@ -228,7 +231,10 @@ export function visible(parts: VisibleParts, t: Translator['t']) {
           class="efs-hidden-char"
           role="img"
           aria-label=${t('ui.hiddenChar', { code: codeName(p.hidden) })}
-          >${codeName(p.hidden)}</span
+          ><span class="efs-copy-bracket">[</span>${codeName(p.hidden)}<span
+            class="efs-copy-bracket"
+            >]</span
+          ></span
         >`,
   );
 }

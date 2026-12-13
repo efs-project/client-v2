@@ -1833,6 +1833,12 @@ efs-files-listing .efs-entry-name {
   unicode-bidi: isolate;
 }
 
+/* The pill's brackets: in the text, so a copied selection reads "[U+202E]" (the bracket form of
+   every plain-text place), but drawn at no size. */
+.efs-hidden-char > .efs-copy-bracket {
+  font-size: 0;
+}
+
 /* The location bar's walked names (folder-trail.ts): whose name it is, on the folder on screen,
    and "?" for a name an older entry could still outrank. Quiet text, never colour alone. */
 .efs-crumb-by {

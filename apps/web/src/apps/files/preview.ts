@@ -34,7 +34,7 @@ import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
 import { tRich } from '../../ui/rich.ts';
-import { labelParts, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
+import { labelParts, labelText, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
 import { editAskStep } from './edit-ask.ts';
 import type { EditDoneDetail } from './editor.ts';
@@ -962,7 +962,7 @@ export class EfsFilesPreview extends EfsElement {
           ? plain
           : html`<section aria-label=${t('files.preview.formattedLabel')}>
               <div class="efs-readme-body efs-preview-markdown" translate="no" dir="auto">
-                ${renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
+                ${/* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
               </div>
             </section>`
       }`;
@@ -1240,13 +1240,14 @@ export class EfsFilesPreview extends EfsElement {
       case 'noPath':
         return html`<div class="wa-stack wa-gap-xs efs-preview-no-path" role="status">
           <p>
-            ${t(
+            ${tRich(
+              t,
               named.why === 'masked'
                 ? 'files.preview.pathMasked'
                 : named.why === 'notFolder'
                   ? 'files.preview.pathNotFolder'
                   : 'files.preview.pathAbsent',
-              { name: named.name },
+              { name: labelParts(named.name) },
             )}
           </p>
           <div>
@@ -1297,7 +1298,7 @@ export class EfsFilesPreview extends EfsElement {
     if (!waiting) return t(phase === 'opening' ? 'files.preview.opening' : 'files.preview.reading');
     const name = gatewayName(waiting.origin, this.#gatewayLists());
     return t(waiting.seq === requests[0]?.seq ? 'files.gateway.fetching' : 'files.gateway.trying', {
-      name,
+      name: labelText(name),
     });
   }
 
@@ -1316,7 +1317,12 @@ export class EfsFilesPreview extends EfsElement {
       <ul>
         ${tries.map(
           (g) =>
-            html`<li>${t(`files.gateway.why.${g.why}`, { name: gatewayName(g.origin, lists), seconds })}</li>`,
+            html`<li>
+              ${tRich(t, `files.gateway.why.${g.why}`, {
+                name: labelParts(gatewayName(g.origin, lists)),
+                seconds,
+              })}
+            </li>`,
         )}
       </ul>
       ${
@@ -1446,7 +1452,7 @@ export class EfsFilesPreview extends EfsElement {
                         ? this.#mediaView(content, verified.length, t)
                         : content?.kind === 'mismatch'
                           ? html`<p class="efs-preview-mismatch">
-                              ${t('files.preview.mismatch', { declared: content.declared })}
+                              ${tRich(t, 'files.preview.mismatch', { declared: labelParts(content.declared) })}
                             </p>`
                           : html`<p>${t('files.preview.binary')}</p>`
                   }
