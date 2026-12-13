@@ -60,9 +60,14 @@ export type SaveOutcome =
   | { readonly kind: 'changed'; readonly committed: number }
   /** This plan can't be sent as prepared; `error` names the ledger's refusal when known. */
   | { readonly kind: 'stale'; readonly error?: string }
-  /** The wallet moved to another account or network. Nothing was sent; switch back, Continue. */
+  /**
+   * The wallet moved to another account or network before this part was sent; switch back,
+   * Continue. "Nothing was sent" only with nothing committed; past that, "The rest wasn't sent".
+   */
   | {
       readonly kind: 'wallet-mismatch';
+      readonly committed: number;
+      readonly total: number;
       readonly account?: string;
       readonly chainId?: number;
     }
@@ -360,9 +365,15 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
           return { kind: 'no-journal' };
         case 'WALLET_MISMATCH': {
           const expected = reason?.wallet?.expected;
+          const counts = { committed: p.committed, total: p.total };
           return expected
-            ? { kind: 'wallet-mismatch', account: expected.account, chainId: expected.chainId }
-            : { kind: 'wallet-mismatch' };
+            ? {
+                kind: 'wallet-mismatch',
+                ...counts,
+                account: expected.account,
+                chainId: expected.chainId,
+              }
+            : { kind: 'wallet-mismatch', ...counts };
         }
         case 'USER_REJECTED':
           return partial
@@ -584,7 +595,11 @@ export function saveMessage(o: SaveOutcome): MessageId {
   if (o.kind === 'stalled' && o.minutes !== undefined) return 'save.stalled';
   if (o.kind === 'partial' && !o.canContinue) return 'save.partialStuck';
   if (o.kind === 'stale' && o.error) return 'save.refusedByLedger';
-  if (o.kind === 'wallet-mismatch' && o.account) return 'save.walletMismatchTo';
+  if (o.kind === 'wallet-mismatch') {
+    // Parts already out: never "Nothing was sent" (the same committed rule as every Part string).
+    if (o.committed > 0) return o.account ? 'save.walletMismatchToPart' : 'save.walletMismatchPart';
+    if (o.account) return 'save.walletMismatchTo';
+  }
   if (o.kind === 'expired' && o.committed > 0) return 'save.expiredPart';
   if (o.kind === 'too-large') {
     if (o.committed > 0)
@@ -663,13 +678,16 @@ export function saveValues(
         ...(o.now === undefined ? {} : { now: o.now }),
         ...(o.before === undefined ? {} : { before: o.before }),
       };
-    case 'wallet-mismatch':
+    case 'wallet-mismatch': {
+      const counts = o.committed > 0 ? { committed: o.committed, total: o.total } : {};
       return o.account
         ? {
+            ...counts,
             account: shortAccount(o.account),
             chain: o.chainId === undefined ? '' : chainName(o.chainId),
           }
-        : {};
+        : counts;
+    }
     default:
       return {};
   }

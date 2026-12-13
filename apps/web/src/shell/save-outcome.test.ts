@@ -534,24 +534,48 @@ describe('saveOutcome', () => {
   });
 
   it('a wallet switched away names the account and network to switch back to', () => {
+    const short = (a: string) => `${a.slice(0, 6)}…`;
+    const chainName = (id: number) => (id === 31337 ? 'Testnet' : `chain ${id}`);
+    // Part 1 of 2 already out: said as partial, "The rest wasn't sent", never "Nothing was sent".
     const o = saveOutcome(
       p({ state: 'PARTIAL', committed: 1, total: 2, reason: reason(R.walletMismatch) }),
     );
     expect(o).toEqual({
       kind: 'wallet-mismatch',
+      committed: 1,
+      total: 2,
       account: `0x${'ab'.repeat(20)}`,
       chainId: 31337,
     });
     expect(saveAction(o)).toBe('continue');
-    expect(saveMessage(o)).toBe('save.walletMismatchTo');
-    expect(
-      saveValues(
-        o,
-        (a) => `${a.slice(0, 6)}…`,
-        (id) => (id === 31337 ? 'Testnet' : `chain ${id}`),
-        'en',
-      ),
-    ).toEqual({ account: '0xabab…', chain: 'Testnet' });
+    expect(saveMessage(o)).toBe('save.walletMismatchToPart');
+    expect(saveValues(o, short, chainName, 'en')).toEqual({
+      committed: 1,
+      total: 2,
+      account: '0xabab…',
+      chain: 'Testnet',
+    });
+    // Nothing committed: the whole save is unsent, and only then is it said so.
+    const none = saveOutcome(
+      p({ state: 'NOT_STARTED', committed: 0, total: 2, reason: reason(R.walletMismatch) }),
+    );
+    expect(saveMessage(none)).toBe('save.walletMismatchTo');
+    expect(saveValues(none, short, chainName, 'en')).toEqual({
+      account: '0xabab…',
+      chain: 'Testnet',
+    });
+    // Without the expected wallet: the same rule.
+    const bare = { kind: 'wallet-mismatch', committed: 1, total: 3 } as const;
+    expect(saveMessage(bare)).toBe('save.walletMismatchPart');
+    expect(saveValues(bare, short, chainName, 'en')).toEqual({ committed: 1, total: 3 });
+    expect(saveMessage({ ...bare, committed: 0 })).toBe('save.walletMismatch');
+    for (const id of ['save.walletMismatchPart', 'save.walletMismatchToPart'] as const) {
+      expect(en[id]).toMatch(
+        /^Partially saved \(\{\$committed :integer\} of \{\$total :integer\}\)\./,
+      );
+      expect(en[id]).toContain("The rest wasn't sent.");
+      expect(en[id]).not.toMatch(/nothing was sent/i);
+    }
   });
 
   it('continues by retry only for codes this version does not name', () => {
@@ -772,6 +796,8 @@ describe('saveOutcome', () => {
       'save.partialStuck',
       'save.refusedByLedger',
       'save.walletMismatchTo',
+      'save.walletMismatchPart',
+      'save.walletMismatchToPart',
       'save.nothingNew',
       'save.expiredPart',
       'save.heldSameBytes',
