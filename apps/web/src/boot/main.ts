@@ -27,7 +27,11 @@ import { createOsState } from '../shell/os-state.ts';
 import { createReaderSession, verifiedEfs } from '../shell/reader-state.ts';
 import { createSavesSession } from '../shell/saves-state.ts';
 import type { EfsShell } from '../shell/shell.ts';
-import { createWalletSession } from '../shell/wallet-state.ts';
+import {
+  createWalletSession,
+  type RememberedWallet,
+  readRememberedWallet,
+} from '../shell/wallet-state.ts';
 import { createWriterSession } from '../shell/writer-state.ts';
 import { computed } from '../state/signals.ts';
 import { AVAILABLE_LOCALES, loadTranslator, PSEUDO_LOCALES, SOURCE_LOCALE } from '../ui/i18n.ts';
@@ -37,6 +41,8 @@ import { parseRoute } from './route.ts';
 
 /** sessionStorage key for this tab's dev persona (local test chain only). */
 const DEV_PERSONA_KEY = 'efs-dev-persona';
+/** The connection this device remembers, so a reload keeps it (shell/wallet-state.ts). */
+const WALLET_KEY = 'efs-wallet';
 
 const root = document.documentElement;
 
@@ -191,6 +197,37 @@ async function boot(): Promise<void> {
         }
       },
     },
+    // Which wallet the person connected (its rdns; for the dev accounts, the persona), kept on
+    // this device so a reload keeps them connected: written only when they connect, removed by
+    // Disconnect. Never on a shared gateway origin, whose storage other sites share. Nothing is
+    // remembered for a visit that never connected, so its boot touches no wallet.
+    ...(hosting.shared
+      ? {}
+      : {
+          remembered: {
+            get: () => {
+              try {
+                return readRememberedWallet(localStorage.getItem(WALLET_KEY));
+              } catch {
+                return undefined;
+              }
+            },
+            set: (value: RememberedWallet) => {
+              try {
+                localStorage.setItem(WALLET_KEY, JSON.stringify(value));
+              } catch {
+                // Not kept: a reload asks the person to connect again.
+              }
+            },
+            clear: () => {
+              try {
+                localStorage.removeItem(WALLET_KEY);
+              } catch {
+                // Nothing to forget.
+              }
+            },
+          },
+        }),
   });
   shell.wallet = wallet;
   // Write code loads only when the person saves, or (wallet-free) when this browser has a save

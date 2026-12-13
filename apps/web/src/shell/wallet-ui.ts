@@ -93,6 +93,8 @@ export class EfsWallet extends EfsElement {
     this.#open();
     // A shared gateway origin never touches a wallet: the dialog says why, and where to go.
     if (this.hosting?.shared) return;
+    // Reconnecting after a reload: the dialog says so; a second ask would race it.
+    if (this.wallet.state.get().status === 'RESTORING') return;
     void this.wallet.connect();
   };
 
@@ -102,7 +104,13 @@ export class EfsWallet extends EfsElement {
    */
   request(): void {
     const status = this.wallet.state.get().status;
-    if (status === 'CONNECTED' || status === 'CONNECTING' || status === 'DISCOVERING') this.#open();
+    if (
+      status === 'CONNECTED' ||
+      status === 'CONNECTING' ||
+      status === 'DISCOVERING' ||
+      status === 'RESTORING'
+    )
+      this.#open();
     else this.#connect();
   }
 
@@ -170,17 +178,21 @@ export class EfsWallet extends EfsElement {
         ${wrong ? html`<span class="wa-visually-hidden">${t('wallet.wrongNetworkShort')}</span>` : nothing}
       </wa-button>`;
     }
-    const busy = s.status === 'DISCOVERING' || s.status === 'CONNECTING';
+    const restoring = s.status === 'RESTORING';
+    const busy = s.status === 'DISCOVERING' || s.status === 'CONNECTING' || restoring;
+    // Reconnecting after a reload: a quiet, busy button that never reads "Connect", so a restored
+    // connection doesn't flash Connect first.
     return html`<wa-button
       size="s"
-      variant="brand"
+      variant=${restoring ? 'neutral' : 'brand'}
+      appearance=${restoring ? 'outlined' : nothing}
       class="efs-wallet-button"
       data-status=${s.status}
       ?loading=${busy}
       @click=${this.#connect}
     >
       <span slot="start">${appIcon('wallet')}</span>
-      <span class="efs-wallet-text">${t('wallet.connect')}</span>
+      <span class="efs-wallet-text">${t(restoring ? 'wallet.restoring' : 'wallet.connect')}</span>
     </wa-button>`;
   }
 
@@ -208,6 +220,8 @@ export class EfsWallet extends EfsElement {
           <div><wa-button variant="brand" @click=${this.#connect}>${t('wallet.connect')}</wa-button></div>`;
       case 'DISCOVERING':
         return html`<p class="wa-cluster wa-gap-xs" role="status"><wa-spinner></wa-spinner>${t('wallet.discovering')}</p>`;
+      case 'RESTORING':
+        return html`<p class="wa-cluster wa-gap-xs" role="status"><wa-spinner></wa-spinner>${t('wallet.restoring')}</p>`;
       case 'CHOOSING':
         return html`${
           s.options.length > 0

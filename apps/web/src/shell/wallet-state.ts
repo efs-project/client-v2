@@ -1,6 +1,13 @@
 // The tab's wallet connection. Nothing here touches a wallet until the person clicks Connect:
 // the wallet code (platform/wallet) is a lazy chunk, loaded by connect(), and EIP-6963
 // discovery runs only then. Created by boot and passed explicitly; no module-level instance.
+//
+// A reload keeps the connection (James 2026-12-13: "the user can refresh the page and we should
+// handle that gracefully"). Connecting remembers, on this device, which wallet (its EIP-6963
+// rdns) and, for the dev accounts, which persona (`remembered`); Disconnect, or the wallet
+// withdrawing access, forgets it. On load, only when something is remembered, that same wallet is
+// asked silently (eth_accounts, never a prompt) and the connection restored only if it still
+// grants an account. A visit that never connected touches no wallet, as before.
 
 import type { OwnerScope } from '../platform/scope.ts';
 import type { DevAccount } from '../platform/settings/model.ts';
@@ -11,6 +18,8 @@ import { type ReadonlySignal, state } from '../state/signals.ts';
 
 export type WalletState =
   | { readonly status: 'DISCONNECTED' }
+  /** After a reload: asking the wallet connected before, silently, whether it still grants this site. */
+  | { readonly status: 'RESTORING' }
   /** Asking installed wallets to announce themselves (a moment, after the click). */
   | { readonly status: 'DISCOVERING' }
   /**
@@ -46,6 +55,35 @@ export type SwitchOutcome = 'SWITCHED' | 'REFUSED' | 'PENDING' | 'UNKNOWN_CHAIN'
 
 /** The dev chain's wallet ("EFS dev accounts", platform/wallet/dev-accounts.ts), by its id. */
 export const DEV_WALLET_RDNS = 'dev.efs.accounts';
+
+/**
+ * What this device remembers of a connection, so a reload keeps it: the wallet's EIP-6963 rdns
+ * ("legacy" for an injected window.ethereum) and, for the dev accounts, the persona (a public
+ * test account). Never any other address.
+ */
+export interface RememberedWallet {
+  readonly rdns: string;
+  readonly persona?: string;
+}
+
+const ADDRESS = /^0x[0-9a-f]{40}$/;
+
+/** A remembered connection from storage, validated (storage is the person's, but may be stale). */
+export function readRememberedWallet(raw: string | null | undefined): RememberedWallet | undefined {
+  if (!raw) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { rdns, persona } = value as { rdns?: unknown; persona?: unknown };
+  if (typeof rdns !== 'string' || rdns === '' || rdns.length > 255) return undefined;
+  if (persona !== undefined && (typeof persona !== 'string' || !ADDRESS.test(persona)))
+    return undefined;
+  return persona === undefined ? { rdns } : { rdns, persona };
+}
 
 /** The dev accounts as the Connect dialog lists them. */
 export interface DevChoice {
@@ -105,6 +143,15 @@ export interface WalletSessionOptions {
     readonly get: () => string | undefined;
     readonly set: (address: string) => void;
   };
+  /**
+   * The connection this device remembers (none on a shared gateway origin): restored silently on
+   * creation when set, written on connect, cleared on Disconnect.
+   */
+  readonly remembered?: {
+    readonly get: () => RememberedWallet | undefined;
+    readonly set: (value: RememberedWallet) => void;
+    readonly clear: () => void;
+  };
 }
 
 export function createWalletSession(
@@ -120,9 +167,13 @@ export function createWalletSession(
     chooseDevAccount,
     devCurators = () => new Set(),
     devPersona,
+    remembered,
   }: WalletSessionOptions = {},
 ): WalletSession {
-  const current = state<WalletState>({ status: 'DISCONNECTED' });
+  const before = remembered?.get();
+  const current = state<WalletState>({ status: before ? 'RESTORING' : 'DISCONNECTED' });
+  /** Bumped by every connect, choose and disconnect: a restore still out then gives way. */
+  let generation = 0;
   /** The dev wallet, kept per setup so a reconnect keeps its persona. */
   let dev: { readonly key: string; readonly option: DevOption } | undefined;
   const devOption = async (): Promise<DevOption | undefined> => {
@@ -157,7 +208,50 @@ export function createWalletSession(
     }
   };
 
+  /** What to remember of a connection: the wallet, and the persona for the dev accounts. */
+  const remember = (option: WalletOption, account: string) =>
+    remembered?.set(
+      option.rdns === DEV_WALLET_RDNS
+        ? { rdns: option.rdns, persona: account }
+        : { rdns: option.rdns },
+    );
+
+  /** Connected: shown, remembered on this device, and followed until disconnected. */
+  const follow = (
+    mods: [DiscoveryModule, ConnectModule],
+    watch: OwnerScope,
+    option: WalletOption,
+    account: string,
+    chainId: number,
+  ) => {
+    current.set({ status: 'CONNECTED', option, account, chainId });
+    remember(option, account);
+    mods[1].watchWallet(
+      option.provider,
+      watch.signal,
+      (next) => {
+        const now = current.get();
+        if (now.status !== 'CONNECTED') return;
+        // The wallet withdrew access: back to disconnected, never a silent account swap.
+        if (!next) {
+          watch.dispose();
+          remembered?.clear();
+          current.set({ status: 'DISCONNECTED' });
+        } else {
+          current.set({ ...now, account: next });
+          remember(option, next);
+        }
+      },
+      (next) => {
+        const now = current.get();
+        if (now.status === 'CONNECTED' && next !== undefined)
+          current.set({ ...now, chainId: next });
+      },
+    );
+  };
+
   const choose = async (option: WalletOption): Promise<void> => {
+    generation++;
     const mods = await loaded();
     if (!mods) return;
     run?.dispose();
@@ -174,29 +268,52 @@ export function createWalletSession(
       );
       return;
     }
-    current.set({ status: 'CONNECTED', option, account: result.account, chainId: result.chainId });
-    mods[1].watchWallet(
-      option.provider,
-      watch.signal,
-      (account) => {
-        const now = current.get();
-        if (now.status !== 'CONNECTED') return;
-        // The wallet withdrew access: back to disconnected, never a silent account swap.
-        if (!account) {
-          watch.dispose();
-          current.set({ status: 'DISCONNECTED' });
-        } else current.set({ ...now, account });
-      },
-      (chainId) => {
-        const now = current.get();
-        if (now.status === 'CONNECTED' && chainId !== undefined) current.set({ ...now, chainId });
-      },
-    );
+    follow(mods, watch, option, result.account, result.chainId);
   };
+
+  /**
+   * After a reload: the wallet connected before, asked silently. Restored only if it still grants
+   * an account (it may be another one: the wallet's choice, shown as it is); none, and this device
+   * forgets it. A wallet not found now (disabled, another network in view for the dev accounts)
+   * leaves the person signed out and is asked again next time.
+   */
+  const restore = async (was: RememberedWallet): Promise<void> => {
+    const mine = generation;
+    const stale = () => mine !== generation || current.get().status !== 'RESTORING';
+    const signedOut = () => {
+      if (!stale()) current.set({ status: 'DISCONNECTED' });
+    };
+    const mods = await loaded();
+    if (!mods || stale()) return signedOut();
+    let option: WalletOption | undefined;
+    if (was.rdns === DEV_WALLET_RDNS) {
+      const devWallet = await devOption().catch(() => undefined);
+      // This tab's own persona first (two tabs, two people), else the one this device remembers.
+      const persona = devPersona?.get() ?? was.persona;
+      option = devWallet && persona && devWallet.select(persona) ? devWallet : undefined;
+    } else option = await mods[0].findWallet(target, was.rdns, scope.signal);
+    if (!option || stale()) return signedOut();
+    const watch = scope.child();
+    const result = await mods[1].reconnect(option.provider);
+    if (stale()) {
+      watch.dispose();
+      return;
+    }
+    if (result.status !== 'CONNECTED') {
+      watch.dispose();
+      if (result.status === 'NONE') remembered?.clear();
+      return signedOut();
+    }
+    run?.dispose();
+    run = watch;
+    follow(mods, watch, option, result.account, result.chainId);
+  };
+  if (before) queueMicrotask(() => void restore(before));
 
   return {
     state: current,
     async connect() {
+      generation++;
       const mods = await loaded();
       if (!mods) return;
       current.set({ status: 'DISCOVERING' });
@@ -246,8 +363,10 @@ export function createWalletSession(
       return result.status;
     },
     disconnect() {
+      generation++;
       run?.dispose();
       run = undefined;
+      remembered?.clear();
       current.set({ status: 'DISCONNECTED' });
     },
     async switchPersona() {
