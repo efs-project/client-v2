@@ -29,6 +29,8 @@ import {
   namesThatFit,
   removeFrom,
   sameList,
+  shownIndexes,
+  shownNumber,
   type ViewSource,
 } from './lens-state.ts';
 import { shortAccount } from './wallet-state.ts';
@@ -229,7 +231,15 @@ export class EfsLensControl extends EfsElement {
     if (!draft || to < 0 || to >= draft.list.length || from === to) return;
     const t = this.translator.t.bind(this.translator);
     const list = moveTo(draft.list, from, to);
-    this.#setList(list, t('lens.editor.moved', { name: this.#name(focus.principal), n: to + 1 }));
+    const you = this.model.you.get();
+    const at = shownIndexes(list, you).findIndex((i) => list[i] === focus.principal);
+    this.#setList(
+      list,
+      t('lens.editor.moved', {
+        name: this.#name(focus.principal),
+        n: shownNumber(at, you !== undefined),
+      }),
+    );
     await this.updateComplete;
     const row = [...this.querySelectorAll<HTMLElement>('.efs-lens-row')].find(
       (r) => r.dataset.principal === focus.principal,
@@ -385,9 +395,39 @@ export class EfsLensControl extends EfsElement {
     };
   }
 
-  #row(principal: string, index: number, count: number, t: Translator['t']) {
+  /**
+   * The rows read before the saved list, numbered as the order above says (James, 2026-12-13): the
+   * connected account, fixed, as a person (copy its address), and each place's owner, fixed and
+   * not a person (it varies by place). Neither moves, nor can be removed.
+   */
+  #fixed(you: string | undefined, saved: readonly string[], t: Translator['t']) {
+    const also = you !== undefined && saved.includes(you);
+    return html`${
+      you !== undefined
+        ? html`<li class="efs-lens-fixed efs-lens-you-row" data-principal=${you}>
+            <span class="efs-lens-name"
+              >${person({
+                ...authorWho(this.model.efs.get(), you, undefined, this.model.names.get()),
+                translator: this.translator,
+              })}</span
+            >
+            <strong class="efs-lens-you-mark">${t('lens.control.you')}</strong>
+            <p class="efs-quiet efs-lens-fixed-hint">
+              ${t('lens.editor.youFirst')}${also ? html` ${t('lens.editor.youAlsoSaved')}` : nothing}
+            </p>
+          </li>`
+        : nothing
+    }<li class="efs-lens-fixed efs-lens-owner-row">
+        <span class="efs-lens-fixed-icon" aria-hidden="true">${appIcon('folder')}</span>
+        <span class="efs-lens-fixed-what">${t('lens.editor.ownerRow')}</span>
+        <p class="efs-quiet efs-lens-fixed-hint">${t('lens.editor.ownerHint')}</p>
+      </li>`;
+  }
+
+  #row(principal: string, index: number, at: number, shown: readonly number[], t: Translator['t']) {
     const name = this.#name(principal);
-    const you = this.model.you.get() === principal;
+    const above = shown[at - 1];
+    const below = shown[at + 1];
     return html`<li
       class="efs-lens-row"
       data-principal=${principal}
@@ -421,22 +461,23 @@ export class EfsLensControl extends EfsElement {
           translator: this.translator,
         })}</span
       >
-      ${you ? html`<span class="efs-quiet efs-lens-is-you">${t('lens.editor.isYou')}</span>` : nothing}
       <span class="wa-cluster wa-gap-3xs efs-lens-row-actions">
         <wa-button
           size="s"
           appearance="plain"
           class="efs-lens-up"
-          ?disabled=${index === 0}
-          @click=${() => void this.#move(index, index - 1, { principal, control: 'up' })}
+          ?disabled=${above === undefined}
+          @click=${() =>
+            above !== undefined && void this.#move(index, above, { principal, control: 'up' })}
           >${appIcon('arrow-up', t('lens.editor.up', { name }))}</wa-button
         >
         <wa-button
           size="s"
           appearance="plain"
           class="efs-lens-down"
-          ?disabled=${index === count - 1}
-          @click=${() => void this.#move(index, index + 1, { principal, control: 'down' })}
+          ?disabled=${below === undefined}
+          @click=${() =>
+            below !== undefined && void this.#move(index, below, { principal, control: 'down' })}
           >${appIcon('arrow-down', t('lens.editor.down', { name }))}</wa-button
         >
         <wa-button
@@ -462,6 +503,7 @@ export class EfsLensControl extends EfsElement {
     const over = limits !== undefined && !draft.reset && draft.list.length > limits.cap;
     const problem = this.#problem.get();
     const source = draft.reset ? 'site' : this.model.source.get();
+    const shown = shownIndexes(draft.list, you);
     const sourceLine =
       source === 'yours' && this.model.tooLong.get()
         ? 'lens.editor.source.tooLong'
@@ -519,17 +561,15 @@ export class EfsLensControl extends EfsElement {
       <p class="efs-quiet efs-lens-source">${t(sourceLine)}${
         this.model.tabOnly() ? html` ${t('lens.editor.tabOnly')}` : nothing
       }</p>
-      ${
-        draft.list.length === 0
-          ? html`<p class="efs-lens-empty">${t('lens.editor.empty')}</p>`
-          : html`<ol class="efs-lens-list" aria-label=${t('lens.editor.listLabel')}>
-              ${repeat(
-                draft.list,
-                (p) => p,
-                (p, i) => this.#row(p, i, draft.list.length, t),
-              )}
-            </ol>`
-      }
+      <ol class="efs-lens-list" aria-label=${t('lens.editor.listLabel')}>
+        ${this.#fixed(you, draft.list, t)}
+        ${repeat(
+          shown,
+          (i) => draft.list[i],
+          (i, at) => this.#row(draft.list[i] as string, i, at, shown, t),
+        )}
+      </ol>
+      ${draft.list.length === 0 ? html`<p class="efs-lens-empty">${t('lens.editor.empty')}</p>` : nothing}
       <p class="wa-visually-hidden" role="status">${this.#said.get()}</p>
       <form
         class="wa-stack wa-gap-xs efs-lens-add"

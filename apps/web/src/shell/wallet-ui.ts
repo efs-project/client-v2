@@ -273,7 +273,16 @@ export class EfsWallet extends EfsElement {
                 : nothing
             }
             <dt>${t('wallet.account')}</dt>
-            <dd><code translate="no" dir="ltr" class="efs-hash">${s.account}</code></dd>
+            <dd class="efs-wallet-account-full">
+              <code translate="no" dir="ltr" class="efs-hash">${s.account}</code
+              ><wa-copy-button
+                class="efs-wallet-copy"
+                value=${s.account}
+                copy-label=${t('wallet.copyAddress')}
+                success-label=${t('person.copied')}
+                error-label=${t('person.copyFailed')}
+              ></wa-copy-button>
+            </dd>
             <dt>${t('wallet.wallet')}</dt>
             <dd translate="no">${this.#name(s.option, t)}</dd>
           </dl>

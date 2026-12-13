@@ -10,6 +10,8 @@ import {
   ownList,
   removeFrom,
   sameList,
+  shownIndexes,
+  shownNumber,
   viewSource,
 } from './lens-state.ts';
 
@@ -123,5 +125,18 @@ describe('insertAt: Undo puts a removed account back where it was', () => {
     const list = ['0x1', '0x2', '0x3', '0x4'];
     for (const [at, p] of list.entries())
       expect(insertAt(removeFrom(list, p), p, at, 64)).toEqual({ status: 'OK', list });
+  });
+});
+
+describe('shownIndexes and shownNumber: the editor shows the saved list after its fixed rows', () => {
+  it('leaves out the connected account (its You row stands for it) and keeps every other index', () => {
+    expect(shownIndexes(['0xa', '0xyou', '0xb'], '0xyou')).toEqual([0, 2]);
+    expect(shownIndexes(['0xa', '0xb'], '0xyou')).toEqual([0, 1]);
+    expect(shownIndexes(['0xa', '0xyou'], undefined)).toEqual([0, 1]);
+  });
+  it('numbers them after You (1) and the owner (2) while connected, after the owner (1) signed out', () => {
+    expect(shownNumber(0, true)).toBe(3);
+    expect(shownNumber(0, false)).toBe(2);
+    expect(shownNumber(4, true)).toBe(7);
   });
 });
