@@ -12,6 +12,7 @@ import {
   gateCopy,
   gateSentence,
   keepsLastWinner,
+  maySendVote,
   nextOutcome,
   pollFacts,
   pollNotice,
@@ -836,5 +837,14 @@ describe('voterOffer: what the connected account is offered (PM 2026-12-10)', ()
         earlier: false,
         checkAgain: true,
       });
+  });
+});
+
+describe('maySendVote', () => {
+  it("refuses without the place's counts, while locked, or during another action", () => {
+    expect(maySendVote({ counted: true, locked: false, acting: false })).toBe(true);
+    expect(maySendVote({ counted: false, locked: false, acting: false })).toBe(false);
+    expect(maySendVote({ counted: true, locked: true, acting: false })).toBe(false);
+    expect(maySendVote({ counted: true, locked: false, acting: true })).toBe(false);
   });
 });

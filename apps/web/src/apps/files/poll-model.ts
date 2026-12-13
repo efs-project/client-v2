@@ -605,6 +605,20 @@ export function voterFor(result: PollResult, account: string | undefined) {
 }
 
 /** A successful transaction is not a fresh tally. Never use the files chain's block as the floor. */
+/**
+ * Whether a vote may be planned or sent from this element. Only an element given the place's
+ * counts (poll-counts.ts) may: the per-(chain, poll, account) lock that stops a second send, and
+ * its reconciling after a reply, read those counts. A poll element without them (the hidden
+ * setting reader, governance.ts) counts and shows, and never votes.
+ */
+export function maySendVote(o: {
+  readonly counted: boolean;
+  readonly locked: boolean;
+  readonly acting: boolean;
+}): boolean {
+  return o.counted && !o.locked && !o.acting;
+}
+
 export function reflectsVote(
   plan: Pick<VotePlan, 'chainId' | 'pollId' | 'account' | 'action' | 'choice'>,
   floor: bigint,

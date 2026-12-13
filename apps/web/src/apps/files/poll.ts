@@ -72,6 +72,7 @@ import {
   gateCopy,
   gateSentence,
   loadBiomapper,
+  maySendVote,
   nextOutcome,
   outcomeGoes,
   type PollView,
@@ -685,7 +686,14 @@ export class EfsFilesPoll extends EfsElement {
     choice: number | 'retract',
     trigger?: EventTarget | null,
   ): Promise<void> {
-    if (this.#isLocked() || this.#acting()) return;
+    if (
+      !maySendVote({
+        counted: this.counts !== undefined,
+        locked: this.#isLocked(),
+        acting: this.#acting(),
+      })
+    )
+      return;
     const current = this.#view.get();
     if (
       current.phase !== 'shown' ||
@@ -801,7 +809,8 @@ export class EfsFilesPoll extends EfsElement {
         view.poll.countChain.chainId === plan.chainId
       );
     };
-    if (!still()) {
+    // Never from an element without the place's counts: its lock and reconciling need them.
+    if (!still() || this.counts === undefined) {
       this.#setAction({ phase: 'idle' });
       return;
     }
