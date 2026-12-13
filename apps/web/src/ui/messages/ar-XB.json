@@ -1509,7 +1509,7 @@
   "files.pathFolder.mark.show": "\u202EShow \u202C{$folder}\u202E in \u202C{$parent}",
   "files.pathFolder.mark.hide": "\u202EHide \u202C{$folder}\u202E in \u202C{$parent}",
   "files.pathFolder.mark.release": "\u202ESay nothing more about \u202C{$folder}\u202E in \u202C{$parent}",
-  "files.pathFolder.registers": "\u202ENew paths it registers: \u202C{$count :integer}\u202E, down to \u202C{$paths}\u202E.\u202C",
+  "files.pathFolder.registers": "\u202ENew shared paths this save creates on the network (\u202C{$count :integer}\u202E, down to \u202C{$paths}\u202E) are for everyone and for good: a place's record is permanent, and anyone can name things there.\u202C",
   "files.pathFolder.writes": "\u202EWhat this save writes (\u202C{$count :integer}\u202E):\u202C",
   "files.pathFolder.hiddenAbove": "\u202EYou hide \u202C{$paths}\u202E above it, so in your view this folder won't show until you show that again.\u202C",
   "files.pathFolder.public": "\u202EFolders are public: anyone can read who shows which folder where.\u202C",
@@ -1524,5 +1524,6 @@
   "files.subfolders.renameNo": "\u202EA path folder is its words, so it can't be renamed.\u202C",
   "files.subfolders.move": "\u202EMove\u202C",
   "files.subfolders.moveNo": "\u202EA path folder is its words, so it can't be moved.\u202C",
-  "files.subfolders.by": "\u202Eshown by \u202C{$author}"
+  "files.subfolders.by": "\u202Eshown by \u202C{$author}",
+  "files.pathFolder.cascadeNotRun": "\u202EThe folders above it keep showing: your marks there stay, and this save doesn't take them back.\u202C"
 }

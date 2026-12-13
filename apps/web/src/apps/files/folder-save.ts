@@ -3422,6 +3422,11 @@ export class EfsFolderSave extends EfsElement {
             </p>`
           : nothing
       }
+      ${
+        r.cascade === 'not run'
+          ? html`<p class="efs-path-folder-cascade">${t('files.pathFolder.cascadeNotRun')}</p>`
+          : nothing
+      }
       ${reviewNamingLines(t, r.folder.words, r.folder.typed, r.typedLabels, this.#typedBefore.get())}
       <p class="efs-quiet efs-path-folder-public">${t('files.pathFolder.public')}</p>`;
   }
