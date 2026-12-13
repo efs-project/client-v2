@@ -195,6 +195,15 @@ export interface ClaimStore {
   clear(key: string, id: string | undefined): Promise<boolean>;
 }
 
+/**
+ * Whether `key` was claimed just before a `storage` event: storage already holds the new value when
+ * it fires, so this reads the event's oldValue. A cleared storage (key null) counts as claimed
+ * before, so a page reads again (a read is harmless; a missed unlock is not).
+ */
+export function claimedBefore(event: Pick<StorageEvent, 'key' | 'oldValue'>, key: string): boolean {
+  return event.key === CLAIM_KEY ? claimIn(event.oldValue, key).kind !== 'none' : true;
+}
+
 /** Whether a `storage` event (another tab's change) is about the claims. */
 export const claimsChanged = (event: StorageEvent): boolean =>
   event.key === CLAIM_KEY || event.key === null;

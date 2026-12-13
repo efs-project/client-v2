@@ -70,13 +70,13 @@ import {
   countedOn,
   countNetworkName,
   countsKnown,
-  currentForVote,
   type Elsewhere,
   elsewhereOf,
   gateCopy,
   gateSentence,
   loadBiomapper,
   maySendVote,
+  mayStillVote,
   nextOutcome,
   onHumanodeMainnet,
   outcomeGoes,
@@ -109,6 +109,7 @@ import {
   type ClaimState,
   type ClaimStore,
   chainWentBack,
+  claimedBefore,
   claimKey,
   claimsChanged,
   type SeenClaim,
@@ -274,6 +275,8 @@ export class EfsFilesPoll extends EfsElement {
   #recoverConfirmed = false;
   /** The entry the person saw when they opened the recovery: only it may be cleared at confirm. */
   #recoverSeen: SeenClaim | undefined;
+  /** That entry as it was read then (undefined: unreadable), shown in the dialog. */
+  #recoverClaim: VoteClaim | undefined;
   /** A setting poll's read failed for now: the last winner is kept and shown (keepsLastWinner). */
   #stale = state(false);
   /** What the last read was for: the poll, the voter, the count RPCs and the Lens (its principals). */
@@ -314,7 +317,7 @@ export class EfsFilesPoll extends EfsElement {
     window.addEventListener(
       'storage',
       (event) => {
-        if (claimsChanged(event)) this.#claimsChanged();
+        if (claimsChanged(event)) this.#claimsChanged(event);
       },
       { signal: this.#returns.signal },
     );
@@ -807,19 +810,19 @@ export class EfsFilesPoll extends EfsElement {
         case 'PLANNED': {
           // The review opens only for the ballot still shown, as the plan read it.
           const ballot = ballotOf(poll);
-          if (
-            !currentForVote({
-              ballot,
-              plan: r.plan,
-              previous: r.review.previous,
-              view: this.#view.get(),
-              stale: this.#stale.get(),
-              voter: this.#voter(),
-            })
-          ) {
+          const may = mayStillVote({
+            ballot,
+            plan: r.plan,
+            previous: r.review.previous,
+            view: this.#view.get(),
+            stale: this.#stale.get(),
+            voter: this.#voter(),
+          });
+          if (may !== 'send') {
             this.#setAction({
               phase: 'said',
-              message: 'files.poll.refreshToVote',
+              message:
+                may === 'not-eligible' ? 'files.poll.notEligibleNow' : 'files.poll.refreshToVote',
               variant: 'warning',
             });
             return;
@@ -975,20 +978,26 @@ export class EfsFilesPoll extends EfsElement {
     }
     if (this.#sending === check) this.#sending = undefined;
     if (check.signal.aborted || !still() || this.#action.get() !== checking) return;
-    if (
-      pending.has(key) ||
-      !currentForVote({
-        ballot: planned.ballot,
-        plan,
-        previous: result.review.previous,
-        view: fresh,
-        stale: false,
-        voter: this.#voter(),
-      })
-    ) {
+    // The fresh read's eligibility too: a vote (never a take-back) by an account the gate refuses
+    // now would be paid for and revert (mayStillVote; UNKNOWN keeps the published policy).
+    const may = pending.has(key)
+      ? 'changed'
+      : mayStillVote({
+          ballot: planned.ballot,
+          plan,
+          previous: result.review.previous,
+          view: fresh,
+          stale: false,
+          voter: this.#voter(),
+        });
+    if (may !== 'send') {
       if (fresh.phase === 'shown') this.#settle(fresh);
       else this.#stale.set(true);
-      this.#setAction({ phase: 'said', message: 'files.poll.refreshToVote', variant: 'warning' });
+      this.#setAction({
+        phase: 'said',
+        message: may === 'not-eligible' ? 'files.poll.notEligibleNow' : 'files.poll.refreshToVote',
+        variant: 'warning',
+      });
       await this.updateComplete;
       this.#refocus();
       return;
@@ -1110,6 +1119,11 @@ export class EfsFilesPoll extends EfsElement {
     // recovery, or after another tab's newer claim, changes nothing.
     if (sent?.status === 'NOT_SENT' || sent?.status === 'REVERTED')
       await claims?.clear(claimed, claim.id);
+    // The hash is stored the moment sendVote's result carries it (any status with one), so a reload
+    // after that keeps it. sendVote at sdk-v2 6dbbeab returns only once the receipt wait ends (mined,
+    // waited out, or the person left the poll: SUBMITTED), and has no early-hash callback: a reload
+    // between the wallet's answer and that return keeps the lock without the hash. The SDK's planned
+    // `onSubmitted(txHash)` will close that window; nothing here retries or guesses meanwhile.
     else if (sent && 'txHash' in sent && sent.txHash !== undefined)
       await claims?.mark(claimed, claim.id, { ...claim, status: 'sent', hash: sent.txHash });
     this.#claimTick.set(this.#claimTick.get() + 1);
@@ -1655,23 +1669,23 @@ export class EfsFilesPoll extends EfsElement {
       result.basis.chainId === (view.phase === 'shown' ? view.poll.countChain.chainId : -1) &&
       this.#testNetwork(result.basis.chainId) &&
       chainWentBack(held.state.claim, result.basis.blockNumber);
+    // The stored claim is shown whenever it is not this tab's own attempt in memory: another tab's,
+    // one from before a reload, or a newer one beside a stale attempt here. Its hash and what it
+    // asked for are never hidden behind this tab's own message.
+    const claimShown =
+      held.state.kind === 'unreadable' ||
+      (held.state.kind === 'held' && ours?.claim !== held.state.claim.id);
+    const claimMessage: MessageId = reset ? 'files.poll.claimReset' : 'files.poll.claimed';
     const message: MessageId =
-      action.phase === 'said'
-        ? action.message
-        : held.state.kind !== 'none' && !ours
-          ? reset
-            ? 'files.poll.claimReset'
-            : 'files.poll.claimed'
-          : 'files.poll.ambiguous';
-    const claimHash =
-      held.state.kind === 'held' && action.phase !== 'said' ? held.state.claim.hash : undefined;
+      action.phase === 'said' ? action.message : claimShown ? claimMessage : 'files.poll.ambiguous';
+    const claimSaid = message === 'files.poll.claimed' || message === 'files.poll.claimReset';
+    const claimHash = claimShown && held.state.kind === 'held' ? held.state.claim.hash : undefined;
     const recoverable = locked && held.state.kind !== 'none' && !ours?.sending;
     // What this browser asked for, apart from what the chain shows now (never one for the other).
     const labelOf = (i: number) =>
       (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
     const claimLines =
-      (message === 'files.poll.claimed' || message === 'files.poll.claimReset') &&
-      held.state.kind === 'held'
+      claimShown && held.state.kind === 'held'
         ? (() => {
             const { choice } = held.state.claim;
             const mine = voterFor(result, voter);
@@ -1708,6 +1722,19 @@ export class EfsFilesPoll extends EfsElement {
             >
               ${t(message, action.phase === 'said' ? action.values : undefined)}
             </p>
+            ${
+              claimShown && !claimSaid
+                ? html`<p
+                    class=${
+                      claimMessage === 'files.poll.claimReset'
+                        ? 'efs-poll-claimed efs-poll-claim-reset'
+                        : 'efs-poll-claimed'
+                    }
+                  >
+                    ${t(claimMessage)}
+                  </p>`
+                : nothing
+            }
             ${claimLines}
             ${claimHash ? html`<p class="efs-poll-claimed-tx">${txHashLine(claimHash, t)}</p>` : nothing}
             ${
@@ -1744,10 +1771,12 @@ export class EfsFilesPoll extends EfsElement {
                           appearance="plain"
                           class="efs-poll-recover"
                           @click=${() => {
-                            // Remembered now: confirm clears this entry, never a newer one.
-                            this.#recoverSeen = held.key
-                              ? seenClaim(held.key, held.state)
-                              : undefined;
+                            // Read now, as the person presses, and remembered: the dialog shows
+                            // this attempt, and confirm clears it, never a newer one.
+                            const now = this.#claimHeld();
+                            this.#recoverSeen = now.key ? seenClaim(now.key, now.state) : undefined;
+                            this.#recoverClaim =
+                              now.state.kind === 'held' ? now.state.claim : undefined;
                             if (this.#recoverSeen) this.#recovering.set(true);
                           }}
                           >${t('files.poll.recover.open')}</wa-button
@@ -1830,8 +1859,23 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   /** The claims changed in another tab: lock or unlock, and read the poll again once unlocked. */
-  #claimsChanged(): void {
-    const was = this.#isLocked();
+  #claimsChanged(event: StorageEvent): void {
+    // Storage already holds the new value when the event fires, so what was there before comes
+    // from the event itself (oldValue); a cleared storage (key null) is taken as a change from a
+    // claim, so the poll is read again (a read is harmless; a missed unlock is not).
+    const { key: claimed } = this.#claimHeld();
+    const view = this.#view.get();
+    const voter = this.#voter();
+    const pendingHere =
+      voter !== undefined &&
+      view.phase === 'shown' &&
+      (PENDING.get(this.host.saving)?.has(
+        voteKey(view.poll.countChain.chainId, view.poll.pollId, voter),
+      ) ??
+        false);
+    const was =
+      this.counts !== undefined &&
+      (pendingHere || (claimed !== undefined && claimedBefore(event, claimed)));
     this.#claimTick.set(this.#claimTick.get() + 1);
     // The recovery is open for an entry that is no longer there as seen (another tab's newer
     // claim, or resolved): it closes, clearing nothing, and the new state is shown.
@@ -1841,6 +1885,7 @@ export class EfsFilesPoll extends EfsElement {
       if (!key || !stillSeen(seen, key, now)) {
         this.#recoverConfirmed = false;
         this.#recoverSeen = undefined;
+        this.#recoverClaim = undefined;
         this.#recovering.set(false);
         void this.updateComplete.then(() => this.#refocus());
       }
@@ -1878,10 +1923,14 @@ export class EfsFilesPoll extends EfsElement {
       this.#setAction({ phase: 'idle' });
       return;
     }
-    if (voter && view.phase === 'shown') {
+    // This tab's in-memory lock goes only if it is that same attempt (matched by attempt id, so an
+    // unreadable value never matches it) and not still waiting on the wallet: a stale attempt here
+    // stays until its own read-back.
+    if (voter && view.phase === 'shown' && seen?.id) {
       const pending = PENDING.get(this.host.saving);
       const k = voteKey(view.poll.countChain.chainId, view.poll.pollId, voter);
-      if (!pending?.get(k)?.sending) pending?.delete(k);
+      const item = pending?.get(k);
+      if (item && !item.sending && item.claim === seen.id) pending?.delete(k);
     }
     this.#claimTick.set(this.#claimTick.get() + 1);
     this.#setAction({ phase: 'idle' });
@@ -2006,6 +2055,32 @@ export class EfsFilesPoll extends EfsElement {
    * real funds), before this browser's claim on a vote in flight is cleared.
    */
   #recoverDialog(t: Translator['t']) {
+    // Open only for the attempt it was opened on: another poll or account in view (the scope), or
+    // that entry changed (resolved, or replaced by a newer claim): closed, clearing nothing, and the
+    // new state is shown.
+    const seen = this.#recoverSeen;
+    const held = this.#claimHeld();
+    if (!seen || !held.key || !stillSeen(seen, held.key, held.state)) {
+      queueMicrotask(() => {
+        if (this.#recoverSeen !== seen) return;
+        this.#recoverConfirmed = false;
+        this.#recoverSeen = undefined;
+        this.#recoverClaim = undefined;
+        this.#recovering.set(false);
+        void this.updateComplete.then(() => this.#refocus());
+      });
+      return nothing;
+    }
+    const target = this.#recoverClaim;
+    const view = this.#view.get();
+    const label = (i: number) =>
+      (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
+    const when = target
+      ? new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(target.at)
+      : undefined;
     return html`<wa-dialog
       class="efs-poll-recover-dialog"
       label=${t('files.poll.recover.title')}
@@ -2016,12 +2091,36 @@ export class EfsFilesPoll extends EfsElement {
         const seen = this.#recoverSeen;
         this.#recoverConfirmed = false;
         this.#recoverSeen = undefined;
+        this.#recoverClaim = undefined;
         this.#recovering.set(false);
         if (confirmed) void this.#recover(seen);
         void this.updateComplete.then(() => this.#refocus());
       }}
     >
       <div class="wa-stack wa-gap-s">
+        <div class="wa-stack wa-gap-2xs efs-poll-recover-target">
+          ${
+            target
+              ? html`<p class="efs-poll-recover-asked">
+                    ${
+                      target.choice === 'retract'
+                        ? t('files.poll.recover.askedRetract', { when: when ?? '' })
+                        : t('files.poll.recover.asked', {
+                            label: label(target.choice),
+                            when: when ?? '',
+                          })
+                    }
+                  </p>
+                  ${
+                    target.hash
+                      ? html`<p class="efs-poll-recover-tx">${txHashLine(target.hash, t)}</p>`
+                      : html`<p class="efs-poll-recover-nohash">${t('files.poll.recover.noHash')}</p>`
+                  }`
+              : html`<p class="efs-poll-recover-unreadable">
+                  ${t('files.poll.recover.unreadable')}
+                </p>`
+          }
+        </div>
         <p>${t('files.poll.recover.check')}</p>
         <p><strong>${t('files.poll.recover.cost')}</strong></p>
       </div>
