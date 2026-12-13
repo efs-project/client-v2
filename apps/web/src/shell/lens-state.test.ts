@@ -3,6 +3,7 @@ import {
   ADDRESS_INPUT,
   addTo,
   chipNames,
+  insertAt,
   lensCap,
   moveTo,
   namesThatFit,
@@ -104,5 +105,23 @@ describe('the add field', () => {
     expect(ADDRESS_INPUT.test(`0x${'aB'.repeat(20)}`)).toBe(true);
     expect(ADDRESS_INPUT.test(`0x${'a'.repeat(39)}`)).toBe(false);
     expect(ADDRESS_INPUT.test('vitalik.eth')).toBe(false);
+  });
+});
+
+describe('insertAt: Undo puts a removed account back where it was', () => {
+  it('at its old place, clamped, refusing a duplicate or a full list as addTo does', () => {
+    expect(insertAt(['0xa', '0xc'], '0xB', 1, 64)).toEqual({
+      status: 'OK',
+      list: ['0xa', '0xb', '0xc'],
+    });
+    expect(insertAt(['0xa'], '0xb', 0, 64)).toEqual({ status: 'OK', list: ['0xb', '0xa'] });
+    expect(insertAt(['0xa'], '0xb', 9, 64)).toEqual({ status: 'OK', list: ['0xa', '0xb'] });
+    expect(insertAt(['0xa', '0xb'], '0xB', 0, 64)).toEqual({ status: 'DUPLICATE' });
+    expect(insertAt(['0xa'], '0xb', 0, 1)).toEqual({ status: 'FULL', cap: 1 });
+  });
+  it('remove then insertAt at the removed index gives the same list back', () => {
+    const list = ['0x1', '0x2', '0x3', '0x4'];
+    for (const [at, p] of list.entries())
+      expect(insertAt(removeFrom(list, p), p, at, 64)).toEqual({ status: 'OK', list });
   });
 });

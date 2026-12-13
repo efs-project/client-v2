@@ -246,9 +246,13 @@ export interface LensHost {
    * Adds `principal` last (saved as the person's own list). FULL: the view holds all it may; the
    * editor opens to say why. From the person's click only.
    */
-  add(principal: string): Promise<'SAVED' | 'FAILED' | 'FULL'>;
-  /** Takes `principal` out of the person's view (saved as their own list). From a click only. */
-  remove(principal: string): Promise<'SAVED' | 'FAILED'>;
+  add(principal: string, name?: string): Promise<'SAVED' | 'FAILED' | 'FULL'>;
+  /**
+   * Takes `principal` out of the person's view (saved as their own list). From a click only.
+   * Either, saved, is said in the notifications by `name` ("Removed Hal Finney from your view"),
+   * with Undo: it changes what every place lists (James, 2026-12-13).
+   */
+  remove(principal: string, name?: string): Promise<'SAVED' | 'FAILED'>;
   /** Opens the view editor (the header control's). */
   open(): void;
 }

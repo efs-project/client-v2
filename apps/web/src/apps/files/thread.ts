@@ -490,7 +490,9 @@ export class EfsFilesThread extends EfsElement {
             : commentAuthor(row, this.nameOf, t)
         }${humanBadge(this.mark, address)}${
           // "Add to my view" beside the author, as beside a file row's and a poll's asker.
-          row.author !== undefined ? lensToggle(this.host, this.efs, row.author) : nothing
+          row.author !== undefined
+            ? lensToggle(this.host, this.efs, row.author, `comment:${row.id}`)
+            : nothing
         }${row.fromEveryone ? fromEveryoneMark(t) : nothing}${strangersMark(row.strangers, nameOf, t)}
       </div>
       ${commentBody(row, t)}

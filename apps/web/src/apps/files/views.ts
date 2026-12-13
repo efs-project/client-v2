@@ -422,9 +422,14 @@ export class EfsFilesView extends EfsElement {
           if (Number.isInteger(at)) crumbs[at]?.go?.();
         }}
       >
-        <wa-button slot="trigger" size="s" appearance="plain" class="efs-crumb-more-button"
+        <wa-button
+          slot="trigger"
+          id="efs-crumb-more-button"
+          size="s"
+          appearance="plain"
+          class="efs-crumb-more-button"
           >${appIcon('ellipsis', t('files.location.more'))}</wa-button
-        >
+        >${tooltip('efs-crumb-more-button', t('files.location.more'), 'bottom')}
         ${crumbs.slice(from, to).map(
           (c, i) =>
             html`<wa-dropdown-item value=${String(from + i)} ?disabled=${!c.go}

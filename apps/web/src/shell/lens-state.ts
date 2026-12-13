@@ -68,6 +68,21 @@ export function removeFrom(list: readonly string[], principal: string): string[]
   return list.filter((q) => q.toLowerCase() !== p);
 }
 
+/**
+ * `list` with `principal` put back at `at` (clamped), for Undo after a remove: the account returns
+ * to the place it left. FULL and DUPLICATE as addTo.
+ */
+export function insertAt(
+  list: readonly string[],
+  principal: string,
+  at: number,
+  cap: number,
+): AddCheck {
+  const check = addTo(list, principal, cap);
+  if (check.status !== 'OK') return check;
+  return { status: 'OK', list: moveTo(check.list, check.list.length - 1, at) };
+}
+
 /** `list` with the entry at `from` moved to `to` (clamped); the same order for a no-op. */
 export function moveTo(list: readonly string[], from: number, to: number): string[] {
   const out = [...list];

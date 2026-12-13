@@ -440,7 +440,26 @@ test('Show removed lists only your removed entries here; Restore puts one back, 
  * its facts. Here inbox/ holds the person's own note.txt and sub/, each with four actions. Back to
  * List after (no read: the layout is the person's setting).
  */
+/**
+ * Every icon-only action on the rows (or cards) shown has a tooltip with its own name, the words
+ * of its hidden label (James, 2026-12-13: "these icons don't have hover text").
+ */
+async function actionsHaveTooltips(page: Page): Promise<void> {
+  const actions = await page.evaluate(() =>
+    [...document.querySelectorAll('efs-files-listing .efs-entry-actions > wa-button')].map((b) => ({
+      name: b.querySelector('.efs-icon-text')?.textContent?.trim() ?? '',
+      tip:
+        (b.id &&
+          document.querySelector(`wa-tooltip[for="${CSS.escape(b.id)}"]`)?.textContent?.trim()) ||
+        undefined,
+    })),
+  );
+  expect(actions.length).toBeGreaterThan(0);
+  for (const a of actions) expect(a.tip, a.name).toBe(a.name);
+}
+
 async function gridCardsHold(page: Page): Promise<void> {
+  await actionsHaveTooltips(page);
   await press(page.locator('wa-radio.efs-entries-layout-icons'));
   await expect(page.locator('efs-files-listing .efs-entries[data-layout="icons"]')).toBeVisible();
   const cards = await page.evaluate(() =>
@@ -473,6 +492,7 @@ async function gridCardsHold(page: Page): Promise<void> {
     { kind: 'file', ...shape },
     { kind: 'folder', ...shape },
   ]);
+  await actionsHaveTooltips(page);
   await press(page.locator('wa-radio.efs-entries-layout-list'));
   await expect(page.locator('efs-files-listing .efs-entries[data-layout="list"]')).toBeVisible();
 }

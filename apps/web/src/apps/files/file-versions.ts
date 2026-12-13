@@ -357,7 +357,7 @@ export class EfsFileVersions extends EfsElement {
                 ></wa-button
               >`
         }
-        ${lensToggle(this.host, efs, row.author)}
+        ${lensToggle(this.host, efs, row.author, `version:${tier}`)}
       </span>
     </li>`;
   }
