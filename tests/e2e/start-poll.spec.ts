@@ -36,10 +36,13 @@ import {
 
 const CASE = 'client-start-poll';
 
-// QUARANTINED in replay (James, 2026-12-12: drop timing-flaky tests): this long test makes one extra,
+// QUARANTINE 2026-12-12: in replay (James: drop timing-flaky tests) this long test makes one extra,
 // timing-dependent voter read some runs (CI WebKit, runs 49062249391 and 49072607931; Firefox locally),
 // so its recording cannot be exact. It runs live in Chromium on every CI run, which is the real check.
-test.fixme(CHAIN_MODE === 'replay', 'quarantined in replay: a timing-dependent extra voter read');
+test.fixme(
+  CHAIN_MODE === 'replay',
+  'QUARANTINE 2026-12-12: in replay, a timing-dependent extra voter read',
+);
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
   'the live chain runs in Chromium only',
