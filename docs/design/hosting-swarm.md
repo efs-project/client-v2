@@ -30,7 +30,8 @@ boots, every asset loads relatively, and the read-only mode holds.
    `dist-evidence/release-id.txt` names this exact build.
 2. **Configure** `apps/web/dist/efs.config.json` for the networks the copy serves (RPCs the
    operator stands behind, any gateways, and `delivery.isolatedCopy` if there is a writable copy
-   elsewhere). A network with no gateway list gets the client's default public gateways for
+   elsewhere; `pnpm site:bake` writes it with `--isolated-copy <url>`, and `delivery.stableOrigin`
+   with `--stable-origin <origin>`). A network with no gateway list gets the client's default public gateways for
    reads (`docs/design/reads.md`, Default public gateways); `[]` means none.
 3. **Upload as a collection** with `index.html` as the index document, to a Bee node with a postage
    batch you control (or a service you trust to keep it):

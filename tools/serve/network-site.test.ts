@@ -139,6 +139,69 @@ describe('network site', () => {
     });
   });
 
+  it('bakes delivery (--stable-origin, --isolated-copy), each only when given, through the client’s reader', () => {
+    const doc = { chainId: 11155111, ledger: LEDGER };
+    const configText = (extra: Partial<SiteOptions>) => {
+      const result = siteFiles(sepolia(doc, extra));
+      if ('error' in result) throw new Error(result.error);
+      return result.files.get('efs.config.json') ?? '';
+    };
+    const delivered = (extra: Partial<SiteOptions>) => {
+      const read = readConfig(JSON.parse(configText(extra)));
+      if (read.status !== 'OK') throw new Error(read.status);
+      expect(read.issues).toEqual([]);
+      return { raw: JSON.parse(configText(extra)).delivery, read: read.config.delivery };
+    };
+    const origin = 'https://efs.example';
+    const copy = 'https://write.efs.example/app/';
+    expect(delivered({ delivery: { stableOrigin: origin } })).toEqual({
+      raw: { stableOrigin: origin },
+      read: { stableOrigin: origin },
+    });
+    expect(delivered({ delivery: { isolatedCopy: copy } })).toEqual({
+      raw: { isolatedCopy: copy },
+      read: { isolatedCopy: copy },
+    });
+    expect(delivered({ delivery: { stableOrigin: origin, isolatedCopy: copy } })).toEqual({
+      raw: { stableOrigin: origin, isolatedCopy: copy },
+      read: { stableOrigin: origin, isolatedCopy: copy },
+    });
+    // An origin exactly: one with a path is refused, naming the flag and the client's reason.
+    expect(siteFiles(sepolia(doc, { delivery: { stableOrigin: `${origin}/app/` } }))).toEqual({
+      error:
+        'The client would not take this config: --stable-origin: delivery.stableOrigin (invalidValue).',
+    });
+    expect(siteFiles(sepolia(doc, { delivery: { isolatedCopy: 'not a url' } }))).toEqual({
+      error:
+        'The client would not take this config: --isolated-copy: delivery.isolatedCopy (invalidValue).',
+    });
+    // With neither, the config's bytes are exactly as before: no delivery block.
+    const before = configText({});
+    expect(before).not.toContain('delivery');
+    expect(configText({ delivery: {} })).toBe(before);
+  });
+
+  it('takes --stable-origin and --isolated-copy on the command line (site:bake and serve:network)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'efs-delivery-'));
+    const deployment = join(dir, 'efs-deployment.json');
+    writeFileSync(deployment, JSON.stringify({ chainId: 11155111, ledger: LEDGER }));
+    const configFor = (extra: string[]) => {
+      const { values } = parseArgs({
+        args: ['--network', 'sepolia', '--deployment', deployment, ...extra],
+        options: SITE_ARGS,
+      });
+      return JSON.parse(siteFilesFromArgs(values).files.get('efs.config.json') ?? '');
+    };
+    expect(
+      configFor(['--stable-origin', 'https://efs.example', '--isolated-copy', 'https://w.example/'])
+        .delivery,
+    ).toEqual({ stableOrigin: 'https://efs.example', isolatedCopy: 'https://w.example/' });
+    expect(configFor([])).not.toHaveProperty('delivery');
+    expect(() => configFor(['--stable-origin', 'https://efs.example/app'])).toThrow(
+      '--stable-origin: delivery.stableOrigin (invalidValue)',
+    );
+  });
+
   it("refuses every value the client's reader refuses, with the client's own reason (PM 2026-12-10)", () => {
     const doc = { chainId: 11155111, ledger: LEDGER };
     const good = siteFiles(sepolia(doc));
