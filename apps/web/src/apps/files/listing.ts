@@ -890,7 +890,7 @@ export class EfsFilesListing extends EfsElement {
         : nothing;
     const actions =
       writable && this.#isMine(row.author) && row.kind !== 'invalid'
-        ? html`<span class="efs-entry-actions">
+        ? html`<span class="efs-entry-actions wa-cluster wa-gap-0">
             ${tag}
             <wa-button
               size="s"
@@ -932,7 +932,7 @@ export class EfsFilesListing extends EfsElement {
               >${appIcon('trash', t('files.remove.button', { name: row.name }))}</wa-button
             >
           </span>`
-        : html`<span class="efs-entry-actions">
+        : html`<span class="efs-entry-actions wa-cluster wa-gap-0">
             ${tag} ${block} ${lensToggle(this.host, this.#efs, row.author)}
           </span>`;
     // Its type's title (a poll's question, a file's name); its line held while that is read.

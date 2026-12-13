@@ -433,6 +433,50 @@ test('Show removed lists only your removed entries here; Restore puts one back, 
   }
 });
 
+/**
+ * As icons, a folder's card and a file's are built alike (James, 2026-12-13): every action inside
+ * its card (wrapping to a second line where they don't fit, never over the next card), the
+ * checkbox in the card's corner, the icon centred above the name, and the name never drawn over
+ * its facts. Here inbox/ holds the person's own note.txt and sub/, each with four actions. Back to
+ * List after (no read: the layout is the person's setting).
+ */
+async function gridCardsHold(page: Page): Promise<void> {
+  await press(page.locator('wa-radio.efs-entries-layout-icons'));
+  await expect(page.locator('efs-files-listing .efs-entries[data-layout="icons"]')).toBeVisible();
+  const cards = await page.evaluate(() =>
+    [
+      ...document.querySelectorAll(
+        'efs-files-listing .efs-entries[data-layout="icons"] > .efs-entry',
+      ),
+    ].map((li) => {
+      const card = li.getBoundingClientRect();
+      const box = (sel: string) => li.querySelector(sel)?.getBoundingClientRect();
+      const actions = [...li.querySelectorAll('.efs-entry-actions > wa-button')].map((b) =>
+        b.getBoundingClientRect(),
+      );
+      const icon = box('.efs-entry-open > wa-icon');
+      const select = box('.efs-entry-select');
+      const name = box('.efs-entry-name');
+      const meta = box('.efs-entry-meta');
+      return {
+        kind: li.getAttribute('data-kind'),
+        actions: actions.length,
+        inside: actions.every((a) => a.left >= card.left - 0.5 && a.right <= card.right + 0.5),
+        centred: icon ? Math.abs(icon.left - card.left - (card.right - icon.right)) < 2 : false,
+        corner: select ? select.left - card.left < 16 && select.top - card.top < 16 : false,
+        apart: name && meta ? name.bottom <= meta.top + 0.5 : false,
+      };
+    }),
+  );
+  const shape = { actions: 4, inside: true, centred: true, corner: true, apart: true };
+  expect(cards).toEqual([
+    { kind: 'file', ...shape },
+    { kind: 'folder', ...shape },
+  ]);
+  await press(page.locator('wa-radio.efs-entries-layout-list'));
+  await expect(page.locator('efs-files-listing .efs-entries[data-layout="list"]')).toBeVisible();
+}
+
 test('Move a file: the picker opens where it is, walks by names, and it lands in the folder picked', async ({
   page,
 }) => {
@@ -442,6 +486,7 @@ test('Move a file: the picker opens where it is, walks by names, and it lands in
     await openRoot(page, chain);
     await press(row(page, 'inbox').locator('button.efs-entry-open'));
     await expect(row(page, 'note.txt')).toBeVisible();
+    await gridCardsHold(page);
     await press(row(page, 'note.txt').locator('wa-button.efs-entry-move'));
     await expect(dialog(page)).toContainText(/Move\W+note\.txt\W+to…/);
     // It opens in inbox/, where note.txt already is: not a destination.
