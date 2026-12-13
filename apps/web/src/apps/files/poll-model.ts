@@ -732,8 +732,9 @@ export function currentForVote(o: {
  * Whether a planned vote may still go, from a read just made: `changed` (not current for the
  * ballot: currentForVote; refresh, send nothing), `not-eligible` (a vote, not a take-back, by an
  * account the gate now refuses: voterOffer of that same read; a paid vote would revert, so nothing
- * is sent), else `send`. The published policy holds: an UNKNOWN eligibility keeps the vote (the plan
- * decides, voterOffer), only NOT_ELIGIBLE stops it. A take-back never depends on eligibility.
+ * is sent), `gate-unknown` (a vote, not a take-back, whose eligibility this read couldn't answer:
+ * Vote stays shown, per the published policy, but no fee is spent on it), else `send`. A take-back
+ * never depends on eligibility.
  */
 export function mayStillVote(o: {
   readonly ballot: Ballot;
@@ -742,11 +743,15 @@ export function mayStillVote(o: {
   readonly view: PollView;
   readonly stale: boolean;
   readonly voter: string | undefined;
-}): 'send' | 'changed' | 'not-eligible' {
+}): 'send' | 'changed' | 'not-eligible' | 'gate-unknown' {
   if (!currentForVote(o)) return 'changed';
   if (o.plan.action === 'retract' || o.view.phase !== 'shown') return 'send';
   const mine = voterFor(o.view.result, o.voter);
   if (!mine) return 'changed';
+  // Display and sending differ for an eligibility that couldn't be read: the page still shows Vote
+  // (voterOffer, the published UNKNOWN policy: a failed read is never "no"), but nothing is paid
+  // for on a gate this read couldn't answer (the SDK owner, 2026-12-13 12:54).
+  if (mine.eligibility === 'UNKNOWN') return 'gate-unknown';
   return voterOffer(o.view.poll.gate, mine.eligibility).vote ? 'send' : 'not-eligible';
 }
 

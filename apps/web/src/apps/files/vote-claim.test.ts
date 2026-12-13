@@ -10,6 +10,7 @@ import {
   claimKey,
   claimMismatch,
   claimsChanged,
+  memoryForgotten,
   seenClaim,
   seenTarget,
   stillSeen,
@@ -325,6 +326,21 @@ describe('claimMismatch: this tab holds its own attempt and another is stored', 
     // Nothing in memory here: a stored claim alone is recoverable as before.
     expect(claimMismatch(undefined, { kind: 'held', claim: CLAIM })).toBe(false);
     expect(claimMismatch(undefined, { kind: 'unreadable', raw: '{' })).toBe(false);
+  });
+});
+
+describe("memoryForgotten: this tab's own attempt settled in another tab", () => {
+  it('not sending and nothing stored for it now: dropped; sending, another attempt or unreadable stored: kept', () => {
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'none' })).toBe(true);
+    expect(memoryForgotten({ claim: 'x1', sending: true }, { kind: 'none' })).toBe(false);
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'held', claim: { ...CLAIM, id: 'y1' } })).toBe(
+      false,
+    );
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'held', claim: { ...CLAIM, id: 'x1' } })).toBe(
+      false,
+    );
+    expect(memoryForgotten({ claim: 'x1' }, { kind: 'unreadable', raw: '{' })).toBe(false);
+    expect(memoryForgotten({}, { kind: 'none' })).toBe(false);
   });
 });
 

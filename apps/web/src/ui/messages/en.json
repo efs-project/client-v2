@@ -967,6 +967,8 @@
   "files.poll.done.retractElsewhere": "Your vote was taken back on {$network}. Your wallet is still on {$network}: saving a file asks you to switch back.",
   "files.poll.reverted": "The network refused the vote, and its fee was spent. Nothing changed.",
   "files.poll.awaitingCount": "Transaction included. The tally hasn't confirmed your change yet. Check again without sending another vote.",
+  "files.poll.gateUnknownNow": "Nothing was sent. Whether this poll's gate lets your account vote couldn't be read just now, and a vote it refuses would cost a fee and change nothing. Check again, then vote.",
+  "files.poll.placeChanged": "Nothing was sent. The poll that decides this folder's setting is no longer the one you reviewed (another entry is shown at its name now, or it couldn't be checked). Review it again.",
   "files.poll.notEligibleNow": "Nothing was sent. This poll's gate doesn't let your account vote now, so the vote would cost a fee and change nothing.",
   "files.poll.observed": "The tally now shows your change. Check your wallet for the transaction status.",
   "files.poll.submitted": "Sent, but not confirmed yet. Check again to refresh the tally. Don't send another vote while this one is pending.",

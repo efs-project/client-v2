@@ -130,6 +130,18 @@ export function claimMismatch(ours: string | undefined, state: ClaimState): bool
 }
 
 /**
+ * Whether this tab's own attempt in memory is settled elsewhere: not waiting on the wallet any
+ * more, and nothing is stored for it now (another tab read it back, or it was refused or
+ * recovered there). A different attempt stored is not this: that is the mismatch (claimMismatch).
+ */
+export function memoryForgotten(
+  ours: { readonly claim?: string | undefined; readonly sending?: boolean | undefined },
+  state: ClaimState,
+): boolean {
+  return ours.claim !== undefined && ours.sending !== true && state.kind === 'none';
+}
+
+/**
  * Whether a claim is already held for `key` (the early look before any network switch). No store
  * at all (a shared gateway) is not a claim: the take that follows says it can't be taken.
  */

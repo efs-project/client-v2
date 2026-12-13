@@ -111,6 +111,49 @@ export const lookUpSettings: SettingsLookUp = async (efs, folder, reader, signal
   lookUpWith((await import('@efs/sdk/files')).lookupEntry)(efs, folder, reader, signal);
 
 /**
+ * Just before a vote on a poll offered as deciding a place's setting: does the place, read again
+ * under the same reader and its full listed Lens (placeLens, the Lens the setting was found in),
+ * still select that poll at that name, by the same entry author, naming the same file? `same`, or
+ * `changed` (another author's entry selected now, another file, a masked or removed name, not a
+ * file), or `unknown` (the read couldn't answer). Only `same` may send: the poll file itself stays
+ * readable after its name moves on, so reopening the file alone can't tell (the SDK owner,
+ * 2026-12-13 07:22, 12:54). An exactly opened ballot (no place) never asks this.
+ */
+export async function placeStillSelects(
+  efs: Efs,
+  lookupEntry: LookupEntry,
+  o: {
+    readonly folder: ParentRef;
+    readonly name: string;
+    readonly author: string;
+    readonly file: FileRef;
+    readonly reader: string | undefined;
+    readonly signal: AbortSignal;
+  },
+): Promise<'same' | 'changed' | 'unknown'> {
+  let found: Awaited<ReturnType<LookupEntry>>;
+  try {
+    found = await lookupEntry(
+      efs,
+      { folder: o.folder, name: o.name },
+      { lens: placeLens(efs, o.folder, o.reader), signal: o.signal },
+    );
+  } catch (error) {
+    if (o.signal.aborted) throw error;
+    console.error(error);
+    return 'unknown';
+  }
+  if (found.status === 'ABSENT_PROVEN' || found.status === 'MASKED') return 'changed';
+  if (found.status !== 'PRESENT') return 'unknown';
+  const row = found.selected;
+  if (row.kind !== 'file' || row.target?.kind !== 'file') return 'changed';
+  return String(row.author).toLowerCase() === o.author.toLowerCase() &&
+    row.target.subject.toLowerCase() === o.file.subject.toLowerCase()
+    ? 'same'
+    : 'changed';
+}
+
+/**
  * The places a setting is looked up at, nearest first: the place itself, then, for a setting that
  * inherits (polls.ts `inherits`), each shared path above it up to its first word. A folder or a
  * home opened by its own link has no path above it that this read can name: the place only.
