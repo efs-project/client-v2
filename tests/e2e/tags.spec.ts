@@ -10,7 +10,7 @@ import { expect, objectLink, preview, SEEDED, save } from './edit-support.ts';
 import { fileAtRoot, openRoot, row, showTagged } from './folder-support.ts';
 import { choose, press } from './press.ts';
 import { quiet } from './quiet.ts';
-import { booted, serveConfig, serveDeployment, showDetails } from './support.ts';
+import { booted, dialogsAtRest, serveConfig, serveDeployment, showDetails } from './support.ts';
 import { fillTagPath, tagPathField } from './tag-path.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -642,7 +642,7 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
     await expect(d.locator('.efs-tag-folded')).toContainText(/Saved as\W+\/école/);
     await expect(d.locator('.efs-tag-unstable')).toHaveCount(0);
     await settled(page);
-    await page.waitForFunction(() => document.getAnimations().length === 0);
+    await dialogsAtRest(page);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-folder-save.efs-preview-tag-dialog')
       .withTags(AXE_TAGS)

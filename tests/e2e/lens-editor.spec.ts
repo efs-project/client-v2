@@ -19,7 +19,14 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
 import { entries, openRootAsGuest, row } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, openSettings, rpcDown, serveConfig, serveDeployment } from './support.ts';
+import {
+  booted,
+  dialogsAtRest,
+  openSettings,
+  rpcDown,
+  serveConfig,
+  serveDeployment,
+} from './support.ts';
 
 const CASES = ['client-lens-editor', 'client-lens-add-from-row', 'client-lens-narrow'];
 
@@ -406,6 +413,7 @@ test('320 px: the chip keeps a name, cut to fit, in the path bar; nothing scroll
       ).toBeGreaterThanOrEqual(24);
     }
     await shot(page, 'editor-320');
+    await dialogsAtRest(page);
     const violations = (
       await new AxeBuilder({ page })
         .include('wa-dialog.efs-lens-dialog')

@@ -18,7 +18,14 @@ import { type Page, test } from '@playwright/test';
 import { type TestChain, testChain } from './chain.ts';
 import { expect, preview, SEEDED, start } from './edit-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
+import {
+  booted,
+  dialogsAtRest,
+  serveConfig,
+  serveDeployment,
+  showDetails,
+  TEST_CONFIG,
+} from './support.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -122,6 +129,7 @@ test("Versions: the view's decision first, the Lens tier, then everyone else (pu
     ).toHaveAccessibleName(/^Open .+'s version \(public\)$/);
     // The end of the list: no Load more.
     await expect(versions(page).locator('wa-button.efs-versions-more')).toHaveCount(0);
+    await dialogsAtRest(page);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-file-versions')
       .withTags(AXE_TAGS)

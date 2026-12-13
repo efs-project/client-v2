@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { press } from './press.ts';
 import {
   booted,
+  dialogsAtRest,
   type FakeWallet,
   installWallets,
   serveConfig,
@@ -214,6 +215,7 @@ test('disconnect forgets the wallet in this tab; the dialog passes axe', async (
   await press(connectButton(page));
   await openPanel(page);
   await expect(dialog(page)).toContainText(ACCOUNT);
+  await dialogsAtRest(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();

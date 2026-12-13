@@ -22,7 +22,7 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
 import { dialog, openPoll, row, seededRandom, startPollForm } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, dialogsAtRest, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 /** A lone PDI, then an RLO: the text that escapes an isolate. */
 const ESCAPE = 'x\u2069\u202ey';
@@ -59,6 +59,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 /** axe's violations inside `selector`, as "rule: target" lines. */
 async function violations(page: Page, selector: string): Promise<string[]> {
+  await dialogsAtRest(page);
   return (await new AxeBuilder({ page }).include(selector).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
   );

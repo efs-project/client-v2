@@ -1,12 +1,14 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { booted, openAbout, serveConfig, settingsButton } from './support.ts';
+import { booted, dialogsAtRest, openAbout, serveConfig, settingsButton } from './support.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const axe = async (page: Page) =>
-  (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
+const axe = async (page: Page) => {
+  await dialogsAtRest(page);
+  return (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`,
   );
+};
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`axe smoke (${scheme}): shell and settings have no WCAG 2.2 A/AA violations`, async ({
