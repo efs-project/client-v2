@@ -789,6 +789,8 @@
   "files.poll.unknownNetwork": "Not sent: your wallet doesn't know {$network}, where this poll's votes are counted. Add {$network} in your wallet, then vote again. Nothing was paid.",
   "files.poll.switchPending": "Not sent yet: your wallet already has a request open. Look at your wallet, answer it there, then vote again. Nothing was paid.",
   "files.poll.notAdded": "Not sent: your wallet didn't add {$network}, where this poll's votes are counted. Nothing was paid.",
+  "files.poll.refreshToVote": "This poll may have changed since you saw it, or it couldn't be read just now. Nothing was sent. Refresh to vote.",
+  "files.poll.refresh": "Refresh to vote",
   "files.poll.planStale": "Not sent: where this poll is counted changed after you reviewed the vote (a Settings change). Nothing was paid. Vote again to review it.",
   "files.poll.wrongNetwork": "Not sent: your wallet is on another network, and this poll's votes are counted on {$network}. Nothing was paid.",
   "files.poll.unavailable": "Couldn't read this folder's poll right now.",
