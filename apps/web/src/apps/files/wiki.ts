@@ -19,7 +19,6 @@
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FolderRow } from '@efs/sdk/files';
-import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
 import type { OwnerScope } from '../../platform/scope.ts';
 import { type AppHost, PANE_REVEAL_EVENT, type PaneAction } from '../../shell/apps.ts';
@@ -27,7 +26,6 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
-import { fileSize } from '../../ui/file-size.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import type { Composer } from './compose.ts';
@@ -715,11 +713,12 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
-   * The folder's own area: its README (or the front page its poll chose, in the README's place and
-   * through the README's formatting), then its entries (the theme's surface).
+   * The folder's own area: its README, or the front page its poll chose, in the README's place and
+   * through the README's formatting. Its entries are the Data pane's alone (James, 2026-12-13:
+   * the Wiki's "In this folder" list repeated them).
    */
   #content(s: Page, front: FrontPage | undefined) {
-    return html`${this.#frontBody(s, front)}${this.#list(s)}`;
+    return this.#frontBody(s, front);
   }
 
   /** The README's place: the front page, a wait for it, or the README itself. */
@@ -736,70 +735,6 @@ export class EfsFilesWiki extends EfsElement {
         ${front.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
       </section>`;
     return this.#readmeBody(s);
-  }
-
-  /**
-   * The folder's entries as its view shows them (docs/design/themes.md, the theme surface):
-   * opening one does what the Files pane does. Other and invalid rows stay in Files.
-   */
-  #list(s: Page) {
-    const t = this.host.translator.t.bind(this.host.translator);
-    const rows = s.rows.filter(
-      (r) =>
-        (r.kind === 'file' && r.target?.kind === 'file') ||
-        (r.kind === 'folder' && r.target?.kind === 'folder'),
-    );
-    if (rows.length === 0) return nothing;
-    const location = this.host.location.get();
-    const efs = verifiedEfs(this.host.reader.get());
-    const lens = efs ? placeLens(efs, s.folder, readerOf(this.host)) : undefined;
-    const item = (row: FolderRow) => {
-      const target = row.target;
-      const name = html`<span class="efs-view-name-text" translate="no" dir="auto">${row.name}</span>`;
-      let open: unknown = nothing;
-      if (row.kind === 'folder' && target?.kind === 'folder') {
-        open = html`<button
-          type="button"
-          class="efs-view-name"
-          @click=${() => {
-            this.nav.open({ folder: target, name: row.name });
-            this.host.openLink(link({ kind: 'object', subject: target.directory as never }));
-          }}
-        >
-          ${name}
-        </button>`;
-      } else if (target?.kind === 'file') {
-        // As its Files row links it: readable at a shared path.
-        const objectLink = fileLink(s.folder, row.name, target.subject);
-        open = html`<a
-          class="efs-view-name"
-          href=${location.kind === 'realm' ? formatRealmRoute(location.realm, objectLink) : nothing}
-          @click=${(event: MouseEvent) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-            event.preventDefault();
-            if (lens) this.nav.rememberLens(target.subject, lens);
-            this.nav.rememberName(target.subject, row.name);
-            this.host.openLink(objectLink);
-          }}
-          >${name}</a
-        >`;
-      }
-      return html`<li class="efs-view-item" data-kind=${row.kind}>
-        ${open}
-        <span class="efs-view-kind">${t(row.kind === 'folder' ? 'files.kind.folder' : 'files.kind.file')}</span>
-        ${
-          row.size !== undefined
-            ? html`<span class="efs-view-size">${fileSize(row.size)}</span>`
-            : nothing
-        }
-      </li>`;
-    };
-    return html`<section class="wa-stack wa-gap-xs efs-view-list-section" aria-label=${t('files.view.list')}>
-      <h3 class="efs-view-list-title">${t('files.view.list')}</h3>
-      <ul class="efs-view-list">
-        ${rows.map(item)}
-      </ul>
-    </section>`;
   }
 
   /** The README, formatted; or that it is being read, or why it isn't shown. */

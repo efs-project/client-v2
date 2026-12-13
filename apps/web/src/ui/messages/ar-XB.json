@@ -975,7 +975,6 @@
   "files.view.reason.themeTooLarge": "\u202EThe theme file is over 16 KiB, the most a theme may be.\u202C",
   "files.view.dropped": ".input {$count :number}\n.match $count\none {{\u202E1 image of this theme was left out: it couldn't be read and checked, or isn't an image this app shows.\u202C}}\n* {{{$count}\u202E images of this theme were left out: they couldn't be read and checked, or aren't images this app shows.\u202C}}",
   "files.view.plain": "\u202EPlain view\u202C",
-  "files.view.list": "\u202EIn this folder\u202C",
   "files.home.mark": "\u202EAddress\u202C",
   "files.topic.title": "\u202EEverything tagged \u202C{$path}",
   "files.home.title": "\u202EThings tagged at \u202C{$address}",

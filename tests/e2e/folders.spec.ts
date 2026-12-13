@@ -200,24 +200,20 @@ test('links at a shared path (PM 2026-12-09): a place keeps its slash, a file op
     // word about the name that wasn't there.
     await expect(intro).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
     await expect(entries(page).locator('.efs-entries-not-named')).toHaveCount(0);
-    // The Wiki links the same files by the same readable links (PM review 2).
+    // The Wiki links its README by the same readable link (PM review 2). It lists no files: they
+    // are the Data pane's alone (James, 2026-12-13).
     const wiki = page.locator('efs-files-wiki');
-    const card = wiki.locator('a.efs-view-name', { hasText: 'Intro.txt' });
     const readme = wiki.locator('.efs-readme-caption a');
-    await expect(card).toHaveAttribute('href', /\/guide\/Intro\.txt$/);
     await expect(readme).toHaveAttribute('href', /\/guide\/README\.md$/);
+    await expect(wiki.locator('.efs-view-list-section')).toHaveCount(0);
     // Each opens before the test goes back: a read still in flight when the page moves on is
     // sent or not by timing alone, and the replay would see it only some of the time.
     await press(readme);
     await expect.poll(hash).toBe('#/guide/README.md');
     await expect(preview(page)).toContainText('The guide');
     await go('#/guide/');
-    await press(card);
-    await expect.poll(hash).toBe('#/guide/Intro.txt');
-    await expect(text).toHaveText('Hello from the guide.\n');
-    await go('#/guide/');
     chain.step(
-      "#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt, in Files and on the Wiki; the Wiki's README and card open by their readable links",
+      "#/guide: no name guide at the root, so the path guide/ opens; Intro.txt links as guide/Intro.txt in Files; the Wiki's README opens by its readable link, and the Wiki lists no files",
     );
 
     await press(intro);
