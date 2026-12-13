@@ -23,7 +23,9 @@ import {
   addNew,
   dialog,
   entries,
+  expectNoNewFolder,
   fileAtRoot,
+  folderRow,
   frontTab,
   itemName,
   moveHere,
@@ -46,7 +48,7 @@ test.skip(
   'the live chain runs in Chromium only',
 );
 
-test('New folder: bad names are refused as typed; then name, review, one send, and it appears as yours', async ({
+test('New folder: bad names are refused as typed; then name, review, one send, and it appears under Folders', async ({
   page,
 }) => {
   const chain = await testChain('client-folder-create', 'The realm root, then a new folder.');
@@ -79,13 +81,15 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
     );
     await name.locator('input').fill('projects');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
-    await expect(dialog(page)).toContainText(/Creates the folder\W+projects\W+in\W+Root/);
+    await expect(dialog(page)).toContainText(
+      /\/projects\W+becomes a folder in\W+\/\W+and you show it there/,
+    );
     await expect(dialog(page)).toContainText('One approval in your wallet.');
-    chain.step('New folder "projects": checkName, then planCreateFolder in the place Lens');
+    chain.step('New folder "projects": checkName, then planNewFolder (the folder is the path)');
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(save(page, 'saved').or(save(page, 'confirming'))).toBeVisible();
-    await expect(row(page, 'projects').locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(folderRow(page, 'projects')).toBeVisible();
     expect(sendRequests(chain)).toHaveLength(1);
     chain.step('Send: one approval; the listing reads again once it is on the ledger');
   } finally {
@@ -93,27 +97,26 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
   }
 });
 
-test('a name you already use here is refused with its own words, and nothing is planned or sent', async ({
+test('a folder you already show here is refused with its own words, and nothing is sent', async ({
   page,
 }) => {
-  const chain = await testChain('client-folder-taken', 'projects/ by anvil #6 at the root.');
+  const chain = await testChain('client-folder-taken', '/projects/ shown by anvil #6 at the root.');
   try {
-    await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
-      await done(
-        await files.planCreateFolder(efs, writer, { folder: root, name: 'projects', lens }),
-      );
+    await chain.actAs?.(6, async ({ writer, efs, save: done }) => {
+      const { planNewFolder } = await import('@efs/sdk/tags');
+      await done(await planNewFolder(efs, writer, { path: ['projects'] }));
     });
     await openRoot(page, chain);
-    await expect(row(page, 'projects').locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(folderRow(page, 'projects')).toBeVisible();
     await addNew(page, 'efs-new-folder');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('projects');
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await expect(dialog(page).locator('.efs-folder-refused')).toContainText(
-      /You already have something called\W+projects\W+here/,
+      'Nothing to change: you already say this about the folder here.',
     );
     await expect(send(page)).toHaveCount(0);
     expect(sendRequests(chain)).toHaveLength(0);
-    chain.step('New folder "projects" again: NAME_TAKEN_MINE, nothing sent');
+    chain.step('New folder "projects" again: planNewFolder UNCHANGED, nothing sent');
   } finally {
     await chain.finish();
   }
@@ -134,12 +137,12 @@ test('a send the wallet refuses says so in the dialog; nothing is saved, and Sen
       'You declined in your wallet. Nothing was saved.',
     );
     expect(chain.broadcasts).toHaveLength(0);
-    await expect(row(page, 'kept')).toHaveCount(0);
+    await expect(folderRow(page, 'kept')).toHaveCount(0);
     chain.step('Send: the wallet refuses (4001); nothing broadcast');
     await expect(send(page)).toContainText('Send again');
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
-    await expect(row(page, 'kept').locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(folderRow(page, 'kept')).toBeVisible();
     expect(chain.broadcasts).toHaveLength(1);
     chain.step('Send again: the same save, one broadcast');
   } finally {
@@ -167,11 +170,11 @@ test('storage lost right after a send: "couldn\'t confirm", never "nothing was s
     chain.step('Send: broadcast; the journal write after it fails (thrown, may have sent)');
     await press(dialog(page).locator('wa-button', { hasText: 'Close' }));
     // (The pause itself is unit-tested in folderHold: here the folder already landed, so a new
-    // plan for the same name is refused as taken before any hold applies.)
+    // plan for the same folder is refused as unchanged before any hold applies.)
     await chain.restoreJournal(page);
     chain.step('Storage back: the banner settles the save from the ledger');
     await expect(save(page, 'confirming').or(save(page, 'saved'))).toBeVisible({ timeout: 20_000 });
-    await expect(row(page, 'lost').locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(folderRow(page, 'lost')).toBeVisible();
     expect(sendRequests(chain), 'sent exactly once').toHaveLength(1);
   } finally {
     await chain.finish();
@@ -1936,19 +1939,11 @@ test("a folder named at an address: the tree keeps the address beside Root for t
     await chain.idle(300);
     chain.step("The address's node: the address opens, its node selected, never Root");
 
-    // A folder made right at the address shows under its node without a reload: the node is matched
-    // to the save by the address's padded id, as the create names it (PM review, 2026-12-08).
-    await addNew(page, 'efs-new-folder');
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('drafts');
-    await press(dialog(page).locator('wa-button.efs-folder-review'));
-    await press(send(page));
-    await expect(dialog(page)).not.toHaveAttribute('open');
-    await expect(row(page, 'drafts')).toBeVisible();
-    await expect(
-      page.locator(`efs-files-tree wa-tree-item.efs-tree-folder[data-key="@${six}/drafts"]`),
-    ).toBeVisible();
+    // New folder is not offered at an address (the folder is the path: made at the root or at a
+    // shared path), and says so in the menu.
+    await expectNoNewFolder(page);
     await chain.idle(300);
-    chain.step('New folder drafts/ at the address: its tree node lists it, no reload');
+    chain.step('At the address: New folder is not offered, with its reason');
 
     // A folder under it opens with the trail from the address.
     await press(projects.locator('span.efs-tree-label').first());
@@ -2509,12 +2504,12 @@ const goTo = (page: Page, hash: string) =>
     location.hash = h;
   }, hash);
 
-test("At someone else's address: New folder and New text file say who sees your entry before you sign; it shows as yours; no Block there", async ({
+test("At someone else's address: New text file says who sees your entry before you sign; New folder is not offered; no Block there", async ({
   page,
 }) => {
   const chain = await testChain(
     'client-home-attach',
-    'anvil #5 places pet.txt at its own address; anvil #6 (the wallet) adds a folder and a text file there.',
+    'anvil #5 places pet.txt at its own address; anvil #6 (the wallet) adds a text file there.',
   );
   try {
     await chain.actAs?.(5, async ({ files, lens, writer, efs, account, save: done }) => {
@@ -2534,19 +2529,8 @@ test("At someone else's address: New folder and New text file say who sees your 
     await expect(row(page, 'pet.txt')).toBeVisible();
     // Not your address: nothing of anyone else's to block here.
     await expect(row(page, 'pet.txt').locator('wa-button.efs-entry-block')).toHaveCount(0);
-    await addNew(page, 'efs-new-folder');
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('mine');
-    await press(dialog(page).locator('wa-button.efs-folder-review'));
-    await expect(dialog(page).locator('.efs-attach-notice')).toContainText(
-      /Your entry appears at\W+0x[0-9A-Fa-f]{4}…[0-9A-Fa-f]{4}\W+for you, for anyone whose view includes you/,
-    );
-    chain.step("New folder at #5's address: the review says who sees your entry");
-
-    await press(send(page));
-    await expect(dialog(page)).not.toHaveAttribute('open');
-    await expect(row(page, 'mine').locator('.efs-entry-whose')).toHaveText('yours');
-    expect(sendRequests(chain)).toHaveLength(1);
-    chain.step('Send: one approval; mine/ shows at the address as yours');
+    await expectNoNewFolder(page);
+    chain.step("At #5's address: New folder is not offered, with its reason");
 
     await addNew(page, 'efs-new-file');
     await dialog(page).locator('wa-input.efs-folder-name input').fill('hello.txt');
@@ -2557,15 +2541,17 @@ test("At someone else's address: New folder and New text file say who sees your 
     const review = page.locator('wa-dialog.efs-edit-review');
     await expect(review).toContainText(/Creates\W+hello\.txt\W+in/);
     await expect(review.locator('.efs-attach-notice')).toContainText(
-      /Your entry appears at\W+0x[0-9A-Fa-f]{4}…[0-9A-Fa-f]{4}/,
+      /Your entry appears at\W+0x[0-9A-Fa-f]{4}…[0-9A-Fa-f]{4}\W+for you, for anyone whose view includes you/,
     );
     await press(review.locator('wa-button.efs-review-send'));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Hello from #6.\n');
-    expect(sendRequests(chain)).toHaveLength(2);
+    expect(sendRequests(chain)).toHaveLength(1);
+    await goTo(page, `#/${five}`);
+    await expect(row(page, 'hello.txt').locator('.efs-entry-whose')).toHaveText('yours');
     await chain.idle(500);
     chain.step(
-      'New text file at the address: the same notice in the review; saved, it opens by its link',
+      "New text file at #5's address: the review says who sees your entry; saved, it opens by its link and shows there as yours",
     );
   } finally {
     await chain.finish();
@@ -2577,7 +2563,7 @@ test("At your own address: writes need no notice; Block someone else's entry the
 }) => {
   const chain = await testChain(
     'client-home-block',
-    "anvil #0 (in the default Lens) places spam.txt at anvil #6's address; #6 (the wallet) adds notes/ there, blocks spam.txt, then unblocks it.",
+    "anvil #0 (in the default Lens) places spam.txt at anvil #6's address; #6 (the wallet) adds notes.txt there, blocks spam.txt, then unblocks it.",
   );
   try {
     await chain.actAs?.(6, async ({ account }) => ({ account6: account }));
@@ -2595,19 +2581,24 @@ test("At your own address: writes need no notice; Block someone else's entry the
     await openRoot(page, chain);
     await goTo(page, `#/${six}`);
     await expect(row(page, 'spam.txt').locator('.efs-entry-whose')).toHaveText(/0x[\s\S]+'s/);
-    await addNew(page, 'efs-new-folder');
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('notes');
-    await press(dialog(page).locator('wa-button.efs-folder-review'));
-    // The place is named by its address, never "Root".
-    await expect(dialog(page)).toContainText(/Creates the folder\W+notes\W+in\W+0x[0-9A-Fa-f]{4}…/);
-    await expect(dialog(page).locator('.efs-attach-notice')).toHaveCount(0);
-    await press(send(page));
+    await addNew(page, 'efs-new-file');
+    await dialog(page).locator('wa-input.efs-folder-name input').fill('notes.txt');
+    await press(dialog(page).locator('wa-button.efs-folder-write'));
     await expect(dialog(page)).not.toHaveAttribute('open');
-    // Your own address: your entries are its owner's, unlabelled.
-    await expect(row(page, 'notes')).toBeVisible();
-    await expect(row(page, 'notes').locator('.efs-entry-whose')).toHaveCount(0);
+    await editorFor(page).locator('textarea.efs-edit-text').fill('Notes by #6.\n');
+    await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
+    const review = page.locator('wa-dialog.efs-edit-review');
+    // The place is named by its address, never "Root".
+    await expect(review).toContainText(/Creates\W+notes\.txt\W+in\W+0x[0-9A-Fa-f]{4}…/);
+    await expect(review.locator('.efs-attach-notice')).toHaveCount(0);
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
     expect(sendRequests(chain)).toHaveLength(1);
-    chain.step("New folder at your own address: no notice; it shows as the owner's");
+    await goTo(page, `#/${six}`);
+    // Your own address: your entries are its owner's, unlabelled.
+    await expect(row(page, 'notes.txt')).toBeVisible();
+    await expect(row(page, 'notes.txt').locator('.efs-entry-whose')).toHaveCount(0);
+    chain.step("New text file at your own address: no notice; it shows as the owner's");
 
     await press(row(page, 'spam.txt').locator('wa-button.efs-entry-block'));
     await expect(dialog(page)).toContainText(
@@ -2966,7 +2957,7 @@ for (const [how, pressTwice] of Object.entries(DOUBLE_PRESSES)) {
       await pressTwice(send(page));
       chain.step(`Send, twice (${how}): one runSequence, one eth_sendTransaction`);
       await expect(dialog(page)).not.toHaveAttribute('open');
-      await expect(row(page, name).locator('.efs-entry-whose')).toHaveText('yours');
+      await expect(folderRow(page, name)).toBeVisible();
       await chain.idle(500);
       expect(sendRequests(chain)).toHaveLength(1);
       // The page's own count: the second press started nothing.

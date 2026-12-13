@@ -8,7 +8,7 @@ import { link } from '@efs/sdk';
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
-import { addNew, dialog, entries, row, seededRandom, send } from './folder-support.ts';
+import { entries, newTextFile, row, seededRandom } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -36,7 +36,7 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
 }) => {
   const chain = await testChain(
     'client-dev-accounts',
-    'inbox/ by anvil #6 (Adam Back), opened by its link on a local dev config; Satoshi Nakamoto (anvil #0, the default view) then Adam Back each create a folder in it.',
+    'inbox/ by anvil #6 (Adam Back), opened by its link on a local dev config; Satoshi Nakamoto (anvil #0, the default view) then Adam Back each create a text file in it.',
   );
   const persona = (name: string) =>
     page.locator('wa-dialog.efs-dev-accounts button.efs-entry-open', { hasText: name });
@@ -84,15 +84,15 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
       "In inbox/ (Adam Back's): Connect with EFS dev accounts, labelled local-only; pick Satoshi",
     );
 
-    await addNew(page, 'efs-new-folder');
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('satoshi-notes');
-    await press(dialog(page).locator('wa-button.efs-folder-review'));
-    await press(send(page));
-    await expect(dialog(page)).not.toHaveAttribute('open');
-    await expect(row(page, 'satoshi-notes').locator('.efs-entry-whose')).toHaveText('yours');
-    await expect(row(page, 'satoshi-notes').locator('wa-button.efs-entry-remove')).toHaveCount(1);
+    // (New folder isn't offered inside a folder object: the folder is the path.)
+    await newTextFile(page, 'satoshi-notes.txt', 'Notes by Satoshi.\n');
+    await expect(row(page, 'satoshi-notes.txt').locator('.efs-entry-whose')).toHaveText('yours');
+    await expect(row(page, 'satoshi-notes.txt').locator('wa-button.efs-entry-remove')).toHaveCount(
+      1,
+    );
+    expect(chain.rpcSends).toHaveLength(1);
     // The folder's own rows are Adam Back's: named beside his address.
-    chain.step('As Satoshi: New folder satoshi-notes, one send; it is yours');
+    chain.step('As Satoshi: New text file satoshi-notes.txt, one send; it is yours');
 
     // Switch persona from the wallet panel: the chooser again, then Adam.
     await press(walletButton);
@@ -103,29 +103,26 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     await press(persona(ADAM.name));
     await expect(walletButton).toContainText(ADAM.name);
     await page.keyboard.press('Escape');
-    // Satoshi's folder is now someone else's: named, not Adam's to change, and Adam (who owns
+    // Satoshi's file is now someone else's: named, not Adam's to change, and Adam (who owns
     // inbox/) may block it.
-    const theirs = row(page, 'satoshi-notes');
+    const theirs = row(page, 'satoshi-notes.txt');
     await expect(theirs.locator('.efs-entry-whose')).toHaveText(
       /Satoshi Nakamoto, address 0xf39F…2266/,
     );
     await expect(theirs.locator('wa-button.efs-entry-remove')).toHaveCount(0);
     await expect(theirs.locator('wa-button.efs-entry-block')).toHaveCount(1);
     chain.step(
-      'Switch persona to Adam Back: satoshi-notes is "Satoshi Nakamoto · 0xf39F…2266\'s", blockable',
+      'Switch persona to Adam Back: satoshi-notes.txt is "Satoshi Nakamoto · 0xf39F…2266\'s", blockable',
     );
 
-    await addNew(page, 'efs-new-folder');
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('adam-notes');
-    await press(dialog(page).locator('wa-button.efs-folder-review'));
-    await press(send(page));
-    await expect(dialog(page)).not.toHaveAttribute('open');
+    await newTextFile(page, 'adam-notes.txt', 'Notes by Adam.\n');
     // The folder's owner's own rows carry no label; his to change.
-    await expect(row(page, 'adam-notes')).toBeVisible();
-    await expect(row(page, 'adam-notes').locator('.efs-entry-whose')).toHaveCount(0);
-    await expect(row(page, 'adam-notes').locator('wa-button.efs-entry-remove')).toHaveCount(1);
+    await expect(row(page, 'adam-notes.txt')).toBeVisible();
+    await expect(row(page, 'adam-notes.txt').locator('.efs-entry-whose')).toHaveCount(0);
+    await expect(row(page, 'adam-notes.txt').locator('wa-button.efs-entry-remove')).toHaveCount(1);
+    expect(chain.rpcSends).toHaveLength(2);
     await chain.idle(500);
-    chain.step("As Adam: New folder adam-notes, one send; the owner's, his to change");
+    chain.step("As Adam: New text file adam-notes.txt, one send; the owner's, his to change");
   } finally {
     await chain.finish();
   }

@@ -27,6 +27,7 @@ import {
   entries,
   OPEN,
   openPoll,
+  renameName,
   row,
   selectedPoll,
   send,
@@ -217,11 +218,12 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     await expect(pollForm).not.toHaveAttribute('open');
     expect(chain.rpcSends.length).toBe(sendsAtSwitch);
 
-    // …and New folder (Files' Add menu), whose "Switch wallet to Testnet" switches (one prompt) and sends nothing:
-    // the dialog then offers Review, and only the person's Review and Send save.
+    // …and Rename (a folder dialog: New folder isn't offered inside a folder object), whose
+    // "Switch wallet to Testnet" switches (one prompt) and sends nothing: the dialog then offers
+    // Review, and only the person's Review and Send would save.
     await chooseView(page, 'files');
-    await addNew(page, 'efs-new-folder');
-    await dialog(page).locator('wa-input.efs-folder-name input').fill('later');
+    await press(row(page, MINE).locator('wa-button.efs-entry-rename'));
+    await (await renameName(page)).fill('joseph-later.txt');
     await expect(dialog(page)).toContainText(switchToSave);
     await expect(dialog(page)).not.toContainText('Connect a wallet');
     const switchButton = dialog(page).locator('wa-button.efs-folder-connect');
@@ -243,14 +245,16 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     // Still his: the row and the chip, as before the switch.
     await expect(row(page, MINE).locator('.efs-entry-whose')).toHaveText('yours');
     await expect(shown(page)).toHaveText(/^\s*You,/);
-    chain.step('Start a poll and New folder: "Switch wallet to Testnet"; switching sends nothing');
+    chain.step('Start a poll and Rename: "Switch wallet to Testnet"; switching sends nothing');
 
+    // Reviewed on the files chain now, then kept as it was: nothing sent.
     await press(dialog(page).locator('wa-button.efs-folder-review'));
-    await press(send(page));
+    await expect(dialog(page)).toContainText(/Rename\W+joseph\.txt\W+to\W+joseph-later\.txt/);
+    await expect(send(page)).toBeVisible();
+    await press(dialog(page).locator('wa-button.efs-folder-keep'));
     await expect(dialog(page)).not.toHaveAttribute('open');
-    await expect(row(page, 'later')).toBeVisible();
-    expect(chain.rpcSends.length).toBe(sendsAtSwitch + 1);
-    chain.step('New folder: Review and Send, one send on the files chain');
+    expect(chain.rpcSends.length).toBe(sendsAtSwitch);
+    chain.step('Rename: Review on the files chain; kept as it was, nothing sent');
 
     // The edit kept its text through all this; now it saves too.
     await expect(editor(page).locator('.efs-edit-wallet')).toHaveCount(0);
@@ -258,7 +262,7 @@ test('two chains: after a vote counted on the second chain, the app still reads 
     await expect(review).toHaveAttribute('open', '');
     await press(review.locator('wa-button.efs-review-send'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Mine, again.\n');
-    expect(chain.rpcSends.length).toBe(sendsAtSwitch + 2);
+    expect(chain.rpcSends.length).toBe(sendsAtSwitch + 1);
     await expect(entries(page).locator('.efs-entry', { hasText: MINE })).toHaveCount(1);
     chain.step('The edit: Review and Send, one more send on the files chain');
   } finally {
