@@ -9,6 +9,7 @@ import { shortAccount } from '../../shell/wallet-state.ts';
 import type { Composer } from './compose.ts';
 import { WIKI_PAGE } from './folder-model.ts';
 import type { FolderNav } from './navigation.ts';
+import { ROOT_PLACE_KEY } from './tree-model.ts';
 
 export interface WikiPlace {
   readonly folder: ParentRef;
@@ -32,6 +33,11 @@ export async function writeWikiPage(
   const base = { folderName, name: WIKI_PAGE, route };
   if (folder.kind === 'folder') {
     composer.start({ folder, key: folder.directory.toLowerCase(), ...base });
+    return true;
+  }
+  if (folder.kind === 'root') {
+    // The shared root's key is the SDK's fixed word (its saves' effects name ROOT_PLACE).
+    composer.start({ folder, key: ROOT_PLACE_KEY, ...base });
     return true;
   }
   if (folder.kind !== 'path' || !efs) return false;
@@ -62,7 +68,7 @@ export function wikiWritable(
   return (
     !hasPage &&
     place.next === undefined &&
-    (place.folder.kind === 'folder' || place.folder.kind === 'path')
+    (place.folder.kind === 'folder' || place.folder.kind === 'path' || place.folder.kind === 'root')
   );
 }
 

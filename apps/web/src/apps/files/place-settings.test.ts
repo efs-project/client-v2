@@ -81,6 +81,16 @@ describe('a place’s settings, looked up by name (never from a listing)', () =>
     });
   });
 
+  it("at the shared root (ownerless, like a path), the one author whose entry it shows: never another author's same-named file", async () => {
+    const found = await lookUpWith(entries({ [VIEW_POLL]: { author: '0xlook' } }))(
+      efs,
+      { kind: 'root' },
+      '0xreader',
+      signal,
+    );
+    expect(found.theme).toMatchObject({ status: 'poll', source: { lens: { from: ['0xlook'] } } });
+  });
+
   it('in a folder, the place Lens (the reader, the owner, then the site’s default list)', async () => {
     const found = await lookUpWith(entries({ [WIKI_POLL]: { author: '0xfront' } }))(
       efs,

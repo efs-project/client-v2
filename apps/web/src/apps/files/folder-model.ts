@@ -23,7 +23,13 @@ import type {
 import { ownerOf } from './navigation.ts';
 import type { PlaceLink } from './topic.ts';
 
-/** The realm's shared root folder, from the pinned deployment: the stand-in start. */
+/**
+ * The realm's root view, from the pinned deployment: the deployment's seeded Directory, as before
+ * sdk-v2 eb9f626. That SDK also names a shared root, `{ kind: "root" }` (RootRef: the fixed,
+ * ownerless parent of top-level names and child marks); a row whose parent is it is handled
+ * everywhere, but switching the root view to it changes what `#/` shows and waits for the PM
+ * (branch wip/2026-12-13-root-as-rootref).
+ */
 export function rootFolder(efs: Efs): FolderRef {
   const root = efs.deployment.root;
   return { kind: 'folder', directory: root.directoryRecordId, owner: root.principalId };
@@ -70,8 +76,9 @@ export function wikiRow(rows: readonly FolderRow[]): FolderRow | undefined {
 
 /**
  * The Lens any poll at a place is read in (its file and what its choices name), by the same rule
- * as the look: at a shared path, the one author whose entry the place shows at the poll's name;
- * in a folder or a home, the place's Lens.
+ * as the look: at a shared path or the shared root (ownerless, anyone's names), the one author
+ * whose entry the place shows at the poll's name, so a view naming a relative image never shows
+ * another author's file of the same name; in a folder or a home, the place's Lens.
  */
 export function pollLens(
   efs: Efs,
@@ -79,7 +86,7 @@ export function pollLens(
   author: FolderRow['author'] | undefined,
   reader: string | undefined,
 ): Lens {
-  return folder.kind === 'path' && author
+  return (folder.kind === 'path' || folder.kind === 'root') && author
     ? efs.lens.from([author])
     : placeLens(efs, folder, reader);
 }
