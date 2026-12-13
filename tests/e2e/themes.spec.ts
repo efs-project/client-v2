@@ -359,10 +359,12 @@ test.describe('folder themes', () => {
     const spin =
       '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><title>Spin</title><rect width="8" height="8"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1s" repeatCount="indefinite"/></rect></svg>';
     const files = { 'themes/starfield.svg': spin };
+    // Left out, and not counted: honouring reduced motion is not a refusal to warn about.
     expect(await apply(page, seeded('humanode'), files, { reducedMotion: true })).toMatchObject({
       phase: 'themed',
-      dropped: 1,
+      dropped: 0,
     });
+    expect(await style(page, '.efs-area', 'background-image')).not.toContain('url(');
     expect(await apply(page, seeded('humanode'), files, { reducedMotion: false })).toMatchObject({
       phase: 'themed',
       dropped: 0,

@@ -370,6 +370,13 @@ describe('the CSS a theme becomes', () => {
   );
   const images = new Map([['themes/stars.svg', 'data:image/svg+xml;base64,PHN2Zy8+']]);
 
+  it('leaves out an image stilled for reduced motion without counting it', () => {
+    const stilled = new Set(themeImages(t).map((names) => names.join('/')));
+    const { css, dropped } = themeCss(t, 't1', new Map(), stilled);
+    expect(dropped).toBe(0);
+    expect(css).not.toContain('url(');
+  });
+
   it('puts each set under its own scheme on the area only, and counts an image it lacks', () => {
     const { css, dropped } = themeCss(t, 't1', images);
     expect(dropped).toBe(1);

@@ -456,12 +456,14 @@ function gradientCss(g: Gradient): string {
 /**
  * A theme as one stylesheet's text: each set's tokens and backdrop on the area while the reader's
  * appearance is that set's, and the pin. `images` maps an image's path (names joined by "/") to
- * its data: URL; a layer whose image isn't there is left out and counted in `dropped`.
+ * its data: URL; a layer whose image isn't there is left out and counted in `dropped`, unless its
+ * path is in `stilled` (left out for the reader's reduced motion: honoured, not a refusal).
  */
 export function themeCss(
   theme: ThemeFile,
   id: string,
   images: ReadonlyMap<string, string>,
+  stilled: ReadonlySet<string> = new Set(),
 ): { readonly css: string; readonly dropped: number } {
   if (!AREA_ID.test(id)) throw new Error('bad area id');
   let dropped = 0;
@@ -472,8 +474,9 @@ export function themeCss(
     const decls = [...set.tokens].map(([name, value]) => `${name}: ${value};`);
     const layers: Layer[] = [];
     for (const l of set.backdrop.layers) {
-      if ('image' in l.paint && !images.has(l.paint.image.join('/'))) dropped++;
-      else layers.push(l);
+      if ('image' in l.paint && !images.has(l.paint.image.join('/'))) {
+        if (!stilled.has(l.paint.image.join('/'))) dropped++;
+      } else layers.push(l);
     }
     const paint = (l: Layer) =>
       'image' in l.paint

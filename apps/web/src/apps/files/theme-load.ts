@@ -136,6 +136,8 @@ export async function loadTheme(i: ThemeLoadInput): Promise<ThemeLoad> {
 
   // Images: verified svg, png or webp from the poll's folder, as data: URLs.
   const images = new Map<string, string>();
+  // Left out because the reader asked for reduced motion: honoured, not a refusal to warn about.
+  const stilled = new Set<string>();
   const named = themeImages(theme).slice(0, THEME_MAX_IMAGES);
   await Promise.all(
     named.map(async (names) => {
@@ -144,19 +146,23 @@ export async function loadTheme(i: ThemeLoadInput): Promise<ThemeLoad> {
         console.error(error);
         return undefined;
       });
-      if (url) images.set(names.join('/'), url);
+      if (url === STILLED) stilled.add(names.join('/'));
+      else if (url) images.set(names.join('/'), url);
     }),
   );
-  const { css, dropped } = themeCss(theme, i.id, images);
+  const { css, dropped } = themeCss(theme, i.id, images, stilled);
   return { phase: 'themed', css, dropped };
 }
+
+/** readImage's answer for an image that animates by itself, under reduced motion. */
+const STILLED = Symbol('stilled');
 
 async function readImage(
   i: ThemeLoadInput,
   files: typeof import('@efs/sdk/files'),
   names: readonly string[],
   at: { readonly lens?: Lens },
-): Promise<string | undefined> {
+): Promise<string | typeof STILLED | undefined> {
   const imgAt = await from(i.folder, names);
   if (!imgAt) return undefined;
   const img = await files.readPath(i.efs, imgAt.names, {
@@ -170,6 +176,6 @@ async function readImage(
   const media = sniffMedia(img.bytes);
   if (!media || !THEME_IMAGE_TYPES.has(media.mime)) return undefined;
   // Reduced motion: an image that animates by itself is left out.
-  if (i.reducedMotion && imageMoves(media.mime, img.bytes)) return undefined;
+  if (i.reducedMotion && imageMoves(media.mime, img.bytes)) return STILLED;
   return dataUrl(media.mime, img.bytes);
 }
