@@ -119,6 +119,12 @@ export class EfsFileTags extends EfsElement {
   #names = state<ReadonlyMap<string, readonly SegmentName[] | null>>(new Map());
   #controller: AbortController | undefined;
   #shown: string | undefined;
+  /**
+   * The file this section was opened for (its own wa-show). Code closes an open section only
+   * for another file: a section the person just opened stays open, whatever order updates
+   * and the opening arrive in.
+   */
+  #openedFor: string | undefined;
   /** A BEHIND read re-reads itself once, on the SDK's catch-up signal (shell/catch-up.ts). */
   #catchUp = new CatchUpRetry();
 
@@ -159,9 +165,13 @@ export class EfsFileTags extends EfsElement {
     const key = this.subject?.toLowerCase();
     if (key === this.#shown) return;
     this.#shown = key;
+    // Opened for this very file: its read stands.
+    if (key !== undefined && key === this.#openedFor) return;
+    this.#openedFor = undefined;
     this.#controller?.abort();
     this.#catchUp.reset();
     queueMicrotask(() => {
+      if (this.#shown !== undefined && this.#shown === this.#openedFor) return;
       this.#state.set({ phase: 'closed' });
       this.#paths.set(new Map());
       this.#names.set(new Map());
@@ -369,6 +379,7 @@ export class EfsFileTags extends EfsElement {
       @wa-show=${(event: Event) => {
         // Only its own opening: a nested Web Awesome element's wa-show bubbles here too.
         if (event.target !== event.currentTarget) return;
+        this.#openedFor = this.subject?.toLowerCase();
         if (this.#state.get().phase === 'closed') void this.#load();
       }}
     >

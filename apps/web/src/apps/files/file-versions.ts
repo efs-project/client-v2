@@ -90,6 +90,12 @@ export class EfsFileVersions extends EfsElement {
   #requested = state<string | undefined>(undefined);
   #controller: AbortController | undefined;
   #subjectSeen: string | undefined;
+  /**
+   * The file this section was opened for (its own wa-show). Code closes an open section only
+   * for another file: a section the person just opened stays open, whatever order updates
+   * and the opening arrive in.
+   */
+  #openedFor: string | undefined;
   #stampSeen: string | undefined;
   #shownSeen: string | undefined;
   #focus: Focus | undefined;
@@ -132,9 +138,13 @@ export class EfsFileVersions extends EfsElement {
     if (key !== this.#subjectSeen) {
       this.#subjectSeen = key;
       this.#stampSeen = this.stamp;
+      // Opened for this very file: its read stands.
+      if (key !== undefined && key === this.#openedFor) return;
+      this.#openedFor = undefined;
       this.#controller?.abort();
       this.#catchUp.reset();
       queueMicrotask(() => {
+        if (this.#subjectSeen !== undefined && this.#subjectSeen === this.#openedFor) return;
         this.#state.set({ phase: 'closed' });
         this.#busy.set(undefined);
         this.#requested.set(undefined);
@@ -515,6 +525,7 @@ export class EfsFileVersions extends EfsElement {
       @wa-show=${(event: Event) => {
         // Only its own opening: a nested Web Awesome element's wa-show bubbles here too.
         if (event.target !== event.currentTarget) return;
+        this.#openedFor = this.subject?.toLowerCase();
         if (this.#state.get().phase === 'closed') void this.#load();
       }}
     >

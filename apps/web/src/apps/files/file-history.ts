@@ -53,6 +53,12 @@ export class EfsFileHistory extends EfsElement {
   #busy = state<boolean>(false);
   #controller: AbortController | undefined;
   #revisionSeen: string | undefined;
+  /**
+   * The revision this section was opened for (its own wa-show). Code closes an open section only
+   * for another revision: a section the person just opened stays open, whatever order updates
+   * and the opening arrive in.
+   */
+  #openedFor: string | undefined;
   #stampSeen: string | undefined;
   /** Load older: the index of the first new row to focus, or -1 to keep focus where it is. */
   #focus: number | undefined;
@@ -88,9 +94,13 @@ export class EfsFileHistory extends EfsElement {
     if (revision !== this.#revisionSeen) {
       this.#revisionSeen = revision;
       this.#stampSeen = this.stamp;
+      // Opened for this very revision: its read stands.
+      if (revision !== undefined && revision === this.#openedFor) return;
+      this.#openedFor = undefined;
       this.#controller?.abort();
       this.#catchUp.reset();
       queueMicrotask(() => {
+        if (this.#revisionSeen !== undefined && this.#revisionSeen === this.#openedFor) return;
         this.#state.set({ phase: 'closed' });
         this.#busy.set(false);
         const details = this.querySelector<HTMLElement & { open: boolean }>(':scope > wa-details');
@@ -303,6 +313,7 @@ export class EfsFileHistory extends EfsElement {
       @wa-show=${(event: Event) => {
         // Only its own opening: a nested Web Awesome element's wa-show bubbles here too.
         if (event.target !== event.currentTarget) return;
+        this.#openedFor = this.file?.revision.toLowerCase();
         if (this.#state.get().phase === 'closed') void this.#load();
       }}
     >

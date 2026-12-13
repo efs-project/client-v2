@@ -17,7 +17,7 @@ import {
   showTagged,
 } from './folder-support.ts';
 import { choose, pick, press } from './press.ts';
-import { booted, serveConfig, serveDeployment, showDetails, TEST_CONFIG } from './support.ts';
+import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 import { fillTagPath } from './tag-path.ts';
 
 test.skip(
@@ -145,10 +145,15 @@ test('the MVP tour: folders and files, a tag from the Preview, an address, kind 
     await press(row(page, 'todo.txt').getByRole('link'));
     await expect(preview(page).locator('.efs-preview-text')).toContainText('Try the demo');
     // The file's Tags, open before tagging: they read again once the tag is saved (no reload).
-    await showDetails(page);
+    // Pressed the moment they appear, while Show details is still animating open: a section the
+    // person opens is never closed by code unless the file changed (file-tags.ts #openedFor).
+    const more = preview(page).locator('wa-details.efs-preview-more');
+    await expect(more).not.toHaveAttribute('open');
+    await press(more.locator(':scope > [slot="summary"]'));
     const fileTags = preview(page).locator('efs-files-file-tags');
     const fileTag = (path: string) => fileTags.locator('.efs-file-tag', { hasText: path });
     await press(fileTags.locator('[slot="summary"]'));
+    await expect(fileTags.locator(':scope > wa-details')).toHaveAttribute('open', '');
     await expect(fileTag('/notes/todo')).toHaveCount(1);
     await expect(fileTag('/my_notes')).toHaveCount(0);
     await press(preview(page).locator('wa-button.efs-preview-tag'));
