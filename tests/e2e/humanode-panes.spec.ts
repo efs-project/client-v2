@@ -34,6 +34,7 @@ const FILE_LINK = 'client-humanode-file-link-390';
 const VOTE = 'client-humanode-vote-1280';
 const VOTE_RELOAD = 'client-humanode-vote-reload';
 const VOTE_LOST = 'client-humanode-vote-lost';
+const VOTE_LOST_UNMINED = 'client-humanode-vote-lost-unmined';
 const VOTE_REJECT = 'client-humanode-vote-reject';
 const VOTE_TWO_TABS = 'client-humanode-vote-two-tabs';
 
@@ -460,6 +461,69 @@ test('a reload during a vote keeps it in flight: after reconnecting, and in a se
     chain.step('Changed to Humanode: one more wallet request, counted');
   } finally {
     release();
+    await chain.finish();
+  }
+});
+
+test('a lost wallet reply whose vote is not mined yet stays in flight across a reload: unresolved, no second prompt; mined, Check again reads it back', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_LOST_UNMINED), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_LOST_UNMINED,
+    'The humanode demo seed; mining paused; anvil #6 votes Solarpunk and the wallet broadcasts it, but its reply is lost and it is not mined; reloaded, the vote is still in flight (what was asked, what the chain shows now) and Vote asks nothing; mined, Check again reads it back.',
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const review = page.locator('wa-dialog.efs-poll-review');
+
+    // The transaction reaches the chain's pool, but no block is made, and the reply is lost.
+    await chain.control?.automine(false);
+    chain.dropNextSendResponse();
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      "We don't know yet whether your vote was sent.",
+    );
+    expect(sends(chain)).toHaveLength(1);
+    await settled(page);
+    chain.step('Mining paused; Vote Solarpunk, Send: in the pool, reply lost, not mined');
+
+    // Reloaded: nothing on the chain yet, so the claim stays: unresolved, and Vote asks nothing.
+    await page.reload();
+    await restored(page, chain);
+    await voteAgain(page, chain);
+    expect(sends(chain)).toHaveLength(1);
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+    await expect(lookPoll(page).locator('.efs-poll-claim-asked')).toContainText('Solarpunk');
+    await expect(lookPoll(page).locator('.efs-poll-claim-chain')).toContainText(
+      'What the chain shows now: you have no vote.',
+    );
+    await expect(lookPoll(page).locator('wa-button.efs-poll-recover')).toBeVisible();
+    await noVote(page);
+    chain.step('Reloaded: not mined, so still in flight; Vote asks the wallet nothing');
+
+    // Mined at last: Check again reads it back past the claim's block, and the claim goes.
+    await chain.control?.mine(1);
+    await chain.control?.automine(true);
+    await press(lookPoll(page).locator('wa-button.efs-poll-check'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'The tally now shows your change.',
+    );
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await expect(choice(page, 2).locator('.efs-poll-yours')).toBeVisible();
+    expect(sends(chain)).toHaveLength(1);
+    await settled(page);
+    chain.step('Mined; Check again: Solarpunk read back; the claim goes; one request');
+  } finally {
+    await chain.control?.automine(true);
     await chain.finish();
   }
 });
