@@ -398,6 +398,16 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
       ),
     ).toHaveText('guide');
     await expect(placed.locator(':scope > .efs-tree-label')).toHaveText('mine.txt');
+    // On one line, cut with an ellipsis where the column is narrower (app.css), its whole name its
+    // accessible name and its tooltip (tree.ts; tree-resize.spec.ts drags the column).
+    await expect(placed).toHaveAccessibleName('mine.txt');
+    expect(
+      await placed.locator(':scope > .efs-tree-label').evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.whiteSpace, s.textOverflow, s.overflowX].join(' ');
+      }),
+    ).toBe('nowrap ellipsis hidden');
+    await expect(placed.locator(':scope > wa-tooltip')).toHaveText('mine.txt');
     await press(placed);
     await expect.poll(hash).toBe('#/guide/mine.txt/');
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');

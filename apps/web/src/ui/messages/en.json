@@ -47,6 +47,7 @@
   "shell.navigation.open": "Show navigation",
   "shell.navigation.close": "Hide navigation",
   "shell.navigation.label": "App navigation",
+  "shell.navigation.resize": "Resize navigation",
   "shell.pane.resize": "Resize {$before} and {$after}",
   "shell.pane.more": "More",
   "shell.app.loading": "Loading the app…",

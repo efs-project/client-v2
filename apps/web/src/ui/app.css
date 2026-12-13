@@ -59,6 +59,68 @@ efs-shell {
 .efs-page[data-nav-closed]::part(menu) {
   display: none;
 }
+
+/* Where the window has room the tree is a column of the shell's own split (shell.ts), not
+   <wa-page>'s menu, so the page's menu column is empty and takes no room. */
+.efs-page[data-nav-column] {
+  --menu-width: 0px;
+}
+.efs-page[data-nav-column]::part(menu) {
+  display: none;
+}
+
+/* The tree's column (shell.ts): Web Awesome's split, the divider the panes have, dragged or moved
+   with the arrow keys; Home or a double click puts the default back. At least 12rem, at most 30rem
+   and half the window (shell/tree-width.ts says why). It draws 4px, Web Awesome's width (the panes
+   count it), and takes the pointer 24px wide (WCAG 2.5.8). */
+wa-split-panel.efs-tree-split {
+  --min: 12rem;
+  --max: min(30rem, 50%);
+  --divider-hit-area: 1.5rem;
+}
+/* No column (the drawer, or the person closed it): the split shows only <main>. */
+wa-split-panel.efs-tree-split[data-solo] {
+  display: block;
+}
+wa-split-panel.efs-tree-split[data-solo]::part(divider) {
+  display: none;
+}
+/* As the pane slots (.efs-split-slot, below): no automatic minimum, so the columns take what the
+   divider gives and the page never scrolls sideways; the tree scrolls in its own column. */
+.efs-tree-split > nav.efs-navigation,
+.efs-tree-split > main.efs-main {
+  min-inline-size: 0;
+}
+.efs-tree-split > nav.efs-navigation {
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* A folder's name on one line, never broken mid-word: cut with an ellipsis, its full name in its
+   tooltip and its accessible name (tree.ts). Deep down, a name keeps at least 4rem and the tree
+   scrolls sideways in its column instead. A drive's name is the exception (below). */
+efs-files-tree wa-tree-item::part(label) {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+efs-files-tree .efs-tree-label {
+  flex: 1 1 auto;
+  min-inline-size: 4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A drive's name (a network's label) is never cut (PM 2026-12-11: a local chain's "(Local)" must
+   never read as the real network): it wraps, between words only (docs/design/shell.md, "Chains as
+   drives"). */
+efs-files-tree wa-tree-item.efs-drive > .efs-tree-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
 /* The navigation button at every width (James, 2026-12-12): Web Awesome's layers.css hides
    `[data-toggle-nav]` in its desktop view, where this button shows and hides the column. */
 .efs-page[view="desktop"] .efs-nav-toggle[data-toggle-nav] {
@@ -265,6 +327,17 @@ main.efs-main {
   wa-page.efs-page::part(menu) {
     max-block-size: var(--efs-app-block);
     overscroll-behavior: contain;
+    scroll-padding-block-end: calc(var(--efs-saves-inset, 0px) + var(--wa-space-xs));
+  }
+
+  /* The tree's column likewise: the main region's height, scrolling in place. One row, as the
+     panes' splits (below). */
+  wa-split-panel.efs-tree-split:not([data-solo]) {
+    grid-template-rows: minmax(0, 1fr) !important;
+    block-size: var(--efs-app-block);
+  }
+  .efs-tree-split > nav.efs-navigation {
+    max-block-size: var(--efs-app-block);
     scroll-padding-block-end: calc(var(--efs-saves-inset, 0px) + var(--wa-space-xs));
   }
 

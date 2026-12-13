@@ -22,6 +22,7 @@ import {
   onLocalChain,
   pathText,
   readConfig,
+  readLayout,
   readMyLens,
   readSettings,
   realmOf,
@@ -1350,5 +1351,32 @@ describe("the person's own view (lens editor)", () => {
     expect(read.status === 'OK' && read.settings.network.overrides.local?.lens).toEqual(many);
     expect(read.status === 'OK' && read.issues).toEqual([]);
     expect(readMyLens(many)).toHaveLength(MAX_LENS_LIST + 1);
+  });
+});
+
+describe('layout widths (the tree and pane dividers, this device only)', () => {
+  it('keeps finite positive widths and drops the rest without a word', () => {
+    expect(
+      readLayout({ tree: 300, panes: { 'wiki|files,preview': 412, bad: -1, x: 'wide' } }),
+    ).toEqual({ tree: 300, panes: { 'wiki|files,preview': 412 } });
+    expect(readLayout({ tree: Number.NaN })).toBeUndefined();
+    expect(readLayout({ tree: 0, panes: {} })).toBeUndefined();
+    expect(readLayout({ tree: 1e9 })).toBeUndefined();
+    expect(readLayout('wide')).toBeUndefined();
+    expect(readLayout({ panes: { ['k'.repeat(513)]: 10 } })).toBeUndefined();
+  });
+
+  it('is read with the record, a raw value replaced by what this client reads, no issue said', () => {
+    const read = readSettings({
+      schema: 'efs-settings/1',
+      revision: 1,
+      layout: { tree: 'wide', panes: { 'a|b': 300 } },
+    });
+    expect(read.status).toBe('OK');
+    if (read.status !== 'OK') return;
+    expect(read.settings.layout).toEqual({ panes: { 'a|b': 300 } });
+    expect(read.issues).toEqual([]);
+    const none = readSettings({ schema: 'efs-settings/1', revision: 1, layout: { tree: -5 } });
+    expect(none.status === 'OK' && 'layout' in none.settings).toBe(false);
   });
 });

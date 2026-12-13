@@ -560,19 +560,22 @@ export const TRUSTED_THEMED = (token: string): boolean =>
   token === '--wa-focus-ring';
 
 /**
- * The pin, at zero specificity (:where), so the app's own rules for a trusted element still win
- * and read the tokens set here. A theme can't select anything: these rules are the client's.
+ * The pin: the client's own rules at the end of a theme's sheet (a theme can't select anything).
  * - `:root` keeps the app's value of every pinned token (where no theme reaches).
- * - Every `wa-dialog` in the area (a review, a cost, Start a poll, the editor) is the app's look,
- *   exactly: every pinned token put back, with the app's type.
- * - A trusted block (`.efs-trusted`: a vote, a cost, the gate's mark, what a vote did) is an
- *   opaque block of the theme's own `surface-default` (never the backdrop: no image), in the
- *   theme's colours, font family and corners, every colour pair of which the floor checked
- *   (floorPairs); everything else is put back to the app's (TRUSTED_THEMED says why).
- * - A callout in a trusted block (what a vote did) keeps the app's colours: its role colours are
- *   Web Awesome's palette, which a theme can't see, so the floor couldn't check them on its own.
+ * - The dialog, trusted-block and callout rules are at zero specificity (:where), so the app's own
+ *   rules for an element there still win, and read the tokens set here:
+ *   - every `wa-dialog` in the area (a review, a cost, Start a poll, the editor) is the app's
+ *     look, exactly: every pinned token put back, with the app's type;
+ *   - a trusted block (`.efs-trusted`: a vote, a cost, the gate's mark, what a vote did) is an
+ *     opaque block of the theme's own `surface-default` (never the backdrop: no image), in the
+ *     theme's colours, font family and corners, every colour pair of which the floor checked
+ *     (floorPairs); everything else is put back to the app's (TRUSTED_THEMED says why);
+ *   - a callout in a trusted block (what a vote did) keeps the app's colours: its role colours are
+ *     Web Awesome's palette, which a theme can't see, so the floor couldn't check them on its own.
  * - The gate's marks take the colour of the words they sit with (the floor checks those), never
  *   a role colour: Test and verified humans are told apart by their words, not their colour.
+ *   These two rules carry the area's specificity on purpose, to win over the app's own role
+ *   colours for a mark.
  */
 export function pinCss(): string {
   const keep = PINNED_TOKENS.map((t) => `${pinOf(t)}: var(${t});`).join('\n  ');
