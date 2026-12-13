@@ -1,4 +1,8 @@
-import type { VotePlanResult, VoteSendResult } from '@efs/sdk/integrations/biomapper';
+import {
+  BIOMAPPER_CHAINS,
+  type VotePlanResult,
+  type VoteSendResult,
+} from '@efs/sdk/integrations/biomapper';
 import { describe, expect, it } from 'vitest';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
@@ -17,6 +21,7 @@ import {
   keepsLastWinner,
   maySendVote,
   nextOutcome,
+  onHumanodeMainnet,
   pollFacts,
   pollNotice,
   readerConfigs,
@@ -1026,5 +1031,17 @@ describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', 
         }),
       ).toBe(false);
     });
+  });
+});
+
+describe("onHumanodeMainnet: from the SDK's Biomapper chains, no chain id written here", () => {
+  it('Humanode mainnet is; Testnet 5, a local chain and an unlisted one are not', () => {
+    const [mainnet] = Object.values(BIOMAPPER_CHAINS).filter((c) => c.name === 'Humanode');
+    expect(mainnet).toBeDefined();
+    expect(onHumanodeMainnet(BIOMAPPER_CHAINS, mainnet?.chainId ?? -1)).toBe(true);
+    const others = Object.values(BIOMAPPER_CHAINS).filter((c) => c.name !== 'Humanode');
+    expect(others.length).toBeGreaterThan(0);
+    for (const c of others) expect(onHumanodeMainnet(BIOMAPPER_CHAINS, c.chainId)).toBe(false);
+    expect(onHumanodeMainnet(BIOMAPPER_CHAINS, 31337)).toBe(false);
   });
 });
