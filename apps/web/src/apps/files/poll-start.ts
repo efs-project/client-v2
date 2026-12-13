@@ -110,6 +110,8 @@ export class EfsFilesPollStart extends EfsElement {
   /** The poll handed on when the dialog has closed (after its own focus return). */
   #handing: FolderAsk | undefined;
   #reading: AbortController | undefined;
+  /** Where the pointer last really moved in the choices (pointermove: never a layout shift). */
+  #pointed: EventTarget | null = null;
 
   protected override createRenderRoot() {
     return this;
@@ -517,6 +519,23 @@ export class EfsFilesPollStart extends EfsElement {
     </li>`;
   }
 
+  /**
+   * A move's tooltip shows only when the person asked: its button has focus, or the pointer moved
+   * onto it. A WA tooltip shows on mouseover, which a browser also sends when the layout moves a
+   * button under a still pointer (the dialog opening at 320 px, a scroll), and an open tooltip
+   * takes the next Escape for itself (WA closes the innermost dismissible): the person's Escape
+   * would be spent on a tooltip they never saw coming, and the dialog stay open.
+   */
+  #tipIntent = (e: Event): void => {
+    const tip = e.target as (HTMLElement & { anchor?: Element | null }) | null;
+    if (tip?.localName !== 'wa-tooltip') return;
+    const anchor = tip.anchor;
+    if (!anchor) return;
+    if (anchor.matches(':focus-within')) return;
+    if (this.#pointed instanceof Node && anchor.contains(this.#pointed)) return;
+    e.preventDefault();
+  };
+
   #hint(said: MessageId | undefined) {
     const t = this.host.translator.t.bind(this.host.translator);
     return said
@@ -573,7 +592,16 @@ export class EfsFilesPollStart extends EfsElement {
           <p class="efs-quiet">
             ${t(front ? 'files.pollStart.choices.hintFront' : 'files.pollStart.choices.hint')}
           </p>
-          <ol class="wa-stack wa-gap-m efs-poll-start-list">
+          <ol
+            class="wa-stack wa-gap-m efs-poll-start-list"
+            @pointermove=${(e: PointerEvent) => {
+              this.#pointed = e.target;
+            }}
+            @pointerleave=${() => {
+              this.#pointed = null;
+            }}
+            @wa-show=${this.#tipIntent}
+          >
             ${repeat(
               d.choices,
               (c) => c.id,

@@ -151,6 +151,28 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await page.keyboard.press('Tab');
     await expect(upTwo).toBeFocused();
     await question.focus();
+    // A move's tooltip shows only when asked for. Opened with no pointer move onto its button and
+    // no focus there (as a layout shift under a still pointer opens it), it is refused: an open
+    // tooltip would take the person's next Escape, and the dialog would stay open (CI WebKit, the
+    // dialog opening at 320 px under the pointer). A real hover shows it; then the first Escape
+    // closes only the tooltip (WCAG 1.4.13) and the dialog stays.
+    const downTip = second.locator('wa-tooltip[for$="-down"]');
+    expect(
+      await downTip.evaluate(
+        async (tip: HTMLElement & { open: boolean; updateComplete: Promise<unknown> }) => {
+          tip.open = true;
+          await tip.updateComplete;
+          return tip.open;
+        },
+      ),
+    ).toBe(false);
+    const upTip = second.locator('wa-tooltip[for$="-up"]');
+    await upTwo.hover();
+    await expect(upTip).toHaveAttribute('open', '');
+    await page.keyboard.press('Escape');
+    await expect(upTip).not.toHaveAttribute('open');
+    await expect(form(page)).toHaveAttribute('open', '');
+    await question.hover();
     // How it decides, in words (the format has no field for it).
     await expect(form(page).locator('.efs-poll-start-standing')).toContainText(
       'The leading choice is its result now',
