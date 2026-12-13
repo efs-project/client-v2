@@ -847,7 +847,7 @@ efs-lens-control {
    a name and its address; where the row has less, the buttons take the next line. */
 .efs-lens-name {
   display: flex;
-  flex: 1 1 12rem;
+  flex: 1 1 9rem;
   min-inline-size: 0;
 }
 
@@ -1962,15 +1962,69 @@ button.efs-link-button:focus-visible {
   padding: 0;
 }
 
+/* One choice, one row: its words taking the width, the moves (icon buttons) at their end, level
+   with the input's box; under the words only, its file line (Link a file, or the file and Remove
+   the file). In the DOM the file line comes before the moves, so Tab goes words, file, moves. */
 .efs-poll-start-choice {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) auto;
+  grid-template-areas:
+    "words moves"
+    "file .";
+  align-items: end;
+  column-gap: var(--wa-space-xs);
+  row-gap: var(--wa-space-2xs);
   padding-block-start: var(--wa-space-s);
   border-block-start: var(--wa-border-width-s) solid var(--wa-color-surface-border);
 }
 
-.efs-poll-start-choice-actions wa-button::part(label) {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--wa-space-2xs);
+.efs-poll-start-choice > .efs-choice-label {
+  grid-area: words;
+}
+
+.efs-poll-start-choice-file {
+  grid-area: file;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--wa-space-2xs) var(--wa-space-xs);
+  min-inline-size: 0;
+}
+
+.efs-poll-start-choice-file:empty {
+  display: none;
+}
+
+.efs-poll-start-choice-file > wa-select {
+  flex: 1 1 9rem;
+  min-inline-size: 0;
+}
+
+.efs-poll-start-choice-actions {
+  grid-area: moves;
+  display: flex;
+  gap: var(--wa-space-3xs);
+}
+
+/* Each move at least a 24px target (WCAG 2.5.8), square around its icon. */
+.efs-choice-move::part(base) {
+  min-inline-size: max(24px, var(--wa-form-control-height));
+  padding-inline: 0;
+}
+
+/* A narrow dialog: the moves drop under the words as one row. */
+@container efs-poll-start (max-width: 16rem) {
+  .efs-poll-start-choice {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "words"
+      "file"
+      "moves";
+  }
+}
+
+.efs-poll-start-list {
+  container: efs-poll-start / inline-size;
 }
 
 .efs-poll-start-question,

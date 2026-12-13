@@ -120,6 +120,37 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await expect(
       choice(page, 2).getByRole('button', { name: /^Link a file\s+choice 2$/ }),
     ).toBeVisible();
+    // One row a choice: its words, then the moves as icon buttons at their end, level with the
+    // input's box; Link a file under the words. Tab goes words, Link a file, the moves.
+    const second = choice(page, 2);
+    const upTwo = second.getByRole('button', { name: 'Move up choice 2', exact: true });
+    await expect(upTwo).toBeVisible();
+    await expect(
+      second.getByRole('button', { name: 'Remove choice 2', exact: true }),
+    ).toBeVisible();
+    const box = await second.locator('wa-input.efs-choice-label').boundingBox();
+    const up = await upTwo.boundingBox();
+    const link = await second.locator('wa-button.efs-choice-link').boundingBox();
+    if (!box || !up || !link) throw new Error('a choice row is not laid out');
+    // Level with the input's own box (its control, not its label): the move's middle inside it.
+    const control = await second.locator('wa-input.efs-choice-label').evaluate((el) => {
+      const r = el.shadowRoot?.querySelector('[part~="base"]')?.getBoundingClientRect();
+      return r ? { top: r.top, bottom: r.bottom } : undefined;
+    });
+    if (!control) throw new Error('a choice input has no control box');
+    expect(up.x).toBeGreaterThan(box.x + box.width - 1);
+    expect(up.y + up.height / 2).toBeGreaterThan(control.top);
+    expect(up.y + up.height / 2).toBeLessThan(control.bottom);
+    expect(up.width).toBeGreaterThanOrEqual(24);
+    expect(up.height).toBeGreaterThanOrEqual(24);
+    expect(link.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
+    expect(Math.abs(link.x - box.x)).toBeLessThan(12);
+    await second.locator('wa-input.efs-choice-label').focus();
+    await page.keyboard.press('Tab');
+    await expect(second.locator('wa-button.efs-choice-link')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(upTwo).toBeFocused();
+    await question.focus();
     // How it decides, in words (the format has no field for it).
     await expect(form(page).locator('.efs-poll-start-standing')).toContainText(
       'The leading choice is its result now',

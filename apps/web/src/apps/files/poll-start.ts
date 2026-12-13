@@ -410,10 +410,12 @@ export class EfsFilesPollStart extends EfsElement {
   }
 
   /**
-   * One choice: its words, then (when linked, and always in a front-page poll) the file it stands
-   * for, with Move up, Move down and Remove. "Link a file" shows its picker; "Remove the file"
-   * makes it its words again (PM 2026-12-12). Each action's name says which choice (hidden text
-   * inside the button: wa-button doesn't pass aria-label on).
+   * One choice, one row (PM 2026-12-12): its words taking the width, and at their end Move up,
+   * Move down and Remove as icon buttons (each named by hidden text inside the wa-button, which
+   * doesn't pass aria-label on, "Move up choice 2", and with a tooltip). Under the words only, a
+   * small "Link a file"; once linked, that line is the file's picker (showing the file's name) and
+   * "Remove the file", which makes the choice its words again. A front-page poll's choices always
+   * show their page picker. The tab order is the words, the file line, then the moves.
    */
   #choice(
     c: PollDraft['choices'][number],
@@ -429,10 +431,28 @@ export class EfsFilesPollStart extends EfsElement {
     const labelSaid = shown(check.labels[i]);
     const fileSaid = shown(check.targets[i]);
     const which = t('files.pollStart.choice.which', { n });
-    // As Move up's: the visible words, then which choice (a browser puts a space between them).
+    // As every choice action's: the words, then which choice (a browser puts a space between them).
     const hidden = html`<span class="wa-visually-hidden"> ${which}</span>`;
     const picker = front || c.linked;
-    return html`<li class="wa-stack wa-gap-xs efs-poll-start-choice" data-choice=${c.id}>
+    const move = (
+      kind: 'up' | 'down' | 'remove',
+      icon: 'arrow-up' | 'arrow-down' | 'xmark',
+      words: string,
+      disabled: boolean,
+      act: () => void,
+    ) => {
+      const id = `efs-choice-${c.id}-${kind}`;
+      return html`<wa-button
+          id=${id}
+          size="small"
+          appearance="plain"
+          class="efs-choice-move efs-choice-${kind}"
+          ?disabled=${disabled}
+          @click=${act}
+          >${appIcon(icon)}<span class="wa-visually-hidden">${words} ${which}</span></wa-button
+        ><wa-tooltip for=${id}>${words}</wa-tooltip>`;
+    };
+    return html`<li class="efs-poll-start-choice" data-choice=${c.id}>
       <wa-input
         class="efs-choice-label"
         label=${t('files.pollStart.choice.label', { n })}
@@ -441,86 +461,58 @@ export class EfsFilesPollStart extends EfsElement {
         @input=${(e: Event) => this.#editChoice(i, { label: (e.target as HTMLInputElement).value })}
         >${this.#hint(labelSaid)}</wa-input
       >
-      ${
-        picker
-          ? html`<wa-select
-              class="efs-choice-file"
-              label=${t(front ? 'files.pollStart.choice.page' : 'files.pollStart.choice.file', { n })}
-              placeholder=${t(front ? 'files.pollStart.choice.pickPage' : 'files.pollStart.choice.pick')}
-              .value=${c.target ?? ''}
-              ?data-invalid=${fileSaid !== undefined}
-              @change=${(e: Event) => {
-                const target = (e.target as HTMLSelectElement).value || undefined;
-                const file = files.find((f) => f.revision === target);
-                // A choice with no words yet takes its file's name, to change or keep.
-                const label = c.label === '' && file ? file.name : c.label;
-                this.#editChoice(i, { target, label });
-              }}
-            >
-              ${files.map(
-                (f) =>
-                  html`<wa-option value=${f.revision}
-                    ><span translate="no" dir="auto">${f.name}</span></wa-option
-                  >`,
-              )}
-              ${this.#hint(fileSaid)}
-            </wa-select>`
-          : nothing
-      }
-      <div class="wa-cluster wa-gap-2xs efs-poll-start-choice-actions">
+      <div class="efs-poll-start-choice-file">
+        ${
+          picker
+            ? html`<wa-select
+                class="efs-choice-file"
+                size="small"
+                label=${t(front ? 'files.pollStart.choice.page' : 'files.pollStart.choice.file', { n })}
+                placeholder=${t(front ? 'files.pollStart.choice.pickPage' : 'files.pollStart.choice.pick')}
+                .value=${c.target ?? ''}
+                ?data-invalid=${fileSaid !== undefined}
+                @change=${(e: Event) => {
+                  const target = (e.target as HTMLSelectElement).value || undefined;
+                  const file = files.find((f) => f.revision === target);
+                  // A choice with no words yet takes its file's name, to change or keep.
+                  const label = c.label === '' && file ? file.name : c.label;
+                  this.#editChoice(i, { target, label });
+                }}
+              >
+                ${files.map(
+                  (f) =>
+                    html`<wa-option value=${f.revision}
+                      ><span translate="no" dir="auto">${f.name}</span></wa-option
+                    >`,
+                )}
+                ${this.#hint(fileSaid)}
+              </wa-select>`
+            : nothing
+        }
         ${
           front || files.length === 0
             ? nothing
             : c.linked
               ? html`<wa-button
-                  size="s"
+                  size="small"
                   appearance="plain"
                   class="efs-choice-unlink"
                   @click=${() => void this.#unlink(i, c.id)}
-                  >${appIcon('link-slash')}<span class="efs-choice-action-text"
-                    >${t('files.pollStart.choice.unlink')}${hidden}</span
-                  ></wa-button
+                  ><span slot="start">${appIcon('link-slash')}</span>${t('files.pollStart.choice.unlink')}${hidden}</wa-button
                 >`
               : html`<wa-button
-                  size="s"
+                  size="small"
                   appearance="plain"
                   class="efs-choice-link"
                   @click=${() => void this.#link(i, c.id)}
-                  >${appIcon('link')}<span class="efs-choice-action-text"
-                    >${t('files.pollStart.choice.link')}${hidden}</span
-                  ></wa-button
+                  ><span slot="start">${appIcon('link')}</span>${t('files.pollStart.choice.link')}${hidden}</wa-button
                 >`
         }
-        <wa-button
-          size="s"
-          appearance="plain"
-          class="efs-choice-up"
-          ?disabled=${i === 0}
-          @click=${() => void this.#move(i, -1)}
-          >${appIcon('arrow-up')}<span class="efs-choice-action-text"
-            >${t('files.pollStart.choice.up')}<span class="wa-visually-hidden"> ${which}</span></span
-          ></wa-button
-        >
-        <wa-button
-          size="s"
-          appearance="plain"
-          class="efs-choice-down"
-          ?disabled=${i === count - 1}
-          @click=${() => void this.#move(i, 1)}
-          >${appIcon('arrow-down')}<span class="efs-choice-action-text"
-            >${t('files.pollStart.choice.down')}<span class="wa-visually-hidden"> ${which}</span></span
-          ></wa-button
-        >
-        <wa-button
-          size="s"
-          appearance="plain"
-          class="efs-choice-remove"
-          ?disabled=${count <= 2}
-          @click=${() => void this.#remove(i)}
-          >${appIcon('xmark')}<span class="efs-choice-action-text"
-            >${t('files.pollStart.choice.remove')}<span class="wa-visually-hidden"> ${which}</span></span
-          ></wa-button
-        >
+      </div>
+      <div class="efs-poll-start-choice-actions">
+        ${move('up', 'arrow-up', t('files.pollStart.choice.up'), i === 0, () => void this.#move(i, -1))}
+        ${move('down', 'arrow-down', t('files.pollStart.choice.down'), i === count - 1, () => void this.#move(i, 1))}
+        ${move('remove', 'xmark', t('files.pollStart.choice.remove'), count <= 2, () => void this.#remove(i))}
       </div>
     </li>`;
   }

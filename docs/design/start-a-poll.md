@@ -36,16 +36,21 @@ What it decides (only where there is something to decide), Name, Standing poll a
 - **Choices**: two or more. **A choice is its words.** The format lets a choice also name a
   revision, its `target` (the SDK's `PollChoice`: "Absent: the choice is its label and nothing
   else"; `parsePoll`, `encodePoll`, `openPoll`, `pollResult` and the vote all take a choice
-  without one), so no file is shown or needed. Each choice has a small "Link a file" button
-  ("Link a file choice 2" to a screen reader, as "Move up choice 2": hidden text inside the `wa-button`, which doesn't
-  pass `aria-label` on) that shows its file picker, focused; "Remove the file" hides it again and
-  focus goes back to "Link a file". A linked file is the choice's `target`: the revision the
-  folder shows now (its HEAD, so the choice can't change after people vote), unique in the poll
-  (a repeat is refused by name). Picking a file fills in empty words with the file's name, which
-  the person can change. A choice with no file is written as `{ label }` alone. Choices are added,
-  removed (never below two) and moved up or down with buttons. Each button's name says which
-  choice it is for ("Move up, choice 2"), focus stays on the moved row, and a polite status line
-  says where the choice went. "Link a file" isn't offered in a folder with no files.
+  without one), so no file is shown or needed. **Each choice is one row** (PM 2026-12-12): its
+  words take the width, and at their end three icon buttons, Move up, Move down and Remove
+  (`wa-button` small and plain, an `appIcon`, a `wa-tooltip` with the word, and hidden text inside
+  the button for its name, "Move up choice 2", since `wa-button` doesn't pass `aria-label` on; each
+  at least a 24 px target). Under the words only, start-aligned, a small "Link a file" ("Link a
+  file choice 2") shows the choice's file picker, focused; once linked that line is the picker,
+  showing the file's name, and "Remove the file", which hides it again and returns focus to "Link
+  a file". Tab goes words, the file line, then the moves. In a narrow dialog (under 16rem of list, as at 320 px)
+  the moves drop under the words as one row. A linked file is the choice's `target`: the revision
+  the folder shows now (its HEAD, so the choice can't change after people vote), unique in the
+  poll (a repeat is refused by name). Picking a file fills in empty words with the file's name,
+  which the person can change. A choice with no file is written as `{ label }` alone. Choices are
+  added, removed (never below two) and moved up or down; the first can't move up, the last can't
+  move down. Focus stays on the moved row, and a polite status line says where the choice went.
+  "Link a file" isn't offered in a folder with no files.
 - **What it decides** (after the choices, optional, "Nothing" by default): shown only where this
   folder can still put something to a vote. Today that is "This folder's front page"
   (`file-operations.md`, The front-page poll). Where the folder already shows a front-page poll
