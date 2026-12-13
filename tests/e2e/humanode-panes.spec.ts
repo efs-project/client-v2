@@ -1734,3 +1734,113 @@ test('a change of a counted vote that the wallet refuses: the record is counted 
     await chain.finish();
   }
 });
+
+// Codex 15:55 (it reproduced this hole in three engines on 3e5795a8): A is counted at N; A changes
+// its choice from a good read and the wallet REFUSES; B, still reading below N, presses Send on a
+// review from before. Then the same after A's change is allowed again by the person ("Allow another
+// vote", in a third tab, while A's change request is still open). Each time B's take is `behind`:
+// no wallet request, and the stored record is the original counted one, unchanged (its own id,
+// choice, hash and block). Live only (a lagging endpoint); records nothing.
+test('B lagging below a counted vote: after A declines a change, and after A allows another vote on a change, B asks nothing; the counted record unchanged', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE !== 'live', 'a lagging endpoint is live only');
+  test.setTimeout(Math.max(240_000, test.info().timeout));
+  const chain = await testChain('live-humanode-vote-declined-change-lagging', 'live only');
+  let release = () => {};
+  const tabs: Page[] = [];
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    // Two reviews of Solarpunk, opened before A votes (B's plan never sees A's vote).
+    const reviewsB: Page[] = [];
+    for (let i = 0; i < 2; i++) {
+      const b = await secondTab(page, chain);
+      tabs.push(b);
+      reviewsB.push(b);
+      await press(choice(b, 2).locator('wa-button.efs-poll-vote'));
+      await expect(b.locator('wa-dialog.efs-poll-review')).toHaveAttribute('open', '');
+    }
+    const [b1, b2] = reviewsB as [Page, Page];
+
+    // A votes Solarpunk: counted at N.
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await lookSettled(page, /Solarpunk/);
+    await expect.poll(async () => statuses(page)).toEqual(['counted']);
+    const original = await storedClaims(page);
+    const counted = chain.broadcasts.at(-1) as string;
+    expect(sends(chain)).toHaveLength(1);
+
+    // A changes to Humanode from a good read; the wallet refuses it.
+    chain.refuseSend(2);
+    await press(choice(page, 1).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Not sent. Nothing was paid.',
+    );
+    expect(sends(chain)).toHaveLength(2);
+    await expect.poll(async () => storedClaims(page)).toEqual(original);
+
+    // B1, below N, presses Send: behind, nothing asked.
+    await chain.idle();
+    await chain.control?.lagBefore(counted);
+    await press(b1.locator('wa-dialog.efs-poll-review wa-button.efs-poll-send'));
+    await expect(lookPoll(b1).locator('.efs-poll-outcome')).toContainText(BEHIND);
+    await chain.idle(1000);
+    expect(sends(chain)).toHaveLength(2);
+    expect(await storedClaims(b1)).toEqual(original);
+    chain.control?.catchUp();
+
+    // A changes to Humanode again, its request held open; a third tab allows another vote on it.
+    await settled(page);
+    const held = chain.holdNextSend();
+    release = () => held.release();
+    await press(choice(page, 1).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await held.reached;
+    expect(sends(chain)).toHaveLength(3);
+    await expect.poll(async () => statuses(page)).toEqual(['asked']);
+    const recoverer = await secondTab(page, chain);
+    tabs.push(recoverer);
+    await expect(lookPoll(recoverer).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+    await press(lookPoll(recoverer).locator('wa-button.efs-poll-recover'));
+    const recover = recoverer.locator('wa-dialog.efs-poll-recover-dialog');
+    await expect(recover).toHaveAttribute('open', '');
+    await press(recover.locator('wa-button.efs-poll-recover-confirm'));
+    await expect(recover).toHaveCount(0);
+    await recoveredIn(recoverer);
+    expect(await storedClaims(recoverer)).toEqual(original);
+
+    // B2, below N, presses Send: behind, nothing asked.
+    await chain.idle();
+    await chain.control?.lagBefore(counted);
+    await press(b2.locator('wa-dialog.efs-poll-review wa-button.efs-poll-send'));
+    await expect(lookPoll(b2).locator('.efs-poll-outcome')).toContainText(BEHIND);
+    await chain.idle(1000);
+    expect(sends(chain)).toHaveLength(3);
+    expect(await storedClaims(b2)).toEqual(original);
+
+    // A's held request answers last (caught up first): three requests in all.
+    chain.control?.catchUp();
+    release();
+    await expect.poll(() => chain.broadcasts.length).toBe(2);
+    await chain.idle(1000);
+    expect(sends(chain)).toHaveLength(3);
+  } finally {
+    chain.control?.catchUp();
+    release();
+    for (const t of tabs) await t.close();
+    await chain.finish();
+  }
+});
