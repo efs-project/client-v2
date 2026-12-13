@@ -11,7 +11,7 @@
 // - The folder's settings come from the settings service, not the listing: a filter on Files
 //   doesn't take the voted front page away.
 // - The Wiki is always there at a folder: with no front page, one quiet line at its floor width,
-//   and "Write the front page" for a connected person.
+//   and "Write the wiki page" for a connected person.
 //
 // Live only until their transcripts are recorded (the lead records them): replay skips a case whose
 // transcript doesn't exist yet.
@@ -355,7 +355,7 @@ test('with a poll selected: 1512 px holds the tree and three panes, Data never t
   }
 });
 
-test('the Wiki is always there: with no front page one quiet line at its floor width, and "Write the front page" once connected', async ({
+test('the Wiki is always there: with no front page one quiet line at its floor width, and "Write the wiki page" once connected', async ({
   page,
 }) => {
   test.skip(CHAIN_MODE === 'replay' && !recorded(NO_FRONT), 'not recorded yet: live only');
@@ -382,12 +382,12 @@ test('the Wiki is always there: with no front page one quiet line at its floor w
     const write = wiki.locator('wa-button.efs-front-write');
     await expect(write).toBeVisible();
     await press(write);
-    // The same as the Add menu's Write a README: README.md, in the Selected item's editor.
+    // The same as the Add menu's Write the wiki page: wiki.md, in the Selected item's editor.
     await expect(page.locator('efs-files-preview efs-file-editor')).toBeVisible();
     await expect(
       page.locator('efs-files-preview').getByRole('textbox', { name: 'Name' }),
-    ).toHaveValue('README.md');
-    chain.step('Connected: Write the front page starts README.md in the editor');
+    ).toHaveValue('wiki.md');
+    chain.step('Connected: Write the wiki page starts wiki.md in the editor');
     await expect(viewButton(page, 'files')).toHaveAttribute('aria-checked', 'true');
   } finally {
     await chain.finish();

@@ -50,13 +50,22 @@ export function notFolder(place: PlaceLink | undefined): PlaceLink | undefined {
   return place?.status === 'topic' && place.words ? undefined : place;
 }
 
-/** The folder's README: README.md first, else a readme.md in any case. Files only. */
-export function readmeRow(rows: readonly FolderRow[]): FolderRow | undefined {
+/** The name "Write the wiki page" gives the page it starts (James, 2026-12-13). */
+export const WIKI_PAGE = 'wiki.md';
+
+/**
+ * The folder's wiki page, from the rows the listing already published (no read): wiki.md, else a
+ * wiki.md in any case, else README.md, else a readme.md in any case (so a folder written with a
+ * README, the published library's included, keeps its page). Files only. A front-page poll
+ * overrides whichever it is (front-page.ts).
+ */
+export function wikiRow(rows: readonly FolderRow[]): FolderRow | undefined {
   const files = rows.filter((r) => r.kind === 'file' && r.target?.kind === 'file');
-  return (
-    files.find((r) => r.name === 'README.md') ??
-    files.find((r) => r.name.toLowerCase() === 'readme.md')
-  );
+  // The exact spelling first, then the same name in any case.
+  const named = (exact: string) =>
+    files.find((r) => r.name === exact) ??
+    files.find((r) => r.name.toLowerCase() === exact.toLowerCase());
+  return named(WIKI_PAGE) ?? named('README.md');
 }
 
 /**

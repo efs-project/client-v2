@@ -1,18 +1,18 @@
 // A folder's front page (polls.ts WIKI_POLL, `wiki.poll.json`): what the Wiki pane shows in its
-// README's place. Pure, so each rule is tested on its own (front-page.test.ts).
+// wiki page's place. Pure, so each rule is tested on its own (front-page.test.ts).
 //
 // - Only the place's own entry named `wiki.poll.json`, as its listing shows it (the place Lens:
 //   the reader, the owner, then the site's default list; never a Lens a link suggested), and only
 //   its outcome for this place: never another author's entry, a parent's, or another place's.
 // - Its winner (the SDK's: most votes; no votes or a tie, the first choice) is a revision of a
-//   Markdown file, read and formatted through the README's own path (VERIFIED text only, the EFS
+//   Markdown file, read and formatted through the wiki page's own path (VERIFIED text only, the EFS
 //   Markdown subset, sanitised links).
-// - A poll that is invalid, unreadable, or counted where this site has no reader shows the README,
+// - A poll that is invalid, unreadable, or counted where this site has no reader shows the wiki page,
 //   and says the front-page poll couldn't be read. So does a winning page that can't be shown (with
 //   its label). Nothing else ever stands in as the winner.
 // - A winner that stands for no page (a text-only choice, sdk-v2 fcf5779) has no effect: the
-//   README, with no line, as with no poll.
-// - Plain view shows the README.
+//   wiki page, with no line, as with no poll.
+// - Plain view shows the wiki page.
 
 import type { PlaceOutcome } from './governance.ts';
 import type { Block } from './markdown.ts';
@@ -31,18 +31,18 @@ export type PageRead =
   | { readonly target: string; readonly phase: 'not-shown' };
 
 export type FrontPage =
-  /** No front-page poll at this place: the README, with no line. */
+  /** No front-page poll at this place: the wiki page, with no line. */
   | { readonly show: 'readme'; readonly why?: undefined }
-  /** Plain view on: the README, and a line saying the voted page is off on this device. */
+  /** Plain view on: the wiki page, and a line saying the voted page is off on this device. */
   | { readonly show: 'readme'; readonly why: 'plain' }
-  /** The poll couldn't be read: the README, and a line saying so. */
+  /** The poll couldn't be read: the wiki page, and a line saying so. */
   | { readonly show: 'readme'; readonly why: 'poll-unreadable' }
-  /** The poll chose a page that can't be shown: the README, and a line naming the choice. */
+  /** The poll chose a page that can't be shown: the wiki page, and a line naming the choice. */
   | { readonly show: 'readme'; readonly why: 'page-unreadable'; readonly winner: PollWinner }
   /** The poll, or the page it chose, is being read. */
   | { readonly show: 'waiting' }
   /**
-   * The page the poll chose, in the README's place. `stale`: the poll's last read failed for now,
+   * The page the poll chose, in the wiki page's place. `stale`: the poll's last read failed for now,
    * so this is the winner the chain last told us (poll-model.ts keepsLastWinner), with Try again.
    */
   | {
@@ -82,21 +82,21 @@ export function pageToRead(i: Omit<FrontPageInput, 'page'>): PollWinner | undefi
 
 /**
  * While the place waits (its poll, or a new winner's page, being read), the page it last showed
- * there stays, its line too (PM 2026-12-10: no flash to the README or a spinner between winners).
+ * there stays, its line too (PM 2026-12-10: no flash to the wiki page or a spinner between winners).
  * `last` is what the same place showed before; anything but waiting replaces it.
  */
 export function holdLastPage(next: FrontPage, last: FrontPage | undefined): FrontPage {
   return next.show === 'waiting' && last?.show === 'page' ? last : next;
 }
 
-/** What the Wiki shows in the README's place, and why. */
+/** What the Wiki shows in the wiki page's place, and why. */
 export function frontPage(i: FrontPageInput): FrontPage {
   if (!i.poll) return { show: 'readme' };
   if (i.plain) return { show: 'readme', why: 'plain' };
   const outcome = i.outcome?.place === i.place ? i.outcome.outcome : undefined;
   if (!outcome) return { show: 'waiting' };
   if (outcome.phase === 'failed') return { show: 'readme', why: 'poll-unreadable' };
-  // The winner stands for no page (a text-only choice): as with no poll, the README, no line.
+  // The winner stands for no page (a text-only choice): as with no poll, the wiki page, no line.
   // (A front page with no votes is its first choice: 'unvoted' is only the look's.)
   if (outcome.phase === 'no-change' || outcome.phase === 'unvoted') return { show: 'readme' };
   const winner = outcome.winner;

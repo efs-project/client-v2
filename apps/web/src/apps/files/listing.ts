@@ -61,10 +61,10 @@ import {
   listingNotice,
   placeLens,
   pollLens,
-  readmeRow,
   rootFolder,
   type ShownListing,
   startListing,
+  wikiRow,
 } from './folder-model.ts';
 import type {
   ComposeDetail,
@@ -77,10 +77,10 @@ import { lensToggle } from './lens-toggle.ts';
 import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import type { EfsFilesPollStart } from './poll-start.ts';
 import { choiceFiles } from './poll-start-model.ts';
-import { placeName, readmeWritable, writeReadme } from './readme-write.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorWho } from './who.ts';
+import { placeName, wikiWritable, writeWikiPage } from './wiki-write.ts';
 
 /**
  * The largest file read for an upload: past this it isn't read into memory at all (the SDK's own
@@ -204,7 +204,7 @@ export class EfsFilesListing extends EfsElement {
   declare object: ObjectKindState;
   /** "New text file": the file being written (the Preview shows its editor). */
   declare composer: Composer | undefined;
-  /** Where this pane publishes what it lists (the other panes find its README and poll here). */
+  /** Where this pane publishes what it lists (the other panes find its wiki page and polls here). */
   declare shown: { set(s: ShownListing | undefined): void } | undefined;
   /** True while the Entries pane shows a tag or an address instead: nothing is read here. */
   declare suspended: { get(): boolean } | undefined;
@@ -739,11 +739,11 @@ export class EfsFilesListing extends EfsElement {
     return kept !== undefined && !('create' in kept);
   }
 
-  /** "Write a README": README.md, written in the Selected item's editor, as "New text file" is. */
-  async #writeReadme(s: Extract<PaneState, { phase: 'page' }>): Promise<void> {
+  /** "Write the wiki page": wiki.md, written in the Selected item's editor, as "New text file" is. */
+  async #writeWikiPage(s: Extract<PaneState, { phase: 'page' }>): Promise<void> {
     const location = this.host.location.get();
     if (location.kind !== 'realm') return;
-    await writeReadme(this.composer, this.#efs, s, this.#folderName(), location.link);
+    await writeWikiPage(this.composer, this.#efs, s, this.#folderName(), location.link);
   }
 
   /** The Data View in use (Files when none is given). */
@@ -1233,10 +1233,10 @@ export class EfsFilesListing extends EfsElement {
     // No New folder at a shared path: a sub-folder shows in a view only once a lens author can
     // mark it (contracts step 2, held). Its sub-paths are listed below.
     const noFolder = folder.kind === 'path';
-    // What this View makes: its types' create actions (data-views.ts createsOf). "Write a README"
+    // What this View makes: its types' create actions (data-views.ts createsOf). "Write the wiki page"
     // only where the place has none on any page read (all read: one on a later page isn't
-    // missed), at a folder or a shared path (an address's README is its owner's business).
-    const noReadme = s !== undefined && readmeWritable(s, readmeRow(s.rows) !== undefined);
+    // missed), at a folder or a shared path (an address's page is its owner's business).
+    const noReadme = s !== undefined && wikiWritable(s, wikiRow(s.rows) !== undefined);
     const creates = createsOf(this.#view()).filter((c) => c.id !== 'readme' || noReadme);
     if (creates.length === 0) return nothing;
     const run = (id: string) => {
@@ -1259,7 +1259,7 @@ export class EfsFilesListing extends EfsElement {
           this.#startPoll(folder, s);
           break;
         case 'readme':
-          if (s) void this.#writeReadme(s);
+          if (s) void this.#writeWikiPage(s);
           break;
       }
     };

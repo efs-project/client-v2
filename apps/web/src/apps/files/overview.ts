@@ -1,8 +1,8 @@
 // The Overview pane: a short, readable summary of the place on screen (its name, by whom, what it
-// holds), and "Write a README" where a folder has none. Always shown. It must not overwhelm
-// (James, 2026-12-10): the folder's README is the Wiki's (wiki.ts), its polls Governance's
+// holds), and "Write the wiki page" where a folder has none. Always shown. It must not overwhelm
+// (James, 2026-12-10): the folder's wiki page is the Wiki's (wiki.ts), its polls Governance's
 // (governance.ts), each a pane of its own shown only when there is one. What a hidden pane would
-// show is never hidden in how to make it: "Write a README" stays here.
+// show is never hidden in how to make it: "Write the wiki page" stays here.
 //
 // It reads nothing of its own: the counts are the listing the Files pane already read. At the realm
 // root it also says where the site's home is (home-line.ts), from the site's config, never counted.
@@ -19,9 +19,9 @@ import { shortId } from './editor.ts';
 import {
   type ListingState,
   notFolder,
-  readmeRow,
   rootFolder,
   type ShownListing,
+  wikiRow,
 } from './folder-model.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { homeLine } from './home-line.ts';
@@ -30,6 +30,7 @@ import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
 import type { PlaceLink } from './topic.ts';
 import { authorLabel } from './who.ts';
+import { wikiWritable, writeWikiPage } from './wiki-write.ts';
 
 type Page = Extract<ListingState, { phase: 'page' }>;
 
@@ -44,7 +45,7 @@ export class EfsFilesOverview extends EfsElement {
     slim: { attribute: false },
   };
   declare host: AppHost;
-  /** "New text file"'s composer: "Write a README" starts README.md with it, here. */
+  /** "New text file"'s composer: "Write the wiki page" starts wiki.md with it, here. */
   declare composer: Composer | undefined;
   declare nav: FolderNav;
   /** The path above a folder opened by its link (folder-trail-state.ts): its name, for the title. */
@@ -55,11 +56,11 @@ export class EfsFilesOverview extends EfsElement {
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
   /**
    * Under the Data pane's View buttons (the Overview pane is gone): only the site's home at the
-   * realm root ("Write a README" is an item in Files' Add menu). No summary, no counts.
+   * realm root ("Write the wiki page" is an item in Files' Add menu). No summary, no counts.
    */
   declare slim: boolean | undefined;
 
-  /** Write a README couldn't start: the path's key couldn't be worked out (said beside it). */
+  /** Write the wiki page couldn't start: the path's key couldn't be worked out (said beside it). */
   #readmeFailed = state(false);
 
   protected override createRenderRoot() {
@@ -163,44 +164,19 @@ export class EfsFilesOverview extends EfsElement {
     </div>`;
   }
 
-  /** "Write a README": README.md, written in the Preview's editor, as "New text file" names it. */
-  async #writeReadme(s: Page, route: string): Promise<void> {
-    const folder = s.folder;
-    if (folder.kind === 'folder') {
-      this.composer?.start({
-        folder,
-        key: folder.directory.toLowerCase(),
-        folderName: this.#folderName(s),
-        name: 'README.md',
-        route,
-      });
-      return;
-    }
-    if (folder.kind !== 'path') return;
+  /** "Write the wiki page": wiki.md, in the Preview's editor (wiki-write.ts, the one writer). */
+  async #writeWikiPage(s: Page, route: string): Promise<void> {
     this.#readmeFailed.set(false);
-    // A shared path's key is its topic id (what saves' effects name), from the SDK's tags code.
     const efs = verifiedEfs(this.host.reader.get());
-    if (!efs) return;
-    try {
-      const { placeRefId } = await import('@efs/sdk/tags');
-      this.composer?.start({
-        folder,
-        key: placeRefId(efs, folder).toLowerCase(),
-        folderName: this.#folderName(s),
-        name: 'README.md',
-        route,
-        ...(s.unregistered ? { newPath: true } : {}),
-      });
-    } catch (error) {
-      console.error(error);
+    if (!(await writeWikiPage(this.composer, efs, s, this.#folderName(s), route)))
       this.#readmeFailed.set(true);
-    }
   }
 
   /**
-   * "Write a README" (docs/v1-parity.md, F5): where the folder has none on any page (all read: one
-   * on a later page isn't missed), and this person can write (a folder or a shared path; an
-   * address's README is its owner's business), never on a shared gateway.
+   * "Write the wiki page" (docs/v1-parity.md, F5): where the folder has neither wiki.md nor
+   * README.md on any page (all read: one on a later page isn't missed), and this person can write
+   * (a folder or a shared path; an address's page is its owner's business), never on a shared
+   * gateway.
    */
   #writeAction(s: Page) {
     const t = this.host.translator.t.bind(this.host.translator);
@@ -210,12 +186,12 @@ export class EfsFilesOverview extends EfsElement {
       location.kind === 'realm' &&
       this.composer !== undefined &&
       !this.host.saving.hosting.shared;
-    if (!writable || readmeRow(s.rows) || s.next !== undefined) return nothing;
+    if (!writable || !wikiWritable(s, wikiRow(s.rows) !== undefined)) return nothing;
     return html`<div class="wa-cluster wa-gap-xs">
       <wa-button
         size="s"
         class="efs-readme-write"
-        @click=${() => void this.#writeReadme(s, location.link)}
+        @click=${() => void this.#writeWikiPage(s, location.link)}
         ><span slot="start">${appIcon('file')}</span>${t('files.overview.readmeWrite')}</wa-button
       >
       ${

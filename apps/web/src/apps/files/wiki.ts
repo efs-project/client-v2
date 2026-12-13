@@ -1,8 +1,9 @@
-// The Wiki pane: the folder on screen's README.md, formatted (the EFS Markdown subset), as a git
-// repository shows its README, in the folder's own area (efs-files-folder-view). Shown only while the folder has a README (James, 2026-12-10: dedicated
-// panes for anything important; panes with nothing to show are not shown).
+// The Wiki pane: the folder on screen's wiki page, formatted (the EFS Markdown subset), as a git
+// repository shows its README, in the folder's own area (efs-files-folder-view). Always there at a
+// place (James, 2026-12-10/12: dedicated panes for anything important).
 //
-// - The README is the folder's own entry named README.md (else readme.md, any case), found in the
+// - The wiki page is the folder's own entry named wiki.md, else README.md (each exact, then in any
+//   case; James, 2026-12-13: a folder written with a README keeps its page), found in the
 //   listing the Files pane already read (no second listing), read in the same place Lens.
 // - Only VERIFIED text is formatted (preview-model.ts reads it, as the Preview does); anything
 //   else says why.
@@ -13,9 +14,9 @@
 //   the whole area around the panes; this pane only says what was chosen, and the reason when it
 //   can't be used, in one line under its heading, with the Plain view switch in its header.
 // - The front page: the winner of the folder's `wiki.poll.json` (`settings['front-page']`), a
-//   revision of a Markdown file, shown in the README's place through the README's own read and
+//   revision of a Markdown file, shown in the wiki page's place through the wiki page's own read and
 //   formatting, with one line above it in chrome saying it was chosen by vote (front-page.ts). A
-//   front-page poll that can't be read shows the README and says so; Plain view shows the README.
+//   front-page poll that can't be read shows the wiki page and says so; Plain view shows the wiki page.
 
 import type { Efs, Lens } from '@efs/sdk';
 import type { FolderRow } from '@efs/sdk/files';
@@ -33,8 +34,8 @@ import {
   type ListingState,
   notFolder,
   placeLens,
-  readmeRow,
   type ShownListing,
+  wikiRow,
 } from './folder-model.ts';
 import {
   type FrontPage,
@@ -55,10 +56,10 @@ import type { PlaceSetting, PlaceSettings } from './place-settings.ts';
 import type { PollWinner } from './poll-model.ts';
 import type { PollDecides } from './polls.ts';
 import { type PreviewReads, runPreview } from './preview-model.ts';
-import { placeName, readmeWritable, writeReadme } from './readme-write.ts';
 import { fileLink, parentLink } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import type { PlainWhy } from './view-model.ts';
+import { placeName, wikiWritable, writeWikiPage } from './wiki-write.ts';
 
 /** Each reason a chosen theme is shown plain, said in a plain sentence before its code. */
 const PLAIN_WHY: Readonly<Record<Exclude<PlainWhy, 'theme-contrast'>, MessageId>> = {
@@ -136,7 +137,7 @@ export class EfsFilesWiki extends EfsElement {
   declare nav: FolderNav;
   /** What the Files pane shows now (published by the listing). */
   declare shown: ReadonlySignal<ShownListing | undefined>;
-  /** A tag or an address shown in Files instead of a folder: no folder's README then. */
+  /** A tag or an address shown in Files instead of a folder: no folder's wiki page then. */
   declare place: ReadonlySignal<PlaceLink | undefined> | undefined;
   /**
    * The settings of the place on screen (place-settings.ts): its look and its front page, asked by
@@ -150,7 +151,7 @@ export class EfsFilesWiki extends EfsElement {
    * the front (entry.ts). Undefined: the link only.
    */
   declare showPoll: ((decides: PollDecides, placeLink: string) => void) | undefined;
-  /** "New text file"'s composer: "Write the front page" starts README.md with it. */
+  /** "New text file"'s composer: "Write the wiki page" starts wiki.md with it. */
   declare composer: Composer | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
@@ -158,7 +159,7 @@ export class EfsFilesWiki extends EfsElement {
   #writeFailed = state(false);
   #loaded: string | undefined;
   #run: AbortController | undefined;
-  /** Bumped when a save of the README lands, so it is read again. */
+  /** Bumped when a save of the wiki page lands, so it is read again. */
   #generation = state(0);
   #synced = new Set<string>();
   /** The plain-view switch is being saved (a local setting). */
@@ -188,7 +189,7 @@ export class EfsFilesWiki extends EfsElement {
       const s = this.#page();
       const reader = readerOf(this.host);
       const generation = this.#generation.get();
-      const row = s ? readmeRow(s.rows) : undefined;
+      const row = s ? wikiRow(s.rows) : undefined;
       const subject = row?.target?.kind === 'file' ? row.target.subject : undefined;
       const key =
         efs && s && subject
@@ -200,14 +201,14 @@ export class EfsFilesWiki extends EfsElement {
         this.#read(efs, subject, s && efs ? placeLens(efs, s.folder, reader) : undefined),
       );
     });
-    // An edit of the README (or another version of it chosen), saved: read it again.
+    // An edit of the wiki page (or another version of it chosen), saved: read it again.
     effect(scope, () => {
       for (const p of this.host.saving.saves.get()) {
         if (p.state !== 'COMPLETE' || this.#synced.has(p.sequenceId)) continue;
         this.#synced.add(p.sequenceId);
         const e = p.effect as { kind?: string; file?: string } | undefined;
         const s = this.#page();
-        const row = s ? readmeRow(s.rows) : undefined;
+        const row = s ? wikiRow(s.rows) : undefined;
         const subject = row?.target?.kind === 'file' ? row.target.subject : undefined;
         if (
           (e?.kind === 'files.edit' || e?.kind === 'files.adopt') &&
@@ -226,7 +227,7 @@ export class EfsFilesWiki extends EfsElement {
     // Brought into sight because the look changed (after a vote): the folder's area, if it is off
     // screen in this pane, is scrolled into view.
     this.addEventListener(PANE_REVEAL_EVENT, () => this.#showArea(), { signal: scope.signal });
-    // The front page the folder's poll chose: its revision, read as the README is.
+    // The front page the folder's poll chose: its revision, read as the wiki page is.
     effect(scope, () => {
       const efs = verifiedEfs(this.host.reader.get());
       const input = this.#frontInput();
@@ -296,7 +297,7 @@ export class EfsFilesWiki extends EfsElement {
     };
   }
 
-  /** The winning page's text, through the README's read (VERIFIED text only, formatted). */
+  /** The winning page's text, through the wiki page's read (VERIFIED text only, formatted). */
   #readPage(efs: Efs, won: PollWinner, run: AbortController): void {
     const target = won.target;
     this.#frontRead.set({ target, phase: 'reading' });
@@ -328,7 +329,7 @@ export class EfsFilesWiki extends EfsElement {
       });
   }
 
-  /** What the README's place shows now (front-page.ts). */
+  /** What the wiki page's place shows now (front-page.ts). */
   #front(): FrontPage | undefined {
     const input = this.#frontInput();
     if (!input) return undefined;
@@ -378,10 +379,10 @@ export class EfsFilesWiki extends EfsElement {
       });
   }
 
-  /** Which of the README's links may be links (markdown-links.ts). */
+  /** Which of the wiki page's links may be links (markdown-links.ts). */
   #resolve: LinkResolver = (href) => resolveMarkdownLink(this.host, href);
 
-  /** "Edit README": opens it as its row would, and asks the Preview to open its editor on it. */
+  /** "Edit wiki page": opens it as its row would, and asks the Preview to open its editor on it. */
   #editReadme(s: Page, row: FolderRow, readmeLink: string): void {
     if (row.target?.kind !== 'file') return;
     const efs = verifiedEfs(this.host.reader.get());
@@ -405,7 +406,7 @@ export class EfsFilesWiki extends EfsElement {
       const why = shown && shown.phase !== 'page' ? t('files.wiki.unread') : undefined;
       return why ? html`<p class="efs-quiet efs-wiki-why" role="status">${why}</p>` : nothing;
     }
-    if (!readmeRow(s.rows)) {
+    if (!wikiRow(s.rows)) {
       const front = this.#setting(parentKey(s.folder), 'front-page')?.status;
       // Not known yet: nothing (no "no front page" a moment before a voted one).
       if (front === 'reading' || front === undefined) return nothing;
@@ -413,7 +414,7 @@ export class EfsFilesWiki extends EfsElement {
     }
     const view = this.#view();
     const plain = this.host.plainViews.get().has(parentKey(s.folder));
-    // Chrome first (what the poll chose; the plain-view switch and Edit README are in the pane's
+    // Chrome first (what the poll chose; the plain-view switch and Edit wiki page are in the pane's
     // header, headerActions), then the folder's own area.
     const front = this.#front();
     return html`${this.#viewBar(s, view, plain, front)}
@@ -428,10 +429,10 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
-   * A folder with no front page (no README, no poll choosing one): the Wiki is still there (James,
+   * A folder with no front page (no wiki page, no poll choosing one): the Wiki is still there (James,
    * 2026-12-12: "Always show the community wiki"), at its floor width (entry.ts `quiet`), with one
    * quiet line and, for a connected person who can write here, "Write the front page": the Add
-   * menu's "Write a README" (readme-write.ts).
+   * menu's "Write the wiki page" (readme-write.ts).
    */
   #noFront(s: Page) {
     const t = this.host.translator.t.bind(this.host.translator);
@@ -441,13 +442,13 @@ export class EfsFilesWiki extends EfsElement {
       this.composer !== undefined &&
       readerOf(this.host) !== undefined &&
       !this.host.saving.hosting.shared &&
-      readmeWritable(s, false);
+      wikiWritable(s, false);
     const write = async () => {
       if (location.kind !== 'realm') return;
       this.#writeFailed.set(false);
       const efs = verifiedEfs(this.host.reader.get());
       const name = placeName(this.nav, t('files.location.root'));
-      if (!(await writeReadme(this.composer, efs, s, name, location.link))) {
+      if (!(await writeWikiPage(this.composer, efs, s, name, location.link))) {
         this.#writeFailed.set(true);
       }
     };
@@ -483,7 +484,7 @@ export class EfsFilesWiki extends EfsElement {
 
   /**
    * The pane's header (ViewDescriptor `headerActions`), chrome never in the folder's own area:
-   * Plain view, and Edit README as a pencil at the inline end (James, 2026-12-11: "little edit
+   * Plain view, and Edit wiki page as a pencil at the inline end (James, 2026-12-11: "little edit
    * buttons next to the header text on columns").
    */
   headerActions(): readonly PaneAction[] {
@@ -492,13 +493,13 @@ export class EfsFilesWiki extends EfsElement {
     if (!s) return [];
     const front = this.#front();
     const plain = this.#plainSwitch(s, front);
-    // Edit README only while the README is what the area shows (not under a voted front page).
+    // Edit wiki page only while the wiki page is what the area shows (not under a voted front page).
     const edit = front === undefined || front.show === 'readme' ? this.#editAction(s) : undefined;
     return [plain, edit].filter((a): a is PaneAction => a !== undefined);
   }
 
   /**
-   * The switch that views this folder plain (no theme, and its README in place of a front page
+   * The switch that views this folder plain (no theme, and its wiki page in place of a front page
    * chosen by vote). Shown whenever the view bar says what the folder's setting polls chose.
    */
   #plainSwitch(s: Page, front: FrontPage | undefined): PaneAction | undefined {
@@ -676,7 +677,7 @@ export class EfsFilesWiki extends EfsElement {
     >`;
   }
 
-  /** The README's link, as its Files row links it (readable at a shared path). */
+  /** The wiki page's link, as its Files row links it (readable at a shared path). */
   #readmeLink(s: Page, row: FolderRow | undefined): string | undefined {
     const location = this.host.location.get();
     return row?.target?.kind === 'file' && location.kind === 'realm'
@@ -685,17 +686,17 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
-   * Edit README (docs/v1-parity.md, F5): a pencil in the pane's header, chrome, so no theme can
-   * hide or restyle it (docs/design/themes.md). "Write a README" is the Overview's: this pane is
+   * Edit wiki page (docs/v1-parity.md, F5): a pencil in the pane's header, chrome, so no theme can
+   * hide or restyle it (docs/design/themes.md). "Write the wiki page" is the Overview's: this pane is
    * shown only where there is one. Shown only where it can act (as before): nothing disabled.
    */
   #editAction(s: Page): PaneAction | undefined {
     const t = this.host.translator.t.bind(this.host.translator);
     const readme = this.#readme.get();
-    const row = readmeRow(s.rows);
+    const row = wikiRow(s.rows);
     const readmeLink = this.#readmeLink(s, row);
-    // Where this person can write: a folder or a shared path (a file named README.md there; an
-    // address's README is its owner's business), never on a shared gateway.
+    // Where this person can write: a folder or a shared path (a file named wiki.md there; an
+    // address's wiki page is its owner's business), never on a shared gateway.
     const writable =
       (s.folder.kind === 'folder' || s.folder.kind === 'path') &&
       this.host.location.get().kind === 'realm' &&
@@ -713,15 +714,15 @@ export class EfsFilesWiki extends EfsElement {
   }
 
   /**
-   * The folder's own area: its README, or the front page its poll chose, in the README's place and
-   * through the README's formatting. Its entries are the Data pane's alone (James, 2026-12-13:
+   * The folder's own area: its wiki page, or the front page its poll chose, in the wiki page's place and
+   * through the wiki page's formatting. Its entries are the Data pane's alone (James, 2026-12-13:
    * the Wiki's "In this folder" list repeated them).
    */
   #content(s: Page, front: FrontPage | undefined) {
     return this.#frontBody(s, front);
   }
 
-  /** The README's place: the front page, a wait for it, or the README itself. */
+  /** The wiki page's place: the front page, a wait for it, or the wiki page itself. */
   #frontBody(s: Page, front: FrontPage | undefined) {
     const t = this.host.translator.t.bind(this.host.translator);
     if (front?.show === 'waiting')
@@ -737,11 +738,11 @@ export class EfsFilesWiki extends EfsElement {
     return this.#readmeBody(s);
   }
 
-  /** The README, formatted; or that it is being read, or why it isn't shown. */
+  /** The wiki page, formatted; or that it is being read, or why it isn't shown. */
   #readmeBody(s: Page) {
     const t = this.host.translator.t.bind(this.host.translator);
     const readme = this.#readme.get();
-    const row = readmeRow(s.rows);
+    const row = wikiRow(s.rows);
     if (!row) return nothing;
     const location = this.host.location.get();
     const readmeLink = this.#readmeLink(s, row);

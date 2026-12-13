@@ -801,12 +801,12 @@ test('New text file: name it, write it, leave and come back to it, save it, and 
   }
 });
 
-test('a first file at a shared path nobody registered: New text file and Write a README both say the review creates the path, for everyone and for good', async ({
+test('a first file at a shared path nobody registered: New text file and Write the wiki page both say the review creates the path, for everyone and for good', async ({
   page,
 }) => {
   const chain = await testChain(
     'client-new-file-new-path',
-    'The realm root; the unregistered path fresh/place, then README.md written there.',
+    'The realm root; the unregistered path fresh/place, then wiki.md written there.',
   );
   try {
     await openRoot(page, chain);
@@ -833,33 +833,33 @@ test('a first file at a shared path nobody registered: New text file and Write a
     await expect(review).toHaveCount(0);
     chain.step('New text file at fresh/place: the review says it also creates the path');
 
-    // Write the front page from the Wiki (a README): the same editor, the same line.
-    // Cancel, and discard the text: then the README is a new file of its own.
+    // Write the wiki page from the Wiki: the same editor, the same line.
+    // Cancel, and discard the text: then the wiki page is a new file of its own.
     await press(editorFor(page).locator('wa-button.efs-edit-cancel'));
     await press(page.locator('wa-dialog.efs-edit-discard wa-button.efs-edit-discard-yes'));
     await expect(editorFor(page)).toHaveCount(0);
     await press(page.locator('efs-files-wiki wa-button.efs-front-write'));
     await editorFor(page).locator('textarea.efs-edit-text').fill('# Place\n');
     await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
-    await expect(review).toContainText(/Creates\W+README\.md\W+in/);
+    await expect(review).toContainText(/Creates\W+wiki\.md\W+in/);
     await expect(review.locator('.efs-review-new-path')).toContainText(registers);
     expect(sendRequests(chain)).toHaveLength(0);
-    chain.step('Write a README at fresh/place: the review says it too; nothing sent');
+    chain.step('Write the wiki page at fresh/place: the review says it too; nothing sent');
 
     // Sent: once Saved, it opens by its readable link at the path, as its row links (PM review 5).
     await press(review.locator('wa-button.efs-review-send'));
-    await expect.poll(() => new URL(page.url()).hash).toBe('#/fresh/place/README.md');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/fresh/place/wiki.md');
     await expect(preview(page)).toContainText('Place');
-    await expect(entries(page).locator('.efs-entry-name', { hasText: 'README.md' })).toBeVisible();
+    await expect(entries(page).locator('.efs-entry-name', { hasText: 'wiki.md' })).toBeVisible();
     expect(sendRequests(chain)).toHaveLength(1);
     await chain.idle(500);
-    chain.step('Send: once Saved, README.md opens as #/fresh/place/README.md');
+    chain.step('Send: once Saved, wiki.md opens as #/fresh/place/wiki.md');
   } finally {
     await chain.finish();
   }
 });
 
-test('README from the Wiki: Write the front page where there is none, saved, shown in the Wiki; then Edit README opens it in the editor, also from a cold Preview', async ({
+test('wiki.md from the Wiki: Write the wiki page where there is none, saved, shown in the Wiki; then Edit wiki page opens it in the editor, also from a cold Preview', async ({
   page,
 }) => {
   const chain = await testChain('client-readme-actions', 'notes/ by anvil #6 at the root.');
@@ -871,18 +871,18 @@ test('README from the Wiki: Write the front page where there is none, saved, sho
     await openRoot(page, chain);
     await press(row(page, 'notes').locator('button.efs-entry-open'));
     const wiki = page.locator('efs-files-wiki');
-    // No README: the Wiki is still there (PM, slice 1), saying so, with Write the front page.
+    // No wiki page: the Wiki is still there (PM, slice 1), saying so, with Write the wiki page.
     await expect(wiki.locator('.efs-wiki-empty')).toContainText(
       'This folder has no front page yet.',
     );
     await expect(page.locator('wa-button.efs-readme-edit')).toHaveCount(0);
 
-    // Write: README.md, named already, in the Selected item's editor (no dialog).
+    // Write: wiki.md (James, 2026-12-13), named already, in the Selected item's editor (no dialog).
     await press(wiki.locator('wa-button.efs-front-write'));
     await expect(editorFor(page)).toContainText('A new text file in');
     await expect(editorFor(page).locator('wa-input.efs-new-name')).toHaveJSProperty(
       'value',
-      'README.md',
+      'wiki.md',
     );
     await editorFor(page).locator('textarea.efs-edit-text').fill('# Notes\n\nWhat this is for.\n');
     // Markdown by its name: the text as it will read, one press away, and back to the same text.
@@ -902,13 +902,13 @@ test('README from the Wiki: Write the front page where there is none, saved, sho
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
       '# Notes\n\nWhat this is for.\n',
     );
-    chain.step('Write a README: README.md in the editor; Show formatted and back');
+    chain.step('Write the wiki page: wiki.md in the editor; Show formatted and back');
     await press(editorFor(page).locator('wa-button.efs-edit-review-button'));
     const review = page.locator('wa-dialog.efs-edit-review');
-    await expect(review).toContainText(/Creates\W+README\.md\W+in/);
+    await expect(review).toContainText(/Creates\W+wiki\.md\W+in/);
     await press(review.locator('wa-button.efs-review-send'));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
-    // Saved: it opens by its own link, formatted, and the Wiki shows it with Edit README (at
+    // Saved: it opens by its own link, formatted, and the Wiki shows it with Edit wiki page (at
     // 1280 px a tab beside the Overview, with the Preview open).
     await expect(
       preview(page).locator('.efs-preview-markdown').getByRole('heading', { name: 'Notes' }),
@@ -916,24 +916,24 @@ test('README from the Wiki: Write the front page where there is none, saved, sho
     await expect(wiki.locator('.efs-readme-body')).toContainText('What this is for.');
     await expect(wiki.locator('wa-button.efs-front-write')).toHaveCount(0);
     expect(sendRequests(chain)).toHaveLength(1);
-    chain.step('Review and send: README.md opens by its link; the Wiki shows it');
+    chain.step('Review and send: wiki.md opens by its link; the Wiki shows it');
 
-    // Edit: the README already open in the Preview opens in its editor, with its text. Edit
-    // README is a pencil in the Wiki pane's header, named by its hidden text.
+    // Edit: the wiki page already open in the Preview opens in its editor, with its text. Edit
+    // wiki page is a pencil in the Wiki pane's header, named by its hidden text.
     await frontTab(page, 'Wiki');
     const editReadme = page.locator('.efs-pane[data-view="wiki"] wa-button.efs-readme-edit');
     await expect(
-      page.locator('.efs-pane[data-view="wiki"]').getByRole('button', { name: 'Edit README' }),
+      page.locator('.efs-pane[data-view="wiki"]').getByRole('button', { name: 'Edit wiki page' }),
     ).toBeVisible();
     await press(editReadme);
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveValue(
       '# Notes\n\nWhat this is for.\n',
     );
     expect(sendRequests(chain)).toHaveLength(1);
-    chain.step('Edit README: the editor opens on it; nothing more is sent');
+    chain.step('Edit wiki page: the editor opens on it; nothing more is sent');
 
     // From a cold Preview: closed, up to the root and back into notes/ (the Preview shows no
-    // file), then Edit README: it waits for the README to open and read, then opens the editor.
+    // file), then Edit wiki page: it waits for the page to open and read, then opens the editor.
     await press(preview(page).locator('wa-button.efs-edit-cancel'));
     await expect(editorFor(page).locator('textarea.efs-edit-text')).toHaveCount(0);
     await press(page.locator('efs-files-view wa-breadcrumb-item').first());
@@ -945,7 +945,7 @@ test('README from the Wiki: Write the front page where there is none, saved, sho
     );
     expect(sendRequests(chain)).toHaveLength(1);
     await chain.idle(500);
-    chain.step('Edit README from a cold Preview: the editor opens once the README is read');
+    chain.step('Edit wiki page from a cold Preview: the editor opens once the page is read');
   } finally {
     await chain.finish();
   }
