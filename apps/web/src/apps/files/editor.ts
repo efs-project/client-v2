@@ -73,6 +73,7 @@ import { resolveMarkdownLink } from './markdown-links.ts';
 import { renderMarkdown } from './markdown-view.ts';
 import { pathShown } from './navigation.ts';
 import { isMarkdown } from './preview-model.ts';
+import { publicLine } from './public-line.ts';
 import { authorLabel } from './who.ts';
 
 type EditPlanned = Extract<EditPlanResult, { status: 'PLANNED' }>;
@@ -965,6 +966,7 @@ export class EfsFileEditor extends EfsElement {
         aria-label=${t('review.details')}
         tabindex="0"
       >
+        ${publicLine(t, 'file')}
         ${
           r.visibleInLens
             ? nothing

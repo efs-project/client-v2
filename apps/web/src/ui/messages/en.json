@@ -1217,6 +1217,7 @@
   "review.details": "What will be saved",
   "review.title": "Review your edit",
   "review.appears": "Your edit appears to anyone whose lens includes you.",
+  "review.public": ".input {$what :string}\n.match $what\nswarm {{Your file on Swarm is public, and its address, fingerprint and your address go on chain, public and permanent: others can keep copies even after a removal or a testnet reset. Keep your own copy.}}\nipfs {{Your file on IPFS is public, and its address, fingerprint and your address go on chain, public and permanent: others can keep copies even after a removal or a testnet reset. Keep your own copy.}}\nlink {{The file's address, its fingerprint and your address will be public and permanent: others can keep copies even after a removal or a testnet reset.}}\nfolder {{The folder name and your address will be public and permanent, for everyone: others can keep copies even after a removal or a testnet reset.}}\nchange {{This change and your address will be public and permanent: others can keep copies even after a removal or a testnet reset.}}\n* {{Your file and your address will be public and permanent: others can keep copies even after a removal or a testnet reset. Keep your own copy.}}",
   "review.notVisible": "Your edit will be saved, but this view shows {$author}'s version first.",
   "review.promptsOne": "One approval in your wallet.",
   "review.promptsMany": "{$count :integer} approvals in your wallet, one per part.",

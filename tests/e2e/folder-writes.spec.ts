@@ -81,6 +81,18 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
     await press(dialog(page).locator('wa-button.efs-folder-review'));
     await expect(dialog(page)).toContainText(/Creates the folder\W+projects\W+in\W+Root/);
     await expect(dialog(page)).toContainText('One approval in your wallet.');
+    // Before the wallet is asked: one line in the review's region says what becomes public.
+    const disclosure = dialog(page).locator('[role="region"] p.efs-review-public');
+    await expect(disclosure).toHaveText(
+      /^The folder name and your address will be public and permanent, for everyone: others can keep copies even after a removal or a testnet reset\.$/,
+    );
+    await expect(disclosure).toBeInViewport();
+    expect(sendRequests(chain)).toHaveLength(0);
+    const axe = await new AxeBuilder({ page })
+      .include('wa-dialog.efs-folder-save')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
     chain.step('New folder "projects": checkName, then planCreateFolder in the place Lens');
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
@@ -256,6 +268,10 @@ test('Rename: the review says links keep working and what the old name shows aft
       /Rename\W+draft\.txt\W+to\W+final\.txt\W+Links to it keep working/,
     );
     await expect(dialog(page)).toContainText(/nothing is called\W+draft\.txt\W+here/);
+    await expect(dialog(page).locator('[role="region"] p.efs-review-public')).toHaveText(
+      /^This change and your address will be public and permanent: others can keep copies even after a removal or a testnet reset\.$/,
+    );
+    expect(sendRequests(chain)).toHaveLength(0);
     chain.step('Rename draft.txt to final.txt: planMoveEntries with a new name');
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
@@ -526,6 +542,10 @@ test('Move a file: the picker opens where it is, walks by names, and it lands in
     await expect(dialog(page)).toContainText(/Move\W+note\.txt\W+to\W+archive/);
     await expect(dialog(page)).toContainText(/Your entry appears in\W+archive/);
     await expect(dialog(page)).not.toContainText('Checked under this lens');
+    await expect(dialog(page).locator('[role="region"] p.efs-review-public')).toHaveText(
+      /^This change and your address will be public and permanent: others can keep copies even after a removal or a testnet reset\.$/,
+    );
+    expect(sendRequests(chain)).toHaveLength(0);
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(row(page, 'note.txt')).toHaveCount(0);
@@ -1146,6 +1166,10 @@ test('Upload: a PNG named pic.txt is stored as image/png from its bytes, one sen
     await expect(dialog(page).locator('.efs-upload-type')).toContainText(
       /Its type, from its contents:\W+image\/png/,
     );
+    await expect(dialog(page).locator('[role="region"] p.efs-review-public')).toHaveText(
+      /^Your file and your address will be public and permanent: others can keep copies even after a removal or a testnet reset\. Keep your own copy\.$/,
+    );
+    expect(sendRequests(chain)).toHaveLength(0);
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(row(page, 'pic.txt')).toBeVisible();

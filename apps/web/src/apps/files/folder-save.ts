@@ -108,6 +108,7 @@ import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
 import type { PollShown } from './poll-start-model.ts';
+import { type PublicWhat, publicLine } from './public-line.ts';
 import {
   batchId,
   checkBatch,
@@ -3221,6 +3222,41 @@ export class EfsFolderSave extends EfsElement {
     </div>`;
   }
 
+  /**
+   * What this save makes public, first in the review so it shows before Send at any width: a
+   * file (on chain, or kept on Swarm or IPFS, or linked elsewhere), a new folder, or a rename or
+   * move. Saves that publish nothing new, and those whose review already says it (tags, names,
+   * comments, removals), get nothing here.
+   */
+  #publicLine(plan: Planned, request: FolderRequest) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const r = plan.review;
+    const linked = (locator: string): PublicWhat => {
+      const carrier = carrierOfLocator(locator);
+      return carrier === 'swarm' || carrier === 'ipfs' ? carrier : 'link';
+    };
+    switch (r.kind) {
+      case 'efs.createFileReview':
+      case 'efs.editReview': {
+        if (r.layout !== 'external') return publicLine(t, 'file');
+        const content =
+          (request.kind === 'createFile' || request.kind === 'newVersion') &&
+          !(request.content instanceof Uint8Array)
+            ? request.content
+            : undefined;
+        return publicLine(t, linked(r.locator ?? content?.locator ?? ''));
+      }
+      case 'efs.addLocationReview':
+        return publicLine(t, linked(r.locator));
+      case 'efs.createFolderReview':
+        return publicLine(t, 'folder');
+      case 'efs.moveReview':
+        return publicLine(t, 'change');
+      default:
+        return nothing;
+    }
+  }
+
   #reviewLines(ask: FolderAsk, plan: Planned) {
     const t = this.host.translator.t.bind(this.host.translator);
     const r = plan.review;
@@ -3816,6 +3852,7 @@ export class EfsFolderSave extends EfsElement {
               aria-label=${t('review.details')}
               tabindex="0"
             >
+              ${this.#publicLine(s.plan, s.request)}
               ${this.#reviewLines(ask, s.plan)}
               ${this.#attachNotice(s.request, s.writer)}
               <p class="efs-review-prompts">
