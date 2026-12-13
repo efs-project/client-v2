@@ -451,7 +451,7 @@ read-set guard covers more heads (arcade +6.8%, the libraries +3.2%):
 |---|---|---|---|---|---|
 | `humanode-library-rehearsal` | 52,932.0006 eHMND | 66,165.0007 eHMND | 18,640.2237 eHMND | 23,300.2797 eHMND | 89.9034, 77.6769 + 57.0220 + 57.0220 eHMND |
 | `humanode-library` | 42,080.7394 eHMND | 52,600.9243 eHMND | 18,640.3010 eHMND | 23,300.3762 eHMND | none |
-| `humanode-library-live` (its own reference, below) | 44,180.5307 eHMND | 55,225.6634 eHMND | 18,640.2495 eHMND | 23,300.3119 eHMND | none (people vote from the page) |
+| `humanode-library-live` (its own reference, below) | 44,307.4354 eHMND | 55,384.2942 eHMND | 18,640.0694 eHMND | 23,300.0867 eHMND | none (people vote from the page) |
 
 So for the rehearsal pack, Curator A spends 53,021.9039 eHMND in all, writes and vote together, and
 must hold 53,721.1589 eHMND. Its writes include the front pages and two more polls: the plain poll
@@ -464,32 +464,47 @@ and 57.0220 eHMND in the other two (the vote alone: the gate already lets B in, 
 **The live pack** extends `humanode-library` and has its own reference,
 `tools/seed/content/humanode-library-live/gas-reference.json`, which `--plan` uses by default: every
 step, the poll included, so the default subtotal prices the poll file and no curator's line says
-"not counting view-poll". It was measured on 2026-12-13 with this publisher and sdk-v2 eb9f626 on a
-Testnet 5-shaped local chain (chain 14853, the fixture's shanghai build, anvil dev keys #1 and #3)
-with a local stand-in for Humanode mainnet as the count chain (chain 5234 with GatedPoll and the
-BiomapperGate over a stub log at the SDK's pins, as `tests/e2e/seed-count-poll.spec.ts`'s live-pack
-test sets it up), from a fresh chain and state: content `46d7a501…cdce` (the live pack's digest), 32
-steps, 29 transactions (Curator A 15, Curator B 14). Its poll file is 2,936,723 gas (gas limit
-3,927,728). A reference whose content digest is not the pack's is refused (exit 2, nothing sent),
-whether it is the pack's own, the one of the pack it extends, or one given with `--gas-reference`.
+"not counting view-poll". A reference whose content digest is not the pack's is refused (exit 2,
+nothing sent), whether it is the pack's own, the one of the pack it extends, or one given with
+`--gas-reference`.
 
-It agrees with the SDK owner's independent measurement
-(`EFS/shots/core-cut-1213.IiDCzlxA/adoption-AVGeBEMM/run-BeXopM/gas.json`, same digest, same 32
-steps and 29 transactions, same parts per step): the poll file within 24 gas, 18 more steps within
-60 gas, and seven library steps apart by one to three times about 34,200 gas (the largest
-`catacomb-crawlers`, 102,636 gas less here, 3.7%); 177,405 gas less in all (0.2%, 126.8 eHMND at
-715,000 gwei), well inside the 25% margin. Its library steps match the library's own reference
-within 60 gas each. At 715,000 gwei, as `--plan` prints them (rounded up):
+It was measured on 2026-12-13 with this publisher and sdk-v2 eb9f626 on a chain made the way the
+real one will be: contracts-v2's release deployer (`tools/efs-deploy.mjs` at 7ac9150, release
+`e43e11f9…8e07`, Shanghai edition, no sample files) on anvil with Shanghai rules, chain 14853, a
+60,000,000 block gas limit and the fixed 715,000 gwei base fee, deployer and curators anvil's dev
+accounts #5, #1 and #3; the count chain a local stand-in for Humanode mainnet (chain 5234, GatedPoll
+and the BiomapperGate over a stub log at the SDK's pins, as `tests/e2e/seed-count-poll.spec.ts`'s
+live-pack test sets it up). Its `measuredOn` says so (`deployment: "local-rehearsal"`, the release
+digest, `sampleFiles: false`). Content `46d7a501…cdce` (the live pack's digest), 32 steps, 29
+transactions (Curator A 15, Curator B 14); the poll file is 2,936,711 gas (gas limit 3,927,713).
 
-- Curator A: writes **44,180.5307 eHMND**, must hold **44,889.0993 eHMND** (at the poll step).
-- Curator B: writes **18,640.2495 eHMND**, must hold **18,867.2849 eHMND**.
+**Measured spread against the independent run** (the SDK owner's,
+`EFS/shots/core-cut-1213.IiDCzlxA/adoption-AVGeBEMM/run-BeXopM/gas.json`, made the same way): 168
+gas less in all, the largest step 36 gas (`projects-readme`).
 
-**What to send for the live run:** Curator A **55,225.6634 eHMND** and Curator B **23,300.3119
-eHMND** (each one's writes with the 25% margin). Before this reference the default left the poll
-out (Curator A 42,080.7395 writes, 52,600.9243 with the margin, "not counting view-poll"); the SDK
-owner's file gives 55,384.3800 and 23,300.1510. A's writes figure alone is not enough: at the poll
-step A must hold 44,889.0993. Reprice on the real release, fee and endpoints before funding: a local
-run's figures are a guide, not a funding request.
+Why not the fixture chain: the same pack on the vendored fixture's chain (`efs-fixture`, which
+registers the Files Types itself and writes a root and four sample files first: 30 admissions
+before the pack's first save, against 1) measured 177,405 gas less, with seven library steps apart
+by whole units of about 34,200 gas. A unit is two storage slots: the store's posting lists pack
+several entries to a slot, so whether an append opens a fresh slot (22,100 gas) or fills an
+existing one (5,000) depends on how long each list already is. In `catacomb-crawlers` (102,636 gas
+less on the fixture chain) the PostingStore wrote 31 slots on both chains, 13 of them fresh on the
+fixture chain and 19 on the release deployer's: six slots, 6 × 17,100 = 102,600 gas; the ledger
+(63 of 65 fresh) and the bitmap store (1 of 3) wrote the same on both. The other packs' references
+in the table above were measured on fixture chains, so they may be off by such units (here 0.2%,
+well inside the 25% margin).
+
+At 715,000 gwei, as `--plan` prints them (rounded up):
+
+- Curator A: writes **44,307.4354 eHMND**, must hold **45,016.0018 eHMND** (at the poll step).
+- Curator B: writes **18,640.0694 eHMND**, must hold **18,867.1004 eHMND**.
+
+**What to send for the live run:** Curator A **55,384.2942 eHMND** and Curator B **23,300.0867
+eHMND** (each one's writes with the 25% margin). Before the live pack had a reference of its own,
+the default left the poll out (Curator A 42,080.7395 writes, 52,600.9243 with the margin, "not
+counting view-poll"). A's writes figure alone is not enough: at the poll step A must hold
+45,016.0018. Reprice on the real release, fee and endpoints before funding: a local run's figures
+are a guide, not a funding request.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.

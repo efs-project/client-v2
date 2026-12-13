@@ -278,7 +278,20 @@ export const TEST_CHAIN_IDS: ReadonlySet<number> = new Set(
 export interface GasReference {
   readonly schema: typeof GAS_SCHEMA;
   readonly content: string;
-  readonly measuredOn: { readonly chainId: number; readonly feeSchedule?: string };
+  /**
+   * The chain it was measured on, and how that chain was made (from its deployment document): a
+   * fixture chain carries sample files and registrations the release deployer does not write, and
+   * that earlier state moves a step's gas by whole fresh storage slots (2026-12-13).
+   */
+  readonly measuredOn: {
+    readonly chainId: number;
+    readonly feeSchedule?: string;
+    /** The deployment document's evidenceGrade: "local-fixture", "local-rehearsal", … */
+    readonly deployment?: string;
+    readonly releaseDigest?: string;
+    /** Whether the deployment wrote sample files before the run (a fixture chain does). */
+    readonly sampleFiles?: boolean;
+  };
   readonly steps: Readonly<
     Record<
       string,
@@ -608,6 +621,9 @@ export async function runCli(
     chain?: { feeSchedule?: string; baseFee?: { fixed?: string } };
     genesis?: { blockNumber?: number; blockHash?: string };
     activation?: { capabilities?: number };
+    evidenceGrade?: string;
+    releaseDigest?: string;
+    seed?: { sampleFiles?: boolean };
   };
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
@@ -1146,6 +1162,9 @@ export async function runCli(
       measuredOn: {
         chainId,
         ...(deployment.chain?.feeSchedule ? { feeSchedule: deployment.chain.feeSchedule } : {}),
+        ...(deployment.evidenceGrade ? { deployment: deployment.evidenceGrade } : {}),
+        ...(deployment.releaseDigest ? { releaseDigest: deployment.releaseDigest } : {}),
+        ...(deployment.seed ? { sampleFiles: deployment.seed.sampleFiles !== false } : {}),
       },
       steps: Object.fromEntries(
         seed.steps.map((s) => {
