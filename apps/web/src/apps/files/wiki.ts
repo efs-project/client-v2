@@ -664,6 +664,8 @@ export class EfsFilesWiki extends EfsElement {
     const location = this.host.location.get();
     if (location.kind !== 'realm') return text;
     const placeLink = parentLink(s.folder);
+    // The shared root has no link of its own yet (parentLink): its words, unlinked.
+    if (placeLink === undefined) return text;
     return html`<a
       class=${cls}
       href=${formatRealmRoute(location.realm, placeLink)}

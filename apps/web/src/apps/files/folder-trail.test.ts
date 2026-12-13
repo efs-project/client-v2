@@ -105,7 +105,9 @@ describe('walkTrail: the path above a folder opened by its link', () => {
       folder('x'),
       opts({ onLevel: (w: TrailWalk) => levels.push(names(w) ?? []) }),
     );
-    expect(walk?.top).toEqual({ kind: 'root' });
+    // A name at the SDK's shared root (RootRef): the walk ends there, as its own top, drawn with no
+    // link while `#/` still opens the seeded Directory (PM, 2026-12-13).
+    expect(walk?.top).toEqual({ kind: 'shared-root' });
     expect(names(walk)).toEqual(['Docs', 'Guides']);
     // The reader's own name needs no "named by"; another author's does. A partial scan isn't final.
     expect(walk?.folders[0]?.name).toEqual({ text: 'Docs', by: undefined, settled: false });
@@ -257,6 +259,11 @@ describe('rootSteps and followsDown: a root trail only when the names lead back 
   const lensFor = (f: ParentRef) =>
     ({ tag: (f as FolderRef).directory.slice(2, 4) }) as unknown as Lens;
   const signal = new AbortController().signal;
+
+  it('a walk that ended at the shared root is never steps from the root route (that opens another parent)', () => {
+    expect(rootSteps({ ...walk, top: { kind: 'shared-root' } })).toBeUndefined();
+    expect(topSteps({ ...walk, top: { kind: 'shared-root' } })).toBeUndefined();
+  });
 
   it('rootSteps: the names from the root, only for a walk that reached it named at each level', () => {
     expect(rootSteps(walk)?.map((s) => s.name)).toEqual(['Docs', 'Guides']);

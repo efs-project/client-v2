@@ -204,6 +204,8 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
     const { name, file, folder } = setting.source;
     shared.nav.rememberName(file.subject, name);
     const at = folder.kind === 'path' ? fileLink(folder, name, file.subject) : parentLink(folder);
+    // The shared root has no link of its own yet (parentLink): nothing to open.
+    if (at === undefined) return;
     host.openLink(withView(at, GOVERNANCE_VIEW.id));
   };
   // Brought into sight because the Selected item asked for it (wikiAsked): its front page's line

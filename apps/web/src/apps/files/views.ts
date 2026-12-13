@@ -187,6 +187,7 @@ export class EfsFilesView extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     switch (top.kind) {
       case 'root':
+      case 'shared-root':
       case 'home':
         return undefined;
       case 'unknown':
@@ -261,6 +262,15 @@ export class EfsFilesView extends EfsElement {
         data: true,
         link: link({ kind: 'home', address: address as never, names: [] }),
         go: () => this.host.openLink(link({ kind: 'home', address: address as never, names: [] })),
+      });
+    } else if (top?.kind === 'shared-root') {
+      // The walk ended at the SDK's shared root: its word, with no link (the root route still
+      // opens the seeded Directory, a different parent). A crumb with no `go` is drawn as words.
+      const drive = this.host.drives.get().find((d) => d.inView);
+      crumbs.push({
+        name: drive?.label ?? t('files.location.root'),
+        data: drive !== undefined,
+        go: undefined,
       });
     } else {
       // The root: the drive in view, named by its network's label.

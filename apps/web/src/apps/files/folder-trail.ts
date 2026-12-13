@@ -56,6 +56,12 @@ export interface TrailFolder {
 /** Where the walk ended, above its topmost folder. */
 export type TrailTop =
   | { readonly kind: 'root' }
+  /**
+   * The topmost folder is named at the SDK's shared root (RootRef, sdk-v2 eb9f626). Shown as the
+   * root's word with NO link: the app's root route (`#/`) still opens the deployment's seeded
+   * Directory, a different parent, until `#/` becomes the shared root (the folder work).
+   */
+  | { readonly kind: 'shared-root' }
   | { readonly kind: 'home'; readonly address: string }
   /** Nobody names the topmost folder, or the cap was reached: the folders above aren't known. */
   | { readonly kind: 'unknown' }
@@ -159,8 +165,8 @@ export async function walkTrail(
     if (parent.kind === 'home') return shown({ kind: 'home', address: lower(parent.address) });
     // A folder named in a shared path: the trail doesn't walk paths yet, so what's above is unknown.
     if (parent.kind === 'path') return shown({ kind: 'unknown' });
-    // A name at the shared root (sdk-v2 eb9f626's RootRef) ends the walk at the root too.
-    if (parent.kind === 'root') return shown({ kind: 'root' });
+    // A name at the shared root (sdk-v2 eb9f626's RootRef): the walk ends there, shown unlinked.
+    if (parent.kind === 'root') return shown({ kind: 'shared-root' });
     const up = lower(parent.directory);
     if (up === root) return shown({ kind: 'root' });
     if (seen.has(up)) return shown({ kind: 'loop' });

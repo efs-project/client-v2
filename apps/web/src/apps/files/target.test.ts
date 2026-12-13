@@ -5,6 +5,7 @@ import {
   fileLensOf,
   followMove,
   linkState,
+  parentLink,
   placeLink,
   readableLink,
   sameLink,
@@ -348,5 +349,20 @@ describe('addressLinkLine: what Entries says under an address with names below i
     expect(followMove(at('humanode/renamed.md'), SUBJECT, renamed, true)).toBeUndefined();
     expect(followMove(at(object), SUBJECT, renamed, true)).toBeUndefined();
     expect(followMove(at('humanode/'), SUBJECT, renamed, true)).toBeUndefined();
+  });
+});
+
+describe('parentLink: a parent with no link of its own (PM 2026-12-13)', () => {
+  it('the shared root (RootRef) has none: `#/` still opens the seeded Directory, another parent', () => {
+    expect(parentLink({ kind: 'root' } as never)).toBeUndefined();
+  });
+  it('a folder keeps its object link, an address its home link', () => {
+    expect(parentLink({ kind: 'folder', directory: SUBJECT } as never)).toBe(
+      link({ kind: 'object', subject: SUBJECT }),
+    );
+    const address = `0x${'12'.repeat(20)}` as const;
+    expect(parentLink({ kind: 'home', address } as never)).toBe(
+      link({ kind: 'home', address, names: [] }),
+    );
   });
 });
