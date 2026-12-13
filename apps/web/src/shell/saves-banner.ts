@@ -19,7 +19,9 @@ import { EfsElement, html, live, nothing, repeat } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { pressedOnce } from '../ui/press-once.ts';
+import { tRich } from '../ui/rich.ts';
 import { txHashLine } from '../ui/tx-hash.ts';
+import { labelParts, labelText } from '../ui/visible-text.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
@@ -137,7 +139,7 @@ export function describeSave(
   if (wait) return t(wait.id, wait.values);
   // Saved, and what: the name its effect gives, when it has one ("Saved hello.txt").
   const name = outcome.kind === 'saved' ? savedName(p.effect) : undefined;
-  if (name !== undefined) return t('save.savedName', { name });
+  if (name !== undefined) return t('save.savedName', { name: labelText(name) });
   return t(
     saveMessage(outcome),
     saveValues(outcome, shortAccount, (id) => chainName(network, id, t), translator.locale),
@@ -867,7 +869,7 @@ export class EfsSavesBanner extends EfsElement {
       })),
       ...elsewhereLines(this.saves.elsewhere.get(), this.drives ?? []).map((line) => ({
         key: `elsewhere:${line.id}`,
-        words: t('saves.elsewhere', { count: line.open, chain: line.label }),
+        words: t('saves.elsewhere', { count: line.open, chain: labelText(line.label) }),
         view: this.#elsewhere(line, t),
       })),
     ];
@@ -983,7 +985,9 @@ export class EfsSavesBanner extends EfsElement {
       <div class="efs-save-row">
         <div class="efs-save-text">
           <p class="efs-save-message">
-            <a href=${line.route}>${t('saves.elsewhere', { count: line.open, chain: line.label })}</a>
+            <a href=${line.route}
+              >${tRich(t, 'saves.elsewhere', { count: line.open, chain: labelParts(line.label) })}</a
+            >
           </p>
         </div>
         <div class="efs-save-actions"></div>

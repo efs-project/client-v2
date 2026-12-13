@@ -1728,7 +1728,11 @@ export class EfsFolderSave extends EfsElement {
           ? [new URL(locator).host]
           : [];
     return html`<div class="wa-stack wa-gap-s efs-link">
-        <p>${t(ask.kind === 'location' ? 'files.location.intro' : 'files.link.intro', { name })}</p>
+        <p>
+          ${tRich(t, ask.kind === 'location' ? 'files.location.intro' : 'files.link.intro', {
+            name: labelParts(name),
+          })}
+        </p>
         ${
           reached
             ? html`<p class="efs-quiet efs-swarm-reached">
@@ -3127,13 +3131,14 @@ export class EfsFolderSave extends EfsElement {
       <p class="efs-upload-type">
         ${
           r.mediaType
-            ? t(
+            ? tRich(
+                t,
                 isUpload(ask) && ask.typeFrom === 'signature'
                   ? 'files.upload.typeSignature'
                   : isUpload(ask) && ask.typeFrom === 'browser'
                     ? 'files.upload.typeBrowser'
                     : 'files.upload.typeText',
-                { type: r.mediaType },
+                { type: labelParts(r.mediaType) },
               )
             : t('files.upload.typeUnknown')
         }
@@ -3368,11 +3373,12 @@ export class EfsFolderSave extends EfsElement {
           <p class="efs-upload-type">
             ${
               r.mediaType
-                ? t(
+                ? tRich(
+                    t,
                     isUpload(ask) && ask.typeFrom === 'signature'
                       ? 'files.upload.typeSignature'
                       : 'files.upload.typeText',
-                    { type: r.mediaType },
+                    { type: labelParts(r.mediaType) },
                   )
                 : t('files.upload.typeUnknown')
             }
@@ -3423,11 +3429,12 @@ export class EfsFolderSave extends EfsElement {
           <p class="efs-upload-type">
             ${
               r.mediaType
-                ? t(
+                ? tRich(
+                    t,
                     ask.kind === 'upload' && ask.typeFrom === 'signature'
                       ? 'files.upload.typeSignature'
                       : 'files.upload.typeText',
-                    { type: r.mediaType },
+                    { type: labelParts(r.mediaType) },
                   )
                 : t('files.upload.typeUnknown')
             }
@@ -3734,10 +3741,10 @@ export class EfsFolderSave extends EfsElement {
               ${s.refused.map(
                 (r) =>
                   html`<p>
-                    ${t(refusalMessage(r.code), {
+                    ${tRich(t, refusalMessage(r.code), {
                       code: r.code,
-                      name: r.name,
-                      author: r.author ? this.#who(r.author) : '—',
+                      name: labelParts(r.name),
+                      author: r.author ? labelParts(this.#who(r.author)) : '—',
                     })}
                   </p>`,
               )}

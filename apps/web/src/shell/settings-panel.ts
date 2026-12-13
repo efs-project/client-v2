@@ -26,7 +26,7 @@ import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, MessageValues, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { tRich } from '../ui/rich.ts';
-import { labelParts } from '../ui/visible-text.ts';
+import { labelParts, labelText } from '../ui/visible-text.ts';
 import { RULE_MESSAGES } from './endpoint-list.ts';
 import type { OsState } from './os-state.ts';
 import { readFloorReset } from './read-floor.ts';
@@ -366,7 +366,7 @@ export class EfsSettingsPanel extends EfsElement {
       ${
         definition
           ? html`<h4 class="efs-network-heading">
-              ${t('settings.network.inView', { network: definition.label })}
+              ${tRich(t, 'settings.network.inView', { network: labelParts(definition.label) })}
             </h4>`
           : nothing
       }
@@ -435,7 +435,7 @@ export class EfsSettingsPanel extends EfsElement {
           data-chain=${n.chainId}
           .endpoints=${overrides[n.id]?.rpcs ?? n.rpcs}
           .kind=${'rpc'}
-          .heading=${t('settings.network.countRpcs', { network: n.label, chain: String(n.chainId) })}
+          .heading=${t('settings.network.countRpcs', { network: labelText(n.label), chain: String(n.chainId) })}
           .customized=${overrides[n.id]?.rpcs !== undefined}
           .disabled=${readOnly}
           .translator=${this.translator}

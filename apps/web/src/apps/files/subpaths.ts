@@ -152,7 +152,7 @@ export class EfsFilesSubpaths extends EfsElement {
                     @click=${() => row.word && open(row.word)}
                   >
                     ${appIcon('folder')}
-                    <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+                    <span class="efs-entry-name" translate="no" dir="auto">${/* safe-text: shown parts (visible or tRich), above */ label}</span>
                   </button>`
                 : html`<span class="efs-entry-open">
                     ${appIcon('folder')}

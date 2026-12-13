@@ -15,6 +15,7 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { html, nothing } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
+import { freeParts, labelParts } from '../../ui/visible-text.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
 import { PollCounts } from './poll-counts.ts';
 import type { SettingOutcome } from './poll-model.ts';
@@ -119,10 +120,11 @@ export interface ThumbnailContext {
 /**
  * An item's title, as its rows and the Selected item's heading show it: a poll's is its question, a
  * file's its name. `pending` while the type still reads it: the caller reserves its line (never the
- * name first and the title a moment later).
+ * name first and the title a moment later). `kind` says which rule draws it (ui/visible-text.ts): a
+ * name (labelParts) or a person's free text, such as a poll's question (freeParts).
  */
 export type ItemTitle =
-  | { readonly status: 'ready'; readonly text: string }
+  | { readonly status: 'ready'; readonly text: string; readonly kind: 'name' | 'text' }
   | { readonly status: 'pending' };
 
 /** What a type finds an entry's title with, beyond its row. */
@@ -131,10 +133,15 @@ export interface TitleContext {
   readonly services?: PlaceServices;
 }
 
+/** A ready title as shown: by its kind's rule (a name's or free text's), never guessed. */
+export const titleParts = (title: { readonly text: string; readonly kind: 'name' | 'text' }) =>
+  title.kind === 'text' ? freeParts(title.text) : labelParts(title.text);
+
 /** The entry's own name as its title: every type's until it has a better one. */
 export const nameTitle = (entry: DataEntry): ItemTitle => ({
   status: 'ready',
   text: entry.row.name,
+  kind: 'name',
 });
 
 export interface DataType {
@@ -196,7 +203,7 @@ export const POLL_TYPE: DataType = {
     if (!ctx.services || file?.kind !== 'file') return nameTitle(entry);
     const counts = ctx.services.service('poll-counts', (scope) => new PollCounts(scope));
     const question = counts.questionOf(file.subject);
-    if (question !== undefined) return { status: 'ready', text: question };
+    if (question !== undefined) return { status: 'ready', text: question, kind: 'text' };
     return counts.failed(file.subject) ? nameTitle(entry) : { status: 'pending' };
   },
   // Its own row (poll-row.ts): the question, what it sets and the votes, the leader, who can vote

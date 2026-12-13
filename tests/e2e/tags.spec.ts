@@ -253,14 +253,14 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     // Each hidden code point is its own pill element (read as "hidden character U+202E").
     const pills = invalid.locator('bdi.efs-bad-word .efs-hidden-char');
     await expect(pills).toHaveCount(2);
-    await expect(pills.first()).toHaveText('U+202E');
+    await expect(pills.first()).toHaveText('[U+202E]');
     // MF2 isolates the argument, so the name is matched by pattern.
     await expect(pills.first()).toHaveAttribute('aria-label', /^hidden character\W+U\+202E\W*$/);
-    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('aU+202EbU+200Dc');
+    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('a[U+202E]b[U+200D]c');
     const said = (await invalid.locator('p').textContent()) ?? '';
     expect(said).not.toMatch(/[\u202E\u200D]/);
     expect(said.replace(/\s+/g, ' ').trim()).toBe(
-      "This link names a tag with a word the network doesn't accept: aU+202EbU+200Dc (this app's rule for tag words refused it)",
+      "This link names a tag with a word the network doesn't accept: a[U+202E]b[U+200D]c (this app's rule for tag words refused it)",
     );
     // Never a word page for a word the chain can't hold.
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
@@ -584,7 +584,7 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
     // A word with a bidi override is refused, and the override is one pill, never applied.
     await fillTagPath(d, 'a\u202Eb');
     await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveCount(1);
-    await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveText('U+202E');
+    await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveText('[U+202E]');
     await expect(d.locator('wa-button.efs-tag-review')).toHaveAttribute('disabled', '');
     // École folds to école: saved as such (the tag text rule is ruled; nothing waits on it now).
     await fillTagPath(d, 'École');

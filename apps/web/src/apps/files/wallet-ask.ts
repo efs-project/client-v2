@@ -7,6 +7,7 @@
 import type { AppHost } from '../../shell/apps.ts';
 import { networkName } from '../../shell/network-state.ts';
 import type { Translator } from '../../ui/i18n.ts';
+import { labelText } from '../../ui/visible-text.ts';
 
 export interface WalletAsk {
   /** True when the wallet is connected but on another network than the files network. */
@@ -22,7 +23,8 @@ export interface WalletAsk {
 export function walletAsk(host: AppHost, t: Translator['t']): WalletAsk {
   const a = host.saving.availability.get();
   if (a.status === 'WRONG_CHAIN') {
-    const network = networkName(host.network.get()) ?? '';
+    // Plain strings (a line and a button's words): the name in its bracket form.
+    const network = labelText(networkName(host.network.get()) ?? '');
     return {
       wrongChain: true,
       message: t('files.edit.wrongNetwork', { network }),

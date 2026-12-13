@@ -53,8 +53,9 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { person } from '../../ui/person-element.ts';
+import { shownValues, tRich } from '../../ui/rich.ts';
 import { shortHash, txHashLine } from '../../ui/tx-hash.ts';
-import { labelParts, visible } from '../../ui/visible-text.ts';
+import { freeParts, labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
@@ -1191,7 +1192,7 @@ export class EfsFilesPoll extends EfsElement {
     // the folder's words; any other's names its file.
     const named = this.decides === undefined || settingPoll(this.decides).notices === 'named';
     const notice = pollNotice(v, named ? this.name : undefined);
-    const line = t(notice.id, notice.values);
+    const line = tRich(t, notice.id, shownValues(notice.values, labelParts));
     switch (v.phase) {
       case 'reading':
         return html`<p class="efs-quiet efs-poll-reading" role="status">
@@ -1312,9 +1313,10 @@ export class EfsFilesPoll extends EfsElement {
           ? html`<p class="efs-quiet efs-poll-not-deployed">
               ${
                 counted
-                  ? t('files.poll.notDeployed', {
-                      network:
+                  ? tRich(t, 'files.poll.notDeployed', {
+                      network: labelParts(
                         'network' in counted.values ? counted.values.network : counted.values.chain,
+                      ),
                     })
                   : t('files.poll.notDeployedHere')
               }
@@ -1329,7 +1331,7 @@ export class EfsFilesPoll extends EfsElement {
       <div class="wa-stack wa-gap-2xs efs-poll-head">
         <div class="efs-poll-title-row">
           <h3 class="efs-poll-title" id=${this.#titleId} tabindex="-1">
-            <span translate="no" dir="auto">${visible(labelParts(poll.poll.question), t)}</span>
+            <span translate="no" dir="auto">${visible(freeParts(poll.poll.question), t)}</span>
           </h3>
           ${this.#mark(copy, t, 'efs-poll-mark-result efs-trusted')}
         </div>
@@ -1407,7 +1409,7 @@ export class EfsFilesPoll extends EfsElement {
                 @click=${(event: Event) => void this.#plan(poll, c.index, event.currentTarget)}
                 >${t(myChoice === undefined ? 'files.poll.vote' : 'files.poll.change')}<span
                   class="wa-visually-hidden"
-                  >${t('files.poll.voteFor', { label: c.label })}</span
+                  >${tRich(t, 'files.poll.voteFor', { label: freeParts(c.label) })}</span
                 >${this.#mark(copy, t, 'efs-poll-mark-button')}</wa-button
               >`,
             }
@@ -1454,11 +1456,14 @@ export class EfsFilesPoll extends EfsElement {
     const facts = pollFacts(poll.gate, this.decides);
     const sentence = gateSentence(poll.gate);
     const who = this.nameOf ? askedBy(poll.author, this.shownBy, this.nameOf) : undefined;
+    const filesNetwork = this.#filesNetworkLabel();
     const where = counted
       ? 'network' in counted.values
-        ? counted.values.network
-        : t('files.poll.about.chain', { chain: counted.values.chain })
-      : (this.#filesNetworkLabel() ?? t('files.poll.about.here'));
+        ? visible(labelParts(counted.values.network), t)
+        : tRich(t, 'files.poll.about.chain', { chain: labelParts(counted.values.chain) })
+      : filesNetwork !== undefined
+        ? visible(labelParts(filesNetwork), t)
+        : t('files.poll.about.here');
     return html`<wa-details class="efs-section efs-poll-about" appearance="plain" icon-placement="start">
       <span slot="summary">${t('files.poll.about.title')}</span>
       <div class="efs-poll-facts-box">
@@ -1502,13 +1507,13 @@ export class EfsFilesPoll extends EfsElement {
               : nothing
           }
           <dt>${t('files.poll.facts.counted')}</dt>
-          <dd class="efs-poll-counted"><span translate="no" dir="auto">${where}</span></dd>
+          <dd class="efs-poll-counted"><span translate="no" dir="auto">${/* safe-text: shown parts or our own words, above */ where}</span></dd>
           <dt>${t('files.poll.facts.standing')}</dt>
           <dd class="efs-poll-standing">${t(facts.standing)}</dd>
           ${
             this.name
               ? html`<dt>${t('files.poll.facts.saved')}</dt>
-                  <dd class="efs-poll-saved"><span translate="no" dir="auto">${this.name}</span></dd>`
+                  <dd class="efs-poll-saved"><span translate="no" dir="auto">${visible(labelParts(this.name), t)}</span></dd>`
               : nothing
           }
           ${
@@ -1579,7 +1584,7 @@ export class EfsFilesPoll extends EfsElement {
     // Plainly, before any click: the wallet is on another network than the one this poll counts on.
     const away =
       elsewhere && connected && connected.chainId !== elsewhere.chainId
-        ? html`<p class="efs-poll-elsewhere">${t('files.poll.elsewhere', { network: elsewhere.network })}</p>`
+        ? html`<p class="efs-poll-elsewhere">${tRich(t, 'files.poll.elsewhere', { network: labelParts(elsewhere.network) })}</p>`
         : nothing;
     // The person's vote is a word on its row ("Your vote"); this line says only what stands in
     // their way (the gate refuses them, or couldn't be asked) and what "Check again" found.
@@ -1644,7 +1649,7 @@ export class EfsFilesPoll extends EfsElement {
       </p>`;
     if (action.phase === 'switching')
       return html`<p class="efs-quiet efs-poll-busy" role="status">
-        <wa-spinner></wa-spinner> ${t('files.poll.switching', { network: action.network })}
+        <wa-spinner></wa-spinner> ${tRich(t, 'files.poll.switching', { network: labelParts(action.network) })}
       </p>`;
     if (action.phase !== 'said' && !locked) return nothing;
     const effect =
@@ -1705,12 +1710,12 @@ export class EfsFilesPoll extends EfsElement {
             const asked =
               choice === 'retract'
                 ? t('files.poll.claim.askedRetract')
-                : t('files.poll.claim.asked', { label: labelOf(choice) });
+                : tRich(t, 'files.poll.claim.asked', { label: freeParts(labelOf(choice)) });
             const now =
               mine === undefined
                 ? undefined
                 : mine.vote.voted
-                  ? t('files.poll.claim.chainVote', { label: mine.vote.label })
+                  ? tRich(t, 'files.poll.claim.chainVote', { label: freeParts(mine.vote.label) })
                   : t('files.poll.claim.chainNone');
             return html`<p class="efs-poll-claim-asked">${asked}</p>
               ${now ? html`<p class="efs-poll-claim-chain">${now}</p>` : nothing}`;
@@ -1733,7 +1738,7 @@ export class EfsFilesPoll extends EfsElement {
                     : ''
               }
             >
-              ${t(message, action.phase === 'said' ? action.values : undefined)}
+              ${tRich(t, message, shownValues(action.phase === 'said' ? action.values : undefined, freeParts))}
             </p>
             ${
               claimShown && !claimSaid
@@ -1760,9 +1765,9 @@ export class EfsFilesPoll extends EfsElement {
                             class="efs-link-button efs-poll-effect-show"
                             @click=${() => show()}
                           >
-                            ${t(effect.id, effect.values)}
+                            ${tRich(t, effect.id, shownValues(effect.values, labelParts))}
                           </button>`
-                        : t(effect.id, effect.values)
+                        : tRich(t, effect.id, shownValues(effect.values, labelParts))
                     }
                   </p>`
                 : nothing
@@ -2123,8 +2128,8 @@ export class EfsFilesPoll extends EfsElement {
                     ${
                       target.choice === 'retract'
                         ? t('files.poll.recover.askedRetract', { when: when ?? '' })
-                        : t('files.poll.recover.asked', {
-                            label: label(target.choice),
+                        : tRich(t, 'files.poll.recover.asked', {
+                            label: freeParts(label(target.choice)),
                             when: when ?? '',
                           })
                     }
@@ -2181,7 +2186,7 @@ export class EfsFilesPoll extends EfsElement {
     const costLine = symbol
       ? t('files.poll.review.cost', { ...cost, symbol })
       : elsewhere
-        ? t('files.poll.review.costOn', { ...cost, network: elsewhere.network })
+        ? tRich(t, 'files.poll.review.costOn', { ...cost, network: labelParts(elsewhere.network) })
         : t('files.poll.review.costNoSymbol', cost);
     // Votes are public: said before the wallet is asked, by the network the vote is sent to (the
     // count network's when elsewhere, else the one in view).
@@ -2189,14 +2194,14 @@ export class EfsFilesPoll extends EfsElement {
       elsewhere?.network ?? ('network' in n ? n.network.definition.label : undefined);
     const retract = planned.result.plan.action === 'retract';
     const publicLine = recordedOn
-      ? t(retract ? 'files.poll.review.publicRetract' : 'files.poll.review.public', {
-          network: recordedOn,
+      ? tRich(t, retract ? 'files.poll.review.publicRetract' : 'files.poll.review.public', {
+          network: labelParts(recordedOn),
         })
       : t(retract ? 'files.poll.review.publicRetractHere' : 'files.poll.review.publicHere');
     const asks = !switchFirst
       ? t('files.poll.review.once')
       : elsewhere?.add
-        ? t('files.poll.review.twiceOrAdd', { network: elsewhere.network })
+        ? tRich(t, 'files.poll.review.twiceOrAdd', { network: labelParts(elsewhere.network) })
         : t('files.poll.review.twice');
     return html`<wa-dialog
       class="efs-poll-review"
@@ -2215,14 +2220,14 @@ export class EfsFilesPoll extends EfsElement {
       }}
     >
       <div class="wa-stack wa-gap-s">
-        ${what ? html`<p class="efs-poll-review-what">${t(what.id, what.values)}</p>` : nothing}
+        ${what ? html`<p class="efs-poll-review-what">${tRich(t, what.id, shownValues(what.values, freeParts))}</p>` : nothing}
         <p class="efs-poll-review-gate">${this.#mark(copy, t, 'efs-poll-mark-review')} ${t(copy.line)}</p>
         <p class="efs-poll-review-public">${publicLine}</p>
         <p class="efs-poll-cost">${this.#mod && onHumanodeMainnet(this.#mod.BIOMAPPER_CHAINS, planned.result.plan.chainId) ? html`<strong>${t('files.poll.review.humanode')}</strong> ` : nothing}${costLine}</p>
         ${
           switchFirst && elsewhere
             ? html`<p class="efs-poll-review-switch">
-                ${t('files.poll.review.switchFirst', { network: elsewhere.network })}
+                ${tRich(t, 'files.poll.review.switchFirst', { network: labelParts(elsewhere.network) })}
               </p>`
             : nothing
         }

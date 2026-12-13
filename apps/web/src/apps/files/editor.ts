@@ -61,7 +61,9 @@ import { fileSizeExact } from '../../ui/file-size.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
+import { tRich } from '../../ui/rich.ts';
 import { txHashLine } from '../../ui/tx-hash.ts';
+import { labelParts } from '../../ui/visible-text.ts';
 import { approvalsLine } from './approvals.ts';
 import { attachNotice } from './attach-notice.ts';
 import { newFileKey } from './compose.ts';
@@ -859,7 +861,7 @@ export class EfsFileEditor extends EfsElement {
       <span slot="icon">${appIcon('wallet')}</span>
       <div class="wa-split wa-gap-s">
         <p>
-          ${a.status === 'WRONG_CHAIN' ? t('files.edit.wrongNetwork', { network: label }) : t('files.edit.needsWallet')}
+          ${a.status === 'WRONG_CHAIN' ? tRich(t, 'files.edit.wrongNetwork', { network: labelParts(label) }) : t('files.edit.needsWallet')}
         </p>
         <wa-button size="s" variant="brand" class="efs-edit-connect" @click=${() => this.host.saving.requestWallet()}
           >${t(a.status === 'WRONG_CHAIN' ? 'files.edit.openWallet' : 'files.edit.connect')}</wa-button
@@ -979,19 +981,26 @@ export class EfsFileEditor extends EfsElement {
             : html`<wa-callout variant="warning" class="efs-review-not-visible">
                 <span slot="icon">${appIcon('triangle-exclamation')}</span>
                 <p>
-                  ${t('review.notVisible', { author: authorLabel(this.efs, author, undefined, this.host.names.get()) })}
+                  ${tRich(t, 'review.notVisible', {
+                    author: labelParts(
+                      authorLabel(this.efs, author, undefined, this.host.names.get()),
+                    ),
+                  })}
                 </p>
               </wa-callout>`
         }
         ${
           r.kind === 'efs.createFileReview'
             ? html`<p class="efs-new-review">
-                ${t('files.new.review', { name: r.name, folder: this.create?.folderName ?? '' })}
+                ${tRich(t, 'files.new.review', {
+                  name: labelParts(r.name),
+                  folder: labelParts(this.create?.folderName ?? ''),
+                })}
                 ${
                   this.create?.newPath
                     ? html`<span class="efs-review-new-path">
-                        ${t('files.path.registers', {
-                          path: pathShown(this.create.folder) ?? this.create.folderName,
+                        ${tRich(t, 'files.path.registers', {
+                          path: labelParts(pathShown(this.create.folder) ?? this.create.folderName),
                         })}
                       </span>`
                     : nothing
@@ -1248,7 +1257,7 @@ export class EfsFileEditor extends EfsElement {
             ${s.refused.map(
               (r) =>
                 html`<p role="alert">
-                  ${t(refusalMessage(r.code), { code: r.code, name: r.name, author: '—' })}
+                  ${tRich(t, refusalMessage(r.code), { code: r.code, name: labelParts(r.name), author: '—' })}
                 </p>`,
             )}
           </div></wa-callout
@@ -1267,11 +1276,16 @@ export class EfsFileEditor extends EfsElement {
     if (this.#parsed?.text !== text) this.#parsed = { text, blocks: parseMarkdown(text) };
     return html`<section class="wa-stack wa-gap-2xs" aria-label=${t('files.edit.formattedLabel')}>
       <div class="efs-readme-body efs-preview-markdown efs-edit-preview" translate="no" dir="auto">
-        ${renderMarkdown(this.#parsed.blocks, (href) => {
-          // Only links that open apart (https:): an EFS link here would leave the editor.
-          const to = resolveMarkdownLink(this.host, href);
-          return to?.kind === 'external' ? to : undefined;
-        })}
+        ${
+          /* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(
+            this.#parsed.blocks,
+            (href) => {
+              // Only links that open apart (https:): an EFS link here would leave the editor.
+              const to = resolveMarkdownLink(this.host, href);
+              return to?.kind === 'external' ? to : undefined;
+            },
+          )
+        }
       </div>
     </section>`;
   }
@@ -1383,7 +1397,7 @@ export class EfsFileEditor extends EfsElement {
       value === '' || !check || check.status === 'VALID'
         ? undefined
         : t(check.status === 'INVALID' ? nameRuleMessage(check.rule) : 'files.name.rule.character');
-    return html`<p class="efs-new-where">${t('files.new.where', { folder: c.folderName })}</p>
+    return html`<p class="efs-new-where">${tRich(t, 'files.new.where', { folder: labelParts(c.folderName) })}</p>
       <wa-input
         class="efs-new-name"
         label=${t('files.name.label')}

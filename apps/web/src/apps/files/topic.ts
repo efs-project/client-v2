@@ -37,7 +37,7 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
-import { labelParts, type VisibleParts, visible } from '../../ui/visible-text.ts';
+import { labelParts, labelText, type VisibleParts, visible } from '../../ui/visible-text.ts';
 import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import {
@@ -144,15 +144,15 @@ export function whoLine(
   contracts?: readonly string[],
   /** The name lookup (platform/account-names.ts), names beside addresses. */
   names?: AccountNames,
-): string {
+): unknown {
   const who = rowWho(row, me, owner);
   if (!who) return '';
   switch (who.kind) {
     case 'you':
       return t('files.topic.taggedByYou');
     case 'author':
-      return t('files.topic.taggedBy', {
-        author: authorLabel(efs, who.author, contracts, names),
+      return tRich(t, 'files.topic.taggedBy', {
+        author: labelParts(authorLabel(efs, who.author, contracts, names)),
       });
     case 'public':
       return who.yes === undefined ? '' : t('files.topic.yes', { count: Number(who.yes) });
@@ -732,7 +732,7 @@ export class EfsFilesTopic extends EfsElement {
                     class="efs-entry-open"
                     @click=${() => row.word && open(row.word)}
                   >
-                    ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+                    ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${/* safe-text: shown parts (visible or tRich), above */ label}</span>
                   </button>`
                 : html`<span class="efs-entry-open">
                     ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="ltr">${label}</span>
@@ -845,8 +845,8 @@ export class EfsFilesTopic extends EfsElement {
       efs && reader && efs.lens.principalOf(reader as never).toLowerCase() === author.toLowerCase();
     return mine
       ? t('files.synonyms.saidByYou')
-      : t('files.synonyms.saidBy', {
-          who: authorLabel(efs, author, undefined, this.host.names.get()),
+      : tRich(t, 'files.synonyms.saidBy', {
+          who: labelParts(authorLabel(efs, author, undefined, this.host.names.get())),
         });
   }
 
@@ -870,7 +870,7 @@ export class EfsFilesTopic extends EfsElement {
         }
       }}
     >
-      ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+      ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${/* safe-text: shown parts (visible or tRich), above */ label}</span>
     </button>`;
   }
 
@@ -892,9 +892,10 @@ export class EfsFilesTopic extends EfsElement {
       efs.lens.principalOf(reader as never).toLowerCase() === row.author.toLowerCase();
     if (!mine || row.hops !== 1 || !row.said || this.host.saving.hosting.shared) return nothing;
     const said = row.said;
-    const shown = row.words ? pathText(row.words) : shortId(row.id);
-    const label = t(how === 'same' ? 'files.join.removeFor' : 'files.join.removeUnderFor', {
-      other: shown,
+    const message = how === 'same' ? 'files.join.removeFor' : 'files.join.removeUnderFor';
+    const label = t(message, { other: row.words ? pathText(row.words) : shortId(row.id) });
+    const shownLabel = tRich(t, message, {
+      other: row.words ? pathParts(row.words) : [shortId(row.id)],
     });
     const id = tooltipId('efs-synonym-remove', how, row.id);
     return html`<wa-button
@@ -904,7 +905,7 @@ export class EfsFilesTopic extends EfsElement {
         class="efs-synonym-remove"
         @click=${() => this.#join(place, how, said)}
         >${appIcon('xmark', label)}</wa-button
-      >${tooltip(id, label)}`;
+      >${tooltip(id, shownLabel)}`;
   }
 
   /** One related tag's row: its link, who said it, and Remove when it's yours. */
@@ -1011,7 +1012,7 @@ export class EfsFilesTopic extends EfsElement {
               ${s.words.map(
                 (w) => html`<div class="wa-stack wa-gap-3xs efs-synonym-word">
                   <p class="efs-quiet">
-                    ${t('files.synonyms.wordIs', { word: w.word })}
+                    ${tRich(t, 'files.synonyms.wordIs', { word: wordShown(w.word) })}
                   </p>
                   <ul class="efs-entries" role="list">
                     ${w.synonyms.map((x) => this.#joinRow(place, 'same', x, t))}
@@ -1133,13 +1134,13 @@ export class EfsFilesTopic extends EfsElement {
       <button
         type="button"
         class="efs-entry-open"
-        aria-label=${t('files.topic.open', { id: name ?? id })}
+        aria-label=${t('files.topic.open', { id: name ? labelText(name) : id })}
         @click=${() => openThing(this.host, this.nav, this.opened, place, row)}
       >
         ${appIcon('file')}
         ${
           name
-            ? html`<span class="efs-entry-name" translate="no" dir="auto">${name}</span>${
+            ? html`<span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(name), t)}</span>${
                 // A name nobody you trust vouched for never stands alone: its id stays beside it.
                 row.decider.kind === 'lens'
                   ? nothing
@@ -1182,7 +1183,7 @@ export class EfsFilesTopic extends EfsElement {
       case 'badWord':
         return html`<wa-callout variant="warning" class="efs-topic-bad-word">
           <span slot="icon">${appIcon('triangle-exclamation')}</span>
-          <p>${t('files.topic.badWord', { word: s.word, code: s.code })}</p>
+          <p>${tRich(t, 'files.topic.badWord', { word: wordShown(s.word), code: s.code })}</p>
           <p class="efs-quiet" translate="no">${s.rule}</p>
         </wa-callout>`;
       case 'invalid':

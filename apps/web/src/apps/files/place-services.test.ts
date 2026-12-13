@@ -45,7 +45,11 @@ describe('place services, shared by the rows and the Selected item', () => {
     const scope = createScope();
     const services = createPlaceServicesHub(scope).at(servicesKey('p', undefined, true));
     // Nothing lists it: its name.
-    expect(POLL_TYPE.title(entry, {})).toEqual({ status: 'ready', text: 'wiki.poll.json' });
+    expect(POLL_TYPE.title(entry, {})).toEqual({
+      status: 'ready',
+      text: 'wiki.poll.json',
+      kind: 'name',
+    });
     // Listed, not yet opened: held.
     expect(POLL_TYPE.title(entry, { services })).toEqual({ status: 'pending' });
     const counts = services.service<PollCounts>('poll-counts', () => {
@@ -55,12 +59,14 @@ describe('place services, shared by the rows and the Selected item', () => {
     expect(POLL_TYPE.title(entry, { services })).toEqual({
       status: 'ready',
       text: 'Which page should greet visitors?',
+      kind: 'text',
     });
     // Can't be opened: its name.
     counts.note('0xpoll', null);
     expect(POLL_TYPE.title(entry, { services })).toEqual({
       status: 'ready',
       text: 'wiki.poll.json',
+      kind: 'name',
     });
     scope.dispose();
   });

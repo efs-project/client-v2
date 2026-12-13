@@ -7,6 +7,8 @@ import type { Efs } from '@efs/sdk';
 import type { AppHost } from '../../shell/apps.ts';
 import { html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { tRich } from '../../ui/rich.ts';
+import { labelParts, labelText } from '../../ui/visible-text.ts';
 import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import { authorLabel } from './who.ts';
 
@@ -25,7 +27,8 @@ export function lensToggle(host: AppHost, efs: Efs | undefined, principal: strin
   const inView = list.includes(p);
   const t = host.translator.t.bind(host.translator);
   const name = authorLabel(efs, principal, undefined, host.names.get());
-  const label = t(inView ? 'lens.remove' : 'lens.add', { name });
+  const message = inView ? 'lens.remove' : 'lens.add';
+  const label = t(message, { name: labelText(name) });
   const id = tooltipId('lens', where, p);
   return html`<wa-button
       id=${id}
@@ -35,5 +38,5 @@ export function lensToggle(host: AppHost, efs: Efs | undefined, principal: strin
       data-in-view=${inView ? 'yes' : 'no'}
       @click=${() => void (inView ? host.lens.remove(p, name) : host.lens.add(p, name))}
       >${appIcon(inView ? 'user-minus' : 'user-plus', label)}</wa-button
-    >${tooltip(id, label)}`;
+    >${tooltip(id, tRich(t, message, { name: labelParts(name) }))}`;
 }

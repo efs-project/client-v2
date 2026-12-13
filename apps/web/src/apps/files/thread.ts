@@ -28,6 +28,8 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { person } from '../../ui/person-element.ts';
+import { tRich } from '../../ui/rich.ts';
+import { labelParts } from '../../ui/visible-text.ts';
 import { fromEveryoneMark, strangersMark } from './everyone-mark.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
 import { humanBadge, type MarkContext } from './human-mark-view.ts';
@@ -545,7 +547,7 @@ export class EfsFilesThread extends EfsElement {
             </p>`
           : nothing
       }
-      <p class="efs-quiet efs-comment-public">${t('files.thread.publicNote', { network })}</p>
+      <p class="efs-quiet efs-comment-public">${tRich(t, 'files.thread.publicNote', { network: labelParts(network) })}</p>
       <div class="wa-cluster wa-gap-xs">
         ${
           a.status === 'READY'

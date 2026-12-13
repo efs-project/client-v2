@@ -23,6 +23,8 @@ import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { shownValues, tRich } from '../../ui/rich.ts';
+import { freeText, labelParts, visible } from '../../ui/visible-text.ts';
 import { tooltip } from '../../ui/wa/tooltip.ts';
 import type { FolderAsk } from './folder-save.ts';
 import { type BiomapperModule, loadBiomapper } from './poll-model.ts';
@@ -375,7 +377,8 @@ export class EfsFilesPollStart extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     this.#said.set(
       t('files.pollStart.choice.moved', {
-        label: moved.label.trim() || t('files.pollStart.choice.which', { n: index + by + 1 }),
+        label:
+          freeText(moved.label.trim()) || t('files.pollStart.choice.which', { n: index + by + 1 }),
         n: index + by + 1,
       }),
     );
@@ -483,7 +486,7 @@ export class EfsFilesPollStart extends EfsElement {
                 ${files.map(
                   (f) =>
                     html`<wa-option value=${f.revision}
-                      ><span translate="no" dir="auto">${f.name}</span></wa-option
+                      ><span translate="no" dir="auto">${visible(labelParts(f.name), t)}</span></wa-option
                     >`,
                 )}
                 ${this.#hint(fileSaid)}
@@ -559,7 +562,7 @@ export class EfsFilesPollStart extends EfsElement {
     const questionSaid = shown(check.question);
     if (gateValue !== d.gate) queueMicrotask(() => this.#edit({ gate: gateValue }));
     return html`<div class="wa-stack wa-gap-m efs-poll-start-form">
-        <p class="efs-poll-start-intro">${t('files.pollStart.intro', { folder: ask.folderName })}</p>
+        <p class="efs-poll-start-intro">${tRich(t, 'files.pollStart.intro', { folder: labelParts(ask.folderName) })}</p>
         <wa-input
           class="efs-poll-start-question"
           label=${t('files.pollStart.question.label')}
@@ -643,7 +646,7 @@ export class EfsFilesPollStart extends EfsElement {
                   nameSaid
                     ? this.#hint(nameSaid)
                     : html`<span slot="hint"
-                        >${t('files.pollStart.name.hint', { file: pollFileName(d.name || '…') })}</span
+                        >${tRich(t, 'files.pollStart.name.hint', { file: labelParts(pollFileName(d.name || '…')) })}</span
                       >`
                 }</wa-input
               >`
@@ -665,10 +668,10 @@ export class EfsFilesPollStart extends EfsElement {
           ${gates.map((g) => {
             const who = this.#who(loaded.bio, g);
             return html`<wa-radio value=${g.key} class="efs-poll-start-gate-option"
-              >${t(who.id, who.values)}${
+              >${tRich(t, who.id, shownValues(who.values, labelParts))}${
                 g.countNetwork
-                  ? html` ${t('files.pollStart.gate.countedOn', {
-                      network: this.#networkName(loaded.bio, g),
+                  ? html` ${tRich(t, 'files.pollStart.gate.countedOn', {
+                      network: labelParts(this.#networkName(loaded.bio, g)),
                     })}`
                   : nothing
               }</wa-radio
@@ -692,14 +695,14 @@ export class EfsFilesPollStart extends EfsElement {
         ${
           scoping.phase === 'reading'
             ? html`<p class="wa-cluster wa-gap-xs" role="status">
-                <wa-spinner></wa-spinner>${t('files.pollStart.gate.reading', {
-                  network: scoping.network,
+                <wa-spinner></wa-spinner>${tRich(t, 'files.pollStart.gate.reading', {
+                  network: labelParts(scoping.network),
                 })}
               </p>`
             : scoping.phase === 'failed'
               ? html`<wa-callout variant="danger" size="small" class="efs-poll-start-scope-failed">
                   <span slot="icon">${appIcon('circle-exclamation')}</span>
-                  <p>${t('files.pollStart.gate.generationFailed', { network: scoping.network })}</p>
+                  <p>${tRich(t, 'files.pollStart.gate.generationFailed', { network: labelParts(scoping.network) })}</p>
                 </wa-callout>`
               : nothing
         }

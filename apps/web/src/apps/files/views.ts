@@ -12,7 +12,8 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
-import { visible } from '../../ui/visible-text.ts';
+import { tRich } from '../../ui/rich.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
 import { tooltip } from '../../ui/wa/tooltip.ts';
 import { shortId } from './editor.ts';
 import type { TrailName, TrailTop } from './folder-trail.ts';
@@ -266,7 +267,7 @@ export class EfsFilesView extends EfsElement {
       // The root: the drive in view, named by its network's label.
       const drive = this.host.drives.get().find((d) => d.inView);
       crumbs.push({
-        name: drive?.label ?? t('files.location.root'),
+        name: drive ? visible(labelParts(drive.label), t) : t('files.location.root'),
         data: drive !== undefined,
         link: this.#depthLink(0),
         go: () => this.#go(0),
@@ -281,7 +282,7 @@ export class EfsFilesView extends EfsElement {
         const directory = f.folder.directory;
         const by = this.#by(f.name);
         crumbs.push({
-          name: f.name?.text ?? shortId(directory),
+          name: f.name ? visible(labelParts(f.name.text), t) : shortId(directory),
           data: true,
           link: link({ kind: 'object', subject: directory as never }),
           go: () => this.host.openLink(link({ kind: 'object', subject: directory as never })),
@@ -295,7 +296,7 @@ export class EfsFilesView extends EfsElement {
       const named = i === 0 && walked ? walked.folders.at(-1)?.name : step.named;
       const by = this.#by(named);
       crumbs.push({
-        name: (step.name || named?.text) ?? shortId(step.folder.directory),
+        name: visible(labelParts((step.name || named?.text) ?? shortId(step.folder.directory)), t),
         data: true,
         link: this.#depthLink(i + 1),
         go: () => this.#go(i + 1),
@@ -327,8 +328,8 @@ export class EfsFilesView extends EfsElement {
       }${
         c.by
           ? at === last
-            ? html` <span class="efs-crumb-by">${t('files.location.namedBy', { author: c.by })}</span>`
-            : html`<span class="wa-visually-hidden">${t('files.location.namedBy', { author: c.by })}</span>`
+            ? html` <span class="efs-crumb-by">${tRich(t, 'files.location.namedBy', { author: labelParts(c.by) })}</span>`
+            : html`<span class="wa-visually-hidden">${tRich(t, 'files.location.namedBy', { author: labelParts(c.by) })}</span>`
           : nothing
       }`;
       if (c.above) {
@@ -339,7 +340,7 @@ export class EfsFilesView extends EfsElement {
           ><span class="wa-visually-hidden"> ${c.above.hidden}</span>`;
       }
       return html`<span translate=${c.data ? 'no' : nothing} dir=${c.data ? 'auto' : nothing}
-          >${c.name}</span
+          >${/* safe-text: shown parts or our own words, set where the crumb is made */ c.name}</span
         >${marks}`;
     };
     // The last crumb is the place on screen (wa-breadcrumb marks it aria-current="page"). Each
@@ -413,7 +414,7 @@ export class EfsFilesView extends EfsElement {
       c.above
         ? c.above.hidden
         : html`${c.name}${c.unsettled ? '?' : ''}${
-            c.by ? ` (${t('files.location.namedBy', { author: c.by })})` : ''
+            c.by ? html` (${tRich(t, 'files.location.namedBy', { author: labelParts(c.by) })})` : ''
           }`;
     return html`<wa-breadcrumb-item class="efs-crumb-more">
       <wa-dropdown
@@ -434,7 +435,7 @@ export class EfsFilesView extends EfsElement {
           (c, i) =>
             html`<wa-dropdown-item value=${String(from + i)} ?disabled=${!c.go}
               ><span translate=${c.above ? nothing : 'no'} dir="auto"
-                >${option(c)}</span
+                >${/* safe-text: shown parts or our own words (option) */ option(c)}</span
               ></wa-dropdown-item
             >`,
         )}
@@ -465,7 +466,7 @@ export class EfsFilesView extends EfsElement {
         (d) =>
           html`<wa-dropdown-item value=${d.id} class="efs-drive-option"
             ><span slot="icon">${appIcon(d.inView ? 'circle-check' : 'hard-drive')}</span
-            ><span translate="no" dir="auto">${d.label}</span>${
+            ><span translate="no" dir="auto">${visible(labelParts(d.label), t)}</span>${
               d.inView
                 ? html`<span class="wa-visually-hidden"> ${t('files.drives.inView')}</span>`
                 : nothing

@@ -67,8 +67,23 @@ async function violations(page: Page, selector: string): Promise<string[]> {
 /** The two control characters, each shown as its pill (named for a screen reader), in `el`. */
 async function pills(el: Locator): Promise<void> {
   const shown = el.locator('.efs-hidden-char');
-  await expect(shown).toHaveText(['U+2069', 'U+202E']);
+  await expect(shown).toHaveText(['[U+2069]', '[U+202E]']);
   await expect(shown.first()).toHaveAttribute('aria-label', /U\+2069/);
+}
+
+/**
+ * What a selection of `el` copies as plain text: the pills' bracket form, never the real code
+ * points (plain-text places get the bracket form; the brackets are font-size 0 when drawn).
+ */
+async function copied(el: Locator): Promise<string> {
+  return el.evaluate((node) => {
+    const selection = getSelection();
+    if (!selection) return '';
+    selection.selectAllChildren(node);
+    const text = selection.toString();
+    selection.removeAllRanges();
+    return text;
+  });
 }
 
 /** `word` inside `el` is drawn left to right, in the order it is written. */
@@ -136,6 +151,12 @@ test("(a) a comment holding a lone PDI then an RLO: its review's own lines read 
     await expect(review).toHaveAttribute('open', '');
     await expect(review.locator('.efs-comment-review-text')).toBeVisible();
     await pills(review.locator('.efs-comment-review-text'));
+    // Selected and copied, the text comes out in its bracket form, in all three engines. (Selecting
+    // the whole quote adds the block's own line breaks around it: none in Chromium, a trailing one
+    // in WebKit, two before and one after in Firefox; so the words are compared trimmed.)
+    expect((await copied(review.locator('.efs-comment-review-text'))).trim()).toBe(
+      'x[U+2069][U+202E]y',
+    );
     // The lines after the text: what it publishes, then that it is public, with the address.
     await readsInOrder(review.locator('.efs-comment-review-publishes'), 'It publishes your text');
     await readsInOrder(review.locator('.efs-comment-review-public'), 'Your comment will be public');
@@ -209,6 +230,18 @@ test("(b) a poll whose question and choice hold a lone PDI then an RLO: its revi
     // After the choices: who can vote.
     await readsInOrder(review.locator('.efs-poll-start-facts'), 'Who can vote');
     chain.step('The review: the question, the choices, and its own lines in order');
+
+    // Outside a review: a name inside one of the app's sentences. A path naming nothing, whose last
+    // name is the escape, says so in a sentence with the name in the middle. Measured on main before
+    // the fix: ", as your Lens sees it" after the name was drawn reversed in all three engines.
+    await page.keyboard.press('Escape');
+    await expect(review).not.toHaveAttribute('open');
+    await page.goto(`./#/${encodeURIComponent(ESCAPE)}`);
+    const absent = page.locator('.efs-preview-no-path p').first();
+    await expect(absent).toContainText('Nothing named');
+    await readsInOrder(absent, 'as your Lens sees it');
+    await pills(absent);
+    chain.step('A path naming the escape: its sentence reads in order');
   } finally {
     await chain.finish();
   }

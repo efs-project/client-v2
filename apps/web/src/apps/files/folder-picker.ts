@@ -14,6 +14,8 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
+import { tRich } from '../../ui/rich.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
 import {
   continueListing,
   type FolderReads,
@@ -194,7 +196,7 @@ export class EfsFolderPicker extends EfsElement {
       owner && author === owner.toLowerCase()
         ? nothing
         : html`<span class="efs-entry-whose"
-            >${mine ? t('files.whose.yours') : t('files.whose.author', { author: authorLabel(this.efs, row.author, undefined, this.names) })}</span
+            >${mine ? t('files.whose.yours') : tRich(t, 'files.whose.author', { author: labelParts(authorLabel(this.efs, row.author, undefined, this.names)) })}</span
           >`;
     return html`<li class="efs-entry" data-kind="folder">
       <button
@@ -203,7 +205,7 @@ export class EfsFolderPicker extends EfsElement {
         ?disabled=${why !== undefined}
         @click=${() => this.#path.set([...this.#pathNow(), { folder: target, name: row.name }])}
       >
-        ${appIcon('folder')} <span class="efs-entry-name" translate="no" dir="auto">${row.name}</span>
+        ${appIcon('folder')} <span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(row.name), t)}</span>
       </button>
       <span class="efs-entry-meta efs-quiet">${whose}${why ? html`<span>${t(why)}</span>` : nothing}</span>
     </li>`;
@@ -213,18 +215,22 @@ export class EfsFolderPicker extends EfsElement {
     const t = this.translator.t.bind(this.translator);
     const crumbs = [
       { name: t('files.location.root'), depth: 0, data: false },
-      ...path.map((step, i) => ({ name: step.name, depth: i + 1, data: true })),
+      ...path.map((step, i) => ({
+        name: visible(labelParts(step.name), t),
+        depth: i + 1,
+        data: true,
+      })),
     ];
     const last = crumbs.length - 1;
     return html`<wa-breadcrumb label=${t('files.move.where')} class="efs-picker-location">
       ${crumbs.map((c) =>
         c.depth === last
           ? html`<wa-breadcrumb-item aria-current="location"
-              ><span translate=${c.data ? 'no' : nothing} dir=${c.data ? 'auto' : nothing}>${c.name}</span></wa-breadcrumb-item
+              ><span translate=${c.data ? 'no' : nothing} dir=${c.data ? 'auto' : nothing}>${/* safe-text: shown parts or our own word, above */ c.name}</span></wa-breadcrumb-item
             >`
           : html`<wa-breadcrumb-item
               @click=${() => this.#path.set(this.#pathNow().slice(0, c.depth))}
-              ><span translate=${c.data ? 'no' : nothing} dir=${c.data ? 'auto' : nothing}>${c.name}</span></wa-breadcrumb-item
+              ><span translate=${c.data ? 'no' : nothing} dir=${c.data ? 'auto' : nothing}>${/* safe-text: shown parts or our own word, above */ c.name}</span></wa-breadcrumb-item
             >`,
       )}
     </wa-breadcrumb>`;

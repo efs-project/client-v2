@@ -26,6 +26,7 @@ import { EfsElement, html, nothing, svg } from './element.ts';
 import type { Translator } from './i18n.ts';
 import { identicon, SIZE } from './identicon.ts';
 import { messageParts } from './message-parts.ts';
+import { labelParts, labelText, visible } from './visible-text.ts';
 import { tooltip } from './wa/tooltip.ts';
 
 export type PersonSize = 'inline' | 'default' | 'large';
@@ -104,7 +105,9 @@ export class EfsPerson extends EfsElement {
     // drawn where they belong, the words between them are for assistive technology only, so it
     // reads "Hal Finney, address 0x7099…79C8" once. The inline size draws no address line: there
     // it is said, not shown (the picture and the tooltip tell two same names apart).
-    const nameLine = html`<span class="efs-person-name" translate="no" dir="auto">${name ?? short}</span>`;
+    const nameLine = html`<span class="efs-person-name" translate="no" dir="auto"
+      >${/* safe-text: a name shown by its rule, else a short address */ name ? visible(labelParts(name), t) : short}</span
+    >`;
     const addressLine =
       name && lines === 'two'
         ? html`<span class="efs-person-address" translate="no" dir="ltr">${short}</span>`
@@ -130,7 +133,7 @@ export class EfsPerson extends EfsElement {
                 : html`<wa-copy-button
                       class="efs-person-copy"
                       value=${this.address}
-                      copy-label=${t('person.copy', { who: name ?? short })}
+                      copy-label=${t('person.copy', { who: name ? labelText(name) : short })}
                       success-label=${t('person.copied')}
                       error-label=${t('person.copyFailed')}
                       tooltip="none"

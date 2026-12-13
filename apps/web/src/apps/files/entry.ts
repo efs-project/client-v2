@@ -23,9 +23,9 @@ import { effect } from '../../state/effect.ts';
 import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { html, nothing, render } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
-import { labelParts, visible } from '../../ui/visible-text.ts';
+import { labelParts, labelText, visible } from '../../ui/visible-text.ts';
 import { type Composer, createComposer } from './compose.ts';
-import { type DataEntry, typeOf, typeOfName } from './data-types.ts';
+import { type DataEntry, titleParts, typeOf, typeOfName } from './data-types.ts';
 import { DATA_VIEWS, type DataViewSpec, GOVERNANCE_VIEW } from './data-views.ts';
 import type { EfsFilesDataViews } from './data-views-bar.ts';
 import { registerFilesElements } from './define.ts';
@@ -434,10 +434,10 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
               ? nothing
               : title?.status === 'ready'
                 ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
-                    ${visible(labelParts(title.text), t)}
+                    ${visible(titleParts(title), t)}
                   </h3>`
                 : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
-                    <span class="wa-visually-hidden" translate="no" dir="auto">${selected.entry.row.name}</span>
+                    <span class="wa-visually-hidden" translate="no" dir="auto">${visible(labelParts(selected.entry.row.name), t)}</span>
                   </h3>`
           }`
         : nothing,
@@ -770,7 +770,7 @@ export const entry: AppEntry = {
             const name = shared.itemName.get();
             return name === undefined
               ? undefined
-              : host.translator.t('files.selected.label', { name });
+              : host.translator.t('files.selected.label', { name: labelText(name) });
           }),
           minRem: MIN_REM.preview,
           idealRem: IDEAL_REM.preview,

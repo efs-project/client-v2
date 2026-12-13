@@ -284,7 +284,7 @@ export class EfsFileTags extends EfsElement {
       ${
         words
           ? html`<button type="button" class="efs-entry-open" @click=${open}>
-              ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+              ${appIcon('tag')} <span class="efs-entry-name" translate="no" dir="auto">${/* safe-text: shown parts (visible or tRich), above */ label}</span>
               ${
                 named && words
                   ? html`<span class="efs-quiet efs-tag-words" translate="no" dir="ltr">${visible(pathParts(words), t)}</span>`
