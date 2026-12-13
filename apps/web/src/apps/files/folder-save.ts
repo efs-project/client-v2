@@ -70,7 +70,13 @@ import { appIcon } from '../../ui/icons.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
 import { tRich } from '../../ui/rich.ts';
 import { txHashLine } from '../../ui/tx-hash.ts';
-import { labelParts, type VisibleParts } from '../../ui/visible-text.ts';
+import {
+  freeParts,
+  labelParts,
+  labelText,
+  type VisibleParts,
+  visible,
+} from '../../ui/visible-text.ts';
 import { approvalsLine } from './approvals.ts';
 import { attachNotice } from './attach-notice.ts';
 import { placeLens } from './folder-model.ts';
@@ -1367,7 +1373,7 @@ export class EfsFolderSave extends EfsElement {
         .translator=${this.host.translator}
         .stances=${false}
         .pathLabel=${t(ask.how === 'same' ? 'files.join.samePath' : 'files.join.underPath', {
-          tag: ask.tag,
+          tag: labelText(ask.tag),
         })}
         @efs-tag-change=${(event: Event) =>
           this.#tagPick.set((event as CustomEvent<TagPick>).detail)}
@@ -1469,7 +1475,7 @@ export class EfsFolderSave extends EfsElement {
   /** A tag's review: what it says, the tags it creates, that it's public, and "Not this"'s reach. */
   #tagReview(ask: Extract<FolderAsk, { kind: 'tag' }>, r: TagReview) {
     const t = this.host.translator.t.bind(this.host.translator);
-    const name = ask.names.join(', ');
+    const name = ask.names.flatMap((x, n) => [...(n > 0 ? [', '] : []), ...labelParts(x)]);
     // The words as shown (pills for hidden code points); an address as its short form.
     const path: VisibleParts =
       r.place.kind === 'topic' ? pathParts(r.place.words) : [shortAccount(r.place.address)];
@@ -1538,9 +1544,10 @@ export class EfsFolderSave extends EfsElement {
     const shown =
       ask.kind === 'comment' ? ask.shown : r.place.kind === 'topic' ? r.place.words.join('/') : '';
     const network = networkName(this.host.network.get()) ?? '';
-    return html`<p class="efs-comment-review-where">${t('files.thread.reviewWhere', { thread: shown })}</p>
+    const thread = labelParts(shown);
+    return html`<p class="efs-comment-review-where">${tRich(t, 'files.thread.reviewWhere', { thread })}</p>
       <blockquote class="efs-comment-review-text">
-        <p translate="no" dir="auto">${r.text}</p>
+        <p translate="no" dir="auto">${visible(freeParts(r.text), t)}</p>
       </blockquote>
       <p class="efs-comment-review-publishes">
         ${t(r.publishes ? 'files.thread.reviewPublishes' : 'files.thread.reviewTagsOnly', { bytes: r.bytes })}
@@ -1548,12 +1555,15 @@ export class EfsFolderSave extends EfsElement {
       ${
         r.newTopics.length > 0
           ? html`<p class="efs-comment-review-creates">
-              ${t('files.thread.reviewCreates', { thread: shown })}
+              ${tRich(t, 'files.thread.reviewCreates', { thread })}
             </p>`
           : nothing
       }
       <p class="efs-comment-review-public">
-        ${t('files.thread.publicAs', { network, account: shortAccount(this.#addressOf(r.author)) })}
+        ${tRich(t, 'files.thread.publicAs', {
+          network: labelParts(network),
+          account: shortAccount(this.#addressOf(r.author)),
+        })}
       </p>`;
   }
 
@@ -2511,7 +2521,7 @@ export class EfsFolderSave extends EfsElement {
     const canAskStamp = local && checkBatch(swarm.batch) === 'ok' && !busy;
     return html`${region(
       html`<h3 class="efs-swarm-heading" tabindex="-1">${t('files.swarm.heading')}</h3>
-        <p>${t('files.swarm.intro', { name })}</p>
+        <p>${tRich(t, 'files.swarm.intro', { name: labelParts(name) })}</p>
         <wa-callout variant="warning" size="small" class="efs-swarm-public">
           <span slot="icon">${appIcon('triangle-exclamation')}</span>
           <p>${t('files.swarm.public')}</p>
@@ -2992,7 +3002,7 @@ export class EfsFolderSave extends EfsElement {
     return html`<div class="wa-stack wa-gap-s">
         <wa-input
           class="efs-label-text"
-          label=${t('files.label.field', { tag: ask.tag, lang: ask.langName })}
+          label=${t('files.label.field', { tag: labelText(ask.tag), lang: ask.langName })}
           .value=${value}
           autofocus
           @input=${(event: Event) =>
@@ -3084,10 +3094,12 @@ export class EfsFolderSave extends EfsElement {
     return html`<p class="efs-link-says">
         ${
           r.kind === 'efs.editReview'
-            ? t('files.version.linkReview', { name: ask.kind === 'version' ? ask.listed : '' })
-            : t('files.link.review', {
-                name: r.name,
-                folder: ask.kind === 'upload' ? ask.folderName : '',
+            ? tRich(t, 'files.version.linkReview', {
+                name: labelParts(ask.kind === 'version' ? ask.listed : ''),
+              })
+            : tRich(t, 'files.link.review', {
+                name: labelParts(r.name),
+                folder: labelParts(ask.kind === 'upload' ? ask.folderName : ''),
               })
         }
       </p>
@@ -3140,7 +3152,9 @@ export class EfsFolderSave extends EfsElement {
     const request = s.phase === 'review' || s.phase === 'sending' ? s.request : undefined;
     const checked = request?.kind !== 'addLocation' || request.content.verify !== false;
     return html`<p class="efs-location-says">
-        ${t('files.location.review', { name: ask.kind === 'location' ? ask.listed : '' })}
+        ${tRich(t, 'files.location.review', {
+          name: labelParts(ask.kind === 'location' ? ask.listed : ''),
+        })}
       </p>
       <p><code translate="no" dir="ltr" class="efs-hash efs-link-where">${r.locator}</code></p>
       ${
@@ -3177,11 +3191,18 @@ export class EfsFolderSave extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const p = ask.shown;
     return html`<div class="wa-stack wa-gap-s efs-poll-start-review">
-      <p>${t('files.pollStart.review.saves', { name: r.name, folder: ask.folderName })}</p>
+      <p>
+        ${tRich(t, 'files.pollStart.review.saves', {
+          name: labelParts(r.name),
+          folder: labelParts(ask.folderName),
+        })}
+      </p>
       ${
         ask.newPath
           ? html`<p class="efs-review-new-path">
-              ${t('files.path.registers', { path: pathShown(ask.folder) ?? ask.folderName })}
+              ${tRich(t, 'files.path.registers', {
+                path: labelParts(pathShown(ask.folder) ?? ask.folderName),
+              })}
             </p>`
           : nothing
       }
@@ -3193,7 +3214,9 @@ export class EfsFolderSave extends EfsElement {
             : nothing
         }
         <dt>${t('files.pollStart.review.question')}</dt>
-        <dd class="efs-poll-start-question" translate="no" dir="auto">${p.question}</dd>
+        <dd class="efs-poll-start-question" translate="no" dir="auto">
+          ${visible(freeParts(p.question), t)}
+        </dd>
         <dt>${t('files.pollStart.review.choices')}</dt>
         <dd>
           <ol class="efs-poll-start-choices">
@@ -3202,8 +3225,11 @@ export class EfsFolderSave extends EfsElement {
                 html`<li>
                   ${
                     c.file === undefined
-                      ? html`<span translate="no" dir="auto">${c.label}</span>`
-                      : t('files.pollStart.review.choice', { label: c.label, file: c.file })
+                      ? html`<span translate="no" dir="auto">${visible(freeParts(c.label), t)}</span>`
+                      : tRich(t, 'files.pollStart.review.choice', {
+                          label: freeParts(c.label),
+                          file: labelParts(c.file),
+                        })
                   }
                 </li>`,
             )}
@@ -3211,8 +3237,18 @@ export class EfsFolderSave extends EfsElement {
         </dd>
         <dt>${t('files.pollStart.review.who')}</dt>
         <dd class="efs-poll-start-who">
-          ${t(p.who.id, p.who.values)}
-          ${p.countedOn ? html` ${t('files.pollStart.gate.countedOn', { network: p.countedOn })}` : nothing}
+          ${tRich(
+            t,
+            p.who.id,
+            Object.fromEntries(Object.entries(p.who.values).map(([k, v]) => [k, labelParts(v)])),
+          )}
+          ${
+            p.countedOn
+              ? html` ${tRich(t, 'files.pollStart.gate.countedOn', {
+                  network: labelParts(p.countedOn),
+                })}`
+              : nothing
+          }
         </dd>
       </dl>
       <p>${fileSizeExact(r.size, t)}</p>
@@ -3263,6 +3299,9 @@ export class EfsFolderSave extends EfsElement {
   #reviewLines(ask: FolderAsk, plan: Planned) {
     const t = this.host.translator.t.bind(this.host.translator);
     const r = plan.review;
+    // Names (an entry's, a folder's, an author's) go into these sentences as shown parts: their
+    // hidden code points are pills, never applied to the review's own words (safe text).
+    const who = (author: string) => labelParts(this.#who(author));
     const instead = (
       v: { shownInstead: { author: string } | null; hiddenBy?: string },
       name: string,
@@ -3270,19 +3309,31 @@ export class EfsFolderSave extends EfsElement {
       v.shownInstead
         ? html`<wa-callout variant="warning" size="small" class="efs-folder-instead">
             <span slot="icon">${appIcon('triangle-exclamation')}</span>
-            <p>${t('files.name.takenLens', { author: this.#who(v.shownInstead.author), name })}</p>
+            <p>
+              ${tRich(t, 'files.name.takenLens', {
+                author: who(v.shownInstead.author),
+                name: labelParts(name),
+              })}
+            </p>
           </wa-callout>`
         : v.hiddenBy
-          ? html`<p>${t('files.save.hiddenBy', { author: this.#who(v.hiddenBy), name })}</p>`
+          ? html`<p>
+              ${tRich(t, 'files.save.hiddenBy', { author: who(v.hiddenBy), name: labelParts(name) })}
+            </p>`
           : nothing;
     const after = (shown: { author: string } | null, name: string) =>
       html`<p class="efs-folder-after">
         ${
           shown
-            ? t('files.shownAfter.author', { author: this.#who(shown.author), name })
-            : t('files.shownAfter.none', { name })
+            ? tRich(t, 'files.shownAfter.author', {
+                author: who(shown.author),
+                name: labelParts(name),
+              })
+            : tRich(t, 'files.shownAfter.none', { name: labelParts(name) })
         }
       </p>`;
+    const entryName = (name: string) =>
+      html`<span translate="no" dir="auto">${visible(labelParts(name), t)}</span>`;
     switch (r.kind) {
       case 'efs.editReview': {
         // A new version (F1): what it replaces in this view, and the picked file's facts. Saved
@@ -3299,15 +3350,19 @@ export class EfsFolderSave extends EfsElement {
         const audience =
           owner && owner.toLowerCase() !== r.author.toLowerCase()
             ? html`<p class="efs-version-audience">
-                ${t('files.version.othersFile', {
-                  author: authorLabel(this.efs, owner, undefined, this.host.names.get()),
+                ${tRich(t, 'files.version.othersFile', {
+                  author: labelParts(
+                    authorLabel(this.efs, owner, undefined, this.host.names.get()),
+                  ),
                 })}
               </p>`
             : html`<p class="efs-version-audience">${t('review.appears')}</p>`;
         if (r.layout === 'external')
           return html`${this.#linkReview(r, ask)}${audience}${notVisible}`;
         return html`<p class="efs-version-review">
-            ${t('files.version.review', { name: ask.kind === 'version' ? ask.listed : '' })}
+            ${tRich(t, 'files.version.review', {
+              name: labelParts(ask.kind === 'version' ? ask.listed : ''),
+            })}
           </p>
           ${audience}
           ${notVisible}
@@ -3330,19 +3385,13 @@ export class EfsFolderSave extends EfsElement {
       case 'efs.adoptReview': {
         // Choosing a version (gap 1): one bind of the person's HEAD, nothing published. Whose
         // version it is, who will see it, and that it stays put when its writer edits again.
-        const name = ask.kind === 'adopt' ? ask.listed : '';
+        const name = labelParts(ask.kind === 'adopt' ? ask.listed : '');
         const back = r.revisionPublisher.toLowerCase() === r.author.toLowerCase();
-        const publisher = authorLabel(
-          this.efs,
-          r.revisionPublisher,
-          undefined,
-          this.host.names.get(),
-        );
         return html`<p class="efs-adopt-review">
             ${
               back
-                ? t('files.adopt.reviewBack', { name })
-                : t('files.adopt.review', { author: publisher, name })
+                ? tRich(t, 'files.adopt.reviewBack', { name })
+                : tRich(t, 'files.adopt.review', { author: who(r.revisionPublisher), name })
             }
           </p>
           ${
@@ -3358,12 +3407,17 @@ export class EfsFolderSave extends EfsElement {
         if (ask.kind === 'poll') return this.#pollReview(r, ask, instead(r, r.name));
         if (r.layout === 'external') return this.#linkReview(r, ask);
         return html`<p>
-            ${t('files.upload.review', { name: r.name, folder: ask.kind === 'upload' ? ask.folderName : '' })}
+            ${tRich(t, 'files.upload.review', {
+              name: labelParts(r.name),
+              folder: labelParts(ask.kind === 'upload' ? ask.folderName : ''),
+            })}
           </p>
           ${
             ask.kind === 'upload' && ask.newPath
               ? html`<p class="efs-review-new-path">
-                  ${t('files.path.registers', { path: pathShown(ask.folder) ?? ask.folderName })}
+                  ${tRich(t, 'files.path.registers', {
+                    path: labelParts(pathShown(ask.folder) ?? ask.folderName),
+                  })}
                 </p>`
               : nothing
           }
@@ -3382,7 +3436,12 @@ export class EfsFolderSave extends EfsElement {
           <p>${fileSizeExact(r.size, t)}</p>
           ${instead(r, r.name)}`;
       case 'efs.createFolderReview':
-        return html`<p>${t('files.save.createsFolder', { name: r.name, folder: ask.kind === 'createFolder' ? ask.folderName : '' })}</p>
+        return html`<p>
+            ${tRich(t, 'files.save.createsFolder', {
+              name: labelParts(r.name),
+              folder: labelParts(ask.kind === 'createFolder' ? ask.folderName : ''),
+            })}
+          </p>
           ${instead(r, r.name)}`;
       case 'efs.moveReview': {
         const m = r.moves[0];
@@ -3390,24 +3449,32 @@ export class EfsFolderSave extends EfsElement {
         if (ask.kind === 'move') {
           const folders = ask.entries.some((e) => e.moving !== undefined);
           const many = r.moves.length > 1;
+          const folder = labelParts(this.#moveLabel);
           return html`${
             many
-              ? html`<p>${t('files.move.reviewMany', { count: r.moves.length, folder: this.#moveLabel })}</p>
+              ? html`<p>${tRich(t, 'files.move.reviewMany', { count: r.moves.length, folder })}</p>
                   <ul class="efs-folder-items">
                     ${r.moves.map(
                       (x) => html`<li>
-                        <span translate="no" dir="auto">${x.from.name}</span>
+                        ${entryName(x.from.name)}
                         ${instead(x, x.to.name)} ${after(x.shownAfter, x.from.name)}
                       </li>`,
                     )}
                   </ul>`
-              : html`<p>${t('files.move.reviewLine', { name: m.from.name, folder: this.#moveLabel })}</p>
+              : html`<p>
+                    ${tRich(t, 'files.move.reviewLine', { name: labelParts(m.from.name), folder })}
+                  </p>
                   ${instead(m, m.to.name)} ${after(m.shownAfter, m.from.name)}`
           }
-            <p>${t('files.move.review', { folder: this.#moveLabel })}</p>
+            <p>${tRich(t, 'files.move.review', { folder })}</p>
             ${folders ? html`<p class="efs-quiet">${t('files.move.checkedUnderLens')}</p>` : nothing}`;
         }
-        return html`<p>${t('files.rename.review', { from: m.from.name, to: m.to.name })}</p>
+        return html`<p>
+            ${tRich(t, 'files.rename.review', {
+              from: labelParts(m.from.name),
+              to: labelParts(m.to.name),
+            })}
+          </p>
           ${instead(m, m.to.name)} ${after(m.shownAfter, m.from.name)}`;
       }
       case 'efs.removeReview': {
@@ -3421,14 +3488,16 @@ export class EfsFolderSave extends EfsElement {
                 <ul class="efs-folder-items">
                   ${r.entries.map(
                     (x) => html`<li>
-                      <span translate="no" dir="auto">${x.entry.name}</span>
+                      ${entryName(x.entry.name)}
                       ${after(x.shownAfter, x.entry.name)}
                     </li>`,
                   )}
                 </ul>
               </li>`
             : html`<li>
-                  ${t(ask.hide ? 'files.remove.blockHere' : 'files.remove.here', { name: e.entry.name })}
+                  ${tRich(t, ask.hide ? 'files.remove.blockHere' : 'files.remove.here', {
+                    name: labelParts(e.entry.name),
+                  })}
                 </li>
                 <li>${after(e.shownAfter, e.entry.name)}</li>`;
         const many = r.entries.length > 1;
@@ -3437,7 +3506,11 @@ export class EfsFolderSave extends EfsElement {
           ${
             ask.hide
               ? html`<li class="efs-folder-block-detail">
-                    ${many ? t('files.remove.blockDetailMany') : t('files.remove.blockDetail', { name: e.entry.name })}
+                    ${
+                      many
+                        ? t('files.remove.blockDetailMany')
+                        : tRich(t, 'files.remove.blockDetail', { name: labelParts(e.entry.name) })
+                    }
                   </li>
                   <li class="efs-folder-block-rule">${t('files.remove.blockAppRule')}</li>`
               : nothing
@@ -3465,16 +3538,15 @@ export class EfsFolderSave extends EfsElement {
             ? html`<p class="efs-folder-unblock">${t('files.restore.unblocks')}</p>`
             : nothing;
         if (r.entries.length === 1) {
-          return html`<p>${t('files.restore.review', { name: e.entry.name })}</p>
+          return html`<p>
+              ${tRich(t, 'files.restore.review', { name: labelParts(e.entry.name) })}
+            </p>
             ${unblocks} ${one(e)}`;
         }
         return html`<p>${t('files.restore.reviewMany', { count: r.entries.length })}</p>
           ${unblocks}
           <ul class="efs-folder-items">
-            ${r.entries.map(
-              (x) =>
-                html`<li><span translate="no" dir="auto">${x.entry.name}</span> ${one(x)}</li>`,
-            )}
+            ${r.entries.map((x) => html`<li>${entryName(x.entry.name)} ${one(x)}</li>`)}
           </ul>`;
       }
       case 'efs.tagReview':
@@ -3485,9 +3557,9 @@ export class EfsFolderSave extends EfsElement {
           ${r.entries.map(
             (x) => html`<li class="efs-hide-item">
               <p>
-                ${t('files.hide.review', {
-                  name: x.entry.name,
-                  author: this.#who(x.shownNow.author),
+                ${tRich(t, 'files.hide.review', {
+                  name: labelParts(x.entry.name),
+                  author: who(x.shownNow.author),
                 })}
               </p>
               ${after(x.shownAfter, x.entry.name)}
@@ -3541,14 +3613,16 @@ export class EfsFolderSave extends EfsElement {
         const e = r.entries[0];
         if (!e) return nothing;
         if (r.entries.length === 1) {
-          return html`<p>${t('files.unhide.review', { name: e.entry.name })}</p>
+          return html`<p>
+              ${tRich(t, 'files.unhide.review', { name: labelParts(e.entry.name) })}
+            </p>
             ${after(e.shownAfter, e.entry.name)}`;
         }
         return html`<p>${t('files.unhide.reviewMany', { count: r.entries.length })}</p>
           <ul class="efs-folder-items">
             ${r.entries.map(
               (x) => html`<li>
-                <span translate="no" dir="auto">${x.entry.name}</span>
+                ${entryName(x.entry.name)}
                 ${after(x.shownAfter, x.entry.name)}
               </li>`,
             )}
@@ -3608,18 +3682,18 @@ export class EfsFolderSave extends EfsElement {
         ? many
           ? t(ask.hide ? 'files.remove.blockTitleMany' : 'files.remove.titleMany', {
               count: ask.entries.length,
-              folder: ask.folderName,
+              folder: labelText(ask.folderName),
             })
           : t(ask.hide ? 'files.remove.blockTitle' : title, {
-              name: first?.name ?? '',
-              folder: ask.folderName,
+              name: labelText(first?.name ?? ''),
+              folder: labelText(ask.folderName),
             })
         : ask?.kind === 'move'
           ? many
             ? t('files.move.titleMany', { count: ask.entries.length })
-            : t(title, { name: first?.name ?? '' })
+            : t(title, { name: labelText(first?.name ?? '') })
           : ask?.kind === 'tag'
-            ? t(title, { name: ask.names.join(', ') })
+            ? t(title, { name: ask.names.map(labelText).join(', ') })
             : ask
               ? t(title)
               : // Closed with nothing asked: no title, rather than one missing its arguments.
