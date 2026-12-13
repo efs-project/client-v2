@@ -244,28 +244,43 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await quiet(page, chain);
     chain.step('Straße/Tesla: the fold loaded on demand, folded, the canonical link shown');
 
-    // The word as the link spelled it can hold what broke the rule. A lowercase word with a bidi
-    // override and a zero-width joiner is refused by the fold (bidi-control): the characters are
-    // shown, never applied, and the sentence reads in order.
+    // The fold's never groups (sdk-v2 eb9f626, efs/fold/1 neverAction): bidi controls, invisibles
+    // and a flag's stray tag characters are REMOVED, as are joiners out of context; the chain's
+    // word grammar still refuses them (code 7), so no stored word holds one. A link spelling a
+    // bidi override and a zero-width joiner opens the word without them, and the address bar
+    // says so: the canonical link is the folded word.
     await go(page, '#/a%E2%80%AEb%E2%80%8Dc/');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/abc/');
+    // One word opens the word page (efs-files-word), its own title.
+    const wordTitle = page.locator('efs-files-word:not([hidden]) .efs-topic-title');
+    await expect(wordTitle).toHaveText(/Everything tagged with the word\W+abc\W*$/);
+    expect((await wordTitle.textContent()) ?? '').not.toMatch(/[\u202A-\u202E\u200B-\u200D]/);
+    await quiet(page, chain);
+    chain.step('a, U+202E, b, U+200D, c: the fold removes both; abc opens, and the link says abc');
+
+    // What the fold keeps and the grammar refuses: a private-use code point (code 7). The word is
+    // named as the link spelled it, so the override beside it is there too: each hidden code
+    // point is its own pill element (read as "hidden character U+202E"), never applied, and the
+    // sentence reads in order.
+    await go(page, '#/a%E2%80%AEb%EE%80%80c/');
     const invalid = preview(page).locator('.efs-preview-invalid');
     await expect(invalid).toHaveAttribute('data-rule', 'bad-word');
-    // Each hidden code point is its own pill element (read as "hidden character U+202E").
     const pills = invalid.locator('bdi.efs-bad-word .efs-hidden-char');
     await expect(pills).toHaveCount(2);
     await expect(pills.first()).toHaveText('U+202E');
+    await expect(pills.nth(1)).toHaveText('U+E000');
     // MF2 isolates the argument, so the name is matched by pattern.
     await expect(pills.first()).toHaveAttribute('aria-label', /^hidden character\W+U\+202E\W*$/);
-    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('aU+202EbU+200Dc');
+    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('aU+202EbU+E000c');
     const said = (await invalid.locator('p').textContent()) ?? '';
-    expect(said).not.toMatch(/[\u202E\u200D]/);
+    expect(said).not.toMatch(/[\u202E\uE000]/);
     expect(said.replace(/\s+/g, ' ').trim()).toBe(
-      "This link names a tag with a word the network doesn't accept: aU+202EbU+200Dc (this app's rule for tag words refused it)",
+      "This link names a tag with a word the network doesn't accept: aU+202EbU+E000c (a character a tag word can't hold)",
     );
     // Never a word page for a word the chain can't hold.
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
     await quiet(page, chain);
-    chain.step('a, U+202E, b, U+200D, c: refused by the fold, shown as U+ codes, in order');
+    chain.step('a, U+202E, b, U+E000, c: refused (code 7), shown as U+ codes, in order');
 
     // The list release's word rules (sdk-v2 59bb9fb): a word's ASCII is only a–z, 0–9, - _ and .
     // (so c++ is refused), and a word can't end with a dot or start with a hyphen.
@@ -581,10 +596,21 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
     await fillTagPath(d, 'c++');
     await expect(d.locator('.efs-tag-refused')).toContainText(/rule\W+3/);
     await expect(d.locator('wa-button.efs-tag-review')).toHaveAttribute('disabled', '');
-    // A word with a bidi override is refused, and the override is one pill, never applied.
+    // A bidi override is removed by the fold (sdk-v2 eb9f626): a\u202Eb is saved as ab, and
+    // what the picker says holds no override, so nothing in it is reordered.
     await fillTagPath(d, 'a\u202Eb');
+    await expect(d.locator('.efs-tag-folded')).toContainText(/Saved as\W+\/ab\W*$/);
+    expect((await d.locator('.efs-tag-folded').textContent()) ?? '').not.toMatch(/\u202E/);
+    await expect(d.locator('.efs-tag-refused')).toHaveCount(0);
+    await expect(d.locator('wa-button.efs-tag-review')).not.toHaveAttribute('disabled');
+    await settled(page);
+    // A private-use code point the fold keeps is refused by the grammar (code 7): one pill,
+    // never applied, and Review stays off.
+    await fillTagPath(d, 'a\u202Eb\uE000');
+    await expect(d.locator('.efs-tag-refused')).toContainText(/rule\W+7/);
     await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveCount(1);
-    await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveText('U+202E');
+    await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveText('U+E000');
+    expect((await d.locator('.efs-tag-refused').textContent()) ?? '').not.toMatch(/[\u202E\uE000]/);
     await expect(d.locator('wa-button.efs-tag-review')).toHaveAttribute('disabled', '');
     // École folds to école: saved as such (the tag text rule is ruled; nothing waits on it now).
     await fillTagPath(d, 'École');
