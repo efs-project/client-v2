@@ -51,7 +51,9 @@ default fold; PM 2026-12-09):
 
 - **A place is written with its trailing `/`**: the address bar, Copy link, the location bar's
   words, the tree, sub-path rows and every tag link the app writes (`placeLink`, the SDK's
-  `link({ kind: 'place' })`). Both forms are read.
+  `link({ kind: 'place' })`). Both forms are read. Where a place is only labelled, not linked,
+  it is its name alone: the tree's node for an opened path reads `humanode`, as a folder's reads
+  `james`, never `/humanode/` (James, 2026-12-13).
 - **A file listed at a path links by its readable name** (`fileLink`, in the Data pane and in
   the Wiki alike); a name the SDK can't write as a link falls back to
   the file's object link. Opened that way, the Preview shows the file
