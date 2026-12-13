@@ -1084,6 +1084,7 @@
   "wallet.copyAddress": "⟦Çóþý ýóúŕ áððŕéšš······⟧",
   "wallet.wallet": "⟦Ŵáļļéţ··⟧",
   "wallet.onNetwork": "⟦Ýóúŕ ŵáļļéţ íš óñ ······⟧{$network}⟦.·⟧",
+  "wallet.connectedAs": "⟦Çóññéçţéð áš ····⟧{$account}⟦.·⟧",
   "wallet.wrongNetwork": "⟦Ţĥíš þáĝé úšéš ·····⟧{$network}⟦ (çĥáíñ ···⟧{$wanted}⟦), ƀúţ ýóúŕ ŵáļļéţ íš óñ çĥáíñ ··········⟧{$actual}⟦. Šáṽíñĝ ñééðš ţĥé šáɱé ñéţŵóŕķ.··········⟧",
   "wallet.wrongNetworkShort": "⟦Ŵáļļéţ óñ á ðíƒƒéŕéñţ ñéţŵóŕķ·········⟧",
   "wallet.switch": "⟦Šŵíţçĥ ŵáļļéţ ţó ······⟧{$network}",

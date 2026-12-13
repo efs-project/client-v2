@@ -994,6 +994,11 @@ export class EfsShell extends EfsElement {
    * settled ("Your wallet lost its connection…", then "Saved · confirming") isn't said late.
    * Both regions are always in the document: one inserted with its text is not reliably read out.
    */
+  /** The wallet's one line when a new account connects from its dialog. */
+  #walletSay = (words: string): void => {
+    this.#say([{ sequenceId: 'wallet', words, urgent: false }]);
+  };
+
   #say(news: readonly News[] = []): void {
     for (const item of news) {
       this.#held.delete(item.sequenceId);
@@ -1049,6 +1054,7 @@ export class EfsShell extends EfsElement {
               .network=${this.os.network.get()}
               .hosting=${this.hosting}
               .translator=${this.translator}
+              .say=${this.#walletSay}
             ></efs-wallet>
             <efs-network-indicator
               .network=${this.os.network.get()}

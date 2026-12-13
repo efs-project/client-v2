@@ -1084,6 +1084,7 @@
   "wallet.copyAddress": "Copy your address",
   "wallet.wallet": "Wallet",
   "wallet.onNetwork": "Your wallet is on {$network}.",
+  "wallet.connectedAs": "Connected as {$account}.",
   "wallet.wrongNetwork": "This page uses {$network} (chain {$wanted}), but your wallet is on chain {$actual}. Saving needs the same network.",
   "wallet.wrongNetworkShort": "Wallet on a different network",
   "wallet.switch": "Switch wallet to {$network}",

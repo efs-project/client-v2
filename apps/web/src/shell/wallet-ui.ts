@@ -20,6 +20,7 @@ import {
   DEV_WALLET_RDNS,
   type DevChoice,
   type SwitchOutcome,
+  shortAccount,
   type WalletSession,
 } from './wallet-state.ts';
 
@@ -50,8 +51,12 @@ export class EfsWallet extends EfsElement {
   /** On a shared IPFS path gateway, Connect only explains why saving is off here. */
   declare hosting: Hosting | undefined;
   declare translator: Translator;
+  /** Says a line in the shell's polite live region (held while a modal dialog shows). */
+  declare say: ((words: string) => void) | undefined;
 
   #switchNotice = state<MessageId | undefined>(undefined);
+  /** The account connected at the last update, to see a new one arrive. */
+  #lastAccount: string | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -87,6 +92,27 @@ export class EfsWallet extends EfsElement {
       void Promise.resolve(button?.updateComplete).then(() => button?.focus());
     });
   };
+
+  /**
+   * A new account arrived (a wallet granted one, or a persona was picked) while the dialog is
+   * open: nothing more needs the person, so it closes by itself, focus goes back to the account
+   * button, and the account is said once (James, 2026-12-13: "Just let me pick a persona and get
+   * on with it"). It stays open where the wallet is on another network: that needs the person.
+   */
+  override updated(): void {
+    const s = this.wallet.state.get();
+    const account = s.status === 'CONNECTED' ? s.account.toLowerCase() : undefined;
+    const was = this.#lastAccount;
+    this.#lastAccount = account;
+    if (s.status !== 'CONNECTED' || account === was) return;
+    const dialog = this.#dialog();
+    if (!dialog?.open) return;
+    const wanted = this.#wanted();
+    if (wanted !== undefined && wanted.chainId !== s.chainId) return;
+    dialog.open = false;
+    const t = this.translator.t.bind(this.translator);
+    this.say?.(t('wallet.connectedAs', { account: this.#persona(s) ?? shortAccount(s.account) }));
+  }
 
   #connect = () => {
     this.#switchNotice.set(undefined);
