@@ -102,6 +102,16 @@ import { walletOnCountChain } from './poll-switch.ts';
 import { effectLine, type TallyChoice, tallyOf, tieLine } from './poll-tally.ts';
 import { type PollDecides, pollWords, setsNothingYet, settingPoll } from './polls.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
+import {
+  attemptId,
+  browserClaims,
+  type ClaimState,
+  type ClaimStore,
+  claimKey,
+  claimsChanged,
+  type TakeResult,
+  type VoteClaim,
+} from './vote-claim.ts';
 import { authorWho } from './who.ts';
 
 /**
@@ -127,12 +137,25 @@ interface PendingVote {
   readonly network: string | undefined;
   readonly before: number | undefined;
   readonly sending?: true;
+  /** This attempt's id in the browser's claim (vote-claim.ts): read back, that entry goes. */
+  readonly claim?: string;
 }
 const PENDING = new WeakMap<AppHost['saving'], Map<string, PendingVote>>();
 // A response may arrive after the panel that asked for it has gone away.
 const replies = new EventTarget();
 const voteKey = (chain: number, poll: string, account: string) =>
   `${chain}:${poll}:${account.toLowerCase()}`;
+
+// The browser's claims on votes in flight (vote-claim.ts): what PENDING can't cover, a reload and
+// the site's other tabs. None on a shared gateway origin (whose storage other sites share, as
+// boot/main.ts withholds `efs-wallet` there): with no store no claim can be taken, so no vote is
+// sent.
+let CLAIMS: ClaimStore | undefined;
+function claimsFor(host: AppHost): ClaimStore | undefined {
+  if (host.saving.hosting.shared) return undefined;
+  CLAIMS ??= browserClaims(window);
+  return CLAIMS;
+}
 
 /** Counts poll elements, for unique heading ids. */
 let polls = 0;
@@ -238,6 +261,12 @@ export class EfsFilesPoll extends EfsElement {
   /** A re-read was dropped for a vote in progress: done once that ends with nothing sent. */
   #rereadAfter = false;
   #recheck = state<Recheck>('idle');
+  /** Bumped when the claims change (here, or in another tab): what reads them draws again. */
+  #claimTick = state(0);
+  /** The recovery's confirm dialog is open ("Vote again anyway…"). */
+  #recovering = state(false);
+  /** "Allow another vote" pressed in the recovery's dialog: done once it has closed. */
+  #recoverConfirmed = false;
   /** A setting poll's read failed for now: the last winner is kept and shown (keepsLastWinner). */
   #stale = state(false);
   /** What the last read was for: the poll, the voter, the count RPCs and the Lens (its principals). */
@@ -274,6 +303,14 @@ export class EfsFilesPoll extends EfsElement {
     super.connectedCallback();
     this.#returns = new AbortController();
     replies.addEventListener('reply', this.#onReply, { signal: this.#returns.signal });
+    // Another tab took or cleared a claim: this one locks or unlocks at once.
+    window.addEventListener(
+      'storage',
+      (event) => {
+        if (claimsChanged(event)) this.#claimsChanged();
+      },
+      { signal: this.#returns.signal },
+    );
     onPageReturn(this.#returns.signal, this.#onReturn);
     document.addEventListener(POLL_COUNTED_EVENT, this.#onCounted);
     document.addEventListener(POLL_READ_EVENT, this.#onPanelRead);
@@ -947,9 +984,58 @@ export class EfsFilesPoll extends EfsElement {
       return;
     }
     const leaderBefore = shown.result.status === 'PRESENT' ? shown.result.winner.index : undefined;
+    // This browser's claim on the vote, taken BEFORE the wallet is asked (vote-claim.ts). If it
+    // can't be taken nothing is sent, on every chain alike: a vote without the claim can be paid
+    // for twice (a reload, or another tab, would offer it again while the wallet still holds the
+    // first). One already there (another tab's, or from before a reload) asks nothing either.
+    // Read-back evidence for this vote must be newer than the last read in which the account's vote
+    // was seen to differ from it (the fresh read just above: currentForVote checked it was still
+    // the review's "before"): a choice that already matched before the send proves nothing.
+    const seenAt =
+      fresh.phase === 'shown' && fresh.result.status === 'PRESENT'
+        ? fresh.result.basis.blockNumber
+        : 0n;
+    const floor = (seenAt > result.basis.blockNumber ? seenAt : result.basis.blockNumber) + 1n;
+    const claims = claimsFor(this.host);
+    const claimed = claimKey(plan.chainId, plan.to, plan.pollId, plan.account);
+    const claim: VoteClaim = {
+      v: 1,
+      id: attemptId((bytes) => crypto.getRandomValues(bytes)),
+      at: Date.now(),
+      status: 'asked',
+      choice: plan.action === 'retract' ? 'retract' : (plan.choice ?? -1),
+      floor: String(floor),
+    };
+    const took: TakeResult =
+      claims && (claim.choice === 'retract' || claim.choice >= 0)
+        ? await claims.take(claimed, claim)
+        : 'failed';
+    this.#claimTick.set(this.#claimTick.get() + 1);
+    if (took !== 'taken' || !still() || this.#action.get() !== checking || pending.has(key)) {
+      // Taken, but the person moved on meanwhile: nothing was asked, so this attempt's claim goes.
+      if (took === 'taken') {
+        await claims?.clear(claimed, claim.id);
+        this.#claimTick.set(this.#claimTick.get() + 1);
+      }
+      if (!still() || this.#action.get() !== checking) return;
+      this.#setAction({
+        phase: 'said',
+        message:
+          took === 'failed'
+            ? 'files.poll.claimFailed'
+            : took === 'nolock'
+              ? 'files.poll.claimNoLock'
+              : 'files.poll.claimed',
+        variant: 'warning',
+      });
+      await this.updateComplete;
+      this.#refocus();
+      return;
+    }
     this.#setAction({ phase: 'sending' });
     let outcome: SendOutcome;
     let receipt: PendingVote['receipt'];
+    let sent: VoteSendResult | undefined;
     // Ends the receipt wait when the person leaves this poll (never the wallet's prompt: the SDK
     // keeps the signal from the wallet). Once the wallet has answered, an abort is SUBMITTED with
     // the hash, never a throw (sdk-v2 9130aa8).
@@ -958,9 +1044,10 @@ export class EfsFilesPoll extends EfsElement {
     // The panel can be closed and reopened while the wallet is still answering.
     const attempt = {
       plan,
-      floor: result.basis.blockNumber + 1n,
+      floor,
       before: leaderBefore,
       network: elsewhere?.network,
+      claim: claim.id,
     };
     pending.set(key, {
       ...attempt,
@@ -974,6 +1061,7 @@ export class EfsFilesPoll extends EfsElement {
         signal: sending.signal,
         ...(elsewhere ? { count: elsewhere.reader } : {}),
       });
+      sent = r;
       if (r.status === 'COMMITTED') receipt = r;
       outcome = sendOutcome(r, plan.action, elsewhere?.network);
     } catch (error) {
@@ -987,6 +1075,17 @@ export class EfsFilesPoll extends EfsElement {
         locked: true,
       };
     }
+    // The claim follows the wallet's answer: gone when nothing was sent (NOT_SENT: refused, or the
+    // wallet was on another chain or account) or the vote was mined and changed nothing (REVERTED);
+    // marked sent, with its hash, once the wallet answered one. Anything else (no answer, a throw)
+    // leaves it asked. A counted vote's claim goes when it is read back (#reconcile). Each change
+    // applies only while the entry is still this attempt's: an answer arriving after the person's
+    // recovery, or after another tab's newer claim, changes nothing.
+    if (sent?.status === 'NOT_SENT' || sent?.status === 'REVERTED')
+      await claims?.clear(claimed, claim.id);
+    else if (sent && 'txHash' in sent && sent.txHash !== undefined)
+      await claims?.mark(claimed, claim.id, { ...claim, status: 'sent', hash: sent.txHash });
+    this.#claimTick.set(this.#claimTick.get() + 1);
     const here = this.#sending === sending;
     if (here) this.#sending = undefined;
     const present = here && still();
@@ -1213,6 +1312,7 @@ export class EfsFilesPoll extends EfsElement {
       </div>
       ${this.#about(poll, t, mark, copy, counted, action.phase === 'said' ? action.txHash : undefined)}
       ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
+      ${this.#recovering.get() ? this.#recoverDialog(t) : nothing}
     </section>`;
   }
 
@@ -1508,6 +1608,48 @@ export class EfsFilesPoll extends EfsElement {
     // navigation away (PM 2026-12-12). The look shows where it applies; a plain poll's leader is
     // only said.
     const show = this.decides === 'front-page' ? this.showWiki : undefined;
+    // A claim this tab isn't sending (from before a reload, or another tab's): said plainly, with
+    // its hash when the wallet answered one, and the recovery beside Check again.
+    const held = this.#claimHeld();
+    const view = this.#view.get();
+    const voter = this.#voter();
+    const ours =
+      voter && view.phase === 'shown'
+        ? PENDING.get(this.host.saving)?.get(
+            voteKey(view.poll.countChain.chainId, view.poll.pollId, voter),
+          )
+        : undefined;
+    const message: MessageId =
+      action.phase === 'said'
+        ? action.message
+        : held.state.kind !== 'none' && !ours
+          ? 'files.poll.claimed'
+          : 'files.poll.ambiguous';
+    const claimHash =
+      held.state.kind === 'held' && action.phase !== 'said' ? held.state.claim.hash : undefined;
+    const recoverable = locked && held.state.kind !== 'none' && !ours?.sending;
+    // What this browser asked for, apart from what the chain shows now (never one for the other).
+    const labelOf = (i: number) =>
+      (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
+    const claimLines =
+      message === 'files.poll.claimed' && held.state.kind === 'held'
+        ? (() => {
+            const { choice } = held.state.claim;
+            const mine = voterFor(result, voter);
+            const asked =
+              choice === 'retract'
+                ? t('files.poll.claim.askedRetract')
+                : t('files.poll.claim.asked', { label: labelOf(choice) });
+            const now =
+              mine === undefined
+                ? undefined
+                : mine.vote.voted
+                  ? t('files.poll.claim.chainVote', { label: mine.vote.label })
+                  : t('files.poll.claim.chainNone');
+            return html`<p class="efs-poll-claim-asked">${asked}</p>
+              ${now ? html`<p class="efs-poll-claim-chain">${now}</p>` : nothing}`;
+          })()
+        : nothing;
     return html`<div class="efs-trusted efs-poll-status">
       <wa-callout
         size="small"
@@ -1516,9 +1658,11 @@ export class EfsFilesPoll extends EfsElement {
       >
         <div class="wa-stack wa-gap-2xs">
           <div class="wa-stack wa-gap-2xs" role="status">
-            <p>
-              ${action.phase === 'said' ? t(action.message, action.values) : t('files.poll.ambiguous')}
+            <p class=${message === 'files.poll.claimed' ? 'efs-poll-claimed' : ''}>
+              ${t(message, action.phase === 'said' ? action.values : undefined)}
             </p>
+            ${claimLines}
+            ${claimHash ? html`<p class="efs-poll-claimed-tx">${txHashLine(claimHash, t)}</p>` : nothing}
             ${
               effect
                 ? html`<p class="efs-poll-effect">
@@ -1546,6 +1690,17 @@ export class EfsFilesPoll extends EfsElement {
                     @click=${() => void this.#read()}
                     >${t('files.poll.checkAgain')}</wa-button
                   >
+                  ${
+                    recoverable
+                      ? html`<wa-button
+                          size="s"
+                          appearance="plain"
+                          class="efs-poll-recover"
+                          @click=${() => this.#recovering.set(true)}
+                          >${t('files.poll.recover.open')}</wa-button
+                        >`
+                      : nothing
+                  }
                 </div>`
               : action.phase === 'said' && action.message === 'files.poll.refreshToVote'
                 ? html`<div class="wa-cluster wa-gap-xs">
@@ -1583,10 +1738,67 @@ export class EfsFilesPoll extends EfsElement {
     const voter = this.#voter();
     if (!this.counts || !voter || view.phase !== 'shown') return false;
     return (
-      PENDING.get(this.host.saving)?.has(
+      (PENDING.get(this.host.saving)?.has(
         voteKey(view.poll.countChain.chainId, view.poll.pollId, voter),
-      ) ?? false
+      ) ??
+        false) ||
+      this.#claimHeld().state.kind !== 'none'
     );
+  }
+
+  /**
+   * This browser's claim on a vote in flight for the poll shown and the connected account (its
+   * key, and what is stored there): from this tab before a reload, or from another tab.
+   */
+  #claimHeld(): { readonly key: string | undefined; readonly state: ClaimState } {
+    this.#claimTick.get();
+    const view = this.#view.get();
+    const voter = this.#voter();
+    const store = this.host ? claimsFor(this.host) : undefined;
+    if (!store || !voter || view.phase !== 'shown' || !view.poll.counter)
+      return { key: undefined, state: { kind: 'none' } };
+    const key = claimKey(
+      view.poll.countChain.chainId,
+      view.poll.counter.address,
+      view.poll.pollId,
+      voter,
+    );
+    return { key, state: store.read(key) };
+  }
+
+  /** The claims changed in another tab: lock or unlock, and read the poll again once unlocked. */
+  #claimsChanged(): void {
+    const was = this.#isLocked();
+    this.#claimTick.set(this.#claimTick.get() + 1);
+    if (was && !this.#isLocked() && !this.#acting()) {
+      // The other tab's vote was read back, refused or cleared: no longer "may still be waiting".
+      const action = this.#action.get();
+      if (action.phase === 'said' && action.message === 'files.poll.claimed')
+        this.#setAction({ phase: 'idle' });
+      void this.#read();
+    }
+  }
+
+  /**
+   * The person's deliberate recovery, after the warning: this browser's claim on the vote shown
+   * goes (an unreadable value goes whole), and this tab's own lock with it unless its send is
+   * still waiting on the wallet. Voting is offered again: a second vote may be paid for too.
+   */
+  async #recover(): Promise<void> {
+    const view = this.#view.get();
+    const voter = this.#voter();
+    // The entry the person was shown (its attempt id; a value that can't be read goes whole): a
+    // newer one, taken meanwhile by another tab, stays.
+    const { key, state: shown } = this.#claimHeld();
+    if (key && shown.kind !== 'none')
+      await claimsFor(this.host)?.clear(key, shown.kind === 'held' ? shown.claim.id : undefined);
+    if (voter && view.phase === 'shown') {
+      const pending = PENDING.get(this.host.saving);
+      const k = voteKey(view.poll.countChain.chainId, view.poll.pollId, voter);
+      if (!pending?.get(k)?.sending) pending?.delete(k);
+    }
+    this.#claimTick.set(this.#claimTick.get() + 1);
+    this.#setAction({ phase: 'idle' });
   }
 
   #reconcile(view: Extract<PollView, { phase: 'shown' }>): boolean {
@@ -1596,6 +1808,41 @@ export class EfsFilesPoll extends EfsElement {
     const pending = PENDING.get(this.host.saving);
     const item = pending?.get(key);
     if (!item) {
+      // A claim from before a reload or from another tab: reconciled only by the read-back (the
+      // account's own vote, the claimed choice, at or past the block it was asked at).
+      const held = this.#claimHeld();
+      if (held.key && held.state.kind === 'held' && view.result.status === 'PRESENT') {
+        const { choice, floor: from } = held.state.claim;
+        const plan = {
+          chainId: view.poll.countChain.chainId,
+          pollId: view.poll.pollId,
+          account: voter,
+          action: choice === 'retract' ? 'retract' : 'vote',
+          ...(choice === 'retract' ? {} : { choice }),
+        } as Pick<VotePlan, 'chainId' | 'pollId' | 'account' | 'action' | 'choice'>;
+        const floor = BigInt(from);
+        if (reflectsVote(plan, floor, view.result)) {
+          // Only this entry (its attempt id): a newer claim made meanwhile stays.
+          void claimsFor(this.host)
+            ?.clear(held.key, held.state.claim.id)
+            .then(() => this.#claimTick.set(this.#claimTick.get() + 1));
+          this.#setAction({
+            phase: 'said',
+            message: 'files.poll.observed',
+            variant: 'neutral',
+            ...(held.state.claim.hash ? { txHash: held.state.claim.hash } : {}),
+            observed: { plan: plan as VotePlan, floor, winner: view.result.winner.index },
+          });
+          this.dispatchEvent(
+            new CustomEvent(POLL_COUNTED_EVENT, {
+              bubbles: true,
+              composed: true,
+              detail: this.file?.subject,
+            }),
+          );
+          return false;
+        }
+      }
       const action = this.#action.get();
       if (action.phase === 'said' && action.observed) {
         const { plan, floor, winner } = action.observed;
@@ -1624,6 +1871,11 @@ export class EfsFilesPoll extends EfsElement {
       return false;
     }
     pending?.delete(key);
+    // Read back as counted: this attempt's claim goes too (only while the entry is still its own).
+    if (item.claim !== undefined)
+      void claimsFor(this.host)
+        ?.clear(claimKey(plan.chainId, plan.to, plan.pollId, plan.account), item.claim)
+        .then(() => this.#claimTick.set(this.#claimTick.get() + 1));
     // For a lost wallet response we know only the choice on record, not which send did it.
     const said = receipt
       ? sendOutcome(receipt, plan.action, network, true)
@@ -1661,6 +1913,47 @@ export class EfsFilesPoll extends EfsElement {
       | (HTMLElement & { open: boolean })
       | null;
     if (dialog) dialog.open = false;
+  }
+
+  /**
+   * The deliberate recovery's confirm: what being wrong costs (a second fee; on Humanode mainnet,
+   * real funds), before this browser's claim on a vote in flight is cleared.
+   */
+  #recoverDialog(t: Translator['t']) {
+    return html`<wa-dialog
+      class="efs-poll-recover-dialog"
+      label=${t('files.poll.recover.title')}
+      open
+      @wa-after-hide=${(event: Event) => {
+        if (event.target !== event.currentTarget) return;
+        const confirmed = this.#recoverConfirmed;
+        this.#recoverConfirmed = false;
+        this.#recovering.set(false);
+        if (confirmed) void this.#recover();
+        void this.updateComplete.then(() => this.#refocus());
+      }}
+    >
+      <div class="wa-stack wa-gap-s">
+        <p>${t('files.poll.recover.check')}</p>
+        <p><strong>${t('files.poll.recover.cost')}</strong></p>
+      </div>
+      <wa-button
+        slot="footer"
+        class="efs-poll-recover-cancel"
+        @click=${(event: Event) => this.#close(event)}
+        >${t('files.poll.recover.cancel')}</wa-button
+      >
+      <wa-button
+        slot="footer"
+        variant="danger"
+        class="efs-poll-recover-confirm"
+        @click=${(event: Event) => {
+          this.#recoverConfirmed = true;
+          this.#close(event);
+        }}
+        >${t('files.poll.recover.confirm')}</wa-button
+      >
+    </wa-dialog>`;
   }
 
   /** The review: what the vote does, the gate, and its cost before the wallet is asked. */

@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import {
+  attemptId,
+  browserClaims,
+  CLAIM_KEY,
+  claimIn,
+  claimKey,
+  claimsChanged,
+  type VoteClaim,
+  withClaim,
+} from './vote-claim.ts';
+
+const KEY = claimKey(31337, '0xC0FFee', '0xAB', '0x70997970C51812dc3A010C7d01b50e0d17dc79C8');
+const CLAIM: VoteClaim = { v: 1, id: 'a1', at: 1, status: 'asked', choice: 2, floor: '101' };
+
+/**
+ * A Window with just localStorage (refusing writes when `full`) shared by every tab made from the
+ * same `items`, and Web Locks unless `locks: false` (or `locks: 'throws'`: the request fails).
+ */
+function fakeTab(
+  items = new Map<string, string>(),
+  o: { full?: boolean; locks?: boolean | 'throws' } = {},
+) {
+  const storage = {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (o.full) throw new DOMException('full', 'QuotaExceededError');
+      items.set(k, v);
+    },
+    removeItem: (k: string) => void items.delete(k),
+  };
+  const held: string[] = [];
+  const locks = {
+    async request<T>(name: string, _opts: unknown, fn: () => T): Promise<T> {
+      if (o.locks === 'throws') throw new DOMException('no', 'SecurityError');
+      held.push(name);
+      return fn();
+    },
+  };
+  const win = {
+    localStorage: storage,
+    navigator: o.locks === false ? {} : { locks },
+  } as unknown as Window;
+  return { claims: browserClaims(win), items, held };
+}
+
+describe('claimKey: count chain, counter, poll and voter, lowercase', () => {
+  it('another account, poll or counter has another key', () => {
+    expect(KEY).toBe('31337:0xc0ffee:0xab:0x70997970c51812dc3a010c7d01b50e0d17dc79c8');
+    expect(claimKey(31337, '0xc0ffee', '0xab', '0x01')).not.toBe(KEY);
+    expect(
+      claimKey(5234, '0xc0ffee', '0xab', '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'),
+    ).not.toBe(KEY);
+  });
+  it('attempt ids are random hex', () => {
+    const id = attemptId((b) => crypto.getRandomValues(b));
+    expect(id).toMatch(/^[0-9a-f]{24}$/);
+    expect(attemptId((b) => crypto.getRandomValues(b))).not.toBe(id);
+    expect(attemptId((b) => b.fill(0xab))).toBe('ab'.repeat(12));
+  });
+});
+
+describe('claimIn: fail closed', () => {
+  it('none stored, or none for this key: none', () => {
+    expect(claimIn(null, KEY)).toEqual({ kind: 'none' });
+    expect(claimIn(JSON.stringify({ other: CLAIM }), KEY)).toEqual({ kind: 'none' });
+  });
+  it('a claim reads back as stored', () => {
+    expect(claimIn(withClaim(null, KEY, CLAIM), KEY)).toEqual({ kind: 'held', claim: CLAIM });
+    const sent = { ...CLAIM, status: 'sent', hash: '0x12' } as const;
+    expect(claimIn(withClaim(null, KEY, sent), KEY)).toEqual({ kind: 'held', claim: sent });
+    const retract = { ...CLAIM, choice: 'retract' } as const;
+    expect(claimIn(withClaim(null, KEY, retract), KEY)).toEqual({ kind: 'held', claim: retract });
+  });
+  it('a value this page cannot parse is a claim, for every key', () => {
+    for (const raw of ['{', '[]', '"x"', 'null'])
+      expect(claimIn(raw, KEY)).toEqual({ kind: 'unreadable' });
+    for (const bad of [
+      { ...CLAIM, v: 2 },
+      { ...CLAIM, id: '' },
+      { ...CLAIM, status: 'done' },
+      { ...CLAIM, choice: -1 },
+      { ...CLAIM, floor: 'soon' },
+      { ...CLAIM, hash: 5 },
+      'yes',
+    ])
+      expect(claimIn(JSON.stringify({ [KEY]: bad }), KEY)).toEqual({ kind: 'unreadable' });
+  });
+  it('clearing the last entry stores nothing; clearing an unreadable value clears it whole', () => {
+    expect(withClaim(withClaim(null, KEY, CLAIM), KEY, undefined)).toBeNull();
+    const two = withClaim(withClaim(null, KEY, CLAIM), 'other', CLAIM);
+    expect(claimIn(withClaim(two, KEY, undefined), 'other').kind).toBe('held');
+    expect(withClaim('{', KEY, undefined)).toBeNull();
+    expect(() => withClaim('{', KEY, CLAIM)).toThrow();
+  });
+});
+
+describe('browserClaims', () => {
+  it('takes a claim once, under the lock; a second take (another tab, a reload) finds it held', async () => {
+    const items = new Map<string, string>();
+    const a = fakeTab(items);
+    const b = fakeTab(items);
+    expect(await a.claims.take(KEY, CLAIM)).toBe('taken');
+    expect(await b.claims.take(KEY, { ...CLAIM, id: 'b1' })).toBe('held');
+    expect(a.held).toEqual([CLAIM_KEY]);
+    expect(b.held).toEqual([CLAIM_KEY]);
+    expect(b.claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+    // Another account is not locked by it, and its entry leaves this one alone.
+    const other = claimKey(31337, '0xc0ffee', '0xab', '0x02');
+    expect(await b.claims.take(other, { ...CLAIM, id: 'b2' })).toBe('taken');
+    expect(a.claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+  });
+  it('no Web Locks, or a lock request that fails: nothing taken, marked or cleared (fail closed)', async () => {
+    for (const locks of [false, 'throws'] as const) {
+      const { claims, items } = fakeTab(new Map(), { locks });
+      expect(await claims.take(KEY, CLAIM)).toBe('nolock');
+      expect(items.has(CLAIM_KEY)).toBe(false);
+      items.set(CLAIM_KEY, JSON.stringify({ [KEY]: CLAIM }));
+      expect(await claims.mark(KEY, 'a1', { ...CLAIM, status: 'sent' })).toBe(false);
+      expect(await claims.clear(KEY, 'a1')).toBe(false);
+      expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+    }
+  });
+  it('storage refusing the write: failed (nothing may be sent)', async () => {
+    const { claims } = fakeTab(new Map(), { full: true });
+    expect(await claims.take(KEY, CLAIM)).toBe('failed');
+    expect(claims.read(KEY)).toEqual({ kind: 'none' });
+  });
+  it('an unreadable stored value is held, until the recovery clears it whole', async () => {
+    const { claims, items } = fakeTab();
+    items.set(CLAIM_KEY, 'not json');
+    expect(claims.read(KEY)).toEqual({ kind: 'unreadable' });
+    expect(await claims.take(KEY, CLAIM)).toBe('held');
+    // An attempt's own clear can't remove what it can't read.
+    expect(await claims.clear(KEY, 'a1')).toBe(false);
+    expect(await claims.clear(KEY, undefined)).toBe(true);
+    expect(items.has(CLAIM_KEY)).toBe(false);
+    expect(await claims.take(KEY, CLAIM)).toBe('taken');
+  });
+  it('mark and clear apply only to the attempt that still holds the entry', async () => {
+    const { claims } = fakeTab();
+    expect(await claims.mark(KEY, 'a1', { ...CLAIM, status: 'sent', hash: '0x12' })).toBe(false);
+    expect(claims.read(KEY)).toEqual({ kind: 'none' });
+    await claims.take(KEY, CLAIM);
+    expect(await claims.mark(KEY, 'zz', { ...CLAIM, status: 'sent' })).toBe(false);
+    expect(await claims.mark(KEY, 'a1', { ...CLAIM, status: 'sent', hash: '0x12' })).toBe(true);
+    expect(claims.read(KEY)).toMatchObject({
+      kind: 'held',
+      claim: { id: 'a1', status: 'sent', hash: '0x12' },
+    });
+    expect(await claims.clear(KEY, 'zz')).toBe(false);
+    expect(await claims.clear(KEY, 'a1')).toBe(true);
+    expect(claims.read(KEY)).toEqual({ kind: 'none' });
+  });
+  it("tab A asks, the person recovers, tab B asks, then A's old rejection arrives: B's claim stands", async () => {
+    const items = new Map<string, string>();
+    const a = fakeTab(items);
+    const b = fakeTab(items);
+    const asked = { ...CLAIM, id: 'tab-a' };
+    expect(await a.claims.take(KEY, asked)).toBe('taken');
+    // The person's recovery clears the entry they were shown (A's).
+    expect(await b.claims.clear(KEY, 'tab-a')).toBe(true);
+    const newer = { ...CLAIM, id: 'tab-b', at: 2 };
+    expect(await b.claims.take(KEY, newer)).toBe('taken');
+    // A's wallet finally answers: refused (clear), or with a hash (mark). Neither touches B's.
+    expect(await a.claims.clear(KEY, 'tab-a')).toBe(false);
+    expect(await a.claims.mark(KEY, 'tab-a', { ...asked, status: 'sent', hash: '0x1' })).toBe(
+      false,
+    );
+    expect(b.claims.read(KEY)).toEqual({ kind: 'held', claim: newer });
+  });
+  it('a storage event is about the claims for its key, or a cleared storage', () => {
+    expect(claimsChanged({ key: CLAIM_KEY } as StorageEvent)).toBe(true);
+    expect(claimsChanged({ key: null } as StorageEvent)).toBe(true);
+    expect(claimsChanged({ key: 'efs-wallet' } as StorageEvent)).toBe(false);
+  });
+});
