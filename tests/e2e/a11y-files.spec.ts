@@ -626,11 +626,29 @@ test('a removal opens on Keep it unless the person moves: focus put elsewhere wi
   try {
     await fileAtRoot(chain, 6, 'mine.txt', 'mine\n');
     await start(page, chain);
-    // A slow show, so the review is on screen well before the dialog's own after-show step.
+    // The show is held open until the test ends it, so the review is on screen and focus is
+    // placed before the dialog's own after-show step, however slow the machine (CI 2026-12-12:
+    // planning took longer than a 1500 ms show, after-show had passed, and the test's focus stuck).
     // (Set on the element: the app's CSP refuses an injected style sheet.)
     await dialog(page).evaluate((el) =>
-      (el as HTMLElement).style.setProperty('--show-duration', '1500ms'),
+      (el as HTMLElement).style.setProperty('--show-duration', '600s'),
     );
+    // Ends the show (WA fires wa-after-show when its show animation finishes) and resolves after
+    // the dialog's own after-show handler has run.
+    const finishShow = () =>
+      dialog(page).evaluate(
+        (el) =>
+          new Promise<void>((resolve) => {
+            el.addEventListener('wa-after-show', () => resolve(), { once: true });
+            const inner = el.shadowRoot?.querySelector('dialog');
+            const finish = () => {
+              const running = inner?.getAnimations() ?? [];
+              if (running.length === 0) requestAnimationFrame(finish);
+              else for (const a of running) a.finish();
+            };
+            finish();
+          }),
+      );
     const keep = dialog(page).locator('wa-button.efs-folder-keep');
     const remove = row(page, 'mine.txt').locator('wa-button.efs-entry-remove');
 
@@ -640,7 +658,9 @@ test('a removal opens on Keep it unless the person moves: focus put elsewhere wi
     // a choice. Once the dialog has shown, Keep it has focus again, and Enter keeps the entry.
     await send(page).evaluate((el) => (el as HTMLElement).focus());
     await expect(send(page)).toBeFocused();
-    await expect(keep).toBeFocused({ timeout: 5000 });
+    await expect(dialog(page)).toHaveAttribute('open', '');
+    await finishShow();
+    await expect(keep).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(row(page, 'mine.txt')).toBeVisible();
@@ -652,7 +672,7 @@ test('a removal opens on Keep it unless the person moves: focus put elsewhere wi
     await expect(keep).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(send(page)).toBeFocused();
-    await page.waitForTimeout(1800);
+    await finishShow();
     await expect(send(page)).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open');
