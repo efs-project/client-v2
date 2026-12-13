@@ -118,6 +118,7 @@ import {
   claimMismatch,
   claimsChanged,
   memoryForgotten,
+  refusedClear,
   type SeenClaim,
   seenClaim,
   seenTarget,
@@ -2027,7 +2028,15 @@ export class EfsFilesPoll extends EfsElement {
       (await store.clear(key, seenTarget(seen)));
     if (!cleared) {
       this.#claimTick.set(this.#claimTick.get() + 1);
-      this.#setAction({ phase: 'idle' });
+      // Still the entry the person confirmed: the lock or storage refused the clear (logged by
+      // vote-claim.ts). It is said, never a silent close; the vote stays locked. Changed meanwhile:
+      // the new state is shown.
+      const after = this.#claimHeld();
+      this.#setAction(
+        refusedClear(seen, key, after.key === key ? after.state : { kind: 'none' }) === 'failed'
+          ? { phase: 'said', message: 'files.poll.recoverFailed', variant: 'warning' }
+          : { phase: 'idle' },
+      );
       return;
     }
     // This tab's in-memory lock goes only if it is that same attempt (matched by attempt id, so an

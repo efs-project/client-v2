@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   attemptId,
   browserClaims,
@@ -11,6 +11,7 @@ import {
   claimMismatch,
   claimsChanged,
   memoryForgotten,
+  refusedClear,
   seenClaim,
   seenTarget,
   stillSeen,
@@ -27,15 +28,18 @@ const CLAIM: VoteClaim = { v: 1, id: 'a1', at: 1, status: 'asked', choice: 2, fl
  */
 function fakeTab(
   items = new Map<string, string>(),
-  o: { full?: boolean; locks?: boolean | 'throws'; insecure?: true } = {},
+  o: { full?: boolean; locks?: boolean | 'throws'; insecure?: true; writes?: 'throw' } = {},
 ) {
   const storage = {
     getItem: (k: string) => items.get(k) ?? null,
     setItem: (k: string, v: string) => {
-      if (o.full) throw new DOMException('full', 'QuotaExceededError');
+      if (o.full || o.writes) throw new DOMException('full', 'QuotaExceededError');
       items.set(k, v);
     },
-    removeItem: (k: string) => void items.delete(k),
+    removeItem: (k: string) => {
+      if (o.writes) throw new DOMException('refused', 'SecurityError');
+      items.delete(k);
+    },
   };
   const held: string[] = [];
   const locks = {
@@ -326,6 +330,37 @@ describe('claimMismatch: this tab holds its own attempt and another is stored', 
     // Nothing in memory here: a stored claim alone is recoverable as before.
     expect(claimMismatch(undefined, { kind: 'held', claim: CLAIM })).toBe(false);
     expect(claimMismatch(undefined, { kind: 'unreadable', raw: '{' })).toBe(false);
+  });
+});
+
+describe("a recovery's clear refused: said, never silent, and the catch logged", () => {
+  const seen = { key: KEY, id: CLAIM.id, status: CLAIM.status, hash: undefined } as const;
+  it('a throwing Web Lock: not cleared, the lock catch logged, the entry still as seen: failed', async () => {
+    const items = new Map<string, string>();
+    await fakeTab(items).claims.take(KEY, CLAIM);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tab = fakeTab(items, { locks: 'throws' });
+    expect(await tab.claims.clear(KEY, seen)).toBe(false);
+    expect(err.mock.calls[0]?.[0]).toMatch(/Web Lock request failed/);
+    err.mockRestore();
+    expect(refusedClear(seen, KEY, tab.claims.read(KEY))).toBe('failed');
+  });
+  it('a throwing storage write: not cleared, the storage catch logged, the entry still as seen: failed', async () => {
+    const items = new Map<string, string>();
+    await fakeTab(items).claims.take(KEY, CLAIM);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tab = fakeTab(items, { writes: 'throw' });
+    expect(await tab.claims.clear(KEY, seen)).toBe(false);
+    expect(err.mock.calls[0]?.[0]).toMatch(/storage refused/);
+    err.mockRestore();
+    expect(refusedClear(seen, KEY, tab.claims.read(KEY))).toBe('failed');
+  });
+  it('the entry changed meanwhile (resolved, or a newer claim): changed, nothing said', () => {
+    expect(refusedClear(seen, KEY, { kind: 'none' })).toBe('changed');
+    expect(refusedClear(seen, KEY, { kind: 'held', claim: { ...CLAIM, id: 'b2' } })).toBe(
+      'changed',
+    );
+    expect(refusedClear(undefined, KEY, { kind: 'held', claim: CLAIM })).toBe('changed');
   });
 });
 

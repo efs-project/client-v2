@@ -130,6 +130,22 @@ export function claimMismatch(ours: string | undefined, state: ClaimState): bool
 }
 
 /**
+ * Why a deliberate recovery's clear didn't happen, from the entry as it stands after it: `failed`
+ * when it is still exactly the one the person confirmed (the lock or storage refused: they are
+ * told, and may try again; the vote stays locked meanwhile), else `changed` (another tab resolved
+ * it or claimed a newer one: the new state is shown, nothing said).
+ */
+export function refusedClear(
+  seen: SeenClaim | undefined,
+  key: string | undefined,
+  after: ClaimState,
+): 'failed' | 'changed' {
+  return seen !== undefined && key !== undefined && stillSeen(seen, key, after)
+    ? 'failed'
+    : 'changed';
+}
+
+/**
  * Whether this tab's own attempt in memory is settled elsewhere: not waiting on the wallet any
  * more, and nothing is stored for it now (another tab read it back, or it was refused or
  * recovered there). A different attempt stored is not this: that is the mismatch (claimMismatch).
@@ -287,7 +303,8 @@ export function browserClaims(win: Window): ClaimStore {
     if (!locks) return undefined;
     try {
       return { value: await locks.request(CLAIM_KEY, { mode: 'exclusive' }, () => fn()) };
-    } catch {
+    } catch (error) {
+      console.error('efs-vote-claim: the Web Lock request failed; nothing was written', error);
       return undefined;
     }
   };
@@ -302,7 +319,8 @@ export function browserClaims(win: Window): ClaimStore {
       if (!ok(claimIn(raw, key))) return false;
       set(withClaim(raw, key, next));
       return true;
-    } catch {
+    } catch (error) {
+      console.error('efs-vote-claim: storage refused the read or write; nothing changed', error);
       return false;
     }
   };
