@@ -3,6 +3,7 @@
 import type { TextRow } from '@efs/sdk/tags';
 import { html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
+import { freeParts, labelParts, visible } from '../../ui/visible-text.ts';
 import type { AuthorsMore } from './thread-model.ts';
 import type { CommentThread } from './thread-source.ts';
 
@@ -13,7 +14,7 @@ import type { CommentThread } from './thread-source.ts';
  */
 export function commentBody(row: Pick<TextRow, 'text' | 'unreadable'>, t: Translator['t']) {
   return row.text !== undefined && !row.unreadable
-    ? html`<p class="efs-comment-text" translate="no" dir="auto">${row.text}</p>`
+    ? html`<p class="efs-comment-text" translate="no" dir="auto">${visible(freeParts(row.text), t)}</p>`
     : html`<p class="efs-quiet efs-comment-unreadable">${t('files.thread.unreadable')}</p>`;
 }
 
@@ -28,7 +29,9 @@ export function commentAuthor(
 ) {
   return row.author === undefined
     ? html`<span class="efs-quiet efs-comment-unknown">${t('files.thread.authorUnknown')}</span>`
-    : html`<span translate="no" dir="auto">${nameOf ? nameOf(row.author) : row.author}</span>`;
+    : html`<span translate="no" dir="auto"
+        >${visible(labelParts(nameOf ? nameOf(row.author) : row.author), t)}</span
+      >`;
 }
 
 /**

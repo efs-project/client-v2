@@ -24,7 +24,7 @@ import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
-import { plainVisible, visible } from '../../ui/visible-text.ts';
+import { labelParts, labelText, plainVisible, visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
 import { fromEveryoneMark } from './everyone-mark.ts';
 import {
@@ -363,13 +363,13 @@ export class EfsFilesWord extends EfsElement {
       <button
         type="button"
         class="efs-entry-open"
-        aria-label=${t('files.topic.open', { id: name ?? id })}
+        aria-label=${t('files.topic.open', { id: name ? labelText(name) : id })}
         @click=${() => openThing(this.host, this.nav, this.opened, place, row)}
       >
         ${appIcon('file')}
         ${
           name
-            ? html`<span class="efs-entry-name" translate="no" dir="auto">${name}</span>${
+            ? html`<span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(name), t)}</span>${
                 // A name nobody you trust vouched for never stands alone: its id stays beside it.
                 row.decider.kind === 'lens'
                   ? nothing
@@ -412,7 +412,7 @@ export class EfsFilesWord extends EfsElement {
     return html`<section class="wa-stack wa-gap-2xs efs-word-group" data-root=${words?.length === 1 ? 'yes' : 'no'}>
       <div class="wa-split wa-gap-s">
         <div class="wa-stack wa-gap-3xs">
-          <h4 class="efs-topic-heading" translate="no" dir="auto">${heading}</h4>
+          <h4 class="efs-topic-heading" translate="no" dir="auto">${/* safe-text: shown parts (visible or tRich), above */ heading}</h4>
           <span class="efs-quiet">${t('files.topic.childAbout', { count: Number(aboutCount(row)) })}</span>
         </div>
         ${
@@ -496,7 +496,7 @@ export class EfsFilesWord extends EfsElement {
         ${header}
         <wa-callout variant="warning" class="efs-topic-bad-word">
           <span slot="icon">${appIcon('triangle-exclamation')}</span>
-          <p>${t('files.topic.badWord', { word: refused.word, code: refused.code })}</p>
+          <p>${tRich(t, 'files.topic.badWord', { word: wordShown(refused.word), code: refused.code })}</p>
           <p class="efs-quiet" translate="no">${refused.rule}</p>
         </wa-callout>
       </div>`;
@@ -509,7 +509,7 @@ export class EfsFilesWord extends EfsElement {
     } else if (s?.phase === 'absent') {
       // The reader proved no word page exists: no place uses the word yet.
       body = html`<p class="efs-quiet efs-topic-empty" role="status">
-        ${t('files.word.none', { word })}
+        ${tRich(t, 'files.word.none', { word: wordShown(word) })}
       </p>`;
     } else if (s?.phase === 'invalid') {
       // A refused read (the SDK's INVALID): said with its code, never as "nothing uses it".
@@ -534,7 +534,7 @@ export class EfsFilesWord extends EfsElement {
       body = html`${
         s.rows.length === 0
           ? html`<p class="efs-quiet efs-topic-empty" role="status">
-              ${t(s.finished ? 'files.word.none' : 'files.topic.noneYet', { word })}
+              ${tRich(t, s.finished ? 'files.word.none' : 'files.topic.noneYet', { word: wordShown(word) })}
             </p>`
           : nothing
       }

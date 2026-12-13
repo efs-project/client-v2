@@ -15,6 +15,19 @@ const PLACEHOLDER = /[\uE000-\uE0FF]/gu;
 export type RichValues = Readonly<Record<string, string | number | VisibleParts>>;
 
 /**
+ * Message values whose strings are all one kind of data (names, or free text), as shown parts by
+ * that kind's rule (ui/visible-text.ts labelParts or freeParts), for tRich. Numbers stay numbers.
+ */
+export function shownValues(
+  values: Readonly<Record<string, string | number>> | undefined,
+  parts: (text: string) => VisibleParts,
+): RichValues {
+  return Object.fromEntries(
+    Object.entries(values ?? {}).map(([k, v]) => [k, typeof v === 'string' ? parts(v) : v]),
+  );
+}
+
+/**
  * `t(id, values)` as page content, with each parts argument rendered (pills for hidden code points).
  * `wrap` puts a parts argument, rendered, inside an element of the caller's (a link), by its key.
  */

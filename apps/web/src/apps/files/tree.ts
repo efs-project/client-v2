@@ -26,7 +26,9 @@ import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { labelParts, labelText, visible } from '../../ui/visible-text.ts';
 import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import {
   continueListing,
@@ -62,11 +64,12 @@ import { shortId } from './who.ts';
  * Awesome points the label's `aria-labelledby` at the tooltip, whose text is hidden until it
  * shows, and the item's name from its content would then be empty.
  */
-function nameLabel(key: string, label: string, dir: 'ltr' | 'auto') {
+function nameLabel(key: string, label: string, dir: 'ltr' | 'auto', t: Translator['t']) {
   const id = tooltipId('tree', key);
-  return html`<span id=${id} class="efs-tree-label" translate="no" dir=${dir}>${label}</span>${tooltip(
+  const shown = visible(labelParts(label), t);
+  return html`<span id=${id} class="efs-tree-label" translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>${tooltip(
     id,
-    html`<span translate="no" dir=${dir}>${label}</span>`,
+    html`<span translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>`,
   )}`;
 }
 
@@ -95,6 +98,9 @@ export class EfsFilesTree extends EfsElement {
   };
   declare host: AppHost;
   declare nav: FolderNav;
+  #t(): Translator['t'] {
+    return this.host.translator.t.bind(this.host.translator);
+  }
   /** The path above a folder opened by its link (folder-trail-state.ts): the tree's "above" node. */
   declare trail: TrailState | undefined;
 
@@ -425,7 +431,7 @@ export class EfsFilesTree extends EfsElement {
     return html`<wa-tree-item
       data-key=${key}
       data-name=${label}
-      aria-label=${label}
+      aria-label=${labelText(label)}
       class=${icon === 'hard-drive' ? 'efs-tree-folder efs-drive efs-drive-in-view' : 'efs-tree-folder'}
       ?expanded=${expanded && !leaf(view)}
       ?selected=${key === current}
@@ -442,7 +448,7 @@ export class EfsFilesTree extends EfsElement {
       }}
     >
       ${appIcon(icon)}
-      ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto')}
+      ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto', this.#t())}
       ${reading}
       ${view.folders.map((f) => {
         const path = [...at.path, { folder: f.folder, name: f.name }];
@@ -471,7 +477,7 @@ export class EfsFilesTree extends EfsElement {
     const label = node.words.join('/');
     return html`<wa-tree-item
       class="efs-tree-folder efs-tree-path"
-      aria-label=${label}
+      aria-label=${labelText(label)}
       data-key=${key}
       data-action="path"
       data-open=${node.path.words.join('/')}
@@ -479,7 +485,7 @@ export class EfsFilesTree extends EfsElement {
       ?selected=${key === current}
     >
       ${appIcon('folder')}
-      ${nameLabel(key, label, 'auto')}
+      ${nameLabel(key, label, 'auto', this.#t())}
       ${node.children.map((c) => this.#pathItem(c, current))}
     </wa-tree-item>`;
   }
@@ -540,10 +546,10 @@ export class EfsFilesTree extends EfsElement {
         class="efs-tree-folder efs-tree-walked"
         expanded
         data-key="~walked"
-        aria-label=${label}
+        aria-label=${labelText(label)}
         data-open=${f.folder.directory}
       >
-        ${appIcon('folder')} ${nameLabel(`~walked:${i}`, label, 'auto')}
+        ${appIcon('folder')} ${nameLabel(`~walked:${i}`, label, 'auto', this.#t())}
         ${node(i + 1)}
       </wa-tree-item>`;
     };
@@ -624,10 +630,10 @@ export class EfsFilesTree extends EfsElement {
       data-action="drive"
       data-open=${drive.id}
       data-name=${drive.label}
-      aria-label=${drive.label}
+      aria-label=${labelText(drive.label)}
     >
       ${appIcon('hard-drive')}
-      ${nameLabel(`~drive:${drive.id}`, drive.label, 'auto')}
+      ${nameLabel(`~drive:${drive.id}`, drive.label, 'auto', this.#t())}
     </wa-tree-item>`;
   }
 }

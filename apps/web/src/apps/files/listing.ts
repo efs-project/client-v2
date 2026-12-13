@@ -39,6 +39,8 @@ import { appIcon } from '../../ui/icons.ts';
 import { messageParts } from '../../ui/message-parts.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
 import { person } from '../../ui/person-element.ts';
+import { tRich } from '../../ui/rich.ts';
+import { labelParts, labelText, plainVisible, visible } from '../../ui/visible-text.ts';
 import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import { type Composer, newFileKey } from './compose.ts';
 import {
@@ -46,6 +48,7 @@ import {
   type DataTypeId,
   entriesOf,
   type PlaceServices,
+  titleParts,
   typeOf,
 } from './data-types.ts';
 import {
@@ -628,8 +631,11 @@ export class EfsFilesListing extends EfsElement {
     return html`<p class="efs-entries-notice efs-entries-not-named" role="status">
       ${
         n.parent
-          ? t('files.path.notNamed', { name: n.name, parent: `/${n.parent.join('/')}/` })
-          : t('files.path.notNamedRoot', { name: n.name })
+          ? tRich(t, 'files.path.notNamed', {
+              name: labelParts(n.name),
+              parent: labelParts(`/${n.parent.join('/')}/`),
+            })
+          : tRich(t, 'files.path.notNamedRoot', { name: labelParts(n.name) })
       }
     </p>`;
   }
@@ -880,8 +886,8 @@ export class EfsFilesListing extends EfsElement {
           class="efs-entry-tag"
           ?disabled=${saving || this.host.saving.hosting.shared}
           @click=${() => this.#ask({ kind: 'tag', targets: [tagTarget], names: [row.name] })}
-          >${appIcon('tag', t('files.tag.buttonFor', { name: row.name }))}</wa-button
-        >${tooltip(tooltipId('efs-entry-tag', row.name), t('files.tag.buttonFor', { name: row.name }))}`
+          >${appIcon('tag', t('files.tag.buttonFor', { name: labelText(row.name) }))}</wa-button
+        >${tooltip(tooltipId('efs-entry-tag', row.name), tRich(t, 'files.tag.buttonFor', { name: labelParts(row.name) }))}`
       : nothing;
     // Block on someone else's entry, for the place's owner only: a block is the owner's own entry
     // at that name, which hides the other one for anyone whose view puts the owner first (the
@@ -899,8 +905,8 @@ export class EfsFilesListing extends EfsElement {
             ?disabled=${saving}
             @click=${() =>
               this.#ask({ kind: 'hide', entries: [entry], folderName: this.#folderName() })}
-            >${appIcon('ban', t('files.hide.button', { name: row.name }))}</wa-button
-          >${tooltip(tooltipId('efs-entry-block', row.name), t('files.hide.button', { name: row.name }))}`
+            >${appIcon('ban', t('files.hide.button', { name: labelText(row.name) }))}</wa-button
+          >${tooltip(tooltipId('efs-entry-block', row.name), tRich(t, 'files.hide.button', { name: labelParts(row.name) }))}`
         : nothing;
     const actions =
       writable && this.#isMine(row.author) && row.kind !== 'invalid'
@@ -913,8 +919,8 @@ export class EfsFilesListing extends EfsElement {
               class="efs-entry-rename"
               ?disabled=${saving}
               @click=${() => this.#ask({ kind: 'rename', from: entry })}
-              >${appIcon('pen-to-square', t('files.rename.button', { name: row.name }))}</wa-button
-            >${tooltip(tooltipId('efs-entry-rename', row.name), t('files.rename.button', { name: row.name }))}
+              >${appIcon('pen-to-square', t('files.rename.button', { name: labelText(row.name) }))}</wa-button
+            >${tooltip(tooltipId('efs-entry-rename', row.name), tRich(t, 'files.rename.button', { name: labelParts(row.name) }))}
             <wa-button
               id=${tooltipId('efs-entry-move', row.name)}
               size="s"
@@ -931,8 +937,8 @@ export class EfsFilesListing extends EfsElement {
                   ],
                   start: this.nav.path.get(),
                 })}
-              >${appIcon('file-export', t('files.move.button', { name: row.name }))}</wa-button
-            >${tooltip(tooltipId('efs-entry-move', row.name), t('files.move.button', { name: row.name }))}
+              >${appIcon('file-export', t('files.move.button', { name: labelText(row.name) }))}</wa-button
+            >${tooltip(tooltipId('efs-entry-move', row.name), tRich(t, 'files.move.button', { name: labelParts(row.name) }))}
             <wa-button
               id=${tooltipId('efs-entry-remove', row.name)}
               size="s"
@@ -946,8 +952,8 @@ export class EfsFilesListing extends EfsElement {
                   folderName: this.#folderName(),
                   hide: false,
                 })}
-              >${appIcon('trash', t('files.remove.button', { name: row.name }))}</wa-button
-            >${tooltip(tooltipId('efs-entry-remove', row.name), t('files.remove.button', { name: row.name }))}
+              >${appIcon('trash', t('files.remove.button', { name: labelText(row.name) }))}</wa-button
+            >${tooltip(tooltipId('efs-entry-remove', row.name), tRich(t, 'files.remove.button', { name: labelParts(row.name) }))}
           </span>`
         : html`<span class="efs-entry-actions wa-cluster wa-gap-0">
             ${tag} ${block} ${lensToggle(this.host, this.#efs, row.author, `row:${row.name}`)}
@@ -959,11 +965,15 @@ export class EfsFilesListing extends EfsElement {
     );
     const name =
       title.status === 'ready'
-        ? html`<span class="efs-entry-name" translate="no" dir="auto" title=${title.text}
-            >${title.text}</span
+        ? html`<span
+            class="efs-entry-name"
+            translate="no"
+            dir="auto"
+            title=${plainVisible(titleParts(title))}
+            >${visible(titleParts(title), t)}</span
           >`
         : html`<span class="efs-entry-name efs-title-pending" aria-busy="true"
-            ><span class="wa-visually-hidden" translate="no" dir="auto">${row.name}</span></span
+            ><span class="wa-visually-hidden" translate="no" dir="auto">${visible(labelParts(row.name), t)}</span></span
           >`;
     const target = row.target;
     let open: unknown;
@@ -1014,7 +1024,7 @@ export class EfsFilesListing extends EfsElement {
         ? html`<input
             type="checkbox"
             class="efs-entry-select"
-            aria-label=${t('files.select.one', { name: row.name })}
+            aria-label=${t('files.select.one', { name: labelText(row.name) })}
             .checked=${this.#selected.get().has(row.name)}
             ?disabled=${saving}
             @change=${(event: Event) =>
@@ -1390,14 +1400,14 @@ export class EfsFilesListing extends EfsElement {
                 removedSave?.other
                   ? removedCount > 1
                     ? t('files.list.blockedOtherMany', { count: removedCount })
-                    : t('files.list.blockedOther', { name: removed.name })
+                    : tRich(t, 'files.list.blockedOther', { name: labelParts(removed.name) })
                   : removedSave?.blocked
                     ? removedCount > 1
                       ? t('files.list.blockedMany', { count: removedCount })
-                      : t('files.list.blocked', { name: removed.name })
+                      : tRich(t, 'files.list.blocked', { name: labelParts(removed.name) })
                     : removedCount > 1
                       ? t('files.list.removedMany', { count: removedCount })
-                      : t('files.list.removed', { name: removed.name })
+                      : tRich(t, 'files.list.removed', { name: labelParts(removed.name) })
               })
               }
               <wa-button
@@ -1456,7 +1466,7 @@ export class EfsFilesListing extends EfsElement {
                 (c) => html`<li class="efs-entry efs-entry-creating" data-kind=${c.kind}>
                   <span class="efs-entry-open"
                     >${appIcon(c.kind)}
-                    <span class="efs-entry-name" translate="no" dir="auto">${c.name}</span></span
+                    <span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(c.name), t)}</span></span
                   >
                   <span class="efs-entry-meta efs-quiet">
                     <span>${t(KIND_LABEL[c.kind])}</span>
@@ -1774,11 +1784,11 @@ export class EfsFilesListing extends EfsElement {
           <button
             type="button"
             class="efs-entry-open"
-            aria-label=${t('files.new.resume', { name: d.create.name })}
+            aria-label=${t('files.new.resume', { name: labelText(d.create.name) })}
             @click=${() => this.#write({ ...d.create, folder })}
           >
             ${appIcon('file')}
-            <span class="efs-entry-name" translate="no" dir="auto">${d.create.name}</span>
+            <span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(d.create.name), t)}</span>
           </button>
           <span class="efs-entry-meta efs-quiet">
             <span>${t('files.kind.file')}</span>

@@ -267,15 +267,15 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await expect(invalid).toHaveAttribute('data-rule', 'bad-word');
     const pills = invalid.locator('bdi.efs-bad-word .efs-hidden-char');
     await expect(pills).toHaveCount(2);
-    await expect(pills.first()).toHaveText('U+202E');
-    await expect(pills.nth(1)).toHaveText('U+E000');
+    await expect(pills.first()).toHaveText('[U+202E]');
+    await expect(pills.nth(1)).toHaveText('[U+E000]');
     // MF2 isolates the argument, so the name is matched by pattern.
     await expect(pills.first()).toHaveAttribute('aria-label', /^hidden character\W+U\+202E\W*$/);
-    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('aU+202EbU+E000c');
+    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('a[U+202E]b[U+E000]c');
     const said = (await invalid.locator('p').textContent()) ?? '';
     expect(said).not.toMatch(/[\u202E\uE000]/);
     expect(said.replace(/\s+/g, ' ').trim()).toBe(
-      "This link names a tag with a word the network doesn't accept: aU+202EbU+E000c (a character a tag word can't hold)",
+      "This link names a tag with a word the network doesn't accept: a[U+202E]b[U+E000]c (a character a tag word can't hold)",
     );
     // Never a word page for a word the chain can't hold.
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
@@ -287,17 +287,17 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     await go(page, '#/a%E2%80%AEb%E2%80%8Dc%2B/');
     await expect(invalid).toHaveAttribute('data-rule', 'bad-word');
     await expect(pills).toHaveCount(2);
-    await expect(pills.first()).toHaveText('U+202E');
-    await expect(pills.nth(1)).toHaveText('U+200D');
-    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('aU+202EbU+200Dc+');
+    await expect(pills.first()).toHaveText('[U+202E]');
+    await expect(pills.nth(1)).toHaveText('[U+200D]');
+    await expect(invalid.locator('bdi.efs-bad-word')).toHaveText('a[U+202E]b[U+200D]c+');
     const plus = (await invalid.locator('p').textContent()) ?? '';
     expect(plus).not.toMatch(/[\u202E\u200D]/);
     expect(plus.replace(/\s+/g, ' ').trim()).toBe(
-      "This link names a tag with a word the network doesn't accept: aU+202EbU+200Dc+ (a symbol other than - _ or .)",
+      "This link names a tag with a word the network doesn't accept: a[U+202E]b[U+200D]c+ (a symbol other than - _ or .)",
     );
     await go(page, '#/%E2%80%AE/');
     await expect(pills).toHaveCount(1);
-    await expect(pills.first()).toHaveText('U+202E');
+    await expect(pills.first()).toHaveText('[U+202E]');
     const empty = (await invalid.locator('p').textContent()) ?? '';
     expect(empty).not.toMatch(/\u202E/);
     expect(empty.replace(/\s+/g, ' ').trim()).toBe(
@@ -634,7 +634,7 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
     await fillTagPath(d, 'a\u202Eb\uE000');
     await expect(d.locator('.efs-tag-refused')).toContainText(/rule\W+7/);
     await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveCount(1);
-    await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveText('U+E000');
+    await expect(d.locator('.efs-tag-refused .efs-hidden-char')).toHaveText('[U+E000]');
     expect((await d.locator('.efs-tag-refused').textContent()) ?? '').not.toMatch(/[\u202E\uE000]/);
     await expect(d.locator('wa-button.efs-tag-review')).toHaveAttribute('disabled', '');
     // École folds to école: saved as such (the tag text rule is ruled; nothing waits on it now).

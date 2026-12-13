@@ -5,6 +5,7 @@
 
 import { html, nothing } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
 
 /** The mark itself, beside the author. */
 export function fromEveryoneMark(t: Translator['t']) {
@@ -25,7 +26,7 @@ export function strangersMark(
   return html`<details class="efs-quiet efs-from-everyone efs-strangers">
     <summary>${t('files.mark.alsoFromEveryone', { count: strangers.length })}</summary>
     <ul class="efs-strangers-list" role="list">
-      ${strangers.map((s) => html`<li translate="no" dir="auto">${nameOf(s)}</li>`)}
+      ${strangers.map((s) => html`<li translate="no" dir="auto">${visible(labelParts(nameOf(s)), t)}</li>`)}
     </ul>
   </details>`;
 }

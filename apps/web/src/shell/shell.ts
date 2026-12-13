@@ -35,6 +35,7 @@ import { EfsElement, html, nothing } from '../ui/element.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { efsLogo } from '../ui/logo.ts';
+import { labelText } from '../ui/visible-text.ts';
 import {
   type AppDescriptor,
   type AppHost,
@@ -284,7 +285,10 @@ export class EfsShell extends EfsElement {
       const slot = this.#slot.get();
       const name = slot?.status === 'ready' ? slot.mount.title?.get() : undefined;
       const t = this.translator.t.bind(this.translator);
-      const placed = name ? t('shell.title.place', { name }) : t('shell.title.bare');
+      // A tab title is plain text: hidden characters in the name in their bracket form.
+      const placed = name
+        ? t('shell.title.place', { name: labelText(name) })
+        : t('shell.title.bare');
       // MF2 wraps the name in bidi isolates (U+2068…U+2069), which tab strips draw as spaces. They
       // stay only where they do something: a name with a right-to-left letter, or a
       // right-to-left page, where they keep "· EFS" on its side. The DOM keeps them everywhere.
@@ -814,7 +818,9 @@ export class EfsShell extends EfsElement {
       }
       const saved = await this.#saveLens(check.list);
       if (saved === 'SAVED' && name !== undefined)
-        this.#noticeView(t('lens.added', { name }), 'user-plus', () => remove(principal));
+        this.#noticeView(t('lens.added', { name: labelText(name) }), 'user-plus', () =>
+          remove(principal),
+        );
       return saved;
     };
     const remove: AppHost['lens']['remove'] = async (principal, name) => {
@@ -830,7 +836,7 @@ export class EfsShell extends EfsElement {
       }
       const saved = await this.#saveLens(next);
       if (saved === 'SAVED' && name !== undefined && at >= 0)
-        this.#noticeView(t('lens.removed', { name }), 'user-minus', () =>
+        this.#noticeView(t('lens.removed', { name: labelText(name) }), 'user-minus', () =>
           this.#restoreTo(principal, at),
         );
       return saved;

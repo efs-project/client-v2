@@ -9,7 +9,7 @@
 import { html, nothing, ref } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
-import { labelParts, visible } from '../../ui/visible-text.ts';
+import { freeParts, visible } from '../../ui/visible-text.ts';
 import type { Tally, TallyChoice } from './poll-tally.ts';
 
 export interface ChoicesView {
@@ -27,7 +27,7 @@ export interface ChoicesView {
 }
 
 const label = (text: string, t: Translator['t']) =>
-  html`<span translate="no" dir="auto">${visible(labelParts(text), t)}</span>`;
+  html`<span translate="no" dir="auto">${visible(freeParts(text), t)}</span>`;
 
 function choiceLabel(c: TallyChoice, view: ChoicesView, t: Translator['t']) {
   const link = c.target !== undefined ? view.linkOf?.(c.target) : undefined;
