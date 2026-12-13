@@ -352,7 +352,6 @@ export function objectKindState(
     run = mine;
     set({ status: 'pending' });
     const { signal } = mine;
-    const root = rootFolder(efs);
     void (async () => {
       try {
         const { openPath } = await loadFiles();
@@ -373,7 +372,7 @@ export function objectKindState(
         );
         if (signal.aborted) return;
         if (answer.status === 'PRESENT') {
-          arrive(l, answer, root);
+          arrive(l, answer);
           return;
         }
         set(pathKind(answer, l.names));
@@ -495,11 +494,7 @@ export function objectKindState(
    * and the file is read in the Lens its row was chosen in (the link's own Lens travels in the new
    * link instead).
    */
-  const arrive = (
-    l: PathLink | HomeLink,
-    answer: Extract<PathOpen, { status: 'PRESENT' }>,
-    root: FolderRef,
-  ) => {
+  const arrive = (l: PathLink | HomeLink, answer: Extract<PathOpen, { status: 'PRESENT' }>) => {
     const target = answer.target;
     const own = l.suggested ? { suggested: l.suggested } : {};
     if (target.kind === 'file') {
@@ -507,8 +502,9 @@ export function objectKindState(
       host.openLink(linkOf({ kind: 'object', subject: target.subject, ...own }), { replace: true });
       return;
     }
-    // Where the names start: an address (the trail starts there), or a folder by its id (the
-    // realm's root, or a folder off it, first by its short id).
+    // Where the names start: an address (the trail starts there), or a folder by its id (first by
+    // its short id). A folder link always names a Directory: the shared root (RootRef) has no id,
+    // and the deployment's seeded Directory is an ordinary folder here.
     const first = answer.chain[0]?.folder;
     const home: HomeRef | undefined =
       l.kind === 'home'
@@ -522,8 +518,7 @@ export function objectKindState(
           ? first
           : { kind: 'folder', directory: l.folder }
         : undefined;
-    const fromRoot = !start || start.directory.toLowerCase() === root.directory.toLowerCase();
-    const trail: NavStep[] = fromRoot || !start ? [] : [{ folder: start, name: '' }];
+    const trail: NavStep[] = !start ? [] : [{ folder: start, name: '' }];
     for (const step of answer.chain) {
       if (step.target.kind === 'folder') trail.push({ folder: step.target, name: step.name });
     }

@@ -175,13 +175,9 @@ export async function seedDemo(
   ]);
   const rpc = rpcTo(chain.rpcUrl);
   const efs = createEfs({ rpcs: [chain.rpcUrl], deployment: chain.deployment as never });
-  const root = (chain.deployment as { root: { directoryRecordId: string; principalId: string } })
-    .root;
-  const rootFolder = {
-    kind: 'folder',
-    directory: root.directoryRecordId,
-    owner: root.principalId,
-  } as import('@efs/sdk/files').FolderRef;
+  // The shared root (`/`, sdk-v2 eb9f626's RootRef): where the client's root view lists, not the
+  // deployment's seeded Directory.
+  const rootFolder: import('@efs/sdk/files').RootRef = { kind: 'root' };
 
   const as = async (index: number) => {
     const account = chain.accounts.unlocked[index]?.toLowerCase();

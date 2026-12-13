@@ -59,7 +59,7 @@ test('walked-name screenshots: "?" and "named by", a loop, elsewhere @chromium-o
     });
     // The loop: #6 makes lx/ and lx/ly/, and puts lx2 (→ lx/) in ly/.
     await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save }) => {
-      const made = async (parent: FolderRef, name: string) =>
+      const made = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
         (
           (await save(
             await files.planCreateFolder(efs, writer, { folder: parent, name, lens }),

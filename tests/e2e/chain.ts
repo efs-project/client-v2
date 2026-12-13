@@ -109,8 +109,10 @@ export interface ActAs {
   readonly account: string;
   /** This account first, then the default Lens. */
   readonly lens: import('@efs/sdk').Lens;
-  /** The realm's shared root folder (the stand-in parent). */
-  readonly root: import('@efs/sdk/files').FolderRef;
+  /** The realm's shared root (`/`, sdk-v2 eb9f626's RootRef): what the client's root view lists. */
+  readonly root: import('@efs/sdk/files').RootRef;
+  /** The deployment's seeded Directory: an ordinary folder since eb9f626, opened by its own link. */
+  readonly seeded: import('@efs/sdk/files').FolderRef;
   /** Sends a PLANNED plan to COMPLETE and returns its review; throws otherwise. */
   save(plan: { status: string; parts?: unknown }): Promise<unknown>;
   /** The chain's RPC, and this account's EIP-1193 wallet (it sends; anvil signs): for a vote. */
@@ -518,7 +520,8 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
         files,
         account: who,
         lens: efs.lens.mineFirst(who as never),
-        root: {
+        root: { kind: 'root' },
+        seeded: {
           kind: 'folder',
           directory: root.directoryRecordId,
           subject: root.subjectId,

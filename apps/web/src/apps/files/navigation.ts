@@ -172,10 +172,11 @@ export function sameParent(a: ParentRef | undefined, b: ParentRef | undefined): 
 }
 
 /**
- * A place's id for the client's own maps (never a chain key): a folder's record, "home:0x…", or
- * "path:" and the shared path's folded words.
+ * A place's id for the client's own maps (never a chain key): a folder's record, "home:0x…",
+ * "path:" and the shared path's folded words, or "root" for the shared root.
  */
 export function parentKey(p: ParentRef): string {
+  if (p.kind === 'root') return 'root';
   if (p.kind === 'folder') return p.directory.toLowerCase();
   if (p.kind === 'home') return `home:${p.address.toLowerCase()}`;
   return `path:${p.words.join('/')}`;
@@ -189,9 +190,12 @@ export function pathShown(p: ParentRef): string | undefined {
   return p.kind === 'path' ? `/${p.words.join('/')}/` : undefined;
 }
 
-/** Who a place belongs to, where a read saw it: a folder's creator, a home's author; nobody owns a shared path. */
+/**
+ * Who a place belongs to, where a read saw it: a folder's creator, a home's author; nobody owns a
+ * shared path or the shared root.
+ */
 export function ownerOf(p: ParentRef): PrincipalId | undefined {
-  return p.kind === 'path' ? undefined : p.owner;
+  return p.kind === 'path' || p.kind === 'root' ? undefined : p.owner;
 }
 
 export interface NotNamed {

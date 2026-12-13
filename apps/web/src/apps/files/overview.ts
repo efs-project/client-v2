@@ -79,6 +79,7 @@ export class EfsFilesOverview extends EfsElement {
     if (this.#isRoot(s)) return t('files.location.root');
     if (s.folder.kind === 'home') return shortId(s.folder.address);
     if (s.folder.kind === 'path') return s.folder.words.at(-1) ?? '';
+    if (s.folder.kind === 'root') return t('files.location.root');
     const path = this.nav.path.get();
     const walked =
       path.length === 1 ? walkFor(this.nav, this.trail)?.folders.at(-1)?.name : undefined;
@@ -138,12 +139,9 @@ export class EfsFilesOverview extends EfsElement {
    */
   #homeLine(root: boolean) {
     if (!root) return nothing;
-    const efs = verifiedEfs(this.host.reader.get());
-    const line = homeLine(
-      this.host.home?.get(),
-      this.host.startLink?.get(),
-      efs ? rootFolder(efs).directory : undefined,
-    );
+    // The shared root has no object link of its own (its link is the root route), so no start
+    // link can name it by id.
+    const line = homeLine(this.host.home?.get(), this.host.startLink?.get(), undefined);
     if (!line) return nothing;
     const t = this.host.translator.t.bind(this.host.translator);
     return html`<div class="wa-stack wa-gap-3xs efs-overview-home">
@@ -182,7 +180,7 @@ export class EfsFilesOverview extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const location = this.host.location.get();
     const writable =
-      (s.folder.kind === 'folder' || s.folder.kind === 'path') &&
+      (s.folder.kind === 'folder' || s.folder.kind === 'path' || s.folder.kind === 'root') &&
       location.kind === 'realm' &&
       this.composer !== undefined &&
       !this.host.saving.hosting.shared;

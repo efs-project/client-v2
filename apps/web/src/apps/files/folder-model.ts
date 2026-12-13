@@ -16,17 +16,23 @@ import type {
   FolderCoverage,
   FolderCursor,
   FolderPage,
-  FolderRef,
   FolderRow,
   ParentRef,
+  RootRef,
 } from '@efs/sdk/files';
 import { ownerOf } from './navigation.ts';
 import type { PlaceLink } from './topic.ts';
 
-/** The realm's shared root folder, from the pinned deployment: the stand-in start. */
-export function rootFolder(efs: Efs): FolderRef {
-  const root = efs.deployment.root;
-  return { kind: 'folder', directory: root.directoryRecordId, owner: root.principalId };
+/**
+ * The realm's shared root (`/`): the SDK's fixed, ownerless parent of top-level names and child
+ * marks (sdk-v2 eb9f626), not a Directory record. The deployment's seeded Directory
+ * (`deployment.root.directoryRecordId`) is an ordinary folder, opened by its own link.
+ */
+export const SHARED_ROOT: RootRef = Object.freeze({ kind: 'root' }) as RootRef;
+
+/** The realm's shared root: the start of every walk. `efs` is kept for the call sites' shape. */
+export function rootFolder(_efs?: Efs): RootRef {
+  return SHARED_ROOT;
 }
 
 /**
@@ -70,8 +76,9 @@ export function wikiRow(rows: readonly FolderRow[]): FolderRow | undefined {
 
 /**
  * The Lens any poll at a place is read in (its file and what its choices name), by the same rule
- * as the look: at a shared path, the one author whose entry the place shows at the poll's name;
- * in a folder or a home, the place's Lens.
+ * as the look: at a shared path or the shared root (ownerless, anyone's names), the one author
+ * whose entry the place shows at the poll's name, so a view naming a relative image never shows
+ * another author's file of the same name; in a folder or a home, the place's Lens.
  */
 export function pollLens(
   efs: Efs,
@@ -79,7 +86,7 @@ export function pollLens(
   author: FolderRow['author'] | undefined,
   reader: string | undefined,
 ): Lens {
-  return folder.kind === 'path' && author
+  return (folder.kind === 'path' || folder.kind === 'root') && author
     ? efs.lens.from([author])
     : placeLens(efs, folder, reader);
 }

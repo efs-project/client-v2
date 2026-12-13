@@ -698,7 +698,7 @@ export class EfsFilesWiki extends EfsElement {
     // Where this person can write: a folder or a shared path (a file named wiki.md there; an
     // address's wiki page is its owner's business), never on a shared gateway.
     const writable =
-      (s.folder.kind === 'folder' || s.folder.kind === 'path') &&
+      (s.folder.kind === 'folder' || s.folder.kind === 'path' || s.folder.kind === 'root') &&
       this.host.location.get().kind === 'realm' &&
       !this.host.saving.hosting.shared;
     if (!writable || readme.phase !== 'shown' || row?.target?.kind !== 'file' || !readmeLink) {

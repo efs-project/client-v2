@@ -119,15 +119,24 @@ export function trailKeys(
 }
 
 /**
- * A node's place as saves' effects name it: a folder's record id, or an address's padded word
- * (the SDK's homeId, from `homeIds`, lowercase address to id). A create directly at an address
- * names the padded word, never the bare address, so comparing the address would leave its node
- * stale (PM review, 2026-12-08). Undefined while an address's id isn't known, and for a shared path.
+ * The shared root's fixed word, keccak256("efs/place/root/1"): the SDK's ROOT_PLACE, a protocol
+ * constant (the same in every deployment), written here so the tree needs no SDK module at start.
+ * tree-model.test.ts holds it to the SDK's.
+ */
+export const ROOT_PLACE_KEY = '0x81e7cd723585d98f97fc0d866b6437b847896328a8301d77fac943899a0a96e4';
+
+/**
+ * A node's place as saves' effects name it: a folder's record id, the shared root's fixed word, or
+ * an address's padded word (the SDK's homeId, from `homeIds`, lowercase address to id). A create
+ * directly at an address names the padded word, never the bare address, so comparing the address
+ * would leave its node stale (PM review, 2026-12-08). Undefined while an address's id isn't known,
+ * and for a shared path.
  */
 export function chainKey(
   place: { readonly kind: string; readonly directory?: string; readonly address?: string },
   homeIds: ReadonlyMap<string, string>,
 ): string | undefined {
+  if (place.kind === 'root') return ROOT_PLACE_KEY;
   if (place.kind === 'folder') return place.directory?.toLowerCase();
   if (place.kind === 'home') return homeIds.get(place.address?.toLowerCase() ?? '');
   return undefined;

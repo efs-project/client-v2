@@ -77,8 +77,6 @@ export interface TrailWalk {
 }
 
 export interface WalkOpts {
-  /** The realm's root folder id: a name in it ends the walk. */
-  readonly root: string;
   /** The connected reader's principal (rule 1, and whose names need no "named by"). */
   readonly reader: PrincipalId | undefined;
   /** The Lens for a folder's read (rule 3): the place Lens of what's known of it. */
@@ -106,7 +104,6 @@ export async function walkTrail(
   o: WalkOpts,
 ): Promise<TrailWalk | undefined> {
   const max = o.max ?? TRAIL_WALK_MAX;
-  const root = lower(o.root);
   const me = o.reader ? lower(o.reader) : undefined;
   const seen = new Set<string>([lower(start.directory)]);
   // Built nearest first, shown topmost first.
@@ -159,8 +156,10 @@ export async function walkTrail(
     if (parent.kind === 'home') return shown({ kind: 'home', address: lower(parent.address) });
     // A folder named in a shared path: the trail doesn't walk paths yet, so what's above is unknown.
     if (parent.kind === 'path') return shown({ kind: 'unknown' });
+    // A name at the shared root (sdk-v2 eb9f626's RootRef) ends the walk there. The deployment's
+    // seeded Directory is an ordinary folder: a name in it walks on, like any other.
+    if (parent.kind === 'root') return shown({ kind: 'root' });
     const up = lower(parent.directory);
-    if (up === root) return shown({ kind: 'root' });
     if (seen.has(up)) return shown({ kind: 'loop' });
     seen.add(up);
     o.onLevel?.(shown(undefined));

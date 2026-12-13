@@ -159,9 +159,11 @@ export function fileLink(place: ParentRef | undefined, name: string, subject: st
 
 /**
  * A place's own link, as the app already writes each kind: a folder's object link, an address's
- * home link, a shared path's place link (never a suggested Lens: the reader's own view).
+ * home link, a shared path's place link (never a suggested Lens: the reader's own view), and the
+ * app's root route for the shared root.
  */
 export function parentLink(place: ParentRef): string {
+  if (place.kind === 'root') return '#/';
   if (place.kind === 'path') return placeLink(place.words);
   if (place.kind === 'home') return link({ kind: 'home', address: place.address, names: [] });
   return link({ kind: 'object', subject: place.directory as never });

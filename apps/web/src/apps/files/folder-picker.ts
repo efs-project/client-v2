@@ -7,7 +7,7 @@
 // - The rules for what can't be opened or picked are in picker-model.ts.
 
 import type { Efs } from '@efs/sdk';
-import type { FolderRef, FolderRow, ParentRef } from '@efs/sdk/files';
+import type { FolderRef, FolderRow, ParentRef, RootRef } from '@efs/sdk/files';
 import type { AccountNames } from '../../platform/account-names.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
@@ -30,7 +30,8 @@ import { authorLabel } from './who.ts';
 export const PICKER_CHANGE_EVENT = 'efs-picker-change';
 /** The folder the picker is on now: where "Move here" would put the entry. */
 export interface PickerSelection {
-  readonly folder: FolderRef;
+  /** A folder, or the shared root. */
+  readonly folder: FolderRef | RootRef;
   /** The path to it from the realm's root, by names. */
   readonly via: ViewPath;
   /** Its name as listed (or the root's), for the review. */
@@ -101,7 +102,7 @@ export class EfsFolderPicker extends EfsElement {
     const root = rootFolder(efs);
     const path = this.#pathNow();
     const folder = path.at(-1)?.folder ?? root;
-    const key = `${folder.directory.toLowerCase()}|${this.reader ?? ''}`;
+    const key = `${folder.kind === 'root' ? 'root' : folder.directory.toLowerCase()}|${this.reader ?? ''}`;
     if (key !== this.#loaded) {
       this.#loaded = key;
       queueMicrotask(() => void this.#load(efs, folder));
@@ -127,7 +128,7 @@ export class EfsFolderPicker extends EfsElement {
     );
   }
 
-  async #load(efs: Efs, folder: FolderRef): Promise<void> {
+  async #load(efs: Efs, folder: FolderRef | RootRef): Promise<void> {
     this.#controller?.abort();
     const controller = new AbortController();
     this.#controller = controller;

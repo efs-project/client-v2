@@ -143,7 +143,6 @@ export function trailState(host: AppHost, nav: FolderNav, scope: OwnerScope): Tr
       if (mine.signal.aborted) return;
       const reads: TrailReads = { folderNames: keptReads(folderNames as never, kept) };
       const walk = await walkTrail(reads, efs, start, {
-        root: root.directory,
         reader,
         lensFor,
         signal: mine.signal,

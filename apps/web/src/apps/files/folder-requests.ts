@@ -11,6 +11,7 @@ import type {
   FolderRef,
   ParentRef,
   RevisionRef,
+  RootRef,
 } from '@efs/sdk/files';
 import type {
   TagPlace,
@@ -104,7 +105,8 @@ export type FolderRequest =
   | {
       readonly kind: 'move';
       readonly moves: readonly { readonly from: EntryRef; readonly isFolder: boolean }[];
-      readonly to: FolderRef;
+      /** A folder, or the shared root. */
+      readonly to: FolderRef | RootRef;
       readonly via?: ViewPath;
     }
   | {
