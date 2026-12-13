@@ -19,7 +19,7 @@
 //     --rpc URL                 or the EFS_SEED_RPC variable (keeps a provider key out of the history)
 //     --content DIR             default tools/seed/content/arcade
 //     --state DIR               progress and the two journals; default ~/.config/efs/seed/<chain>-<realm>-<content>
-//     --gas-reference FILE      default <content>/gas-reference.json
+//     --gas-reference FILE      default <content>/gas-reference.json; one measured on other content is refused
 //     --write-gas-reference FILE   after a complete, fully measured run (a rehearsal), write the reference
 //     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
 //     --head NAME               the chain's head in the printed links (default: its short name in
@@ -352,6 +352,27 @@ export function countRpcRefusal(o: {
   return undefined;
 }
 
+/**
+ * A gas reference measured on other content is refused, never used (PM 2026-12-13): its figures
+ * would price the wrong steps. `from` says where it came from: --gas-reference, the pack's own
+ * default (<content>/gas-reference.json), or the default of the pack this one extends.
+ */
+export function referenceRefusal(o: {
+  readonly path: string;
+  readonly reference: GasReference | undefined;
+  /** The content digest of the pack the reference must have been measured on. */
+  readonly digest: string;
+  readonly from: 'given' | 'pack' | 'base';
+}): string | undefined {
+  if (!o.reference || o.reference.content === o.digest) return undefined;
+  const which = {
+    given: `The gas reference ${o.path} (--gas-reference)`,
+    pack: `The pack's gas reference ${o.path}`,
+    base: `The gas reference ${o.path} of the pack this one extends`,
+  }[o.from];
+  return `${which} was measured on other content (or other names): it says ${o.reference.content}, the pack is ${o.digest}. Refused: its figures would price other steps. Re-record it with a rehearsal (--write-gas-reference). Nothing was sent.`;
+}
+
 /** wei → "1,234.5678 SYM" (four decimals, rounded up so a shown need is never short). */
 export function coins(wei: bigint, symbol: string): string {
   const unit = 10n ** 18n;
@@ -591,6 +612,47 @@ export async function runCli(
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
   const seed = loadSeed(values.content);
+  const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
+  const readReference = (path: string) =>
+    existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as GasReference) : undefined;
+  if (values['gas-reference'] && !existsSync(referencePath))
+    stop(`--gas-reference ${referencePath}: no such file. Nothing was sent.`);
+  let ownReference = readReference(referencePath);
+  const ownRefusal = referenceRefusal({
+    path: referencePath,
+    reference: ownReference,
+    digest: seed.digest,
+    from: values['gas-reference'] ? 'given' : 'pack',
+  });
+  // Checked before anything is fetched. A rehearsal that re-records the reference sets a stale one
+  // aside instead (it prices nothing from it), so the advice in the refusal can be followed.
+  const rehearsing = Boolean(values['write-gas-reference']);
+  if (ownRefusal && !rehearsing) stop(ownRefusal);
+  if (ownRefusal) {
+    console.log(
+      `${referencePath}: measured on other content, not used; this rehearsal re-records it.`,
+    );
+    ownReference = undefined;
+  }
+  // A step the pack inherits takes its figure from the reference of the pack it comes from.
+  const baseFolder = baseFolderOf(values.content);
+  const baseReferencePath = baseFolder && join(baseFolder, 'gas-reference.json');
+  let base = baseFolder
+    ? { seed: loadSeed(baseFolder), reference: readReference(baseReferencePath as string) }
+    : undefined;
+  const baseRefusal =
+    base &&
+    referenceRefusal({
+      path: baseReferencePath as string,
+      reference: base.reference,
+      digest: base.seed.digest,
+      from: 'base',
+    });
+  if (baseRefusal && !rehearsing) stop(baseRefusal);
+  if (baseRefusal && base) {
+    console.log(`${baseReferencePath}: measured on other content, not used in this rehearsal.`);
+    base = { ...base, reference: undefined };
+  }
   const rpcText = values.rpc ?? process.env.EFS_SEED_RPC;
   if (!rpcText) stop('--rpc URL (or the EFS_SEED_RPC variable) is required');
   let url: URL;
@@ -760,24 +822,6 @@ export async function runCli(
     const copied = backUpState(state);
     if (copied) console.log(`State copied aside (folders 700, files 600): ${copied}`);
   }
-  const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
-  const readReference = (path: string) =>
-    existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as GasReference) : undefined;
-  const ownReference = readReference(referencePath);
-  if (ownReference && ownReference.content !== seed.digest)
-    console.warn(
-      `The gas reference ${referencePath} was measured on other content (or other names): its figures are a guide only. Re-record it with a rehearsal (--write-gas-reference).`,
-    );
-  // A step the pack inherits takes its figure from the reference of the pack it comes from.
-  const baseFolder = baseFolderOf(values.content);
-  const baseReferencePath = baseFolder && join(baseFolder, 'gas-reference.json');
-  const base = baseFolder
-    ? { seed: loadSeed(baseFolder), reference: readReference(baseReferencePath as string) }
-    : undefined;
-  if (base?.reference && base.reference.content !== base.seed.digest)
-    console.warn(
-      `The gas reference ${baseReferencePath} was measured on other content (or other names): its figures are a guide only. Re-record it with a rehearsal (--write-gas-reference).`,
-    );
   const { reference, fromBase } = packReference({ seed, own: ownReference, base });
   if (reference && reference.measuredOn.feeSchedule !== deployment.chain?.feeSchedule)
     console.warn(
