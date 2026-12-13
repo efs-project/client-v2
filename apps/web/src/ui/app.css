@@ -1942,7 +1942,8 @@ button.efs-link-button:focus-visible {
   color: var(--wa-color-text-normal);
 }
 
-/* In a themed area a trusted block is a small inset of the app's own look, on purpose. Zero
+/* In a themed area a trusted block is a small opaque inset of the theme's own surface (the pin,
+   theme-file.ts pinCss: the theme's colours, font and corners; the app's sizes). Zero
    specificity: a trusted element's own spacing wins; marks (badges) keep their size. */
 :where(.efs-area[data-efs-theme] .efs-trusted:not(.efs-poll-mark)) {
   border-radius: var(--wa-border-radius-s);

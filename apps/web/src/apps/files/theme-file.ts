@@ -365,6 +365,24 @@ const DERIVED: Readonly<Record<string, string>> = {
   '--wa-tooltip-content-color': '--wa-color-surface-default',
 };
 
+/**
+ * Inside a trusted block (`.efs-trusted`, the pin below) the neutral role is what the theme gives,
+ * else derived here from the colours every theme must give (REQUIRED_TOKENS), never from Web
+ * Awesome's palette, which a theme can't see: so every colour a trusted block draws is one the
+ * floor computes. themeCss writes these for a set that leaves the token out.
+ */
+export const TRUSTED_DERIVED: Readonly<Record<string, string>> = {
+  '--wa-color-neutral-fill-quiet': '--wa-color-surface-lowered',
+  '--wa-color-neutral-on-quiet': '--wa-color-text-normal',
+  '--wa-color-neutral-fill-normal': '--wa-color-surface-raised',
+  '--wa-color-neutral-on-normal': '--wa-color-text-normal',
+  '--wa-color-neutral-fill-loud': '--wa-color-text-normal',
+  '--wa-color-neutral-on-loud': '--wa-color-surface-default',
+  '--wa-color-neutral-border-quiet': '--wa-color-text-quiet',
+  '--wa-color-neutral-border-normal': '--wa-color-text-quiet',
+  '--wa-color-neutral-border-loud': '--wa-color-text-quiet',
+};
+
 /** Colour pairs a theme gives both of, or neither: a role's `on` colour and its fill. */
 export const BOTH_OR_NEITHER: readonly (readonly [string, string])[] = [
   'brand',
@@ -423,6 +441,21 @@ export function floorPairs(tokens: ReadonlyMap<string, string>): readonly FloorP
       '--wa-color-brand-border-loud',
     ])
       add(fg, bg, INDICATOR_FLOOR);
+  // What a trusted block draws on the theme's surface (the pin, below): a filled button's edge
+  // (Vote: the neutral loud fill) at 3:1, a plain button's words (Withdraw my vote: neutral on
+  // quiet) at 4.5:1, and the words on each neutral fill. A side the theme leaves out is its
+  // trusted derivation (TRUSTED_DERIVED), so these are always checked.
+  const trusted = (fg: string, bg: string, need: number) => {
+    const f = tokens.has(fg) ? fg : TRUSTED_DERIVED[fg];
+    const b = tokens.has(bg) ? bg : TRUSTED_DERIVED[bg];
+    if (f && b && tokens.has(f) && tokens.has(b) && f !== b) pairs.push({ fg: f, bg: b, need });
+  };
+  for (const bg of SURFACES) {
+    trusted('--wa-color-neutral-fill-loud', bg, INDICATOR_FLOOR);
+    trusted('--wa-color-neutral-on-quiet', bg, TEXT_FLOOR);
+  }
+  for (const level of ['quiet', 'normal', 'loud'])
+    trusted(`--wa-color-neutral-on-${level}`, `--wa-color-neutral-fill-${level}`, TEXT_FLOOR);
   return pairs;
 }
 
@@ -490,6 +523,13 @@ export function themeCss(
       decls.push(`background-repeat: ${layers.map((l) => l.tile ?? 'repeat').join(', ')};`);
     }
     blocks.push(`${area} {\n  ${decls.join('\n  ')}\n}`);
+    // A trusted block's neutral role, where the set leaves it out: derived from the set's own
+    // colours (TRUSTED_DERIVED), as the floor checked it.
+    const derived = Object.entries(TRUSTED_DERIVED)
+      .filter(([token]) => !set.tokens.has(token))
+      .map(([token, from]) => `${token}: var(${from});`);
+    if (derived.length > 0)
+      blocks.push(`:where(${area} .efs-trusted) {\n  ${derived.join('\n  ')}\n}`);
     if (set.rule)
       blocks.push(
         `${area} .efs-pane-head {\n  border-block-end: ${set.rule.width} solid transparent;\n  border-image: ${gradientCss(set.rule.paint)} 1;\n}`,
@@ -507,28 +547,64 @@ export function themeCss(
 export const pinOf = (token: string): string => `--efs-app${token}`;
 
 /**
- * The pin: the app's own value of every pinned token, kept on :root (where no theme reaches), put
- * back on `.efs-trusted` (a vote, a cost, the gate's mark, what a vote did) and on every dialog in
- * the area (a review, a cost, a wallet prompt), with the app's own opaque surface and type under
- * each trusted element. A theme can't select anything: these rules are the client's.
+ * What a trusted block takes from the theme: its colours, its font families and its corners. The
+ * rest stays the app's (the pin puts it back): the type, space and border-width scales, weights,
+ * line heights, border styles and shadows. The floor is computed on colours only; a theme may set
+ * the border-width scale to 0, which would erase an outlined control's edge, or `border-style:
+ * none`; and a cost or a TEST mark must never shrink below the app's size.
+ */
+export const TRUSTED_THEMED = (token: string): boolean =>
+  token.includes('color') ||
+  token.startsWith('--wa-font-family-') ||
+  token.includes('radius') ||
+  token === '--wa-focus-ring';
+
+/**
+ * The pin, at zero specificity (:where), so the app's own rules for a trusted element still win
+ * and read the tokens set here. A theme can't select anything: these rules are the client's.
+ * - `:root` keeps the app's value of every pinned token (where no theme reaches).
+ * - Every `wa-dialog` in the area (a review, a cost, Start a poll, the editor) is the app's look,
+ *   exactly: every pinned token put back, with the app's type.
+ * - A trusted block (`.efs-trusted`: a vote, a cost, the gate's mark, what a vote did) is an
+ *   opaque block of the theme's own `surface-default` (never the backdrop: no image), in the
+ *   theme's colours, font family and corners, every colour pair of which the floor checked
+ *   (floorPairs); everything else is put back to the app's (TRUSTED_THEMED says why).
+ * - A callout in a trusted block (what a vote did) keeps the app's colours: its role colours are
+ *   Web Awesome's palette, which a theme can't see, so the floor couldn't check them on its own.
+ * - The gate's marks take the colour of the words they sit with (the floor checks those), never
+ *   a role colour: Test and verified humans are told apart by their words, not their colour.
  */
 export function pinCss(): string {
   const keep = PINNED_TOKENS.map((t) => `${pinOf(t)}: var(${t});`).join('\n  ');
-  const back = PINNED_TOKENS.map((t) => `${t}: var(${pinOf(t)});`).join('\n  ');
-  // Zero specificity (:where): the app's own rules for a trusted element (a TEST mark's warning
-  // colour, say) still win over these, and read the tokens put back here.
+  const back = (tokens: readonly string[]) =>
+    tokens.map((t) => `${t}: var(${pinOf(t)});`).join('\n  ');
   const scope = '.efs-area[data-efs-theme]';
   return `:root {\n  ${keep}\n}
-:where(${scope} .efs-trusted, ${scope} wa-dialog) {
-  ${back}
+:where(${scope} wa-dialog) {
+  ${back(PINNED_TOKENS)}
   color: var(--wa-color-text-normal);
   font-family: var(--wa-font-family-body);
   font-weight: var(--wa-font-weight-body);
   line-height: var(--wa-line-height-normal);
 }
 :where(${scope} .efs-trusted) {
+  ${back(PINNED_TOKENS.filter((t) => !TRUSTED_THEMED(t)))}
+  color: var(--wa-color-text-normal);
+  font-family: var(--wa-font-family-body);
+  font-weight: var(--wa-font-weight-body);
+  line-height: var(--wa-line-height-normal);
   background-color: var(--wa-color-surface-default);
   background-image: none;
+}
+:where(${scope} .efs-trusted wa-callout) {
+  ${back(PINNED_TOKENS.filter((t) => t.includes('color')))}
+}
+${scope} .efs-poll-mark {
+  color: inherit;
+  border-color: currentColor;
+}
+${scope} .efs-poll-mark.efs-trusted {
+  color: var(--wa-color-text-normal);
 }
 `;
 }

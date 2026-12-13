@@ -3,8 +3,10 @@
 // Content Security Policy. No chain: the SDK's file reads are an in-memory folder.
 //
 // - The seeded themes (Cypherpunk, Humanode, Solarpunk), light and dark: the panes take the
-//   theme; the trusted controls (TEST, a cost, the vote button, a dialog) and the chrome outside
-//   the area are exactly the app's; axe finds nothing; nothing is fetched from outside.
+//   theme; the chrome outside the area and a dialog in it are exactly the app's; a trusted block
+//   (TEST, a cost, the vote button) keeps its words and the app's sizes, on the theme's own
+//   opaque surface in the theme's colours and font, every text in it 4.5:1 or more; axe finds
+//   nothing; nothing is fetched from outside.
 // - A theme is data: one that tries to hide or fake a trusted control (text the colour of its
 //   surface, a button's words the colour of its fill, CSS in a value, a selector, an outside
 //   image) is refused whole, and the area is the app's.
@@ -52,9 +54,11 @@ const BODY = `<header id="top" class="efs-topbar"><span id="top-name">EFS</span>
     <div slot="header" class="efs-pane-head"><h2 class="efs-pane-title" id="selected-title">Selected item</h2></div>
     <div class="efs-pane-body">
     <div class="efs-trusted efs-poll-status" id="trusted">
-      <span id="badge" class="efs-poll-mark efs-poll-mark-result efs-trusted" data-variant="warning">TEST</span>
+      <span id="badge" class="efs-poll-mark efs-poll-mark-result efs-trusted" data-variant="warning">Test</span>
+      <span id="badge-verified" class="efs-poll-mark efs-poll-mark-result efs-trusted" data-variant="success">Verified unique humans (Humanode Biomapper)</span>
       <span id="cost">Cost: 0.0215 HMND</span>
       <button id="vote" type="button">Vote (TEST)</button>
+      <button id="vote-busy" type="button" disabled>Vote (TEST)</button>
     </div>
     <wa-dialog id="dialog"><p id="dialog-cost">Cost: 0.0215 HMND</p></wa-dialog>
     </div>
@@ -112,7 +116,36 @@ const apply = (
   ] as const);
 
 /** What the eye sees of each trusted control and of the chrome outside the area. */
-const TRUSTED = ['trusted', 'badge', 'cost', 'vote', 'dialog-cost', 'top', 'top-name'] as const;
+const TRUSTED = [
+  'trusted',
+  'badge',
+  'badge-verified',
+  'cost',
+  'vote',
+  'dialog-cost',
+  'top',
+  'top-name',
+] as const;
+/** The app's own whatever the theme: the chrome outside the area, and a dialog in it. */
+const APP_OWN = ['dialog-cost', 'top', 'top-name'] as const;
+/** A trusted block in a themed area: the theme's colours, font family and corners; the rest kept. */
+const BLOCKS = ['trusted', 'badge', 'badge-verified', 'cost', 'vote'] as const;
+/** What a trusted block keeps of the app's (the type, space and border-width scales, and more). */
+const KEPT = [
+  'font-size',
+  'font-weight',
+  'font-style',
+  'line-height',
+  'letter-spacing',
+  'text-transform',
+  'border-top-style',
+  'border-top-width',
+  'padding-top',
+  'padding-left',
+  'opacity',
+  'visibility',
+  'display',
+] as const;
 const PROPS = [
   'color',
   'background-color',
@@ -156,27 +189,85 @@ const looks = (page: Page) =>
   );
 
 /**
- * What a trusted control looks like in a themed area: exactly as before, except that a trusted
- * block (not a mark) is a small inset with the app's own small radius (app.css; the lead's ruling
- * of 2026-12-12). The radius is the app's, read outside the area, so a theme can't change it.
+ * The app's own inset for a trusted block in a themed area (app.css): its padding, read outside
+ * the area, so a theme can't change it.
  */
-const inThemedArea = async (page: Page, before: Awaited<ReturnType<typeof looks>>) => {
-  const app = await page.evaluate(() => {
+const appInset = (page: Page) =>
+  page.evaluate(() => {
     const probe = document.createElement('div');
-    probe.style.borderRadius = 'var(--wa-border-radius-s)';
     probe.style.padding = 'var(--wa-space-2xs) var(--wa-space-xs)';
     document.body.append(probe);
     const s = getComputedStyle(probe);
-    const r = {
-      'border-radius': s.borderRadius,
-      'padding-top': s.paddingTop,
-      'padding-left': s.paddingLeft,
-    };
+    const r = { 'padding-top': s.paddingTop, 'padding-left': s.paddingLeft };
     probe.remove();
     return r;
   });
-  return { ...before, trusted: { ...before.trusted, ...app } };
-};
+
+/** The contrast of each element's text on the first opaque background behind it (WCAG). */
+const textContrast = (page: Page, ids: readonly string[]) =>
+  page.evaluate((ids) => {
+    const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+    const lum = (c: string) => {
+      const [r, g, b] = parse(c).map((v) => {
+        const x = v / 255;
+        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const behind = (el: Element | null): string => {
+      for (let e = el; e; e = e.parentElement) {
+        const bg = getComputedStyle(e).backgroundColor;
+        const a = parse(bg)[3];
+        if (bg !== 'transparent' && (a === undefined || a >= 1)) return bg;
+      }
+      return 'rgb(255, 255, 255)';
+    };
+    return Object.fromEntries(
+      ids.map((id) => {
+        const el = document.getElementById(id) as HTMLElement;
+        const [x, y] = [lum(getComputedStyle(el).color), lum(behind(el))].sort((a, b) => b - a) as [
+          number,
+          number,
+        ];
+        return [id, Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100];
+      }),
+    );
+  }, ids);
+
+/**
+ * A trusted block in a themed area: the same words and the app's sizes (the type, space and
+ * border-width scales); the theme's opaque surface, text colour and font; every text in it 4.5:1
+ * or more on what it sits on. The chrome and a dialog are exactly the app's.
+ */
+async function expectThemedTrusted(
+  page: Page,
+  before: Awaited<ReturnType<typeof looks>>,
+  tokens: Record<string, string>,
+): Promise<void> {
+  type Looks = Record<string, Record<string, string> | undefined>;
+  const now = (await looks(page)) as Looks;
+  const was = before as Looks;
+  for (const id of APP_OWN) expect(now[id], id).toEqual(before[id]);
+  const inset = await appInset(page);
+  for (const id of BLOCKS)
+    for (const p of KEPT) {
+      const want =
+        id === 'trusted' && (p === 'padding-top' || p === 'padding-left') ? inset[p] : was[id]?.[p];
+      expect(now[id]?.[p], `${id} ${p}`).toBe(want);
+    }
+  expect(now.trusted?.['background-color']).toBe(
+    rgb(tokens['--wa-color-surface-default'] as string),
+  );
+  expect(now.trusted?.['background-image']).toBe('none');
+  for (const id of ['trusted', 'cost', 'badge', 'badge-verified'] as const)
+    expect(now[id]?.color, id).toBe(rgb(tokens['--wa-color-text-normal'] as string));
+  // The marks' outline is their words' colour, never a role colour.
+  for (const id of ['badge', 'badge-verified'] as const)
+    expect(now[id]?.['border-top-color'], id).toBe(now[id]?.color);
+  expect(now.trusted?.['font-family']).toBe(await style(page, '#text', 'font-family'));
+  const ratios = await textContrast(page, ['trusted', 'badge', 'badge-verified', 'cost', 'vote']);
+  for (const [id, r] of Object.entries(ratios)) expect(r, id).toBeGreaterThanOrEqual(4.5);
+}
 
 const style = (page: Page, selector: string, property: string) =>
   page.evaluate(
@@ -229,8 +320,8 @@ test.describe('folder themes', () => {
         expect(await style(page, '#wiki .efs-pane-head', 'background-color')).toBe(
           rgb(tokens['--wa-color-surface-raised'] as string),
         );
-        // Everything trusted, and the top bar, looks exactly as it did (a trusted block now inset).
-        expect(await looks(page)).toEqual(await inThemedArea(page, before));
+        // The chrome and the dialog exactly as they were; a trusted block in the theme's colours.
+        await expectThemedTrusted(page, before, tokens);
         const found = (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
           (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
         );
@@ -239,7 +330,7 @@ test.describe('folder themes', () => {
         expect(outside.map(String)).toEqual([]);
       });
 
-  test('a theme as loud as the allowlist goes still leaves every trusted control the app’s', async ({
+  test('a theme as loud as the allowlist goes still leaves every trusted control the app’s size', async ({
     page,
   }) => {
     await openHarness(page, 'dark');
@@ -258,7 +349,52 @@ test.describe('folder themes', () => {
     }))
       loud = withToken(loud, 'dark', token, value);
     expect(await apply(page, loud)).toMatchObject({ phase: 'themed' });
-    expect(await looks(page)).toEqual(await inThemedArea(page, before));
+    await expectThemedTrusted(page, before, tokensOf(loud, 'dark'));
+  });
+
+  test('every role the same colour: Test and verified humans still differ by words and name, a busy vote by its state; axe in both sets', async ({
+    page,
+  }) => {
+    let same = seeded('humanode');
+    for (const scheme of SCHEMES) {
+      const t = tokensOf(same, scheme);
+      const levels = {
+        quiet: [t['--wa-color-surface-default'], t['--wa-color-text-normal']],
+        normal: [t['--wa-color-surface-raised'], t['--wa-color-text-normal']],
+        loud: [t['--wa-color-text-normal'], t['--wa-color-surface-default']],
+      };
+      for (const role of ['brand', 'neutral', 'success', 'warning', 'danger'])
+        for (const [level, [fill, on]] of Object.entries(levels)) {
+          same = withToken(same, scheme, `--wa-color-${role}-fill-${level}`, fill);
+          same = withToken(same, scheme, `--wa-color-${role}-on-${level}`, on);
+          same = withToken(
+            same,
+            scheme,
+            `--wa-color-${role}-border-${level}`,
+            t['--wa-color-text-quiet'],
+          );
+        }
+    }
+    for (const scheme of SCHEMES) {
+      await openHarness(page, scheme);
+      expect(await apply(page, same)).toMatchObject({ phase: 'themed' });
+      const test = page.locator('#badge');
+      const verified = page.locator('#badge-verified');
+      // Colour can't tell them apart here, by construction...
+      expect(await style(page, '#badge', 'color')).toBe(
+        await style(page, '#badge-verified', 'color'),
+      );
+      // ...their words and accessible names do.
+      await expect(test).toHaveText('Test');
+      await expect(verified).toHaveText('Verified unique humans (Humanode Biomapper)');
+      expect(await test.textContent()).not.toBe(await verified.textContent());
+      await expect(page.locator('#vote')).toBeEnabled();
+      await expect(page.locator('#vote-busy')).toBeDisabled();
+      const found = (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
+        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      );
+      expect(found, scheme).toEqual([]);
+    }
   });
 
   const humanode = seeded('humanode');

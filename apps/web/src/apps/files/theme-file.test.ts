@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   contrast,
   floorMiss,
+  floorPairs,
   parseThemeFile,
   readThemeFile,
   SCHEMES,
   type ThemeFile,
+  TRUSTED_DERIVED,
   themeCss,
   themeImages,
 } from './theme-file.ts';
@@ -318,6 +320,54 @@ describe('the contrast floor, computed from the theme’s own tokens', () => {
   it('refuses a focus ring or a selected mark under 3:1', () => {
     const t = ok(theme({ light: { tokens: { ...lightTokens(), '--wa-color-focus': '#eeeeee' } } }));
     expect(floorMiss(t)?.pair).toMatchObject({ fg: '--wa-color-focus', need: 3 });
+  });
+
+  it("checks what a trusted block draws: a filled button's edge 3:1, a plain button's words 4.5:1", () => {
+    // Given by the theme: its own neutral role.
+    const edge = ok(
+      theme({
+        light: {
+          tokens: {
+            ...lightTokens(),
+            '--wa-color-neutral-fill-loud': '#f4f4f4',
+            '--wa-color-neutral-on-loud': '#111111',
+          },
+        },
+      }),
+    );
+    expect(floorMiss(edge)?.pair).toMatchObject({
+      fg: '--wa-color-neutral-fill-loud',
+      bg: '--wa-color-surface-default',
+      need: 3,
+    });
+    // A plain button's words (neutral on quiet) are checked on each surface, at 4.5:1.
+    for (const bg of [
+      '--wa-color-surface-default',
+      '--wa-color-surface-raised',
+      '--wa-color-surface-lowered',
+    ])
+      expect(floorPairs(ok(theme()).light.tokens)).toContainEqual({
+        fg: '--wa-color-neutral-on-quiet',
+        bg,
+        need: 4.5,
+      });
+  });
+
+  it('a neutral role the theme leaves out is derived, for a trusted block, from the colours it must give', () => {
+    const pairs = floorPairs(ok(theme()).light.tokens);
+    // The derivation is checked as drawn: the loud fill is the text colour, on each surface.
+    expect(pairs).toContainEqual({
+      fg: TRUSTED_DERIVED['--wa-color-neutral-fill-loud'],
+      bg: '--wa-color-surface-raised',
+      need: 3,
+    });
+    const { css } = themeCss(ok(theme()), 't1', new Map());
+    expect(css).toContain(':where(.efs-area[data-efs-theme="t1"].wa-light .efs-trusted) {');
+    expect(css).toContain('--wa-color-neutral-fill-loud: var(--wa-color-text-normal);');
+    // What the set gives is never overwritten by a derivation.
+    expect(css).not.toContain('--wa-color-neutral-fill-quiet: var(--wa-color-surface-lowered);');
+    for (const [token, from] of Object.entries(TRUSTED_DERIVED))
+      expect(REQUIRED_TOKENS, `${token} derives from ${from}`).toContain(from);
   });
 
   it('every seeded theme holds the floor in both sets', () => {

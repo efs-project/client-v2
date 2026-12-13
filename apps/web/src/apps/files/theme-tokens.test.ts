@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { pinCss, pinOf } from './theme-file.ts';
+import { pinCss, pinOf, TRUSTED_THEMED } from './theme-file.ts';
 import {
   FONT_STACKS,
   PINNED_TOKENS,
@@ -31,22 +31,68 @@ describe('the theme allowlist and the pin read one list', () => {
     for (const token of installed) expect(PINNED_TOKENS).toContain(token);
   });
 
-  it('the pin CSS keeps the app value of every pinned token on :root and puts it back on trusted controls and dialogs', () => {
+  it('the pin keeps every app value on :root, puts all of them back on dialogs, and on a trusted block all but its colours, font families and corners', () => {
     const css = pinCss();
-    const root = css.slice(css.indexOf(':root {'), css.indexOf('}'));
-    const back = css.slice(css.indexOf(':where(.efs-area[data-efs-theme] .efs-trusted,'));
+    const block = (head: string) => {
+      const at = css.indexOf(head);
+      expect(at, head).toBeGreaterThanOrEqual(0);
+      return css.slice(at, css.indexOf('}', at));
+    };
+    const root = block(':root {');
+    const dialog = block(':where(.efs-area[data-efs-theme] wa-dialog) {');
+    const trusted = block(':where(.efs-area[data-efs-theme] .efs-trusted) {');
     for (const token of PINNED_TOKENS) {
       expect(root).toContain(`${pinOf(token)}: var(${token});`);
-      expect(back).toContain(`${token}: var(${pinOf(token)});`);
+      // Dialogs: exactly the app's, as before.
+      expect(dialog).toContain(`${token}: var(${pinOf(token)});`);
+      const backOnTrusted = trusted.includes(`${token}: var(${pinOf(token)});`);
+      expect(backOnTrusted, token).toBe(!TRUSTED_THEMED(token));
     }
-    // At zero specificity, so the app's own rules for a trusted element still win.
-    expect(back).toMatch(
-      /^:where\(\.efs-area\[data-efs-theme\] \.efs-trusted, \.efs-area\[data-efs-theme\] wa-dialog\) \{/,
+    // The scales that size a trusted block and draw its edges are always the app's: the floor is
+    // computed on colours, and a theme's 0 border width or `none` style would erase an outline.
+    for (const token of [
+      '--wa-font-size-scale',
+      '--wa-font-size-s',
+      '--wa-space-scale',
+      '--wa-border-width-scale',
+      '--wa-border-width-s',
+      '--wa-border-style',
+      '--wa-form-control-border-style',
+      '--wa-font-weight-body',
+      '--wa-line-height-normal',
+    ])
+      expect(TRUSTED_THEMED(token), token).toBe(false);
+    for (const token of [
+      '--wa-color-surface-default',
+      '--wa-color-text-normal',
+      '--wa-font-family-body',
+      '--wa-border-radius-s',
+    ])
+      expect(TRUSTED_THEMED(token), token).toBe(true);
+    // The trusted surface is opaque, the theme's own surface colour: never an image.
+    expect(trusted).toMatch(
+      /background-color: var\(--wa-color-surface-default\);\s*background-image: none;/,
     );
-    // The trusted surface is opaque and the app's own: no theme's backdrop shows through.
-    expect(css).toMatch(
-      /\.efs-trusted\) \{\s*background-color: var\(--wa-color-surface-default\);\s*background-image: none;/,
+  });
+
+  it("the gate's marks never take a role colour in a themed area: Test and verified humans differ by their words", () => {
+    const css = pinCss();
+    const mark = css.slice(css.indexOf('.efs-area[data-efs-theme] .efs-poll-mark {'));
+    expect(mark).toMatch(
+      /^\.efs-area\[data-efs-theme\] \.efs-poll-mark \{\s*color: inherit;\s*border-color: currentColor;/,
     );
+    expect(mark).not.toMatch(/warning|success|danger/);
+    // Their words are the client's (a theme can't write text: no content token), and differ.
+    const en = JSON.parse(
+      readFileSync(new URL('../../ui/messages/en.json', import.meta.url), 'utf8'),
+    ) as Record<string, string>;
+    const words = [
+      'files.poll.mark.test',
+      'files.poll.mark.verified',
+      'files.poll.mark.custom',
+    ].map((id) => en[id]);
+    expect(new Set(words).size).toBe(3);
+    for (const w of words) expect(w).toBeTruthy();
   });
 
   it('every token a theme may set is a Web Awesome theming token', () => {

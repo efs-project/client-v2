@@ -6,9 +6,9 @@ A folder's look can be chosen by its poll (`view.poll.json`, `file-operations.md
 
 - **The area of the three panes** (Wiki, Data, Selected item), their headers included: the shell wraps `<efs-pane-host>` in `<div class="efs-area">` (`shell/shell.ts`), and the app hands it the theme as `AppMount.area` (`shell/apps.ts`).
 - **Never** the top bar, the location bar, the navigation tree, the saves banner or any review, cost or wallet dialog: they are outside the area.
-- **Inside the area, `.efs-trusted` keeps the app's look** (the pin, below): a vote button, a cost, the poll's TEST or gate mark, what a vote did. So does every `wa-dialog` rendered in a pane (the editor, a vote's review, Start a poll).
+- **Inside the area, a trusted block (`.efs-trusted`) takes the theme's colours, font family and corners, and keeps everything else of the app's** (the pin, below): a vote button, a cost, the poll's Test or gate mark, what a vote did. Every `wa-dialog` rendered in a pane (the editor, a vote's review, Start a poll) keeps the app's look exactly.
 
-Each pane keeps its box: a theme never moves a divider or changes a pane's width. Inside each pane's edge is a transparent gutter (1rem, 0.75rem on a screen under 40rem wide; the app's, not the theme's) where the backdrop shows; on a screen 93rem wide or more a 2.5rem band of the backdrop also shows above the cards (height only, so no pane's width changes; no band on a phone). Inside the gutter the pane is Web Awesome's card (`wa-card`, `shell/pane-card.ts`) drawn from the theme's tokens: an opaque card of its `surface-default`, with its panel line (`--wa-panel-border-*`) and corners, and its header on `surface-raised` (`app.css`, "A folder's look"). The backdrop colour is opaque, so under the app's dark cypher look the animated grid and the glass panels stop at the themed area: inside it, only the theme's backdrop and cards (`ui/cypher-look.css` leaves the area alone). A trusted block in a themed card is a small rounded inset of the app's own surface, on purpose.
+Each pane keeps its box: a theme never moves a divider or changes a pane's width. Inside each pane's edge is a transparent gutter (1rem, 0.75rem on a screen under 40rem wide; the app's, not the theme's) where the backdrop shows; on a screen 93rem wide or more a 2.5rem band of the backdrop also shows above the cards (height only, so no pane's width changes; no band on a phone). Inside the gutter the pane is Web Awesome's card (`wa-card`, `shell/pane-card.ts`) drawn from the theme's tokens: an opaque card of its `surface-default`, with its panel line (`--wa-panel-border-*`) and corners, and its header on `surface-raised` (`app.css`, "A folder's look"). The backdrop colour is opaque, so under the app's dark cypher look the animated grid and the glass panels stop at the themed area: inside it, only the theme's backdrop and cards (`ui/cypher-look.css` leaves the area alone). A trusted block in a themed card is an opaque inset of the theme's own `surface-default`, never the backdrop.
 
 ## Which theme applies
 
@@ -65,17 +65,25 @@ Why: a floor computed from tokens is exact, cheap and the same in every browser.
 **The floor**, computed at load for both sets before anything else is read (`floorPairs`, `floorMiss`):
 - 4.5:1 for text: normal, quiet and link text on each surface and on the quiet fills a row sits on when selected or hovered; each role's `on` colour on its fill; a form control's value, label and hint on its background; a tooltip's text on its own.
 - 3:1 for indicators: the focus ring, the brand's loud fill (a selected mark, a leading bar) and its loud border on each surface.
+- What a trusted block draws (the pin, below): a filled button's edge (the neutral loud fill, Vote) at 3:1 and a plain button's words (neutral on quiet, Withdraw my vote) at 4.5:1 on each surface, and the words on each neutral fill at 4.5:1. Where the theme leaves the neutral role out, a trusted block derives it from the colours every theme must give (`TRUSTED_DERIVED`: the loud fill is the text colour, its words the surface, a border the quiet text), never from Web Awesome's palette, so the floor checks what is drawn.
 - A token the theme leaves out is checked as what Web Awesome derives it from (a form control's background is the default surface).
 
 A theme that misses the floor in either set is **refused whole**: the plain view, and the Wiki's line says which pair, which set and the ratio (`theme-contrast`: "The theme's dark colours are too faint to read safely: --wa-color-text-quiet on --wa-color-surface-default is 3.9:1, under the 4.5:1 this app requires."). Under `prefers-contrast: more` quiet text and the surface border take the normal text colour.
 
-## The pin (`.efs-trusted` keeps the app look)
+## The pin (`pinCss`)
 
-The generated sheet ends with the pin (`pinCss`):
-- `:root` keeps the app's value of every pinned token as `--efs-app<token>`;
-- `.efs-trusted` and `wa-dialog` inside a themed area set every pinned token back to that, and take the app's body font, colour, line height and an opaque app surface with no background image.
+The generated sheet ends with the pin. `:root` keeps the app's value of every pinned token as `--efs-app<token>`; the pinned list is the allowlist plus every token Web Awesome's installed theme declares (`PINNED_TOKENS`), so a token the area re-derives from the theme's values is put back too. A unit test (`theme-tokens.test.ts`) fails if a token in the allowlist or in Web Awesome's `default.css` is missing from the pin. A theme can't name the pin's own tokens (`--efs-app…` isn't on the allowlist).
 
-The pinned list is the allowlist plus every token Web Awesome's installed theme declares (`PINNED_TOKENS`), so a token the area re-derives from the theme's values is put back too. A unit test (`theme-tokens.test.ts`) fails if a token in the allowlist or in Web Awesome's `default.css` is missing from the pin. A theme can't name the pin's own tokens (`--efs-app…` isn't on the allowlist).
+- **A dialog in the area** (`wa-dialog`: a review, a cost, Start a poll, the editor) is the app's look, exactly: every pinned token put back, with the app's body font, colour and line height.
+- **A trusted block** (`.efs-trusted`: a vote button, a cost, the gate's mark, what a vote did) sits on an opaque block of the theme's own `surface-default`, with no background image, so the backdrop never shows under it. A theme may change, in it:
+  - its colours: surface, text, the neutral role a button draws, focus ring (every pair the floor checks, above: a theme that misses one is refused whole, the usual line);
+  - its font family;
+  - its corners.
+- A theme can't change, in a trusted block (put back to the app's, `TRUSTED_THEMED`): the type, space and border-width scales, weights, line heights, border styles and shadows. Why: the floor is computed on colours only; a theme could set the border-width scale to 0 or a border style to `none`, which would erase an outlined control's edge; and a cost or a Test mark must never shrink below the app's size.
+- **A callout in a trusted block** (what a vote did) keeps the app's colours: its role colours are Web Awesome's palette, which a theme can't see, so the floor couldn't check them against the theme's.
+- **The gate's marks** take the colour of the words they sit with, never a role colour, in any theme. Test, verified humans and a custom gate are told apart by their words (the client's own, which a theme can't write), never by colour: `themes.spec.ts` gives every role the same colours and checks the words, names and states still differ.
+
+Before 2026-12-13 a trusted block was the app's look entirely (its font, colours and near-black surface inside a pale theme: James, "the solar punk theme makes the poll page look bad"). The PM's ruling kept every security property of the pin and dropped only the forced font and colours.
 
 ## Plain view
 
@@ -95,13 +103,13 @@ The wiki page's box (`efs-files-folder-view`) stays as the Wiki's own shadow roo
 
 ## Residual risk
 
-An image in the backdrop can paint look-alike text or badges. It sits only in the gutters and behind the cards, never under text, and every real label, count and cost is on an opaque app surface (`.efs-trusted`). A visitor who distrusts a theme can switch to Plain view.
+An image in the backdrop can paint look-alike text or badges. It sits only in the gutters and behind the cards, never under text, and every real label, count and cost is on an opaque surface (`.efs-trusted`: the theme's own surface colour, never an image). What a theme can now do to a trusted block is recolour it and change its font and corners, within the floor: it can make a Test mark the same colour as a verified one, but not change its words, its size or its outline's width. A visitor who distrusts a theme can switch to Plain view.
 
 ## Tests
 
 - `apps/files/theme-file.test.ts`: the parser (types, bounds, unknown keys, CSS in a value, outside or climbing image paths), the floor in both sets (faint text, a button's words on its own fill, a focus ring, one-sided pairs), the CSS it writes (every selector the area's, the only `url()` a `data:` URL), and the seeded themes holding the floor.
-- `apps/files/theme-tokens.test.ts`: the pin covers the allowlist and every token in Web Awesome's installed theme.
+- `apps/files/theme-tokens.test.ts`: the pin covers the allowlist and every token in Web Awesome's installed theme; a dialog gets every token back, a trusted block all but its colours, font families and corners; the gate's marks never take a role colour, and their words differ.
 - `apps/files/place-settings.test.ts`: nearest first, one batch, a nearer "unknown" never falling through.
-- `tests/e2e/themes.spec.ts` (every browser, built stylesheet and CSP, no chain): each seeded theme in light and dark with the trusted controls and the chrome exactly as without it, axe and zero outside requests; a loud theme; refusals (hidden text, a hidden button label, CSS in a value, the pin's tokens, a selector, an outside image, the old schema, not JSON); EFS images; reduced motion; Plain view; the scheme switching live; no sideways scroll at 320 px.
-- `tests/e2e/folder-themes.spec.ts` (the real app, a seeded poll): the three panes themed and the TEST mark exactly the app's; Plain view on and off, remembered, nothing sent; the widths the same themed or plain.
+- `tests/e2e/themes.spec.ts` (every browser, built stylesheet and CSP, no chain): each seeded theme in light and dark with the chrome and a dialog exactly as without it and a trusted block keeping its words and the app's sizes on the theme's surface, in its colours and font, every text in it 4.5:1 or more, axe and zero outside requests; a loud theme; every role the same colour (marks still told apart by words, a busy vote by its state); refusals (hidden text, a hidden button label, CSS in a value, the pin's tokens, a selector, an outside image, the old schema, not JSON); EFS images; reduced motion; Plain view; the scheme switching live; no sideways scroll at 320 px.
+- `tests/e2e/folder-themes.spec.ts` (the real app, a seeded poll): the three panes themed and the Test mark in the theme's colours at the app's size; Plain view on and off, remembered, nothing sent; the widths the same themed or plain.
 - `tests/e2e/humanode-panes.spec.ts`: the demo's tie (Humanode), a vote that changes it (Solarpunk), and `/humanode/themes/` taking it (nearest first).

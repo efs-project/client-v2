@@ -1,7 +1,8 @@
 // A folder's view poll in the real app (docs/design/themes.md): with no votes it sets nothing, and
 // the folder keeps the app's look (James 2026-12-13); one vote for "Bold" (a theme file, from Node)
 // and its choice themes the area of the three panes, never the top bar, the
-// location bar or the tree; the poll's TEST mark keeps the app's look inside it; Plain view turns
+// location bar or the tree; the poll's TEST mark keeps the app's size inside it, in the theme's
+// colours on the pane's own surface; Plain view turns
 // the theme off for this folder, is remembered on this device across a reload, and never touches
 // the wallet or the chain. A theme never moves a divider or changes a pane's width.
 //
@@ -314,14 +315,21 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // words (files.poll.mark.test).
     await openPoll(page, 'view.poll.json');
     await expect(selectedPoll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
-    // The TEST mark (efs-trusted) looks exactly as it does with no theme: the theme's tokens are
-    // pinned back to the app's on it. (Measured by taking the area's mark off for one read.)
+    // The TEST mark (efs-trusted) keeps the app's size and outline width, and takes the theme's
+    // colours on the pane's own opaque surface, its outline the colour of its words (the pin:
+    // docs/design/themes.md). Measured against the app's by taking the area's mark off for one read.
     const markLook = () =>
       selectedPoll(page)
         .locator('.efs-poll-mark-result')
         .evaluate((m) => {
           const s = getComputedStyle(m);
-          return [s.color, s.backgroundColor, s.fontFamily, s.fontSize, s.borderTopColor].join('|');
+          return {
+            color: s.color,
+            background: s.backgroundColor,
+            size: s.fontSize,
+            border: s.borderTopWidth,
+            outline: s.borderTopColor,
+          };
         });
     await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     const themedMark = await markLook();
@@ -329,7 +337,10 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await area(page).evaluate((a) => a.removeAttribute('data-efs-theme'));
     const appMark = await markLook();
     await area(page).evaluate((a, id) => a.setAttribute('data-efs-theme', id), id);
-    expect(themedMark).toBe(appMark);
+    expect(themedMark.size).toBe(appMark.size);
+    expect(themedMark.border).toBe(appMark.border);
+    expect(themedMark.background).toBe(BOLD);
+    expect(themedMark.outline).toBe(themedMark.color);
     // While the pane around it is Bold's.
     expect(
       await selectedPoll(page).evaluate(
