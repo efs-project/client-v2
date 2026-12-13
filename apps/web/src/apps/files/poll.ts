@@ -108,12 +108,12 @@ import {
   browserClaims,
   type ClaimState,
   type ClaimStore,
+  type ClaimsBefore,
   chainWentBack,
   claimedAlready,
-  claimedBefore,
   claimKey,
   claimMismatch,
-  claimsChanged,
+  refusedClear,
   type SeenClaim,
   seenClaim,
   seenTarget,
@@ -155,16 +155,29 @@ const replies = new EventTarget();
 const voteKey = (chain: number, poll: string, account: string) =>
   `${chain}:${poll}:${account.toLowerCase()}`;
 
-// The browser's claims on votes in flight (vote-claim.ts): what PENDING can't cover, a reload and
-// the site's other tabs. None on a shared gateway origin (whose storage other sites share, as
-// boot/main.ts withholds `efs-wallet` there): with no store no claim can be taken, so no vote is
-// sent.
+// The browser's claims on votes in flight (vote-claim.ts, in IndexedDB): what PENDING can't cover,
+// a reload and the site's other tabs. None on a shared gateway origin (whose storage other sites
+// share, as boot/main.ts withholds `efs-wallet` there): with no store no claim can be taken, so no
+// vote is sent.
 let CLAIMS: ClaimStore | undefined;
 function claimsFor(host: AppHost): ClaimStore | undefined {
   if (host.saving.hosting.shared) return undefined;
   CLAIMS ??= browserClaims(window);
   return CLAIMS;
 }
+
+/** Whether a claim was shown: held, or a value this page can't read. */
+const claimShownIn = (state: ClaimState): boolean =>
+  state.kind === 'held' || state.kind === 'unreadable';
+
+/** What a take that didn't succeed says (nothing was sent). */
+const TAKE_SAID: Record<Exclude<TakeResult, 'taken'>, MessageId> = {
+  held: 'files.poll.claimed',
+  failed: 'files.poll.claimFailed',
+  missing: 'files.poll.claimNoStore',
+  blocked: 'files.poll.claimBlocked',
+  timeout: 'files.poll.claimSlow',
+};
 
 /** Counts poll elements, for unique heading ids. */
 let polls = 0;
@@ -272,6 +285,8 @@ export class EfsFilesPoll extends EfsElement {
   #recheck = state<Recheck>('idle');
   /** Bumped when the claims change (here, or in another tab): what reads them draws again. */
   #claimTick = state(0);
+  /** The claim store this connection follows (its changes re-render, and may unlock). */
+  #subscribed: ClaimStore | undefined;
   /** The recovery's confirm dialog is open ("Vote again anyway…"). */
   #recovering = state(false);
   /** "Allow another vote" pressed in the recovery's dialog: done once it has closed. */
@@ -316,14 +331,8 @@ export class EfsFilesPoll extends EfsElement {
     super.connectedCallback();
     this.#returns = new AbortController();
     replies.addEventListener('reply', this.#onReply, { signal: this.#returns.signal });
-    // Another tab took or cleared a claim: this one locks or unlocks at once.
-    window.addEventListener(
-      'storage',
-      (event) => {
-        if (claimsChanged(event)) this.#claimsChanged(event);
-      },
-      { signal: this.#returns.signal },
-    );
+    // Another tab's claim changes reach this one through the store's subscription (#claimHeld).
+    this.#subscribed = undefined;
     onPageReturn(this.#returns.signal, this.#onReturn);
     document.addEventListener(POLL_COUNTED_EVENT, this.#onCounted);
     document.addEventListener(POLL_READ_EVENT, this.#onPanelRead);
@@ -481,6 +490,8 @@ export class EfsFilesPoll extends EfsElement {
   };
 
   #onReturn = (): void => {
+    // Back in view: the claims are read again (a message from another tab may have been missed).
+    if (this.host) void claimsFor(this.host)?.refresh();
     // The place's setting reader leaves a return to the Selected item's panel showing the same
     // poll: one read per return, not two. (A vote there is still read here: POLL_COUNTED.)
     if (!this.counts && this.file && SHOWN_IN_PANEL.has(this.file.subject)) return;
@@ -1045,6 +1056,7 @@ export class EfsFilesPoll extends EfsElement {
       claims && (claim.choice === 'retract' || claim.choice >= 0)
         ? await claims.take(claimed, claim)
         : 'failed';
+    // `taken` is the one answer that may send: the take's transaction has completed (claim-db.ts).
     this.#claimTick.set(this.#claimTick.get() + 1);
     if (took !== 'taken' || !still() || this.#action.get() !== checking || pending.has(key)) {
       // Taken, but the person moved on meanwhile: nothing was asked, so this attempt's claim goes.
@@ -1055,14 +1067,7 @@ export class EfsFilesPoll extends EfsElement {
       if (!still() || this.#action.get() !== checking) return;
       this.#setAction({
         phase: 'said',
-        message:
-          took === 'failed'
-            ? 'files.poll.claimFailed'
-            : took === 'insecure'
-              ? 'files.poll.claimInsecure'
-              : took === 'nolock'
-                ? 'files.poll.claimNoLock'
-                : 'files.poll.claimed',
+        message: took === 'taken' ? 'files.poll.claimed' : TAKE_SAID[took],
         variant: 'warning',
       });
       await this.updateComplete;
@@ -1682,8 +1687,19 @@ export class EfsFilesPoll extends EfsElement {
       held.state.kind === 'unreadable' ||
       (held.state.kind === 'held' && ours?.claim !== held.state.claim.id);
     const claimMessage: MessageId = reset ? 'files.poll.claimReset' : 'files.poll.claimed';
+    // The store not read yet, or not usable: voting is locked, and it says which.
+    const unknown: MessageId | undefined =
+      ours === undefined && held.state.kind === 'unknown'
+        ? held.state.why === 'loading'
+          ? 'files.poll.claimChecking'
+          : 'files.poll.claimStoreDown'
+        : undefined;
     const message: MessageId =
-      action.phase === 'said' ? action.message : claimShown ? claimMessage : 'files.poll.ambiguous';
+      action.phase === 'said'
+        ? action.message
+        : claimShown
+          ? claimMessage
+          : (unknown ?? 'files.poll.ambiguous');
     const claimSaid = message === 'files.poll.claimed' || message === 'files.poll.claimReset';
     const claimHash = claimShown && held.state.kind === 'held' ? held.state.claim.hash : undefined;
     // Not offered while this tab still holds its own attempt and another (or an unreadable value) is
@@ -1691,7 +1707,7 @@ export class EfsFilesPoll extends EfsElement {
     // cleared here (a dialog must not promise a vote this tab will not offer).
     const recoverable =
       locked &&
-      held.state.kind !== 'none' &&
+      (held.state.kind === 'held' || held.state.kind === 'unreadable') &&
       !ours?.sending &&
       !claimMismatch(ours?.claim, held.state);
     // What this browser asked for, apart from what the chain shows now (never one for the other).
@@ -1774,7 +1790,10 @@ export class EfsFilesPoll extends EfsElement {
                   <wa-button
                     size="s"
                     class="efs-poll-check"
-                    @click=${() => void this.#read()}
+                    @click=${() => {
+                      void claimsFor(this.host)?.refresh();
+                      void this.#read();
+                    }}
                     >${t('files.poll.checkAgain')}</wa-button
                   >
                   ${
@@ -1865,6 +1884,10 @@ export class EfsFilesPoll extends EfsElement {
     const view = this.#view.get();
     const voter = this.#voter();
     const store = this.host ? claimsFor(this.host) : undefined;
+    if (store && this.#subscribed !== store && this.isConnected) {
+      this.#subscribed = store;
+      store.subscribe((before, mine) => this.#claimsChanged(before, mine), this.#returns.signal);
+    }
     if (!store || !voter || view.phase !== 'shown' || !view.poll.counter)
       return { key: undefined, state: { kind: 'none' } };
     const key = claimKey(
@@ -1876,11 +1899,19 @@ export class EfsFilesPoll extends EfsElement {
     return { key, state: store.read(key) };
   }
 
-  /** The claims changed in another tab: lock or unlock, and read the poll again once unlocked. */
-  #claimsChanged(event: StorageEvent): void {
-    // Storage already holds the new value when the event fires, so what was there before comes
-    // from the event itself (oldValue); a cleared storage (key null) is taken as a change from a
-    // claim, so the poll is read again (a read is harmless; a missed unlock is not).
+  /**
+   * The claims changed (another tab's write, this tab's, or a re-read): lock or unlock, and read
+   * the poll again once unlocked. `before` is what was shown just before: only a claim shown then
+   * (held, or unreadable) asks for a read once it has gone. The first read of the store (not known
+   * before) asks for none: the poll's own read is current. This tab's own write (`mine`) only
+   * draws again: its send and settlement read for themselves (as a storage event never fired in
+   * the tab that wrote).
+   */
+  #claimsChanged(before: ClaimsBefore, mine: boolean): void {
+    if (mine) {
+      this.#claimTick.set(this.#claimTick.get() + 1);
+      return;
+    }
     const { key: claimed } = this.#claimHeld();
     const view = this.#view.get();
     const voter = this.#voter();
@@ -1893,8 +1924,18 @@ export class EfsFilesPoll extends EfsElement {
         false);
     const was =
       this.counts !== undefined &&
-      (pendingHere || (claimed !== undefined && claimedBefore(event, claimed)));
+      (pendingHere || (claimed !== undefined && claimShownIn(before(claimed))));
     this.#claimTick.set(this.#claimTick.get() + 1);
+    // The store first read (after a reload) shows a claim the poll's read already settled: the
+    // read-back is checked against the view shown now, with no new read (#reconcile).
+    if (
+      !pendingHere &&
+      claimed !== undefined &&
+      view.phase === 'shown' &&
+      before(claimed).kind === 'unknown' &&
+      this.#claimHeld().state.kind === 'held'
+    )
+      this.#reconcile(view);
     // The recovery is open for an entry that is no longer there as seen (another tab's newer
     // claim, or resolved): it closes, clearing nothing, and the new state is shown.
     const seen = this.#recoverSeen;
@@ -1938,7 +1979,15 @@ export class EfsFilesPoll extends EfsElement {
       (await store.clear(key, seenTarget(seen)));
     if (!cleared) {
       this.#claimTick.set(this.#claimTick.get() + 1);
-      this.#setAction({ phase: 'idle' });
+      // Still the entry the person confirmed: the store refused the clear (logged by
+      // vote-claim.ts). It is said, never a silent close; the vote stays locked. Changed meanwhile:
+      // the new state is shown.
+      const after = this.#claimHeld();
+      this.#setAction(
+        refusedClear(seen, key, after.key === key ? after.state : { kind: 'none' }) === 'failed'
+          ? { phase: 'said', message: 'files.poll.recoverFailed', variant: 'warning' }
+          : { phase: 'idle' },
+      );
       return;
     }
     // This tab's in-memory lock goes only if it is that same attempt (matched by attempt id, so an

@@ -42,6 +42,9 @@ const VOTE_RECOVER_STALE = 'client-humanode-vote-recover-stale';
 const VOTE_TWO_TABS_EARLY = 'client-humanode-vote-two-tabs-early';
 const VOTE_HASH_RELOAD = 'client-humanode-vote-hash-reload';
 const VOTE_RECOVER_STORED = 'client-humanode-vote-recover-stored-newer';
+const VOTE_STALE_COUNTED = 'client-humanode-vote-stale-review-counted';
+const VOTE_STALE_ALLOWED = 'client-humanode-vote-stale-review-allowed';
+const VOTE_STORE_BLOCKED = 'client-humanode-vote-store-blocked';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
@@ -630,7 +633,7 @@ test('a vote the wallet refuses is not in flight: Vote is offered again at once,
       'Not sent. Nothing was paid.',
     );
     await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem('efs-vote-claim'))).toBeNull();
+    expect(await storedClaims(page)).toEqual({});
     chain.step('Vote Solarpunk, Send: the wallet refuses; nothing is in flight');
 
     await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
@@ -727,11 +730,10 @@ test('two tabs: a vote sent in one locks the other at once; its own review, sent
   }
 });
 
-/** This browser's stored vote claims (efs-vote-claim), as the page sees them. */
 /**
  * After "Allow another vote" is confirmed: the dialog closes before the clear is written (it runs
- * after, under the claim's Web Lock: poll.ts #recover), so a test waits for what the person sees
- * once it has landed, the claim line gone and Vote offered, before it reads storage.
+ * after, in its own transaction: poll.ts #recover), so a test waits for what the person sees once
+ * it has landed, the claim line gone and Vote offered, before it reads storage.
  */
 async function recoveredIn(page: Page): Promise<void> {
   await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
@@ -740,8 +742,39 @@ async function recoveredIn(page: Page): Promise<void> {
   );
 }
 
+/**
+ * This browser's stored vote claims (the `efs-vote-claims` IndexedDB store: one record per key),
+ * as the page sees them; none when the store was never made.
+ */
 async function storedClaims(page: Page): Promise<Record<string, { id: string; status: string }>> {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('efs-vote-claim') ?? '{}'));
+  return page.evaluate(
+    () =>
+      new Promise<Record<string, { id: string; status: string }>>((resolve, reject) => {
+        const open = indexedDB.open('efs-vote-claims');
+        open.onupgradeneeded = () => open.transaction?.abort();
+        open.onerror = () => resolve({});
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('claims')) {
+            db.close();
+            resolve({});
+            return;
+          }
+          const t = db.transaction('claims', 'readonly');
+          const keys = t.objectStore('claims').getAllKeys();
+          const values = t.objectStore('claims').getAll();
+          t.oncomplete = () => {
+            const out: Record<string, { id: string; status: string }> = {};
+            (keys.result as string[]).forEach((k, i) => {
+              out[k] = JSON.parse(String((values.result as unknown[])[i]));
+            });
+            db.close();
+            resolve(out);
+          };
+          t.onerror = () => reject(t.error);
+        };
+      }),
+  );
 }
 
 test("Allow another vote: confirmed, Vote is offered and sent once more; the first attempt's late answer leaves the new claim alone", async ({
@@ -1194,6 +1227,273 @@ test('a hash the wallet answered is kept across a reload once the send has given
     chain.step('Mined; Check again: read back; the claim goes; one request');
   } finally {
     await chain.control?.automine(true);
+    await chain.finish();
+  }
+});
+
+// The in-app stress (CLAIM IDB rider f): the two-tabs-early race, run many times with
+// `pnpm test:e2e:vote-stress` (EFS_VOTE_STRESS=1, --repeat-each). Each round: one wallet request;
+// the record stored is the winner's own attempt, and the loser wrote none (its attempt id is never
+// stored, so never sent). Reuses the two-tabs-early transcript; never records one.
+test('stress: two tabs pressing Send at once: one request, the winner stored, the loser never', async ({
+  page,
+}) => {
+  test.skip(!process.env.EFS_VOTE_STRESS, 'the stress run only: pnpm test:e2e:vote-stress');
+  test.skip(CHAIN_MODE === 'record', 'reuses the two-tabs-early transcript; records nothing');
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_TWO_TABS_EARLY),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_TWO_TABS_EARLY,
+    'The humanode demo seed; two tabs on the look poll as anvil #6, each with its review of Solarpunk open; both press Send in the same moment, before either wallet request is open: one wallet request, and the other tab says a vote may be waiting.',
+  );
+  let release = () => {};
+  let second: Page | undefined;
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const other = await secondTab(page, chain);
+    second = other;
+    const reviewOne = page.locator('wa-dialog.efs-poll-review');
+    const reviewTwo = other.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(reviewOne).toHaveAttribute('open', '');
+    await press(choice(other, 2).locator('wa-button.efs-poll-vote'));
+    await expect(reviewTwo).toHaveAttribute('open', '');
+    // Every claim record each page writes, from here on (its attempt id).
+    for (const p of [page, other])
+      await p.evaluate(() => {
+        const w = window as unknown as { __claimPuts: string[] };
+        w.__claimPuts = [];
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args) {
+          if (this.name === 'claims') w.__claimPuts.push(String(args[0]));
+          return put.apply(this, args);
+        } as typeof put;
+      });
+
+    const held = chain.holdNextSend();
+    release = () => held.release();
+    await Promise.all([
+      press(reviewOne.locator('wa-button.efs-poll-send')),
+      press(reviewTwo.locator('wa-button.efs-poll-send')),
+    ]);
+    await held.reached;
+    await chain.idle(1000);
+    expect(sends(chain)).toHaveLength(1);
+    const puts = await Promise.all(
+      [page, other].map((p) =>
+        p.evaluate(() =>
+          (window as unknown as { __claimPuts: string[] }).__claimPuts.map(
+            (raw) => (JSON.parse(raw) as { id: string }).id,
+          ),
+        ),
+      ),
+    );
+    const claimed = await Promise.all(
+      [page, other].map((p) => lookPoll(p).locator('.efs-poll-claimed').count()),
+    );
+    const stored = Object.values(await storedClaims(page));
+    expect(stored).toHaveLength(1);
+    // The winner wrote exactly its own attempt, which is what is stored; the loser, told a vote may
+    // be waiting, wrote nothing.
+    const winner = claimed[0] === 0 ? 0 : 1;
+    expect(claimed[1 - winner]).toBeGreaterThan(0);
+    expect(claimed[winner]).toBe(0);
+    expect(puts[winner]).toEqual([stored[0]?.id]);
+    expect(puts[1 - winner]).toEqual([]);
+
+    release();
+    await expect.poll(() => chain.broadcasts.length).toBe(1);
+    for (const p of [page, other]) {
+      await expect(choice(p, 2).locator('.efs-poll-yours')).toBeVisible();
+      await expect(lookPoll(p).locator('.efs-poll-claimed')).toHaveCount(0);
+      await lookSettled(p, /Solarpunk/);
+    }
+    await chain.idle(1000);
+    expect(sends(chain)).toHaveLength(1);
+  } finally {
+    release();
+    await second?.close();
+    await chain.finish();
+  }
+});
+
+// A stale review (CLAIM IDB, PM + Codex 14:22): tab B's review is open; tab A votes, its vote is
+// counted and its claim goes; then B presses Send. B's take would succeed (nothing is held now), so
+// what stops a second vote is the fresh read before the take (poll.ts #send, mayStillVote): the
+// account's vote has changed since B's review, so nothing is sent and B is told to refresh.
+test('a stale review: A votes and is counted, its claim gone; B then presses Send: the fresh read stops it, nothing asked', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_STALE_COUNTED),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_STALE_COUNTED,
+    'The humanode demo seed; two tabs on the look poll as anvil #6; the second opens a review for Solarpunk; the first votes Solarpunk and it is counted, its claim cleared; the second then presses Send: nothing is asked.',
+  );
+  let second: Page | undefined;
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const other = await secondTab(page, chain);
+    second = other;
+    const reviewTwo = other.locator('wa-dialog.efs-poll-review');
+    await press(choice(other, 2).locator('wa-button.efs-poll-vote'));
+    await expect(reviewTwo).toHaveAttribute('open', '');
+    chain.step('Tab B reviews Solarpunk');
+
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await lookSettled(page, /Solarpunk/);
+    await expect.poll(async () => storedClaims(page)).toEqual({});
+    expect(sends(chain)).toHaveLength(1);
+    chain.step('Tab A votes Solarpunk: counted, and its claim gone');
+
+    await expect(reviewTwo).toHaveAttribute('open', '');
+    await press(reviewTwo.locator('wa-button.efs-poll-send'));
+    await expect(reviewTwo).toHaveCount(0);
+    await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
+      'This poll may have changed since you saw it',
+    );
+    await chain.idle(1000);
+    expect(sends(chain)).toHaveLength(1);
+    expect(await storedClaims(other)).toEqual({});
+    chain.step('Tab B presses Send on its stale review: nothing asked; it is told to refresh');
+  } finally {
+    await second?.close();
+    await chain.finish();
+  }
+});
+
+// The other branch: A's vote is NOT counted (its wallet request still open) and its claim is cleared
+// by "Allow another vote" in a third tab. B's stale review may then send once: nothing on the chain
+// differs from what B reviewed, and the person was warned a second vote may be paid for.
+test('a stale review: A asked, its claim cleared by Allow another vote in a third tab; B then presses Send: one request from B', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_STALE_ALLOWED),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_STALE_ALLOWED,
+    'The humanode demo seed; three tabs on the look poll as anvil #6; the second opens a review for Humanode; the first sends Solarpunk, its request held; the third allows another vote; the second then presses Send: one request from it, counted; the first request is answered last.',
+  );
+  let release = () => {};
+  let second: Page | undefined;
+  let third: Page | undefined;
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const other = await secondTab(page, chain);
+    second = other;
+    const reviewTwo = other.locator('wa-dialog.efs-poll-review');
+    await press(choice(other, 1).locator('wa-button.efs-poll-vote'));
+    await expect(reviewTwo).toHaveAttribute('open', '');
+    chain.step('Tab B reviews Humanode');
+
+    const held = chain.holdNextSend();
+    release = () => held.release();
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await held.reached;
+    chain.step('Tab A sends Solarpunk: its wallet request open');
+
+    const recoverer = await secondTab(page, chain);
+    third = recoverer;
+    await expect(lookPoll(recoverer).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+    await press(lookPoll(recoverer).locator('wa-button.efs-poll-recover'));
+    const recover = recoverer.locator('wa-dialog.efs-poll-recover-dialog');
+    await expect(recover).toHaveAttribute('open', '');
+    await press(recover.locator('wa-button.efs-poll-recover-confirm'));
+    await expect(recover).toHaveCount(0);
+    await recoveredIn(recoverer);
+    expect(await storedClaims(recoverer)).toEqual({});
+    chain.step('Tab C allows another vote: the claim goes');
+
+    await expect(reviewTwo).toHaveAttribute('open', '');
+    await press(reviewTwo.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    expect(sends(chain)).toHaveLength(2);
+    chain.step('Tab B presses Send on its review: one request from it, counted');
+
+    release();
+    await expect.poll(() => chain.broadcasts.length).toBe(2);
+    await chain.idle(1000);
+    expect(sends(chain)).toHaveLength(2);
+    chain.step("Tab A's request answered last: two requests in all, as the warning said");
+  } finally {
+    release();
+    await third?.close();
+    await second?.close();
+    await chain.finish();
+  }
+});
+
+// The claims' store can't be opened (here: another tab holds it, so the open is blocked): voting
+// is paused, said plainly, and nothing is asked. (Missing IndexedDB, a refused open and no answer
+// in time take the same path: claim-db.test.ts.)
+test('the claim store blocked: voting paused, said plainly; Vote not offered, nothing asked', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_STORE_BLOCKED),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_STORE_BLOCKED,
+    "The humanode demo seed; the look poll as anvil #6 with the vote claims' store blocked: voting paused, nothing asked.",
+  );
+  try {
+    await page.addInitScript(() => {
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (this: IDBFactory, name: string, version?: number) {
+        if (name !== 'efs-vote-claims') return open.call(this, name, version);
+        const req = {} as { onblocked?: () => void };
+        setTimeout(() => req.onblocked?.(), 0);
+        return req as unknown as IDBOpenDBRequest;
+      } as typeof open;
+    });
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      "Voting is paused here: the page can't read its note of votes",
+    );
+    await noVote(page);
+    await expect(lookPoll(page).locator('wa-button.efs-poll-check')).toBeVisible();
+    await chain.idle(500);
+    expect(sends(chain)).toHaveLength(0);
+    chain.step('The store blocked: voting paused and said; nothing asked');
+  } finally {
     await chain.finish();
   }
 });
