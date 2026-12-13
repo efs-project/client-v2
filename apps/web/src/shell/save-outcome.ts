@@ -284,6 +284,9 @@ export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnSto
   NO_LISTED_AUTHORS: true,
   VIEW_NAMES_EVERYONE: true,
   FOLD_UNAVAILABLE: true,
+  // Named since sdk-v2 6dbbeab: a poll-decided read's answer (effectiveProperty, nameToShow), never
+  // a save's stop; this client reads no poll-decided setting yet.
+  POLL_DOES_NOT_DECIDE_THIS: true,
 };
 
 /**
