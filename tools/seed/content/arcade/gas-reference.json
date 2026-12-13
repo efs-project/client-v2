@@ -3,7 +3,10 @@
   "content": "da163f0b9a889224429360e97aa92227ed4a82efef633fb5e05e1d869bf4399a",
   "measuredOn": {
     "chainId": 14853,
-    "feeSchedule": "shanghai"
+    "feeSchedule": "shanghai",
+    "deployment": "local-fixture",
+    "releaseDigest": "0xe43e11f995a0dc8d3851881b7ab55e19372430cfd39b71dd75d0038ba2098e07",
+    "sampleFiles": true
   },
   "steps": {
     "originals": {
@@ -21,8 +24,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2725471",
-          "gasLimit": "3530856"
+          "gasUsed": "2725435",
+          "gasLimit": "3530811"
         }
       ]
     },
@@ -31,8 +34,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2628521",
-          "gasLimit": "3505418"
+          "gasUsed": "2628497",
+          "gasLimit": "3505388"
         }
       ]
     },
@@ -61,8 +64,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "2396506",
-          "gasLimit": "3268571"
+          "gasUsed": "2396530",
+          "gasLimit": "3268601"
         }
       ]
     },
@@ -81,8 +84,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "733444",
-          "gasLimit": "1128921"
+          "gasUsed": "733456",
+          "gasLimit": "1128936"
         }
       ]
     },
@@ -101,8 +104,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "3038208",
-          "gasLimit": "3882190"
+          "gasUsed": "3038184",
+          "gasLimit": "3882160"
         }
       ]
     },
@@ -121,8 +124,8 @@
       "parts": 1,
       "txs": [
         {
-          "gasUsed": "1912716",
-          "gasLimit": "2635620"
+          "gasUsed": "1912704",
+          "gasLimit": "2635605"
         }
       ]
     },

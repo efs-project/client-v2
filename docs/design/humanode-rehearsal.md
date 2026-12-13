@@ -153,11 +153,11 @@ Testnet 5's own test contracts, for good.
 pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count-rpc <Humanode mainnet RPC> --content tools/seed/content/humanode-library-live --key-file-a … --key-file-b … --i-understand-this-is-a-live-network
 ```
 
-**Fund in order.** A full Testnet 5 run (the EFS deploy, then the seed) needed about 199,600 of the
-200,000 eHMND loan if every account was funded at the start; the seed's part has since grown by
-about 2,400 eHMND (the 2026-12-13 references below), so funding every account at the start now
-needs about 202,000, more than the loan. The deploy's own figure is contracts-v2's and is not
-re-measured here. Funded in order it leaves about 20,600 spare:
+**Fund in order.** A full Testnet 5 run is the EFS deploy, then the seed of the live pack. Funding
+every account at the start needs about 202,200 eHMND, more than the 200,000 eHMND loan: the deploy's
+own figure (contracts-v2's, not re-measured here) plus the two curators' sends, now 78,684.3809
+(55,384.2942 + 23,300.0867, from the re-measured live reference below). That is 158.4 more than the
+78,525.9966 behind the earlier "about 202,000". Funded in order it leaves about 20,400 spare:
 
 1. Fund the deployer, and deploy EFS v2 on Testnet 5 (contracts-v2's Humanode runbook).
 2. Move what the deployer has left after the deployment (about 21,700 eHMND) to the curators.
@@ -439,25 +439,38 @@ James funds the two curators by a transfer from his own funded account; their ke
 keys above, which nobody else holds.
 
 At Humanode's 715,000 gwei a gas, from the gas references re-recorded on 2026-12-13 for the paired
-handoff sdk-v2 eb9f626 with contracts-v2 7ac9150 (every seed writer guarded, `guard: "always"`), on a
-Testnet 5-shaped local chain by the method of `EFS/shots/2026-12-11-seed-gas-3e4408c/`: the vendored
-fixture's shanghai build deployed on anvil with Shanghai rules, chain 14853, a 60,000,000 block gas
-limit and a 30,000,000 planning cap, each pack from a fresh copy. The same transactions as the
-references they replace (13, 28 and 39, the same parts per step); more gas, because a save into a
-shared path now also writes the path's automatic folder marks (and registers a new one), and its
-read-set guard covers more heads (arcade +6.8%, the libraries +3.2%):
+handoff sdk-v2 eb9f626 with contracts-v2 7ac9150 (every seed writer guarded, `guard: "always"`). A
+reference is measured on the kind of chain it prices, and its `measuredOn` says how that chain was
+made (the deployment's grade, its release digest, and whether sample files were written first):
+
+- The three Humanode packs price Testnet 5 runs, so they were measured on chains made the way the
+  real one will be: contracts-v2's release deployer (`tools/efs-deploy.mjs` at 7ac9150, release
+  `e43e11f9…8e07`, Shanghai edition, no sample files) on anvil with Shanghai rules, chain 14853, a
+  60,000,000 block gas limit and the fixed 715,000 gwei base fee, one fresh chain per pack
+  (`deployment: "local-rehearsal"`, `sampleFiles: false`). Against the references they replace,
+  measured on the vendored fixture's chain: `humanode-library` 84,924,532 → 85,101,757 gas
+  (+177,225, +0.21%; largest step `catacomb-crawlers` +102,636), `humanode-library-rehearsal`
+  100,494,893 → 100,672,274 (+177,381, +0.18%; largest `catacomb-crawlers` +102,660). The same
+  steps, transactions (28 and 39) and parts.
+- `arcade` is the local demo on the fixture's chain, so it stays measured there (the fixture's
+  shanghai build, chain 14853, `deployment: "local-fixture"`, `sampleFiles: true`): re-measured so
+  that field is real, 24,472,583 → 24,472,523 gas (−60; largest step 36 gas).
+
+**These references assume a deploy with no sample files.** A deploy that writes them (or anything
+else before the seed) shifts steps by whole posting-slot units, about 17,100 gas each, either sign:
+here 0.2% of a pack, inside the 25% margin ([why](#live-poll-allowance)).
 
 | Pack | Curator A writes | A with 25% margin | Curator B writes | B with 25% margin | Votes (A, B) |
 |---|---|---|---|---|---|
-| `humanode-library-rehearsal` | 52,932.0006 eHMND | 66,165.0007 eHMND | 18,640.2237 eHMND | 23,300.2797 eHMND | 89.9034, 77.6769 + 57.0220 + 57.0220 eHMND |
-| `humanode-library` | 42,080.7394 eHMND | 52,600.9243 eHMND | 18,640.3010 eHMND | 23,300.3762 eHMND | none |
+| `humanode-library-rehearsal` | 53,058.9739 eHMND | 66,323.7173 eHMND | 18,640.1037 eHMND | 23,300.1296 eHMND | 89.8949, 77.6684 + 57.0220 + 57.0134 eHMND |
+| `humanode-library` | 42,207.7042 eHMND | 52,759.6302 eHMND | 18,640.0522 eHMND | 23,300.0652 eHMND | none |
 | `humanode-library-live` (its own reference, below) | 44,307.4354 eHMND | 55,384.2942 eHMND | 18,640.0694 eHMND | 23,300.0867 eHMND | none (people vote from the page) |
 
-So for the rehearsal pack, Curator A spends 53,021.9039 eHMND in all, writes and vote together, and
-must hold 53,721.1589 eHMND. Its writes include the front pages and two more polls: the plain poll
-(`featured-poll`, 2,100.0944 eHMND) and the wiki poll (`wiki-poll`, 2,046.5903 eHMND). Curator B
-votes three times: 77.6769 eHMND in the view poll (the TEST-gate allow and the vote), then 57.0220
-and 57.0220 eHMND in the other two (the vote alone: the gate already lets B in, the scope being the same).
+So for the rehearsal pack, Curator A spends 53,148.8687 eHMND in all, writes and vote together, and
+must hold 53,873.5827 eHMND. Its writes include the front pages and two more polls: the plain poll
+(`featured-poll`, 2,100.1288 eHMND) and the wiki poll (`wiki-poll`, 2,022.1888 eHMND). Curator B
+votes three times: 77.6684 eHMND in the view poll (the TEST-gate allow and the vote), then 57.0220
+and 57.0134 eHMND in the other two (the vote alone: the gate already lets B in, the scope being the same).
 
 ### Live poll allowance
 
@@ -490,9 +503,9 @@ several entries to a slot, so whether an append opens a fresh slot (22,100 gas) 
 existing one (5,000) depends on how long each list already is. In `catacomb-crawlers` (102,636 gas
 less on the fixture chain) the PostingStore wrote 31 slots on both chains, 13 of them fresh on the
 fixture chain and 19 on the release deployer's: six slots, 6 × 17,100 = 102,600 gas; the ledger
-(63 of 65 fresh) and the bitmap store (1 of 3) wrote the same on both. The other packs' references
-in the table above were measured on fixture chains, so they may be off by such units (here 0.2%,
-well inside the 25% margin).
+(63 of 65 fresh) and the bitmap store (1 of 3) wrote the same on both. The library and rehearsal
+references were then re-measured on release-deployer chains too (above); their library steps agree
+with this one within 36 gas each.
 
 At 715,000 gwei, as `--plan` prints them (rounded up):
 

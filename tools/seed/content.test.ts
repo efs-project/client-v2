@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PERSONAS } from '../dev/personas.ts';
@@ -242,4 +243,23 @@ describe('the live demo pack (PM 2026-12-09)', () => {
         /countedOn.*expected a chain id/,
       );
   });
+});
+
+describe('each committed gas reference (PM 2026-12-13)', () => {
+  // Measured on the pack as it is now, and on the kind of chain it prices: the Humanode packs on a
+  // release-deployer chain with no sample files (as Testnet 5 is made), arcade on the fixture's.
+  const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
+  const kinds = {
+    arcade: { deployment: 'local-fixture', sampleFiles: true },
+    'humanode-library': { deployment: 'local-rehearsal', sampleFiles: false },
+    'humanode-library-rehearsal': { deployment: 'local-rehearsal', sampleFiles: false },
+    'humanode-library-live': { deployment: 'local-rehearsal', sampleFiles: false },
+  } as const;
+  for (const [pack, kind] of Object.entries(kinds))
+    it(pack, () => {
+      const ref = JSON.parse(readFileSync(resolve(dir(pack), 'gas-reference.json'), 'utf8'));
+      expect(ref.content).toBe(loadSeed(dir(pack)).digest);
+      expect(ref.measuredOn).toMatchObject({ chainId: 14853, feeSchedule: 'shanghai', ...kind });
+      expect(ref.measuredOn.releaseDigest).toMatch(/^0x[0-9a-f]{64}$/);
+    });
 });
