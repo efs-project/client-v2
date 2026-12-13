@@ -108,8 +108,12 @@ import {
   browserClaims,
   type ClaimState,
   type ClaimStore,
+  chainWentBack,
   claimKey,
   claimsChanged,
+  type SeenClaim,
+  seenClaim,
+  stillSeen,
   type TakeResult,
   type VoteClaim,
 } from './vote-claim.ts';
@@ -268,6 +272,8 @@ export class EfsFilesPoll extends EfsElement {
   #recovering = state(false);
   /** "Allow another vote" pressed in the recovery's dialog: done once it has closed. */
   #recoverConfirmed = false;
+  /** The entry the person saw when they opened the recovery: only it may be cleared at confirm. */
+  #recoverSeen: SeenClaim | undefined;
   /** A setting poll's read failed for now: the last winner is kept and shown (keepsLastWinner). */
   #stale = state(false);
   /** What the last read was for: the poll, the voter, the count RPCs and the Lens (its principals). */
@@ -898,6 +904,19 @@ export class EfsFilesPoll extends EfsElement {
       this.#setAction({ phase: 'said', message: 'files.poll.planStale', variant: 'warning' });
       return;
     }
+    // This browser's claim on a vote already in flight for this ballot and account (from before a
+    // reload, or another tab's): said, and the wallet is asked nothing at all, not even to switch
+    // networks. Taking the claim, below, is still what decides; this only asks nothing sooner.
+    if (
+      claimsFor(this.host)?.read(claimKey(plan.chainId, plan.to, plan.pollId, plan.account))
+        .kind !== 'none'
+    ) {
+      this.#claimTick.set(this.#claimTick.get() + 1);
+      this.#setAction({ phase: 'said', message: 'files.poll.claimed', variant: 'warning' });
+      await this.updateComplete;
+      this.#refocus();
+      return;
+    }
     let wallet: CallWallet | undefined;
     if (elsewhere) {
       const got = await walletOnCountChain(this.host.saving, elsewhere, {
@@ -1024,9 +1043,11 @@ export class EfsFilesPoll extends EfsElement {
         message:
           took === 'failed'
             ? 'files.poll.claimFailed'
-            : took === 'nolock'
-              ? 'files.poll.claimNoLock'
-              : 'files.poll.claimed',
+            : took === 'insecure'
+              ? 'files.poll.claimInsecure'
+              : took === 'nolock'
+                ? 'files.poll.claimNoLock'
+                : 'files.poll.claimed',
         variant: 'warning',
       });
       await this.updateComplete;
@@ -1625,11 +1646,22 @@ export class EfsFilesPoll extends EfsElement {
             voteKey(view.poll.countChain.chainId, view.poll.pollId, voter),
           )
         : undefined;
+    // A test network reset since the vote was asked (a local re-seed brings back the same chain,
+    // counter and poll id): the head is below a block the page had already seen. Said plainly, with
+    // the same confirmed recovery; never cleared by itself, and never said on another network.
+    const reset =
+      held.state.kind === 'held' &&
+      result.status === 'PRESENT' &&
+      result.basis.chainId === (view.phase === 'shown' ? view.poll.countChain.chainId : -1) &&
+      this.#testNetwork(result.basis.chainId) &&
+      chainWentBack(held.state.claim, result.basis.blockNumber);
     const message: MessageId =
       action.phase === 'said'
         ? action.message
         : held.state.kind !== 'none' && !ours
-          ? 'files.poll.claimed'
+          ? reset
+            ? 'files.poll.claimReset'
+            : 'files.poll.claimed'
           : 'files.poll.ambiguous';
     const claimHash =
       held.state.kind === 'held' && action.phase !== 'said' ? held.state.claim.hash : undefined;
@@ -1638,7 +1670,8 @@ export class EfsFilesPoll extends EfsElement {
     const labelOf = (i: number) =>
       (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
     const claimLines =
-      message === 'files.poll.claimed' && held.state.kind === 'held'
+      (message === 'files.poll.claimed' || message === 'files.poll.claimReset') &&
+      held.state.kind === 'held'
         ? (() => {
             const { choice } = held.state.claim;
             const mine = voterFor(result, voter);
@@ -1664,7 +1697,15 @@ export class EfsFilesPoll extends EfsElement {
       >
         <div class="wa-stack wa-gap-2xs">
           <div class="wa-stack wa-gap-2xs" role="status">
-            <p class=${message === 'files.poll.claimed' ? 'efs-poll-claimed' : ''}>
+            <p
+              class=${
+                message === 'files.poll.claimed'
+                  ? 'efs-poll-claimed'
+                  : message === 'files.poll.claimReset'
+                    ? 'efs-poll-claimed efs-poll-claim-reset'
+                    : ''
+              }
+            >
               ${t(message, action.phase === 'said' ? action.values : undefined)}
             </p>
             ${claimLines}
@@ -1702,7 +1743,13 @@ export class EfsFilesPoll extends EfsElement {
                           size="s"
                           appearance="plain"
                           class="efs-poll-recover"
-                          @click=${() => this.#recovering.set(true)}
+                          @click=${() => {
+                            // Remembered now: confirm clears this entry, never a newer one.
+                            this.#recoverSeen = held.key
+                              ? seenClaim(held.key, held.state)
+                              : undefined;
+                            if (this.#recoverSeen) this.#recovering.set(true);
+                          }}
                           >${t('files.poll.recover.open')}</wa-button
                         >`
                       : nothing
@@ -1738,6 +1785,16 @@ export class EfsFilesPoll extends EfsElement {
     this.#reconcile(view);
     if (item.outcome.reread) void this.#read();
   };
+
+  /** Whether the site's config marks `chainId` a test network (the files network, or a count one). */
+  #testNetwork(chainId: number): boolean {
+    const n = this.host.network.get();
+    if ('network' in n && n.network.definition.chainId === chainId)
+      return n.network.definition.testnet === true;
+    return this.#networks().some(
+      (c) => c.definition.chainId === chainId && c.definition.testnet === true,
+    );
+  }
 
   #isLocked(): boolean {
     const view = this.#view.get();
@@ -1776,6 +1833,18 @@ export class EfsFilesPoll extends EfsElement {
   #claimsChanged(): void {
     const was = this.#isLocked();
     this.#claimTick.set(this.#claimTick.get() + 1);
+    // The recovery is open for an entry that is no longer there as seen (another tab's newer
+    // claim, or resolved): it closes, clearing nothing, and the new state is shown.
+    const seen = this.#recoverSeen;
+    if (this.#recovering.get() && seen) {
+      const { key, state: now } = this.#claimHeld();
+      if (!key || !stillSeen(seen, key, now)) {
+        this.#recoverConfirmed = false;
+        this.#recoverSeen = undefined;
+        this.#recovering.set(false);
+        void this.updateComplete.then(() => this.#refocus());
+      }
+    }
     if (was && !this.#isLocked() && !this.#acting()) {
       // The other tab's vote was read back, refused or cleared: no longer "may still be waiting".
       const action = this.#action.get();
@@ -1790,14 +1859,25 @@ export class EfsFilesPoll extends EfsElement {
    * goes (an unreadable value goes whole), and this tab's own lock with it unless its send is
    * still waiting on the wallet. Voting is offered again: a second vote may be paid for too.
    */
-  async #recover(): Promise<void> {
+  async #recover(seen: SeenClaim | undefined): Promise<void> {
     const view = this.#view.get();
     const voter = this.#voter();
-    // The entry the person was shown (its attempt id; a value that can't be read goes whole): a
-    // newer one, taken meanwhile by another tab, stays.
-    const { key, state: shown } = this.#claimHeld();
-    if (key && shown.kind !== 'none')
-      await claimsFor(this.host)?.clear(key, shown.kind === 'held' ? shown.claim.id : undefined);
+    // Only the entry the person was shown when they opened the recovery (its attempt id; a value
+    // that can't be read goes whole). If it changed meanwhile (another tab's newer claim, or it
+    // was resolved), nothing is cleared: the new state is shown instead.
+    const { key, state: now } = this.#claimHeld();
+    const store = claimsFor(this.host);
+    const cleared =
+      seen !== undefined &&
+      key !== undefined &&
+      store !== undefined &&
+      stillSeen(seen, key, now) &&
+      (await store.clear(key, seen.id ?? undefined));
+    if (!cleared) {
+      this.#claimTick.set(this.#claimTick.get() + 1);
+      this.#setAction({ phase: 'idle' });
+      return;
+    }
     if (voter && view.phase === 'shown') {
       const pending = PENDING.get(this.host.saving);
       const k = voteKey(view.poll.countChain.chainId, view.poll.pollId, voter);
@@ -1933,9 +2013,11 @@ export class EfsFilesPoll extends EfsElement {
       @wa-after-hide=${(event: Event) => {
         if (event.target !== event.currentTarget) return;
         const confirmed = this.#recoverConfirmed;
+        const seen = this.#recoverSeen;
         this.#recoverConfirmed = false;
+        this.#recoverSeen = undefined;
         this.#recovering.set(false);
-        if (confirmed) void this.#recover();
+        if (confirmed) void this.#recover(seen);
         void this.updateComplete.then(() => this.#refocus());
       }}
     >

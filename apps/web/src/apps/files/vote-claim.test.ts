@@ -3,9 +3,12 @@ import {
   attemptId,
   browserClaims,
   CLAIM_KEY,
+  chainWentBack,
   claimIn,
   claimKey,
   claimsChanged,
+  seenClaim,
+  stillSeen,
   type VoteClaim,
   withClaim,
 } from './vote-claim.ts';
@@ -19,7 +22,7 @@ const CLAIM: VoteClaim = { v: 1, id: 'a1', at: 1, status: 'asked', choice: 2, fl
  */
 function fakeTab(
   items = new Map<string, string>(),
-  o: { full?: boolean; locks?: boolean | 'throws' } = {},
+  o: { full?: boolean; locks?: boolean | 'throws'; insecure?: true } = {},
 ) {
   const storage = {
     getItem: (k: string) => items.get(k) ?? null,
@@ -39,6 +42,7 @@ function fakeTab(
   };
   const win = {
     localStorage: storage,
+    isSecureContext: o.insecure !== true,
     navigator: o.locks === false ? {} : { locks },
   } as unknown as Window;
   return { claims: browserClaims(win), items, held };
@@ -173,5 +177,65 @@ describe('browserClaims', () => {
     expect(claimsChanged({ key: CLAIM_KEY } as StorageEvent)).toBe(true);
     expect(claimsChanged({ key: null } as StorageEvent)).toBe(true);
     expect(claimsChanged({ key: 'efs-wallet' } as StorageEvent)).toBe(false);
+  });
+  it('no Web Locks because the page is not a secure context: insecure, told apart from an old browser', async () => {
+    const plain = fakeTab(new Map(), { locks: false, insecure: true });
+    expect(await plain.claims.take(KEY, CLAIM)).toBe('insecure');
+    expect(plain.items.has(CLAIM_KEY)).toBe(false);
+    expect(await fakeTab(new Map(), { locks: false }).claims.take(KEY, CLAIM)).toBe('nolock');
+  });
+});
+
+describe('the recovery clears only the entry the person saw', () => {
+  it('unchanged at confirm: the seen attempt is cleared', async () => {
+    const { claims } = fakeTab();
+    await claims.take(KEY, CLAIM);
+    const seen = seenClaim(KEY, claims.read(KEY));
+    expect(seen).toEqual({ key: KEY, id: 'a1' });
+    if (!seen) return;
+    expect(stillSeen(seen, KEY, claims.read(KEY))).toBe(true);
+    expect(await claims.clear(KEY, seen.id ?? undefined)).toBe(true);
+    expect(claims.read(KEY)).toEqual({ kind: 'none' });
+  });
+  it("changed at confirm (another tab's newer claim): nothing is cleared, the newer claim stands", async () => {
+    const items = new Map<string, string>();
+    const a = fakeTab(items);
+    const b = fakeTab(items);
+    await a.claims.take(KEY, CLAIM);
+    const seen = seenClaim(KEY, a.claims.read(KEY));
+    if (!seen) throw new Error('nothing seen');
+    // Meanwhile A's vote is resolved and B claims a newer one.
+    await a.claims.clear(KEY, 'a1');
+    const newer = { ...CLAIM, id: 'b1', at: 2 };
+    await b.claims.take(KEY, newer);
+    expect(stillSeen(seen, KEY, a.claims.read(KEY))).toBe(false);
+    expect(await a.claims.clear(KEY, seen.id ?? undefined)).toBe(false);
+    expect(b.claims.read(KEY)).toEqual({ kind: 'held', claim: newer });
+  });
+  it('changed at confirm (resolved): nothing seen any more', async () => {
+    const { claims } = fakeTab();
+    await claims.take(KEY, CLAIM);
+    const seen = seenClaim(KEY, claims.read(KEY));
+    if (!seen) throw new Error('nothing seen');
+    await claims.clear(KEY, 'a1');
+    expect(stillSeen(seen, KEY, claims.read(KEY))).toBe(false);
+  });
+  it('an unreadable value is seen as unreadable; a readable claim in its place is not it', () => {
+    const seen = seenClaim(KEY, { kind: 'unreadable' });
+    expect(seen).toEqual({ key: KEY, id: null });
+    if (!seen) return;
+    expect(stillSeen(seen, KEY, { kind: 'unreadable' })).toBe(true);
+    expect(stillSeen(seen, KEY, { kind: 'held', claim: CLAIM })).toBe(false);
+    expect(stillSeen(seen, 'other', { kind: 'unreadable' })).toBe(false);
+    expect(seenClaim(KEY, { kind: 'none' })).toBeUndefined();
+  });
+});
+
+describe('chainWentBack: the head below a block already seen before the vote was asked', () => {
+  it('floor 101 (the page had seen block 100): head 100 or more is not a reset; 99 is', () => {
+    expect(chainWentBack(CLAIM, 100n)).toBe(false);
+    expect(chainWentBack(CLAIM, 150n)).toBe(false);
+    expect(chainWentBack(CLAIM, 99n)).toBe(true);
+    expect(chainWentBack(CLAIM, 3n)).toBe(true);
   });
 });
