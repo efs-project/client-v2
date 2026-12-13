@@ -1,14 +1,17 @@
 import { expect, test } from '@playwright/test';
 import {
   booted,
+  installWallets,
   openAbout,
   recordRegistrations,
   recordRequests,
   recordViolations,
   registrations,
   releaseIdentity,
+  serveConfig,
   unexpectedViolations,
   violations,
+  walletCalls,
 } from './support.ts';
 
 test('a guest visit stores nothing: no storage, database, cookie or service worker', async ({
@@ -30,6 +33,26 @@ test('a guest visit stores nothing: no storage, database, cookie or service work
   expect(await context.cookies()).toEqual([]);
   const origin = new URL(page.url()).origin;
   expect(requests.filter((u) => u.origin !== origin).map(String)).toEqual([]);
+});
+
+test('a first visit with a wallet installed asks it nothing, and a reload of it still nothing (no remembered connect)', async ({
+  page,
+}) => {
+  // A wallet is installed but the person never connected here: a reload must not ask it either
+  // (a reload restores only a connection this origin remembers: wallet-reload.spec.ts).
+  await installWallets(page, [
+    { name: 'Test Wallet', rdns: 'test.wallet', account: `0x${'12'.repeat(20)}`, chainId: 31337 },
+  ]);
+  await serveConfig(page);
+  await page.goto('./#/~efs/app/files/');
+  await booted(page);
+  await page.waitForTimeout(300);
+  expect(await walletCalls(page)).toEqual([]);
+  await page.reload();
+  await booted(page);
+  await page.waitForTimeout(300);
+  expect(await walletCalls(page)).toEqual([]);
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
 });
 
 test('CSP: exact policy, meta precedes scripts, injected inline script is blocked', async ({
