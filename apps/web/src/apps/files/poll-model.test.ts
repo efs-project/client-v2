@@ -879,3 +879,75 @@ describe('maySendVote', () => {
     expect(maySendVote({ counted: true, locked: false, acting: true })).toBe(false);
   });
 });
+
+// Iteration plan 2026-12-13, §1 "Before inviting public writes": a model reproduction, not an
+// observed misdirected payment. A setting poll that won A, then read B (another ballot) with
+// counts that couldn't be read, kept A's winner and question as if B were A; and a shown value
+// kept from a failed read still let a vote be planned and sent.
+describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', () => {
+  const ballot = (
+    o: { pollId?: string; chainId?: number; revision?: string; question?: string } = {},
+  ) =>
+    ({
+      file: { file: '0xf1', revision: o.revision ?? '0x0r1' },
+      poll: { question: o.question ?? 'Which theme?' },
+      pollId: o.pollId ?? '0xa1',
+      countChain: { chainId: o.chainId ?? 31337 },
+      counter: { address: '0xC0' },
+    }) as never;
+  const present = {
+    status: 'PRESENT',
+    counts: [1n, 2n],
+    total: 3n,
+    winner: { index: 1, target: '0x1', label: 'Dawn', decidedBy: 'votes' },
+  } as never;
+  const unknown = { status: 'UNKNOWN', reason: { code: 'RPC_ERROR', retry: 'transient' } } as never;
+  const shownA = { phase: 'shown', poll: ballot(), result: present } as const;
+  const wonA = settingOutcome(shownA);
+  const retry = () => {};
+
+  it('won A, then B shown with unknown counts: A is not kept for B', () => {
+    const shownB = {
+      phase: 'shown',
+      poll: ballot({ pollId: '0xb2', revision: '0x0r2', question: 'Which page?' }),
+      result: unknown,
+    } as const;
+    const next = nextOutcome(wonA, shownB, retry, undefined, shownA);
+    expect(next.kept).toBe(false);
+    expect(next.outcome).toEqual({ phase: 'failed' });
+  });
+
+  it('the same poll id counted on another chain is another ballot', () => {
+    const elsewhere = { phase: 'shown', poll: ballot({ chainId: 5234 }), result: unknown } as const;
+    expect(nextOutcome(wonA, elsewhere, retry, undefined, shownA).kept).toBe(false);
+  });
+
+  it('a failed return refresh may keep the same ballot on screen, labelled, but sends nothing', () => {
+    // Shown, marked stale (the same ballot's last read): allowed.
+    expect(
+      nextOutcome(wonA, { phase: 'unavailable', status: 'UNKNOWN' }, retry, undefined, shownA).kept,
+    ).toBe(true);
+    expect(
+      nextOutcome(
+        wonA,
+        { phase: 'shown', poll: ballot(), result: unknown },
+        retry,
+        undefined,
+        shownA,
+      ).kept,
+    ).toBe(true);
+    // Willing to send is another question: never from a stale value, never on unknown counts.
+    expect(
+      maySendVote({ counted: true, locked: false, acting: false, stale: true, countsKnown: true }),
+    ).toBe(false);
+    expect(
+      maySendVote({
+        counted: true,
+        locked: false,
+        acting: false,
+        stale: false,
+        countsKnown: false,
+      }),
+    ).toBe(false);
+  });
+});
