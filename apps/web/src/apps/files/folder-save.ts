@@ -107,6 +107,7 @@ import { readMyLabel } from './names.ts';
 import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import { placementLines } from './placement-review.ts';
 import type { PollShown } from './poll-start-model.ts';
 import { type PublicWhat, publicLine } from './public-line.ts';
 import {
@@ -3856,6 +3857,7 @@ export class EfsFolderSave extends EfsElement {
             >
               ${this.#publicLine(s.plan, s.request)}
               ${this.#reviewLines(ask, s.plan)}
+              ${placementLines(t, s.plan.review)}
               ${this.#attachNotice(s.request, s.writer)}
               <p class="efs-review-prompts">
                 ${approvalsLine(t, prompts)}
