@@ -1462,7 +1462,7 @@
   "files.pathFolder.mark.show": "⟦Šĥóŵ ··⟧{$folder}⟦ íñ ··⟧{$parent}",
   "files.pathFolder.mark.hide": "⟦Ĥíðé ··⟧{$folder}⟦ íñ ··⟧{$parent}",
   "files.pathFolder.mark.release": "⟦Šáý ñóţĥíñĝ ɱóŕé áƀóúţ ·······⟧{$folder}⟦ íñ ··⟧{$parent}",
-  "files.pathFolder.registers": "⟦Ñéŵ þáţĥš íţ ŕéĝíšţéŕš: ········⟧{$count :integer}⟦, ðóŵñ ţó ···⟧{$paths}⟦.·⟧",
+  "files.pathFolder.registers": "⟦Ñéŵ šĥáŕéð þáţĥš ţĥíš šáṽé çŕéáţéš óñ ţĥé ñéţŵóŕķ (················⟧{$count :integer}⟦, ðóŵñ ţó ···⟧{$paths}⟦) áŕé ƒóŕ éṽéŕýóñé áñð ƒóŕ ĝóóð: á þļáçé'š ŕéçóŕð íš þéŕɱáñéñţ, áñð áñýóñé çáñ ñáɱé ţĥíñĝš ţĥéŕé.······························⟧",
   "files.pathFolder.writes": "⟦Ŵĥáţ ţĥíš šáṽé ŵŕíţéš (·······⟧{$count :integer}⟦):·⟧",
   "files.pathFolder.hiddenAbove": "⟦Ýóú ĥíðé ···⟧{$paths}⟦ áƀóṽé íţ, šó íñ ýóúŕ ṽíéŵ ţĥíš ƒóļðéŕ ŵóñ'ţ šĥóŵ úñţíļ ýóú šĥóŵ ţĥáţ áĝáíñ.·······················⟧",
   "files.pathFolder.public": "⟦Ƒóļðéŕš áŕé þúƀļíç: áñýóñé çáñ ŕéáð ŵĥó šĥóŵš ŵĥíçĥ ƒóļðéŕ ŵĥéŕé.····················⟧",
@@ -1477,5 +1477,6 @@
   "files.subfolders.renameNo": "⟦Á þáţĥ ƒóļðéŕ íš íţš ŵóŕðš, šó íţ çáñ'ţ ƀé ŕéñáɱéð.················⟧",
   "files.subfolders.move": "⟦Ṁóṽé··⟧",
   "files.subfolders.moveNo": "⟦Á þáţĥ ƒóļðéŕ íš íţš ŵóŕðš, šó íţ çáñ'ţ ƀé ɱóṽéð.···············⟧",
-  "files.subfolders.by": "⟦šĥóŵñ ƀý ···⟧{$author}"
+  "files.subfolders.by": "⟦šĥóŵñ ƀý ···⟧{$author}",
+  "files.pathFolder.cascadeNotRun": "⟦Ţĥé ƒóļðéŕš áƀóṽé íţ ķééþ šĥóŵíñĝ: ýóúŕ ɱáŕķš ţĥéŕé šţáý, áñð ţĥíš šáṽé ðóéšñ'ţ ţáķé ţĥéɱ ƀáçķ.·····························⟧"
 }

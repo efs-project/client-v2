@@ -1462,7 +1462,7 @@
   "files.pathFolder.mark.show": "Show {$folder} in {$parent}",
   "files.pathFolder.mark.hide": "Hide {$folder} in {$parent}",
   "files.pathFolder.mark.release": "Say nothing more about {$folder} in {$parent}",
-  "files.pathFolder.registers": "New paths it registers: {$count :integer}, down to {$paths}.",
+  "files.pathFolder.registers": "New shared paths this save creates on the network ({$count :integer}, down to {$paths}) are for everyone and for good: a place's record is permanent, and anyone can name things there.",
   "files.pathFolder.writes": "What this save writes ({$count :integer}):",
   "files.pathFolder.hiddenAbove": "You hide {$paths} above it, so in your view this folder won't show until you show that again.",
   "files.pathFolder.public": "Folders are public: anyone can read who shows which folder where.",
@@ -1477,5 +1477,6 @@
   "files.subfolders.renameNo": "A path folder is its words, so it can't be renamed.",
   "files.subfolders.move": "Move",
   "files.subfolders.moveNo": "A path folder is its words, so it can't be moved.",
-  "files.subfolders.by": "shown by {$author}"
+  "files.subfolders.by": "shown by {$author}",
+  "files.pathFolder.cascadeNotRun": "The folders above it keep showing: your marks there stay, and this save doesn't take them back."
 }
