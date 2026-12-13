@@ -728,6 +728,18 @@ test('two tabs: a vote sent in one locks the other at once; its own review, sent
 });
 
 /** This browser's stored vote claims (efs-vote-claim), as the page sees them. */
+/**
+ * After "Allow another vote" is confirmed: the dialog closes before the clear is written (it runs
+ * after, under the claim's Web Lock: poll.ts #recover), so a test waits for what the person sees
+ * once it has landed, the claim line gone and Vote offered, before it reads storage.
+ */
+async function recoveredIn(page: Page): Promise<void> {
+  await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+  await expect(lookPoll(page).locator('wa-button.efs-poll-vote:not([disabled])')).not.toHaveCount(
+    0,
+  );
+}
+
 async function storedClaims(page: Page): Promise<Record<string, { id: string; status: string }>> {
   return page.evaluate(() => JSON.parse(localStorage.getItem('efs-vote-claim') ?? '{}'));
 }
@@ -779,7 +791,9 @@ test("Allow another vote: confirmed, Vote is offered and sent once more; the fir
     await expect(recover).toContainText('second fee');
     await press(recover.locator('wa-button.efs-poll-recover-confirm'));
     await expect(recover).toHaveCount(0);
-    await expect(lookPoll(second).locator('.efs-poll-claimed')).toHaveCount(0);
+    // The dialog goes first; the clear runs after it, under the claim lock (poll.ts #recover). What
+    // the person sees once it has landed (the claim line gone, Vote offered) comes before storage.
+    await recoveredIn(second);
     expect(await storedClaims(second)).toEqual({});
     chain.step('Tab two: Allow another vote, after the warning: the claim it saw goes');
 
@@ -1054,6 +1068,7 @@ test("a tab still holding its own old attempt X, with another tab's Y stored: no
     await expect(recoverB.locator('.efs-poll-recover-asked')).toContainText('Solarpunk');
     await press(recoverB.locator('wa-button.efs-poll-recover-confirm'));
     await expect(recoverB).toHaveCount(0);
+    await recoveredIn(other);
     expect(await storedClaims(other)).toEqual({});
     await settled(other);
     await chain.idle(500);
