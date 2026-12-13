@@ -1,8 +1,7 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseSeed } from './content.ts';
 import { adoptedPast, SEED_WRITER } from './engine.ts';
 import type { StepRecord } from './progress.ts';
@@ -19,6 +18,7 @@ import {
   isLoopback,
   packReference,
   referenceRefusal,
+  runCli,
   summaryLines,
 } from './seed.ts';
 
@@ -583,18 +583,38 @@ describe('a gas reference measured on other content is refused, never used (PM 2
     ).toBeUndefined();
   });
 
-  // The command itself: it refuses (exit 2) before it reads --rpc, so no chain is needed.
-  const SEED = join(import.meta.dirname, 'seed.ts');
+  // The command itself, in this process (a spawned seed tool sat near vitest's 5 s limit): it
+  // refuses (exit 2) before it reads --rpc, so no chain is needed. `process.exit` is caught as a
+  // throw, so the run stops where the tool would, and its output is what it printed.
   const pack = {
     schema: 'efs-seed/1',
     curators: { a: { name: 'One' }, b: { name: 'Two' } },
     steps: [{ id: 'f', by: 'a', do: 'folder', name: 'F' }],
   };
-  const run = (dir: string, content: string, extra: string[] = []) => {
-    const r = spawnSync(
-      process.execPath,
-      [
-        SEED,
+  class Exit extends Error {
+    readonly code: number | undefined;
+    constructor(code: number | undefined) {
+      super(`exit ${code}`);
+      this.code = code;
+    }
+  }
+  const run = async (dir: string, content: string, extra: string[] = []) => {
+    const lines: string[] = [];
+    const say = (...a: unknown[]) => {
+      lines.push(a.map(String).join(' '));
+    };
+    const spies = [
+      vi.spyOn(console, 'log').mockImplementation(say),
+      vi.spyOn(console, 'error').mockImplementation(say),
+      vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
+        throw new Exit(code === undefined || code === null ? undefined : Number(code));
+      }),
+    ];
+    const was = process.env.EFS_SEED_COUNT_RPC;
+    process.env.EFS_SEED_COUNT_RPC = '';
+    let code: number | undefined;
+    try {
+      await runCli([
         '--deployment',
         join(dir, 'deployment.json'),
         '--rpc',
@@ -604,10 +624,17 @@ describe('a gas reference measured on other content is refused, never used (PM 2
         '--state',
         join(dir, 'state'),
         ...extra,
-      ],
-      { encoding: 'utf8', env: { ...process.env, EFS_SEED_COUNT_RPC: '' } },
-    );
-    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+      ]);
+      code = 0;
+    } catch (error) {
+      if (error instanceof Exit) code = error.code;
+      else lines.push(error instanceof Error ? error.message : String(error));
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      if (was === undefined) delete process.env.EFS_SEED_COUNT_RPC;
+      else process.env.EFS_SEED_COUNT_RPC = was;
+    }
+    return { code, out: lines.join('\n') };
   };
   const folder = () => {
     const dir = mkdtempSync(join(tmpdir(), 'efs-seed-ref-'));
@@ -621,17 +648,21 @@ describe('a gas reference measured on other content is refused, never used (PM 2
     }
     return dir;
   };
-  it('refuses a mismatched --gas-reference: exit 2, nothing fetched', () => {
+  it('refuses a mismatched --gas-reference: exit 2, nothing fetched', async () => {
     const dir = folder();
     try {
       writeFileSync(join(dir, 'other.json'), JSON.stringify(ref('0x0bad')));
-      const r = run(dir, join(dir, 'base'), ['--plan', '--gas-reference', join(dir, 'other.json')]);
+      const r = await run(dir, join(dir, 'base'), [
+        '--plan',
+        '--gas-reference',
+        join(dir, 'other.json'),
+      ]);
       expect(r.code, r.out).toBe(2);
       expect(r.out).toContain(
         `The gas reference ${join(dir, 'other.json')} (--gas-reference) was measured on other content`,
       );
       expect(r.out).not.toMatch(/fetch failed|ECONNREFUSED/);
-      const missing = run(dir, join(dir, 'base'), [
+      const missing = await run(dir, join(dir, 'base'), [
         '--plan',
         '--gas-reference',
         join(dir, 'nope.json'),
@@ -642,29 +673,29 @@ describe('a gas reference measured on other content is refused, never used (PM 2
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it("refuses a mismatched default: the pack's own, and the one of the pack it extends", () => {
+  it("refuses a mismatched default: the pack's own, and the one of the pack it extends", async () => {
     const dir = folder();
     try {
       writeFileSync(join(dir, 'top', 'gas-reference.json'), JSON.stringify(ref('0x0bad')));
-      const own = run(dir, join(dir, 'top'), ['--plan']);
+      const own = await run(dir, join(dir, 'top'), ['--plan']);
       expect(own.code, own.out).toBe(2);
       expect(own.out).toContain(
         `The pack's gas reference ${join(dir, 'top', 'gas-reference.json')} was measured on other content`,
       );
       rmSync(join(dir, 'top', 'gas-reference.json'));
       writeFileSync(join(dir, 'base', 'gas-reference.json'), JSON.stringify(ref('0x0bad')));
-      const base = run(dir, join(dir, 'top'), ['--plan']);
+      const base = await run(dir, join(dir, 'top'), ['--plan']);
       expect(base.code, base.out).toBe(2);
       expect(base.out).toContain('of the pack this one extends was measured on other content');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it('a rehearsal re-recording the reference sets a stale one aside and goes on (it prices nothing from it)', () => {
+  it('a rehearsal re-recording the reference sets a stale one aside and goes on (it prices nothing from it)', async () => {
     const dir = folder();
     try {
       writeFileSync(join(dir, 'base', 'gas-reference.json'), JSON.stringify(ref('0x0bad')));
-      const r = run(dir, join(dir, 'base'), ['--write-gas-reference', join(dir, 'new.json')]);
+      const r = await run(dir, join(dir, 'base'), ['--write-gas-reference', join(dir, 'new.json')]);
       expect(r.out).toContain('measured on other content, not used; this rehearsal re-records it.');
       expect(r.out).not.toContain('Refused');
     } finally {
