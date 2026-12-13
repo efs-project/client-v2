@@ -12,7 +12,7 @@ Each pane keeps its box: a theme never moves a divider or changes a pane's width
 
 ## Which theme applies
 
-- **The poll's winner** (`pollResult`) applies: with no votes, or on a tie, the first choice listed of the tied.
+- **The poll's winner** (`pollResult`) applies once someone has voted; on a tie, the first listed of the tied choices. **With no votes the look poll sets nothing** (James 2026-12-13: "If no theme is voted then the folder defaults to the normal EFS user chosen theme"): the area has no `data-efs-theme`, exactly as with no look poll, and nearest-first carries on upward (`polls.ts` `unvotedSetsNothing`, `place-settings.ts` `walk`). The poll panel, its Governance row and the Wiki's line say "No votes yet: this folder keeps the app's look until someone votes". The front-page poll still takes its first choice with no votes (a folder needs a page).
 - **Nearest first.** `theme` is a setting that inherits (`polls.ts`, `inherits`): a place takes its own theme poll's winner, else the nearest shared path above it that has one (`place-settings.ts`, `placesUp`). `/humanode/themes/` takes `/humanode/`'s theme. A folder opened by its own link has no path above it the read can name, so only its own poll counts.
 - **The reader's appearance picks the set:** the area carries `wa-light` or `wa-dark` with the shell's scheme, live.
 - **Plain view** (below) turns it off for that folder.

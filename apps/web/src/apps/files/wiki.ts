@@ -96,7 +96,9 @@ type VoteState =
   | 'reading'
   | 'failed'
   | 'plain'
-  | 'unusable';
+  | 'unusable'
+  /** The look's poll has no votes yet: the folder keeps the app's look (polls.ts setsNothingYet). */
+  | 'unvoted';
 
 /** Chosen by votes, by a tie (the first tied choice), or the default (no votes yet). */
 function byVotes(winner: PollWinner): VoteState {
@@ -520,6 +522,12 @@ export class EfsFilesWiki extends EfsElement {
     };
   }
 
+  /** Whether the place's look poll is counted with no votes, so it sets nothing for now. */
+  #lookUnvoted(place: string): boolean {
+    const look = this.#setting(place, 'theme');
+    return look?.status === 'none' && look.unvoted !== undefined;
+  }
+
   /** A setting of the place on screen (place-settings.ts), or undefined with none on screen. */
   #setting(place: string | undefined, key: PollDecides): PlaceSetting | undefined {
     return place === undefined ? undefined : this.settings?.settingFor(place, key);
@@ -534,9 +542,11 @@ export class EfsFilesWiki extends EfsElement {
    * quiet reason after it. The Plain view switch is in the pane's header.
    */
   #viewBar(s: Page, view: FolderViewState, plain: boolean, front: FrontPage | undefined) {
-    if (!this.#settingShown(s, view, front)) return nothing;
-    const t = this.host.translator.t.bind(this.host.translator);
     const folder = parentKey(s.folder);
+    // A look poll with no votes sets nothing (no theme, no Plain view to switch), but the line
+    // still says why the folder looks as it does, and links to the vote.
+    if (!this.#settingShown(s, view, front) && !this.#lookUnvoted(folder)) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
     const said = this.#voteState(folder, view, plain, front);
     if (!said) return nothing;
     const { decides, state, stale } = said;
@@ -549,6 +559,7 @@ export class EfsFilesWiki extends EfsElement {
       failed: 'files.wiki.vote.failed',
       plain: 'files.wiki.vote.plain',
       unusable: 'files.wiki.vote.unusable',
+      unvoted: 'files.wiki.vote.unvoted',
     };
     const lookShown = decides === 'theme' || this.#setting(folder, 'theme')?.status === 'poll';
     // The look the vote chose, by its choice's label, for tests and tools (the line names no choice).
@@ -620,8 +631,9 @@ export class EfsFilesWiki extends EfsElement {
       return { decides, state: front.why === 'page-unreadable' ? 'unusable' : 'failed' };
     }
     const look = this.#setting(folder, 'theme');
-    if (look?.status !== 'poll' || view.phase === 'none') return undefined;
     const decides = 'theme' as const;
+    if (look?.status === 'none' && look.unvoted) return { decides, state: 'unvoted' };
+    if (look?.status !== 'poll' || view.phase === 'none') return undefined;
     if (view.phase === 'loading') return { decides, state: 'reading' };
     if (plain) return { decides, state: 'plain' };
     if (view.phase === 'plain') return { decides, state: 'unusable' };

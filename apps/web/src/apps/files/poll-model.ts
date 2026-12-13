@@ -27,7 +27,7 @@ import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settin
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 
-import { type PollDecides, settingRow } from './polls.ts';
+import { type PollDecides, setsNothingYet, settingRow } from './polls.ts';
 
 export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
 export const loadBiomapper = (): Promise<BiomapperModule> =>
@@ -64,6 +64,8 @@ export type SettingOutcome =
       readonly stale?: { readonly retry: () => void };
     }
   | { readonly phase: 'no-change'; readonly label: string; readonly question: string }
+  /** Counted with no votes, for a setting that waits for one (polls.ts setsNothingYet). */
+  | { readonly phase: 'unvoted'; readonly question: string }
   | { readonly phase: 'failed' };
 
 /**
@@ -88,14 +90,15 @@ export function nextOutcome(
   last: SettingOutcome | undefined,
   view: PollView,
   retry: () => void,
+  decides?: PollDecides,
 ): { readonly kept: boolean; readonly outcome: SettingOutcome | undefined } {
   if (last?.phase === 'won' && keepsLastWinner(last, view))
     return { kept: true, outcome: { phase: 'won', winner: last.winner, stale: { retry } } };
-  return { kept: false, outcome: settingOutcome(view) };
+  return { kept: false, outcome: settingOutcome(view, decides) };
 }
 
 /** A poll view's outcome for its setting; undefined while there is none yet (none or reading). */
-export function settingOutcome(view: PollView): SettingOutcome | undefined {
+export function settingOutcome(view: PollView, decides?: PollDecides): SettingOutcome | undefined {
   switch (view.phase) {
     case 'none':
     case 'reading':
@@ -104,6 +107,8 @@ export function settingOutcome(view: PollView): SettingOutcome | undefined {
       if (view.result.status !== 'PRESENT') return { phase: 'failed' };
       const { winner } = view.result;
       const question = view.poll.poll.question;
+      // The look with no votes sets nothing (James 2026-12-13): the place is as with no poll.
+      if (setsNothingYet(decides, winner.decidedBy)) return { phase: 'unvoted', question };
       // A choice may stand for nothing since sdk-v2 fcf5779 (`target` absent: its label alone).
       // A poll it wins has no effect: the setting shows as it would with no poll (this form writes
       // a target for every choice, but a poll file from elsewhere need not).
@@ -129,6 +134,8 @@ export function sameOutcome(a: SettingOutcome | undefined, b: SettingOutcome | u
   if (a === undefined || b === undefined) return a === b;
   if (a.phase !== b.phase) return false;
   if (a.phase === 'failed' || b.phase === 'failed') return true;
+  if (a.phase === 'unvoted' || b.phase === 'unvoted')
+    return a.phase === 'unvoted' && b.phase === 'unvoted' && a.question === b.question;
   if (a.phase === 'no-change' || b.phase === 'no-change')
     return (
       a.phase === 'no-change' &&

@@ -41,15 +41,25 @@ describe('tallyOf', () => {
 });
 
 describe('tieLine', () => {
+  it('a look poll with no votes applies nothing: the folder keeps the app look, and no "first listed"', () => {
+    expect(tieLine('no-votes', 'Paper', 'theme')?.id).toBe('files.poll.noVotes.look');
+    expect(en['files.poll.noVotes.look']).toBe(
+      'No votes yet: this folder keeps the app’s look until someone votes.',
+    );
+    expect(en['files.poll.noVotes.look']).not.toMatch(/first listed/);
+  });
   it('nothing when the most votes decide it', () => {
-    expect(tieLine('votes', 'Paper', true)).toBeUndefined();
+    expect(tieLine('votes', 'Paper', 'front-page')).toBeUndefined();
+    expect(tieLine('votes', 'Paper', 'theme')).toBeUndefined();
   });
   it('a tie names the choice that applies, as the earlier one; no votes, as the first', () => {
-    expect(tieLine('tie', 'Paper', true)).toEqual({
+    expect(tieLine('tie', 'Paper', 'front-page')).toEqual({
       id: 'files.poll.tied.applies',
       values: { label: 'Paper' },
     });
-    expect(tieLine('no-votes', 'Paper', true)?.id).toBe('files.poll.noVotes.applies');
+    expect(tieLine('no-votes', 'Paper', 'front-page')?.id).toBe('files.poll.noVotes.applies');
+    // A tied look among voted choices still applies its first tied choice.
+    expect(tieLine('tie', 'Paper', 'theme')?.id).toBe('files.poll.tied.applies');
     // Never "the community chose": the rule, then the choice it gives.
     expect(en['files.poll.tied.applies']).toMatch(/^Tied: the first listed applies \(.*\)\.$/);
     expect(en['files.poll.noVotes.applies']).toMatch(
@@ -57,8 +67,8 @@ describe('tieLine', () => {
     );
   });
   it('a plain poll’s leader only leads', () => {
-    expect(tieLine('tie', 'Paper', false)?.id).toBe('files.poll.tied.leads');
-    expect(tieLine('no-votes', 'Paper', false)?.id).toBe('files.poll.noVotes.leads');
+    expect(tieLine('tie', 'Paper', undefined)?.id).toBe('files.poll.tied.leads');
+    expect(tieLine('no-votes', 'Paper', undefined)?.id).toBe('files.poll.noVotes.leads');
     expect(en['files.poll.tied.leads']).not.toMatch(/appl/);
   });
 });

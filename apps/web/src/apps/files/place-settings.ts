@@ -46,8 +46,11 @@ export interface SettingSource {
 export type PlaceSetting =
   /** Not answered yet for this place (just entered it, or no reader). */
   | { readonly status: 'reading' }
-  /** Nothing decides it here: the default. */
-  | { readonly status: 'none' }
+  /**
+   * Nothing decides it here: the default. `unvoted`: the nearest poll for it has no votes yet and
+   * its setting waits for one (polls.ts setsNothingYet: the look), so it is as if it weren't there.
+   */
+  | { readonly status: 'none'; readonly unvoted?: SettingSource }
   /** The lookup couldn't answer (for now): the default is shown, and said so by its consumer. */
   | { readonly status: 'unknown' }
   /**
@@ -65,7 +68,15 @@ export type PlaceSetting =
 export type SettingLookup =
   | { readonly status: 'none' }
   | { readonly status: 'unknown' }
-  | { readonly status: 'poll'; readonly source: SettingSource };
+  | {
+      readonly status: 'poll';
+      readonly source: SettingSource;
+      /**
+       * For a setting that inherits, what the places further up said (nearest first, "none" left
+       * out): asked for only while every poll nearer has no votes (`unvotedSetsNothing`).
+       */
+      readonly above?: readonly SettingLookup[];
+    };
 
 export interface PlaceSettings {
   /** The setting `key` at `place` (navigation.ts parentKey). Reactive: read inside a computed or effect. */
@@ -155,7 +166,13 @@ export const lookUpWith =
           const found = await Promise.all(
             placesUp(folder, inherits === true).map((at) => one(at, name)),
           );
-          return [decides, found.find((f) => f.status !== 'none') ?? { status: 'none' }];
+          const said = found.filter((f) => f.status !== 'none');
+          const [nearest, ...above] = said;
+          if (!nearest) return [decides, { status: 'none' }];
+          return [
+            decides,
+            nearest.status === 'poll' && above.length > 0 ? { ...nearest, above } : nearest,
+          ];
         },
       ),
     );
@@ -258,24 +275,54 @@ export function createPlaceSettings(o: {
     });
   }
 
+  /** What one poll's count said (its file and author, at the place it is), never another's. */
+  const outcomeOf = (key: SettingKey, source: SettingSource) => {
+    const said = byPlace[key].get().get(source.at);
+    return said?.poll === pollIdentity(source.file.subject, source.author) ? said : undefined;
+  };
+
+  /**
+   * The polls that decide `key`, nearest first, as far as they need counting: a poll with no votes
+   * whose setting waits for one (the look) is as if it weren't there, so the next one up is asked
+   * (James 2026-12-13; nearest folder first, 2026-12-08). `decided`: the first that says anything.
+   */
+  const walk = (
+    key: SettingKey,
+    looked: Extract<SettingLookup, { status: 'poll' }>,
+  ): {
+    readonly counted: readonly SettingSource[];
+    readonly decided: PlaceSetting;
+  } => {
+    const counted: SettingSource[] = [];
+    let unvoted: SettingSource | undefined;
+    for (const step of [looked, ...(looked.above ?? [])]) {
+      if (step.status === 'unknown') return { counted, decided: { status: 'unknown' } };
+      if (step.status !== 'poll') continue;
+      counted.push(step.source);
+      const here = outcomeOf(key, step.source);
+      if (here?.outcome.phase === 'unvoted') {
+        unvoted ??= step.source;
+        continue;
+      }
+      return {
+        counted,
+        decided: {
+          status: 'poll',
+          source: step.source,
+          outcome: here?.outcome,
+          ...(here?.mine ? { mine: true as const } : {}),
+        },
+      };
+    }
+    return { counted, decided: { status: 'none', ...(unvoted ? { unvoted } : {}) } };
+  };
+
   const settingFor = (place: string, key: SettingKey): PlaceSetting => {
     const f = found.get();
     const looked = f?.place === place ? f.settings?.[key] : undefined;
     if (!looked) return { status: 'reading' };
     if (looked.status !== 'poll') return looked;
-    // Only what this place's own setting poll said (its file and author, at the place it is),
-    // never another's.
-    const said = byPlace[key].get().get(looked.source.at);
-    const here =
-      said?.poll === pollIdentity(looked.source.file.subject, looked.source.author)
-        ? said
-        : undefined;
-    return {
-      status: 'poll',
-      source: looked.source,
-      outcome: here?.outcome,
-      ...(here?.mine ? { mine: true as const } : {}),
-    };
+    return walk(key, looked).decided;
   };
 
   const polls = computed<readonly PollSource[]>(() => {
@@ -284,16 +331,13 @@ export function createPlaceSettings(o: {
     return SETTING_POLLS.flatMap(({ decides }): PollSource[] => {
       const looked = f.settings?.[decides];
       if (looked?.status !== 'poll') return [];
-      const { name, author, file, lens, at, folder } = looked.source;
-      return [
-        {
-          efs: f.efs,
-          place: at,
-          folder,
-          poll: { name, author, file, decides },
-          lens,
-        },
-      ];
+      return walk(decides, looked).counted.map(({ name, author, file, lens, at, folder }) => ({
+        efs: f.efs,
+        place: at,
+        folder,
+        poll: { name, author, file, decides },
+        lens,
+      }));
     });
   });
 

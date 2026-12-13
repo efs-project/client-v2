@@ -5,8 +5,10 @@
 // The convention (a client convention, not a protocol rule; PM 2026-12-10): a poll is a file entry
 // named `<something>.poll.json`. A few exact names are setting polls (SETTING_POLLS): the winner
 // of one is one of the place's settings, the same way for each (the same file format, reader and
-// Lens rule; no votes or a tie: the first choice). `view.poll.json` decides the folder's look
-// (themes.md); `wiki.poll.json` its front page, the page the Wiki shows in place of the README.
+// Lens rule; a tie: the first tied choice). With no votes the front page is the first choice, and
+// the look is nothing at all (James 2026-12-13: the folder keeps the app's look until someone
+// votes). `view.poll.json` decides the folder's look (themes.md); `wiki.poll.json` its front page,
+// the page the Wiki shows in place of the README.
 // Every other is a plain poll: its question, choices, counts and vote, and it changes nothing.
 // The place's Lens shows one entry per name, so two polls can never claim the same setting. The
 // Governance pane is built around the list, never around "the poll".
@@ -50,6 +52,25 @@ export interface SettingPoll {
    * inherits). The look does; the front page is the place's own.
    */
   readonly inherits?: true;
+  /**
+   * With no votes yet, the poll sets nothing: the place is as if it had no such poll, and a
+   * setting that inherits is looked for further up (James 2026-12-13, the look: "If no theme is
+   * voted then the folder defaults to the normal EFS user chosen theme"). Without it, the first
+   * listed choice applies (the front page: a folder needs a page).
+   */
+  readonly unvotedSetsNothing?: true;
+}
+
+/**
+ * Whether a poll deciding `decides` sets nothing for now: it is counted with no votes and its
+ * setting waits for one (`unvotedSetsNothing`). A tie among voted choices still applies its first.
+ */
+export function setsNothingYet(
+  decides: PollDecides | undefined,
+  decidedBy: 'votes' | 'tie' | 'no-votes' | undefined,
+): boolean {
+  if (decides === undefined || decidedBy !== 'no-votes') return false;
+  return SETTING_POLLS.some((s) => s.decides === decides && s.unvotedSetsNothing === true);
 }
 
 /** A plain poll's words: it sets nothing (it's a question), and its winner only leads. */
@@ -69,6 +90,7 @@ export const SETTING_POLLS: readonly SettingPoll[] = [
     effect: { now: 'files.poll.effect.look.now', still: 'files.poll.effect.look.still' },
     notices: 'folder',
     inherits: true,
+    unvotedSetsNothing: true,
   },
   {
     decides: 'front-page',

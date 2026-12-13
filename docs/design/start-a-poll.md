@@ -77,8 +77,9 @@ What it decides (only where there is something to decide), Name, Standing poll a
   choosing "This folder's front page" (with pages for choices). Before this, a plain poll named
   `wiki` would have become the folder's front-page poll without saying so.
 - **Standing poll**: a fact, in plain words, since there's no field: the leading choice is the
-  result now (the most votes; with no votes the first listed; a tie, the earliest listed of those
-  tied, as `polls.ts` counts), anyone the gate lets in may vote and change their vote at any time,
+  result now (the most votes; with no votes the first listed, except a look poll, which sets
+  nothing until someone votes (themes.md); a tie, the earliest listed of those tied, as `polls.ts`
+  counts), anyone the gate lets in may vote and change their vote at any time,
   and it never closes. For a front-page poll: "The leading choice applies now: it's this folder's
   front page, shown in the Wiki in the README's place". `efs-poll/1` has no end time or standing
   field, so there is nothing to choose.

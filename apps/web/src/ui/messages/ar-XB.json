@@ -827,6 +827,8 @@
   "files.poll.tied.leads": "\u202ETied: the first listed leads (\u202C{$label}\u202E).\u202C",
   "files.poll.noVotes.applies": "\u202ENo votes yet: the first listed applies (\u202C{$label}\u202E).\u202C",
   "files.poll.noVotes.leads": "\u202ENo votes yet: the first listed leads (\u202C{$label}\u202E).\u202C",
+  "files.poll.noVotes.look": "\u202ENo votes yet: this folder keeps the app’s look until someone votes.\u202C",
+  "files.wiki.vote.unvoted": "\u202ENo votes yet: this folder keeps the app’s look until someone votes\u202C",
   "files.poll.about.title": "\u202EAbout this poll\u202C",
   "files.poll.about.here": "\u202EThis network\u202C",
   "files.poll.about.chain": "\u202ENetwork \u202C{$chain}",

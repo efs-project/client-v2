@@ -80,9 +80,16 @@ test('a poll counted on another chain is read there, says where by its one name,
     await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode \(Local\)\W*$/);
     await expect(poll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
     await expect(poll(page)).not.toContainText(/Verified unique humans/);
-    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Bold/);
+    // No votes yet: the look's poll sets nothing, so the folder keeps the app's look (James
+    // 2026-12-13).
+    await expect(poll(page).locator('.efs-poll-decided')).toHaveText(
+      /^No votes yet: this folder keeps the app.s look until someone votes\.$/,
+    );
+    await expect(page.locator('.efs-area')).not.toHaveAttribute('data-efs-theme', /./);
     expect(chain.walletCalls).toEqual([]);
-    chain.step('The poll is read on the count chain: "Counted on" its label, TEST, Bold applies');
+    chain.step(
+      'The poll is read on the count chain: "Counted on" its label, TEST, no votes: the app look',
+    );
   } finally {
     counts?.stop();
     await chain.finish();
@@ -118,8 +125,13 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     await press(poll(page).locator('wa-details.efs-poll-about > [slot="summary"]'));
     await expect(poll(page).locator('.efs-poll-counted')).toBeVisible();
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
-    await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Bold/);
-    chain.step('At 1440 px the Wiki, Data and the poll side by side; the look is Bold');
+    // No votes: the app's look, and the Wiki's line says why.
+    await expect(page.locator('efs-files-wiki .efs-vote-line')).toHaveAttribute(
+      'data-state',
+      'unvoted',
+    );
+    await expect(page.locator('.efs-area')).not.toHaveAttribute('data-efs-theme', /./);
+    chain.step('At 1440 px the Wiki, Data and the poll side by side; no votes: the app look');
 
     // Connect as Satoshi: the dev wallet is on the files chain.
     const walletButton = page.locator('efs-wallet wa-button.efs-wallet-button');
@@ -162,9 +174,10 @@ test('a dev account votes on the count chain: switch, vote there, tally, the wal
     // The wallet stayed on the count chain: no longer elsewhere, and saving here says so.
     await expect(poll(page).locator('.efs-poll-elsewhere')).toHaveCount(0);
     await expect(walletButton).toContainText(SATOSHI.name);
-    // The vote changed the look (Quiet leads): the Wiki beside the poll, its area in view, now
+    // The first vote themes the folder (Quiet): the Wiki beside the poll, its area in view, now
     // Quiet's; the poll stays selected.
     await expect(page.locator('.efs-view-bar')).toHaveAttribute('data-look', /Quiet/);
+    await expect(page.locator('.efs-area')).toHaveAttribute('data-efs-theme', /^t\d+$/);
     await expect(page.locator('efs-files-folder-view')).toBeInViewport();
     await expect(poll(page)).toBeVisible();
     chain.step('Voted on the count chain: Quiet 1, yours; the wallet stays there, as said');

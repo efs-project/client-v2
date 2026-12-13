@@ -36,7 +36,8 @@ async function draw(d: Draw, key = 'poll'): Promise<void> {
   last = { key, counts: d.counts };
   const total = totalLine({ label: d.gate } as never, tally.total);
   const label = d.choices[d.winner]?.label ?? '';
-  const decided = tieLine(d.decidedBy, label, d.setting);
+  // A setting poll here is the front page's kind: its first choice applies with no votes.
+  const decided = tieLine(d.decidedBy, label, d.setting ? 'front-page' : undefined);
   const host = document.getElementById('body');
   if (!host) throw new Error('no #body');
   render(
