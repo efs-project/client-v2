@@ -729,7 +729,29 @@ export function currentForVote(o: {
 }
 
 /**
- * Whether a read shows the planned vote as the account's own, read at or past `floor` on the
+ * Whether a planned vote may still go, from a read just made: `changed` (not current for the
+ * ballot: currentForVote; refresh, send nothing), `not-eligible` (a vote, not a take-back, by an
+ * account the gate now refuses: voterOffer of that same read; a paid vote would revert, so nothing
+ * is sent), else `send`. The published policy holds: an UNKNOWN eligibility keeps the vote (the plan
+ * decides, voterOffer), only NOT_ELIGIBLE stops it. A take-back never depends on eligibility.
+ */
+export function mayStillVote(o: {
+  readonly ballot: Ballot;
+  readonly plan: Pick<VotePlan, 'account' | 'action'>;
+  readonly previous: { readonly index: number } | null;
+  readonly view: PollView;
+  readonly stale: boolean;
+  readonly voter: string | undefined;
+}): 'send' | 'changed' | 'not-eligible' {
+  if (!currentForVote(o)) return 'changed';
+  if (o.plan.action === 'retract' || o.view.phase !== 'shown') return 'send';
+  const mine = voterFor(o.view.result, o.voter);
+  if (!mine) return 'changed';
+  return voterOffer(o.view.poll.gate, mine.eligibility).vote ? 'send' : 'not-eligible';
+}
+
+/**
+ * Whether a read shows the planned vote as the account's own, read at or past the `floor` on the
  * count chain. A successful transaction is not a fresh tally, and neither is a matching tally or a
  * choice that already matched before the send: only the account's vote, read at or past the floor.
  * Never use the files chain's block as the floor.

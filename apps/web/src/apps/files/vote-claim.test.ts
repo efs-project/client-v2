@@ -4,6 +4,7 @@ import {
   browserClaims,
   CLAIM_KEY,
   chainWentBack,
+  claimedBefore,
   claimIn,
   claimKey,
   claimsChanged,
@@ -228,6 +229,33 @@ describe('the recovery clears only the entry the person saw', () => {
     expect(stillSeen(seen, KEY, { kind: 'held', claim: CLAIM })).toBe(false);
     expect(stillSeen(seen, 'other', { kind: 'unreadable' })).toBe(false);
     expect(seenClaim(KEY, { kind: 'none' })).toBeUndefined();
+  });
+});
+
+describe('claimedBefore: what was stored before another tab changed it', () => {
+  it("from the event's oldValue, not the storage that already holds the new value", () => {
+    const old = withClaim(null, KEY, CLAIM);
+    expect(claimedBefore({ key: CLAIM_KEY, oldValue: old }, KEY)).toBe(true);
+    expect(claimedBefore({ key: CLAIM_KEY, oldValue: null }, KEY)).toBe(false);
+    expect(claimedBefore({ key: CLAIM_KEY, oldValue: withClaim(null, 'other', CLAIM) }, KEY)).toBe(
+      false,
+    );
+    expect(claimedBefore({ key: CLAIM_KEY, oldValue: '{' }, KEY)).toBe(true);
+    // Storage cleared whole: read again.
+    expect(claimedBefore({ key: null, oldValue: null }, KEY)).toBe(true);
+  });
+});
+
+describe('an unreadable value seen never clears a readable attempt put in its place', () => {
+  it('the recovery of an unreadable value finds a readable claim there now: nothing cleared', async () => {
+    const { claims, items } = fakeTab();
+    items.set(CLAIM_KEY, 'not json');
+    const seen = seenClaim(KEY, claims.read(KEY));
+    if (!seen) throw new Error('nothing seen');
+    items.set(CLAIM_KEY, JSON.stringify({ [KEY]: CLAIM }));
+    expect(stillSeen(seen, KEY, claims.read(KEY))).toBe(false);
+    expect(await claims.clear(KEY, seen.id ?? undefined)).toBe(false);
+    expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
   });
 });
 

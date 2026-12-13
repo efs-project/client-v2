@@ -127,8 +127,13 @@ async function mockCount(
         return code[String(p[0]).toLowerCase()] ?? '0x';
       // Pricing a vote for its review (never sent: this node takes no transaction).
       case 'eth_estimateGas':
-        // The counter asks the gate: a refused account's vote reverts NotEligible, as on chain.
-        if (o.eligible?.value === false) {
+        // The counter asks the gate: a refused account's vote reverts NotEligible, as on chain. A
+        // take-back never asks the gate (GatedPoll.retract), so it is priced as usual.
+        if (
+          o.eligible?.value === false &&
+          decodeFunctionData({ abi: bio.gatedPollAbi, data: (p[0] as { data: Hex }).data })
+            .functionName !== 'retract'
+        ) {
           const tx = p[0] as { from: Hex };
           throw Object.assign(new Error('execution reverted'), {
             revert: encodeErrorResult({
@@ -916,6 +921,82 @@ test("the wallet's network never changes the reader's Lens: on another chain the
     await chain.idle(500);
     await expect(question).toHaveText('Which page first, for #6?');
     chain.step("The wallet comes to this network: the same Lens, #6's version still");
+  } finally {
+    await chain.finish();
+  }
+});
+
+/** The test wallet comes to the count chain (5234) after connecting here: no switch is asked. */
+async function walletOnHumanode(page: Page, chain: TestChain): Promise<void> {
+  chain.walletChainId(`0x${HUMANODE.toString(16)}`);
+  await chain.walletEmits(page, 'chainChanged', `0x${HUMANODE.toString(16)}`);
+  await settled(page);
+}
+
+test('eligible when the review opens, refused by the read just before the wallet: nothing is sent, and it says so', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-refused-before-send',
+    'The verified poll on the mocked 5234; the gate lets the connected account in as the review opens, then refuses it: the read just before the wallet sees that, and no transaction is asked for.',
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible = { value: true };
+    const seen = await mockCount(page, pins, allPins(pins), { eligible });
+    await open(page, chain);
+    await connect(page);
+    await walletOnHumanode(page, chain);
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    chain.step('The gate lets #6 in: Vote About, the review opens');
+
+    // The gate refuses the account now: the read just before the wallet sees it.
+    const asked = seen.filter((m) => m === 'gate.eligible').length;
+    eligible.value = false;
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. This poll's gate doesn't let your account vote now",
+    );
+    expect(seen.filter((m) => m === 'gate.eligible').length).toBeGreaterThan(asked);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    await chain.idle(500);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    chain.step('Send: the gate refuses #6 now; no transaction asked for, said plainly');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a take-back by an account the gate refuses still goes to the wallet (it never depends on eligibility)', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-count-refused-retract-sends',
+    'The verified poll on the mocked 5234; the connected account voted About and the gate refuses it now: Take back, Send: the wallet is asked to send it.',
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    await mockCount(page, pins, allPins(pins), { eligible: { value: false }, voted: 1 });
+    await open(page, chain);
+    await connect(page);
+    await walletOnHumanode(page, chain);
+    await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(
+      "This poll's gate doesn't let your account vote.",
+    );
+    await press(poll(page).locator('wa-button.efs-poll-retract'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect
+      .poll(() => chain.walletCalls.filter((m) => m === 'eth_sendTransaction').length)
+      .toBe(1);
+    chain.step('Refused, voted About: Take back, Send: one transaction asked for');
   } finally {
     await chain.finish();
   }

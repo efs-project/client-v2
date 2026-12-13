@@ -20,6 +20,7 @@ import {
   gateSentence,
   keepsLastWinner,
   maySendVote,
+  mayStillVote,
   nextOutcome,
   onHumanodeMainnet,
   pollFacts,
@@ -970,6 +971,46 @@ describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', 
     const zero = { ...(present as object), counts: [0n, 0n], total: 0n } as never;
     expect(countsKnown(zero)).toBe(true);
     expect(countsKnown(unknown)).toBe(false);
+  });
+
+  describe('mayStillVote: the fresh read must still offer this account a vote', () => {
+    const gated = (gate: object) => ({ ...(ballot() as object), gate }) as never;
+    const at = (eligibility: string, gate: object = { label: 'TEST' }) =>
+      ({
+        phase: 'shown',
+        poll: gated(gate),
+        result: {
+          ...(present as object),
+          voter: { account: '0xab', eligibility, vote: { voted: false } },
+        },
+      }) as never;
+    const base = {
+      ballot: ballotOf(ballot()),
+      plan: { account: '0xAB', action: 'vote' } as const,
+      previous: null,
+      stale: false,
+      voter: '0xab',
+    };
+    it('eligible: send; refused by the fresh read: nothing sent, even with counts and choice unchanged', () => {
+      expect(mayStillVote({ ...base, view: at('ELIGIBLE') })).toBe('send');
+      expect(mayStillVote({ ...base, view: at('NOT_ELIGIBLE') })).toBe('not-eligible');
+      expect(
+        mayStillVote({
+          ...base,
+          view: at('NOT_ELIGIBLE', { label: 'VERIFIED_HUMANS', currentGeneration: true }),
+        }),
+      ).toBe('not-eligible');
+    });
+    it('UNKNOWN keeps the published policy (the plan decides): not the same as refused', () => {
+      expect(mayStillVote({ ...base, view: at('UNKNOWN') })).toBe('send');
+    });
+    it('a take-back never depends on eligibility', () => {
+      const retract = { ...base, plan: { account: '0xAB', action: 'retract' } as const };
+      expect(mayStillVote({ ...retract, view: at('NOT_ELIGIBLE') })).toBe('send');
+    });
+    it('not current for the ballot comes first: changed', () => {
+      expect(mayStillVote({ ...base, stale: true, view: at('NOT_ELIGIBLE') })).toBe('changed');
+    });
   });
 
   describe('currentForVote: checked as the review opens and again just before the wallet', () => {
