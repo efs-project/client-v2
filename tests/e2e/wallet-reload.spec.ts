@@ -10,8 +10,10 @@ import { expect, type Page, test } from '@playwright/test';
 import { press } from './press.ts';
 import {
   booted,
+  buttonSeen,
   type FakeWallet,
   installWallets,
+  recordButton,
   serveConfig,
   TEST_CONFIG,
   walletCalls,
@@ -29,29 +31,6 @@ const dialog = (page: Page) => page.locator('wa-dialog.efs-wallet-dialog');
 const walletButton = (page: Page) => page.locator('efs-wallet wa-button.efs-wallet-button');
 const remembered = (page: Page) => page.evaluate((key) => localStorage.getItem(key), KEY);
 
-/** Every data-status the header's wallet button shows from the first render on, per page load. */
-async function recordButton(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const seen: string[] = [];
-    Object.defineProperty(window, '__efsButtonSeen', { value: seen });
-    const note = () => {
-      const button = document.querySelector('efs-wallet wa-button.efs-wallet-button');
-      const status = button?.getAttribute('data-status');
-      const text = button?.textContent?.trim() ?? '';
-      const entry = `${status}:${text.includes('Connect') ? 'Connect' : ''}`;
-      if (status && seen.at(-1) !== entry) seen.push(entry);
-    };
-    new MutationObserver(note).observe(document, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true,
-    });
-  });
-}
-const buttonSeen = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __efsButtonSeen: string[] }).__efsButtonSeen);
-
 test('connected, reloaded: still connected as the same account, asked silently, never "Connect" first', async ({
   page,
 }) => {
@@ -64,7 +43,8 @@ test('connected, reloaded: still connected as the same account, asked silently, 
   await expect(walletButton(page)).toContainText('0x1234…5678');
   // Remembered: the wallet's rdns only, no address.
   expect(JSON.parse((await remembered(page)) ?? 'null')).toEqual({ rdns: 'test.wallet' });
-  await page.keyboard.press('Escape');
+  // The grant closed the dialog by itself (wallet-ui.ts updated()).
+  await expect(dialog(page)).not.toHaveAttribute('open', '');
 
   await page.reload();
   await booted(page);
@@ -83,9 +63,14 @@ test('connected, reloaded: still connected as the same account, asked silently, 
 
 test('disconnected, reloaded: signed out, and no wallet is asked anything', async ({ page }) => {
   await installWallets(page, [FIXTURE]);
+  await recordButton(page);
   await serveConfig(page);
   await page.goto('./#/~efs/app/files/');
   await booted(page);
+  await press(walletButton(page));
+  await expect(walletButton(page)).toContainText('0x1234…5678');
+  // The grant closed the dialog by itself; the account button opens the panel again.
+  await expect(dialog(page)).not.toHaveAttribute('open', '');
   await press(walletButton(page));
   await expect(dialog(page)).toContainText(ACCOUNT);
   await press(dialog(page).getByRole('button', { name: 'Disconnect' }));
@@ -94,8 +79,10 @@ test('disconnected, reloaded: signed out, and no wallet is asked anything', asyn
 
   await page.reload();
   await booted(page);
-  await page.waitForTimeout(300);
   await expect(walletButton(page)).toHaveAttribute('data-status', 'DISCONNECTED');
+  // Nothing remembered, so nothing to restore: "Connect" from the first render, never
+  // "Reconnecting", and no wallet asked anything (not even who is installed).
+  expect(await buttonSeen(page)).toEqual(['DISCONNECTED:Connect']);
   expect(await walletCalls(page)).toEqual([]);
 });
 

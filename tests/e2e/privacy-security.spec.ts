@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 import {
   booted,
+  buttonSeen,
   installWallets,
   openAbout,
+  recordButton,
   recordRegistrations,
   recordRequests,
   recordViolations,
@@ -43,14 +45,24 @@ test('a first visit with a wallet installed asks it nothing, and a reload of it 
   await installWallets(page, [
     { name: 'Test Wallet', rdns: 'test.wallet', account: `0x${'12'.repeat(20)}`, chainId: 31337 },
   ]);
+  await recordButton(page);
   await serveConfig(page);
   await page.goto('./#/~efs/app/files/');
   await booted(page);
-  await page.waitForTimeout(300);
+  // "Connect" from the first render, never "Reconnecting": no restore started, so none can ask.
+  await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+    'data-status',
+    'DISCONNECTED',
+  );
+  expect(await buttonSeen(page)).toEqual(['DISCONNECTED:Connect']);
   expect(await walletCalls(page)).toEqual([]);
   await page.reload();
   await booted(page);
-  await page.waitForTimeout(300);
+  await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+    'data-status',
+    'DISCONNECTED',
+  );
+  expect(await buttonSeen(page)).toEqual(['DISCONNECTED:Connect']);
   expect(await walletCalls(page)).toEqual([]);
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
 });

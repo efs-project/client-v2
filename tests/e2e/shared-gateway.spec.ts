@@ -12,7 +12,9 @@ import { PREFIX, SWARM_PREFIX } from '../../playwright.config.ts';
 import { choose, press } from './press.ts';
 import {
   booted,
+  buttonSeen,
   openSettings,
+  recordButton,
   replayRpc,
   serveConfig,
   serveDeployment,
@@ -150,13 +152,15 @@ for (const [kind, at] of GATEWAYS) {
       localStorage.setItem('efs-wallet', JSON.stringify({ rdns: 'test.wallet' })),
     );
     await trapWallet(page);
+    await recordButton(page);
     await page.goto(`${at}#/~efs/app/files/`);
     await booted(page);
-    await page.waitForTimeout(300);
     await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
       'data-status',
       'DISCONNECTED',
     );
+    // "Connect" from the first render, never "Reconnecting": the remembered key was never read.
+    expect(await buttonSeen(page)).toEqual(['DISCONNECTED:Connect']);
     expect(await walletTouches(page)).toEqual([]);
   });
 }

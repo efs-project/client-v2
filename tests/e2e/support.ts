@@ -399,3 +399,28 @@ export const walletAdded = (page: Page): Promise<unknown[]> =>
 
 export const walletCalls = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as { __efsWalletCalls: string[] }).__efsWalletCalls);
+
+/** Every data-status the header's wallet button shows from the first render on, per page load. A
+ * status that never shows RESTORING proves no restore started: RESTORING is the state a wallet
+ * session starts in when it has a remembered connection to try (shell/wallet-state.ts). */
+export async function recordButton(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.defineProperty(window, '__efsButtonSeen', { value: seen });
+    const note = () => {
+      const button = document.querySelector('efs-wallet wa-button.efs-wallet-button');
+      const status = button?.getAttribute('data-status');
+      const text = button?.textContent?.trim() ?? '';
+      const entry = `${status}:${text.includes('Connect') ? 'Connect' : ''}`;
+      if (status && seen.at(-1) !== entry) seen.push(entry);
+    };
+    new MutationObserver(note).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+  });
+}
+export const buttonSeen = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __efsButtonSeen: string[] }).__efsButtonSeen);

@@ -22,7 +22,6 @@ import {
   openReview,
   preview,
   reviewDialog,
-  SEEDED,
   save,
   sendRequests,
   start,
@@ -79,12 +78,17 @@ test('a big file saved again with only its end changed, while the first confirms
 
     // The second version is the one saved, and reads back.
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SECOND);
-    // And on a fresh load, once Connect is pressed, the view puts the person's own version first.
+    // And on a fresh load: the browser remembers the connection (shell/wallet-state.ts), so the
+    // reloaded page reconnects silently (eth_accounts, never a prompt) and the view puts the
+    // person's own version first, with no Connect to press.
+    const before = chain.walletCalls.length;
     await reloadWithSaves(page);
-    await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
-    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
-    await page.keyboard.press('Escape');
+    await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+      'data-status',
+      'CONNECTED',
+    );
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SECOND);
+    expect(chain.walletCalls.slice(before)).not.toContain('eth_requestAccounts');
   } finally {
     await chain.finish();
   }
