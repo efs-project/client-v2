@@ -66,9 +66,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await activate(page, 'wa-button.efs-edit-connect');
       const wallet = page.locator('wa-dialog.efs-wallet-dialog');
       await expect(wallet).toContainText(/Your wallet is on .*Testnet/);
-      expect(await axe(page), 'wallet dialog').toEqual([]);
-      await page.keyboard.press('Escape');
+      // The account arriving closes the dialog by itself (ec552435): axe runs once it is gone,
+      // never while it fades out (its half-faded text read as low contrast).
       await expect(wallet).not.toHaveAttribute('open');
+      expect(await axe(page), 'after the wallet dialog closed').toEqual([]);
 
       await activate(page, 'wa-button.efs-edit-review-button');
       const review = reviewDialog(page);
