@@ -15,7 +15,7 @@
 // The browser's own return event (window focus, visibilitychange) is exercised by no replayed test,
 // only dispatched ones: it can't be in a transcript. The rehearsal checks it for real once.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Page, type Route, test } from '@playwright/test';
 import {
@@ -105,11 +105,27 @@ async function mockCount(
     hold?: { until?: Promise<void> | undefined };
     /** While true, every request fails (a count RPC that has gone away). */
     fail?: { value: boolean };
+    /**
+     * While true, the node lags one block behind: its head is the block before, where the
+     * connected account's vote (`voted`) isn't counted yet.
+     */
+    lag?: { value: boolean };
   } = {},
 ): Promise<string[]> {
   const head = o.head ?? GENERATION;
   const bio = await import('@efs/sdk/integrations/biomapper');
   const seen: string[] = [];
+  const lagging = () => o.lag?.value === true;
+  const voted = () => (lagging() ? undefined : o.voted);
+  const block = () =>
+    lagging()
+      ? {
+          ...BLOCK,
+          number: `0x${(BigInt(BLOCK.number) - 1n).toString(16)}`,
+          hash: BLOCK.parentHash,
+          parentHash: `0x${'a9'.repeat(32)}`,
+        }
+      : BLOCK;
   const answer = (m: { method: string; params?: unknown[] }): unknown => {
     seen.push(m.method);
     const p = m.params ?? [];
@@ -119,10 +135,10 @@ async function mockCount(
       case 'web3_clientVersion':
         return 'humanode-peer/0.0.0-mock';
       case 'eth_blockNumber':
-        return BLOCK.number;
+        return block().number;
       case 'eth_getBlockByNumber':
       case 'eth_getBlockByHash':
-        return { ...BLOCK, transactions: [] };
+        return { ...block(), transactions: [] };
       case 'eth_getCode':
         return code[String(p[0]).toLowerCase()] ?? '0x';
       // Pricing a vote for its review (never sent: this node takes no transaction).
@@ -207,9 +223,9 @@ async function mockCount(
                 bio.pollIdOf(key),
                 Array.from(
                   { length: key.choices },
-                  (_, i) => (i === o.voted ? 1n : 0n) + (i === o.other ? 1n : 0n),
+                  (_, i) => (i === voted() ? 1n : 0n) + (i === o.other ? 1n : 0n),
                 ),
-                (o.voted === undefined ? 0n : 1n) + (o.other === undefined ? 0n : 1n),
+                (voted() === undefined ? 0n : 1n) + (o.other === undefined ? 0n : 1n),
               ],
             });
           }
@@ -218,7 +234,7 @@ async function mockCount(
             return encodeFunctionResult({
               abi: bio.gatedPollAbi,
               functionName: 'choiceOf',
-              result: o.voted === undefined ? [false, 0] : [true, o.voted],
+              result: voted() === undefined ? [false, 0] : [true, voted() as number],
             });
         }
         return '0x';
@@ -966,6 +982,119 @@ test('eligible when the review opens, refused by the read just before the wallet
     await chain.idle(500);
     expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
     chain.step('Send: the gate refuses #6 now; no transaction asked for, said plainly');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('eligible when the review opens, the gate unreadable by the read just before the wallet: Vote still shows, nothing is sent, and it says so', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' &&
+      !existsSync('tests/e2e/transcripts/client-count-unknown-before-send.json'),
+    'not recorded yet: live only',
+  );
+  const chain = await testChain(
+    'client-count-unknown-before-send',
+    "The verified poll on the mocked 5234; the gate lets the connected account in as the review opens, then can't be read: the read just before the wallet sees UNKNOWN, no transaction is asked for, and Vote is still shown.",
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const eligible: { value: boolean | 'fail' } = { value: true };
+    const seen = await mockCount(page, pins, allPins(pins), { eligible });
+    await open(page, chain);
+    await connect(page);
+    await walletOnHumanode(page, chain);
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    chain.step('The gate lets #6 in: Vote About, the review opens');
+
+    // The gate can't be read now: the read just before the wallet gets UNKNOWN for the account.
+    const asked = seen.filter((m) => m === 'gate.eligible').length;
+    eligible.value = 'fail';
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. Whether this poll's gate lets your account vote couldn't be read just now",
+    );
+    expect(seen.filter((m) => m === 'gate.eligible').length).toBeGreaterThan(asked);
+    // The display keeps the published policy: an unreadable gate is not "no", so Vote stays.
+    await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(
+      "Couldn't check whether your account may vote.",
+    );
+    await expect(poll(page).locator('wa-button.efs-poll-vote')).toHaveCount(2);
+    // Vote again on an unreadable gate: the plan's own read says the same, no review opens.
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    await expect(poll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. Whether this poll's gate lets your account vote couldn't be read just now",
+    );
+    await expect(review).toHaveCount(0);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    await chain.idle(500);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    chain.step(
+      "Send: the gate can't be read; no transaction asked for, said plainly; Vote still shown",
+    );
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a count node that falls a block behind a vote this tab already showed: its older tally is marked stale, never voted on; caught up, Try again shows the vote', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !existsSync('tests/e2e/transcripts/client-count-lags.json'),
+    'not recorded yet: live only',
+  );
+  const chain = await testChain(
+    'client-count-lags',
+    "The verified poll on the mocked 5234, #6's vote for About counted; the count node then falls a block behind (no vote by #6 there yet); the poll opened again: the older tally is stale, About's Vote sends nothing and opens no review; caught up, Try again shows #6's vote.",
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const lag = { value: false };
+    await mockCount(page, pins, allPins(pins), { eligible: { value: true }, voted: 1, lag });
+    await open(page, chain);
+    await connect(page);
+    await walletOnHumanode(page, chain);
+    const about = poll(page).locator('.efs-poll-choice[data-index="1"]');
+    await expect(about.locator('.efs-poll-yours')).toBeVisible();
+    await expect(poll(page).locator('.efs-poll-stale')).toHaveCount(0);
+    chain.step("#6's vote for About is counted and shown");
+
+    // The count node falls a block behind; the poll is opened again (a new panel, the same tab).
+    lag.value = true;
+    await page.evaluate(() => {
+      location.hash = '#/';
+    });
+    await booted(page);
+    await page.goto(`./#/${objectLink(chain.ids.place as string)}`);
+    await booted(page);
+    await openPoll(page, 'view.poll.json');
+    await expect(poll(page).locator('.efs-poll-stale')).toBeVisible();
+    // A Vote for About now (the older tally has no vote by #6) sends nothing and opens no review.
+    const vote = about.locator('wa-button.efs-poll-vote');
+    if ((await vote.count()) > 0) {
+      await press(vote);
+      await expect(poll(page).locator('.efs-poll-outcome')).toContainText('Nothing was sent');
+    }
+    await expect(page.locator('wa-dialog.efs-poll-review')).toHaveCount(0);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    chain.step('A block behind: the older tally is stale; a Vote sends nothing');
+
+    // Caught up: Try again reads the vote again.
+    lag.value = false;
+    await press(poll(page).locator('.efs-poll-stale wa-button'));
+    await expect(poll(page).locator('.efs-poll-stale')).toHaveCount(0);
+    await expect(about.locator('.efs-poll-yours')).toBeVisible();
+    await chain.idle(500);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    chain.step("Caught up: Try again shows #6's vote; nothing was sent");
   } finally {
     await chain.finish();
   }

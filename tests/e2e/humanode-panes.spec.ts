@@ -25,6 +25,8 @@ import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts'
 
 /** The seed's curators (anvil #1 and #3): the site's lens list, as `pnpm demo:humanode` sets it. */
 const EDITOR_A = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8';
+/** Editor A's anvil account (tools/dev/humanode.ts EDITOR_A). */
+const EDITOR_A_INDEX = 1;
 const EDITOR_B = '0x90f79bf6eb2c4f870365e785982e1f101e93b906';
 const CONFIG = {
   ...TEST_CONFIG,
@@ -42,6 +44,10 @@ const VOTE_RECOVER_STALE = 'client-humanode-vote-recover-stale';
 const VOTE_TWO_TABS_EARLY = 'client-humanode-vote-two-tabs-early';
 const VOTE_HASH_RELOAD = 'client-humanode-vote-hash-reload';
 const VOTE_RECOVER_STORED = 'client-humanode-vote-recover-stored-newer';
+const VOTE_HASH_ARRIVES = 'client-humanode-vote-hash-arrives';
+const VOTE_MEMORY_FOLLOWS = 'client-humanode-vote-memory-follows';
+const VOTE_PLACE_NEW_AUTHOR = 'client-humanode-vote-place-new-author';
+const VOTE_PLACE_REMOVED = 'client-humanode-vote-place-removed';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
@@ -895,12 +901,21 @@ test('two tabs pressing Send at once, before either wallet request is open: one 
       press(reviewTwo.locator('wa-button.efs-poll-send')),
     ]);
     await held.reached;
+    // The tab that lost the claim says so once its own checks end: its fresh read, then the take
+    // under the lock. That read can still be running when the winner reaches the wallet, so this
+    // waits for the losing tab's line (and both reviews closed), not for a fixed time.
+    const claimedTabs = async () =>
+      (
+        await Promise.all(
+          [page, other].map((p) => lookPoll(p).locator('.efs-poll-claimed').count()),
+        )
+      ).filter((n) => n > 0).length;
+    await expect.poll(claimedTabs).toBe(1);
+    await expect(reviewOne).toHaveCount(0);
+    await expect(reviewTwo).toHaveCount(0);
     await chain.idle(1000);
     expect(sends(chain)).toHaveLength(1);
-    const outcomes = await Promise.all(
-      [page, other].map((p) => lookPoll(p).locator('.efs-poll-claimed').count()),
-    );
-    expect(outcomes.filter((n) => n > 0)).toHaveLength(1);
+    expect(await claimedTabs()).toBe(1);
     chain.step(
       'Both press Send at once: one wallet request; the other tab says a vote may be waiting',
     );
@@ -1127,14 +1142,14 @@ test("a tab still holding its own old attempt X, with another tab's Y stored: no
   }
 });
 
-test('a hash the wallet answered is kept across a reload once the send has given it: shown, and Vote asks nothing', async ({
+test("a reload between the wallet's hash and the receipt keeps the lock and the hash: shown, and Vote asks nothing", async ({
   page,
 }) => {
   test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_HASH_RELOAD), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_HASH_RELOAD,
-    'The humanode demo seed; mining paused; anvil #6 votes Solarpunk and the wallet answers its hash; the person leaves the poll (the receipt wait ends, with the hash); reloaded, the claim shows the hash and Vote asks nothing; mined, Check again reads it back.',
+    'The humanode demo seed; mining paused; anvil #6 votes Solarpunk and the wallet answers its hash, which the claim keeps at once (onSubmitted), while the page still waits for the receipt; reloaded then, the claim shows the hash and Vote asks nothing; mined, Check again reads it back.',
   );
   try {
     await chain.seedPack(HUMANODE_CONTENT);
@@ -1143,7 +1158,6 @@ test('a hash the wallet answered is kept across a reload once the send has given
     await openLookPoll(page, chain);
     await connect(page);
     await settled(page);
-    const there = new URL(page.url()).hash;
 
     await chain.control?.automine(false);
     const review = page.locator('wa-dialog.efs-poll-review');
@@ -1152,25 +1166,17 @@ test('a hash the wallet answered is kept across a reload once the send has given
     await press(review.locator('wa-button.efs-poll-send'));
     await expect.poll(() => chain.broadcasts.length).toBe(1);
     const tx = chain.broadcasts[0] as string;
-    chain.step('Mining paused; Vote Solarpunk, Send: the wallet answers its hash, not mined');
-
-    // Leaving the poll ends the receipt wait: SUBMITTED, with the hash, which the claim keeps.
-    await page.evaluate(() => {
-      location.hash = '#/';
-    });
+    // The claim has the hash while the send still waits for its receipt (nothing is mined): the
+    // SDK's onSubmitted wrote it, not the send's end.
     await expect
       .poll(async () => Object.values(await storedClaims(page))[0])
       .toMatchObject({ status: 'sent', hash: tx.toLowerCase() });
-    // The root's own reads finish before the page goes, so the reload cuts nothing in flight.
-    await booted(page);
-    await settled(page);
-    await chain.idle(500);
-    chain.step('Left the poll: the receipt wait ends; the claim keeps the hash');
+    chain.step(
+      'Mining paused; Vote Solarpunk, Send: the wallet answers its hash; the claim keeps it',
+    );
 
-    // Reloaded on the poll: a fresh page load, straight to it (a hash change alone would start the
-    // poll's reads in the old page and the reload would cut them at a timing-dependent point).
-    await page.goto('about:blank');
-    await page.goto(`./${there}`);
+    // Reloaded while the receipt wait is still on.
+    await page.reload();
     await restored(page, chain);
     await voteAgain(page, chain);
     expect(sends(chain)).toHaveLength(1);
@@ -1194,6 +1200,285 @@ test('a hash the wallet answered is kept across a reload once the send has given
     chain.step('Mined; Check again: read back; the claim goes; one request');
   } finally {
     await chain.control?.automine(true);
+    await chain.finish();
+  }
+});
+
+test("a recovery open on an attempt with no hash closes, clearing nothing, when that attempt's hash arrives from the wallet", async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_HASH_ARRIVES), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_HASH_ARRIVES,
+    "The humanode demo seed; mining paused; tab A sends Solarpunk, its wallet request held (X, asked, no hash); tab B opens the recovery on X (no transaction yet); A's wallet answers: the hash is written to X at once; B's recovery closes, nothing is cleared, and B shows the hash; mined, A's vote is counted and both tabs read it back.",
+  );
+  let release = () => {};
+  let second: Page | undefined;
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+
+    // X: tab A's vote, its wallet request held; mining paused so the hash can't be a receipt.
+    await chain.control?.automine(false);
+    const held = chain.holdNextSend();
+    release = () => held.release();
+    const reviewA = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(reviewA).toHaveAttribute('open', '');
+    await press(reviewA.locator('wa-button.efs-poll-send'));
+    await held.reached;
+    const [key, x] = Object.entries(await storedClaims(page))[0] ?? [];
+    expect(x).toMatchObject({ status: 'asked' });
+    expect(x).not.toHaveProperty('hash');
+    chain.step('Tab A sends Solarpunk: its wallet request held (X, asked, no hash)');
+
+    // Tab B opens the recovery on X as it is: no transaction yet.
+    const other = await secondTab(page, chain);
+    second = other;
+    await press(lookPoll(other).locator('wa-button.efs-poll-recover'));
+    const recover = other.locator('wa-dialog.efs-poll-recover-dialog');
+    await expect(recover).toHaveAttribute('open', '');
+    await expect(recover.locator('.efs-poll-recover-nohash')).toBeVisible();
+    chain.step('Tab B opens the recovery on X: it says no transaction yet');
+
+    // A's wallet answers: the hash goes onto X at once (not mined). B's recovery was on X without
+    // it: it closes by itself, clearing nothing, and B now shows the hash.
+    release();
+    await expect.poll(() => chain.broadcasts.length).toBe(1);
+    const tx = (chain.broadcasts[0] as string).toLowerCase();
+    await expect
+      .poll(async () => (await storedClaims(other))[key as string])
+      .toMatchObject({ id: x?.id, status: 'sent', hash: tx });
+    await expect(recover).toHaveCount(0);
+    await expect(lookPoll(other).locator('.efs-poll-claimed-tx')).toBeVisible();
+    await expect(lookPoll(other).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+    await noVote(other);
+    expect(sends(chain)).toHaveLength(1);
+    await settled(other);
+    chain.step(
+      "A's wallet answers: X has its hash; B's recovery closes, nothing cleared; B shows it",
+    );
+
+    // Mined: A's vote is counted, its claim goes, and both tabs read it back.
+    await chain.control?.mine(1);
+    await chain.control?.automine(true);
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await expect.poll(async () => storedClaims(page)).toEqual({});
+    for (const p of [page, other]) {
+      await expect(choice(p, 2).locator('.efs-poll-yours')).toBeVisible();
+      await lookSettled(p, /Solarpunk/);
+    }
+    await chain.idle(500);
+    expect(sends(chain)).toHaveLength(1);
+    chain.step('Mined: counted; the claim goes; both tabs read it back; one wallet request');
+  } finally {
+    release();
+    await chain.control?.automine(true);
+    await second?.close();
+    await chain.finish();
+  }
+});
+
+test('a tab whose own vote another tab read back and then changed is freed: it reads the change and offers Vote, with no reload', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_MEMORY_FOLLOWS),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_MEMORY_FOLLOWS,
+    "The humanode demo seed; tab A votes Solarpunk, mined, but its wallet reply is lost (A keeps the attempt, locked); tab B reads it back (the claim goes) and changes the vote to Humanode, counted; tab A, its attempt settled elsewhere, is freed: it reads Humanode as the account's vote and offers Vote, with no reload.",
+  );
+  let second: Page | undefined;
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+
+    // Tab A: Solarpunk, mined, the wallet's reply lost: A keeps its attempt and stays locked.
+    chain.dropNextSendResponse();
+    const reviewA = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(reviewA).toHaveAttribute('open', '');
+    await press(reviewA.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      "We don't know yet whether your vote was sent.",
+    );
+    await noVote(page);
+    await settled(page);
+    chain.step('Tab A votes Solarpunk: mined, its reply lost; A stays locked');
+
+    // Tab B reads it back: the claim goes. A, its attempt settled elsewhere, reads again.
+    const other = await secondTab(page, chain);
+    second = other;
+    await expect(choice(other, 2).locator('.efs-poll-yours')).toBeVisible();
+    await expect.poll(async () => storedClaims(other)).toEqual({});
+    await expect(choice(page, 2).locator('.efs-poll-yours')).toBeVisible();
+    for (const p of [page, other]) await lookSettled(p, /Solarpunk/);
+    await chain.idle(500);
+    chain.step('Tab B reads Solarpunk back: the claim goes; tab A follows');
+
+    // B changes the vote to Humanode: counted. A reads that too, unlocked, with no reload.
+    const reviewB = other.locator('wa-dialog.efs-poll-review');
+    await press(choice(other, 1).locator('wa-button.efs-poll-vote'));
+    await expect(reviewB).toHaveAttribute('open', '');
+    await press(reviewB.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await expect.poll(async () => storedClaims(other)).toEqual({});
+    await expect(choice(page, 1).locator('.efs-poll-yours')).toBeVisible();
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await expect(lookPoll(page).locator('wa-button.efs-poll-vote:not([disabled])')).not.toHaveCount(
+      0,
+    );
+    for (const p of [page, other]) await lookSettled(p, /Humanode/);
+    await chain.idle(500);
+    expect(sends(chain)).toHaveLength(2);
+    chain.step('Tab B changes to Humanode, counted; tab A reads it and offers Vote, no reload');
+  } finally {
+    await second?.close();
+    await chain.finish();
+  }
+});
+
+/** /humanode/view.poll.json's bytes as Editor A published them (the look poll's selected entry). */
+async function lookPollBytes(chain: Awaited<ReturnType<typeof testChain>>): Promise<Uint8Array> {
+  let bytes: Uint8Array | undefined;
+  await chain.actAs?.(EDITOR_A_INDEX, async ({ efs, files, account }) => {
+    const lens = efs.lens.from([efs.lens.principalOf(account as never)]);
+    const found = await files.lookupEntry(
+      efs,
+      { folder: { kind: 'path', words: ['humanode'] }, name: 'view.poll.json' },
+      { lens },
+    );
+    if (found.status !== 'PRESENT' || found.selected.target?.kind !== 'file')
+      throw new Error(`view.poll.json: ${found.status}`);
+    const opened = await files.openFile(efs, found.selected.target, { lens });
+    if (opened.status !== 'PRESENT') throw new Error(`view.poll.json: ${opened.status}`);
+    const read = await files.readBytes(efs, opened.file);
+    if (read.grade !== 'VERIFIED' || !read.bytes) throw new Error(`view.poll.json: ${read.grade}`);
+    bytes = read.bytes;
+  });
+  if (!bytes) throw new Error('view.poll.json: not read');
+  return bytes;
+}
+
+test("a place's setting poll whose name another author takes, with identical bytes, after the review: nothing is sent, and it says review again", async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_PLACE_NEW_AUTHOR),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_PLACE_NEW_AUTHOR,
+    "The humanode demo seed; anvil #6 reviews Solarpunk on the look poll (Editor A's /humanode/view.poll.json); before Send, anvil #6, first in the place's Lens and with no entry there at review, publishes the very same bytes at /humanode/view.poll.json; Send: the place now selects #6's entry, not the reviewed one: no wallet request, and it says to review again.",
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    const bytes = await lookPollBytes(chain);
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    chain.step("Vote Solarpunk: the review of Editor A's look poll opens");
+
+    // #6 (the reader, first in the place's Lens) names the same bytes at the same name.
+    await chain.actAs?.(6, async ({ efs, files, writer, lens, save }) => {
+      await save(
+        await files.planCreateFile(efs, writer, {
+          folder: { kind: 'path', words: ['humanode'] },
+          name: 'view.poll.json',
+          content: bytes,
+          mediaType: 'application/json',
+          lens,
+        }),
+      );
+    });
+    chain.step('anvil #6 publishes the same bytes at /humanode/view.poll.json');
+
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. The poll that decides this folder's setting is no longer the one you reviewed",
+    );
+    expect(sends(chain)).toEqual([]);
+    await settled(page);
+    await chain.idle(500);
+    expect(sends(chain)).toEqual([]);
+    expect(await storedClaims(page)).toEqual({});
+    chain.step("Send: the place selects #6's entry now; nothing sent; review again");
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("a place's setting poll whose name is removed after the review, the old file still readable: nothing is sent, and it says review again", async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_PLACE_REMOVED),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_PLACE_REMOVED,
+    "The humanode demo seed; anvil #6 reviews Solarpunk on the look poll (Editor A's /humanode/view.poll.json); before Send, Editor A removes the name (the file stays readable by its link); Send: the place no longer selects it: no wallet request, and it says to review again.",
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    chain.step("Vote Solarpunk: the review of Editor A's look poll opens");
+
+    await chain.actAs?.(EDITOR_A_INDEX, async ({ efs, files, writer, account, save }) => {
+      await save(
+        await files.planRemoveEntries(efs, writer, {
+          entries: [{ folder: { kind: 'path', words: ['humanode'] }, name: 'view.poll.json' }],
+          lens: efs.lens.from([efs.lens.principalOf(account as never)]),
+        }),
+      );
+    });
+    chain.step('Editor A removes /humanode/view.poll.json (the file stays readable)');
+
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. The poll that decides this folder's setting is no longer the one you reviewed",
+    );
+    // The poll file itself still reads: the refusal came from the place, not the file.
+    await expect(choice(page, 2)).toBeVisible();
+    expect(sends(chain)).toEqual([]);
+    await settled(page);
+    await chain.idle(500);
+    expect(sends(chain)).toEqual([]);
+    expect(await storedClaims(page)).toEqual({});
+    chain.step('Send: the name is gone from the place; nothing sent; review again');
+  } finally {
     await chain.finish();
   }
 });
