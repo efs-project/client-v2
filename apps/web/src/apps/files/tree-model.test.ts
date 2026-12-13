@@ -9,6 +9,7 @@ import {
   type PathNode,
   pathForest,
   pathKey,
+  ROOT_PLACE_KEY,
   trailKeys,
   treeKey,
   treeView,
@@ -187,5 +188,13 @@ describe('pathForest: the shared paths opened in this tab', () => {
   });
   it('keys a path apart from every folder key', () => {
     expect(pathKey(['humanode', 'themes'])).toBe('path:humanode/themes');
+  });
+});
+
+describe('the shared root as saves name it', () => {
+  it("chainKey gives the SDK's ROOT_PLACE for the shared root", async () => {
+    const { ROOT_PLACE } = await import('@efs/sdk/tags');
+    expect(ROOT_PLACE_KEY).toBe(ROOT_PLACE.toLowerCase());
+    expect(chainKey({ kind: 'root' }, new Map())).toBe(ROOT_PLACE.toLowerCase());
   });
 });

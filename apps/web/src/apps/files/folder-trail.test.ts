@@ -32,7 +32,10 @@ type Row = {
   name?: {
     text: string;
     author: string;
-    parent: { kind: 'folder'; directory: string } | { kind: 'home'; address: string };
+    parent:
+      | { kind: 'folder'; directory: string }
+      | { kind: 'home'; address: string }
+      | { kind: 'root' };
   };
   complete?: boolean;
   creator?: string | null;
@@ -76,6 +79,10 @@ function reads(table: Record<string, Row | 'unknown' | 'throw'>): TrailReads & {
 const inFolder = (text: string, c: string, author = ME) => ({
   name: { text, author, parent: { kind: 'folder' as const, directory: id(c) } },
 });
+/** A name at the shared root (sdk-v2 eb9f626's RootRef): where every walk ends. */
+const atRoot = (text: string, author = ME) => ({
+  name: { text, author, parent: { kind: 'root' as const } },
+});
 const opts = (over: object = {}) => ({
   root: ROOT,
   reader: ME as never,
@@ -89,7 +96,7 @@ describe('walkTrail: the path above a folder opened by its link', () => {
   it('reaches the root: topmost first, ending with the start; whose name and whether settled', async () => {
     const r = reads({
       [id('x')]: inFolder('Guides', 'a', SOMEONE),
-      [id('a')]: { ...inFolder('Docs', '0'), complete: false },
+      [id('a')]: { ...atRoot('Docs'), complete: false },
     });
     const levels: (string | null)[][] = [];
     const walk = await walkTrail(
@@ -111,7 +118,7 @@ describe('walkTrail: the path above a folder opened by its link', () => {
   });
 
   it('with no reader, every name is someone else\'s ("named by")', async () => {
-    const r = reads({ [id('x')]: inFolder('Guides', '0', ME) });
+    const r = reads({ [id('x')]: atRoot('Guides', ME) });
     const walk = await walkTrail(r, efs, folder('x'), opts({ reader: undefined }));
     expect(walk?.folders[0]?.name?.by).toBe(ME);
   });
@@ -190,9 +197,16 @@ describe('walkTrail: the path above a folder opened by its link', () => {
     expect(names(thrown)).toEqual([null]);
   });
 
+  it("a name in the root view's folder (the seeded Directory) ends the walk at the root too", async () => {
+    const r = reads({ [id('x')]: inFolder('Guides', '0') });
+    const walk = await walkTrail(r, efs, folder('x'), opts());
+    expect(r.asked).toEqual([id('x')]);
+    expect(walk?.top).toEqual({ kind: 'root' });
+  });
+
   it('an aborted walk resolves with nothing', async () => {
     const run = new AbortController();
-    const r = reads({ [id('x')]: inFolder('Guides', 'a'), [id('a')]: inFolder('Docs', '0') });
+    const r = reads({ [id('x')]: inFolder('Guides', 'a'), [id('a')]: atRoot('Docs') });
     const slow: TrailReads = {
       async folderNames(e, f, o) {
         run.abort();

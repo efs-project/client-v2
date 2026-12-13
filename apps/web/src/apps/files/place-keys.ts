@@ -1,6 +1,6 @@
 // The chain keys of the places a listing shows, as saves' effects name them: a folder's record
 // (its directory id), an address's padded word (the SDK's homeId), a shared path's topic id in this
-// deployment (placeRefId). Read once per place and network, and kept under both: a path's key
+// deployment (placeRefId), the shared root's fixed word (the SDK's ROOT_PLACE). Read once per place and network, and kept under both: a path's key
 // belongs to one deployment, so another network finds none of the first one's keys, and a read
 // that answers after the network changed lands under the network it was read for. Nothing needs
 // clearing on a change, so nothing can be missed. A place whose key couldn't be worked out is
@@ -11,6 +11,7 @@ import type { ParentRef } from '@efs/sdk/files';
 import type { NetworkState } from '../../shell/network-state.ts';
 import { state } from '../../state/signals.ts';
 import { parentKey } from './navigation.ts';
+import { ROOT_PLACE_KEY } from './tree-model.ts';
 
 /** The network in view, as a key: its id, chain and deployment; undefined with none set up. */
 export function realmOf(network: NetworkState): string | undefined {
@@ -49,18 +50,19 @@ export class PlaceKeys {
 
   /** A place's key on the network in view: a folder's at once; another's once read, else undefined. */
   keyOf = (p: ParentRef): string | undefined => {
+    if (p.kind === 'root') return ROOT_PLACE_KEY;
     if (p.kind === 'folder') return p.directory.toLowerCase();
     return this.#keys.get().get(this.#slot(p));
   };
 
   /** Whether this place's key couldn't be worked out on the network in view. */
   failed(p: ParentRef): boolean {
-    return p.kind !== 'folder' && this.#failed.get().has(this.#slot(p));
+    return p.kind !== 'folder' && p.kind !== 'root' && this.#failed.get().has(this.#slot(p));
   }
 
   /** Reads an address's or a path's key on the network in view, once; a folder's needs no read. */
   read(efs: Efs, p: ParentRef): Promise<void> {
-    if (p.kind === 'folder') return Promise.resolve();
+    if (p.kind === 'folder' || p.kind === 'root') return Promise.resolve();
     const slot = this.#slot(p);
     if (this.#keys.get().has(slot)) return Promise.resolve();
     return this.#load()

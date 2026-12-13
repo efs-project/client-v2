@@ -153,9 +153,11 @@ Testnet 5's own test contracts, for good.
 pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count-rpc <Humanode mainnet RPC> --content tools/seed/content/humanode-library-live --key-file-a … --key-file-b … --i-understand-this-is-a-live-network
 ```
 
-**Fund in order.** A full Testnet 5 run (the EFS deploy, then the seed) needs about 199,600 of the
-200,000 eHMND loan if every account is funded at the start, which leaves almost nothing spare.
-Funded in order it leaves about 23,000 spare:
+**Fund in order.** A full Testnet 5 run (the EFS deploy, then the seed) needed about 199,600 of the
+200,000 eHMND loan if every account was funded at the start; the seed's part has since grown by
+about 2,400 eHMND (the 2026-12-13 references below), so funding every account at the start now
+needs about 202,000, more than the loan. The deploy's own figure is contracts-v2's and is not
+re-measured here. Funded in order it leaves about 20,600 spare:
 
 1. Fund the deployer, and deploy EFS v2 on Testnet 5 (contracts-v2's Humanode runbook).
 2. Move what the deployer has left after the deployment (about 21,700 eHMND) to the curators.
@@ -436,24 +438,26 @@ curator's row. Two figures per curator, and they mean different things:
 James funds the two curators by a transfer from his own funded account; their keys are the demo
 keys above, which nobody else holds.
 
-At Humanode's 715,000 gwei a gas, from the gas references re-recorded for contracts-v2 3e4408c (the
-raw-text release; fixture from SDK 24b1c72) on a Testnet 5-shaped local chain: the vendored fixture's shanghai
-build deployed on anvil with Shanghai rules, chain 14853, a 60,000,000 block gas limit and a
-30,000,000 planning cap, each pack from a fresh copy, 2026-12-11 (`EFS/shots/2026-12-11-seed-gas-3e4408c/`), and again
-on 2026-12-12 for the token themes (Cypherpunk, Humanode and Solarpunk and the starfield image in
-place of the three old themes; the same method and scripts):
+At Humanode's 715,000 gwei a gas, from the gas references re-recorded on 2026-12-13 for the paired
+handoff sdk-v2 eb9f626 with contracts-v2 7ac9150 (every seed writer guarded, `guard: "always"`), on a
+Testnet 5-shaped local chain by the method of `EFS/shots/2026-12-11-seed-gas-3e4408c/`: the vendored
+fixture's shanghai build deployed on anvil with Shanghai rules, chain 14853, a 60,000,000 block gas
+limit and a 30,000,000 planning cap, each pack from a fresh copy. The same transactions as the
+references they replace (13, 28 and 39, the same parts per step); more gas, because a save into a
+shared path now also writes the path's automatic folder marks (and registers a new one), and its
+read-set guard covers more heads (arcade +6.8%, the libraries +3.2%):
 
 | Pack | Curator A writes | A with 25% margin | Curator B writes | B with 25% margin | Votes (A, B) |
 |---|---|---|---|---|---|
-| `humanode-library-rehearsal` | 51,627.1892 eHMND | 64,533.9865 eHMND | 17,724.1286 eHMND | 22,155.1608 eHMND | 89.9034, 77.6769 + 57.0220 + 57.0134 eHMND |
-| `humanode-library` | 41,095.0962 eHMND | 51,368.8703 eHMND | 17,724.0857 eHMND | 22,155.1071 eHMND | none |
-| `humanode-library-live` | 41,095.0962 eHMND + the poll step | 51,368.8703 eHMND + the poll step | 17,724.0857 eHMND | 22,155.1071 eHMND | none (people vote from the page) |
+| `humanode-library-rehearsal` | 52,932.0006 eHMND | 66,165.0007 eHMND | 18,640.2237 eHMND | 23,300.2797 eHMND | 89.9034, 77.6769 + 57.0220 + 57.0220 eHMND |
+| `humanode-library` | 42,080.7394 eHMND | 52,600.9243 eHMND | 18,640.3010 eHMND | 23,300.3762 eHMND | none |
+| `humanode-library-live` | 42,080.7394 eHMND + the poll step | 52,600.9243 eHMND + the poll step | 18,640.3010 eHMND | 23,300.3762 eHMND | none (people vote from the page) |
 
-So for the rehearsal pack, Curator A spends 51,717.0926 eHMND in all, writes and vote together, and
-must hold 52,414.6345 eHMND. Its writes include the front pages and two more polls: the plain poll
-(`featured-poll`, 2,093.6337 eHMND) and the wiki poll (`wiki-poll`, 2,040.1732 eHMND). Curator B
+So for the rehearsal pack, Curator A spends 53,021.9039 eHMND in all, writes and vote together, and
+must hold 53,721.1589 eHMND. Its writes include the front pages and two more polls: the plain poll
+(`featured-poll`, 2,100.0944 eHMND) and the wiki poll (`wiki-poll`, 2,046.5903 eHMND). Curator B
 votes three times: 77.6769 eHMND in the view poll (the TEST-gate allow and the vote), then 57.0220
-and 57.0134 eHMND in the other two (the vote alone: the gate already lets B in, the scope being the same).
+and 57.0220 eHMND in the other two (the vote alone: the gate already lets B in, the scope being the same).
 
 ### Live poll allowance
 
@@ -463,13 +467,13 @@ comes from, when the step is the same in both). Its own poll step can't be measu
 mainnet, so Curator A's figures say "not counting view-poll (no figure)" on their own lines, and the
 real run refuses a curator holding less than the priced must-hold, saying it leaves that step out.
 The closest measured write is the rehearsal's own poll file, also one transaction by Curator A:
-2,927,663 gas, 2,093.2791 eHMND (gas limit 3,916,253, 2,800.1209 eHMND). With it, Curator A writes
-about 43,188 eHMND and must hold about 43,895 eHMND when the poll step is sent.
+2,936,723 gas, 2,099.7569 eHMND (gas limit 3,927,728, 2,808.3255 eHMND). With it, Curator A writes
+about 44,180 eHMND and must hold about 44,889 eHMND when the poll step is sent.
 
-**What to send for the live run:** Curator A **53,985.4691 eHMND** (the library row's writes plus
+**What to send for the live run:** Curator A **55,225.6204 eHMND** (the library row's writes plus
 that poll file, with the 25% margin; the rehearsal row is more, since it also has the front pages
-and the other two polls) and Curator B **22,155.1071 eHMND** (the library row's with the margin).
-A's writes figure alone (43,188) is not enough: at the poll step A must hold about 43,895.
+and the other two polls) and Curator B **23,300.3762 eHMND** (the library row's with the margin).
+A's writes figure alone (44,180) is not enough: at the poll step A must hold about 44,889.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.

@@ -270,7 +270,16 @@ export async function replayRpc(page: Page, cases: readonly RpcCase[]): Promise<
 }
 
 /** Serves the deployment document TEST_CONFIG names (or `body` in its place). */
+/** The ledger of the deployment each page was last served (serveDeployment), lowercase. */
+const servedLedger = new WeakMap<Page, string>();
+
 export async function serveDeployment(page: Page, body: string = DEPLOYMENT): Promise<void> {
+  try {
+    const ledger = (JSON.parse(body) as { ledger?: unknown }).ledger;
+    if (typeof ledger === 'string') servedLedger.set(page, ledger.toLowerCase());
+  } catch {
+    // Not JSON: a test serving a broken document on purpose. The config keeps its own core.
+  }
   await page.route(/\/deployments\/testnet\.json$/, (route) =>
     route.fulfill({ contentType: 'application/json', body }),
   );
@@ -289,10 +298,30 @@ export async function rpcDown(page: Page): Promise<URL[]> {
   return seen;
 }
 
+/**
+ * Serves `config` as efs.config.json. A network naming FIXTURE_CORE (the SDK's recorded
+ * deployment's ledger) names the ledger of the deployment this page is served instead, read when
+ * the config is asked for: a live chain from the vendored fixture, or a transcript recorded on
+ * one, deploys wherever its contracts' release puts the ledger, which moves when the vendored
+ * contracts do (sdk-v2 eb9f626 with contracts-v2 7ac9150 moved it). A test that names another
+ * core on purpose (a mismatch) keeps it.
+ */
 export async function serveConfig(page: Page, config: unknown = TEST_CONFIG): Promise<void> {
   await page.route(/\/efs\.config\.json$/, (route) =>
-    route.fulfill({ contentType: 'application/json', body: JSON.stringify(config) }),
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(withServedCore(config, servedLedger.get(page))),
+    }),
   );
+}
+
+function withServedCore(config: unknown, ledger: string | undefined): unknown {
+  const c = config as { networks?: readonly { core?: unknown }[] } | null;
+  if (!ledger || !c || !Array.isArray(c.networks)) return config;
+  return {
+    ...c,
+    networks: c.networks.map((n) => (n.core === FIXTURE_CORE ? { ...n, core: ledger } : n)),
+  };
 }
 
 /** The header's settings control (the <wa-button> host, so slotted content is reachable). */

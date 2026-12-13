@@ -77,7 +77,7 @@ export interface TrailWalk {
 }
 
 export interface WalkOpts {
-  /** The realm's root folder id: a name in it ends the walk. */
+  /** The realm's root view's folder id (the seeded Directory): a name in it ends the walk. */
   readonly root: string;
   /** The connected reader's principal (rule 1, and whose names need no "named by"). */
   readonly reader: PrincipalId | undefined;
@@ -159,6 +159,8 @@ export async function walkTrail(
     if (parent.kind === 'home') return shown({ kind: 'home', address: lower(parent.address) });
     // A folder named in a shared path: the trail doesn't walk paths yet, so what's above is unknown.
     if (parent.kind === 'path') return shown({ kind: 'unknown' });
+    // A name at the shared root (sdk-v2 eb9f626's RootRef) ends the walk at the root too.
+    if (parent.kind === 'root') return shown({ kind: 'root' });
     const up = lower(parent.directory);
     if (up === root) return shown({ kind: 'root' });
     if (seen.has(up)) return shown({ kind: 'loop' });
