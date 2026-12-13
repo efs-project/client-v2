@@ -23,7 +23,9 @@ export type Unavailable = 'missing' | 'failed' | 'blocked' | 'timeout';
 
 /**
  * Opens the claims' database (one database, one store, version 1). It closes itself when another
- * page asks for a new version (`onClosed` is told). `factory` undefined: the browser has none.
+ * page asks for a new version; `onClosed` is told then, and when the browser closes the connection
+ * itself (its `close` event: WebKit is known to drop IndexedDB connections), so the handle is
+ * opened again rather than reused dead. `factory` undefined: the browser has none.
  */
 export function openClaimDb(
   factory: IDBFactory | undefined,
@@ -61,6 +63,7 @@ export function openClaimDb(
         db.close();
         o.onClosed?.();
       };
+      db.onclose = () => o.onClosed?.();
       done(db);
     };
   });
@@ -69,13 +72,20 @@ export function openClaimDb(
 /** A conditional write's answer: written, not written (the condition failed), or aborted. */
 export type WriteResult = 'done' | 'refused' | 'failed';
 
-/** Every stored entry, as stored (one readonly transaction); undefined if it fails. */
-export function readAllClaims(db: IDBDatabase): Promise<Map<string, string> | undefined> {
+/**
+ * Every stored entry, as stored (one readonly transaction); undefined if it fails. `onNoTransaction`
+ * is told when the transaction can't even be made (a closed or dead handle).
+ */
+export function readAllClaims(
+  db: IDBDatabase,
+  o: { readonly onNoTransaction?: () => void } = {},
+): Promise<Map<string, string> | undefined> {
   return new Promise((resolve) => {
     let tx: IDBTransaction;
     try {
       tx = db.transaction(CLAIM_STORE, 'readonly');
     } catch {
+      o.onNoTransaction?.();
       resolve(undefined);
       return;
     }
@@ -106,7 +116,8 @@ export type Change = (
  * `refused` once it has completed without it, `failed` on abort or error (even after the write's
  * request succeeded). `durability: 'strict'` for a take or mark: a claim reported taken must outlast a
  * crash before the wallet answers. `onWritten` lets a test act on the transaction after the
- * write's request succeeded (an abort there must give `failed`).
+ * write's request succeeded (an abort there must give `failed`). `onNoTransaction` is told when the
+ * transaction can't even be made (a closed or dead handle): `failed`, and the handle is not reused.
  */
 export function writeIf(
   db: IDBDatabase,
@@ -115,6 +126,7 @@ export function writeIf(
   o: {
     readonly durability?: 'strict' | 'default';
     readonly onWritten?: (tx: IDBTransaction) => void;
+    readonly onNoTransaction?: () => void;
   } = {},
 ): Promise<WriteResult> {
   return new Promise((resolve) => {
@@ -122,6 +134,7 @@ export function writeIf(
     try {
       tx = db.transaction(CLAIM_STORE, 'readwrite', { durability: o.durability ?? 'default' });
     } catch {
+      o.onNoTransaction?.();
       resolve('failed');
       return;
     }

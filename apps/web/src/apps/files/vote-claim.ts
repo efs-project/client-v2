@@ -504,27 +504,37 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
 /** The browser's IndexedDB as a backend: opened lazily, and opened again after a failure. */
 export function idbBackend(factory: IDBFactory | undefined): ClaimBackend {
   let db: Promise<IDBDatabase | Unavailable> | undefined;
-  const open = async (): Promise<IDBDatabase | Unavailable> => {
-    db ??= openClaimDb(factory, {
-      onClosed: () => {
-        db = undefined;
-      },
-    });
-    const got = await db;
+  /** Drops `handle` (only if it is still the current one): the next use opens again. */
+  const drop = (handle: Promise<IDBDatabase | Unavailable> | undefined) => {
+    if (handle !== undefined && db === handle) db = undefined;
+  };
+  const open = async (): Promise<{
+    readonly got: IDBDatabase | Unavailable;
+    readonly handle: Promise<IDBDatabase | Unavailable>;
+  }> => {
+    if (db === undefined) {
+      const opening: Promise<IDBDatabase | Unavailable> = openClaimDb(factory, {
+        // Closed by a new version, or by the browser itself: never reused dead.
+        onClosed: () => drop(opening),
+      });
+      db = opening;
+    }
+    const handle = db;
+    const got = await handle;
     // Not opened: the next use tries again (nothing was taken meanwhile).
-    if (typeof got === 'string') db = undefined;
-    return got;
+    if (typeof got === 'string') drop(handle);
+    return { got, handle };
   };
   return {
     async readAll() {
-      const d = await open();
-      if (typeof d === 'string') return d;
-      return (await readAllClaims(d)) ?? 'failed';
+      const { got, handle } = await open();
+      if (typeof got === 'string') return got;
+      return (await readAllClaims(got, { onNoTransaction: () => drop(handle) })) ?? 'failed';
     },
     async writeIf(key, change, durability) {
-      const d = await open();
-      if (typeof d === 'string') return d;
-      return writeIf(d, key, change, { durability });
+      const { got, handle } = await open();
+      if (typeof got === 'string') return got;
+      return writeIf(got, key, change, { durability, onNoTransaction: () => drop(handle) });
     },
   };
 }

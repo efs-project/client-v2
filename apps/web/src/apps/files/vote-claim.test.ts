@@ -13,6 +13,7 @@ import {
   countedAboveHead,
   entryRaw,
   entryState,
+  idbBackend,
   mayMark,
   mayTake,
   refusedClear,
@@ -517,5 +518,72 @@ describe('mark: a hash is written once per attempt (Codex 2026-12-13)', () => {
         sent(),
       ),
     ).toBe(false);
+  });
+});
+
+describe('idbBackend: a dead handle is never reused (WebKit drops IndexedDB connections)', () => {
+  /**
+   * A factory whose every open succeeds with a new database over `items`. `dead = true` makes that
+   * connection's transactions throw, as a closed connection's do; `onclose` is the browser's own
+   * close.
+   */
+  function dyingFactory(items: Map<string, string>) {
+    const dbs: { dead: boolean; onclose: (() => void) | null }[] = [];
+    const factory = {
+      open() {
+        const db = {
+          dead: false,
+          onclose: null as (() => void) | null,
+          onversionchange: null,
+          objectStoreNames: { contains: () => true },
+          close() {},
+          transaction() {
+            if (db.dead) throw new DOMException('closed', 'InvalidStateError');
+            const tx = {
+              oncomplete: null as (() => void) | null,
+              onerror: null,
+              onabort: null,
+              objectStore: () => ({
+                getAllKeys: () => ({ result: [...items.keys()] }),
+                getAll: () => ({ result: [...items.values()] }),
+              }),
+            };
+            queueMicrotask(() => tx.oncomplete?.());
+            return tx;
+          },
+        };
+        dbs.push(db);
+        const req = { result: db, onsuccess: null as (() => void) | null };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    };
+    return { factory: factory as unknown as IDBFactory, dbs };
+  }
+  it('a transaction that cannot be made: failed now; Check again opens again and reads', async () => {
+    const items = new Map([[KEY, entryRaw(CLAIM)]]);
+    const { factory, dbs } = dyingFactory(items);
+    const claims = claimStore(idbBackend(factory), undefined);
+    await claims.refresh();
+    expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+    (dbs[0] as { dead: boolean }).dead = true;
+    await claims.refresh();
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'failed' });
+    // Check again: a new connection, not the dead one.
+    await claims.refresh();
+    expect(dbs).toHaveLength(2);
+    expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+  });
+  it('closed by the browser: the next use opens again', async () => {
+    const items = new Map([[KEY, entryRaw(CLAIM)]]);
+    const { factory, dbs } = dyingFactory(items);
+    const claims = claimStore(idbBackend(factory), undefined);
+    await claims.refresh();
+    const first = dbs[0] as { dead: boolean; onclose: (() => void) | null };
+    first.dead = true;
+    first.onclose?.();
+    await claims.refresh();
+    expect(dbs).toHaveLength(2);
+    expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
   });
 });

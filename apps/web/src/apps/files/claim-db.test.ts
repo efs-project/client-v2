@@ -186,5 +186,20 @@ describe('openClaimDb: no store, no send', () => {
     result.onversionchange?.();
     expect(closed).toEqual(['closed']);
     expect(told).toBe(1);
+    // The browser closing the connection itself (its close event) is told too.
+    (result as { onclose?: () => void }).onclose?.();
+    expect(told).toBe(2);
+  });
+  it('a transaction that cannot be made is told (the handle is dead): failed', async () => {
+    const db = {
+      transaction() {
+        throw new DOMException('closed', 'InvalidStateError');
+      },
+    } as unknown as IDBDatabase;
+    let dead = 0;
+    const onNoTransaction = () => dead++;
+    expect(await writeIf(db, 'k', () => ({ next: 'v' }), { onNoTransaction })).toBe('failed');
+    expect(await readAllClaims(db, { onNoTransaction })).toBeUndefined();
+    expect(dead).toBe(2);
   });
 });
