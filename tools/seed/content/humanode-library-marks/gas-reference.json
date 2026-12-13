@@ -1,0 +1,50 @@
+{
+  "schema": "efs-seed-gas/1",
+  "content": "1846cc3059ebbda35d67374a1f610cc5fd4ea24cc4fa4e052bcc03ba0f66c3c8",
+  "measuredOn": {
+    "chainId": 14853,
+    "feeSchedule": "shanghai"
+  },
+  "steps": {
+    "a-mark-humanode": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "739009",
+          "gasLimit": "1126073"
+        }
+      ]
+    },
+    "a-mark-themes": {
+      "by": "a",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "757152",
+          "gasLimit": "1136193"
+        }
+      ]
+    },
+    "b-mark-humanode": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "690296",
+          "gasLimit": "1044440"
+        }
+      ]
+    },
+    "b-mark-getting-started": {
+      "by": "b",
+      "parts": 1,
+      "txs": [
+        {
+          "gasUsed": "762442",
+          "gasLimit": "1136178"
+        }
+      ]
+    }
+  }
+}
