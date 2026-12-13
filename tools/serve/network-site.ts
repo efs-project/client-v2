@@ -141,6 +141,13 @@ export interface SiteOptions {
    * 5234): read with no wallet, and where a wallet is asked to switch to vote.
    */
   readonly countNetwork?: CountNetworkOptions;
+  /**
+   * How this copy is delivered (`delivery` in efs.config.json, settings/model.ts readDelivery):
+   * `stableOrigin`, the bare origin the app is meant to run from; `isolatedCopy`, a writable copy
+   * on its own origin, which a read-only copy (a shared gateway) points to for saving. Each is
+   * written only when given; the client checks both.
+   */
+  readonly delivery?: { readonly stableOrigin?: string; readonly isolatedCopy?: string };
 }
 
 /** The flag each field the bake writes from comes from, to name it beside the client's reason. */
@@ -149,6 +156,8 @@ const FLAGS: Readonly<Record<string, string>> = {
   'networks.0.lensList': '--lens-list',
   'networks.0.osMaintainer': '--os-maintainer',
   'countNetworks.0': '--count-network',
+  'delivery.stableOrigin': '--stable-origin',
+  'delivery.isolatedCopy': '--isolated-copy',
 };
 
 /** One issue the client found: the flag (where there is one), the field and the client's reason. */
@@ -216,6 +225,15 @@ export function siteFiles(
     return { error: '--lens-list is empty: leave it out for no site lens list.' };
   const lensList = [...new Set(options.lensList?.map((a) => a.toLowerCase()))];
   const deploymentPath = `deployments/${options.id}.json`;
+  // Only what was given: with neither flag the config has no delivery block at all.
+  const given = options.delivery;
+  const delivery =
+    given && (given.stableOrigin !== undefined || given.isolatedCopy !== undefined)
+      ? {
+          ...(given.stableOrigin !== undefined ? { stableOrigin: given.stableOrigin } : {}),
+          ...(given.isolatedCopy !== undefined ? { isolatedCopy: given.isolatedCopy } : {}),
+        }
+      : undefined;
   const config = {
     schema: 'efs-config/1',
     defaultNetwork: options.id,
@@ -255,6 +273,7 @@ export function siteFiles(
         }
       : {}),
     ...(home ? { home } : {}),
+    ...(delivery ? { delivery } : {}),
   };
   // The client's own reading of what is baked (its readHome, its lens list reader with the cap,
   // every field): the bake copies none of its rules, so the two can't drift. Anything the client
@@ -300,6 +319,8 @@ export const SITE_ARGS = {
   'count-label': { type: 'string' },
   'count-rpc': { type: 'string', multiple: true },
   'count-currency': { type: 'string' },
+  'stable-origin': { type: 'string' },
+  'isolated-copy': { type: 'string' },
 } as const;
 
 type SiteArgs = {
@@ -322,6 +343,8 @@ type SiteArgs = {
   'count-label'?: string;
   'count-rpc'?: string[];
   'count-currency'?: string;
+  'stable-origin'?: string;
+  'isolated-copy'?: string;
 };
 
 /**
@@ -405,6 +428,18 @@ export function siteFilesFromArgs(values: SiteArgs): {
         : {}),
     ...(values['os-maintainer'] ? { osMaintainer: values['os-maintainer'] } : {}),
     ...(countNetwork ? { countNetwork } : {}),
+    ...(values['stable-origin'] !== undefined || values['isolated-copy'] !== undefined
+      ? {
+          delivery: {
+            ...(values['stable-origin'] !== undefined
+              ? { stableOrigin: values['stable-origin'] }
+              : {}),
+            ...(values['isolated-copy'] !== undefined
+              ? { isolatedCopy: values['isolated-copy'] }
+              : {}),
+          },
+        }
+      : {}),
   });
   if ('error' in result) throw new Error(result.error);
   return { files: result.files, label, chainId };

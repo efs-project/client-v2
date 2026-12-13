@@ -9,6 +9,9 @@
 //   pnpm build
 //   pnpm site:bake --network humanode-testnet5 --deployment path/to/efs-deployment.json --out DIR
 //   (any serve:network option: --rpc, --label, --chain-id, --currency, --id, --core, --count-network, …)
+//   --stable-origin https://efs.example     the bare origin this copy is meant to run from
+//   --isolated-copy https://write.example/  a writable copy a read-only one points to for saving
+//   (each writes efs.config.json's `delivery` only when given, checked by the client's reader)
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
