@@ -6,7 +6,7 @@
 // included, can pass for one. In plain-text contexts (an attribute, the title, the clipboard) it is
 // the bracket form, "[U+202E]", where a look-alike is cosmetic, never a spoof of the page.
 //
-// Two rule sets:
+// Three rule sets (one per kind, wherever it is drawn):
 // - a word (wordParts): controls, invisible format characters, surrogates, private-use and
 //   unassigned code points, line and paragraph separators, every space but the plain one, and
 //   combining marks past the second in a row; capped at 64 characters;
@@ -14,7 +14,9 @@
 //   are its own. C0 and C1 controls, every format character except ZWNJ and ZWJ (a well-formed
 //   emoji tag sequence, a subdivision flag, stays as written), line and paragraph separators,
 //   surrogates, private-use code points, noncharacters, and combining marks past the fourth in a
-//   row; capped at the chain's 255 bytes.
+//   row; capped at the chain's 255 bytes. Every name (file, folder, entry, network, tag) is a label;
+// - free text (freeParts: a comment, a poll's question, a choice's words): the label's rule, but
+//   bidi marks and paired isolates and embeddings stay applied, so the text stays balanced (below).
 // Labels arrive through the person's RPC, which can lie, so the chain's own text grammar is not
 // the only line of defence.
 
@@ -78,9 +80,15 @@ function tagSequenceEnd(cps: readonly number[], i: number): number | undefined {
   return j > i + 1 && cps[j] === CANCEL_TAG ? j : undefined;
 }
 
-/** A tag's label as shown: see the header. */
-export function labelParts(text: string): VisibleParts {
-  const cps = [...text].map((ch) => ch.codePointAt(0) ?? 0);
+/**
+ * The label rule's walk (labelParts, freeParts): emoji tag sequences whole, combining marks past
+ * the fourth in a row shown, `hidden(cp, i)` for the rest; cut at `maxBytes` when given.
+ */
+function lightParts(
+  cps: readonly number[],
+  hidden: (cp: number, at: number) => boolean,
+  maxBytes?: number,
+): VisibleParts {
   const parts: VisiblePart[] = [];
   let bytes = 0;
   let marks = 0;
@@ -89,7 +97,7 @@ export function labelParts(text: string): VisibleParts {
     const end = tagSequenceEnd(cps, i);
     const run = end === undefined ? [cps[i] ?? 0] : cps.slice(i, end + 1);
     const size = run.reduce((sum, cp) => sum + utf8Length(cp), 0);
-    if (bytes + size > LABEL_MAX_BYTES) {
+    if (maxBytes !== undefined && bytes + size > maxBytes) {
       push(parts, '…');
       break;
     }
@@ -103,11 +111,100 @@ export function labelParts(text: string): VisibleParts {
     const cp = run[0] ?? 0;
     const ch = String.fromCodePoint(cp);
     marks = MARK.test(ch) ? marks + 1 : 0;
-    const hidden =
-      (LABEL_HIDDEN.test(ch) && cp !== ZWNJ && cp !== ZWJ) || isNoncharacter(cp) || marks > 4;
-    push(parts, hidden ? { hidden: cp } : ch);
+    push(parts, hidden(cp, i) || marks > 4 ? { hidden: cp } : ch);
   }
   return parts;
+}
+
+const codePoints = (text: string): number[] => [...text].map((ch) => ch.codePointAt(0) ?? 0);
+
+/** The label rule's hidden code points (marks aside): see the header. */
+const labelHidden = (cp: number): boolean =>
+  (LABEL_HIDDEN.test(String.fromCodePoint(cp)) && cp !== ZWNJ && cp !== ZWJ) || isNoncharacter(cp);
+
+/**
+ * A tag's label, a file, folder or entry name, a network's or a tag's name, as shown: see the
+ * header. The one rule for names, wherever they are drawn.
+ */
+export function labelParts(text: string): VisibleParts {
+  return lightParts(codePoints(text), labelHidden, LABEL_MAX_BYTES);
+}
+
+// Free text (a comment, a poll's question, a choice's words): text in Arabic or Hebrew needs its
+// bidi marks and isolates, so they stay applied where they can do no harm outside the text:
+// - LRM, RLM and ALM, always (they only mark a direction);
+// - an isolate (LRI, RLI, FSI … PDI) or an embedding (LRE, RLE … PDF) whose opener and closer pair
+//   up in the text, in one paragraph, nested properly; the pairing is the Unicode Bidirectional
+//   Algorithm's (UAX #9 BD9): a PDI closes the nearest open isolate and every embedding opened
+//   inside it, a PDF only an embedding opened after the last open isolate.
+// Shown instead (pills): overrides (LRO, RLO), which reorder letters themselves, and every opener
+// or closer left unpaired: a lone PDI would close the isolate the page puts around the text, and
+// what follows it (the review's own lines) would then take the text's direction (2026-12-11: a lone
+// PDI then an RLO escapes an isolate in every engine). What is left is balanced, so the element's
+// own isolation holds. Everything else as for a label (no length cap: the text's own rules cap it).
+// Display only: the stored text is never changed.
+
+const LRM = 0x200e;
+const RLM = 0x200f;
+const ALM = 0x061c;
+const LRE = 0x202a;
+const RLE = 0x202b;
+const PDF = 0x202c;
+const LRI = 0x2066;
+const RLI = 0x2067;
+const FSI = 0x2068;
+const PDI = 0x2069;
+/** Paragraph separators (bidi class B): every isolate and embedding ends at one. */
+const PARAGRAPH = new Set([0x0a, 0x0d, 0x1c, 0x1d, 0x1e, 0x85, 0x2029]);
+/** Text's own line breaks and tabs: whitespace, never a pill. */
+const TEXT_SPACE = new Set([0x09, 0x0a, 0x0d]);
+/** Deeper than this, an opener is shown (engines stop nesting at 125; we stop well before). */
+const MAX_NESTING = 64;
+
+/**
+ * The positions (code point indexes) of the isolate and embedding openers and closers in `cps` that
+ * pair up, as the bidi algorithm pairs them, within one paragraph. Overrides never pair here.
+ */
+export function pairedControls(cps: readonly number[]): ReadonlySet<number> {
+  const paired = new Set<number>();
+  const open: { readonly at: number; readonly isolate: boolean }[] = [];
+  for (let i = 0; i < cps.length; i++) {
+    const cp = cps[i] ?? 0;
+    if (PARAGRAPH.has(cp)) open.length = 0;
+    else if (cp === LRI || cp === RLI || cp === FSI || cp === LRE || cp === RLE) {
+      if (open.length < MAX_NESTING) open.push({ at: i, isolate: cp >= LRI });
+    } else if (cp === PDI) {
+      const j = open.findLastIndex((o) => o.isolate);
+      const opener = open[j];
+      if (opener) {
+        paired.add(opener.at).add(i);
+        open.length = j;
+      }
+    } else if (cp === PDF) {
+      const top = open.at(-1);
+      if (top && !top.isolate) {
+        paired.add(top.at).add(i);
+        open.pop();
+      }
+    }
+  }
+  return paired;
+}
+
+const BIDI_PAIRING = new Set([LRE, RLE, PDF, LRI, RLI, FSI, PDI]);
+
+/**
+ * Free text (a comment, a poll's question, a choice's words) as shown: see above. The one rule for
+ * free text, wherever it is drawn.
+ */
+export function freeParts(text: string): VisibleParts {
+  const cps = codePoints(text);
+  const paired = pairedControls(cps);
+  return lightParts(cps, (cp, at) => {
+    if (BIDI_PAIRING.has(cp)) return !paired.has(at);
+    if (cp === LRM || cp === RLM || cp === ALM || TEXT_SPACE.has(cp)) return false;
+    return labelHidden(cp);
+  });
 }
 
 /** A hidden code point's name: "U+202E". */
@@ -140,3 +237,4 @@ export function visible(parts: VisibleParts, t: Translator['t']) {
 export const visibleText = (text: string, max = WORD_MAX): string =>
   plainVisible(wordParts(text, max));
 export const labelText = (text: string): string => plainVisible(labelParts(text));
+export const freeText = (text: string): string => plainVisible(freeParts(text));
