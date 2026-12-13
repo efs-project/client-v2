@@ -18,13 +18,7 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect as baseExpect } from './edit-support.ts';
 import { openPoll } from './folder-support.ts';
 import { press } from './press.ts';
-import {
-  booted,
-  pressAcrossBannerFill,
-  serveConfig,
-  serveDeployment,
-  TEST_CONFIG,
-} from './support.ts';
+import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 const CASE = 'client-comments';
 const expect = CHAIN_MODE === 'record' ? baseExpect.configure({ timeout: 180_000 }) : baseExpect;
@@ -281,10 +275,17 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     chain.step('anvil #2 posts the same text from Node (the record exists: a tag only)');
     await page.reload();
     await booted(page);
-    // The comment is still confirming, so the banner lists it again. Connect is pressed at once,
-    // as the notifications arrive: they float over the page, so the button stays put and the
-    // click holds.
-    await pressAcrossBannerFill(page, page.locator('efs-wallet wa-button.efs-wallet-button'));
+    // The comment is still confirming, so the banner lists it again.
+    await expect(page.locator('efs-saves-banner .efs-save').first()).toBeVisible();
+    // All three polls finish the reads the reload started before Connect is pressed. Connecting
+    // reads each poll again for this account; were Connect pressed while a poll's first read was
+    // still in flight, the SDK would read its file's revision cold twice, and once it had landed,
+    // warm (from the record cache, which keeps no first admission, so recordHeader too): a call
+    // set that depends on timing (replay missed wiki.poll.json's recordHeader, Codex 09:41). The
+    // banner-fill click this step once made is start-poll.spec's (pressAcrossBannerFill).
+    await expect(polls(page)).toHaveCount(3);
+    await pollsSettled(page);
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet \(Local\)/);
     await page.keyboard.press('Escape');
     await expect(wallet).not.toHaveAttribute('open');
