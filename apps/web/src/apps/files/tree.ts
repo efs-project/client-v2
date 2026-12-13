@@ -503,7 +503,7 @@ export class EfsFilesTree extends EfsElement {
         // The SDK's shared root: its word, unlinked (data-action "none" below), as the bar shows it.
         const drive = this.host.drives.get().find((d) => d.inView);
         return html`<span class="efs-tree-label" translate=${drive ? 'no' : nothing} dir=${drive ? 'auto' : nothing}
-          >${drive?.label ?? t('files.location.root')}</span
+          >${/* safe-text: a drive's label shown by its rule, else our own word */ drive ? visible(labelParts(drive.label), t) : t('files.location.root')}</span
         >`;
       }
       case 'home':

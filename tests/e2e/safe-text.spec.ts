@@ -231,15 +231,16 @@ test("(b) a poll whose question and choice hold a lone PDI then an RLO: its revi
     await readsInOrder(review.locator('.efs-poll-start-facts'), 'Who can vote');
     chain.step('The review: the question, the choices, and its own lines in order');
 
-    // Outside a review: a name inside one of the app's sentences. A path naming nothing, whose last
-    // name is the escape, says so in a sentence with the name in the middle. Measured on main before
-    // the fix: ", as your Lens sees it" after the name was drawn reversed in all three engines.
+    // Outside a review: a name inside one of the app's sentences. A top-level path naming
+    // nothing, whose name is the escape, says so in the listing, with the name mid-sentence.
+    // Measured before the fix (the name passed to t() as a plain string): "at the top level, so
+    // this is the path" after the name was drawn reversed in all three engines.
     await page.keyboard.press('Escape');
     await expect(review).not.toHaveAttribute('open');
     await page.goto(`./#/${encodeURIComponent(ESCAPE)}`);
-    const absent = page.locator('.efs-preview-no-path p').first();
-    await expect(absent).toContainText('Nothing named');
-    await readsInOrder(absent, 'as your Lens sees it');
+    const absent = page.locator('p.efs-entries-not-named');
+    await expect(absent).toContainText('Nothing is named');
+    await readsInOrder(absent, 'at the top level, so this is the path');
     await pills(absent);
     chain.step('A path naming the escape: its sentence reads in order');
   } finally {

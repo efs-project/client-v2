@@ -301,7 +301,7 @@ test('a typed path folds and the address bar shows it (Cars/Tesla is cars/tesla)
     const empty = (await invalid.locator('p').textContent()) ?? '';
     expect(empty).not.toMatch(/\u202E/);
     expect(empty.replace(/\s+/g, ' ').trim()).toBe(
-      "This link names a tag with a word the network doesn't accept: U+202E (it's empty or too long)",
+      "This link names a tag with a word the network doesn't accept: [U+202E] (it's empty or too long)",
     );
     await expect(page.locator('efs-files-word:not([hidden])')).toHaveCount(0);
     await quiet(page, chain);
@@ -675,6 +675,14 @@ test('Tag from the Preview: suggestions from the word, a new tag said new, the r
       /Creates\W+2\W+new tags:\W+\/notes, \/notes\/todo/,
     );
     await expect(d.locator('.efs-tag-public')).toContainText('Tags are public and permanent');
+    // A first save at a shared path also writes a folder mark per new level (sdk-v2 eb9f626): the
+    // review says how many and where, and that they are not tags (placement-review.ts).
+    const marks = d.locator('.efs-review-placement');
+    await expect(marks).toHaveCount(1);
+    await expect(marks).toHaveAttribute('data-note', 'review.marks');
+    await expect(marks).toContainText(
+      /^\W*Also writes 2 folder marks, .*:\W+\/notes, \/notes\/todo\W+Marks are not tags\.\W*$/,
+    );
     await press(d.locator('wa-button.efs-folder-send'));
     await expect(d).not.toHaveAttribute('open');
     await expect(save(page, 'confirming').or(save(page, 'saved'))).toHaveCount(1, {
