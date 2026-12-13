@@ -4,10 +4,13 @@ import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import en from '../../ui/messages/en.json' with { type: 'json' };
 import {
   askedBy,
+  ballotOf,
   basisForCount,
   coins,
   countedOn,
   countNetworkName,
+  countsKnown,
+  currentForVote,
   elsewhereOf,
   gateCopy,
   gateSentence,
@@ -359,13 +362,19 @@ describe('settingOutcome: what a setting poll hands its consumer', () => {
 });
 
 describe('nextOutcome: a setting poll keeps the winner it read through a read that failed for now (PM 2026-12-10)', () => {
-  const poll = { poll: { question: 'Which page?' } } as never;
+  const poll = {
+    poll: { question: 'Which page?' },
+    file: { file: '0xf', revision: '0x0r' },
+    pollId: '0xa',
+    countChain: { chainId: 31337 },
+  } as never;
   const result = (status: string, index = 1) =>
     ({
       status,
       winner: { index, target: `0x${index}`, label: `Page ${index}`, decidedBy: 'votes' },
     }) as never;
-  const won = settingOutcome({ phase: 'shown', poll, result: result('PRESENT', 2) });
+  const shown = { phase: 'shown', poll, result: result('PRESENT', 2) } as const;
+  const won = settingOutcome(shown);
   const retry = () => {};
 
   it('a failing re-read after a successful read: the last winner, stale, with Try again', () => {
@@ -373,8 +382,8 @@ describe('nextOutcome: a setting poll keeps the winner it read through a read th
       { phase: 'unavailable', status: 'UNKNOWN' } as const,
       { phase: 'shown', poll, result: result('UNKNOWN') } as const,
     ]) {
-      expect(keepsLastWinner(won, failed)).toBe(true);
-      expect(nextOutcome(won, failed, retry)).toEqual({
+      expect(keepsLastWinner(won, failed, shown)).toBe(true);
+      expect(nextOutcome(won, failed, retry, undefined, shown)).toEqual({
         kept: true,
         outcome: {
           phase: 'won',
@@ -873,10 +882,11 @@ describe('voterOffer: what the connected account is offered (PM 2026-12-10)', ()
 
 describe('maySendVote', () => {
   it("refuses without the place's counts, while locked, or during another action", () => {
-    expect(maySendVote({ counted: true, locked: false, acting: false })).toBe(true);
-    expect(maySendVote({ counted: false, locked: false, acting: false })).toBe(false);
-    expect(maySendVote({ counted: true, locked: true, acting: false })).toBe(false);
-    expect(maySendVote({ counted: true, locked: false, acting: true })).toBe(false);
+    const ok = { counted: true, locked: false, acting: false, stale: false, countsKnown: true };
+    expect(maySendVote(ok)).toBe(true);
+    expect(maySendVote({ ...ok, counted: false })).toBe(false);
+    expect(maySendVote({ ...ok, locked: true })).toBe(false);
+    expect(maySendVote({ ...ok, acting: true })).toBe(false);
   });
 });
 
@@ -949,5 +959,72 @@ describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', 
         countsKnown: false,
       }),
     ).toBe(false);
+  });
+
+  it('a poll nobody has voted on is counted (zeros), never unknown', () => {
+    const zero = { ...(present as object), counts: [0n, 0n], total: 0n } as never;
+    expect(countsKnown(zero)).toBe(true);
+    expect(countsKnown(unknown)).toBe(false);
+  });
+
+  describe('currentForVote: checked as the review opens and again just before the wallet', () => {
+    const voter = '0xab';
+    const plan = { account: '0xAB' } as const;
+    const withVoter = (vote: object) =>
+      ({
+        ...(present as object),
+        voter: { account: '0xab', eligibility: 'ELIGIBLE', vote },
+      }) as never;
+    const view = (vote: object = { voted: false }, poll = ballot()) =>
+      ({ phase: 'shown', poll, result: withVoter(vote) }) as const;
+    const base = {
+      ballot: ballotOf(ballot()),
+      plan,
+      previous: null,
+      view: view(),
+      stale: false,
+      voter,
+    };
+    it('the same ballot, counted, this account, its vote as reviewed: send', () => {
+      expect(currentForVote(base)).toBe(true);
+      expect(
+        currentForVote({
+          ...base,
+          previous: { index: 0 },
+          view: view({ voted: true, choice: 0, label: 'Night' }),
+        }),
+      ).toBe(true);
+    });
+    it('anything else: refresh, send nothing', () => {
+      // Another revision, poll, count chain or counter.
+      for (const other of [
+        ballot({ revision: '0x0r2' }),
+        ballot({ pollId: '0xb2' }),
+        ballot({ chainId: 5234 }),
+      ])
+        expect(currentForVote({ ...base, view: view({ voted: false }, other) })).toBe(false);
+      // Stale, unknown counts, nothing shown.
+      expect(currentForVote({ ...base, stale: true })).toBe(false);
+      expect(
+        currentForVote({ ...base, view: { phase: 'shown', poll: ballot(), result: unknown } }),
+      ).toBe(false);
+      expect(currentForVote({ ...base, view: { phase: 'unavailable', status: 'UNKNOWN' } })).toBe(
+        false,
+      );
+      // Another account, or none.
+      expect(currentForVote({ ...base, voter: '0xcd' })).toBe(false);
+      expect(currentForVote({ ...base, voter: undefined })).toBe(false);
+      // The account voted meanwhile (another tab or device): the review's "before" is out of date.
+      expect(currentForVote({ ...base, view: view({ voted: true, choice: 1, label: 'D' }) })).toBe(
+        false,
+      );
+      expect(
+        currentForVote({
+          ...base,
+          previous: { index: 0 },
+          view: view({ voted: true, choice: 1, label: 'D' }),
+        }),
+      ).toBe(false);
+    });
   });
 });

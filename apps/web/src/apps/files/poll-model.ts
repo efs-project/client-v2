@@ -75,24 +75,38 @@ export type SettingOutcome =
  * a poll, is gone, masked or conflicting, is counted where the site has no reader, or another
  * winner) replaces it at once; with no successful read yet, a failure shows as one.
  */
-export function keepsLastWinner(last: SettingOutcome | undefined, view: PollView): boolean {
+export function keepsLastWinner(
+  last: SettingOutcome | undefined,
+  view: PollView,
+  shown?: PollView,
+): boolean {
   if (last?.phase !== 'won') return false;
+  // A read that failed outright names no ballot: what is shown is kept, labelled stale.
   if (view.phase === 'unavailable') return view.status === 'UNKNOWN';
-  return view.phase === 'shown' && view.result.status !== 'PRESENT';
+  // A read that names a ballot keeps the last winner only for that same ballot (the file and its
+  // revision, the poll id, its count chain and counter): never A's winner for B (iteration plan
+  // 2026-12-13). With no shown read to compare, nothing is kept.
+  return (
+    view.phase === 'shown' &&
+    view.result.status !== 'PRESENT' &&
+    shown?.phase === 'shown' &&
+    sameBallot(ballotOf(shown.poll), ballotOf(view.poll))
+  );
 }
 
 /**
- * A setting poll's outcome after a read that ended in `view`, given the last one handed on
- * (poll.ts #settle): the last winner kept and marked stale, with `retry` (`kept`: the poll shows
- * what it last read, and says so); else the view's own outcome.
+ * A setting poll's outcome after a read that ended in `view`, given the last one handed on and
+ * the view shown when it was (poll.ts #settle): the last winner kept and marked stale, with
+ * `retry` (`kept`: the poll shows what it last read, and says so); else the view's own outcome.
  */
 export function nextOutcome(
   last: SettingOutcome | undefined,
   view: PollView,
   retry: () => void,
   decides?: PollDecides,
+  shown?: PollView,
 ): { readonly kept: boolean; readonly outcome: SettingOutcome | undefined } {
-  if (last?.phase === 'won' && keepsLastWinner(last, view))
+  if (last?.phase === 'won' && keepsLastWinner(last, view, shown))
     return { kept: true, outcome: { phase: 'won', winner: last.winner, stale: { retry } } };
   return { kept: false, outcome: settingOutcome(view, decides) };
 }
@@ -611,20 +625,99 @@ export function voterFor(result: PollResult, account: string | undefined) {
     : undefined;
 }
 
-/** A successful transaction is not a fresh tally. Never use the files chain's block as the floor. */
+/**
+ * Which ballot a poll read showed: the poll file and its revision, the poll id, the chain it is
+ * counted on and its counter. Two reads are of the same ballot only when all of these agree; a
+ * vote reviewed for one is never sent for another.
+ */
+export interface Ballot {
+  readonly file: string;
+  readonly revision: string;
+  readonly pollId: string;
+  readonly chainId: number;
+  /** Lowercase; undefined when the SDK read no counter. */
+  readonly counter: string | undefined;
+}
+
+export function ballotOf(
+  poll: Pick<OpenedPoll, 'file' | 'pollId' | 'countChain' | 'counter'>,
+): Ballot {
+  return {
+    file: poll.file.file,
+    revision: poll.file.revision,
+    pollId: poll.pollId,
+    chainId: poll.countChain.chainId,
+    counter: poll.counter?.address.toLowerCase(),
+  };
+}
+
+export function sameBallot(a: Ballot, b: Ballot): boolean {
+  return (
+    a.file === b.file &&
+    a.revision === b.revision &&
+    a.pollId === b.pollId &&
+    a.chainId === b.chainId &&
+    a.counter === b.counter
+  );
+}
+
+/**
+ * Whether a read's counts are known: the SDK counted them (PRESENT). A poll nobody has voted on
+ * is counted, its counts all zero: known. Only a count that couldn't be read is unknown.
+ */
+export function countsKnown(result: PollResult): boolean {
+  return result.status === 'PRESENT';
+}
+
 /**
  * Whether a vote may be planned or sent from this element. Only an element given the place's
  * counts (poll-counts.ts) may: the per-(chain, poll, account) lock that stops a second send, and
  * its reconciling after a reply, read those counts. A poll element without them (the hidden
- * setting reader, governance.ts) counts and shows, and never votes.
+ * setting reader, governance.ts) counts and shows, and never votes. Never from what is shown as
+ * stale (kept from a read that failed: it may be shown, labelled, but not voted on), and never
+ * while the counts are unknown.
  */
 export function maySendVote(o: {
   readonly counted: boolean;
   readonly locked: boolean;
   readonly acting: boolean;
+  readonly stale: boolean;
+  readonly countsKnown: boolean;
 }): boolean {
-  return o.counted && !o.locked && !o.acting;
+  return o.counted && !o.locked && !o.acting && !o.stale && o.countsKnown;
 }
+
+/**
+ * Whether a planned vote is still for the ballot in front of the person: page state only, checked
+ * as the review opens (against what is shown) and again just before the wallet is asked (against a
+ * fresh read of the place): the same ballot (file, revision, poll id, count chain, counter), counts
+ * known and not stale, the same account, and that account's vote still the one the review called
+ * "before" (another tab or device may have voted meanwhile). Anything else: refresh, send nothing.
+ *
+ * Not here, by design: that the plan's call, estimate, gate and fee match the opened poll they were
+ * planned from. That is the SDK's (planVote binds the review and the call to one snapshot of the
+ * OpenedPoll it is given; sendVote sends that call unchanged: sdk-v2 fe3d241).
+ */
+export function currentForVote(o: {
+  readonly ballot: Ballot;
+  readonly plan: Pick<VotePlan, 'account'>;
+  readonly previous: { readonly index: number } | null;
+  readonly view: PollView;
+  readonly stale: boolean;
+  readonly voter: string | undefined;
+}): boolean {
+  const { ballot, plan, view, voter } = o;
+  if (o.stale || view.phase !== 'shown' || !countsKnown(view.result)) return false;
+  if (!sameBallot(ballot, ballotOf(view.poll))) return false;
+  if (!voter || plan.account.toLowerCase() !== voter.toLowerCase()) return false;
+  const mine = voterFor(view.result, voter);
+  if (!mine) return false;
+  return o.previous === null
+    ? !mine.vote.voted
+    : mine.vote.voted && mine.vote.choice === o.previous.index;
+}
+
+/** A successful transaction is not a fresh tally. Never use the files chain's block as the floor. */
 
 export function reflectsVote(
   plan: Pick<VotePlan, 'chainId' | 'pollId' | 'account' | 'action' | 'choice'>,
