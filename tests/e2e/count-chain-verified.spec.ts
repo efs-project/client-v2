@@ -85,7 +85,7 @@ interface Pins {
 
 /**
  * Humanode mainnet as this spec needs it, read-only: the code at each address (`code`), the log's
- * generations, and a tally with no votes. Anything else is an error, so a read the SDK adds shows.
+ * generations, and a tally (no votes unless a case gives some). Anything else is an error, so a read the SDK adds shows.
  */
 async function mockCount(
   page: Page,
@@ -99,6 +99,8 @@ async function mockCount(
     head?: bigint;
     /** The connected account's vote (a choice's index), counted in the tally; none if absent. */
     voted?: number;
+    /** Another account's vote (a choice's index): counted in the tally, not the connected one's. */
+    other?: number;
     /** While set, every request that asks the gate waits for it (a re-read caught in flight). */
     hold?: { until?: Promise<void> | undefined };
     /** While true, every request fails (a count RPC that has gone away). */
@@ -183,7 +185,7 @@ async function mockCount(
         }
         if (at === pins.counter && code[pins.counter]) {
           const call = decodeFunctionData({ abi: bio.gatedPollAbi, data });
-          // GatedPoll answers with the poll's own id (which the SDK checks), and no votes yet.
+          // GatedPoll answers with the poll's own id (which the SDK checks), and the votes given.
           if (call.functionName === 'tally') {
             if (o.failTally) throw new Error('the mocked count RPC fails the tally (this case)');
             const key = call.args[0] as {
@@ -198,8 +200,11 @@ async function mockCount(
               functionName: 'tally',
               result: [
                 bio.pollIdOf(key),
-                Array.from({ length: key.choices }, (_, i) => (i === o.voted ? 1n : 0n)),
-                o.voted === undefined ? 0n : 1n,
+                Array.from(
+                  { length: key.choices },
+                  (_, i) => (i === o.voted ? 1n : 0n) + (i === o.other ? 1n : 0n),
+                ),
+                (o.voted === undefined ? 0n : 1n) + (o.other === undefined ? 0n : 1n),
               ],
             });
           }
@@ -676,10 +681,12 @@ test("a re-read that fails keeps the poll, its choice and the person's line; Che
     const eligible = { value: false };
     const fail = { value: false };
     const hold: { until?: Promise<void> | undefined } = {};
-    const seen = await mockCount(page, pins, allPins(pins), { eligible, fail, hold });
+    // One verified account has voted The README (a look poll with no votes sets nothing: James
+    // 2026-12-13), so there is a choice for the failing re-read to keep.
+    const seen = await mockCount(page, pins, allPins(pins), { eligible, fail, hold, other: 0 });
     await open(page, chain);
     await connect(page);
-    // The look the poll chose, on the Wiki's view bar.
+    // The look the poll chose by that vote, on the Wiki's view bar.
     const caption = page.locator('.efs-view-bar');
     await expect(caption).toHaveAttribute('data-look', /The README/);
     await expect(poll(page).locator('.efs-poll-yours-line')).toContainText(/doesn't let/);
