@@ -248,6 +248,15 @@ const why = (r: unknown): string => {
   return `: ${x.code}${detail ? ` (${detail})` : ''}`;
 };
 
+/**
+ * What every writer the seed creates is set to (PM and Codex, 2026-12-13): it guards every
+ * publication. The seed starts only on a chain whose verified pin has the read-set guard (seed.ts
+ * guardDecision), and "always" holds each step to that: a later pin without capability b0 makes
+ * the step's plan refuse (NOT_VERIFIED_DEPLOYMENT) instead of sending it unguarded, as "auto" would.
+ * While b0 is on, "always" and "auto" plan the same bytes.
+ */
+export const SEED_WRITER = { guard: 'always' } as const;
+
 /** Runs every step not yet done. Throws SeedStop with what to do when a step can't go on. */
 export async function runSeed(o: RunOptions): Promise<RunResult> {
   const log = o.log ?? (() => {});
@@ -309,6 +318,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     // Persist the step → sequence link before the SDK's very first journal
     // write. A crash between them leaves a missing journal, never a guessed link.
     writers[key] = await createWriter(efs, {
+      ...SEED_WRITER,
       authorizer: c.authorizer,
       journal: {
         ...c.journal,

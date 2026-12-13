@@ -618,9 +618,12 @@ test('the whole rehearsal pack, undisturbed and disturbed, ends the same', async
 
 // FROM FIX 1. Whether the seed's saves are guarded is decided from the chain (describe()'s
 // capabilities at a verified pin, sdk-v2 3d5a39b), the deployment document only an expectation. A
-// document that contradicts the chain is refused before anything is planned, whatever the flag.
-// (A chain with no guard at all, refused unless --without-read-set-guard, can't be started from
-// the fixture: both its editions activate capability b0. tools/seed/seed.test.ts covers it.) Every
+// document that contradicts the chain is refused before anything is planned, and
+// --without-read-set-guard (which since 2026-12-13 overrides nothing) changes none of it: an old
+// command line that still passes it is refused the same way. (A chain with no guard at all, refused
+// in every mode, is an interrupted deploy the fixture never leaves: both its editions activate
+// capability b0. tools/seed/seed.test.ts covers it, and a step's refusal on a later pin without
+// b0, on faked pins.) Every
 // run that may send copies the state folder aside first, folders 700 and files 600; keys never go in
 // it.
 test('a document that contradicts the chain about the read-set guard: refused, whatever the flag; the state folder is copied aside on every run, and keys are refused in it (FIX 1)', async () => {

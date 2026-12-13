@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseSeed } from './content.ts';
-import { adoptedPast } from './engine.ts';
+import { adoptedPast, SEED_WRITER } from './engine.ts';
 import type { StepRecord } from './progress.ts';
 import {
   backUpState,
@@ -425,21 +427,17 @@ describe('the read-set guard, from the chain at a verified pin (sdk-v2 3d5a39b)'
     ).toEqual({ kind: 'guarded' });
   });
 
-  it('(a) a chain with no guard, the document agreeing: refused unless the flag, saying the chain has none', () => {
+  it('(a) a chain with no guard: refused in every mode, the flag overriding nothing, saying why', () => {
     const d = guardDecision({ documentCapabilities: 0, pin: verified(0), chainId: 31337 });
-    if (d.kind !== 'unguarded') throw new Error(d.kind);
-    expect(d.stop).toMatch(
-      /^This chain has no native read-set guard: describe\(\) on chain 31337 at block 40 gives capabilities 0, capability b0 off, and the deployment document agrees \(activation\.capabilities 0\)\. Without the read-set guard, .* Nothing was sent\. To send anyway, pass --without-read-set-guard\.$/,
-    );
-    expect(d.plan).toMatch(
-      /^REFUSED unless --without-read-set-guard: this chain has no native read-set guard \(describe\(\) on chain 31337 at block 40 gives capabilities 0, capability b0 off\)\. Without the read-set guard, /,
-    );
-    expect(d.anyway).toMatch(
-      /^No read-set guard on this chain: sending anyway \(--without-read-set-guard\)\. /,
-    );
-    const none = guardDecision({ documentCapabilities: undefined, pin: verified(0), chainId: 1 });
-    expect(none.kind === 'unguarded' && none.stop).toContain(
-      'the deployment document states no activation.capabilities',
+    expect(d).toEqual({
+      kind: 'refused',
+      code: 2,
+      message:
+        "This chain has no native read-set guard: describe() on chain 31337 at block 40 gives capabilities 0, capability b0 off (the deployment document agrees: activation.capabilities 0). No finished EFS edition ships without the guard: a deploy's genesis activation has capabilities 0 and its second activation sets 1, so b0 off means an interrupted deploy, not a chain to publish to. Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head (or lags behind it) can still land, on a chain it never saw, so a record could be sent twice. Nothing was sent. Finish the deploy (its second activation) and use its deployment document. --without-read-set-guard no longer overrides this, because no finished edition is without the guard.",
+    });
+    const none = guardDecision({ documentCapabilities: undefined, pin: verified(2), chainId: 1 });
+    expect(none.kind === 'refused' && none.message).toContain(
+      'gives capabilities 2, capability b0 off (the deployment document states no activation.capabilities)',
     );
   });
 
@@ -493,5 +491,63 @@ describe('the read-set guard, from the chain at a verified pin (sdk-v2 3d5a39b)'
       1,
       "The deployment couldn't be verified on chain 31337 (RPC_UNAVAILABLE, retry transient), so whether it has the read-set guard is not known. Nothing was sent.",
     ]);
+  });
+});
+
+describe("every seed writer guards (guard: 'always', PM and Codex 2026-12-13)", () => {
+  // A real planner on a real client whose pins are faked: a later pin without capability b0 makes a
+  // step refuse before anything is read or signed, where the SDK's default ("auto") would plan it
+  // unguarded. The RPC is a closed port: a planner that gets past the guard fails reading instead.
+  const deployment = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, '../../tests/e2e/transcripts/client-a11y-create.deployment.json'),
+      'utf8',
+    ),
+  );
+  const writer = (guard: 'always' | 'auto') => ({
+    principal: `0x${'0'.repeat(24)}${'70997970c51812dc3a010c7d01b50e0d17dc79c8'}` as `0x${string}`,
+    guard,
+  });
+  const planWith = async (guard: 'always' | 'auto', capabilities: number) => {
+    const { createEfs } = await import('@efs/sdk');
+    const files = await import('@efs/sdk/files');
+    const efs = createEfs({ rpcs: ['http://127.0.0.1:9/'], deployment });
+    const pinned = {
+      kind: 'efs.pin',
+      status: 'VERIFIED',
+      basis: { chainId: deployment.chainId, blockNumber: 40n, blockHash: `0x${'11'.repeat(32)}` },
+      live: { capabilities },
+      evidence: { attempts: [], requests: 0 },
+    };
+    // The client is frozen: the same client, its pins answered by `pinned`.
+    const faked = Object.defineProperty(Object.create(efs), 'at', { value: async () => pinned });
+    return files.planCreateFolder(faked, writer(guard) as never, {
+      folder: { kind: 'home', address: '0x70997970c51812dc3a010c7d01b50e0d17dc79c8' },
+      name: 'notes',
+    });
+  };
+
+  it('is set on every writer the engine creates', () => {
+    expect(SEED_WRITER).toEqual({ guard: 'always' });
+  });
+
+  it('a pin without b0 refuses the step (NOT_VERIFIED_DEPLOYMENT), where "auto" would go on', async () => {
+    const r = await planWith(SEED_WRITER.guard, 0);
+    expect(r.status).toBe('UNKNOWN');
+    const reason = (r as { reason: { code: string; retry: string; detail?: string } }).reason;
+    expect([reason.code, reason.retry]).toEqual(['NOT_VERIFIED_DEPLOYMENT', 'never']);
+    expect(reason.detail).toContain('guard: "always"');
+    // "auto" plans on unguarded: past the guard, it goes on to read (and fails on the closed port).
+    const auto = await planWith('auto', 0);
+    expect((auto as { reason?: { code: string } }).reason?.code).toBe('RPC_UNAVAILABLE');
+  });
+
+  it('with b0 on, "always" goes past the guard exactly as "auto" does', async () => {
+    const [always, auto] = [await planWith('always', 1), await planWith('auto', 1)];
+    expect((always as { reason?: { code: string } }).reason?.code).toBe('RPC_UNAVAILABLE');
+    expect(always.status).toBe(auto.status);
+    expect((always as { reason?: { code: string } }).reason?.code).toBe(
+      (auto as { reason?: { code: string } }).reason?.code,
+    );
   });
 });
