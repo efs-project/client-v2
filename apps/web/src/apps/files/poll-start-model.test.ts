@@ -23,6 +23,7 @@ import {
   type GateInput,
   gateChoices,
   moveChoice,
+  nameFromQuestion,
   type PollDraft,
   pollChecker,
 } from './poll-start-model.ts';
@@ -203,10 +204,11 @@ const input: CheckInput = { checkName, checkPoll: pollChecker(encodePoll) };
 const draft = (over: Partial<PollDraft> = {}): PollDraft => ({
   decides: 'nothing',
   name: 'lunch',
+  nameEdited: true,
   question: 'Soup or salad?',
   choices: [
-    { id: 1, label: 'Soup', target: rev(1) },
-    { id: 2, label: 'Salad', target: rev(2) },
+    { id: 1, label: 'Soup', linked: true, target: rev(1) },
+    { id: 2, label: 'Salad', linked: true, target: rev(2) },
   ],
   gate: 'g',
   ...over,
@@ -231,8 +233,8 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
         name: '',
         question: '   ',
         choices: [
-          { id: 1, label: '', target: undefined },
-          { id: 2, label: 'Salad', target: rev(2) },
+          { id: 1, label: '', linked: false, target: undefined },
+          { id: 2, label: 'Salad', linked: true, target: rev(2) },
         ],
         gate: undefined,
       }),
@@ -242,7 +244,8 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
       name: 'files.pollStart.name.required',
       question: 'files.pollStart.question.required',
       labels: ['files.pollStart.choice.labelRequired', undefined],
-      targets: ['files.pollStart.choice.fileRequired', undefined],
+      // A choice needs no file: its words are the choice.
+      targets: [undefined, undefined],
       gate: 'files.pollStart.gate.required',
       ok: false,
     });
@@ -287,8 +290,8 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
       (n) =>
         draft({
           choices: [
-            { id: 1, label: 'l'.repeat(n), target: rev(1) },
-            { id: 2, label: 'B', target: rev(2) },
+            { id: 1, label: 'l'.repeat(n), linked: true, target: rev(1) },
+            { id: 2, label: 'B', linked: true, target: rev(2) },
           ],
         }),
       'labels',
@@ -300,8 +303,8 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
     const at = draft({
       question: 'q'.repeat(q),
       choices: [
-        { id: 1, label: 'A', target: rev(1) },
-        { id: 2, label: 'B', target: rev(2) },
+        { id: 1, label: 'A', linked: true, target: rev(1) },
+        { id: 2, label: 'B', linked: true, target: rev(2) },
       ],
     });
     expect(checkDraft(at, input).ok).toBe(true);
@@ -337,9 +340,9 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
         draft({
           question: 'q'.repeat(n),
           choices: [
-            { id: 1, label: 'Soup', target: rev(1) },
-            { id: 2, label: 'Salad', target: rev(2) },
-            { id: 3, label: 'l'.repeat(2000), target: rev(3) },
+            { id: 1, label: 'Soup', linked: true, target: rev(1) },
+            { id: 2, label: 'Salad', linked: true, target: rev(2) },
+            { id: 3, label: 'l'.repeat(2000), linked: true, target: rev(3) },
           ],
         });
       // The longest question the form passes, by asking it.
@@ -371,8 +374,8 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
     const r = checkDraft(
       draft({
         choices: [
-          { id: 1, label: 'Soup', target: rev(1) },
-          { id: 2, label: 'Salad', target: rev(1) },
+          { id: 1, label: 'Soup', linked: true, target: rev(1) },
+          { id: 2, label: 'Salad', linked: true, target: rev(1) },
         ],
       }),
       input,
@@ -382,7 +385,10 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
   });
 
   it('one choice is not a poll (the SDK refuses fewer than two)', () => {
-    const r = checkDraft(draft({ choices: [{ id: 1, label: 'Soup', target: rev(1) }] }), input);
+    const r = checkDraft(
+      draft({ choices: [{ id: 1, label: 'Soup', linked: true, target: rev(1) }] }),
+      input,
+    );
     expect(r.ok).toBe(false);
   });
 
@@ -394,11 +400,96 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
       'files.pollStart.question.tooLong',
       'files.pollStart.choice.labelRequired',
       'files.pollStart.choice.labelTooLong',
-      'files.pollStart.choice.fileRequired',
+      'files.pollStart.choice.pageRequired',
       'files.pollStart.choice.fileRepeated',
       'files.pollStart.gate.required',
     ];
     for (const id of ids) expect(Object.hasOwn(en, id), id).toBe(true);
+  });
+});
+
+describe('a plain poll: each choice its words, a file only where one is linked', () => {
+  const gate = {
+    key: 'k',
+    chainId: 31337,
+    counter: TEST_POLL.counter,
+    gate: TEST_POLL.gate,
+    label: 'TEST' as const,
+    scope: { kind: 'fixed' as const, scope: TEST_POLL.scope },
+  };
+  const plain = draft({
+    name: 'Hot dogs or hamburgers',
+    question: 'Hot dogs or hamburgers?',
+    choices: [
+      { id: 1, label: 'Hot dogs', linked: false, target: undefined },
+      { id: 2, label: 'Hamburgers', linked: false, target: undefined },
+    ],
+  });
+
+  it('passes with no file at all, and writes each choice as its label alone', () => {
+    expect(checkDraft(plain, input).ok).toBe(true);
+    const poll = draftPoll(plain, gate, TEST_POLL.scope);
+    expect(poll.choices).toEqual([{ label: 'Hot dogs' }, { label: 'Hamburgers' }]);
+    // The SDK writes no target key, and reads the file back as the same text-only choices.
+    const bytes = encodePoll(poll);
+    expect(new TextDecoder().decode(bytes)).not.toContain('target');
+    const back = parsePoll(bytes);
+    expect(back.ok && back.poll.choices).toEqual([{ label: 'Hot dogs' }, { label: 'Hamburgers' }]);
+  });
+
+  it('a linked file on one choice only: that choice names its revision, the other its words', () => {
+    const one = draft({
+      ...plain,
+      choices: [
+        { id: 1, label: 'Hot dogs', linked: true, target: rev(7) },
+        { id: 2, label: 'Hamburgers', linked: false, target: undefined },
+      ],
+    });
+    expect(checkDraft(one, input).ok).toBe(true);
+    expect(draftPoll(one, gate, TEST_POLL.scope).choices).toEqual([
+      { label: 'Hot dogs', target: rev(7) },
+      { label: 'Hamburgers' },
+    ]);
+  });
+
+  it('Link a file shown but nothing picked is still its words alone', () => {
+    const open = draft({
+      ...plain,
+      choices: [
+        { id: 1, label: 'Hot dogs', linked: true, target: undefined },
+        { id: 2, label: 'Hamburgers', linked: false, target: undefined },
+      ],
+    });
+    expect(checkDraft(open, input).targets).toEqual([undefined, undefined]);
+    expect(draftPoll(open, gate, TEST_POLL.scope).choices[0]).toEqual({ label: 'Hot dogs' });
+  });
+
+  it('a front-page poll still needs a page for every choice', () => {
+    const front = draft({ ...plain, decides: 'front-page' });
+    const r = checkDraft(front, { ...input, pages: new Set([rev(1), rev(2)]) });
+    expect(r.targets).toEqual([
+      'files.pollStart.choice.pageRequired',
+      'files.pollStart.choice.pageRequired',
+    ]);
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe('nameFromQuestion: Name filled from the question, only with a name the form takes', () => {
+  it('the question as typed, without the spaces around it and a trailing question mark', () => {
+    expect(nameFromQuestion('Hot dogs or hamburgers?', checkName)).toBe('Hot dogs or hamburgers');
+    expect(nameFromQuestion('  Soup?? ', checkName)).toBe('Soup');
+    expect(nameFromQuestion('Lunch', checkName)).toBe('Lunch');
+  });
+
+  it("empty where the SDK's checkName refuses it, or it is a setting poll's own name", () => {
+    expect(nameFromQuestion('', checkName)).toBe('');
+    expect(nameFromQuestion('?', checkName)).toBe('');
+    expect(nameFromQuestion('Cats/dogs?', checkName)).toBe('');
+    expect(checkName('Cats/dogs.poll.json').status).not.toBe('VALID');
+    expect(nameFromQuestion('x'.repeat(300), checkName)).toBe('');
+    expect(nameFromQuestion('view', checkName)).toBe('');
+    expect(nameFromQuestion('wiki?', checkName)).toBe('');
   });
 });
 
@@ -440,17 +531,19 @@ describe('the poll file, choices and their order', () => {
     expect(choiceFiles(rows)).toEqual([{ name: 'a.txt', revision: rev(10), page: false }]);
   });
 
-  it("the choice ceiling: the SDK's MAX_CHOICES, or the files there are", () => {
-    expect(choiceCeiling(MAX_CHOICES, 3)).toBe(3);
-    expect(choiceCeiling(MAX_CHOICES, 10_000)).toBe(MAX_CHOICES);
+  it("the choice ceiling: the SDK's MAX_CHOICES; a front-page poll's, the pages there are", () => {
+    expect(choiceCeiling(MAX_CHOICES, 'nothing', 0)).toBe(MAX_CHOICES);
+    expect(choiceCeiling(MAX_CHOICES, 'nothing', 3)).toBe(MAX_CHOICES);
+    expect(choiceCeiling(MAX_CHOICES, 'front-page', 3)).toBe(3);
+    expect(choiceCeiling(MAX_CHOICES, 'front-page', 10_000)).toBe(MAX_CHOICES);
   });
 
   it('moveChoice moves one place, and never past either end', () => {
     const d = draft({
       choices: [
-        { id: 1, label: 'A', target: rev(1) },
-        { id: 2, label: 'B', target: rev(2) },
-        { id: 3, label: 'C', target: rev(3) },
+        { id: 1, label: 'A', linked: true, target: rev(1) },
+        { id: 2, label: 'B', linked: true, target: rev(2) },
+        { id: 3, label: 'C', linked: true, target: rev(3) },
       ],
     });
     expect(moveChoice(d, 2, -1).choices.map((c) => c.id)).toEqual([1, 3, 2]);
@@ -501,8 +594,8 @@ describe("a front-page poll: the setting's own name, pages for choices", () => {
     const front = draft({
       decides: 'front-page',
       choices: [
-        { id: 1, label: 'Welcome', target: rev(1) },
-        { id: 2, label: 'Notes', target: rev(3) },
+        { id: 1, label: 'Welcome', linked: true, target: rev(1) },
+        { id: 2, label: 'Notes', linked: true, target: rev(3) },
       ],
     });
     const r = checkDraft(front, { ...input, pages });

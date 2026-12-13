@@ -1,9 +1,10 @@
-// "Start a poll" (docs/design/start-a-poll.md): the form, in a dialog of its own. It asks what the
-// poll decides (nothing, or this folder's front page: then its name is the setting's own and its
-// choices are the folder's pages), the poll's name, its question, two or more choices (each a file
-// of the folder, as it is now) and who can vote (the gate), and says how a poll decides (the
-// leading choice applies now; votes can change), then hands the poll file to the folder dialog
-// (folder-save.ts, ask `poll`),
+// "Start a poll" (docs/design/start-a-poll.md): the form, in a dialog of its own. It asks the
+// question, two or more choices (each its words; a file of the folder can be linked to one), what
+// the poll decides when this folder can still put something to a vote (nothing, or its front page:
+// then its name is the setting's own and each choice is a page), the poll's name (filled from the
+// question until the person types one) and who can vote (the gate), and says how a poll decides
+// (the leading choice applies now; votes can change), then hands the poll file to the folder
+// dialog (folder-save.ts, ask `poll`),
 // which plans it, reviews it with its place and cost, and sends it through the save banner, as
 // New text file and Upload do. The new poll then shows in Governance (polls.ts).
 //
@@ -37,6 +38,7 @@ import {
   type GateChoices,
   gateChoices,
   moveChoice,
+  nameFromQuestion,
   type PollDraft,
   type PollShown,
   pollChecker,
@@ -78,10 +80,11 @@ type Scoping =
 const emptyDraft = (): PollDraft => ({
   decides: 'nothing',
   name: '',
+  nameEdited: false,
   question: '',
   choices: [
-    { id: 1, label: '', target: undefined },
-    { id: 2, label: '', target: undefined },
+    { id: 1, label: '', linked: false, target: undefined },
+    { id: 2, label: '', linked: false, target: undefined },
   ],
   gate: undefined,
 });
@@ -132,7 +135,7 @@ export class EfsFilesPollStart extends EfsElement {
           // The form came after the dialog opened (its autofocus had nothing to focus then).
           await this.updateComplete;
           if (this.#open.get()) {
-            this.querySelector<HTMLElement>('wa-input.efs-poll-start-name')?.focus();
+            this.querySelector<HTMLElement>('wa-input.efs-poll-start-question')?.focus();
           }
         })
         .catch((error: unknown) => {
@@ -160,7 +163,42 @@ export class EfsFilesPollStart extends EfsElement {
     this.#draft.set({ ...this.#draft.get(), ...next });
   }
 
-  #editChoice(index: number, next: { label?: string; target?: string }): void {
+  /**
+   * The question as typed; while the person hasn't typed a name, the name follows it
+   * (nameFromQuestion: only one the form would take, else empty).
+   */
+  #setQuestion(question: string, loaded: Loaded): void {
+    const d = this.#draft.get();
+    this.#edit(
+      d.nameEdited
+        ? { question }
+        : { question, name: nameFromQuestion(question, loaded.checkName) },
+    );
+  }
+
+  /** "Link a file": the choice's file picker shows, and takes focus. */
+  async #link(index: number, id: number): Promise<void> {
+    this.#editChoice(index, { linked: true });
+    await this.updateComplete;
+    // The picker is new: focus it once it has drawn itself (before that it has nothing to focus).
+    const picker = this.querySelector<HTMLElement & { updateComplete?: Promise<unknown> }>(
+      `[data-choice="${id}"] wa-select.efs-choice-file`,
+    );
+    await picker?.updateComplete;
+    picker?.focus();
+  }
+
+  /** "Remove the file": the choice is its words again; focus goes back to Link a file. */
+  async #unlink(index: number, id: number): Promise<void> {
+    this.#editChoice(index, { linked: false, target: undefined });
+    await this.updateComplete;
+    this.querySelector<HTMLElement>(`[data-choice="${id}"] wa-button.efs-choice-link`)?.focus();
+  }
+
+  #editChoice(
+    index: number,
+    next: { label?: string; target?: string | undefined; linked?: boolean },
+  ): void {
     const d = this.#draft.get();
     this.#edit({
       choices: d.choices.map((c, i) => (i === index ? { ...c, ...next } : c)),
@@ -169,7 +207,8 @@ export class EfsFilesPollStart extends EfsElement {
 
   /**
    * What the poll decides. A front-page poll's choices are pages: a choice standing for another
-   * file is cleared (its words kept), so nothing the person can't see is handed on.
+   * file is cleared (its words kept), so nothing the person can't see is handed on. Back to
+   * Nothing, a choice keeps its page as a linked file; one with none is its words again.
    */
   #setDecides(decides: StartDecides, files: readonly ChoiceFile[]): void {
     const d = this.#draft.get();
@@ -177,9 +216,10 @@ export class EfsFilesPollStart extends EfsElement {
     const allowed = new Set(filesFor(files, decides).map((f) => f.revision));
     this.#edit({
       decides,
-      choices: d.choices.map((c) =>
-        c.target !== undefined && !allowed.has(c.target) ? { ...c, target: undefined } : c,
-      ),
+      choices: d.choices.map((c) => {
+        const target = c.target !== undefined && allowed.has(c.target) ? c.target : undefined;
+        return { ...c, target, linked: target !== undefined };
+      }),
     });
   }
 
@@ -314,7 +354,7 @@ export class EfsFilesPollStart extends EfsElement {
         question: poll.question,
         choices: draft.choices.map((c, i) => ({
           label: poll.choices[i]?.label ?? '',
-          file: fileOf(c.target),
+          ...(c.target !== undefined ? { file: fileOf(c.target) } : {}),
         })),
         who: this.#who(loaded.bio, gate),
         ...(gate.countNetwork ? { countedOn: this.#networkName(loaded.bio, gate) } : {}),
@@ -364,9 +404,125 @@ export class EfsFilesPollStart extends EfsElement {
   async #add(): Promise<void> {
     const d = this.#draft.get();
     const id = this.#nextId++;
-    this.#edit({ choices: [...d.choices, { id, label: '', target: undefined }] });
+    this.#edit({ choices: [...d.choices, { id, label: '', linked: false, target: undefined }] });
     await this.updateComplete;
     this.querySelector<HTMLElement>(`[data-choice="${id}"] wa-input`)?.focus();
+  }
+
+  /**
+   * One choice: its words, then (when linked, and always in a front-page poll) the file it stands
+   * for, with Move up, Move down and Remove. "Link a file" shows its picker; "Remove the file"
+   * makes it its words again (PM 2026-12-12). Each action's name says which choice (hidden text
+   * inside the button: wa-button doesn't pass aria-label on).
+   */
+  #choice(
+    c: PollDraft['choices'][number],
+    i: number,
+    count: number,
+    check: ReturnType<typeof checkDraft>,
+    shown: (m: MessageId | undefined) => MessageId | undefined,
+    files: readonly ChoiceFile[],
+    front: boolean,
+  ) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const n = i + 1;
+    const labelSaid = shown(check.labels[i]);
+    const fileSaid = shown(check.targets[i]);
+    const which = t('files.pollStart.choice.which', { n });
+    // As Move up's: the visible words, then which choice (a browser puts a space between them).
+    const hidden = html`<span class="wa-visually-hidden"> ${which}</span>`;
+    const picker = front || c.linked;
+    return html`<li class="wa-stack wa-gap-xs efs-poll-start-choice" data-choice=${c.id}>
+      <wa-input
+        class="efs-choice-label"
+        label=${t('files.pollStart.choice.label', { n })}
+        .value=${c.label}
+        ?data-invalid=${labelSaid !== undefined}
+        @input=${(e: Event) => this.#editChoice(i, { label: (e.target as HTMLInputElement).value })}
+        >${this.#hint(labelSaid)}</wa-input
+      >
+      ${
+        picker
+          ? html`<wa-select
+              class="efs-choice-file"
+              label=${t(front ? 'files.pollStart.choice.page' : 'files.pollStart.choice.file', { n })}
+              placeholder=${t(front ? 'files.pollStart.choice.pickPage' : 'files.pollStart.choice.pick')}
+              .value=${c.target ?? ''}
+              ?data-invalid=${fileSaid !== undefined}
+              @change=${(e: Event) => {
+                const target = (e.target as HTMLSelectElement).value || undefined;
+                const file = files.find((f) => f.revision === target);
+                // A choice with no words yet takes its file's name, to change or keep.
+                const label = c.label === '' && file ? file.name : c.label;
+                this.#editChoice(i, { target, label });
+              }}
+            >
+              ${files.map(
+                (f) =>
+                  html`<wa-option value=${f.revision}
+                    ><span translate="no" dir="auto">${f.name}</span></wa-option
+                  >`,
+              )}
+              ${this.#hint(fileSaid)}
+            </wa-select>`
+          : nothing
+      }
+      <div class="wa-cluster wa-gap-2xs efs-poll-start-choice-actions">
+        ${
+          front || files.length === 0
+            ? nothing
+            : c.linked
+              ? html`<wa-button
+                  size="s"
+                  appearance="plain"
+                  class="efs-choice-unlink"
+                  @click=${() => void this.#unlink(i, c.id)}
+                  >${appIcon('link-slash')}<span class="efs-choice-action-text"
+                    >${t('files.pollStart.choice.unlink')}${hidden}</span
+                  ></wa-button
+                >`
+              : html`<wa-button
+                  size="s"
+                  appearance="plain"
+                  class="efs-choice-link"
+                  @click=${() => void this.#link(i, c.id)}
+                  >${appIcon('link')}<span class="efs-choice-action-text"
+                    >${t('files.pollStart.choice.link')}${hidden}</span
+                  ></wa-button
+                >`
+        }
+        <wa-button
+          size="s"
+          appearance="plain"
+          class="efs-choice-up"
+          ?disabled=${i === 0}
+          @click=${() => void this.#move(i, -1)}
+          >${appIcon('arrow-up')}<span class="efs-choice-action-text"
+            >${t('files.pollStart.choice.up')}<span class="wa-visually-hidden"> ${which}</span></span
+          ></wa-button
+        >
+        <wa-button
+          size="s"
+          appearance="plain"
+          class="efs-choice-down"
+          ?disabled=${i === count - 1}
+          @click=${() => void this.#move(i, 1)}
+          >${appIcon('arrow-down')}<span class="efs-choice-action-text"
+            >${t('files.pollStart.choice.down')}<span class="wa-visually-hidden"> ${which}</span></span
+          ></wa-button
+        >
+        <wa-button
+          size="s"
+          appearance="plain"
+          class="efs-choice-remove"
+          ?disabled=${count <= 2}
+          @click=${() => void this.#remove(i)}
+          >${appIcon('xmark')}<span class="efs-choice-action-text"
+            >${t('files.pollStart.choice.remove')}<span class="wa-visually-hidden"> ${which}</span></span
+          ></wa-button
+        >
+      </div>
+    </li>`;
   }
 
   #hint(said: MessageId | undefined) {
@@ -390,11 +546,15 @@ export class EfsFilesPollStart extends EfsElement {
       pages: pagesOf(ask.files),
       ...(picked ? { count: draftCount(picked) } : {}),
     });
-    // The files a choice can stand for: the folder's, or its pages for a front-page poll.
+    // The files a choice can be linked to: the folder's, or its pages for a front-page poll.
     const files = filesFor(ask.files, d.decides);
+    const front = d.decides === 'front-page';
+    // "What it decides" only where this folder can still put something to a vote (PM 2026-12-12):
+    // a front-page poll already there, or fewer than two pages, and the group isn't shown at all.
     const offer = frontPageOffer(ask.files, ask.frontPagePoll === true);
-    // The format's ceiling, and a file of its own for each choice.
-    const ceiling = choiceCeiling(loaded.bio.MAX_CHOICES, files.length);
+    const decidesShown = offer === 'ok' || front;
+    // The format's ceiling; a front-page poll's, a page of its own for each choice too.
+    const ceiling = choiceCeiling(loaded.bio.MAX_CHOICES, d.decides, files.length);
     const atCeiling = d.choices.length >= ceiling;
     const ready = this.host.saving.availability.get().status === 'READY';
     const scoping = this.#scoping.get();
@@ -407,153 +567,25 @@ export class EfsFilesPollStart extends EfsElement {
     if (gateValue !== d.gate) queueMicrotask(() => this.#edit({ gate: gateValue }));
     return html`<div class="wa-stack wa-gap-m efs-poll-start-form">
         <p class="efs-poll-start-intro">${t('files.pollStart.intro', { folder: ask.folderName })}</p>
-        <wa-radio-group
-          class="efs-poll-start-decides"
-          label=${t('files.pollStart.decides.legend')}
-          .value=${d.decides}
-          @change=${(e: Event) =>
-            this.#setDecides(
-              (e.target as HTMLInputElement).value === 'front-page' ? 'front-page' : 'nothing',
-              ask.files,
-            )}
-        >
-          <wa-radio value="nothing" class="efs-poll-start-decides-nothing"
-            >${t('files.pollStart.decides.nothing')}</wa-radio
-          >
-          <wa-radio
-            value="front-page"
-            class="efs-poll-start-decides-front"
-            ?disabled=${offer !== 'ok' && d.decides !== 'front-page'}
-            >${t('files.pollStart.decides.front')}</wa-radio
-          >
-          ${
-            // Why the front page can't be chosen here, in the group's hint (a radio has none).
-            offer === 'ok'
-              ? nothing
-              : html`<span slot="hint" class="efs-poll-start-front-why"
-                  >${t(
-                    offer === 'exists'
-                      ? 'files.pollStart.decides.frontExists'
-                      : 'files.pollStart.decides.frontFewPages',
-                  )}</span
-                >`
-          }
-        </wa-radio-group>
-        ${
-          d.decides === 'front-page'
-            ? html`<p class="efs-poll-start-fixed-name">
-                ${t('files.pollStart.name.front', { file: WIKI_POLL })}
-              </p>`
-            : html`<wa-input
-                class="efs-poll-start-name"
-                label=${t('files.pollStart.name.label')}
-                .value=${d.name}
-                autofocus
-                ?data-invalid=${nameSaid !== undefined}
-                @input=${(e: Event) => this.#edit({ name: (e.target as HTMLInputElement).value })}
-                >${
-                  nameSaid
-                    ? this.#hint(nameSaid)
-                    : html`<span slot="hint"
-                        >${t('files.pollStart.name.hint', { file: pollFileName(d.name || '…') })}</span
-                      >`
-                }</wa-input
-              >`
-        }
         <wa-input
           class="efs-poll-start-question"
           label=${t('files.pollStart.question.label')}
           .value=${d.question}
+          autofocus
           ?data-invalid=${questionSaid !== undefined}
-          @input=${(e: Event) => this.#edit({ question: (e.target as HTMLInputElement).value })}
+          @input=${(e: Event) => this.#setQuestion((e.target as HTMLInputElement).value, loaded)}
           >${this.#hint(questionSaid)}</wa-input
         >
         <fieldset class="wa-stack wa-gap-s efs-poll-start-choices">
           <legend>${t('files.pollStart.choices.legend')}</legend>
           <p class="efs-quiet">
-            ${t(d.decides === 'front-page' ? 'files.pollStart.choices.hintFront' : 'files.pollStart.choices.hint')}
+            ${t(front ? 'files.pollStart.choices.hintFront' : 'files.pollStart.choices.hint')}
           </p>
           <ol class="wa-stack wa-gap-m efs-poll-start-list">
             ${repeat(
               d.choices,
               (c) => c.id,
-              (c, i) => {
-                const n = i + 1;
-                const labelSaid = shown(check.labels[i]);
-                const fileSaid = shown(check.targets[i]);
-                const which = t('files.pollStart.choice.which', { n });
-                return html`<li class="wa-stack wa-gap-xs efs-poll-start-choice" data-choice=${c.id}>
-                  <wa-input
-                    class="efs-choice-label"
-                    label=${t('files.pollStart.choice.label', { n })}
-                    .value=${c.label}
-                    ?data-invalid=${labelSaid !== undefined}
-                    @input=${(e: Event) =>
-                      this.#editChoice(i, { label: (e.target as HTMLInputElement).value })}
-                    >${this.#hint(labelSaid)}</wa-input
-                  >
-                  <wa-select
-                    class="efs-choice-file"
-                    label=${t('files.pollStart.choice.file', { n })}
-                    placeholder=${t('files.pollStart.choice.pick')}
-                    .value=${c.target ?? ''}
-                    ?data-invalid=${fileSaid !== undefined}
-                    @change=${(e: Event) => {
-                      const target = (e.target as HTMLSelectElement).value;
-                      const file = files.find((f) => f.revision === target);
-                      // A choice with no words yet takes its file's name, to change or keep.
-                      const label = c.label === '' && file ? file.name : c.label;
-                      this.#editChoice(i, { target, label });
-                    }}
-                  >
-                    ${files.map(
-                      (f) =>
-                        html`<wa-option value=${f.revision}
-                          ><span translate="no" dir="auto">${f.name}</span></wa-option
-                        >`,
-                    )}
-                    ${this.#hint(fileSaid)}
-                  </wa-select>
-                  <div class="wa-cluster wa-gap-2xs efs-poll-start-choice-actions">
-                    <wa-button
-                      size="s"
-                      appearance="plain"
-                      class="efs-choice-up"
-                      ?disabled=${i === 0}
-                      @click=${() => void this.#move(i, -1)}
-                      >${appIcon('arrow-up')}<span class="efs-choice-action-text"
-                        >${t('files.pollStart.choice.up')}<span class="wa-visually-hidden">
-                          ${which}</span
-                        ></span
-                      ></wa-button
-                    >
-                    <wa-button
-                      size="s"
-                      appearance="plain"
-                      class="efs-choice-down"
-                      ?disabled=${i === d.choices.length - 1}
-                      @click=${() => void this.#move(i, 1)}
-                      >${appIcon('arrow-down')}<span class="efs-choice-action-text"
-                        >${t('files.pollStart.choice.down')}<span class="wa-visually-hidden">
-                          ${which}</span
-                        ></span
-                      ></wa-button
-                    >
-                    <wa-button
-                      size="s"
-                      appearance="plain"
-                      class="efs-choice-remove"
-                      ?disabled=${d.choices.length <= 2}
-                      @click=${() => void this.#remove(i)}
-                      >${appIcon('xmark')}<span class="efs-choice-action-text"
-                        >${t('files.pollStart.choice.remove')}<span class="wa-visually-hidden">
-                          ${which}</span
-                        ></span
-                      ></wa-button
-                    >
-                  </div>
-                </li>`;
-              },
+              (c, i) => this.#choice(c, i, d.choices.length, check, shown, files, front),
             )}
           </ol>
           <div class="wa-cluster wa-gap-s">
@@ -569,12 +601,7 @@ export class EfsFilesPollStart extends EfsElement {
                 ? html`<span class="efs-quiet efs-choice-ceiling">
                     ${
                       ceiling < loaded.bio.MAX_CHOICES
-                        ? t(
-                            d.decides === 'front-page'
-                              ? 'files.pollStart.choice.ceilingPages'
-                              : 'files.pollStart.choice.ceilingFiles',
-                            { count: files.length },
-                          )
+                        ? t('files.pollStart.choice.ceilingPages', { count: files.length })
                         : t('files.pollStart.choice.ceilingMax', { count: loaded.bio.MAX_CHOICES })
                     }
                   </span>`
@@ -582,6 +609,50 @@ export class EfsFilesPollStart extends EfsElement {
             }
           </div>
         </fieldset>
+        ${
+          decidesShown
+            ? html`<wa-radio-group
+                class="efs-poll-start-decides"
+                label=${t('files.pollStart.decides.legend')}
+                .value=${d.decides}
+                @change=${(e: Event) =>
+                  this.#setDecides(
+                    (e.target as HTMLInputElement).value === 'front-page'
+                      ? 'front-page'
+                      : 'nothing',
+                    ask.files,
+                  )}
+              >
+                <wa-radio value="nothing" class="efs-poll-start-decides-nothing"
+                  >${t('files.pollStart.decides.nothing')}</wa-radio
+                >
+                <wa-radio value="front-page" class="efs-poll-start-decides-front"
+                  >${t('files.pollStart.decides.front')}</wa-radio
+                >
+              </wa-radio-group>`
+            : nothing
+        }
+        ${
+          front
+            ? html`<p class="efs-poll-start-fixed-name">
+                ${t('files.pollStart.name.front', { file: WIKI_POLL })}
+              </p>`
+            : html`<wa-input
+                class="efs-poll-start-name"
+                label=${t('files.pollStart.name.label')}
+                .value=${d.name}
+                ?data-invalid=${nameSaid !== undefined}
+                @input=${(e: Event) =>
+                  this.#edit({ name: (e.target as HTMLInputElement).value, nameEdited: true })}
+                >${
+                  nameSaid
+                    ? this.#hint(nameSaid)
+                    : html`<span slot="hint"
+                        >${t('files.pollStart.name.hint', { file: pollFileName(d.name || '…') })}</span
+                      >`
+                }</wa-input
+              >`
+        }
         <dl class="efs-facts efs-poll-start-facts">
           <dt>${t('files.pollStart.standing.legend')}</dt>
           <dd class="efs-poll-start-standing">
@@ -703,9 +774,7 @@ export class EfsFilesPollStart extends EfsElement {
                   ? 'files.pollStart.none.noGate'
                   : 'files.pollStart.none.noCounter',
               )
-            : ask.files.length < 2
-              ? this.#cannot('files.pollStart.fewFiles')
-              : this.#form(loaded, ask, gates.gates);
+            : this.#form(loaded, ask, gates.gates);
       }
     }
     return html`<wa-dialog

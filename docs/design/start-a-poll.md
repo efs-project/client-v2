@@ -27,33 +27,49 @@ pass these four actions are one Add menu (see `file-operations.md`).
 A dialog of its own, so a long poll has room. Its pure rules live in `poll-start-model.ts`, and
 unit tests cover them.
 
-- **What it decides** (first, PM ruling C, 2026-12-11): "Nothing: it's a question" (a plain poll,
-  the default) or "This folder's front page" (`file-operations.md`, The front-page poll). The
-  format has no field for it: a poll decides by its name, so a front-page poll is the same
-  `efs-poll/1` file saved as `wiki.poll.json` (`polls.ts` `WIKI_POLL`), and the form shows that name
-  as a fact instead of the Name field. Its choices are the folder's pages: Markdown files by name
-  (`preview-model.ts` `isMarkdown`, the rule the Wiki and the Preview format by), each a revision as
-  it is now, which the Wiki reads as VERIFIED text in the README's place. The choice is disabled,
-  with the reason in the group's hint, where the folder already shows a front-page poll (one entry
-  per name: a second would hide behind it, or hide it) or has fewer than two pages. Switching to it
-  clears a choice's file that isn't a page (its words stay), and the check refuses a non-page
-  target by name. A look poll's choices must be existing `efs-theme/1` theme files that hold the
-  contrast floor, with images that resolve from the poll's folder (`themes.md`); the app has no
-  way to write those, so "This folder's look" is left out.
+The order (PM 2026-12-12, after James tried a "Hot dogs or hamburgers" poll and the form asked
+him for a file and opened on "What it decides"): one plain line saying what a poll is (a question,
+its choices, people vote in Governance, one vote per account, changeable), then Question, Choices,
+What it decides (only where there is something to decide), Name, Standing poll and Who can vote.
+
+- **Question**: required, and focused when the form opens.
+- **Choices**: two or more. **A choice is its words.** The format lets a choice also name a
+  revision, its `target` (the SDK's `PollChoice`: "Absent: the choice is its label and nothing
+  else"; `parsePoll`, `encodePoll`, `openPoll`, `pollResult` and the vote all take a choice
+  without one), so no file is shown or needed. Each choice has a small "Link a file" button
+  ("Link a file choice 2" to a screen reader, as "Move up choice 2": hidden text inside the `wa-button`, which doesn't
+  pass `aria-label` on) that shows its file picker, focused; "Remove the file" hides it again and
+  focus goes back to "Link a file". A linked file is the choice's `target`: the revision the
+  folder shows now (its HEAD, so the choice can't change after people vote), unique in the poll
+  (a repeat is refused by name). Picking a file fills in empty words with the file's name, which
+  the person can change. A choice with no file is written as `{ label }` alone. Choices are added,
+  removed (never below two) and moved up or down with buttons. Each button's name says which
+  choice it is for ("Move up, choice 2"), focus stays on the moved row, and a polite status line
+  says where the choice went. "Link a file" isn't offered in a folder with no files.
+- **What it decides** (after the choices, optional, "Nothing" by default): shown only where this
+  folder can still put something to a vote. Today that is "This folder's front page"
+  (`file-operations.md`, The front-page poll). Where the folder already shows a front-page poll
+  (one entry per name: a second would hide behind it, or hide it) or has fewer than two pages, the
+  whole group is absent: no disabled choice and no reason line, since nothing else could be chosen.
+  The format has no field for what a poll decides: it decides by its name, so a front-page poll is
+  the same `efs-poll/1` file saved as `wiki.poll.json` (`polls.ts` `WIKI_POLL`), and the form shows
+  that name as a fact instead of the Name field. Its choices are the folder's pages, each with its
+  page picker shown and a page required: Markdown files by name (`preview-model.ts`
+  `isMarkdown`, the rule the Wiki and the Preview format by), each a revision as it is now, which
+  the Wiki reads as VERIFIED text in the README's place. Switching to it clears a choice's file
+  that isn't a page (its words stay), and the check refuses a non-page target by name. A look
+  poll's choices must be existing `efs-theme/1` theme files that hold the contrast floor, with
+  images that resolve from the poll's folder (`themes.md`); the app has no way to write those, so
+  "This folder's look" is not offered (and `view` is refused as a name, below).
 - **Name** (a plain poll): saved as `<name>.poll.json`, checked by the SDK's `checkName` as typed.
-  `view` is refused because `view.poll.json` is a folder's look poll (`themes.md`), which this form
-  doesn't start; `wiki` is refused because `wiki.poll.json` is the front-page poll, which is started
-  by choosing "This folder's front page" (with pages for choices). Before this, a plain poll named
-  `wiki` would have become the folder's front-page poll without saying so. A space at either end of
-  the typed part is refused by the same SDK rule, asked of that part alone.
-- **Question**: required.
-- **Choices**: two or more. Each one is its words plus a file in this folder. The format makes
-  every choice's `target` a revision id, unique in the poll, so each choice stands for a file as it
-  is now (its HEAD revision). Picking a file fills in empty words with the file's name, which the
-  person can change. Choices are added, removed (never below two) and moved up or down with
-  buttons. Each button's name says which choice it moves ("Move up, choice 2"), focus stays on the
-  moved row, and a polite status line says where the choice went. A folder with fewer than two
-  files says why it can't start a poll here.
+  Until the person types in it, it follows the question: the question without the spaces around it
+  and a trailing question mark ("Hot dogs or hamburgers?" is `Hot dogs or hamburgers.poll.json`),
+  only when the form would take that name; otherwise it is left empty for the person
+  (`nameFromQuestion`). Once they type in Name, the question no longer changes it. `view` is
+  refused because `view.poll.json` is a folder's look poll (`themes.md`), which this form doesn't
+  start; `wiki` is refused because `wiki.poll.json` is the front-page poll, which is started by
+  choosing "This folder's front page" (with pages for choices). Before this, a plain poll named
+  `wiki` would have become the folder's front-page poll without saying so.
 - **Standing poll**: a fact, in plain words, since there's no field: the leading choice is the
   result now (the most votes; with no votes the first listed; a tie, the earliest listed of those
   tied, as `polls.ts` counts), anyone the gate lets in may vote and change their vote at any time,
@@ -66,8 +82,8 @@ unit tests cover them.
 **Limits come from the format.** Question and label sizes are checked by asking the SDK's
 `encodePoll` about a stand-in poll that changes only the field being checked. Its `MAX_QUESTION`
 and `MAX_LABEL` aren't exported, so this is how the form learns them without copying them. The
-whole draft is then checked the same way. The choice ceiling is the SDK's `MAX_CHOICES`, or the
-folder's file count when that is lower. Problems show as the person types ("needed" waits for
+whole draft is then checked the same way. The choice ceiling is the SDK's `MAX_CHOICES`; for a
+front-page poll, the folder's page count when that is lower (a page each). Problems show as the person types ("needed" waits for
 Review). Review checks every field and moves focus to the first one that needs a change.
 
 The draft is kept while the dialog is closed and opened again for the same place, for example
@@ -98,7 +114,7 @@ The mock (`CUSTOM`) entry and address-less entries never are.
 The form hands the folder dialog (`folder-save.ts`) a `poll` ask: the place, the file name, the
 bytes from `encodePoll`, and what the review shows. The dialog plans it at once with
 `planCreateFile` (`application/json`), the same request as New text file. The review shows "Saves
-the poll … in …", what it decides (for a front-page poll), the question, each choice with the file it stands for, who can vote (and where it
+the poll … in …", what it decides (for a front-page poll), the question, each choice (its words, and the file it stands for when one is linked), who can vote (and where it
 is counted), the size, the cost and the approvals. One approval sends it through the save banner.
 The listing reads it back, and Governance (`polls.ts`) shows it with its gate's mark; a front-page
 poll's leading page then shows in the Wiki.
@@ -127,13 +143,18 @@ chain's own RPCs.
 - Unit: `poll-start-model.test.ts` covers gates per network (local with and without `devTestPoll`,
   a local count network's alone and beside the files network's, none off a local chain,
   5234 Verified humans, 14853 Test, a count network, Sepolia none, a counter with no gate), every
-  field's check (found by asking the SDK), the poll a draft makes, choice files, the ceiling and
-  moves. `model.test.ts` covers `devTestPoll` kept or dropped.
+  field's check (found by asking the SDK), the poll a draft makes (a text-only choice written as
+  its label alone, read back by `parsePoll`; a file linked to one choice only), the Name filled
+  from the question and its refusals, choice files, the ceiling and moves. `model.test.ts` covers
+  `devTestPoll` kept or dropped.
 - e2e: `start-poll.spec.ts` (live in Chromium, plus replay once its transcript `client-start-poll`
   is recorded). On a local RPC with `devTestPoll`, from `chain.testPollGate()`, which deploys the
-  poll contracts and lets anvil #6 in at TEST_SCOPE. It covers: the form's checks and focus, the
-  single TEST gate, a repeated file refused, remove, move up by keyboard, the review, one send,
-  Governance shows the poll, and a vote counts.
+  poll contracts and lets anvil #6 in at TEST_SCOPE. It covers: the form's order, checks and focus,
+  the absent "What it decides" group, the single TEST gate; a text-only poll by keyboard (Name from
+  the question), its review naming no file, one send, Governance showing it with no links, a vote
+  and a changed vote; a second poll with a file linked to one choice only (a name the question
+  can't make left empty, a repeated file refused, Remove the file, remove, move up by keyboard);
+  then the front-page poll.
 - e2e: `count-chain-start-poll.spec.ts` (live only, Chromium): two local chains, the count network
   naming `devTestPoll`; a dev account starts a poll ("Counted on" the count network's label), saves
   it on the files chain, sees it in Governance counted there, and votes on the count chain (the
@@ -145,8 +166,6 @@ chain's own RPCs.
   config field. Today those CREATE2 addresses live only in this repo's seed tools.
 - `MAX_QUESTION` / `MAX_LABEL` aren't exported, and there is no structured "check this poll"
   (which field, which limit), hence the stand-in probes.
-- No text-only choice: every choice must be a revision, so a plain question still needs a file per
-  answer.
 - No "poll count for this gate" helper (the scope rule: a fixed scope or the current generation).
 - No check, before publishing, that a gate's or counter's code matches what the SDK pins. The seed
   checks it with viem. The client relies on the SDK's read path refusing an unknown gate when the

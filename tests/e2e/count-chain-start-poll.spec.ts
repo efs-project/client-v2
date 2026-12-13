@@ -109,8 +109,11 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
     await expect(gateOption).toHaveCount(1);
     await expect(gateOption).toContainText('Test: anyone can let anyone vote');
     await expect(gateOption).toContainText(/Counted on \W*Humanode \(Local\)\W*\./);
-    await form(page).locator('wa-input.efs-poll-start-name input').fill('first-read');
+    // The question first; the name typed after it is the person's (the question filled it).
     await form(page).locator('wa-input.efs-poll-start-question input').fill(QUESTION);
+    await form(page).locator('wa-input.efs-poll-start-name input').fill('first-read');
+    // Each choice linked to a file (Link a file shows its picker): the same poll bytes as before.
+    for (const n of [1, 2]) await press(choice(page, n).locator('wa-button.efs-choice-link'));
     for (const n of [1, 2])
       await choose(
         choice(page, n).locator('wa-select.efs-choice-file'),
