@@ -42,7 +42,7 @@ export async function renameName(page: Page) {
 }
 
 /**
- * What the Files View's Add menu holds, by its item's class, in the menu's order. "Write a README"
+ * What the Files View's Add menu holds, by its item's class, in the menu's order. "Write the wiki page"
  * only where the place has none; "Start a poll" is the Governance View's own button
  * (`startPollButton`), not in this menu (data-views.ts).
  */
@@ -126,7 +126,7 @@ export async function addByKeys(page: Page, item: AddItem): Promise<void> {
   await page.keyboard.press('Enter');
   const items = entries(page).locator('wa-dropdown.efs-add-menu > wa-dropdown-item');
   await expect(items.first()).toBeFocused();
-  // The items this menu holds here (Write a README only where there is none), in order.
+  // The items this menu holds here (Write the wiki page only where there is no wiki.md or README.md), in order.
   const held = await items.evaluateAll((els) =>
     els.map((el) => [...el.classList].find((c) => c.startsWith('efs-')) ?? ''),
   );

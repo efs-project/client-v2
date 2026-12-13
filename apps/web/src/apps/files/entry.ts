@@ -33,8 +33,8 @@ import {
   type ListingState,
   notFolder,
   pollLens,
-  readmeRow,
   type ShownListing,
+  wikiRow,
 } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import { askerName, type EfsFilesGovernance, type SettingSinks } from './governance.ts';
@@ -96,7 +96,7 @@ interface Shared {
   readonly link: ReadonlySignal<LinkState>;
   readonly object: ObjectKindState;
   readonly composer: Composer;
-  /** What the Files pane lists now: the other panes find the folder's README and poll in it. */
+  /** What the Files pane lists now: the other panes find the folder's wiki page and poll in it. */
   readonly shown: Signal.State<ShownListing | undefined>;
   /**
    * The tag or address the Files pane lists instead of a folder: the route's, or the one a row
@@ -180,7 +180,7 @@ interface Shared {
 }
 
 /**
- * The Wiki pane: the folder's README (or the front page its poll chose), in its own area, in the
+ * The Wiki pane: the folder's wiki page (or the front page its poll chose), in its own area, in the
  * look its poll chose.
  */
 function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
@@ -693,13 +693,13 @@ export const entry: AppEntry = {
       const seq = revealSeq;
       queueMicrotask(() => reveal.set({ view: 'wiki', seq }));
     });
-    // Whether the folder on screen has a Wiki: its README, or the front page its poll chose.
+    // Whether the folder on screen has a Wiki: its wiki page, or the front page its poll chose.
     const parts = computed<FolderParts>(() => {
       const s = shown.get();
       if (notFolder(place.get())) return 'plain';
       if (!s || s.phase === 'loading') return 'pending';
       if (s.phase !== 'page') return 'plain';
-      if (readmeRow(s.rows)) return 'readme';
+      if (wikiRow(s.rows)) return 'readme';
       const front = placeSettings.settingFor(parentKey(s.folder), 'front-page');
       if (front.status === 'reading') return 'pending';
       return front.status === 'poll' ? 'readme' : 'plain';
@@ -723,17 +723,17 @@ export const entry: AppEntry = {
           minRem: MIN_REM.wiki,
           idealRem: IDEAL_REM.wiki,
           maxRem: PROSE_MAX_REM,
-          // No README and no poll choosing a front page: one line, at the Wiki's floor.
+          // No wiki page and no poll choosing a front page: one line, at the Wiki's floor.
           quiet: computed(() => {
             const s = shared.folderPage.get();
             return (
               s !== undefined &&
-              !readmeRow(s.rows) &&
+              !wikiRow(s.rows) &&
               !hasFrontPoll(shared.placeSettings, parentKey(s.folder))
             );
           }),
           create: (s) => wiki(host, shared, s),
-          // Plain view and Edit README, in the Wiki's header: chrome, outside the folder's themed area.
+          // Plain view and Edit wiki page, in the Wiki's header: chrome, outside the folder's themed area.
           headerActions: (element) => (element as EfsFilesWiki).headerActions(),
         },
       ],
@@ -795,7 +795,7 @@ export const entry: AppEntry = {
       placesViewControl: true,
       navigation: tree(host, nav, trail, scope),
       // A link opens on what it names, also on a phone (link-view.ts): a folder on its Files, a
-      // file on its Preview, the operator's start folder on its poll, else its README, else its
+      // file on its Preview, the operator's start folder on its poll, else its wiki page, else its
       // Overview.
       linkView: computed(() => {
         const l = link.get();
@@ -832,14 +832,13 @@ export const entry: AppEntry = {
         });
       }),
       frontAgain: nav.fronts,
-      // Where they are tabs: the Wiki first at a folder with a front page (a README, or one a poll
+      // Where they are tabs: the Wiki first at a folder with a front page (a wiki page, or one a poll
       // chose), else Data (link-view.ts).
       tabDefault: computed<TabDefault | undefined>(() => {
         const s = shared.folderPage.get();
         if (!s) return undefined;
         const front =
-          readmeRow(s.rows) !== undefined ||
-          hasFrontPoll(shared.placeSettings, parentKey(s.folder));
+          wikiRow(s.rows) !== undefined || hasFrontPoll(shared.placeSettings, parentKey(s.folder));
         return folderTabs(parentKey(s.folder), front);
       }),
       reveal,
@@ -869,7 +868,7 @@ export const entry: AppEntry = {
         }
         return out.link || out.everyone ? out : undefined;
       }),
-      // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a README (or
+      // Panes with nothing to show aren't shown (James, 2026-12-10): the Wiki without a wiki page (or
       // a front-page poll) at a folder, Governance without a poll (a tag's or an address's list
       // has neither), and the
       // Preview with nothing to preview: no new file being written, and no link, a tag's or an

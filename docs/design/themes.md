@@ -91,7 +91,7 @@ The earlier design let a choice name a CSS file, cleaned by a sanitizer and adop
 - **Attack surface.** The sanitizer was a long allowlist of rules, functions and properties that every browser change could widen; a theme file has nothing to sanitize, since the client writes every rule.
 - **One vocabulary.** Web Awesome's tokens are what the app is already styled with, so a theme restyles every control consistently, and the floor can be computed from them.
 
-The README box (`efs-files-folder-view`) stays as the Wiki's own shadow root, still contained (`contain: layout paint style`), so a README's layout keeps to its box.
+The wiki page's box (`efs-files-folder-view`) stays as the Wiki's own shadow root, still contained (`contain: layout paint style`), so a wiki page's layout keeps to its box.
 
 ## Residual risk
 

@@ -10,7 +10,7 @@ Sizes: **S** under a day, client only. **M** a few days, or needs an SDK additio
 
 - **Uploads:** one file on-chain (drag and drop beyond v1); the MIME type taken from the bytes; external links read back before linking (ipfs, ar, bzz, https); Swarm read and upload.
 - **Folders:** create, rename and move (beyond v1); reviewed remove; restore; Block/Unblock (whiteouts, beyond v1); folder tree.
-- **Files:** Versions (beyond v1); editing any text file; preview of image, SVG, audio, video, text and binary; README in the Overview.
+- **Files:** Versions (beyond v1); editing any text file; preview of image, SVG, audio, video, text and binary; the wiki page (wiki.md, else README.md) in the Wiki.
 - **Lenses and tags:** default lens; add a tag; remove my tag (plus "Not this"); tags shown on an item; address as a place; who wrote what (beyond v1).
 - **App:** deep links carrying the realm; back and forward; bad links; wrong-network switch; dev personas; network choice without a wallet; own RPC and gateway lists (beyond v1); themes and phone layout; a11y (beyond v1); transaction feedback (beyond v1); gas named when funds are short.
 
@@ -34,7 +34,7 @@ Sizes: **S** under a day, client only. **M** a few days, or needs an SDK additio
 | F2 | Add a mirror/location to an existing file, and a read-only list of its locations | Built (2026-12-05): "Other locations" in the Preview (otherLocations, in the order a read tries them, with coverage and marks) and "Add a location" (planAddLocation through the link step: the revision's fingerprint, the address read back once) | S (upper) | client |
 | F3 | File name, type and a named download in the Preview | no name; download is efs-<sha> | S | client. Built: the name is the one the file was listed under in this tab ("Listed as"; a file's name is its folder entry's, never its link's), kept current when a listing shows it renamed |
 | F4 | Markdown rendered in the Preview | plain text | S | client. Built: by name (.md, .markdown) or a declared text/markdown; the README's subset and link rules (only https: and EFS object or revision links are links) |
-| F5 | Write or Edit the README from the Overview, with a markdown preview while editing | no button | S | client. Built: Write writes README.md in the folder (no media type; offered only once every page is read and none is there); Edit opens the editor once the README is read; Show formatted in the editor. Known limitation (PM ruling 2026-12-04: no media type, since a declared type adds a descriptor, +0.73–0.79M gas per README on prague and several times that on Amsterdam): an untyped README downloads when opened by a raw web3:// object link outside the client; path links show it once the gateway knows .md (contracts asked for `md` → `text/markdown; charset=utf-8`) |
+| F5 | Write or Edit the README from the Overview, with a markdown preview while editing | no button | S | client. Built: "Write the wiki page" (the Add menu, the Overview and the empty Wiki: one writer, `wiki-write.ts`) writes wiki.md in the folder (James, 2026-12-13; no media type; offered only once every page is read and neither wiki.md nor README.md is there); "Edit wiki page" opens the editor on whichever the Wiki shows, once it is read; Show formatted in the editor. Known limitation (PM ruling 2026-12-04: no media type, since a declared type adds a descriptor, +0.73–0.79M gas per README on prague and several times that on Amsterdam): an untyped README downloads when opened by a raw web3:// object link outside the client; path links show it once the gateway knows .md (contracts asked for `md` → `text/markdown; charset=utf-8`) |
 | F6 | Previous/next file and fullscreen | missing | S | client + feature-policy row |
 | F7 | Change a file's MIME type later | can't | S | client (planEditFile mediaType) |
 | F8 | "Go to" field / paste a link in the address bar | breadcrumbs only | S (paste a link); M (ENS) | client; SDK for ENS |
@@ -80,7 +80,7 @@ Built on `feat/v1-parity`:
 - A1: the tab title.
 - F3: name, type and named download in the Preview.
 - F4: markdown in the Preview.
-- F5: README actions in the Overview, and Show formatted while editing.
+- F5: wiki page actions (Write the wiki page, Edit wiki page), and Show formatted while editing.
 - T1: sort.
 
 Next, in order:

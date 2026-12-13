@@ -7,6 +7,8 @@ import {
   type ListingState,
   listingNotice,
   startListing,
+  WIKI_PAGE,
+  wikiRow,
 } from './folder-model.ts';
 
 const efs = {} as Efs;
@@ -241,5 +243,29 @@ describe('continueListing', () => {
     );
     const s = pageOf(await continueListing(reads, efs, await first(reads), {}, signal()));
     expect(listingNotice(s)).toEqual({ id: 'files.list.noneFound' });
+  });
+});
+
+describe("wikiRow: the folder's wiki page, from the published rows (James, 2026-12-13)", () => {
+  const file = (name: string): FolderRow =>
+    ({ ...row(name), target: { kind: 'file', subject: `0x${'5'.repeat(64)}` } }) as never;
+  const folderRow = (name: string): FolderRow =>
+    ({ ...row(name), kind: 'folder', target: { kind: 'folder', directory: '0x1' } }) as never;
+  const pick = (...rows: FolderRow[]) => wikiRow(rows)?.name;
+
+  it('is wiki.md first, over a README', () => {
+    expect(WIKI_PAGE).toBe('wiki.md');
+    expect(pick(file('README.md'), file('wiki.md'))).toBe('wiki.md');
+    expect(pick(file('readme.md'), file('Wiki.MD'))).toBe('Wiki.MD');
+    expect(pick(file('WIKI.md'), file('wiki.md'))).toBe('wiki.md');
+  });
+  it('else README.md (exact, then any case), so a README folder keeps its page', () => {
+    expect(pick(file('readme.md'), file('README.md'))).toBe('README.md');
+    expect(pick(file('Readme.md'), file('a.txt'))).toBe('Readme.md');
+  });
+  it('else none: files only, and no other name', () => {
+    expect(pick(folderRow('wiki.md'), file('notes.md'))).toBeUndefined();
+    expect(pick(row('wiki.md'))).toBeUndefined();
+    expect(pick()).toBeUndefined();
   });
 });

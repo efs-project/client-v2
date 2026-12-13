@@ -62,7 +62,7 @@ What it decides (only where there is something to decide), Name, Standing poll a
   that name as a fact instead of the Name field. Its choices are the folder's pages, each with its
   page picker shown and a page required: Markdown files by name (`preview-model.ts`
   `isMarkdown`, the rule the Wiki and the Preview format by), each a revision as it is now, which
-  the Wiki reads as VERIFIED text in the README's place. Switching to it clears a choice's file
+  the Wiki reads as VERIFIED text in the wiki page's place. Switching to it clears a choice's file
   that isn't a page (its words stay), and the check refuses a non-page target by name. A look
   poll's choices must be existing `efs-theme/1` theme files that hold the contrast floor, with
   images that resolve from the poll's folder (`themes.md`); the app has no way to write those, so
@@ -80,7 +80,7 @@ What it decides (only where there is something to decide), Name, Standing poll a
   result now (the most votes; with no votes the first listed; a tie, the earliest listed of those
   tied, as `polls.ts` counts), anyone the gate lets in may vote and change their vote at any time,
   and it never closes. For a front-page poll: "The leading choice applies now: it's this folder's
-  front page, shown in the Wiki in the README's place". `efs-poll/1` has no end time or standing
+  front page, shown in the Wiki in the wiki page's place". `efs-poll/1` has no end time or standing
   field, so there is nothing to choose.
 - **Who can vote** (the gate): only what the SDK lists for the chain, each under its honest label.
   See the next section.

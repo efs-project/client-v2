@@ -24,7 +24,7 @@ What `main` carries:
   so Governance shows two polls; a plain poll changes nothing (`file-operations.md`, "A plain
   poll"). And the front-page poll (`wiki.poll.json` at `/humanode/`, TEST gate): two short pages
   by Editor A at `/humanode/front-pages/` (Welcome, Start here), Editor B voting for Start here,
-  which the Wiki shows in the README's place (`file-operations.md`, "The front-page poll").
+  which the Wiki shows in the wiki page's place (`file-operations.md`, "The front-page poll").
   As `pnpm seed:network` seeds them, the packs' curators are "Editor A" and "Editor B";
   `pnpm demo:humanode` names them after v1's personas and seeds more votes (below), leaving the
   tie and the rule above as they are.

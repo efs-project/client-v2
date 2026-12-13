@@ -1,33 +1,35 @@
-// "Write a README" (the Data pane's Add menu) and "Write the front page" (the empty Wiki): one
-// action, README.md written in the Selected item's editor as "New text file" is. A shared path's
-// key is its topic id (what saves' effects name), from the SDK's tags code, loaded here on demand.
+// "Write the wiki page" (the Data pane's Add menu, the Overview, and the empty Wiki): one action,
+// wiki.md written in the Selected item's editor as "New text file" is (James, 2026-12-13: wiki.md,
+// not README.md). A shared path's key is its topic id (what saves' effects name), from the SDK's
+// tags code, loaded here on demand.
 
 import type { Efs } from '@efs/sdk';
 import type { ParentRef } from '@efs/sdk/files';
 import { shortAccount } from '../../shell/wallet-state.ts';
 import type { Composer } from './compose.ts';
+import { WIKI_PAGE } from './folder-model.ts';
 import type { FolderNav } from './navigation.ts';
 
-export interface ReadmePlace {
+export interface WikiPlace {
   readonly folder: ParentRef;
   /** A shared path nobody has named anything at yet: the write registers it too. */
   readonly unregistered?: boolean;
 }
 
 /**
- * Starts README.md at `place` in `composer`; false where it can't be started (no reader for a
- * shared path's key, or its key couldn't be worked out; an address's README is its owner's).
+ * Starts wiki.md at `place` in `composer`; false where it can't be started (no reader for a shared
+ * path's key, or its key couldn't be worked out; an address's wiki page is its owner's).
  */
-export async function writeReadme(
+export async function writeWikiPage(
   composer: Composer | undefined,
   efs: Efs | undefined,
-  place: ReadmePlace,
+  place: WikiPlace,
   folderName: string,
   route: string,
 ): Promise<boolean> {
   if (!composer) return false;
   const { folder } = place;
-  const base = { folderName, name: 'README.md', route };
+  const base = { folderName, name: WIKI_PAGE, route };
   if (folder.kind === 'folder') {
     composer.start({ folder, key: folder.directory.toLowerCase(), ...base });
     return true;
@@ -49,15 +51,16 @@ export async function writeReadme(
 }
 
 /**
- * Whether README.md may be offered at `place`: a folder or a shared path, with every page read
- * (one on a later page isn't missed), and none there yet.
+ * Whether "Write the wiki page" may be offered at `place`: a folder or a shared path, with every
+ * page read (one on a later page isn't missed), and neither wiki.md nor README.md there yet (a
+ * README folder never gets a second page by accident).
  */
-export function readmeWritable(
+export function wikiWritable(
   place: { readonly folder: ParentRef; readonly next?: unknown },
-  hasReadme: boolean,
+  hasPage: boolean,
 ): boolean {
   return (
-    !hasReadme &&
+    !hasPage &&
     place.next === undefined &&
     (place.folder.kind === 'folder' || place.folder.kind === 'path')
   );

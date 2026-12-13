@@ -210,7 +210,7 @@ test.fixme('an app, not a page: no page scroll, Data scrolls inside, every divid
     // root's README and its file list, taller than its pane at 600 px high.
     const wiki = page.locator('efs-pane-host .efs-pane[data-view="wiki"]');
     const wikiText = wiki.getByText('What this place holds.');
-    const editReadme = wiki.getByRole('button', { name: 'Edit README' });
+    const editReadme = wiki.getByRole('button', { name: 'Edit wiki page' });
     // macOS WebKit's Tab skips buttons unless the system says otherwise; Option+Tab doesn't.
     const tabKey = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
 
