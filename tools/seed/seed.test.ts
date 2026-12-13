@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseSeed } from './content.ts';
@@ -11,10 +13,12 @@ import {
   countRpcRefusal,
   fundingRefusal,
   fundingTable,
+  GAS_SCHEMA,
   type GasReference,
   guardDecision,
   isLoopback,
   packReference,
+  referenceRefusal,
   summaryLines,
 } from './seed.ts';
 
@@ -549,5 +553,122 @@ describe("every seed writer guards (guard: 'always', PM and Codex 2026-12-13)", 
     expect((always as { reason?: { code: string } }).reason?.code).toBe(
       (auto as { reason?: { code: string } }).reason?.code,
     );
+  });
+});
+
+describe('a gas reference measured on other content is refused, never used (PM 2026-12-13)', () => {
+  const ref = (content: string): GasReference => ({
+    schema: GAS_SCHEMA,
+    content,
+    measuredOn: { chainId: 14853, feeSchedule: 'shanghai' },
+    steps: {},
+  });
+  it('refuses a mismatch from --gas-reference, the pack default or the base pack, saying both digests', () => {
+    const at = (from: 'given' | 'pack' | 'base') =>
+      referenceRefusal({ path: '/r.json', reference: ref('0xaa'), digest: '0xbb', from });
+    expect(at('given')).toMatch(
+      /^The gas reference \/r\.json \(--gas-reference\) was measured on other content/,
+    );
+    expect(at('pack')).toMatch(/^The pack's gas reference \/r\.json was measured on other content/);
+    expect(at('base')).toMatch(/^The gas reference \/r\.json of the pack this one extends/);
+    for (const m of [at('given'), at('pack'), at('base')])
+      expect(m).toMatch(/it says 0xaa, the pack is 0xbb\. Refused: .* Nothing was sent\.$/);
+  });
+  it('lets a matching reference, or none, through', () => {
+    expect(
+      referenceRefusal({ path: '/r.json', reference: ref('0xbb'), digest: '0xbb', from: 'pack' }),
+    ).toBeUndefined();
+    expect(
+      referenceRefusal({ path: '/r.json', reference: undefined, digest: '0xbb', from: 'given' }),
+    ).toBeUndefined();
+  });
+
+  // The command itself: it refuses (exit 2) before it reads --rpc, so no chain is needed.
+  const SEED = join(import.meta.dirname, 'seed.ts');
+  const pack = {
+    schema: 'efs-seed/1',
+    curators: { a: { name: 'One' }, b: { name: 'Two' } },
+    steps: [{ id: 'f', by: 'a', do: 'folder', name: 'F' }],
+  };
+  const run = (dir: string, content: string, extra: string[] = []) => {
+    const r = spawnSync(
+      process.execPath,
+      [
+        SEED,
+        '--deployment',
+        join(dir, 'deployment.json'),
+        '--rpc',
+        'http://127.0.0.1:9/',
+        '--content',
+        content,
+        '--state',
+        join(dir, 'state'),
+        ...extra,
+      ],
+      { encoding: 'utf8', env: { ...process.env, EFS_SEED_COUNT_RPC: '' } },
+    );
+    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  const folder = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'efs-seed-ref-'));
+    writeFileSync(join(dir, 'deployment.json'), '{}');
+    for (const [name, doc] of [
+      ['base', pack],
+      ['top', { ...pack, extends: 'base', steps: [{ id: 'g', by: 'b', do: 'folder', name: 'G' }] }],
+    ] as const) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, 'seed.json'), JSON.stringify(doc));
+    }
+    return dir;
+  };
+  it('refuses a mismatched --gas-reference: exit 2, nothing fetched', () => {
+    const dir = folder();
+    try {
+      writeFileSync(join(dir, 'other.json'), JSON.stringify(ref('0x0bad')));
+      const r = run(dir, join(dir, 'base'), ['--plan', '--gas-reference', join(dir, 'other.json')]);
+      expect(r.code, r.out).toBe(2);
+      expect(r.out).toContain(
+        `The gas reference ${join(dir, 'other.json')} (--gas-reference) was measured on other content`,
+      );
+      expect(r.out).not.toMatch(/fetch failed|ECONNREFUSED/);
+      const missing = run(dir, join(dir, 'base'), [
+        '--plan',
+        '--gas-reference',
+        join(dir, 'nope.json'),
+      ]);
+      expect(missing.code, missing.out).toBe(2);
+      expect(missing.out).toContain('no such file');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("refuses a mismatched default: the pack's own, and the one of the pack it extends", () => {
+    const dir = folder();
+    try {
+      writeFileSync(join(dir, 'top', 'gas-reference.json'), JSON.stringify(ref('0x0bad')));
+      const own = run(dir, join(dir, 'top'), ['--plan']);
+      expect(own.code, own.out).toBe(2);
+      expect(own.out).toContain(
+        `The pack's gas reference ${join(dir, 'top', 'gas-reference.json')} was measured on other content`,
+      );
+      rmSync(join(dir, 'top', 'gas-reference.json'));
+      writeFileSync(join(dir, 'base', 'gas-reference.json'), JSON.stringify(ref('0x0bad')));
+      const base = run(dir, join(dir, 'top'), ['--plan']);
+      expect(base.code, base.out).toBe(2);
+      expect(base.out).toContain('of the pack this one extends was measured on other content');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('a rehearsal re-recording the reference sets a stale one aside and goes on (it prices nothing from it)', () => {
+    const dir = folder();
+    try {
+      writeFileSync(join(dir, 'base', 'gas-reference.json'), JSON.stringify(ref('0x0bad')));
+      const r = run(dir, join(dir, 'base'), ['--write-gas-reference', join(dir, 'new.json')]);
+      expect(r.out).toContain('measured on other content, not used; this rehearsal re-records it.');
+      expect(r.out).not.toContain('Refused');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

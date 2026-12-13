@@ -164,8 +164,8 @@ re-measured here. Funded in order it leaves about 20,600 spare:
 3. Fund each curator the rest of what `--plan` prints for it (its "must hold", or the funding
    table's figure with the margin), then send.
 
-For the live pack, `--plan` excludes the unmeasured `view-poll` step. See the
-[live poll allowance](#live-poll-allowance) before using Curator A's figure.
+For the live pack, `--plan` prices every step, the poll included, from the pack's own reference.
+See the [live poll allowance](#live-poll-allowance).
 
 The run, once funded:
 
@@ -451,7 +451,7 @@ read-set guard covers more heads (arcade +6.8%, the libraries +3.2%):
 |---|---|---|---|---|---|
 | `humanode-library-rehearsal` | 52,932.0006 eHMND | 66,165.0007 eHMND | 18,640.2237 eHMND | 23,300.2797 eHMND | 89.9034, 77.6769 + 57.0220 + 57.0220 eHMND |
 | `humanode-library` | 42,080.7394 eHMND | 52,600.9243 eHMND | 18,640.3010 eHMND | 23,300.3762 eHMND | none |
-| `humanode-library-live` (its own full reference, below) | 44,307.5040 eHMND | 55,384.3799 eHMND | 18,640.1208 eHMND | 23,300.1510 eHMND | none (people vote from the page) |
+| `humanode-library-live` (its own reference, below) | 44,180.5307 eHMND | 55,225.6634 eHMND | 18,640.2495 eHMND | 23,300.3119 eHMND | none (people vote from the page) |
 
 So for the rehearsal pack, Curator A spends 53,021.9039 eHMND in all, writes and vote together, and
 must hold 53,721.1589 eHMND. Its writes include the front pages and two more polls: the plain poll
@@ -461,30 +461,35 @@ and 57.0220 eHMND in the other two (the vote alone: the gate already lets B in, 
 
 ### Live poll allowance
 
-**The live pack** extends `humanode-library` and has no reference of its own in this repository:
-`--plan` prices its 31 library steps from the library's reference (a step a pack inherits takes the
-figure of the pack it comes from, when the step is the same in both), and that default subtotal
-leaves the poll step out: Curator A's figures say "not counting view-poll (no figure)" on their own
-lines, and the real run refuses a curator holding less than the priced must-hold, saying it leaves
-that step out. **Price the live run with a full matching reference instead**
-(`--gas-reference <file>`): one measured on this pack's own content, every step, poll included. The
-SDK owner measured one on 2026-12-13 with this publisher and sdk-v2 eb9f626 (a Testnet 5-shaped
-local chain, chain 14853, the fixture's shanghai build, a simulated count chain:
-`EFS/shots/core-cut-1213.IiDCzlxA/adoption-AVGeBEMM/run-BeXopM/gas.json`, content
-`46d7a501…cdce`, the live pack's digest): 32 steps, 29 transactions (Curator A 15, Curator B 14).
-Its poll file is 2,936,699 gas (gas limit 3,927,698), and its 31 library steps are 177,405 gas more
-than the library reference prices them, so the old figures here (the library row plus the
-rehearsal's poll file: Curator A 44,180.4963 eHMND writes, must hold 44,889.0649) undercounted. At
-715,000 gwei, from that reference:
+**The live pack** extends `humanode-library` and has its own reference,
+`tools/seed/content/humanode-library-live/gas-reference.json`, which `--plan` uses by default: every
+step, the poll included, so the default subtotal prices the poll file and no curator's line says
+"not counting view-poll". It was measured on 2026-12-13 with this publisher and sdk-v2 eb9f626 on a
+Testnet 5-shaped local chain (chain 14853, the fixture's shanghai build, anvil dev keys #1 and #3)
+with a local stand-in for Humanode mainnet as the count chain (chain 5234 with GatedPoll and the
+BiomapperGate over a stub log at the SDK's pins, as `tests/e2e/seed-count-poll.spec.ts`'s live-pack
+test sets it up), from a fresh chain and state: content `46d7a501…cdce` (the live pack's digest), 32
+steps, 29 transactions (Curator A 15, Curator B 14). Its poll file is 2,936,723 gas (gas limit
+3,927,728). A reference whose content digest is not the pack's is refused (exit 2, nothing sent),
+whether it is the pack's own, the one of the pack it extends, or one given with `--gas-reference`.
 
-- Curator A: writes **44,307.5040 eHMND**, must hold **45,016.0682 eHMND** (at the poll step).
-- Curator B: writes **18,640.1208 eHMND**, must hold **18,867.1562 eHMND**.
+It agrees with the SDK owner's independent measurement
+(`EFS/shots/core-cut-1213.IiDCzlxA/adoption-AVGeBEMM/run-BeXopM/gas.json`, same digest, same 32
+steps and 29 transactions, same parts per step): the poll file within 24 gas, 18 more steps within
+60 gas, and seven library steps apart by one to three times about 34,200 gas (the largest
+`catacomb-crawlers`, 102,636 gas less here, 3.7%); 177,405 gas less in all (0.2%, 126.8 eHMND at
+715,000 gwei), well inside the 25% margin. Its library steps match the library's own reference
+within 60 gas each. At 715,000 gwei, as `--plan` prints them (rounded up):
 
-**What to send for the live run:** Curator A **55,384.3799 eHMND** and Curator B **23,300.1510
-eHMND** (each one's writes with the 25% margin; before 2026-12-13's matching reference these were
-55,225.6204 and 23,300.3762). A's writes figure alone is not enough: at the poll step A must hold
-45,016.0682. Reprice on the real release, fee and endpoints before funding: a local run's figures
-are a guide, not a funding request.
+- Curator A: writes **44,180.5307 eHMND**, must hold **44,889.0993 eHMND** (at the poll step).
+- Curator B: writes **18,640.2495 eHMND**, must hold **18,867.2849 eHMND**.
+
+**What to send for the live run:** Curator A **55,225.6634 eHMND** and Curator B **23,300.3119
+eHMND** (each one's writes with the 25% margin). Before this reference the default left the poll
+out (Curator A 42,080.7395 writes, 52,600.9243 with the margin, "not counting view-poll"); the SDK
+owner's file gives 55,384.3800 and 23,300.1510. A's writes figure alone is not enough: at the poll
+step A must hold 44,889.0993. Reprice on the real release, fee and endpoints before funding: a local
+run's figures are a guide, not a funding request.
 
 The poll contracts' deployment is not in it (contracts runbook, section 8). For the library alone
 (what a real seed sends before the poll), use `--content tools/seed/content/humanode-library`.
