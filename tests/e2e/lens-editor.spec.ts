@@ -17,7 +17,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
-import { entries, row } from './folder-support.ts';
+import { entries, openRootAsGuest, row } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, openSettings, rpcDown, serveConfig, serveDeployment } from './support.ts';
 
@@ -133,6 +133,11 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await expect(order.nth(2)).toContainText('The accounts in this list');
     await expect(order.nth(3)).toContainText('Then everyone');
     await expect(rows(page)).toHaveCount(1);
+    // Signed out: no You row; each place's owner is row 1, fixed, the saved accounts after it.
+    await expect(dialog(page).locator('li.efs-lens-you-row')).toHaveCount(0);
+    const listed = dialog(page).locator('.efs-lens-list > li');
+    await expect(listed.first()).toHaveClass(/efs-lens-owner-row/);
+    await expect(listed.first().locator('wa-button')).toHaveCount(0);
     await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
 
     // Not an address; then #6, #5; then #6 again.
@@ -156,7 +161,8 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await page.keyboard.press('Enter');
     await expect(rows(page).nth(0)).toContainText('0x9965…A4dc');
     await expect.poll(() => focusAt(page)).toEqual({ at: 0, control: 'down' });
-    await expect(dialog(page).locator('[role="status"]')).toContainText(/is now number\W+1/);
+    // Number 2: signed out, each place's owner is row 1 (the editor numbers the read order).
+    await expect(dialog(page).locator('[role="status"]')).toContainText(/is now number\W+2/);
 
     // Pointer: drag the last row (#6) to the top, then back below #0.
     await rows(page).nth(2).dragTo(rows(page).nth(0));
@@ -487,4 +493,115 @@ test("the cap: a view holds 62 (the reader's 64 less you and the owner); a store
   await expect(dialog(page).locator('.efs-lens-source')).toHaveText(
     'This is your own view, kept on this device for this network.',
   );
+});
+
+/** The test network's saved view as the settings record holds it (read only). */
+const savedLens = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<unknown>((resolve) => {
+        const open = indexedDB.open('efs-client');
+        open.onupgradeneeded = () => open.transaction?.abort();
+        open.onerror = () => resolve(undefined);
+        open.onsuccess = () => {
+          if (!open.result.objectStoreNames.contains('settings')) {
+            open.result.close();
+            resolve(undefined);
+            return;
+          }
+          const get = open.result.transaction('settings').objectStore('settings').get('user');
+          get.onsuccess = () => {
+            resolve(
+              (get.result as { network?: { overrides?: { testnet?: { lens?: unknown } } } })
+                ?.network?.overrides?.testnet?.lens,
+            );
+            open.result.close();
+          };
+        };
+      }),
+  );
+
+const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
+const YOU_ROW = 'client-lens-you-row';
+
+test('connected: you are row 1 of the view, fixed, with your address to copy; signed out, no You row; the saved list is only displayed', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(YOU_ROW), 'not recorded yet: live only');
+  const chain = await testChain(
+    YOU_ROW,
+    "The fixture's seed; the realm root as a guest, then connected as anvil #6, with a saved view of #6 itself, then two other accounts.",
+  );
+  try {
+    await openRootAsGuest(page, chain);
+    // Signed out: the owner's row is first, and no You row.
+    await openEditor(page);
+    await expect(dialog(page).locator('li.efs-lens-you-row')).toHaveCount(0);
+    await expect(dialog(page).locator('.efs-lens-list > li').first()).toHaveClass(
+      /efs-lens-owner-row/,
+    );
+    await page.keyboard.press('Escape');
+    chain.step('As a guest: the view editor has no You row');
+
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
+      /Your wallet is on .*Testnet/,
+    );
+    // The wallet dialog's whole address has a Copy beside it.
+    const copy = page.locator('wa-dialog.efs-wallet-dialog wa-copy-button.efs-wallet-copy');
+    await expect(copy).toHaveAttribute('value', /^0x[0-9a-fA-F]{40}$/);
+    await page.keyboard.press('Escape');
+    chain.step('Connect as anvil #6');
+
+    await openEditor(page);
+    const youRow = dialog(page).locator('li.efs-lens-you-row');
+    const you = (await youRow.getAttribute('data-principal')) as string;
+    await page.keyboard.press('Escape');
+    const [a, b] = ids(2) as [string, string];
+    const stored = [you, a, b];
+    await importLens(page, stored);
+    chain.step('A saved view: #6 itself, then two others (imported in Settings)');
+
+    await openEditor(page);
+    const list = dialog(page).locator('.efs-lens-list > li');
+    // 1 You, 2 each place's owner, then the saved accounts but #6 (shown once, as You).
+    await expect(list.nth(0)).toHaveClass(/efs-lens-you-row/);
+    await expect(list.nth(1)).toHaveClass(/efs-lens-owner-row/);
+    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page).nth(0)).toHaveAttribute('data-principal', a);
+    await expect(youRow).toContainText('You always read your own entries first while connected.');
+    await expect(youRow).toContainText(/also in your saved list/);
+    // Fixed: nothing to drag, move or remove.
+    await expect(youRow.locator('wa-button')).toHaveCount(0);
+    await expect(youRow).not.toHaveAttribute('draggable', 'true');
+    // Its address to copy (efs-person's copy button).
+    await expect(youRow.locator('efs-person wa-copy-button')).toHaveAttribute(
+      'value',
+      /^0x[0-9a-fA-F]{40}$/,
+    );
+    if (browserName === 'chromium') {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await press(youRow.locator('efs-person wa-copy-button'));
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      expect(copied.toLowerCase()).toBe(
+        (await youRow.locator('efs-person wa-copy-button').getAttribute('value'))?.toLowerCase(),
+      );
+    }
+    // Opening and closing changes nothing stored.
+    await page.keyboard.press('Escape');
+    expect(await savedLens(page), 'unchanged by showing it').toEqual(stored);
+    chain.step('The editor: You 1, owner 2, then the two others; Copy copies #6');
+
+    // A move among the shown rows saves the list with #6 still where it was.
+    await openEditor(page);
+    await press(rows(page).nth(0).locator('wa-button.efs-lens-down'));
+    await press(dialog(page).locator('wa-button.efs-lens-save'));
+    await expect(dialog(page)).not.toHaveAttribute('open', '');
+    expect(await savedLens(page), '#6 kept, the others swapped').toEqual([you, b, a]);
+    await chain.idle(500);
+    chain.step('Move the first other down, Save: the saved list keeps #6 first');
+  } finally {
+    await chain.finish();
+  }
 });

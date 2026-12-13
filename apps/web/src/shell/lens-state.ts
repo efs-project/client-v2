@@ -139,3 +139,19 @@ export function namesThatFit(o: {
   }
   return Math.max(1, fit);
 }
+
+/**
+ * The saved list's indexes as the view editor shows them: every account but the connected one,
+ * which its fixed "You" row stands for (shown once; the saved list keeps it, unchanged).
+ */
+export function shownIndexes(list: readonly string[], you: string | undefined): number[] {
+  return list.flatMap((p, i) => (you !== undefined && p === you ? [] : [i]));
+}
+
+/**
+ * The number the editor shows for the saved account at `shownAt` (0-based among the shown): after
+ * the fixed rows, which are read first: You while connected, then each place's owner.
+ */
+export function shownNumber(shownAt: number, connected: boolean): number {
+  return (connected ? 2 : 1) + shownAt + 1;
+}

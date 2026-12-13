@@ -816,7 +816,8 @@ efs-lens-control {
   counter-reset: efs-lens;
 }
 
-.efs-lens-row {
+.efs-lens-row,
+.efs-lens-fixed {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -830,11 +831,31 @@ efs-lens-control {
 }
 
 /* Its place in the order, said by the list itself (an <ol>), shown as a number. */
-.efs-lens-row::before {
+.efs-lens-row::before,
+.efs-lens-fixed::before {
   content: counter(efs-lens) ".";
   min-inline-size: 1.5rem;
   color: var(--wa-color-text-quiet);
   font-variant-numeric: tabular-nums;
+}
+
+/* The rows read before the saved list (You, each place's owner): numbered with it, fixed (no
+   grip, no buttons), on the quieter surface so they read as given, not chosen. Their hint takes a
+   line of its own under the name, lined up after the number. */
+.efs-lens-fixed {
+  background: var(--wa-color-surface-lowered);
+}
+
+.efs-lens-fixed-icon {
+  display: inline-flex;
+  color: var(--wa-color-text-quiet);
+}
+
+.efs-lens-fixed-hint {
+  flex-basis: 100%;
+  margin: 0;
+  padding-inline-start: calc(1.5rem + var(--wa-space-xs));
+  font-size: var(--wa-font-size-s);
 }
 
 .efs-lens-grip {
