@@ -153,16 +153,44 @@ Testnet 5's own test contracts, for good.
 pnpm seed:network --deployment efs-deployment.json --rpc <Testnet 5 RPC> --count-rpc <Humanode mainnet RPC> --content tools/seed/content/humanode-library-live --key-file-a … --key-file-b … --i-understand-this-is-a-live-network
 ```
 
-**Fund in order.** A full Testnet 5 run is the EFS deploy, then the seed of the live pack. Funding
-every account at the start needs about 202,200 eHMND, more than the 200,000 eHMND loan: the deploy's
-own figure (contracts-v2's, not re-measured here) plus the two curators' sends, now 78,684.3809
-(55,384.2942 + 23,300.0867, from the re-measured live reference below). That is 158.4 more than the
-78,525.9966 behind the earlier "about 202,000". Funded in order it leaves about 20,400 spare:
+**Funding up front.** A full Testnet 5 run is the EFS deploy, then the seed of the live pack (the
+library and its poll file). At 715,000 gwei a gas, each actor funded with its spend plus 25%:
+
+| Actor | Spend, eHMND | With 25% margin, eHMND | Source |
+|---|---:|---:|---|
+| Contracts deployer, root-only (no sample files) | 68,983.30 | 86,230 | Codex's receipts: 73 sends, 96,480,142 gas |
+| Curator A (Editor A), poll file included | 44,307.4354 | 55,384.2942 | ours: the live pack's reference |
+| Curator B (Editor B) | 18,640.0694 | 23,300.0867 | ours: the live pack's reference |
+| **Total, root-only** | 131,930.8048 | **164,914.3809** | 86,230 + 55,384.2942 + 23,300.0867 |
+
+So the root-only run leaves **35,085.6191** of the 200,000 eHMND loan
+(200,000 − 164,914.3809).
+
+With the four sample files the deploy costs more. Codex gives 187,545 with margin for that run; less
+his two curator rows (55,385 and 23,301) that is 108,859 for the deployer, a figure derived here,
+not one of his rows. With our curator figures: 108,859 + 55,384.2942 + 23,300.0867 =
+**187,543.3809**, which leaves **12,456.6191** of the loan. (Our curator figures assume a deploy
+with no sample files; with them the curators' steps shift by whole posting-slot units, inside the
+margin: see the cost table below.)
+
+Codex's own total for root-only is 164,916 (leaving 35,084); ours is 1.6191 less, all in the two
+curator rows: A 55,385 against our 55,384.2942 (0.7058), B 23,301 against 23,300.0867 (0.9133).
+Of that, 1.4750 is his rounding each padded figure up to a whole eHMND (55,384.375 → 55,385 and
+23,300.15 → 23,301), and 0.1441 is measurement: his run used 168 gas more across the two curators
+(61,968,537 + 26,070,099 = 88,038,636 gas against our 88,038,468; his spends are given to two
+decimals). The deployer row is his alone (contracts-v2's deploy is not re-measured
+here). Sources: `planning/Reviews/2026-12-13-pre-genesis-engineering.md`, "One deployment and one
+library", and his 09:57 note in `planning/Reviews/2026-12-12-pm-to-codex-work-handoff.md`.
+
+None of these totals includes transfers, smoke sends, a separate test-poll deployment, audience
+balances, retries, or anything on Humanode mainnet (5234), and margin left unspent is not spent.
+Reprice on the actual release, accounts, fee and endpoints, with `--plan` from the candidate build,
+before funding: these are local figures, not a funding request. Every account can be funded at the
+start; nothing needs moving from the deployer to the curators afterwards. In order:
 
 1. Fund the deployer, and deploy EFS v2 on Testnet 5 (contracts-v2's Humanode runbook).
-2. Move what the deployer has left after the deployment (about 21,700 eHMND) to the curators.
-3. Fund each curator the rest of what `--plan` prints for it (its "must hold", or the funding
-   table's figure with the margin), then send.
+2. Fund each curator what `--plan` prints for it (its "must hold", or the funding table's figure
+   with the margin), then send.
 
 For the live pack, `--plan` prices every step, the poll included, from the pack's own reference.
 See the [live poll allowance](#live-poll-allowance).
