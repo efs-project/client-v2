@@ -395,6 +395,13 @@ test("links at a shared path, the PM's review (2026-12-09): no slash under an un
     await expect(page.locator('efs-files-tree wa-tree > wa-tree-item.efs-tree-path')).toHaveCount(
       0,
     );
+    // Labelled by their names, as folders are: no slashes (James, 2026-12-13).
+    await expect(
+      page.locator(
+        'efs-files-tree wa-tree-item[data-action="path"][data-open="guide"] > .efs-tree-label',
+      ),
+    ).toHaveText('guide');
+    await expect(placed.locator(':scope > .efs-tree-label')).toHaveText('mine.txt');
     await press(placed);
     await expect.poll(hash).toBe('#/guide/mine.txt/');
     await expect(entries(page)).toContainText('Nothing has been put at this path yet.');

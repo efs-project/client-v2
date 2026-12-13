@@ -446,7 +446,8 @@ export class EfsFilesTree extends EfsElement {
    * path, labelled with its words below the opened path above it (pathForest). It opens the path,
    * and holds the opened paths below it. Shown open when it holds any: it lists only what was
    * opened here, never a read. (A place's own sub-folders, once a place can list them, go here
-   * beside `node.children`.)
+   * beside `node.children`.) Labelled as a folder is, by its name alone: no slashes around it
+   * (James, 2026-12-13: "/humanode/" beside "james" read as two kinds of thing).
    */
   #pathItem(node: PathNode, current: string | undefined): unknown {
     const key = pathKey(node.path.words);
@@ -460,7 +461,7 @@ export class EfsFilesTree extends EfsElement {
       ?selected=${key === current}
     >
       ${appIcon('folder')}
-      <span class="efs-tree-label" translate="no" dir="auto">${`/${label}/`}</span>
+      <span class="efs-tree-label" translate="no" dir="auto">${label}</span>
       ${node.children.map((c) => this.#pathItem(c, current))}
     </wa-tree-item>`;
   }
