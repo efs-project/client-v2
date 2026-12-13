@@ -1,17 +1,18 @@
-// Start a poll (docs/design/start-a-poll.md): anvil #6 starts a poll at the realm root, on a local
+// Start a poll (docs/design/start-a-poll.md): anvil #6 starts polls at the realm root, on a local
 // test chain whose config names the TEST-gate poll contracts (`devTestPoll`), as
-// `pnpm demo:humanode` does. The form refuses what the format can't hold, the gate is the TEST one
-// under its honest label, the folder dialog reviews the file, its place and its cost, one approval
-// saves it, it shows in Governance, and a vote on it counts. Then, with two Markdown pages in the
-// folder, the same form starts its front-page poll (wiki.poll.json, PM ruling C): its choices are
-// the pages, the review says what it decides, and the Wiki shows the leading page.
+// `pnpm demo:humanode` does. First a text-only poll by keyboard (James 2026-12-12: "can't just make
+// an opinion poll?"): no file asked for, Name filled from the question, one approval saves it, it
+// shows in Governance, a vote counts and is changed. Then one with a file linked to one choice
+// only (the name rule refusing what the question would make). Then, with two Markdown pages in
+// the folder, the same form starts its front-page poll (wiki.poll.json, PM ruling C): its choices
+// are the pages, the review says what it decides, and the Wiki shows the leading page.
 //
 // The poll contracts are deployed and anvil #6 let in at TEST_SCOPE from Node (chain.testPollGate),
 // marked, so the replay carries it. Its transcript (client-start-poll) is recorded by the lead
 // with `pnpm transcripts:record`; until it exists, replay skips this file.
 
 import { existsSync } from 'node:fs';
-import { type Page, test } from '@playwright/test';
+import { type Locator, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
 import {
@@ -60,6 +61,15 @@ const choice = (page: Page, n: number) =>
     .locator('.efs-poll-start-choice')
     .nth(n - 1);
 
+/** Presses Tab until `target` has focus (keyboard only), at most `max` times. */
+async function tabTo(page: Page, target: Locator, max = 12): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    if (await target.evaluate((el) => el.matches(':focus-within'))) return;
+    await page.keyboard.press('Tab');
+  }
+  await expect(target).toBeFocused();
+}
+
 /** Opens Start a poll: the Governance View's own button. */
 async function startPoll(page: Page): Promise<void> {
   await startPollForm(page);
@@ -72,7 +82,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
   test.setTimeout(Math.max(120_000, test.info().timeout));
   const chain = await testChain(
     CASE,
-    'anvil #6 starts the poll "lunch" at the realm root (two choices, the TEST gate), then votes in it; then writes two Markdown pages there and starts the root\'s front-page poll.',
+    'anvil #6 starts the text-only poll "Hot dogs or hamburgers" at the realm root (the TEST gate), votes in it and changes the vote; starts "lunch" with a file linked to one choice; then writes two Markdown pages there and starts the root\'s front-page poll.',
   );
   try {
     const gate = await chain.testPollGate();
@@ -95,15 +105,21 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     chain.step('Open the realm root on a local RPC with devTestPoll; connect as anvil #6');
 
     await startPoll(page);
-    await expect(form(page).locator('wa-input.efs-poll-start-name')).toBeFocused();
-    // What it decides: a question by default; the front page needs two pages, and says so.
-    const decides = form(page).locator('wa-radio-group.efs-poll-start-decides');
-    await expect(decides).toHaveJSProperty('value', 'nothing');
-    await expect(form(page).locator('wa-radio.efs-poll-start-decides-front')).toHaveAttribute(
-      'disabled',
-      '',
+    // The question first, focused; the form opens with what a poll is, and nothing about files.
+    const question = form(page).locator('wa-input.efs-poll-start-question');
+    const name = form(page).locator('wa-input.efs-poll-start-name');
+    await expect(question).toBeFocused();
+    await expect(form(page).locator('.efs-poll-start-intro')).toContainText(
+      'one vote per account, and they can change it',
     );
-    await expect(form(page).locator('.efs-poll-start-front-why')).toContainText('fewer than two');
+    await expect(form(page).locator('.efs-poll-start-intro')).not.toContainText(/file/i);
+    // Nothing else can be put to a vote here (fewer than two pages): no "What it decides" at all.
+    await expect(form(page).locator('wa-radio-group.efs-poll-start-decides')).toHaveCount(0);
+    // Each choice is its words: no file picker until "Link a file", named by its choice.
+    await expect(form(page).locator('wa-select.efs-choice-file')).toHaveCount(0);
+    await expect(
+      choice(page, 2).getByRole('button', { name: /^Link a file\s+choice 2$/ }),
+    ).toBeVisible();
     // How it decides, in words (the format has no field for it).
     await expect(form(page).locator('.efs-poll-start-standing')).toContainText(
       'The leading choice is its result now',
@@ -117,92 +133,59 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await expect(gateOption).toContainText('Test: anyone can let anyone vote');
     // Review with nothing written: each field says what it needs, and focus goes to the first.
     await press(form(page).locator('wa-button.efs-poll-start-review'));
-    await expect(form(page)).toContainText('Give the poll a name.');
     await expect(form(page)).toContainText('Write the question.');
     await expect(form(page)).toContainText("Write this choice's words.");
-    await expect(form(page)).toContainText('Pick the file this choice stands for.');
-    await expect(form(page).locator('wa-input.efs-poll-start-name')).toBeFocused();
-    // A name's rule shows as typed (the SDK's checkName).
-    // (Since sdk-v2 fcf5779 names refuse only what breaks a link: an edge space is a name.)
-    await form(page).locator('wa-input.efs-poll-start-name input').fill('lunch#');
-    await expect(form(page)).toContainText("A name can't use");
-    await form(page).locator('wa-input.efs-poll-start-name input').fill('lunch');
-    await expect(form(page)).toContainText(/Saved here as\W+lunch\.poll\.json/);
-    await form(page)
-      .locator('wa-input.efs-poll-start-question input')
-      .fill('Which file should we read first?');
-    chain.step('The form: facts, the TEST gate, every field checked on Review');
+    await expect(form(page)).toContainText('Give the poll a name.');
+    await expect(form(page)).not.toContainText('Pick the');
+    await expect(question).toBeFocused();
+    chain.step('The form: the question first, no file asked for, the TEST gate, Review checks');
 
-    // Choices: a file each (its words follow the file's name, to change), then reorder by keys.
-    const files = choice(page, 1).locator('wa-select.efs-choice-file');
-    await press(files);
-    const options = files.locator('wa-option');
-    const names = (await options.allTextContents()).map((s) => s.trim());
-    expect(names.length).toBeGreaterThanOrEqual(2);
-    await press(options.first());
-    await expect(options.first()).toBeHidden();
-    await choose(
-      choice(page, 2).locator('wa-select.efs-choice-file'),
-      choice(page, 2).locator('wa-option').nth(1),
-    );
-    await expect(choice(page, 1).locator('wa-input.efs-choice-label input')).toHaveValue(
-      names[0] as string,
-    );
-    // The same file twice is refused, by name.
-    await press(form(page).locator('wa-button.efs-choice-add'));
-    await expect(choice(page, 3).locator('wa-input.efs-choice-label')).toBeFocused();
-    await choose(
-      choice(page, 3).locator('wa-select.efs-choice-file'),
-      choice(page, 3).locator('wa-option').first(),
-    );
-    await expect(choice(page, 3)).toContainText('Another choice already stands for this file.');
-    await press(choice(page, 3).locator('wa-button.efs-choice-remove'));
-    await expect(form(page).locator('.efs-poll-start-choice')).toHaveCount(2);
-    // Move the second choice up with the keyboard: focus stays on the moved row.
-    await choice(page, 2).locator('wa-button.efs-choice-up').focus();
+    // A text-only poll, by keyboard alone: the question fills Name (its "?" dropped), the
+    // choices are typed, and Tab reaches Review.
+    await page.keyboard.type('Hot dogs or hamburgers?');
+    await expect(name.locator('input')).toHaveValue('Hot dogs or hamburgers');
+    await expect(form(page)).toContainText(/Saved here as\W+Hot dogs or hamburgers\.poll\.json/);
+    await tabTo(page, choice(page, 1).locator('wa-input.efs-choice-label'));
+    await page.keyboard.type('Hot dogs');
+    await tabTo(page, choice(page, 2).locator('wa-input.efs-choice-label'));
+    await page.keyboard.type('Hamburgers');
+    await tabTo(page, form(page).locator('wa-button.efs-poll-start-review'));
     await page.keyboard.press('Enter');
-    await expect(choice(page, 1).locator('wa-input.efs-choice-label input')).toHaveValue(
-      names[1] as string,
-    );
-    await expect(choice(page, 1).locator('wa-button.efs-choice-down')).toBeFocused();
-    await choice(page, 1).locator('wa-input.efs-choice-label input').fill('Start here');
-    chain.step('Choices: a file each, a repeat refused, removed, moved up by keyboard');
-
-    // Review: the folder dialog, with the poll, its place and its cost.
-    await press(form(page).locator('wa-button.efs-poll-start-review'));
     await expect(form(page)).not.toHaveAttribute('open');
     await expect(dialog(page)).toHaveAttribute('open', '');
-    await expect(dialog(page)).toContainText(/Saves the poll\W+lunch\.poll\.json\W+in\W+Root/);
-    await expect(dialog(page).locator('.efs-poll-start-question')).toHaveText(
-      'Which file should we read first?',
+    await expect(dialog(page)).toContainText(
+      /Saves the poll\W+Hot dogs or hamburgers\.poll\.json\W+in\W+Root/,
     );
-    await expect(dialog(page).locator('.efs-poll-start-choices li')).toHaveCount(2);
-    await expect(dialog(page).locator('.efs-poll-start-choices li').first()).toContainText(
-      'Start here',
-    );
-    await expect(dialog(page).locator('.efs-poll-start-who')).toContainText('Test');
+    // Each choice its words alone: no file named.
+    const reviewed = dialog(page).locator('.efs-poll-start-choices li');
+    await expect(reviewed).toHaveText(['Hot dogs', 'Hamburgers']);
+    await expect(dialog(page).locator('.efs-poll-start-choices')).not.toContainText('the file');
     await expect(dialog(page)).toContainText('One approval in your wallet.');
     await page.screenshot({ path: test.info().outputPath('start-poll-review.png') });
-    chain.step('Review: the poll file, its place, its choices, who can vote, the cost');
+    chain.step('A text-only poll by keyboard: Name from the question, the review names no file');
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(save(page, 'saved').or(save(page, 'confirming'))).toBeVisible();
-    await expect(row(page, 'lunch.poll.json')).toBeVisible();
+    const plainRow = row(page, 'Hot dogs or hamburgers.poll.json');
+    await expect(plainRow).toBeVisible();
     expect(sendRequests(chain)).toHaveLength(1);
-    chain.step('Send: one approval; lunch.poll.json is listed');
+    chain.step('Send: one approval; the poll is listed');
 
-    // Governance lists it; selected, it is counted through the TEST gate; anvil #6 (let in) votes.
-    await press(row(page, 'lunch.poll.json').locator(OPEN));
-    const poll = selectedPoll(page).filter({ hasText: 'Which file should we read first?' });
+    // Governance lists it; selected, it is counted through the TEST gate; anvil #6 votes, then
+    // changes the vote. Its choices are words: no link, and nothing about an effect.
+    await press(plainRow.locator(OPEN));
+    const poll = selectedPoll(page).filter({ hasText: 'Hot dogs or hamburgers?' });
     await expect(poll).toBeVisible();
     // The Test badge beside the question, outside "About this poll"; the jargon (the test gate,
     // standing, where it is counted) and the file's name only inside it, closed.
     await expect(poll.locator('.efs-poll-title-row .efs-poll-mark-result')).toHaveText('Test');
-    await expect(poll.locator('.efs-poll-title')).toHaveText('Which file should we read first?');
+    await expect(poll.locator('.efs-poll-title')).toHaveText('Hot dogs or hamburgers?');
     await expect(poll.locator('.efs-poll-does')).toHaveText(
       'A plain poll: it records what people chose.',
     );
-    await expect(poll.locator('.efs-poll-saved')).toHaveText(/^\W*lunch\.poll\.json\W*$/);
+    await expect(poll.locator('.efs-poll-saved')).toHaveText(
+      /^\W*Hot dogs or hamburgers\.poll\.json\W*$/,
+    );
     const about = poll.locator('wa-details.efs-poll-about');
     await expect(about).not.toHaveAttribute('open');
     await expect(about.locator('[slot="summary"]')).toHaveText('About this poll');
@@ -217,15 +200,21 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
       copy.querySelector('wa-dialog')?.remove();
       return copy.textContent ?? '';
     });
-    expect(outside).not.toMatch(/gate|standing|counted on|count chain|scope/i);
-    await press(poll.locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    expect(outside).not.toMatch(/gate|standing|counted on|count chain|scope|undefined/i);
+    await expect(poll.locator('.efs-poll-choice a.efs-poll-label')).toHaveCount(0);
+    await expect(poll.locator('.efs-poll-choice .efs-poll-label')).toHaveText([
+      'Hot dogs',
+      'Hamburgers',
+    ]);
     const review = page.locator('wa-dialog.efs-poll-review');
+    await press(poll.locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
     await expect(review).toHaveAttribute('open', '');
+    await expect(review).not.toContainText('undefined');
     await press(review.locator('wa-button.efs-poll-send'));
     // Counted, read back, then what it did: a plain poll's choice only leads, said in words.
     const outcome = poll.locator('.efs-poll-outcome');
     await expect(outcome).toContainText('Your vote is counted.');
-    await expect(outcome.locator('.efs-poll-effect')).toHaveText(/ leads now\.\s*$/);
+    await expect(outcome.locator('.efs-poll-effect')).toHaveText(/Hamburgers\W* leads now\.\s*$/);
     // Beside the vote, the rules a Test poll's vote is under.
     await expect(poll.locator('.efs-poll-rules')).toHaveText(
       'Test poll: anyone can be let in; its votes are not people. Public. You can change or withdraw it.',
@@ -234,11 +223,103 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
       /^1 vote, \W*100\W*%$/,
     );
     await expect(poll.locator('.efs-poll-choice[data-index="1"] .efs-poll-yours')).toBeVisible();
-    await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
     await expect(poll.locator('.efs-poll-choice[data-index="1"] .efs-poll-leading')).toBeVisible();
     expect(sendRequests(chain)).toHaveLength(2);
     await page.screenshot({ path: test.info().outputPath('start-poll-voted.png') });
-    chain.step('Governance shows the poll; anvil #6 votes; one vote, theirs');
+    chain.step('Governance shows the text-only poll; anvil #6 votes for Hamburgers');
+    // Change the vote to Hot dogs: it leads now, the one vote moved.
+    await press(poll.locator('.efs-poll-choice[data-index="0"] wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await expect(review).not.toContainText('undefined');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(outcome.locator('.efs-poll-effect')).toHaveText(/Hot dogs\W* leads now\.\s*$/);
+    await expect(poll.locator('.efs-poll-choice[data-index="0"] .efs-poll-count')).toHaveText(
+      /^1 vote, \W*100\W*%$/,
+    );
+    await expect(poll.locator('.efs-poll-choice[data-index="0"] .efs-poll-yours')).toBeVisible();
+    await expect(poll.locator('.efs-poll-choice[data-index="1"] .efs-poll-count')).toHaveText(
+      /^0 votes, \W*0\W*%$/,
+    );
+    await expect(poll.locator('.efs-poll-leading')).toHaveCount(1);
+    expect(sendRequests(chain)).toHaveLength(3);
+    chain.step('anvil #6 changes the vote to Hot dogs: it leads, the vote moved');
+
+    // A second poll with a file linked to one choice only. Name: a question the SDK's name rule
+    // refuses leaves Name empty for the person; once they type one, the question no longer
+    // changes it.
+    await startPoll(page);
+    await expect(question).toBeFocused();
+    await page.keyboard.type('Soup/salad?');
+    await expect(name.locator('input')).toHaveValue('');
+    await name.locator('input').fill('lunch#');
+    await expect(form(page)).toContainText("A name can't use");
+    await name.locator('input').fill('lunch');
+    await question.locator('input').fill('Which file should we read first?');
+    await expect(name.locator('input')).toHaveValue('lunch');
+    await expect(form(page)).toContainText(/Saved here as\W+lunch\.poll\.json/);
+    // Choice 1: Link a file shows its picker, focused; a file picked, its words follow its name.
+    await press(choice(page, 1).locator('wa-button.efs-choice-link'));
+    const files = choice(page, 1).locator('wa-select.efs-choice-file');
+    await expect(files).toBeFocused();
+    await press(files);
+    const options = files.locator('wa-option');
+    const names = (await options.allTextContents()).map((s) => s.trim());
+    expect(names.length).toBeGreaterThanOrEqual(1);
+    await press(options.first());
+    await expect(options.first()).toBeHidden();
+    await expect(choice(page, 1).locator('wa-input.efs-choice-label input')).toHaveValue(
+      names[0] as string,
+    );
+    // The same file on choice 2 is refused, by name; Remove the file makes it its words again,
+    // and focus goes back to Link a file.
+    await press(choice(page, 2).locator('wa-button.efs-choice-link'));
+    await choose(
+      choice(page, 2).locator('wa-select.efs-choice-file'),
+      choice(page, 2).locator('wa-option').first(),
+    );
+    await expect(choice(page, 2)).toContainText('Another choice already stands for this file.');
+    await press(choice(page, 2).getByRole('button', { name: /^Remove the file\s+choice 2$/ }));
+    await expect(choice(page, 2).locator('wa-select.efs-choice-file')).toHaveCount(0);
+    await expect(choice(page, 2).locator('wa-button.efs-choice-link')).toBeFocused();
+    await choice(page, 2).locator('wa-input.efs-choice-label input').fill('Something else');
+    // A third choice, then removed; the second moved up by keyboard: focus stays on its row.
+    await press(form(page).locator('wa-button.efs-choice-add'));
+    await expect(choice(page, 3).locator('wa-input.efs-choice-label')).toBeFocused();
+    await press(choice(page, 3).locator('wa-button.efs-choice-remove'));
+    await expect(form(page).locator('.efs-poll-start-choice')).toHaveCount(2);
+    await choice(page, 2).locator('wa-button.efs-choice-up').focus();
+    await page.keyboard.press('Enter');
+    await expect(choice(page, 1).locator('wa-input.efs-choice-label input')).toHaveValue(
+      'Something else',
+    );
+    await expect(choice(page, 1).locator('wa-button.efs-choice-down')).toBeFocused();
+    await choice(page, 2).locator('wa-input.efs-choice-label input').fill('Start here');
+    chain.step('A linked file on one choice: a repeat refused, the link removed, moved up');
+
+    // Review: the linked choice names its file, the other is its words.
+    await press(form(page).locator('wa-button.efs-poll-start-review'));
+    await expect(form(page)).not.toHaveAttribute('open');
+    await expect(dialog(page)).toHaveAttribute('open', '');
+    await expect(dialog(page)).toContainText(/Saves the poll\W+lunch\.poll\.json\W+in\W+Root/);
+    await expect(dialog(page).locator('.efs-poll-start-question')).toHaveText(
+      'Which file should we read first?',
+    );
+    await expect(reviewed).toHaveCount(2);
+    await expect(reviewed.nth(0)).toHaveText('Something else');
+    await expect(reviewed.nth(1)).toContainText(/Start here\W+\(the file \W*\S+/);
+    await expect(dialog(page).locator('.efs-poll-start-who')).toContainText('Test');
+    await press(send(page));
+    await expect(dialog(page)).not.toHaveAttribute('open');
+    await expect(row(page, 'lunch.poll.json')).toBeVisible();
+    expect(sendRequests(chain)).toHaveLength(4);
+    // Selected: the linked choice is a link to its file, the other is words.
+    await press(row(page, 'lunch.poll.json').locator(OPEN));
+    const lunch = selectedPoll(page).filter({ hasText: 'Which file should we read first?' });
+    await expect(lunch.locator('.efs-poll-choice[data-index="1"] a.efs-poll-label')).toHaveText(
+      'Start here',
+    );
+    await expect(lunch.locator('.efs-poll-choice[data-index="0"] a.efs-poll-label')).toHaveCount(0);
+    chain.step('Review and Governance: the linked choice names its file; one approval');
 
     // Two Markdown pages at the root (from Node, as #6), then its front-page poll from the form.
     const text = (body: string) => new TextEncoder().encode(body);
@@ -276,6 +357,21 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     chain.step('#6 writes welcome.md and start-here.md at the root, from Node');
 
     await startPoll(page);
+    // Two pages now: "What it decides" shows, after the choices, Nothing by default.
+    const decides = form(page).locator('wa-radio-group.efs-poll-start-decides');
+    await expect(decides).toHaveJSProperty('value', 'nothing');
+    const order = await form(page).evaluate((f) =>
+      [
+        '.efs-poll-start-question',
+        '.efs-poll-start-choices',
+        '.efs-poll-start-decides',
+        '.efs-poll-start-name',
+      ].map((sel) => {
+        const all = [...f.querySelectorAll('*')];
+        return all.indexOf(f.querySelector(sel) as Element);
+      }),
+    );
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     await press(form(page).locator('wa-radio.efs-poll-start-decides-front'));
     await expect(decides).toHaveJSProperty('value', 'front-page');
     // Its name is the setting's own, said as a fact; no name field.
@@ -315,7 +411,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(row(page, 'wiki.poll.json')).toBeVisible();
-    expect(sendRequests(chain)).toHaveLength(3);
+    expect(sendRequests(chain)).toHaveLength(5);
     chain.step('Review says what it decides; one approval; wiki.poll.json is listed');
 
     // With no votes the first choice leads: the Wiki shows it in the README's place, its one line
@@ -332,13 +428,10 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     await expect(
       selectedPoll(page).filter({ hasText: 'Which page should greet visitors?' }),
     ).toContainText(/No votes yet: the first listed applies \(\W*\S+\W*\)\./);
-    // A second front-page poll isn't offered here.
+    // A second front-page poll isn't offered here: nothing else to put to a vote, so no group.
     await startPoll(page);
-    await expect(form(page).locator('wa-radio.efs-poll-start-decides-front')).toHaveAttribute(
-      'disabled',
-      '',
-    );
-    await expect(form(page).locator('.efs-poll-start-front-why')).toContainText('already');
+    await expect(form(page).locator('wa-radio-group.efs-poll-start-decides')).toHaveCount(0);
+    await expect(form(page).locator('.efs-poll-start-front-why')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(form(page)).not.toHaveAttribute('open');
     await chain.idle(500);
@@ -355,12 +448,12 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
       await press(dataTab);
       await expect(dataTab).toHaveAttribute('aria-selected', 'true');
       await startPoll(page);
-      await press(form(page).locator('wa-radio.efs-poll-start-decides-nothing'));
       const panel = await form(page).locator('wa-input.efs-poll-start-question').boundingBox();
       expect((panel?.x ?? -1) >= 0 && (panel?.x ?? 0) + (panel?.width ?? 0) <= width).toBe(true);
       for (const field of [
         form(page).locator('wa-input.efs-poll-start-name'),
-        choice(page, 1).locator('wa-select.efs-choice-file'),
+        choice(page, 1).locator('wa-input.efs-choice-label'),
+        choice(page, 1).locator('wa-button.efs-choice-link'),
         form(page).locator('wa-button.efs-poll-start-review'),
       ]) {
         await field.scrollIntoViewIfNeeded();

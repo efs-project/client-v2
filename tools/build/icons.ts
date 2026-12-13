@@ -43,6 +43,8 @@ export const APP_ICONS = [
   'hard-drive',
   'house',
   'image',
+  'link',
+  'link-slash',
   'list',
   'music',
   'network-wired',

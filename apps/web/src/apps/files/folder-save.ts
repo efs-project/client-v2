@@ -3197,7 +3197,13 @@ export class EfsFolderSave extends EfsElement {
           <ol class="efs-poll-start-choices">
             ${p.choices.map(
               (c) =>
-                html`<li>${t('files.pollStart.review.choice', { label: c.label, file: c.file })}</li>`,
+                html`<li>
+                  ${
+                    c.file === undefined
+                      ? html`<span translate="no" dir="auto">${c.label}</span>`
+                      : t('files.pollStart.review.choice', { label: c.label, file: c.file })
+                  }
+                </li>`,
             )}
           </ol>
         </dd>

@@ -2,6 +2,11 @@
 // count through, what the form's fields say, and the poll file it makes. Pure: the SDK's lists,
 // its poll check and its name check are handed in, so every rule here is tested without a chain.
 //
+// A poll's choice is its words (James 2026-12-12: "can't just make an opinion poll? It needs a
+// file?"). The format lets a choice also name a revision, its `target` (the SDK's PollChoice:
+// "Absent: the choice is its label and nothing else"); here a choice names one only when the
+// person links a file to it, or when the poll decides the front page (then each choice is a page).
+//
 // Nothing here is a protocol rule of its own (rule 4):
 // - The gates are the SDK's (KNOWN_COUNTERS and KNOWN_GATES for the chain), or, on a local test
 //   chain, the config's `devTestPoll`: the files network's, and each local count network's (the SDK
@@ -159,9 +164,9 @@ export interface ChoiceFile {
 }
 
 /**
- * The files a choice can stand for: the folder's file entries as listed (the place Lens), each by
- * the revision it shows now. A poll's choices are revisions (the format's: a file's HEAD could move
- * after people vote), so each is the version on screen when the poll is started.
+ * The files a choice can be linked to: the folder's file entries as listed (the place Lens), each
+ * by the revision it shows now. A linked choice names a revision (the format's: a file's HEAD could
+ * move after people vote), so it is the version on screen when the poll is started.
  */
 export function choiceFiles(rows: readonly FolderRow[]): readonly ChoiceFile[] {
   return rows.flatMap((r) =>
@@ -183,7 +188,8 @@ export type StartDecides = 'nothing' | 'front-page';
 /**
  * Whether the form can start this folder's front-page poll: `ok`; `exists` when the folder already
  * shows one (one entry per name: a second would only hide behind it, or hide it); `fewPages` when
- * it has fewer than two pages to choose between.
+ * it has fewer than two pages to choose between. Only `ok` shows "What it decides" at all (PM
+ * 2026-12-12): with nothing else to put to a vote, the form asks nothing about it.
  */
 export function frontPageOffer(
   files: readonly ChoiceFile[],
@@ -205,7 +211,12 @@ export interface DraftChoice {
   /** Stable for the form (keyed rows, focus), never written. */
   readonly id: number;
   readonly label: string;
-  /** The revision it stands for (ChoiceFile.revision), once picked. */
+  /**
+   * The person asked to link a file to it ("Link a file"): its file picker shows. A front-page
+   * poll's choices always show theirs (each is a page).
+   */
+  readonly linked: boolean;
+  /** The revision it stands for (ChoiceFile.revision), once picked; none: its words alone. */
   readonly target: string | undefined;
 }
 
@@ -214,6 +225,11 @@ export interface PollDraft {
   readonly decides: StartDecides;
   /** The poll's name, without `.poll.json` (a question's; a front-page poll's is fixed). */
   readonly name: string;
+  /**
+   * The person typed in Name: from then on it is theirs, and the question no longer fills it
+   * (nameFromQuestion).
+   */
+  readonly nameEdited: boolean;
   readonly question: string;
   readonly choices: readonly DraftChoice[];
   /** The gate picked (StartGate.key). */
@@ -316,28 +332,44 @@ export interface CheckInput {
   readonly pages?: ReadonlySet<string>;
 }
 
+/** What's wrong with a plain poll's name (without `.poll.json`), if anything. */
+function nameProblem(stem: string, checkName: (name: string) => NameCheck): MessageId | undefined {
+  if (stem === '') return 'files.pollStart.name.required';
+  // The view poll's name is the folder's look poll (themes.md), which this form doesn't start.
+  if (pollFileName(stem) === VIEW_POLL) return 'files.pollStart.name.view';
+  // The wiki poll's is its front-page poll: started by choosing that, with pages for choices.
+  if (pollFileName(stem) === WIKI_POLL) return 'files.pollStart.name.wiki';
+  // The SDK's own rule on the file's name (files-name/3 admits spaces at either end since
+  // sdk-v2 fcf5779, so the typed part needs no check of its own).
+  const check = checkName(pollFileName(stem));
+  if (check.status === 'INVALID') return nameRuleMessage(check.rule);
+  if (check.status !== 'VALID') return 'files.name.rule.character';
+  return undefined;
+}
+
+/**
+ * The name the question fills in while the person hasn't typed one (PM 2026-12-12): the question
+ * as typed, without the spaces around it and a trailing question mark. Only a name the form would
+ * take (the SDK's checkName, and not a setting poll's own name); else empty, for the person.
+ */
+export function nameFromQuestion(question: string, checkName: (name: string) => NameCheck): string {
+  const stem = question
+    .trim()
+    .replace(/[?？]+$/u, '')
+    .trim();
+  return stem !== '' && nameProblem(stem, checkName) === undefined ? stem : '';
+}
+
 /**
  * Checks a draft field by field. Empty fields say they're needed; a field the SDK refuses says
- * it's too long for a poll (the format's limits are the SDK's: none is copied here). A choice must
- * stand for a file, and two can't stand for the same one (the format refuses a repeated target).
+ * it's too long for a poll (the format's limits are the SDK's: none is copied here). A choice is
+ * its words; a file is needed only when the poll decides the front page (a page each), and two
+ * choices can't stand for the same one (the format refuses a repeated target).
  */
 export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
-  const stem = draft.name;
-  let name: MessageId | undefined;
   // A front-page poll's name is the setting's own: nothing to check.
-  if (draft.decides === 'front-page') name = undefined;
-  else if (stem === '') name = 'files.pollStart.name.required';
-  // The view poll's name is the folder's look poll (themes.md), which this form doesn't start.
-  else if (pollFileName(stem) === VIEW_POLL) name = 'files.pollStart.name.view';
-  // The wiki poll's is its front-page poll: started by choosing that, with pages for choices.
-  else if (pollFileName(stem) === WIKI_POLL) name = 'files.pollStart.name.wiki';
-  else {
-    // The SDK's own rule on the file's name (files-name/3 admits spaces at either end since
-    // sdk-v2 fcf5779, so the typed part needs no check of its own).
-    const check = input.checkName(pollFileName(stem));
-    if (check.status === 'INVALID') name = nameRuleMessage(check.rule);
-    else if (check.status !== 'VALID') name = 'files.name.rule.character';
-  }
+  const name: MessageId | undefined =
+    draft.decides === 'front-page' ? undefined : nameProblem(draft.name, input.checkName);
   const q = clean(draft.question);
   const question: MessageId | undefined =
     q === ''
@@ -364,7 +396,8 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
   });
   const seen = new Set<string>();
   const targets = draft.choices.map((c): MessageId | undefined => {
-    if (!c.target) return 'files.pollStart.choice.fileRequired';
+    if (!c.target)
+      return draft.decides === 'front-page' ? 'files.pollStart.choice.pageRequired' : undefined;
     if (draft.decides === 'front-page' && input.pages && !input.pages.has(c.target))
       return 'files.pollStart.choice.notPage';
     if (seen.has(c.target)) return 'files.pollStart.choice.fileRepeated';
@@ -388,10 +421,7 @@ export function checkDraft(draft: PollDraft, input: CheckInput): DraftCheck {
       standIn(
         {
           question: q,
-          choices: draft.choices.map((c) => ({
-            label: clean(c.label),
-            target: c.target as NonNullable<PollChoice['target']>,
-          })),
+          choices: draft.choices.map((c) => pollChoice(c)),
         },
         input.count,
       ),
@@ -406,11 +436,22 @@ export interface PollShown {
   /** What it decides, when it decides something (the front page). */
   readonly decides?: 'front-page';
   readonly question: string;
-  /** Each choice's words and the name of the file it stands for, in order. */
-  readonly choices: readonly { readonly label: string; readonly file: string }[];
+  /** Each choice's words and, when it is linked to one, the name of its file, in order. */
+  readonly choices: readonly { readonly label: string; readonly file?: string }[];
   readonly who: { readonly id: MessageId; readonly values: Readonly<Record<string, string>> };
   /** The count network's name, when the votes are counted on another network. */
   readonly countedOn?: string;
+}
+
+/**
+ * A draft choice as the poll writes it: its words, and its file's revision only when it is linked
+ * to one. A choice with no file is `{ label }` alone (the format's text-only choice).
+ */
+function pollChoice(c: DraftChoice): PollChoice {
+  const label = clean(c.label);
+  return c.target === undefined
+    ? { label }
+    : { label, target: c.target as NonNullable<PollChoice['target']> };
 }
 
 /** The poll a checked draft makes, counted through `gate` in `scope`. */
@@ -418,20 +459,17 @@ export function draftPoll(draft: PollDraft, gate: StartGate, scope: string): Pol
   return {
     format: 'efs-poll/1',
     question: clean(draft.question),
-    choices: draft.choices.map((c) => ({
-      label: clean(c.label),
-      target: c.target as NonNullable<PollChoice['target']>,
-    })),
+    choices: draft.choices.map((c) => pollChoice(c)),
     count: draftCount(gate, scope),
   };
 }
 
 /**
- * How many choices the form allows: the SDK's ceiling (MAX_CHOICES), and no more than the files
- * there are to stand for (two choices can't stand for one file).
+ * How many choices the form allows: the SDK's ceiling (MAX_CHOICES); for a front-page poll, no
+ * more than the folder's pages too (each choice is a page of its own).
  */
-export function choiceCeiling(maxChoices: number, files: number): number {
-  return Math.min(maxChoices, files);
+export function choiceCeiling(maxChoices: number, decides: StartDecides, pages: number): number {
+  return decides === 'front-page' ? Math.min(maxChoices, pages) : maxChoices;
 }
 
 /** The draft with choice `index` moved by `by` (−1 up, +1 down); unchanged at either end. */
