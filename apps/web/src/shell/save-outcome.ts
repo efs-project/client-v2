@@ -148,8 +148,8 @@ export type SaveOutcome =
     }
   /**
    * The save's record doesn't match what it recorded (EfsFault INVARIANT, sdk-v2 a03ba84):
-   * corrupted, or written by another version. Nothing was sent; never offered again (no retry
-   * loop).
+   * corrupted, or written by another version. This attempt sent nothing (parts sent before it, on
+   * a resume, stay sent: never "nothing was sent"); never offered again (no retry loop).
    */
   | { readonly kind: 'damaged' }
   /**
@@ -167,10 +167,13 @@ export type SaveOutcome =
   /**
    * Not sent: an earlier attempt of this journal holds the ledger nonce this save would use
    * (NONCE_IN_FLIGHT, sdk-v2 3d1b08f + 99463f3), so only one of the two could land. `holder` is the
-   * SDK's: `unanswered` when its wallet request was never answered (a hidden prompt, a reload
-   * mid-prompt), so the wallet may still send it: "reject the earlier request in your wallet", and
-   * only then Send anyway (`passHold`). Otherwise ("pending": no receipt yet; "unchecked": its
-   * receipt couldn't be read) this one waits for it and goes again by the person's press.
+   * SDK's: `unanswered` when no answer from its wallet request was recorded (a hidden prompt, a
+   * reload mid-prompt, or a hash the journal lost): the request may still be open, or the wallet may
+   * already have sent it. So: check the wallet's activity, reject any request still open, and Send
+   * anyway (`passHold`) only if the earlier one wasn't sent, since otherwise it can cost a second
+   * fee (SDK owner, 2026-12-13). Otherwise ("pending": no receipt yet; "unchecked": its receipt
+   * couldn't be read) this one waits for it and goes again by the person's press. Every case says
+   * this save wasn't sent, never "nothing was sent": the earlier one may have been.
    */
   | {
       readonly kind: 'nonce-held';

@@ -470,7 +470,7 @@ export class EfsSavesBanner extends EfsElement {
       return next;
     } catch (error) {
       console.error(error);
-      // A damaged record: nothing was sent, and the same record can't go: Discard only.
+      // A damaged record: this attempt sent nothing, and the same record can't go: Discard only.
       const thrown = thrownOutcome(error);
       if (thrown.kind === 'again' && thrown.outcome.kind === 'damaged') {
         const id = p.sequenceId.toLowerCase();

@@ -753,7 +753,8 @@ describe('saveOutcome', () => {
     });
     expect(saveMessage({ kind: 'damaged' })).toBe('save.damaged');
     expect(saveAction({ kind: 'damaged' })).toBeUndefined();
-    expect(en['save.damaged']).toBe("This save's record is damaged. Nothing was sent.");
+    // A resume can be damaged after parts went out: this attempt sent nothing, never "nothing was sent".
+    expect(en['save.damaged']).toBe("This save's record is damaged, so it wasn't sent this time.");
     // INVARIANT, details or not, is no longer read as damaged: "not sent" when proven so.
     const invariant = new EfsFault('INVARIANT', 'unexpected error: boom', {
       details: { sequenceId: id },
@@ -825,7 +826,7 @@ describe('the double-send hold (NONCE_IN_FLIGHT)', () => {
     expect(Object.keys(GENERIC_STOP_CODES)).not.toContain('NONCE_IN_FLIGHT');
   });
 
-  it('unanswered: "reject the earlier request in your wallet", and Send anyway names the holder', () => {
+  it('unanswered: maybe open, maybe already sent; check the wallet, and Send anyway names the holder', () => {
     const o = saveOutcome(p({ reason: unanswered as never }));
     expect(o).toEqual({
       kind: 'nonce-held',
@@ -834,9 +835,20 @@ describe('the double-send hold (NONCE_IN_FLIGHT)', () => {
       holder: unanswered.nonceHolder,
     });
     expect(saveMessage(o)).toBe('save.nonceUnanswered');
-    expect(en['save.nonceUnanswered']).toContain('Reject the earlier request in your wallet');
-    expect(en['save.nonceUnanswered']).toContain('Send anyway');
-    expect(en['save.nonceUnanswered']).toContain('Nothing was sent.');
+    // No recorded hash is not a prompt still open: the wallet may already have sent it (SDK owner,
+    // 2026-12-13). Check the wallet's activity, reject what's open; Send anyway can cost a second fee.
+    // "This save wasn't sent", never "Nothing was sent": the earlier one may have been.
+    for (const id of ['save.nonceUnanswered', 'save.nonceUnansweredPart'] as const) {
+      expect(en[id]).toContain('or your wallet may already have sent it');
+      expect(en[id]).toContain(
+        "Check your wallet's activity and reject any request still open there.",
+      );
+      expect(en[id]).toContain('Send anyway');
+      expect(en[id]).toContain('can cost a second fee');
+      expect(en[id]).not.toMatch(/nothing was sent|still waiting in your wallet/i);
+    }
+    expect(en['save.nonceUnanswered']).toContain("This save wasn't sent.");
+    expect(en['save.nonceUnansweredPart']).toContain("The rest of this one wasn't sent.");
     // Send anyway is offered only here, and passes the holder's planId (passHold).
     expect(saveAction(o)).toBe('send-anyway');
     expect(nonceShown(o, [])).toEqual({ passHold: holderPlan, listed: false });
@@ -858,6 +870,11 @@ describe('the double-send hold (NONCE_IN_FLIGHT)', () => {
     expect(saveMessage(o)).toBe('save.nonceWaiting');
     expect(en['save.nonceWaiting']).toContain('this one waits for it');
     expect(en['save.nonceWaiting']).not.toMatch(/reject|anyway/i);
+    // The earlier save was sent: only this one wasn't.
+    for (const id of ['save.nonceWaiting', 'save.nonceUnchecked'] as const) {
+      expect(en[id]).toContain("This one wasn't sent.");
+      expect(en[id]).not.toMatch(/nothing was sent/i);
+    }
     // Sent again by the person's press (the SDK holds it again while the earlier one is pending).
     expect(saveAction(o)).toBe('retry');
     expect(nonceShown(o, [holder])).toEqual({ listed: true });
