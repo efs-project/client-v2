@@ -6,8 +6,9 @@
 // (a) the earlier save's wallet request is never answered (holdNextSend) and its tab is closed, so
 //     the request is left open in the wallet with nothing waiting on it (while that tab is open its
 //     send holds the account's lock, and another tab's save is BUSY, "Another tab is saving"): the
-//     second save says "reject the earlier request in your wallet" and offers Send anyway, which
-//     re-sends with passHold. It lands; the earlier request, answered later, is refused and nothing
+//     second save says the earlier request may still be open or may already have been sent, "This
+//     save wasn't sent", to check the wallet's activity and reject any request still open, and that
+//     Send anyway can cost a second fee; it offers Send anyway, which re-sends with passHold. It lands; the earlier request, answered later, is refused and nothing
 //     of it is sent.
 // (b) the earlier save was sent and is pending (automine off): the second save says it waits for
 //     the earlier one, with no Send anyway; once the earlier one is mined, Send again lands it.
@@ -23,7 +24,8 @@ import { press } from './press.ts';
 test.skip(CHAIN_MODE !== 'live', 'live only: no transcripts are recorded for these cases');
 test.skip(({ browserName }) => browserName !== 'chromium', 'the live chain runs in Chromium only');
 
-const UNANSWERED = /still waiting in your wallet.*Reject the earlier request in your wallet/;
+const UNANSWERED =
+  /may still be waiting there, or your wallet may already have sent it.*Check your wallet's activity and reject any request still open there.*can cost a second fee/;
 const WAITING = /still on its way to the network, and this one waits for it/;
 
 test('an earlier save left unanswered in the wallet: reject it there, then Send anyway lands this one', async ({
@@ -50,7 +52,8 @@ test('an earlier save left unanswered in the wallet: reject it there, then Send 
     await press(send(two));
     const note = dialog(two).locator('.efs-review-not-sent');
     await expect(note).toContainText(UNANSWERED);
-    await expect(note).toContainText('Nothing was sent.');
+    await expect(note).toContainText("This save wasn't sent.");
+    await expect(note).not.toContainText('Nothing was sent');
     await expect(send(two)).toContainText('Send anyway');
     expect(chain.broadcasts, 'the held save sent nothing').toHaveLength(0);
     chain.step('Tab 2: New folder, Send: held (NONCE_IN_FLIGHT, unanswered); Send anyway offered');
