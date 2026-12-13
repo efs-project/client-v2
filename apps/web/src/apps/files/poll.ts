@@ -63,10 +63,14 @@ import { choicesView } from './poll-choices.ts';
 import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import {
   askedBy,
+  type Ballot,
   type BiomapperModule,
+  ballotOf,
   basisForCount,
   countedOn,
   countNetworkName,
+  countsKnown,
+  currentForVote,
   type Elsewhere,
   elsewhereOf,
   gateCopy,
@@ -84,6 +88,7 @@ import {
   rulesLine,
   type SendOutcome,
   type SettingOutcome,
+  sameBallot,
   sameOutcome,
   sendOutcome,
   sendsWherePlanned,
@@ -107,6 +112,8 @@ interface Planned {
   readonly result: Extract<VotePlanResult, { status: 'PLANNED' }>;
   /** The poll's subject the plan is for. */
   readonly subject: string;
+  /** The ballot the person reviewed: checked again against a fresh read before the wallet. */
+  readonly ballot: Ballot;
   readonly elsewhere: Elsewhere | undefined;
 }
 
@@ -584,12 +591,19 @@ export class EfsFilesPoll extends EfsElement {
       return;
     }
     if (next?.phase !== 'shown' || next.result.status !== 'PRESENT') {
-      // Keep the poll, its winner and any message shown; only the first read says "unavailable".
       if (why === 'check') this.#recheck.set('failed');
+      // Another ballot, its counts unknown: never shown as the one before (nextOutcome).
+      if (next?.phase === 'shown' && !sameBallot(ballotOf(next.poll), ballotOf(v.poll))) {
+        this.#settle(next);
+        return;
+      }
       // Back on the page, a setting poll follows its rule (nextOutcome): a failure for now keeps
       // the winner and says so; a read that says something else replaces it.
-      else if (this.decides !== undefined)
+      if (why === 'return' && this.decides !== undefined)
         this.#settle(next ?? { phase: 'unavailable', status: 'UNKNOWN' });
+      // Otherwise the poll and any message stay shown (only the first read says "unavailable"),
+      // marked stale, a plain poll too: what it shows can't be voted on until a read succeeds.
+      else this.#stale.set(true);
       return;
     }
     const after = next.result.voter?.eligibility;
@@ -633,18 +647,19 @@ export class EfsFilesPoll extends EfsElement {
     if (
       previous.phase === 'shown' &&
       view.phase === 'shown' &&
-      (previous.poll.pollId !== view.poll.pollId ||
-        previous.poll.countChain.chainId !== view.poll.countChain.chainId)
+      !sameBallot(ballotOf(previous.poll), ballotOf(view.poll))
     ) {
-      // A new revision at this file is not necessarily the same ballot.
+      // Another ballot (a new revision at this file, another poll id, count chain or counter):
+      // nothing reviewed, confirmed or said for the one before carries over to it.
       this.#sending?.abort();
       this.#sending = undefined;
       this.#confirmed = undefined;
       this.#setAction({ phase: 'idle' });
     }
-    // Only a setting poll keeps its winner (a plain poll decides nothing): it says a failure.
+    // Only a setting poll keeps its winner (a plain poll decides nothing): it says a failure. It
+    // keeps it only for the same ballot as the one shown (nextOutcome).
     const last = this.decides !== undefined ? this.#outcome : undefined;
-    const next = nextOutcome(last, view, () => void this.#read(), this.decides);
+    const next = nextOutcome(last, view, () => void this.#read(), this.decides, previous);
     this.#stale.set(next.kept);
     if (!next.kept) this.#view.set(view);
     // The Selected item's heading reads the question through the place's shared read: a poll its
@@ -686,21 +701,27 @@ export class EfsFilesPoll extends EfsElement {
     choice: number | 'retract',
     trigger?: EventTarget | null,
   ): Promise<void> {
+    const counted = this.counts !== undefined;
+    const locked = this.#isLocked();
+    const acting = this.#acting();
+    if (!counted || locked || acting) return;
+    const current = this.#view.get();
+    if (current.phase !== 'shown' || current.poll !== poll) return;
+    // What is shown is kept from a read that failed, or its counts couldn't be read: no vote is
+    // planned from it. The person refreshes first.
     if (
       !maySendVote({
-        counted: this.counts !== undefined,
-        locked: this.#isLocked(),
-        acting: this.#acting(),
+        counted,
+        locked,
+        acting,
+        stale: this.#stale.get(),
+        countsKnown: countsKnown(current.result),
       })
-    )
+    ) {
+      this.#setAction({ phase: 'said', message: 'files.poll.refreshToVote', variant: 'warning' });
       return;
-    const current = this.#view.get();
-    if (
-      current.phase !== 'shown' ||
-      current.poll !== poll ||
-      !voterFor(current.result, this.#voter())
-    )
-      return;
+    }
+    if (!voterFor(current.result, this.#voter())) return;
     this.#trigger = trigger instanceof HTMLElement ? trigger : undefined;
     const elsewhere = this.#shownElsewhere();
     const subject = this.file?.subject;
@@ -739,13 +760,33 @@ export class EfsFilesPoll extends EfsElement {
         return;
       }
       switch (r.status) {
-        case 'PLANNED':
+        case 'PLANNED': {
+          // The review opens only for the ballot still shown, as the plan read it.
+          const ballot = ballotOf(poll);
+          if (
+            !currentForVote({
+              ballot,
+              plan: r.plan,
+              previous: r.review.previous,
+              view: this.#view.get(),
+              stale: this.#stale.get(),
+              voter: this.#voter(),
+            })
+          ) {
+            this.#setAction({
+              phase: 'said',
+              message: 'files.poll.refreshToVote',
+              variant: 'warning',
+            });
+            return;
+          }
           this.#setAction(
             reviewWhat(r)
-              ? { phase: 'review', planned: { result: r, subject, elsewhere } }
+              ? { phase: 'review', planned: { result: r, subject, ballot, elsewhere } }
               : { phase: 'said', message: 'files.poll.planUnknown', variant: 'neutral' },
           );
           return;
+        }
         case 'UNCHANGED':
           this.#setAction({
             phase: 'said',
@@ -854,6 +895,45 @@ export class EfsFilesPoll extends EfsElement {
     if (pending.has(key)) {
       this.#setAction({ phase: 'idle' });
       await this.#read();
+      return;
+    }
+    // Immediately before the wallet, page state only: the place read again, and the vote goes only
+    // if it still shows the reviewed ballot, counted, for this account, its vote unchanged since the
+    // review (currentForVote). Else the fresh read is shown and the person refreshes to vote. That
+    // the call, estimate, gate and fee still match the poll the review was planned from is the
+    // SDK's (planVote's one snapshot, sendVote's unchanged call: sdk-v2 fe3d241), not checked here.
+    const checking = { phase: 'planning' } as const;
+    this.#setAction(checking);
+    const check = new AbortController();
+    this.#sending = check;
+    let fresh: PollView;
+    try {
+      const file = this.file;
+      fresh = file
+        ? await this.#fetch(efs, file, check.signal)
+        : { phase: 'unavailable', status: 'UNKNOWN' };
+    } catch (error) {
+      if (!check.signal.aborted) console.error(error);
+      fresh = { phase: 'unavailable', status: 'UNKNOWN' };
+    }
+    if (this.#sending === check) this.#sending = undefined;
+    if (check.signal.aborted || !still() || this.#action.get() !== checking) return;
+    if (
+      pending.has(key) ||
+      !currentForVote({
+        ballot: planned.ballot,
+        plan,
+        previous: result.review.previous,
+        view: fresh,
+        stale: false,
+        voter: this.#voter(),
+      })
+    ) {
+      if (fresh.phase === 'shown') this.#settle(fresh);
+      else this.#stale.set(true);
+      this.#setAction({ phase: 'said', message: 'files.poll.refreshToVote', variant: 'warning' });
+      await this.updateComplete;
+      this.#refocus();
       return;
     }
     // The leader as the person saw it when they sent: what the vote did is said against it.
@@ -1467,7 +1547,19 @@ export class EfsFilesPoll extends EfsElement {
                     >${t('files.poll.checkAgain')}</wa-button
                   >
                 </div>`
-              : nothing
+              : action.phase === 'said' && action.message === 'files.poll.refreshToVote'
+                ? html`<div class="wa-cluster wa-gap-xs">
+                    <wa-button
+                      size="s"
+                      class="efs-poll-refresh"
+                      @click=${() => {
+                        this.#setAction({ phase: 'idle' });
+                        void this.#read();
+                      }}
+                      >${t('files.poll.refresh')}</wa-button
+                    >
+                  </div>`
+                : nothing
           }
         </div>
       </wa-callout>
