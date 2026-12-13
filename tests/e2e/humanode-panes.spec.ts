@@ -1680,8 +1680,9 @@ test('a vote seen counted above the head of a test network: the reset is said, a
 });
 
 // The wallet refuses a change of a vote this browser saw counted: the change's attempt had taken
-// over the counted record, carrying its block (`after`); its NOT_SENT writes counted(N) back rather
-// than deleting, so the browser never forgets the counted vote (a lagging tab still can't take
+// over the counted record, carrying it whole (`after`); its NOT_SENT puts that record back exactly
+// as it was (its own id, choice, hash and block) rather than deleting, so the browser never forgets
+// the counted vote (a lagging tab still can't take
 // below N: vote-claim.test.ts). Voting stays offered.
 test('a change of a counted vote that the wallet refuses: the record is counted at the same block again, Vote offered', async ({
   page,
@@ -1723,9 +1724,7 @@ test('a change of a counted vote that the wallet refuses: the record is counted 
       'Not sent. Nothing was paid.',
     );
     await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
-    await expect
-      .poll(async () => (await storedClaims(page))[key as string])
-      .toMatchObject({ status: 'counted', counted: first?.counted });
+    await expect.poll(async () => (await storedClaims(page))[key as string]).toEqual(first);
     await expect(lookPoll(page).locator('wa-button.efs-poll-vote:not([disabled])')).not.toHaveCount(
       0,
     );

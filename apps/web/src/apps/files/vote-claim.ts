@@ -75,12 +75,14 @@ export interface VoteClaim {
    */
   readonly floor: string;
   /**
-   * The block (decimal) of the counted record this attempt took over, if it took over one: the
-   * newest thing this browser knew of the voter's vote. Kept by marks; the wallet's NOT_SENT or
-   * REVERTED writes counted(after) back instead of deleting (cleared), so the browser never forgets
-   * it; settling keeps the larger of it and the new block. Only the person's recovery drops it.
+   * The counted record this attempt took over, if it took over one, exactly as it was stored: the
+   * newest thing this browser knew of the voter's vote. Kept by marks. When the attempt comes to
+   * nothing (the wallet's NOT_SENT or REVERTED, a take abandoned before the wallet, or the person's
+   * "Allow another vote") it is written back unchanged instead of deleting (cleared), so the browser
+   * never forgets it and no field states a vote that never happened. Settling this attempt writes its
+   * own fields, counted at the larger of this record's block and its own.
    */
-  readonly after?: string;
+  readonly after?: CountedClaim;
 }
 
 /**
@@ -280,9 +282,9 @@ function parseClaim(value: unknown): StoredClaim | undefined {
     (c.status === 'counted'
       ? typeof c.counted !== 'string' || !/^\d+$/.test(c.counted)
       : c.counted !== undefined) ||
-    // `after` only on asked or sent, only a decimal block.
+    // `after` only on asked or sent, and only a readable counted record (this same parser).
     (c.after !== undefined &&
-      (c.status === 'counted' || typeof c.after !== 'string' || !/^\d+$/.test(c.after))) ||
+      (c.status === 'counted' || parseClaim(c.after)?.status !== 'counted')) ||
     (c.hash !== undefined && typeof c.hash !== 'string') ||
     !choiceOk ||
     typeof c.floor !== 'string' ||
@@ -297,13 +299,14 @@ function parseClaim(value: unknown): StoredClaim | undefined {
     choice: c.choice as number | 'retract',
     floor: c.floor,
   } as const;
-  return c.status === 'counted'
-    ? { ...base, status: 'counted', counted: c.counted as string }
-    : {
-        ...base,
-        status: c.status,
-        ...(typeof c.after === 'string' ? { after: c.after } : {}),
-      };
+  // A counted record is kept as it was read (its own key order, anything else it holds), so a record
+  // taken over and written back is the same bytes (cleared).
+  if (c.status === 'counted') return c as unknown as CountedClaim;
+  return {
+    ...base,
+    status: c.status,
+    ...(c.after !== undefined ? { after: parseClaim(c.after) as CountedClaim } : {}),
+  };
 }
 
 /** One stored record (undefined: none), as a claim state. */
@@ -342,7 +345,7 @@ export function mayTake(state: ClaimState, basis: bigint | undefined): 'take' | 
 export function settled(state: ClaimState, id: string, block: bigint): CountedClaim | undefined {
   if (state.kind === 'held' && state.claim.id === id) {
     const { after, ...claim } = state.claim;
-    const at = after !== undefined && BigInt(after) > block ? BigInt(after) : block;
+    const at = after !== undefined && BigInt(after.counted) > block ? BigInt(after.counted) : block;
     return { ...claim, status: 'counted', counted: at.toString() };
   }
   if (state.kind === 'counted' && state.claim.id === id && BigInt(state.claim.counted) < block)
@@ -360,11 +363,10 @@ export function mayMark(state: ClaimState, id: string, next: VoteClaim): boolean
   return state.claim.hash === undefined || next.hash === state.claim.hash;
 }
 
-/** What a take writes over `state`: the claim, carrying the block of a counted record it replaces. */
+/** What a take writes over `state`: the claim, carrying the counted record it replaces, whole. */
 export function takenOver(state: ClaimState, claim: VoteClaim): VoteClaim {
-  if (state.kind !== 'counted') return claim;
   const { after: _, ...rest } = claim;
-  return { ...rest, after: state.claim.counted };
+  return state.kind === 'counted' ? { ...rest, after: state.claim } : rest;
 }
 
 /** What a mark writes over `state` (mayMark passed): `next`, with the stored `after` kept as it is. */
@@ -375,21 +377,20 @@ export function marked(state: ClaimState, next: VoteClaim): VoteClaim {
 }
 
 /**
- * What a clear of `target` writes over `state`, or undefined (refused: not that entry). The person's
- * recovery (an entry as shown, or exact bytes) deletes outright. An attempt's automatic clear (by its
- * id: the wallet's NOT_SENT or REVERTED, or a take abandoned before the wallet) deletes it unless it
- * took over a counted record: then it writes that record back, counted at `after`, keeping this
- * attempt's id (so a later settle by the same id still keeps the larger block) and its other fields.
+ * What a clear of `target` writes over `state`, or undefined (refused: not that entry). An attempt
+ * that took over a counted record puts that record back, exactly as it was, whoever clears it: its
+ * own automatic clear (the wallet's NOT_SENT or REVERTED, a take abandoned before the wallet) or the
+ * person's "Allow another vote" (PM 2026-12-13, replacing rider e for this case). Deleted outright:
+ * an attempt with nothing behind it, a counted record itself (the test-network reset recovery), and
+ * an unreadable record.
  */
 export function cleared(
   target: ClearTarget,
   state: ClaimState,
 ): { readonly next: string | undefined } | undefined {
   if (!isTarget(target, state)) return undefined;
-  if (typeof target === 'string' && state.kind === 'held' && state.claim.after !== undefined) {
-    const { after, status: _, ...claim } = state.claim;
-    return { next: entryRaw({ ...claim, status: 'counted', counted: after }) };
-  }
+  if (state.kind === 'held' && state.claim.after !== undefined)
+    return { next: entryRaw(state.claim.after) };
   return { next: undefined };
 }
 
@@ -441,8 +442,8 @@ export interface ClaimStore {
   /**
    * Removes the claim only while it is still `target`: attempt id `target`, that attempt exactly
    * as shown, or (`{ raw }`, the person's recovery of a value that can't be read) that exact
-   * record. An attempt's own clear (by id) that took over a counted record writes it back instead
-   * (cleared). True once that has completed.
+   * record. An attempt that took over a counted record puts that record back instead (cleared).
+   * True once that has completed.
    */
   clear(key: string, target: ClearTarget): Promise<boolean>;
   /**
