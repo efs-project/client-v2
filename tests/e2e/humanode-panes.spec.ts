@@ -7,6 +7,8 @@
 // - At 1280 px the three panes are side by side. A vote that changes the folder's look, cast on
 //   the poll selected from the Governance View, leaves the voter on the poll, the count moved; the
 //   Wiki beside it has the new look.
+// - A vote in flight (its wallet request open, or its reply lost) is never asked again: not after
+//   a reload, not from a second tab; a refusal frees it at once, and a later change still works.
 //
 // Live only until their transcripts are recorded (the lead records them): replay skips a case whose
 // transcript doesn't exist yet.
@@ -31,6 +33,9 @@ const CONFIG = {
 const FILE_LINK = 'client-humanode-file-link-390';
 const VOTE = 'client-humanode-vote-1280';
 const VOTE_RELOAD = 'client-humanode-vote-reload';
+const VOTE_LOST = 'client-humanode-vote-lost';
+const VOTE_REJECT = 'client-humanode-vote-reject';
+const VOTE_TWO_TABS = 'client-humanode-vote-two-tabs';
 
 const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
@@ -260,94 +265,370 @@ test('at 1280 px a vote that changes the look leaves the voter on the poll, the 
   }
 });
 
-// Known limit (PM 2026-12-13, ruled not to fix now): a vote's lock lives in the page's memory
-// (poll.ts PENDING, per chain, poll and account, for the tab), so a reload while the vote's wallet
-// request is still open forgets the vote was in flight. With the connection restored on load, Vote
-// and its Send are offered again at once: a second vote could be sent while the first still waits
-// in the wallet. docs/design/writes.md says so ("check the wallet before voting again"). This case
-// documents today's behaviour; when the lock is made to survive a reload it flips.
-test('known limit: a reload during a vote forgets it was in flight; reconnected, Vote is offered again', async ({
+// A vote in flight survives a reload and is seen by every tab (iteration plan 2026-12-13; poll.ts,
+// vote-claim.ts, docs/design/writes.md "A vote in flight"): before the wallet is asked, the page
+// notes the vote in this browser (`efs-vote-claim`). A second click after a reload or in another
+// tab finds it and asks the wallet nothing; the note goes when the wallet says nothing was sent,
+// when the vote is read back as counted, or when the person deliberately clears it.
+
+/** Every vote the page asked the wallet to send (all pages, refused ones too). */
+const sends = (chain: { readonly walletCalls: readonly string[] }) =>
+  chain.walletCalls.filter((m) => m === 'eth_sendTransaction');
+
+const CLAIMED = 'A vote from this browser may still be waiting in your wallet.';
+
+/** `page` on /humanode/ at 1280 px, the look poll selected from the Governance View. */
+async function openLookPoll(page: Page, chain: Awaited<ReturnType<typeof testChain>>) {
+  await chain.attach(page);
+  await serveConfig(page, CONFIG);
+  await serveDeployment(page, chain.deployment);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('./#/humanode/');
+  await booted(page);
+  await press(page.locator('efs-files-data-views wa-radio[data-view="governance"]'));
+  const pollRow = page
+    .locator('efs-files-listing .efs-entry')
+    .filter({ has: page.locator('.efs-poll-row-file', { hasText: 'view.poll.json' }) });
+  await press(pollRow.locator('.efs-poll-row'));
+}
+
+/** Connects `page` as anvil #6 (the wallet dialog, then closed). */
+async function connect(page: Page): Promise<void> {
+  await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+  await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
+    /Your wallet is on .*Testnet/,
+  );
+  await page.keyboard.press('Escape');
+}
+
+const lookPoll = (page: Page) =>
+  selectedPoll(page).filter({ hasText: 'Which theme should the Humanode library use?' });
+const choice = (page: Page, index: number) =>
+  lookPoll(page).locator(`.efs-poll-choice[data-index="${index}"]`);
+
+/**
+ * A page loaded with the connection restored (a reload, or another tab of the same browser): the
+ * poll drawn, connected, and every read done. A press while a read is still landing presses a
+ * choice about to be drawn again.
+ */
+async function restored(page: Page, chain: Awaited<ReturnType<typeof testChain>>) {
+  await booted(page);
+  await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
+    'data-status',
+    'CONNECTED',
+  );
+  await expect(lookPoll(page).locator('wa-button.efs-poll-vote').first()).toBeVisible();
+  await expect(lookPoll(page)).not.toHaveAttribute('aria-busy', 'true');
+  await chain.idle(500);
+  await settled(page);
+}
+
+/**
+ * The person clicks Vote again (the first Vote or Change button), and Send if a review opens:
+ * whatever the page offers. Then every Vote button must be disabled and no review open.
+ */
+async function voteAgain(page: Page, chain: Awaited<ReturnType<typeof testChain>>) {
+  const vote = lookPoll(page).locator('wa-button.efs-poll-vote').first();
+  const review = page.locator('wa-dialog.efs-poll-review');
+  if ((await vote.getAttribute('disabled')) === null) {
+    // Offered: the person votes, and sends what the review offers.
+    await press(vote);
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await chain.idle(500);
+    return;
+  }
+  // Clicked even so (a disabled wa-button swallows a click; `force` makes one anyway).
+  await vote.click({ force: true }); // press-raw: a click on a disabled Vote, on purpose
+  await chain.idle(500);
+  await expect(review).toHaveCount(0);
+}
+
+/** Every Vote button disabled, and no review open. */
+async function noVote(page: Page): Promise<void> {
+  await expect(lookPoll(page).locator('wa-button.efs-poll-vote:not([disabled])')).toHaveCount(0);
+  await expect(page.locator('wa-dialog.efs-poll-review')).toHaveCount(0);
+}
+
+test('a reload during a vote keeps it in flight: after reconnecting, and in a second tab, Vote asks the wallet nothing; once read back, a change of vote works', async ({
   page,
 }) => {
   test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_RELOAD), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_RELOAD,
-    'The humanode demo seed; anvil #6, let into the TEST gate, votes Solarpunk and the wallet request stays open; the page is reloaded: reconnected, the poll offers Vote and Send again (known limit). The held request is then answered.',
+    'The humanode demo seed; anvil #6, let into the TEST gate, votes Solarpunk and the wallet request stays open; the page is reloaded and a second tab opened: neither asks the wallet again. The held request is answered; Check again reads the vote back; then a change to Humanode is sent.',
   );
   let release = () => {};
   try {
     await chain.seedPack(HUMANODE_CONTENT);
     await chain.testPollGate();
     chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
-    await chain.attach(page);
-    await serveConfig(page, CONFIG);
-    await serveDeployment(page, chain.deployment);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('./#/humanode/');
-    await booted(page);
-    await press(page.locator('efs-files-data-views wa-radio[data-view="governance"]'));
-    const pollRow = page
-      .locator('efs-files-listing .efs-entry')
-      .filter({ has: page.locator('.efs-poll-row-file', { hasText: 'view.poll.json' }) });
-    await press(pollRow.locator('.efs-poll-row'));
-    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
-    await expect(page.locator('wa-dialog.efs-wallet-dialog')).toContainText(
-      /Your wallet is on .*Testnet/,
-    );
-    await page.keyboard.press('Escape');
+    await openLookPoll(page, chain);
+    await connect(page);
     await settled(page);
-    const poll = () =>
-      selectedPoll(page).filter({ hasText: 'Which theme should the Humanode library use?' });
-    const solar = () => poll().locator('.efs-poll-choice[data-index="2"]');
     const review = page.locator('wa-dialog.efs-poll-review');
     chain.step('The look poll selected; connected as anvil #6');
 
     // Send, and the wallet request stays open (the person hasn't answered it yet).
     const held = chain.holdNextSend();
     release = () => held.release();
-    await press(solar().locator('wa-button.efs-poll-vote'));
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
     await expect(review).toHaveAttribute('open', '');
     await press(review.locator('wa-button.efs-poll-send'));
     await held.reached;
-    // While this page lives, voting is locked: every Vote button is disabled.
-    await expect(poll().locator('wa-button.efs-poll-vote:not([disabled])')).toHaveCount(0);
-    await expect(solar().locator('wa-button.efs-poll-vote')).toHaveAttribute('disabled', '');
+    await expect(lookPoll(page).locator('wa-button.efs-poll-vote:not([disabled])')).toHaveCount(0);
+    expect(sends(chain)).toHaveLength(1);
     chain.step('Vote Solarpunk, Send: the wallet request stays open; voting is locked');
 
-    // Reloaded with the request still open: reconnected silently, the poll read again.
+    // Reloaded with the request still open: reconnected silently, the poll read again, and the
+    // vote still in flight.
     const hash = new URL(page.url()).hash;
     await page.reload();
-    await booted(page);
     expect(new URL(page.url()).hash).toBe(hash);
-    await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toHaveAttribute(
-      'data-status',
-      'CONNECTED',
+    await restored(page, chain);
+    await voteAgain(page, chain);
+    expect(sends(chain)).toHaveLength(1);
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+    // What this browser asked for, apart from what the chain shows now.
+    await expect(lookPoll(page).locator('.efs-poll-claim-asked')).toContainText(
+      'This browser asked your wallet to vote for',
     );
-    // The reloaded page's reads, done: the poll drawn again and not reading, then the page's RPC
-    // quiet (reconnecting reads the poll again for the account, and its Lens puts it first). A
-    // press while a read is still landing presses a choice about to be drawn again, and does
-    // nothing (settled() alone passes before the poll element exists).
-    await expect(solar().locator('wa-button.efs-poll-vote')).toBeVisible();
-    await expect(poll()).not.toHaveAttribute('aria-busy', 'true');
-    await chain.idle(500);
-    await settled(page);
-    // TODAY: the lock is gone with the page. Vote is offered again and its review can Send: a
-    // second wallet request, while the first is still waiting.
-    await expect(solar().locator('wa-button.efs-poll-vote')).not.toHaveAttribute('disabled', '');
-    await press(solar().locator('wa-button.efs-poll-vote'));
-    await expect(review).toHaveAttribute('open', '');
-    await expect(review.locator('wa-button.efs-poll-send')).toHaveJSProperty('disabled', false);
-    chain.step('Reloaded: reconnected; Vote and Send are offered again (known limit)');
-    // Closed unsent: the poll reads again (poll.ts: a re-read dropped for the review is done once
-    // it ends unsent). Its reads finish before the case ends.
-    await page.keyboard.press('Escape');
-    await expect(review).toHaveCount(0);
-    await expect(poll()).not.toHaveAttribute('aria-busy', 'true');
-    await chain.idle(500);
-  } finally {
-    // The person answers the first request at last: it is sent, so nothing is left held.
+    await expect(lookPoll(page).locator('.efs-poll-claim-asked')).toContainText('Solarpunk');
+    await expect(lookPoll(page).locator('.efs-poll-claim-chain')).toContainText(
+      'What the chain shows now: you have no vote.',
+    );
+    await noVote(page);
+    chain.step('Reloaded: reconnected; the vote is still in flight and Vote asks nothing');
+
+    // The deliberate recovery says what being wrong costs, and Cancel keeps the vote in flight.
+    await press(lookPoll(page).locator('wa-button.efs-poll-recover'));
+    const recover = page.locator('wa-dialog.efs-poll-recover-dialog');
+    await expect(recover).toHaveAttribute('open', '');
+    await expect(recover).toContainText('second fee');
+    await expect(recover).toContainText('Humanode mainnet');
+    await press(recover.locator('wa-button.efs-poll-recover-cancel'));
+    await expect(recover).toHaveCount(0);
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+    await noVote(page);
+    expect(sends(chain)).toHaveLength(1);
+    chain.step('The recovery warns of a second fee; cancelled: still in flight');
+
+    // A second tab of the same browser: the same.
+    const second = await page.context().newPage();
+    try {
+      await chain.attach(second);
+      await serveConfig(second, CONFIG);
+      await serveDeployment(second, chain.deployment);
+      await second.setViewportSize({ width: 1280, height: 900 });
+      await second.goto(`./${hash}`);
+      await restored(second, chain);
+      await voteAgain(second, chain);
+      expect(sends(chain)).toHaveLength(1);
+      await expect(lookPoll(second).locator('.efs-poll-claimed')).toContainText(CLAIMED);
+      await noVote(second);
+    } finally {
+      await second.close();
+    }
+    expect(sends(chain)).toHaveLength(1);
+    chain.step('A second tab: the vote is in flight there too; still one wallet request');
+
+    // The person answers the first request at last: it is sent and mined. Check again reads it
+    // back as counted, and the note goes.
     release();
+    await expect.poll(() => chain.broadcasts.length).toBe(1);
+    await press(lookPoll(page).locator('wa-button.efs-poll-check'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'The tally now shows your change.',
+    );
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await expect(choice(page, 2).locator('.efs-poll-yours')).toBeVisible();
+    await settled(page);
+    chain.step('The held request answered; Check again: Solarpunk is read back as counted');
+
+    // A later change of vote is the person's own: offered, and sent once.
+    await press(choice(page, 1).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await expect(choice(page, 1).locator('.efs-poll-yours')).toBeVisible();
+    expect(sends(chain)).toHaveLength(2);
+    await settled(page);
+    chain.step('Changed to Humanode: one more wallet request, counted');
+  } finally {
+    release();
+    await chain.finish();
+  }
+});
+
+test('a lost wallet reply: after a reload the vote is read back from a read newer than the claim, not the reply; then a change is offered and sent once', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_LOST), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_LOST,
+    'The humanode demo seed; anvil #6 votes Solarpunk and the wallet broadcasts it, but its reply is lost; reloaded, the claim is read back by a read past its block (no hash, no reply needed); a change to Humanode is then offered and sent once.',
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const review = page.locator('wa-dialog.efs-poll-review');
+
+    chain.dropNextSendResponse();
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      "We don't know yet whether your vote was sent.",
+    );
+    await expect(lookPoll(page).locator('wa-button.efs-poll-vote:not([disabled])')).toHaveCount(0);
+    expect(sends(chain)).toHaveLength(1);
+    await settled(page);
+    chain.step('Vote Solarpunk, Send: broadcast, but the wallet reply is lost; voting is locked');
+
+    // Reloaded: the in-memory lock is gone, but the claim is not. The chain, read past the claim's
+    // block, shows the account's vote is now Solarpunk: that read, not the lost reply, clears it.
+    await page.reload();
+    await restored(page, chain);
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'The tally now shows your change.',
+    );
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    await expect(choice(page, 2).locator('.efs-poll-yours')).toBeVisible();
+    expect(sends(chain)).toHaveLength(1);
+    await settled(page);
+    chain.step('Reloaded: Solarpunk read back past the claim; the claim goes; still one request');
+
+    // A later change is the person's own: offered, and sent once.
+    await press(choice(page, 1).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    expect(sends(chain)).toHaveLength(2);
+    await settled(page);
+    chain.step('Changed to Humanode: one more wallet request, counted');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a vote the wallet refuses is not in flight: Vote is offered again at once, and sent', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_REJECT), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_REJECT,
+    'The humanode demo seed; anvil #6 votes Solarpunk and the wallet refuses it; Vote is offered again and the second try is sent and counted.',
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const review = page.locator('wa-dialog.efs-poll-review');
+
+    chain.refuseSend(1);
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Not sent. Nothing was paid.',
+    );
+    await expect(lookPoll(page).locator('.efs-poll-claimed')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('efs-vote-claim'))).toBeNull();
+    chain.step('Vote Solarpunk, Send: the wallet refuses; nothing is in flight');
+
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    expect(sends(chain)).toHaveLength(2);
+    expect(chain.broadcasts).toHaveLength(1);
+    await settled(page);
+    chain.step('Vote Solarpunk again: sent and counted (two requests, one broadcast)');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('two tabs: a vote sent in one locks the other at once; its own review, sent, asks the wallet nothing', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_TWO_TABS), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_TWO_TABS,
+    'The humanode demo seed; two tabs on the look poll as anvil #6; the second opens a review for Solarpunk; the first sends Solarpunk and its wallet request stays open; the second presses Send: nothing is asked. The request is then answered.',
+  );
+  let release = () => {};
+  const second = await page.context().newPage();
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const hash = new URL(page.url()).hash;
+    await chain.attach(second);
+    await serveConfig(second, CONFIG);
+    await serveDeployment(second, chain.deployment);
+    await second.setViewportSize({ width: 1280, height: 900 });
+    await second.goto(`./${hash}`);
+    await restored(second, chain);
+    chain.step('Two tabs on the look poll, both connected as anvil #6');
+
+    // The second tab's review is open when the first sends.
+    const secondReview = second.locator('wa-dialog.efs-poll-review');
+    await press(choice(second, 2).locator('wa-button.efs-poll-vote'));
+    await expect(secondReview).toHaveAttribute('open', '');
+
+    const held = chain.holdNextSend();
+    release = () => held.release();
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await press(choice(page, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await held.reached;
+    chain.step('The second tab reviews Solarpunk; the first sends it, its wallet request open');
+
+    await press(secondReview.locator('wa-button.efs-poll-send'));
+    await expect(secondReview).toHaveCount(0);
+    await chain.idle(500);
+    expect(sends(chain)).toHaveLength(1);
+    await expect(lookPoll(second).locator('.efs-poll-outcome')).toContainText(CLAIMED);
+    await expect(lookPoll(second).locator('wa-button.efs-poll-vote:not([disabled])')).toHaveCount(
+      0,
+    );
+    expect(sends(chain)).toHaveLength(1);
+    chain.step('The second tab presses Send: nothing asked; it says a vote may be waiting');
+
+    release();
+    await expect(lookPoll(page).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    expect(sends(chain)).toHaveLength(1);
+    await settled(page);
+    await chain.idle(500);
+    chain.step('The first request answered: counted; one wallet request in all');
+  } finally {
+    release();
+    await second.close();
     await chain.finish();
   }
 });
