@@ -616,10 +616,14 @@ test('the whole rehearsal pack, undisturbed and disturbed, ends the same', async
   }
 });
 
-// FROM FIX 1. A deployment whose execution set has no native read-set guard (activation.capabilities
-// bit 0 off) is refused before anything is sent, unless the operator names the flag. Every run that
-// may send copies the state folder aside first, folders 700 and files 600; keys never go in it.
-test('no read-set guard: refused unless --without-read-set-guard; the state folder is copied aside on every run, and keys are refused in it (FIX 1)', async () => {
+// FROM FIX 1. Whether the seed's saves are guarded is decided from the chain (describe()'s
+// capabilities at a verified pin, sdk-v2 3d5a39b), the deployment document only an expectation. A
+// document that contradicts the chain is refused before anything is planned, whatever the flag.
+// (A chain with no guard at all, refused unless --without-read-set-guard, can't be started from
+// the fixture: both its editions activate capability b0. tools/seed/seed.test.ts covers it.) Every
+// run that may send copies the state folder aside first, folders 700 and files 600; keys never go in
+// it.
+test('a document that contradicts the chain about the read-set guard: refused, whatever the flag; the state folder is copied aside on every run, and keys are refused in it (FIX 1)', async () => {
   test.setTimeout(600_000);
   const { readFileSync: read, statSync, existsSync, readdirSync } = await import('node:fs');
   const c = await startSeedChain();
@@ -628,34 +632,29 @@ test('no read-set guard: refused unless --without-read-set-guard; the state fold
     const doc = JSON.parse(read(c.deploymentPath, 'utf8')) as {
       activation: { capabilities: number };
     };
+    expect(doc.activation.capabilities & 1).toBe(1);
     doc.activation.capabilities = 0;
     const noGuard = join(dir, 'efs-deployment.json');
     writeFileSync(noGuard, JSON.stringify(doc));
+    const disagree =
+      /The deployment document and the chain disagree about the read-set guard: the document's activation\.capabilities is 0 \(native read-set guard off\), but describe\(\) on chain 31337 at block \d+ gives capabilities 1 \(native read-set guard on\)\. Nothing was sent\. Use the chain's own deployment document; --without-read-set-guard does not override a document that contradicts the chain\./;
 
-    // The seed layer stops it, before the first send.
-    let r = await runSeedCli(c, { deployment: noGuard });
-    expect(r.code, r.out).toBe(2);
-    expect(r.out).toMatch(
-      /The deployment document's activation\.capabilities is 0: its execution set has no native read-set guard \(capability b0\)\. Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head \(or lags behind it\) can still land, on a chain it never saw, so a record could be sent twice\. .* Nothing was sent\. .*pass --without-read-set-guard\./,
-    );
+    // The seed layer stops it at the start, before any step is planned: sending, planning, or with
+    // the flag named.
+    for (const extra of [[], ['--plan'], ['--without-read-set-guard']]) {
+      const r = await runSeedCli(c, { deployment: noGuard, extra });
+      expect(r.code, r.out).toBe(2);
+      expect(r.out).toMatch(disagree);
+      expect(r.out).not.toMatch(/could not be planned|NOT_VERIFIED_DEPLOYMENT|State copied aside/);
+    }
     expect(await sendsOf(c)).toEqual({ a: 0, b: 0 });
-    // --plan says so too.
-    r = await runSeedCli(c, { deployment: noGuard, extra: ['--plan'] });
-    expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(
-      /REFUSED unless --without-read-set-guard: the deployment document's activation\.capabilities is 0 \(no native read-set guard, capability b0\)\. Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head \(or lags behind it\) can still land, on a chain it never saw, so a record could be sent twice\./,
-    );
+    expect(existsSync(join(c.state, 'progress.json'))).toBe(false);
 
-    // Named, the seed goes on (and says so); what the chain and the SDK then make of the document is
-    // theirs. Killed once the first step (a path, nothing sent) is done.
-    r = await runSeedCli(c, {
-      deployment: noGuard,
-      extra: ['--without-read-set-guard'],
-      kill: { at: 'progress', step: 'lib', state: 'done' },
-    });
-    expect(r.out).toMatch(
-      /No read-set guard on this deployment: sending anyway \(--without-read-set-guard\)\. Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head \(or lags behind it\) can still land, on a chain it never saw, so a record could be sent twice\./,
-    );
+    // The chain's own document (guarded, agreeing) goes on. Killed once the first step (a path,
+    // nothing sent) is done.
+    let r = await runSeedCli(c, { kill: { at: 'progress', step: 'lib', state: 'done' } });
+    expect(r.signal, r.out).toBe('SIGKILL');
+    expect(r.out).not.toMatch(/No read-set guard|disagree about the read-set guard/);
 
     // A key inside the state folder: refused, nothing sent.
     const inside = join(c.state, 'a.key');

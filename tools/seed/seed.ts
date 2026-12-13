@@ -24,9 +24,11 @@
 //     --symbol NAME             the native coin's symbol in the plan (default by chain: eHMND, SepETH, ETH)
 //     --head NAME               the chain's head in the printed links (default: its short name in
 //                               serve:network's presets, else the chain number)
-//     --without-read-set-guard  send even though the deployment document says its execution set has
-//                               no native read-set guard (activation.capabilities bit 0 off);
-//                               refused without it
+//     --without-read-set-guard  send even though the chain's execution set has no native read-set
+//                               guard (describe().capabilities bit 0 off at a verified pin);
+//                               refused without it. A deployment document whose
+//                               activation.capabilities contradicts the chain is refused whatever
+//                               the flag
 //     --finality-timeout-min N  how long a step that landed may take to be final before the run stops,
 //                               saying so (default 10; a step is done only when final, and the next one
 //                               is planned only then)
@@ -92,6 +94,84 @@ export const NO_GUARD_FLAG = 'without-read-set-guard';
 /** What is lost without the read-set guard, in plain words: printed at the stop, in --plan and when sending anyway. */
 export const NO_GUARD_LOSS =
   "Without the read-set guard, the ledger checks only what a save writes, not what it was decided from: a save planned while the node lies about the chain's head (or lags behind it) can still land, on a chain it never saw, so a record could be sent twice. Other stale saves are refused only late, as reverted transactions with their gas spent.";
+
+/** The pin's answer as the guard decision reads it (the SDK's PinResult, narrowed). */
+export type GuardPin =
+  | { status: 'VERIFIED'; basis: { blockNumber: bigint }; live: { capabilities: number } }
+  | {
+      status: 'MISMATCH';
+      basis: { blockNumber: bigint };
+      mismatches: readonly { what: string; expected: string; actual: string }[];
+    }
+  | { status: 'UNKNOWN'; reason: { code?: string; retry?: string; detail?: string } };
+
+/**
+ * Whether the seed's saves are guarded, decided before anything is planned (sdk-v2 3d5a39b): from
+ * the Realm's capabilities as describe() gives them at a VERIFIED pin, never from the deployment
+ * document, which is only an expectation the pin checks. `refused` stops the run whatever the flag
+ * (`code` is the exit code); `unguarded` stops it unless --without-read-set-guard.
+ */
+export type GuardDecision =
+  | { kind: 'guarded' }
+  | { kind: 'unguarded'; stop: string; plan: string; anyway: string }
+  | { kind: 'refused'; message: string; code: 1 | 2 };
+
+const guardWord = (caps: number) => ((caps & 1) === 1 ? 'on' : 'off');
+const isCapabilities = (what: string) => what === 'capabilities' || what.endsWith('.capabilities');
+
+export function guardDecision(o: {
+  /** The document's activation.capabilities, as written (undefined: it states none). */
+  readonly documentCapabilities: unknown;
+  readonly pin: GuardPin;
+  readonly chainId: number;
+}): GuardDecision {
+  const { pin, chainId } = o;
+  const doc = o.documentCapabilities;
+  const disagree = (docText: string, chainCaps: string, block: bigint): GuardDecision => {
+    const d = Number(docText);
+    const a = Number(chainCaps);
+    return {
+      kind: 'refused',
+      code: 2,
+      message: `The deployment document and the chain disagree about the read-set guard: the document's activation.capabilities is ${docText} (native read-set guard ${Number.isSafeInteger(d) ? guardWord(d) : 'unreadable'}), but describe() on chain ${chainId} at block ${block} gives capabilities ${chainCaps} (native read-set guard ${Number.isSafeInteger(a) ? guardWord(a) : 'unreadable'}). Nothing was sent. Use the chain's own deployment document; --${NO_GUARD_FLAG} does not override a document that contradicts the chain.`,
+    };
+  };
+  if (pin.status === 'UNKNOWN') {
+    const r = pin.reason;
+    return {
+      kind: 'refused',
+      code: 1,
+      message: `The deployment couldn't be verified on chain ${chainId} (${r.code ?? 'UNKNOWN'}${r.retry ? `, retry ${r.retry}` : ''}${r.detail ? `: ${r.detail}` : ''}), so whether it has the read-set guard is not known. Nothing was sent.`,
+    };
+  }
+  const block = pin.basis.blockNumber;
+  if (pin.status === 'MISMATCH') {
+    const caps = pin.mismatches.find((m) => isCapabilities(m.what));
+    if (caps) return disagree(caps.expected, caps.actual, block);
+    return {
+      kind: 'refused',
+      code: 2,
+      message: `The deployment document does not match chain ${chainId} at block ${block}: ${pin.mismatches.map((m) => `${m.what} (document ${m.expected}, chain ${m.actual})`).join('; ')}. Nothing was sent. Use the chain's own deployment document.`,
+    };
+  }
+  const live = pin.live.capabilities;
+  // The pin compares a stated expectation already; this keeps the decision from ever resting on one
+  // the pin did not see.
+  if (typeof doc === 'number' && (doc & 1) !== (live & 1))
+    return disagree(String(doc), String(live), block);
+  if ((live & 1) === 1) return { kind: 'guarded' };
+  const said = `describe() on chain ${chainId} at block ${block} gives capabilities ${live}, capability b0 off`;
+  const docSays =
+    doc === undefined
+      ? 'the deployment document states no activation.capabilities'
+      : `the deployment document agrees (activation.capabilities ${String(doc)})`;
+  return {
+    kind: 'unguarded',
+    stop: `This chain has no native read-set guard: ${said}, and ${docSays}. ${NO_GUARD_LOSS} Nothing was sent. To send anyway, pass --${NO_GUARD_FLAG}.`,
+    plan: `REFUSED unless --${NO_GUARD_FLAG}: this chain has no native read-set guard (${said}). ${NO_GUARD_LOSS}`,
+    anyway: `No read-set guard on this chain: sending anyway (--${NO_GUARD_FLAG}). ${NO_GUARD_LOSS}`,
+  };
+}
 
 /**
  * Copies the state folder aside before a run that may send (FIX 1, PM 2026-12-11): into
@@ -507,8 +587,6 @@ export async function runCli(
     genesis?: { blockNumber?: number; blockHash?: string };
     activation?: { capabilities?: number };
   };
-  const capabilities = deployment.activation?.capabilities;
-  const guarded = typeof capabilities === 'number' && (capabilities & 1) === 1;
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
   const seed = loadSeed(values.content);
@@ -532,6 +610,24 @@ export async function runCli(
     stop(
       `${shownRpc(url)} is chain ${chainId}, but the deployment document is for chain ${deployment.chainId}. Nothing was sent.`,
     );
+  // The read-set guard (capability b0, FIX 1), from the chain at a verified pin (sdk-v2 3d5a39b): a
+  // document that contradicts the chain is refused here, never as a step the SDK can't plan.
+  const guard = await (async () => {
+    const { createEfs } = await import('@efs/sdk');
+    let efs: ReturnType<typeof createEfs>;
+    try {
+      efs = createEfs({ rpcs: [url.href], deployment: deployment as never });
+    } catch (e) {
+      return stop(`${(e as Error).message}. Nothing was sent.`);
+    }
+    const pin = (await efs.at('latest')) as GuardPin;
+    return guardDecision({
+      documentCapabilities: deployment.activation?.capabilities,
+      pin,
+      chainId,
+    });
+  })();
+  if (guard.kind === 'refused') stop(guard.message, guard.code);
   const chain = CHAINS[chainId];
   const symbol = values.symbol ?? chain?.symbol ?? 'ETH';
 
@@ -793,10 +889,7 @@ export async function runCli(
       `Seed: ${values.content} (${seed.steps.length} steps; curators "${seed.names.a}" and "${seed.names.b}")`,
     );
     console.log(`Network: chain ${chainId} at ${shownRpc(url)}; price ${priceLine}`);
-    if (!guarded)
-      console.log(
-        `REFUSED unless --${NO_GUARD_FLAG}: the deployment document's activation.capabilities is ${capabilities ?? 'missing'} (no native read-set guard, capability b0). ${NO_GUARD_LOSS}`,
-      );
+    if (guard.kind === 'unguarded') console.log(guard.plan);
     console.log(
       `Gas: ${
         !reference
@@ -907,16 +1000,10 @@ export async function runCli(
     stop(
       `${shownRpc(url)} is not this machine: sending would write to a live network. Nothing was sent. Rehearse on a local chain first; --plan shows the cost; to send for real, pass --${LIVE_FLAG}.`,
     );
-  // The read-set guard (capability b0 of activation.capabilities, FIX 1): without it a plan made on
-  // a stale read is refused only late, as a CAS revert after the step's work, gas spent.
-  if (!guarded && !values[NO_GUARD_FLAG])
-    stop(
-      `The deployment document's activation.capabilities is ${capabilities ?? 'missing'}: its execution set has no native read-set guard (capability b0). ${NO_GUARD_LOSS} Nothing was sent. Check the deployment document is the live one; to send anyway, pass --${NO_GUARD_FLAG}.`,
-    );
-  if (!guarded)
-    console.log(
-      `No read-set guard on this deployment: sending anyway (--${NO_GUARD_FLAG}). ${NO_GUARD_LOSS}`,
-    );
+  // The read-set guard (capability b0, decided from the chain above, FIX 1): without it a plan made
+  // on a stale read is refused only late, as a CAS revert after the step's work, gas spent.
+  if (guard.kind === 'unguarded' && !values[NO_GUARD_FLAG]) stop(guard.stop);
+  if (guard.kind === 'unguarded') console.log(guard.anyway);
   console.log(`Funding check at ${priceLine}.`);
   for (const k of CURATORS) {
     const refused = fundingRefusal({

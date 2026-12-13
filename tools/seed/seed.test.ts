@@ -10,6 +10,7 @@ import {
   fundingRefusal,
   fundingTable,
   type GasReference,
+  guardDecision,
   isLoopback,
   packReference,
   summaryLines,
@@ -408,5 +409,89 @@ describe('backUpState (FIX 1)', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the read-set guard, from the chain at a verified pin (sdk-v2 3d5a39b)', () => {
+  const verified = (capabilities: number) =>
+    ({ status: 'VERIFIED', basis: { blockNumber: 40n }, live: { capabilities } }) as const;
+
+  it('(c) a guarded chain and a document that agrees (or states none) proceed', () => {
+    expect(guardDecision({ documentCapabilities: 1, pin: verified(1), chainId: 31337 })).toEqual({
+      kind: 'guarded',
+    });
+    expect(
+      guardDecision({ documentCapabilities: undefined, pin: verified(3), chainId: 31337 }),
+    ).toEqual({ kind: 'guarded' });
+  });
+
+  it('(a) a chain with no guard, the document agreeing: refused unless the flag, saying the chain has none', () => {
+    const d = guardDecision({ documentCapabilities: 0, pin: verified(0), chainId: 31337 });
+    if (d.kind !== 'unguarded') throw new Error(d.kind);
+    expect(d.stop).toMatch(
+      /^This chain has no native read-set guard: describe\(\) on chain 31337 at block 40 gives capabilities 0, capability b0 off, and the deployment document agrees \(activation\.capabilities 0\)\. Without the read-set guard, .* Nothing was sent\. To send anyway, pass --without-read-set-guard\.$/,
+    );
+    expect(d.plan).toMatch(
+      /^REFUSED unless --without-read-set-guard: this chain has no native read-set guard \(describe\(\) on chain 31337 at block 40 gives capabilities 0, capability b0 off\)\. Without the read-set guard, /,
+    );
+    expect(d.anyway).toMatch(
+      /^No read-set guard on this chain: sending anyway \(--without-read-set-guard\)\. /,
+    );
+    const none = guardDecision({ documentCapabilities: undefined, pin: verified(0), chainId: 1 });
+    expect(none.kind === 'unguarded' && none.stop).toContain(
+      'the deployment document states no activation.capabilities',
+    );
+  });
+
+  it('(b) a document that contradicts the chain, either way: refused, exit 2, both values said', () => {
+    for (const [doc, chain] of [
+      ['0', '1'],
+      ['1', '0'],
+    ] as const) {
+      const d = guardDecision({
+        documentCapabilities: Number(doc),
+        pin: {
+          status: 'MISMATCH',
+          basis: { blockNumber: 7n },
+          mismatches: [{ what: 'capabilities', expected: doc, actual: chain }],
+        },
+        chainId: 31337,
+      });
+      expect(d).toEqual({
+        kind: 'refused',
+        code: 2,
+        message: `The deployment document and the chain disagree about the read-set guard: the document's activation.capabilities is ${doc} (native read-set guard ${doc === '1' ? 'on' : 'off'}), but describe() on chain 31337 at block 7 gives capabilities ${chain} (native read-set guard ${chain === '1' ? 'on' : 'off'}). Nothing was sent. Use the chain's own deployment document; --without-read-set-guard does not override a document that contradicts the chain.`,
+      });
+    }
+    // Never on a VERIFIED pin either, should one ever pass a document it did not compare.
+    const d = guardDecision({ documentCapabilities: 0, pin: verified(1), chainId: 31337 });
+    expect(d.kind === 'refused' && d.code).toBe(2);
+  });
+
+  it('another mismatch, or a pin that could not be read: refused before anything is planned', () => {
+    const m = guardDecision({
+      documentCapabilities: 1,
+      pin: {
+        status: 'MISMATCH',
+        basis: { blockNumber: 7n },
+        mismatches: [{ what: 'realmId', expected: '0xaa', actual: '0xbb' }],
+      },
+      chainId: 31337,
+    });
+    expect(m).toEqual({
+      kind: 'refused',
+      code: 2,
+      message:
+        "The deployment document does not match chain 31337 at block 7: realmId (document 0xaa, chain 0xbb). Nothing was sent. Use the chain's own deployment document.",
+    });
+    const u = guardDecision({
+      documentCapabilities: 1,
+      pin: { status: 'UNKNOWN', reason: { code: 'RPC_UNAVAILABLE', retry: 'transient' } },
+      chainId: 31337,
+    });
+    expect(u.kind === 'refused' && [u.code, u.message]).toEqual([
+      1,
+      "The deployment couldn't be verified on chain 31337 (RPC_UNAVAILABLE, retry transient), so whether it has the read-set guard is not known. Nothing was sent.",
+    ]);
   });
 });
