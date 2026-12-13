@@ -185,6 +185,7 @@ test('only the expected custom elements are registered', async ({ page }) => {
     'efs-network-indicator',
     'efs-outcome',
     'efs-pane-host',
+    'efs-person',
     'efs-saves-banner',
     'efs-settings-panel',
     'efs-shell',
