@@ -25,7 +25,7 @@ import type { Drive } from '../../shell/drives.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
 import { state } from '../../state/signals.ts';
-import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { labelParts, labelText, visible } from '../../ui/visible-text.ts';
@@ -585,7 +585,7 @@ export class EfsFilesTree extends EfsElement {
       data-out-of-the-way=${reasonsAttr(reasons)}
       class=${icon === 'hard-drive' ? 'efs-tree-folder efs-drive efs-drive-in-view' : 'efs-tree-folder'}
       ?expanded=${expanded && !leaf(view)}
-      ?selected=${key === current}
+      .selected=${live(key === current)}
       @wa-expand=${(e: Event) => {
         if (!own(e)) return;
         this.#setExpanded(key, true);
@@ -601,19 +601,23 @@ export class EfsFilesTree extends EfsElement {
       ${appIcon(icon)}
       ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto', this.#t(), reasons)}
       ${reading}
-      ${out.shown.map(({ row: f, reasons }) => {
-        const path = [...at.path, { folder: f.folder, name: f.name }];
-        // Below its parent's own key (the root's is "", so a root key is the names from the root).
-        return this.#item(
-          key + treeKey([f.name]),
-          { folder: f.folder, path, ...(at.base ? { base: at.base } : {}) },
-          f.name,
-          current,
-          'folder',
-          [],
-          reasons,
-        );
-      })}
+      ${repeat(
+        out.shown,
+        ({ row: f }) => key + treeKey([f.name]),
+        ({ row: f, reasons }) => {
+          const path = [...at.path, { folder: f.folder, name: f.name }];
+          // Below its parent's own key (the root's is "", so a root key is the names from the root).
+          return this.#item(
+            key + treeKey([f.name]),
+            { folder: f.folder, path, ...(at.base ? { base: at.base } : {}) },
+            f.name,
+            current,
+            'folder',
+            [],
+            reasons,
+          );
+        },
+      )}
       ${tail} ${below}
     </wa-tree-item>`;
   }
@@ -639,11 +643,15 @@ export class EfsFilesTree extends EfsElement {
       data-action="path"
       data-open=${node.path.words.join('/')}
       ?expanded=${node.children.length > 0}
-      ?selected=${key === current}
+      .selected=${live(key === current)}
     >
       ${appIcon('folder')}
       ${nameLabel(key, label, 'auto', this.#t(), reasons)}
-      ${node.children.map((c) => this.#pathItem(c, current))}
+      ${repeat(
+        node.children,
+        (c) => pathKey(c.path.words),
+        (c) => this.#pathItem(c, current),
+      )}
     </wa-tree-item>`;
   }
 
@@ -748,7 +756,11 @@ export class EfsFilesTree extends EfsElement {
     >
       ${before.map((d) => this.#driveItem(d))}
       ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, rootName, current, 'hard-drive', [
-        ...pathForest(this.#pathsShown()).map((node) => this.#pathItem(node, current)),
+        repeat(
+          pathForest(this.#pathsShown()),
+          (node) => pathKey(node.path.words),
+          (node) => this.#pathItem(node, current),
+        ),
       ])}
       ${this.nav.homes
         .get()
