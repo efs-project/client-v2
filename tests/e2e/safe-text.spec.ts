@@ -136,7 +136,7 @@ test("(a) a comment holding a lone PDI then an RLO: its review's own lines read 
     await booted(page);
     await openPoll(page, 'featured.poll.json');
     const poll = page
-      .locator('efs-files-poll')
+      .locator('efs-pane-host .efs-selected-drawn efs-files-poll')
       .filter({ hasText: 'Which project should the library feature first?' });
     const thread = poll.locator('efs-files-thread');
     await press(thread.locator('details.efs-thread-details > summary'));

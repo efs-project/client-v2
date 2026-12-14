@@ -231,7 +231,7 @@ test('a ;view link draws its View from the first frame; a poll link never says "
     await page.reload();
     await booted(page);
     const poll = page
-      .locator('efs-files-poll')
+      .locator('efs-pane-host .efs-selected-drawn efs-files-poll')
       .filter({ hasText: 'Which project should the library feature first?' });
     await expect(poll).toBeVisible();
     await quiet(page, chain);
