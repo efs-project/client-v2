@@ -6,12 +6,16 @@
 // the root: the save's automatic marks are the writer's, never a pin, never a second mark, never
 // over her hide. Carol (#4) has written nothing. The folders open from the root (`#/`) in the page.
 // Live (the e2e-live-chain job) and, once its transcript is recorded (the lead records), replay.
+//
+// Replay-safe by shape: every act runs in the same order in every mode (replay serves each as its
+// recorded mark and never runs the callback), one at a time, and what an act reads from Node is
+// used only inside later acts' callbacks, never by the test body.
 
 import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
-import { OPEN, openRoot, row } from './folder-support.ts';
+import { fixtureAtRoot, OPEN, openRoot, row } from './folder-support.ts';
 import { press } from './press.ts';
 
 const NAME = 'client-shared-folders-alice-bob';
@@ -37,9 +41,13 @@ test("Alice and Bob at /efs/notes/hello.txt: one place, each their own entry; th
     'Alice (#6) hides /ethereum/, saves /efs/notes/hello.txt and links it into /ethereum/notes/; Bob (#5) saves his own /efs/notes/hello.txt, later removes it; Carol (#4) reads.',
   );
   try {
+    // Set by the acts when they run (live, record); read only inside later acts' callbacks.
     const who = { alice: '', bob: '', carol: '' };
     let aliceFile = '';
     let bobFile = '';
+    // The fixture's names at the shared root first (openRoot below finds them made), so anvil #0's
+    // act comes before the others in every mode.
+    await fixtureAtRoot(chain);
     await chain.actAs?.(4, async ({ account }) => {
       who.carol = account;
     });
@@ -88,90 +96,87 @@ test("Alice and Bob at /efs/notes/hello.txt: one place, each their own entry; th
       'Alice hides /ethereum/, saves /efs/notes/hello.txt, links it into /ethereum/notes/; Bob saves his own /efs/notes/hello.txt',
     );
 
-    if (CHAIN_MODE !== 'replay') {
+    await chain.actAs?.(4, async ({ efs, files }) => {
       const { alice: A, bob: B, carol: C } = who;
-      await chain.actAs?.(4, async ({ efs, files }) => {
-        const { subFolders } = await import('@efs/sdk/tags');
-        const rows = async (
-          parent: Parameters<typeof subFolders>[1],
-          lens: readonly string[],
-          group: 'marked' | 'hidden',
-          me?: string,
-        ) => {
-          const p = await subFolders(efs, parent, {
+      const { subFolders } = await import('@efs/sdk/tags');
+      const rows = async (
+        parent: Parameters<typeof subFolders>[1],
+        lens: readonly string[],
+        group: 'marked' | 'hidden',
+        me?: string,
+      ) => {
+        const p = await subFolders(efs, parent, {
+          lens: lens as never,
+          groups: [group],
+          counts: false,
+          ...(me ? { me: me as `0x${string}` } : {}),
+        });
+        expect(p.status).toBe('PRESENT');
+        return p.status === 'PRESENT' ? p.rows : [];
+      };
+      // (1) Found from the root, both levels: [true, true, false] for A, B+A and C.
+      const finds = async (lens: readonly string[]) =>
+        (await rows({ kind: 'root' }, lens, 'marked')).some((r) => r.word === 'efs') &&
+        (await rows(['efs'], lens, 'marked')).some((r) => r.word === 'notes');
+      expect([await finds([A]), await finds([B, A]), await finds([C])]).toEqual([
+        true,
+        true,
+        false,
+      ]);
+
+      // (2) One place, two entries: the Lens picks; Alice's file is the same subject at both of
+      // her paths.
+      const pick = async (folder: typeof NOTES, lens: readonly string[]) => {
+        const l = await files.lookupEntry(
+          efs,
+          { folder, name: 'hello.txt' },
+          {
             lens: lens as never,
-            groups: [group],
-            counts: false,
-            ...(me ? { me: me as `0x${string}` } : {}),
-          });
-          expect(p.status).toBe('PRESENT');
-          return p.status === 'PRESENT' ? p.rows : [];
-        };
-        // (1) Found from the root, both levels: [true, true, false] for A, B+A and C.
-        const finds = async (lens: readonly string[]) =>
-          (await rows({ kind: 'root' }, lens, 'marked')).some((r) => r.word === 'efs') &&
-          (await rows(['efs'], lens, 'marked')).some((r) => r.word === 'notes');
-        expect([await finds([A]), await finds([B, A]), await finds([C])]).toEqual([
-          true,
-          true,
-          false,
-        ]);
-
-        // (2) One place, two entries: the Lens picks; Alice's file is the same subject at both of
-        // her paths.
-        const pick = async (folder: typeof NOTES, lens: readonly string[]) => {
-          const l = await files.lookupEntry(
-            efs,
-            { folder, name: 'hello.txt' },
-            {
-              lens: lens as never,
-            },
-          );
-          expect(l.status).toBe('PRESENT');
-          if (l.status !== 'PRESENT') throw new Error('hello.txt not found');
-          return l;
-        };
-        const subject = (l: Awaited<ReturnType<typeof pick>>) =>
-          (l.selected.target as { subject?: string } | null)?.subject?.toLowerCase();
-        const bobFirst = await pick(NOTES, [B, A]);
-        expect(bobFirst.conflict).toBe(true);
-        expect(bobFirst.candidates).toHaveLength(2);
-        expect(subject(bobFirst)).toBe(bobFile.toLowerCase());
-        expect(subject(await pick(NOTES, [A, B]))).toBe(aliceFile.toLowerCase());
-        expect(subject(await pick(ETH_NOTES, [A]))).toBe(aliceFile.toLowerCase());
-
-        // (3) A save's marks are the writer's: one row per child, automatic ("walk"), never a pin.
-        for (const [me, lens] of [
-          [A, [A]],
-          [B, [B]],
-        ] as const) {
-          const atRoot = (await rows({ kind: 'root' }, lens, 'marked', me)).filter(
-            (r) => r.word === 'efs',
-          );
-          expect(atRoot).toHaveLength(1);
-          expect(atRoot[0]?.mine?.state).toBe('walk');
-          expect(atRoot[0]?.pinned).toBe(false);
-        }
-        // Carol wrote nothing: no mark of hers anywhere above.
-        expect(
-          (await rows({ kind: 'root' }, [A], 'marked', C)).find((r) => r.word === 'efs')?.mine
-            ?.state,
-        ).toBe('none');
-
-        // (4) Her hide holds: the link's walk didn't mark /ethereum/ over it.
-        expect((await rows({ kind: 'root' }, [A], 'marked', A)).map((r) => r.word)).not.toContain(
-          'ethereum',
+          },
         );
-      });
-      // The root has no list of hidden children (subFolders reads none there), so her own head
-      // is checked by asking for the hide again: unchanged, nothing to send.
-      await chain.actAs?.(6, async ({ efs, writer }) => {
-        const { planFolderMark } = await import('@efs/sdk/tags');
-        const again = await planFolderMark(efs, writer, { path: ['ethereum'], act: 'notThis' });
-        expect(again.status).toBe('REFUSED');
-        expect('code' in again ? again.code : undefined).toBe('UNCHANGED');
-      });
-    }
+        expect(l.status).toBe('PRESENT');
+        if (l.status !== 'PRESENT') throw new Error('hello.txt not found');
+        return l;
+      };
+      const subject = (l: Awaited<ReturnType<typeof pick>>) =>
+        (l.selected.target as { subject?: string } | null)?.subject?.toLowerCase();
+      const bobFirst = await pick(NOTES, [B, A]);
+      expect(bobFirst.conflict).toBe(true);
+      expect(bobFirst.candidates).toHaveLength(2);
+      expect(subject(bobFirst)).toBe(bobFile.toLowerCase());
+      expect(subject(await pick(NOTES, [A, B]))).toBe(aliceFile.toLowerCase());
+      expect(subject(await pick(ETH_NOTES, [A]))).toBe(aliceFile.toLowerCase());
+
+      // (3) A save's marks are the writer's: one row per child, automatic ("walk"), never a pin.
+      for (const [me, lens] of [
+        [A, [A]],
+        [B, [B]],
+      ] as const) {
+        const atRoot = (await rows({ kind: 'root' }, lens, 'marked', me)).filter(
+          (r) => r.word === 'efs',
+        );
+        expect(atRoot).toHaveLength(1);
+        expect(atRoot[0]?.mine?.state).toBe('walk');
+        expect(atRoot[0]?.pinned).toBe(false);
+      }
+      // Carol wrote nothing: no mark of hers anywhere above.
+      expect(
+        (await rows({ kind: 'root' }, [A], 'marked', C)).find((r) => r.word === 'efs')?.mine?.state,
+      ).toBe('none');
+
+      // (4) Her hide holds: the link's walk didn't mark /ethereum/ over it.
+      expect((await rows({ kind: 'root' }, [A], 'marked', A)).map((r) => r.word)).not.toContain(
+        'ethereum',
+      );
+    });
+    // The root has no list of hidden children (subFolders reads none there), so her own head
+    // is checked by asking for the hide again: unchanged, nothing to send.
+    await chain.actAs?.(6, async ({ efs, writer }) => {
+      const { planFolderMark } = await import('@efs/sdk/tags');
+      const again = await planFolderMark(efs, writer, { path: ['ethereum'], act: 'notThis' });
+      expect(again.status).toBe('REFUSED');
+      expect('code' in again ? again.code : undefined).toBe('UNCHANGED');
+    });
 
     // In the page, as Alice: the root lists efs (not the folder she hid); efs opens, then notes,
     // and her hello.txt is the one shown (her Lens: herself first).
@@ -196,24 +201,22 @@ test("Alice and Bob at /efs/notes/hello.txt: one place, each their own entry; th
       );
     });
     chain.step('Bob removes his /efs/notes/hello.txt');
-    if (CHAIN_MODE !== 'replay') {
+    await chain.actAs?.(4, async ({ efs, files }) => {
       const { alice: A, bob: B } = who;
-      await chain.actAs?.(4, async ({ efs, files }) => {
-        const l = await files.lookupEntry(
-          efs,
-          { folder: NOTES, name: 'hello.txt' },
-          {
-            lens: [B, A] as never,
-          },
-        );
-        expect(l.status).toBe('PRESENT');
-        if (l.status !== 'PRESENT') return;
-        expect((l.selected.target as { subject?: string } | null)?.subject?.toLowerCase()).toBe(
-          aliceFile.toLowerCase(),
-        );
-        expect(l.conflict).toBe(false);
-      });
-    }
+      const l = await files.lookupEntry(
+        efs,
+        { folder: NOTES, name: 'hello.txt' },
+        {
+          lens: [B, A] as never,
+        },
+      );
+      expect(l.status).toBe('PRESENT');
+      if (l.status !== 'PRESENT') return;
+      expect((l.selected.target as { subject?: string } | null)?.subject?.toLowerCase()).toBe(
+        aliceFile.toLowerCase(),
+      );
+      expect(l.conflict).toBe(false);
+    });
   } finally {
     await chain.finish();
   }

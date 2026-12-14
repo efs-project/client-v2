@@ -26,28 +26,30 @@ const folderRow = (page: Page, word: string) =>
 const markDialog = (page: Page) => page.locator('efs-files-subfolders wa-dialog.efs-folder-save');
 
 /**
- * The marked sub-folders' words at the root and at /james/, read from Node through subFolders as
- * anvil #5 with `lens` (addresses): the read the listing makes, under another account's Lens.
+ * Expects the marked sub-folders' words at the root and at /james/, read from Node through
+ * subFolders as anvil #5 with the Lens `lens()` gives (addresses): the read the listing makes,
+ * under another account's Lens. One actAs in every mode, its read and expectation inside it:
+ * replay serves the act as its recorded mark (the callback never runs), so nothing it reads may
+ * be used after it, and skipping it in replay would leave its mark unserved.
  */
-async function readBack(
+async function expectReadBack(
   chain: TestChain,
-  lens: readonly string[],
-): Promise<{ root: string[]; james: string[] }> {
-  let got = { root: [] as string[], james: [] as string[] };
+  lens: () => readonly string[],
+  want: { root: string[]; james: string[] },
+): Promise<void> {
   await chain.actAs?.(5, async ({ efs }) => {
     const { subFolders } = await import('@efs/sdk/tags');
     const words = async (parent: Parameters<typeof subFolders>[1]) => {
       const page = await subFolders(efs, parent, {
-        lens: lens as never,
+        lens: lens() as never,
         groups: ['marked'],
         counts: false,
       });
       expect(page.status).toBe('PRESENT');
       return page.status === 'PRESENT' ? page.rows.map((r) => r.word) : [];
     };
-    got = { root: await words({ kind: 'root' }), james: await words(['james']) };
+    expect({ root: await words({ kind: 'root' }), james: await words(['james']) }).toEqual(want);
   });
-  return got;
 }
 
 test('New folder at the root and inside it is the path: reviewed, one send each, read back through subFolders by the author and by a Lens with the author, not by one without; Stop showing it here takes it back', async ({
@@ -59,6 +61,8 @@ test('New folder at the root and inside it is the path: reviewed, one send each,
     'The realm root, then /james/ and /james/notes/ made and unmarked.',
   );
   try {
+    // Set by the acts below when they run (live, record); read only inside later acts' callbacks,
+    // which never run in replay.
     let me = '';
     let other = '';
     await chain.actAs?.(6, async ({ account }) => {
@@ -123,13 +127,11 @@ test('New folder at the root and inside it is the path: reviewed, one send each,
     await expect(folderRow(page, 'notes')).toBeVisible();
     chain.step('New folder "notes" at /james/: one send; listed under Folders there');
 
-    if (CHAIN_MODE !== 'replay') {
-      // The author's Lens, and another account's Lens that includes the author: both shown.
-      expect(await readBack(chain, [me])).toEqual({ root: ['james'], james: ['notes'] });
-      expect(await readBack(chain, [other, me])).toEqual({ root: ['james'], james: ['notes'] });
-      // A Lens without the author: neither shows.
-      expect(await readBack(chain, [other])).toEqual({ root: [], james: [] });
-    }
+    // The author's Lens, and another account's Lens that includes the author: both shown.
+    await expectReadBack(chain, () => [me], { root: ['james'], james: ['notes'] });
+    await expectReadBack(chain, () => [other, me], { root: ['james'], james: ['notes'] });
+    // A Lens without the author: neither shows.
+    await expectReadBack(chain, () => [other], { root: [], james: [] });
 
     // Stop showing notes here: a release; the folders above keep showing (said in the review).
     await press(folderRow(page, 'notes').locator('wa-button.efs-subfolder-actions'));
@@ -146,9 +148,7 @@ test('New folder at the root and inside it is the path: reviewed, one send each,
     await expect(markDialog(page)).not.toHaveAttribute('open');
     await expect(folderRow(page, 'notes')).toHaveCount(0);
     expect(sendRequests(chain)).toHaveLength(3);
-    if (CHAIN_MODE !== 'replay') {
-      expect(await readBack(chain, [me])).toEqual({ root: ['james'], james: [] });
-    }
+    await expectReadBack(chain, () => [me], { root: ['james'], james: [] });
     chain.step('Send: one approval; notes no longer listed; james still is');
   } finally {
     await chain.finish();

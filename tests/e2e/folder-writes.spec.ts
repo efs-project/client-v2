@@ -2689,6 +2689,9 @@ test("At your own address: writes need no notice; Block someone else's entry the
     await press(review.locator('wa-button.efs-review-send'));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
     expect(sendRequests(chain)).toHaveLength(1);
+    // The saved file's view reads where it is named at the new head; let it finish before moving
+    // on, or how much of it is read (and so recorded) depends on how fast the answers come.
+    await chain.idle(500);
     await goTo(page, `#/${six}`);
     // Your own address: your entries are its owner's, unlabelled.
     await expect(row(page, 'notes.txt')).toBeVisible();
