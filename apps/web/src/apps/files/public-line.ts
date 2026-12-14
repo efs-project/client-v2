@@ -1,8 +1,11 @@
-// What a save makes public, said in one line inside its review, before the wallet is asked.
-// Shared by the folder dialog and the editor's review: one message, one line, no callout (it
-// mustn't push the review taller than it needs to be). Never promises deletion or privacy.
+// What a save makes public, said in one short line inside its review, before the wallet is asked:
+// "Public and permanent." The full sentence for this kind of save (who can see what, copies kept
+// after a removal or a testnet reset, keep your own copy) is behind its help button, with any
+// other explanation the review moves there (James, 2026-12-14: no paragraphs about a transaction).
+// Shared by the folder dialog and the editor's review. Never promises deletion or privacy.
 
-import { html } from '../../ui/element.ts';
+import { html, nothing } from '../../ui/element.ts';
+import { help } from '../../ui/help.ts';
 import type { Translator } from '../../ui/i18n.ts';
 
 /**
@@ -12,8 +15,42 @@ import type { Translator } from '../../ui/i18n.ts';
  */
 export type PublicWhat = 'file' | 'swarm' | 'ipfs' | 'link' | 'folder' | 'change';
 
-/** `testnet`: the network is marked as one (efs.config.json), so a reset is said too. */
-export function publicLine(t: Translator['t'], what: PublicWhat, testnet: boolean) {
+/**
+ * `testnet`: the network is marked as one (efs.config.json), so a reset is said too. `id` is the
+ * help's id (unique per dialog); `more` is further explanation for the same popover.
+ */
+export function publicLine(
+  t: Translator['t'],
+  what: PublicWhat,
+  testnet: boolean,
+  id: string,
+  more?: unknown,
+) {
   const text = t('review.public', { what, testnet: testnet ? 'yes' : 'no' });
-  return html`<p class="efs-review-public">${text}</p>`;
+  return html`<div class="efs-review-public-line efs-with-help">
+    <span class="efs-review-public-short">${t('review.publicShort')}</span>${help(
+      t,
+      id,
+      t('review.publicAbout'),
+      html`<p class="efs-review-public">${text}</p>
+        ${more ?? nothing}`,
+    )}
+  </div>`;
+}
+
+/** The network a save is sent on, one fact line (a wallet action's network stays visible). */
+export function networkLine(t: Translator['t'], network: string | undefined) {
+  return network === undefined
+    ? nothing
+    : html`<dl class="efs-facts">
+        <dt>${t('review.network')}</dt>
+        <dd translate="no" class="efs-review-network">${network}</dd>
+      </dl>`;
+}
+
+/** Facts a person rarely needs to decide (hashes, parts, what each step writes): closed by default. */
+export function reviewDetails(t: Translator['t'], content: unknown) {
+  return html`<wa-details class="efs-review-more" summary=${t('review.more')}
+    ><div class="wa-stack wa-gap-xs">${content}</div></wa-details
+  >`;
 }
