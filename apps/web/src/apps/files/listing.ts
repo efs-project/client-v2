@@ -117,6 +117,7 @@ import { placeName, wikiWritable, writeWikiPage } from './wiki-write.ts';
 import { markOnce } from '../../platform/marks.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import { fileSize } from '../../ui/file-size.ts';
+import { featuredFile, featuredRevision, featuredRow, withFeaturedFirst } from './featured.ts';
 import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
@@ -270,6 +271,12 @@ export class EfsFilesListing extends EfsElement {
   /** The route link and its answer the trail last followed (see the arrival step). */
   #arrived: string | undefined;
   #efs: Efs | undefined;
+  /**
+   * Which file each featured poll's winning revision belongs to (featured.ts), as read: null, no
+   * file's (or not readable as one). A revision's file never changes, so a read is kept.
+   */
+  #revisionFiles = state<ReadonlyMap<string, string | null>>(new Map());
+  #readingRevisions = new Set<string>();
   /** The realm the listing is in (network, chain, deployment): a change starts at its root. */
   #realm: string | undefined;
   /** How far each save touching the folder on screen has been listed again for. */
@@ -845,6 +852,40 @@ export class EfsFilesListing extends EfsElement {
   }
 
   #ownHub: PlaceServicesHub | undefined;
+
+  /**
+   * The row the place's featured poll puts first (featured.ts), among the rows shown: none until
+   * its winner's file is known (from a row showing that revision, else one read, kept).
+   */
+  #featured(rows: readonly FolderRow[], folder: ParentRef): FolderRow | undefined {
+    const revision = featuredRevision(this.settings?.settingFor(parentKey(folder), 'featured'));
+    if (revision === undefined) return undefined;
+    const read = this.#revisionFiles.get();
+    const file = featuredFile(rows, revision, read.get(revision));
+    if (file === undefined && !read.has(revision)) this.#readRevisionFile(revision);
+    return featuredRow(rows, file);
+  }
+
+  /** Reads which file a revision belongs to, once; a failure to answer is read again later. */
+  #readRevisionFile(revision: string): void {
+    const efs = this.#efs;
+    if (!efs || this.#readingRevisions.has(revision)) return;
+    this.#readingRevisions.add(revision);
+    const keep = (file: string | null) => {
+      const next = new Map(this.#revisionFiles.get());
+      next.set(revision, file);
+      this.#revisionFiles.set(next);
+    };
+    import('@efs/sdk/files')
+      .then(({ openFile }) => openFile(efs, { kind: 'revision', recordId: revision as never }))
+      .then((opened) => {
+        if (opened.status === 'PRESENT') keep(opened.file.file);
+        // Read, and no file's revision here: kept as none. Not answered (UNKNOWN): read again.
+        else if (opened.status !== 'UNKNOWN') keep(null);
+      })
+      .catch((error: unknown) => console.error(error))
+      .finally(() => this.#readingRevisions.delete(revision));
+  }
 
   /** Selects a row: its link opens (in the Selected item pane), as its name's link does. */
   #select(row: FolderRow, folder: ParentRef, lens: Lens | undefined): void {
@@ -1504,6 +1545,7 @@ export class EfsFilesListing extends EfsElement {
         flags,
       );
       const shownRows = out.shown.map((p) => p.row);
+      const featured = this.#featured(shownRows, folder);
       this.#reasons = new WeakMap();
       for (const p of out.shown) if (p.reasons.length > 0) this.#reasons.set(p.row, p.reasons);
       const shownLine = withOutOfTheWay(line, shownRows.length, out.left);
@@ -1576,7 +1618,12 @@ export class EfsFilesListing extends EfsElement {
               aria-label=${t(view.label)}
             >
               ${repeat(
-                sortRows(shownRows, this.#sort.get(), nameCollator(this.host.translator.locale)),
+                // The featured poll's file first, in "As listed" only (the person's own sort wins).
+                withFeaturedFirst(
+                  sortRows(shownRows, this.#sort.get(), nameCollator(this.host.translator.locale)),
+                  featured,
+                  this.#sort.get(),
+                ),
                 // Keyed by entry: a re-read that reorders the rows (a sort, a save's refresh)
                 // keeps each row's elements, and focus, with its own entry.
                 (row) => `${row.name}\u0000${row.admission}`,
