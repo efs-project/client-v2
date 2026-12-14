@@ -47,7 +47,7 @@ Ethereum blocks are proposed by validators rather than mined. Its parent hash is
 
 ## Read more
 
-- Mainnet Merge Announcement
-- EIP-3675: Upgrade consensus to Proof-of-Stake
-- Timeline
+- Mainnet Merge Announcement (mainnet-merge-announcement.md in this folder)
+- EIP-3675: Upgrade consensus to Proof-of-Stake (eip-3675.md in this folder)
+- Timeline (timeline.md in this folder)
 - [Block 15,537,393 on Etherscan](https://etherscan.io/block/15537393)

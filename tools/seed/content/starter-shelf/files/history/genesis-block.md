@@ -47,7 +47,7 @@ whole starting state.
 
 ## Read more
 
-- Ethereum Launches, the announcement
+- Ethereum Launches (ethereum-launches.md in this folder), the announcement
   posted that day
-- Timeline
+- Timeline (timeline.md in this folder)
 - [Block 0 on Etherscan](https://etherscan.io/block/0)

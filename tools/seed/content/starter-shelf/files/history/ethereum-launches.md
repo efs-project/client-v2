@@ -4,7 +4,7 @@
 
 > **Source:** <https://blog.ethereum.org/2015/07/30/ethereum-launches>
 >
-> Published on the Ethereum Foundation Blog on 30 July 2015. The embedded video is shown here as a link. Converted to markdown for EFS: the author's text is unchanged, and site navigation, share buttons and footers are left out. Links are as originally published; some no longer work.
+> Published on the Ethereum Foundation Blog on 30 July 2015. The embedded video is shown here as a link. Converted to markdown for EFS: the author's text is unchanged, and site navigation, share buttons and footers are left out. Its https links are as originally published, and some no longer work; its other links are shown as plain text.
 
 ---
 

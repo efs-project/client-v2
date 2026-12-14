@@ -6,7 +6,7 @@
 >
 > Published on the Ethereum Foundation Blog on 5 December 2014. Devcon 0 ran from 24 to 28 November 2014 in Berlin. Converted to markdown for EFS: the author's text is unchanged, and site navigation, share buttons and footers are left out. Links are as originally published; some no longer work.
 >
-> Devcon 0 in the Devcon Archive: <https://archive.devcon.org/devcon-0>. Photos in this copy load from blog.ethereum.org.
+> Devcon 0 in the Devcon Archive: <https://archive.devcon.org/devcon-0>. This app shows each photo's caption in its place; the photos are on blog.ethereum.org.
 
 ---
 

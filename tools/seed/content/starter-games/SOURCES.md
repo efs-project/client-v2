@@ -5,12 +5,15 @@ Each text belongs to its author. EFS stores copies and does not relicense them. 
 below is the catalog's: NOASSERTION means the source states none; such a text is here by
 the EFS owner's decision of 2026-10-27, recorded in the catalog. A file whose change is
 "N links made text" is the catalog file with those links (v1 app, http or in-page links)
-replaced by their text; nothing else in it changed. `source sha256` is the catalog file's;
+replaced by their text; where a v1 link pointed at a file on the same shelf, its text names
+that file ("(genesis-block.md in this folder)"). "N sentences corrected for v2" means those
+sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing
+else in such a file changed. `source sha256` is the catalog file's;
 `sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
-| files/games/README.md | CC0-1.0 |  |  | 19 links made text | 1818 | `83af7b04b27b28e06fe8917fc6a6dcad83b201a2c4564bc6ef6b6722d6ff9b3e` | `bafkreiedv55qjmt3fdqg72erp7dknxfnqozadiwekzf4n33lm4rnn743hy` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
+| files/games/README.md | CC0-1.0 |  |  | 19 links made text | 2406 | `a787e63a5da59ec70e89513fa174c4498edbff639b623476eaa85306b48fb603` | `bafkreifhq7tduxnft3dq5ckrh6qxjrcjr3n76y43mi2hn2vikmdljd5wam` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
 | files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
 | files/games/tetris.html | CC0-1.0 | straker | https://gist.github.com/straker/3c98304f8a6a9174efd8292800891ea1 | verbatim | 7526 | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` | `bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle` | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` |
 | files/games/breakout.html | CC0-1.0 | straker | https://gist.github.com/straker/98a2aed6a7686d26c04810f08bfaf66b | verbatim | 6322 | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` | `bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4` | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` |
@@ -26,6 +29,12 @@ replaced by their text; nothing else in it changed. `source sha256` is the catal
 | files/games/tiny-yurts.html | MIT | burntcustard | https://github.com/burntcustard/tiny-yurts | verbatim | 18269 | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` | `bafkreid3xv426xe3zcctuz6jtsmzmgcmcabfsrjgxzke7ymd75lagzmy6u` | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` |
 | files/games/infernal-throne.html | MIT | Ariel Wexler | https://github.com/arikwex/infernal-sigil | verbatim | 199630 | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` | `bafkreidwxwj4hc6dvaxtui2abguspjokzjx2kcaccfvzospganptehj6h4` | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` |
 | files/games/dante.html | MIT | Salvatore Previti | https://github.com/SalvatorePreviti/js13k-2022 | verbatim | 37383 | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` | `bafkreigxptkeyhiuypyogjfsbyad65d4jxfanxta53ucv5j4uowppsn7zq` | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` |
+
+## Notes
+
+files/games/README.md says each game plays right here in a sandboxed frame. That is true only
+once the client's HTML document player is on main: client-v2 has none today, so a seeded game
+shows as a file. The pack is not seeded by default (the launcher's --starter-games).
 
 ## Left out
 

@@ -1,6 +1,6 @@
 # Media
 
-A small set of images stored on EFS, chosen around one idea: records made to
+A small set of images published on EFS, chosen around one idea: records made to
 outlast the medium that carries them.
 
 - **Voyager Golden Record cover** (1977). The engraved cover of the record
@@ -8,7 +8,7 @@ outlast the medium that carries them.
   playing it drawn for a reader who shares no language with us.
 - **Pale Blue Dot** (1990). Earth as Voyager 1 saw it from more than 4 billion
   miles away: a crescent smaller than one pixel.
-- **Ethereum diamond icon**. The logo of the network these files are stored on,
+- **Ethereum diamond icon**. The logo of the Ethereum network,
   as a tiny plain-text SVG.
 
 Each image has a short card beside it with its date, creator, source and

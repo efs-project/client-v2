@@ -6,18 +6,18 @@ Every game's code and licence travel with it. Most are verbatim copies of their 
 
 ## Start here
 
-- Infernal Throne: a fast platformer from js13k 2022 (keyboard or gamepad).
-- Dante: a 3D exploration game, the js13k 2022 winner (keyboard and mouse, or touch).
-- Tiny Yurts: a cosy road-building puzzle from js13k 2023 (mouse or touch).
-- Pong: play the computer, a friend, or watch a demo (keyboard, mouse or touch).
+- Infernal Throne (infernal-throne.html in this folder): a fast platformer from js13k 2022 (keyboard or gamepad).
+- Dante (dante.html in this folder): a 3D exploration game, the js13k 2022 winner (keyboard and mouse, or touch).
+- Tiny Yurts (tiny-yurts.html in this folder): a cosy road-building puzzle from js13k 2023 (mouse or touch).
+- Pong (pong.html in this folder): play the computer, a friend, or watch a demo (keyboard, mouse or touch).
 
-Then the classics: Snake, Tetris, Breakout, Sokoban, Block Dude, Helicopter, Puzzle Bobble, Doodle Jump, Missile Command, Frogger and Bomberman. These are short, public-domain (CC0) teaching versions by Steven Lambert, each 4–13 KB of plain JavaScript you can read in one sitting.
+Then the classics: Snake (snake.html in this folder), Tetris (tetris.html in this folder), Breakout (breakout.html in this folder), Sokoban (sokoban.html in this folder), Block Dude (block-dude.html in this folder), Helicopter (helicopter.html in this folder), Puzzle Bobble (puzzle-bobble.html in this folder), Doodle Jump (doodle-jump.html in this folder), Missile Command (missile-command.html in this folder), Frogger (frogger.html in this folder) and Bomberman (bomberman.html in this folder). These are short, public-domain (CC0) teaching versions by Steven Lambert, each 4–13 KB of plain JavaScript you can read in one sitting.
 
 Click a game once so it gets your keyboard.
 
 ## Browse by tag
 
-js13k · puzzle · arcade · platformer
+js13k (README.md in this folder) · puzzle (README.md in this folder) · arcade (README.md in this folder) · platformer (README.md in this folder)
 
 ## Why games?
 

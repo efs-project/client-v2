@@ -38,13 +38,39 @@ export interface Rewritten {
   readonly unlinked: readonly string[];
 }
 
+/** The shelf a page is in: a v1 link to one of its files names that file instead. */
+export interface Here {
+  /** The shelf's path word (`history`): v1 linked it as /explorer/<word>/<name>. */
+  readonly word: string;
+  /** The names of the files the pack puts on this shelf. */
+  readonly names: ReadonlySet<string>;
+}
+
+/**
+ * A v1 app link's text, made true in the v2 pack: where it pointed at a file this shelf holds,
+ * the label names the file ("Read the post (ethereum-now-going-public.md in this folder)"); a link
+ * to the shelf itself names its README.md. Anything else is the label alone.
+ */
+function v1Label(label: string, url: string, here: Here | undefined): string {
+  if (!here) return label;
+  const path = new URL(url).pathname.replace(/\/+$/, '');
+  const prefix = `/explorer/${here.word}`;
+  const name =
+    path === prefix
+      ? 'README.md'
+      : path.startsWith(`${prefix}/`)
+        ? path.slice(prefix.length + 1)
+        : '';
+  return name && here.names.has(name) ? `${label} (${name} in this folder)` : label;
+}
+
 /**
  * A Markdown page's links, made right for any deployment: https links stay (images too: the
  * client shows an image's alt text and loads nothing); a v1 app link, an http link or an in-page
  * (#) link becomes its text. A link of any other form, a reference definition, or a v1 app
  * address outside a link throws: the importer never guesses.
  */
-export function rewriteLinks(source: string, where: string): Rewritten {
+export function rewriteLinks(source: string, where: string, here?: Here): Rewritten {
   const unlinked: string[] = [];
   if (/^ {0,3}\[[^\]]+\]:\s/m.test(source))
     throw new Error(`${where}: a reference link definition (not handled)`);
@@ -53,7 +79,11 @@ export function rewriteLinks(source: string, where: string): Rewritten {
     (whole, bang: string, label: string, url: string) => {
       if (/^https:\/\//i.test(url) && !V1_APP.test(url)) return whole;
       if (bang) throw new Error(`${where}: an image that is not an https address: ${url}`);
-      if (V1_APP.test(url) || /^http:\/\//i.test(url) || url.startsWith('#')) {
+      if (V1_APP.test(url)) {
+        unlinked.push(url);
+        return v1Label(label, url, here);
+      }
+      if (/^http:\/\//i.test(url) || url.startsWith('#')) {
         unlinked.push(url);
         return label;
       }
@@ -112,6 +142,43 @@ const LEDGER_SVG_MAX = 16 * 1024;
 const EXCLUDED: Record<string, string> = {
   'datasets/cypherpunk-canon/collection.md':
     'lists works that are not on this shelf (client lead, 2026-12-14): left out until a v2 list of only what is present',
+};
+
+/**
+ * Sentences that are not true in the v2 pack, corrected in place: each `old` must occur exactly
+ * once in the page after its links are rewritten, or the import stops. A page that needs more than
+ * a sentence gets an override instead.
+ */
+const LINKS_AS_PUBLISHED = [
+  'Links are as originally published; some no longer work.',
+  'Its https links are as originally published, and some no longer work; its other links are shown as plain text.',
+] as const;
+
+const PATCHES: Record<string, readonly (readonly [string, string])[]> = {
+  // Posts whose http or v1 links the importer made text: their header no longer says all links
+  // are as published.
+  'datasets/history/critical-update-re-dao-vulnerability.md': [LINKS_AS_PUBLISHED],
+  'datasets/history/ethereum-launches.md': [LINKS_AS_PUBLISHED],
+  'datasets/history/ethereum-now-going-public.md': [LINKS_AS_PUBLISHED],
+  'datasets/history/mainnet-merge-announcement.md': [LINKS_AS_PUBLISHED],
+  // The client shows an image's alt text and loads nothing.
+  'datasets/history/devcon-0-recap.md': [
+    [
+      'Photos in this copy load from blog.ethereum.org.',
+      "This app shows each photo's caption in its place; the photos are on blog.ethereum.org.",
+    ],
+  ],
+  // The files are on IPFS with their records on whichever chain the pack is seeded on.
+  'datasets/media/README.md': [
+    ['A small set of images stored on EFS,', 'A small set of images published on EFS,'],
+    ['The logo of the network these files are stored on,', 'The logo of the Ethereum network,'],
+  ],
+  'datasets/history/timeline.md': [
+    [
+      'Each entry links to the\noriginal document stored on EFS where there is one.',
+      "Where an entry's\ndocument is in this folder, the entry names its file; the other names refer to documents not\nstored here.",
+    ],
+  ],
 };
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
@@ -202,6 +269,19 @@ function buildPack(
     const cardOf = new Map(
       m.files.flatMap((f) => (f.aboutCard ? [[f.aboutCard, f.path] as const] : [])),
     );
+    // The files this shelf will hold, so a v1 link to one of them can name it (v1Label).
+    const carried = (f: Entry) => {
+      const type = f.contentType ?? m.defaults?.contentType ?? '';
+      return (
+        (f.redistributionStatus ?? ds.status) === 'deployable' &&
+        !EXCLUDED[`${ds.path}/${f.path}`] &&
+        (TEXT_TYPES.has(type) || PICTURE_TYPES.has(type) || type === 'image/svg+xml')
+      );
+    };
+    const here: Here = {
+      word: shelf.words[0],
+      names: new Set(m.files.filter(carried).map((f) => f.name ?? f.path)),
+    };
     const leftOut = new Set<string>();
     const leave = (f: Entry, from: string, why: string) => {
       leftOut.add(f.path);
@@ -249,10 +329,24 @@ function buildPack(
       } else if (type === 'text/markdown') {
         const problem = externalTextProblem(raw);
         if (problem) throw new Error(`${from}: ${problem}`);
-        const r = rewriteLinks(new TextDecoder().decode(raw), from);
-        bytes = new TextEncoder().encode(r.text);
-        if (r.unlinked.length)
-          change = `${r.unlinked.length} link${r.unlinked.length === 1 ? '' : 's'} made text`;
+        const r = rewriteLinks(new TextDecoder().decode(raw), from, here);
+        let text = r.text;
+        const patches = PATCHES[from] ?? [];
+        for (const [old, now] of patches) {
+          if (text.split(old).length !== 2)
+            throw new Error(`${from}: the patch text is not there once: ${old}`);
+          text = text.replace(old, () => now);
+        }
+        bytes = new TextEncoder().encode(text);
+        const changes = [
+          ...(r.unlinked.length
+            ? [`${r.unlinked.length} link${r.unlinked.length === 1 ? '' : 's'} made text`]
+            : []),
+          ...(patches.length
+            ? [`${patches.length} sentence${patches.length === 1 ? '' : 's'} corrected for v2`]
+            : []),
+        ];
+        if (changes.length) change = changes.join('; ');
       } else if (type === 'text/html') {
         // A game is published byte for byte (its notices stay as they are): one that fails the
         // exact-text check is left out, never edited.
@@ -315,7 +409,8 @@ function buildPack(
     steps,
   };
   writeFileSync(join(out, 'seed.json'), `${JSON.stringify(seed, null, 2)}\n`);
-  writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left));
+  const packName = out.split(/[\\/]/).at(-1) ?? '';
+  writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left, NOTES[packName] ?? []));
   writeFileSync(join(out, 'NOTICE'), notice(out, commit));
   return { rows, left };
 }
@@ -345,7 +440,21 @@ function notice(out: string, commit: string): string {
 
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
-function sources(commit: string, rows: readonly Row[], left: readonly Left[]): string {
+/** Per-pack notes for SOURCES.md: what a page says that is not true yet, and when it will be. */
+const NOTES: Record<string, readonly string[]> = {
+  'starter-games': [
+    'files/games/README.md says each game plays right here in a sandboxed frame. That is true only',
+    "once the client's HTML document player is on main: client-v2 has none today, so a seeded game",
+    "shows as a file. The pack is not seeded by default (the launcher's --starter-games).",
+  ],
+};
+
+function sources(
+  commit: string,
+  rows: readonly Row[],
+  left: readonly Left[],
+  notes: readonly string[] = [],
+): string {
   const lines = [
     '# Sources (generated by tools/seed/shelf-import.ts; do not edit)',
     '',
@@ -354,7 +463,10 @@ function sources(commit: string, rows: readonly Row[], left: readonly Left[]): s
     "below is the catalog's: NOASSERTION means the source states none; such a text is here by",
     "the EFS owner's decision of 2026-10-27, recorded in the catalog. A file whose change is",
     '"N links made text" is the catalog file with those links (v1 app, http or in-page links)',
-    "replaced by their text; nothing else in it changed. `source sha256` is the catalog file's;",
+    'replaced by their text; where a v1 link pointed at a file on the same shelf, its text names',
+    'that file ("(genesis-block.md in this folder)"). "N sentences corrected for v2" means those',
+    'sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing',
+    "else in such a file changed. `source sha256` is the catalog file's;",
     '`sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).',
     '',
     '| file | licence | author | source | change | bytes | sha256 | CID | source sha256 |',
@@ -364,6 +476,7 @@ function sources(commit: string, rows: readonly Row[], left: readonly Left[]): s
         `| ${cell(r.repoPath)} | ${cell(r.license)} | ${cell(r.author)} | ${cell(r.source)} | ${cell(r.change)} | ${r.bytes} | \`${r.sha256}\` | ${r.cid ? `\`${r.cid}\`` : 'on the ledger'} | ${r.sourceSha256 ? `\`${r.sourceSha256}\`` : ''} |`,
     ),
     '',
+    ...(notes.length ? ['## Notes', '', ...notes, ''] : []),
     '## Left out',
     '',
     ...(left.length ? left.map((l) => `- \`${l.from}\`: ${l.why}`) : ['Nothing.']),

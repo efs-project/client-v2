@@ -99,3 +99,57 @@ describe('the cypherpunk README override (client lead 2026-12-14)', () => {
     expect(page).not.toMatch(/PDF|link records|stored on chain/);
   });
 });
+
+describe('a v1 link to a file on the same shelf names the file (client lead 2026-12-14)', () => {
+  const here = { word: 'history', names: new Set(['genesis-block.md', 'README.md']) };
+  it('names a file the shelf holds, its README for the shelf itself, and nothing else', () => {
+    const r = rewriteLinks(
+      '[The genesis block](https://app.efs.eth.limo/explorer/history/genesis-block.md) · [History](https://app.efs.eth.limo/explorer/history) · [EIP-1559](https://app.efs.eth.limo/explorer/standards/eip-1559.md) · [Gone](https://app.efs.eth.limo/explorer/history/gone.md)',
+      'x',
+      here,
+    );
+    expect(r.text).toBe(
+      'The genesis block (genesis-block.md in this folder) · History (README.md in this folder) · EIP-1559 · Gone',
+    );
+    expect(r.unlinked).toHaveLength(4);
+  });
+});
+
+describe('the local shelves say only what is true in v2 (client lead 2026-12-14)', () => {
+  const dir = resolve(PACKS, SHELF_PACK);
+  const page = (f: string) => readFileSync(resolve(dir, 'files', f), 'utf8');
+  it('/history/README.md is the list override: no table, every document named by its file', () => {
+    const readme = page('history/README.md');
+    expect(readme).toBe(readFileSync(resolve(dir, 'overrides/history/README.md'), 'utf8'));
+    expect(readme).not.toMatch(/^\|/m);
+    for (const f of [
+      'timeline.md',
+      'ethereum-now-going-public.md',
+      'genesis-block.md',
+      'eip-3675.md',
+      'last-proof-of-work-block.md',
+    ])
+      expect(readme).toContain(`(${f}`);
+    expect(readme).not.toMatch(/Whitepapers|Standards/);
+  });
+  it('drops the claims a v2 copy cannot keep', () => {
+    expect(page('history/timeline.md')).not.toMatch(
+      /links to the\s+original document stored on EFS/,
+    );
+    expect(page('history/timeline.md')).toContain('(genesis-block.md in this folder)');
+    expect(page('history/devcon-0-recap.md')).not.toContain('Photos in this copy load from');
+    expect(page('media/README.md')).not.toMatch(/stored on EFS|these files are stored on/);
+    for (const f of [
+      'critical-update-re-dao-vulnerability.md',
+      'ethereum-launches.md',
+      'ethereum-now-going-public.md',
+      'mainnet-merge-announcement.md',
+    ])
+      expect(page(`history/${f}`), f).not.toContain('Links are as originally published;');
+  });
+  it('says in the games SOURCES when the games README becomes true', () => {
+    expect(readFileSync(resolve(PACKS, GAMES_PACK, 'SOURCES.md'), 'utf8')).toMatch(
+      /true only\s+once the client's HTML document player is on main/,
+    );
+  });
+});

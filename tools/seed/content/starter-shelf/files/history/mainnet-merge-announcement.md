@@ -4,9 +4,9 @@
 
 > **Source:** <https://blog.ethereum.org/2022/08/24/mainnet-merge-announcement>
 >
-> Published on the Ethereum Foundation Blog on 24 August 2022. Converted to markdown for EFS: the author's text is unchanged, and site navigation, share buttons and footers are left out. Links are as originally published; some no longer work.
+> Published on the Ethereum Foundation Blog on 24 August 2022. Converted to markdown for EFS: the author's text is unchanged, and site navigation, share buttons and footers are left out. Its https links are as originally published, and some no longer work; its other links are shown as plain text.
 >
-> The Merge completed on 15 September 2022: block 15,537,393 was the last proof-of-work block.
+> The Merge completed on 15 September 2022: block 15,537,393 (last-proof-of-work-block.md in this folder) was the last proof-of-work block.
 
 ---
 
