@@ -9,13 +9,27 @@
 // whose zero-shift checks measure the header as rows change.
 
 import { expect, type Page, test } from '@playwright/test';
-import { testChain } from './chain.ts';
+import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
+import { fixtureAtRoot } from './folder-support.ts';
 import { booted, openSaves, serveConfig, serveDeployment } from './support.ts';
+
+/**
+ * The chains these boots open, stopped after each test when live: each is an anvil of its own, and
+ * one left running holds a port of the run's range. Live only: these boots borrow the folders
+ * list's transcript, so finishing would check (replay) or overwrite (record) that whole case.
+ */
+const opened: TestChain[] = [];
+test.afterEach(async () => {
+  const live = opened.splice(0);
+  if (CHAIN_MODE === 'live') for (const chain of live) await chain.finish();
+});
 
 /** Boots the realm root's listing (replayed) at `width` × `height`. */
 async function boot(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
+  opened.push(chain);
+  await fixtureAtRoot(chain);
   await chain.attach(page);
   await serveConfig(page);
   await serveDeployment(page, chain.deployment);

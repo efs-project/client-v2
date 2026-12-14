@@ -21,7 +21,15 @@ import { type Page, test } from '@playwright/test';
 import { CHAIN_IDS } from '../../tools/dev/identity.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
-import { dialog, entries, row, send, treeAsColumn, withDocs } from './folder-support.ts';
+import {
+  dialog,
+  entries,
+  fixtureAtRoot,
+  row,
+  send,
+  treeAsColumn,
+  withDocs,
+} from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -88,6 +96,7 @@ const methodsOf = (body: string | null): string[] => {
 /** Opens the test network's root with both drives set up; the second chain answers its own RPC. */
 async function open(page: Page, chain: TestChain, second: FixtureChain): Promise<Log> {
   const log: Log = { first: [], second: [], deployments: [] };
+  await fixtureAtRoot(chain);
   // The drives are in the tree: a column at 93 rem (narrower, a drawer).
   await treeAsColumn(page);
   page.on('request', (r) => {
@@ -168,9 +177,11 @@ test('two drives: both in the tree and the drive menu, nothing of one under the 
       'data-name',
       SECOND_LABEL,
     );
-    await expect(row(page, 'readme.txt')).toBeVisible();
+    // Its root is its own shared root, which nothing names on a bare fixture chain (the seed's
+    // files are in its seeded Directory): empty, and none of the first drive's docs/.
+    await expect(entries(page).locator('p.efs-entries-notice')).toHaveText('This folder is empty.');
     await expect(row(page, 'docs')).toHaveCount(0);
-    // Its tree's root is read (a leaf: the fixture seed has files only), and no docs/ below it.
+    // Its tree's root is read (a leaf: nothing is marked there), and no docs/ below it.
     await expect(tree(page).locator('.efs-tree-reading:visible')).toHaveCount(0);
     await expect(treeItem(page, 'docs')).toHaveCount(0);
     await expect(treeItem(page, 'Testnet')).toBeVisible();

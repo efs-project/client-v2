@@ -17,6 +17,7 @@ import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
 import {
   dialog,
+  fixtureAtRoot,
   OPEN,
   row,
   seededRandom,
@@ -91,6 +92,7 @@ test('Start a poll: the form checks it, the TEST gate says so, one approval save
     CASE,
     'anvil #6 starts the text-only poll "Hot dogs or hamburgers" at the realm root (the TEST gate), votes in it and changes the vote; starts "lunch" with a file linked to one choice; then writes two Markdown pages there and starts the root\'s front-page poll.',
   );
+  await fixtureAtRoot(chain);
   try {
     const gate = await chain.testPollGate();
     // 1440 px: the Wiki, Data and the Selected item side by side.

@@ -20,7 +20,14 @@ import { type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
-import { dialog, openPoll, row, seededRandom, startPollForm } from './folder-support.ts';
+import {
+  dialog,
+  fixtureAtRoot,
+  openPoll,
+  row,
+  seededRandom,
+  startPollForm,
+} from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, dialogsAtRest, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -182,6 +189,7 @@ test("(b) a poll whose question and choice hold a lone PDI then an RLO: its revi
     POLL_CASE,
     'anvil #6 starts a poll at the realm root whose question and first choice (linked to a file) hold a lone PDI then an RLO, and opens its review.',
   );
+  await fixtureAtRoot(chain);
   try {
     const gate = await chain.testPollGate();
     await page.setViewportSize({ width: 1440, height: 900 });
