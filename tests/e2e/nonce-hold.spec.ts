@@ -18,7 +18,7 @@
 import { test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { editAndReview, expect, save, sendRequests, start } from './edit-support.ts';
-import { addNew, dialog, folderRow, openRoot, send } from './folder-support.ts';
+import { addNew, dialog, fixtureAtRoot, folderRow, openRoot, send } from './folder-support.ts';
 import { press } from './press.ts';
 
 test.skip(CHAIN_MODE !== 'live', 'live only: no transcripts are recorded for these cases');
@@ -82,6 +82,8 @@ test('an earlier save still pending: this one waits for it, with no Send anyway;
 }) => {
   const chain = await testChain('live-nonce-hold-pending', 'live only');
   try {
+    // Opening tab two's root needs a mined fixture write. Finish it before pausing mining.
+    await fixtureAtRoot(chain);
     const one = await context.newPage();
     const two = await context.newPage();
     await start(one, chain);
