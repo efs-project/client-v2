@@ -14,7 +14,7 @@ import { state } from '../../state/signals.ts';
 import type { ListingState } from './folder-model.ts';
 import { LAST_SEEN_STORE, type LastSeenRecord } from './last-seen.ts';
 import { openLastSeenDb, readLastSeen, writeLastSeen } from './last-seen-db.ts';
-import { createLastSeen } from './last-seen-service.ts';
+import { createLastSeen, type LastSeen, rememberSoon } from './last-seen-service.ts';
 
 type Req = {
   result?: unknown;
@@ -226,7 +226,13 @@ function service(f: ReturnType<typeof fakeFactory>, at: ParentRef | undefined) {
   const svc = createLastSeen(host);
   const scope = createScope();
   svc.start(scope, folderPage);
-  return { svc, efs, folderPage, scope };
+  return {
+    svc,
+    efs,
+    folderPage,
+    scope,
+    location: host.location as unknown as { set(v: unknown): void },
+  };
 }
 
 describe('the last-seen service', () => {
@@ -238,14 +244,14 @@ describe('the last-seen service', () => {
     const f = fakeFactory();
     const { svc, efs, folderPage, scope } = service(f, undefined);
     // A's theme lands while B's page is still being read, then once B is shown.
-    svc.remember(efs, A, look());
+    svc.remember(efs, A, look(), svc.keyFor(A));
     await flush();
     folderPage.set(page(B));
-    svc.remember(efs, A, look());
+    svc.remember(efs, A, look(), svc.keyFor(A));
     await flush();
     expect(f.exists()).toBe(false);
     // B's own answer is stored, under B.
-    svc.remember(efs, B, look());
+    svc.remember(efs, B, look(), svc.keyFor(B));
     await flush();
     expect([...f.items.values()]).toEqual([
       expect.objectContaining({ place: `0x${'bb'.repeat(32)}` }),
@@ -256,22 +262,55 @@ describe('the last-seen service', () => {
   it('nothing queued before Forget writes after it, nor makes the database again', async () => {
     const f = fakeFactory();
     const { svc, efs, scope } = service(f, A);
-    svc.remember(efs, A, look());
+    svc.remember(efs, A, look(), svc.keyFor(A));
     await flush();
     expect(f.items.size).toBe(1);
-    svc.remember(efs, A, {
-      kind: 'wiki',
-      wiki: { kind: 'readme', target: 'w', text: 'hi', truncated: false, seenAt: Date.now() },
-    });
+    svc.remember(
+      efs,
+      A,
+      {
+        kind: 'wiki',
+        wiki: { kind: 'readme', target: 'w', text: 'hi', truncated: false, seenAt: Date.now() },
+      },
+      svc.keyFor(A),
+    );
     const forgot = forgetLastSeen(f.factory);
     await flush();
     expect(await forgot).toBe(true);
     expect(f.exists()).toBe(false);
     expect(f.items.size).toBe(0);
     // A drop never makes the database.
-    svc.remember(efs, A, { kind: 'drop', part: 'look' });
+    svc.remember(efs, A, { kind: 'drop', part: 'look' }, svc.keyFor(A));
     await flush();
     expect(f.exists()).toBe(false);
     scope.dispose();
+  });
+
+  it("writes a page's answer under the route's key from when that page arrived, never the next place's", async () => {
+    const f = fakeFactory();
+    const { svc, efs, scope, location } = service(f, A);
+    await flush();
+    const atA = svc.keyFor(A);
+    // The route moves to B; the page on screen is still A's (it trails the route).
+    location.set({ kind: 'realm', link: 'b/' });
+    await flush();
+    expect(svc.keyFor(A)).toBe(atA);
+    svc.remember(efs, A, look(), svc.keyFor(A));
+    await flush();
+    expect([...f.items.keys()]).toEqual([atA]);
+    expect(atA).toContain('"a/"');
+    scope.dispose();
+  });
+
+  it("the Wiki's answer keeps the key from when it was found (rememberSoon)", async () => {
+    const route = { key: 'key-A' };
+    const remember = vi.fn();
+    const lastSeen = { keyFor: () => route.key, remember } as unknown as LastSeen;
+    const efs = {} as Efs;
+    rememberSoon(lastSeen, efs, A, { kind: 'drop', part: 'wiki' });
+    // The route moves on before the microtask runs.
+    route.key = 'key-B';
+    await flush();
+    expect(remember).toHaveBeenCalledWith(efs, A, { kind: 'drop', part: 'wiki' }, 'key-A');
   });
 });

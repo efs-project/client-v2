@@ -92,7 +92,10 @@ function setUp() {
     reader: state({ status: 'PINNED', pin: { status: 'VERIFIED' }, efs }),
     plainViews,
   } as unknown as AppHost;
-  const lastSeen = { record, primed, remember, disown } as unknown as LastSeen;
+  /** The route's key as the service pairs it with the page (keyFor); moved by the test. */
+  const route = { key: 'key-A' as string | undefined };
+  const keyFor = () => route.key;
+  const lastSeen = { record, primed, remember, disown, keyFor } as unknown as LastSeen;
   const look = createLook({
     host,
     scope,
@@ -111,7 +114,7 @@ function setUp() {
       dropped: 0,
     });
   };
-  return { look, folderPage, settings, plainViews, record, remember, disown, prime };
+  return { look, folderPage, settings, plainViews, record, remember, disown, prime, route };
 }
 const drops = (remember: ReturnType<typeof vi.fn>) =>
   remember.mock.calls.filter(([, , part]) => part.kind === 'drop' && part.part === 'look');
@@ -138,6 +141,21 @@ describe('a theme read that outlives its place', () => {
     t.folderPage.set(page(A));
     await flush();
     expect(loads).toHaveLength(2);
+  });
+});
+
+describe('the key a read is remembered under', () => {
+  it('is taken when the read starts: the route moving on before it lands changes nothing', async () => {
+    const t = setUp();
+    t.settings.set({ [parentKey(A)]: won(A, 'TA') });
+    t.folderPage.set(page(A));
+    await flush();
+    // The route is already B's while the page on screen (and this read) is still A's.
+    t.route.key = 'key-B';
+    loads[0]?.resolve(themed());
+    await flush();
+    expect(t.remember).toHaveBeenCalledTimes(1);
+    expect(t.remember.mock.calls[0]?.[3]).toBe('key-A');
   });
 });
 
