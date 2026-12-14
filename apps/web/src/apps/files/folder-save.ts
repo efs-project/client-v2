@@ -1941,6 +1941,9 @@ export class EfsFolderSave extends EfsElement {
       },
     });
     this.#announce(this.host.translator.t('files.swarm.heading'), '.efs-swarm-heading');
+    // The writer (and so its journal, which says whether a save can go here) is made now, as a
+    // review would: an upload whose record would be refused is never started (save-guard.ts).
+    void this.host.saving.writer().catch((error: unknown) => console.error(error));
   }
 
   /** A field or the target changed: back to editing, nothing asked of any server. */
@@ -2035,8 +2038,10 @@ export class EfsFolderSave extends EfsElement {
     const fp = this.#fingerprint.get();
     const print = fp?.of === ask ? fp.value : undefined;
     if (s.phase !== 'swarm' || s.swarm.step !== 'editing' || print?.status !== 'done') return;
-    // No silent upload: an upload whose ledger record would be refused here never starts.
-    if (saveRefused(this.host)) return;
+    // No silent upload: an upload whose ledger record would be refused here never starts. The
+    // writer's journal says so (made at "Upload it to Swarm instead", or here).
+    await this.host.saving.writer().catch(() => undefined);
+    if (saveRefused(this.host) || this.#phase.get() !== s) return;
     const errors = this.#swarmFieldError(s.swarm);
     if (errors.endpoint || errors.batch) {
       this.#phase.set({ ...s, swarm: { ...s.swarm, touched: true } });
@@ -2591,6 +2596,7 @@ export class EfsFolderSave extends EfsElement {
           <dt>${t('files.swarm.kept')}</dt>
           <dd class="efs-swarm-kept">${this.#keptWords(swarm)}</dd>
         </dl>
+        ${guardNote(saveRefused(this.host), t)}
         ${
           canAskStamp
             ? html`<div>

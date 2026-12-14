@@ -26,13 +26,17 @@ import {
   sendRequests,
   start,
 } from './edit-support.ts';
-import { addNew, dialog, openRoot, send } from './folder-support.ts';
+import { addNew, dialog, entries, openRoot, send } from './folder-support.ts';
 import { press } from './press.ts';
 
 const REASON =
   "This browser can't coordinate saves across this site's tabs, so saving is turned off here and your wallet isn't asked. To save, open the site over https or at localhost, in a browser with Web Locks.";
 /** Two parts on the fixture chain (as edit-failures.spec.ts: 150 KiB of text plans as 2 parts). */
 const LARGE = `${'x'.repeat(150 * 1024 - 1)}\n`;
+
+/** This origin's IndexedDB databases, by name (indexedDB.databases(): all three engines). */
+const databases = (page: Page) =>
+  page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name ?? '').sort());
 
 /** From the next navigation on, this page has no Web Locks (see the header). */
 async function withoutWebLocks(page: Page): Promise<void> {
@@ -54,8 +58,12 @@ test('no Web Locks: the review says why beside a disabled Send, and the wallet i
     expect(await page.evaluate(() => 'locks' in navigator), 'no Web Locks on this page').toBe(
       false,
     );
+    const before = await databases(page);
     const review = await editAndReview(page, chain, 'No Web Locks here.\n');
     chain.step('Edit, connect, Review: planned as usual; Send disabled, with the reason');
+    // Opening the review made the writer and its journal: no database was created by it.
+    expect(await databases(page), 'no database made by the review').toEqual(before);
+    expect(before).not.toContain('efs-sdk-journal');
     await expect(review.locator('.efs-save-guard')).toHaveText(REASON);
     const sendButton = review.locator('wa-button.efs-review-send');
     await expect(sendButton).toHaveJSProperty('disabled', true);
@@ -80,8 +88,17 @@ test('no Web Locks after a part was sent: the save stays listed, and Continue as
   try {
     await start(page, chain);
     await editAndConnect(page, chain, LARGE);
+    const before = await databases(page);
     const review = await openReview(page, chain);
     await expect(review).toContainText('2 approvals in your wallet');
+    // The review made the writer and its journal (and learned crossContext from it): that made
+    // no database and holds no Web Lock; both come only with the send.
+    expect(await databases(page), 'no database made by the review').toEqual(before);
+    expect(before).not.toContain('efs-sdk-journal');
+    expect(
+      await page.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0),
+      'no Web Lock held after the review',
+    ).toBe(0);
     chain.refuseSend(2);
     await press(review.locator('wa-button.efs-review-send'));
     await expect(save(page, 'declined')).toContainText(/You declined part .*2.* in your wallet/);
@@ -105,6 +122,54 @@ test('no Web Locks after a part was sent: the save stays listed, and Continue as
     await chain.idle(500);
     expect(sendRequests(chain), 'no request after Continue').toHaveLength(2);
     if (CHAIN_MODE !== 'replay') expect(chain.broadcasts, 'part 1 only').toHaveLength(1);
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('no Web Locks: Upload to Swarm never starts, and the Bee is never asked', async ({ page }) => {
+  const chain = await testChain(
+    'client-save-guard-swarm',
+    'The page has no Web Locks. Connect as anvil #6 at the realm root, pick a small file, choose "Store it elsewhere and link it", then "Upload it to Swarm instead": the step says why saving is off, Upload is disabled with the reason in its name, and nothing is asked of the Bee or the wallet.',
+  );
+  try {
+    // Every request to the person's Bee (and Swarm's other hosts) is counted, then refused.
+    const asked: string[] = [];
+    await page.route(
+      /^(http:\/\/127\.0\.0\.1:1633|https:\/\/bzz\.limo|https:\/\/api\.gateway\.ethswarm\.org)\//,
+      (route) => {
+        asked.push(`${route.request().method()} ${route.request().url()}`);
+        return route.abort();
+      },
+    );
+    await withoutWebLocks(page);
+    await openRoot(page, chain);
+    await entries(page)
+      .locator('input.efs-upload-input')
+      .setInputFiles({
+        name: 'kite.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('A kite.\n'),
+      });
+    await press(dialog(page).locator('wa-button.efs-link-offer'));
+    await expect(dialog(page).locator('.efs-link-fingerprint')).toContainText(/0x[0-9a-f]{64}/);
+    await press(dialog(page).locator('wa-button.efs-swarm-start'));
+    chain.step('Root, connect; pick kite.txt; store it elsewhere; Upload it to Swarm instead');
+    const swarm = dialog(page).locator('.efs-swarm');
+    await expect(swarm.locator('.efs-save-guard')).toHaveText(REASON);
+    const upload = dialog(page).locator('wa-button.efs-swarm-upload');
+    await expect(upload).toHaveJSProperty('disabled', true);
+    await expect(
+      dialog(page).getByRole('button', { name: `Upload to Swarm ${REASON}`, exact: true }),
+    ).toBeDisabled();
+    // Filled in as for a real upload: still nothing can start it.
+    await swarm.locator('wa-input.efs-swarm-endpoint input').fill('http://127.0.0.1:1633');
+    await swarm.locator('wa-input.efs-swarm-batch input').fill('b4'.repeat(32));
+    await swarm.locator('wa-input.efs-swarm-batch input').blur();
+    await expect(upload).toHaveJSProperty('disabled', true);
+    await chain.idle(500);
+    expect(asked, 'nothing asked of the Bee').toEqual([]);
+    expect(sendRequests(chain), 'the wallet was never asked to send').toHaveLength(0);
   } finally {
     await chain.finish();
   }

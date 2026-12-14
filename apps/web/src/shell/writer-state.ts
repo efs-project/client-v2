@@ -40,8 +40,9 @@ export interface WriterSession {
   readonly readingAccount: ReadonlySignal<string | undefined>;
   /**
    * Whether the SDK's journal coordinates saves across this site's tabs (its `crossContext`: Web
-   * Locks): undefined until the journal module has loaded, never on a shared gateway. False means
-   * no save is sent here (save-guard.ts); reading and earlier saves stay available.
+   * Locks), as the writer's own journal says: undefined until the first writer is made (when a save
+   * is first prepared), so always on a shared gateway. False means no save is sent here
+   * (save-guard.ts); reading and earlier saves stay available.
    */
   readonly crossContext: ReadonlySignal<boolean | undefined>;
   /**
@@ -99,18 +100,9 @@ export function createWriterSession(
     { equals: (a, b) => a?.toLowerCase() === b?.toLowerCase() },
   );
 
-  // Read from the SDK's journal itself, as soon as its module loads (creating one writes nothing),
-  // so a review can say so before the press; every writer's own journal says it again.
+  // Said by the first writer's own journal (made when a save is first prepared: a review, an
+  // upload to Swarm), never earlier and never from anything but that journal.
   const crossContext = state<boolean | undefined>(undefined);
-  if (!sharedGateway) {
-    loadJournal()
-      .then(({ indexedDbJournal }) => {
-        const probe = indexedDbJournal();
-        if (crossContext.get() === undefined) crossContext.set(probe.crossContext === true);
-        probe.close();
-      })
-      .catch((error: unknown) => console.error(error));
-  }
 
   let cached:
     | { efs: object; provider: object; account: string; writer: Promise<EfsWriter> }

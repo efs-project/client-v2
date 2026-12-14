@@ -158,7 +158,8 @@ export interface SavingHost {
   readonly readingAccount: ReadonlySignal<string | undefined>;
   /**
    * Whether the SDK's journal coordinates saves across this site's tabs (Web Locks): false means
-   * no save is sent here (shell/save-guard.ts); undefined until known. Never about votes.
+   * no save is sent here (shell/save-guard.ts); undefined until the first writer is made (a save
+   * prepared). Never about votes.
    */
   readonly crossContext: ReadonlySignal<boolean | undefined>;
   /** Opens the wallet dialog: Connect, or Switch network. Call only from a click. */

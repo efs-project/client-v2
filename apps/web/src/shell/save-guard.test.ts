@@ -1,3 +1,4 @@
+import { EfsFault } from '@efs/sdk';
 import type { EfsWriter } from '@efs/sdk/actions';
 import { describe, expect, it, vi } from 'vitest';
 import en from '../ui/messages/en.json' with { type: 'json' };
@@ -95,5 +96,30 @@ describe('the save guard (no Web Locks: no save reaches the wallet)', () => {
       'open the site over https or at localhost, in a browser with Web Locks',
     );
     expect(words).not.toMatch(/nothing was sent/i);
+  });
+
+  it('a rejected Web Lock request, as the SDK throws it, is said as not sent, never "couldn\'t confirm"', () => {
+    // sequence.js wraps any non-EfsFault (locks.request rejecting with a DOMException) as
+    // EfsFault("INVARIANT", "unexpected error: …") with mayHaveSent = call.sent, which only the
+    // write-ahead record (SUBMISSION_POSSIBLE) sets: before it, nothing reached the wallet.
+    const rejected = (sequenceMayHaveSent: boolean) =>
+      new EfsFault('INVARIANT', 'unexpected error: The request was aborted.', {
+        cause: new DOMException('The request was aborted.', 'AbortError'),
+        sequence: { sequenceId: ID, mayHaveSent: false, sequenceMayHaveSent },
+      });
+    const first = thrownOutcome(rejected(false));
+    expect(first).toEqual({
+      kind: 'again',
+      outcome: { kind: 'not-sent', code: 'INVARIANT', canRetry: true },
+      sequenceId: ID,
+    });
+    expect(first.kind === 'again' && saveMessage(first.outcome)).toBe('save.notSent');
+    const resumed = thrownOutcome(rejected(true));
+    expect(resumed.kind === 'again' && saveMessage(resumed.outcome)).toBe('save.nothingNew');
+    // After the write-ahead (mayHaveSent true) it stays "couldn't confirm": it may have gone out.
+    const after = new EfsFault('INVARIANT', 'unexpected error: boom', {
+      sequence: { sequenceId: ID, mayHaveSent: true, sequenceMayHaveSent: true },
+    });
+    expect(thrownOutcome(after).kind).toBe('unconfirmed');
   });
 });

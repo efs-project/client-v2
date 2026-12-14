@@ -26,7 +26,6 @@ import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
-import { isCrossContextRefusal } from './save-guard.ts';
 import { heldMessage, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
 import {
@@ -471,17 +470,21 @@ export class EfsSavesBanner extends EfsElement {
       return next;
     } catch (error) {
       console.error(error);
-      // The save guard (no Web Locks here): this press asked the wallet nothing; the row stays.
-      if (isCrossContextRefusal(error)) {
-        this.#notice(p.sequenceId, { kind: 'message', id: 'save.noCrossContext' });
-        return undefined;
-      }
       // A damaged record: this attempt sent nothing, and the same record can't go: Discard only.
       const thrown = thrownOutcome(error);
       if (thrown.kind === 'again' && thrown.outcome.kind === 'damaged') {
         const id = p.sequenceId.toLowerCase();
         this.#damaged.set(new Set([...this.#damaged.get(), id]));
         this.#notice(p.sequenceId, undefined);
+        return undefined;
+      }
+      // The SDK proves this call sent nothing (its fault's mayHaveSent is false: a rejected Web
+      // Lock request lands here, as INVARIANT, before any write-ahead), or the save guard refused
+      // it: said as it is (not sent, nothing new sent, the guard's reason), never "couldn't
+      // confirm". The row stays, with its action.
+      if (thrown.kind === 'again') {
+        this.#notice(p.sequenceId, { kind: 'message', id: saveMessage(thrown.outcome) });
+        void this.saves.refresh();
         return undefined;
       }
       // It may have been sent before the throw: say so, and let the journal and ledger decide.
