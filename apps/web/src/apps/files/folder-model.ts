@@ -21,6 +21,7 @@ import type {
   RootRef,
 } from '@efs/sdk/files';
 import { ownerOf } from './navigation.ts';
+import { type FlagPages, scopeOf, withFlagPage } from './out-of-the-way.ts';
 import type { PlaceLink } from './topic.ts';
 
 /**
@@ -146,6 +147,11 @@ export type ListingState =
        * on chain): listed as an empty page, so the first write there shows like any other.
        */
       readonly unregistered?: true;
+      /**
+       * Each page's snapshot and Lens, and how many rows it holds: hidden and system flags are
+       * looked up per page at its own (out-of-the-way.ts). None when nothing was read.
+       */
+      readonly flagPages?: FlagPages;
     }
   | { readonly phase: 'absent'; readonly reason: Reason }
   | { readonly phase: 'unknown'; readonly reason: Reason }
@@ -165,7 +171,7 @@ export function weakest(before: FolderCoverage, page: FolderCoverage): FolderCov
   return weakness(before) > weakness(page) ? before : page;
 }
 
-function fromPage(page: FolderPage, before?: Page): ListingState {
+function fromPage(page: FolderPage, lens: Lens | undefined, before?: Page): ListingState {
   if (page.status !== 'PRESENT') {
     const phase =
       page.status === 'ABSENT_PROVEN'
@@ -184,6 +190,7 @@ function fromPage(page: FolderPage, before?: Page): ListingState {
     coverage: before ? weakest(before.coverage, page.coverage) : page.coverage,
     ...(page.next ? { next: page.next } : {}),
     more: { status: 'idle' },
+    flagPages: withFlagPage(before?.flagPages, scopeOf(page.basis, lens), page.rows.length),
   };
 }
 
@@ -206,7 +213,7 @@ export async function startListing(
   const page = await reads.listFolder(efs, folder, opts(o, signal));
   if (signal.aborted) return undefined;
   if (folder.kind === 'path' && page.status === 'ABSENT_PROVEN') return unregisteredPath(folder);
-  return fromPage(page);
+  return fromPage(page, o.lens);
 }
 
 /** A shared path not registered on chain: proven empty for everyone, and open to a first write. */
@@ -237,7 +244,7 @@ export async function continueListing(
   if (!state.next) return state;
   const page = await reads.listFolder(efs, state.folder, opts(o, signal, state.next));
   if (signal.aborted) return undefined;
-  if (page.status === 'PRESENT') return fromPage(page, state);
+  if (page.status === 'PRESENT') return fromPage(page, o.lens, state);
   if (page.status === 'UNKNOWN' && page.reason.retry === 'after-replan') {
     return startListing(reads, efs, state.folder, o, signal);
   }

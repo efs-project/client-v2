@@ -1,8 +1,11 @@
 // The paths under a shared path, shown below its named entries (PM 2026-12-09). They come from the
-// SDK's topicChildren, which is raw: every author's registered sub-paths, never filtered by a Lens.
+// SDK's topicChildren, which is raw: every author's registered sub-paths, never selected by a Lens.
 // So they are never shown as if the reader's view chose them: their own group, with a line saying
-// anyone can add one and the view doesn't filter them. They join the filtered rows once a Lens
-// author can mark a sub-folder (contracts step 2).
+// anyone can add one. The one thing the view does here (PM 2026-12-14, Codex agreeing): the hidden
+// and system switches, applied after discovery. Each path's flags are looked up for its child
+// place id under the reader's adopted authors at this list's own snapshot; unknown never hides,
+// and what is left out is counted on the Data pane's one line (the listing's). A path found only
+// here has no selected file author: flags only, never a thumbnail from an arbitrary contributor.
 
 import type { Efs } from '@efs/sdk';
 import type { PathRef } from '@efs/sdk/files';
@@ -10,11 +13,24 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { type ReadonlySignal, state } from '../../state/signals.ts';
+import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible } from '../../ui/visible-text.ts';
 import { shortId } from './editor.ts';
+import { placeLens } from './folder-model.ts';
+import { readerOf } from './object-kind.ts';
+import {
+  type LeftOut,
+  lensKey,
+  NOTHING_LEFT,
+  type OutOfTheWayRef,
+  pageFlagsOf,
+  showOf,
+  sortOut,
+} from './out-of-the-way.ts';
+import { reasonBadges, reasonsAttr } from './out-of-the-way-view.ts';
+import { parentOf } from './subfolders.ts';
 import { placeLink } from './target.ts';
 import {
   aboutCount,
@@ -26,6 +42,12 @@ import {
 
 const loadTags = async () => import('@efs/sdk/tags');
 
+/** A path's identity, as its flags are keyed: its child place id (a root path's is its topic id). */
+const pathRef = (row: { readonly topic: string }): OutOfTheWayRef => ({
+  kind: 'place',
+  id: row.topic,
+});
+
 export class EfsFilesSubpaths extends EfsElement {
   static override properties = {
     host: { attribute: false },
@@ -36,6 +58,36 @@ export class EfsFilesSubpaths extends EfsElement {
   declare path: ReadonlySignal<PathRef | undefined>;
 
   #state = state<PlacesState | undefined>(undefined);
+  /** Each page read's snapshot and row count, in order: the rows' flags are looked up there. */
+  #pages = state<readonly { readonly snapshot: string | undefined; readonly count: number }[]>([]);
+  /** The rows read, sorted by the hidden and system switches (no read on a toggle). */
+  #sorted = computed(() => {
+    const c = this.#state.get();
+    const path = this.path?.get();
+    const efs = verifiedEfs(this.host.reader.get());
+    if (c?.phase !== 'page' || !path || !efs) return undefined;
+    // The reader's adopted authors for the place the paths sit in, as the Folders group's.
+    const lens = lensKey(placeLens(efs, parentOf(efs, path.words), readerOf(this.host)));
+    const pages = this.#pages.get().map((p) => ({
+      scope: p.snapshot ? { snapshot: p.snapshot, lens } : undefined,
+      count: p.count,
+    }));
+    const flags = pageFlagsOf(c.rows, pathRef, pages);
+    return { flags, out: sortOut(c.rows, pathRef, showOf(this.host.folderView.get()), flags) };
+  });
+  /** What this list leaves out, for the Data pane's one count line (the listing draws it). */
+  readonly leftOut: ReadonlySignal<LeftOut> = computed(() => {
+    const sorted = this.#sorted.get();
+    const c = this.#state.get();
+    if (!sorted || c?.phase !== 'page') return NOTHING_LEFT;
+    return {
+      left: sorted.out.left,
+      needs: sorted.out.needs,
+      more: c.next !== undefined,
+      simulated: sorted.flags.simulated === true,
+      incomplete: sorted.out.incomplete,
+    };
+  });
   #showAll = state(false);
   #scope: OwnerScope | undefined;
   #run: OwnerScope | undefined;
@@ -65,6 +117,7 @@ export class EfsFilesSubpaths extends EfsElement {
     this.#run = undefined;
     this.#showAll.set(false);
     this.#state.set(undefined);
+    this.#pages.set([]);
     if (!efs || !path || !this.#scope || this.#scope.signal.aborted) return;
     const run = this.#scope.child();
     this.#run = run;
@@ -81,9 +134,17 @@ export class EfsFilesSubpaths extends EfsElement {
       const { topicChildren } = await loadTags();
       const page = await topicChildren(efs, path.words, { ...(cursor ? { cursor } : {}), signal });
       if (signal.aborted) return;
-      this.#state.set(
-        fromPlacesPage(page, before?.phase === 'page' && cursor ? before : undefined),
-      );
+      const onward = before?.phase === 'page' && cursor ? before : undefined;
+      const next = fromPlacesPage(page, onward);
+      const added = next.phase === 'page' ? next.rows.length - (onward?.rows.length ?? 0) : 0;
+      this.#pages.set([
+        ...(onward ? this.#pages.get() : []),
+        {
+          snapshot: page.status === 'PRESENT' ? page.basis.blockHash.toLowerCase() : undefined,
+          count: added,
+        },
+      ]);
+      this.#state.set(next);
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
@@ -126,7 +187,10 @@ export class EfsFilesSubpaths extends EfsElement {
     }
     // Proven to have nothing under it, or a finished empty page: no group at all.
     if (c.phase === 'absent' || (c.rows.length === 0 && c.finished)) return nothing;
-    const { shown, held } = shownPlaces(c.rows, this.#showAll.get());
+    // Hidden and system paths left out (counted on the listing's one line), then the first few.
+    const kept = this.#sorted.get()?.out.shown ?? c.rows.map((row) => ({ row, reasons: [] }));
+    const { shown, held } = shownPlaces(kept, this.#showAll.get());
+    const visibleCount = kept.length;
     const open = (word: string) => {
       const words = [...path.words, word];
       try {
@@ -139,11 +203,14 @@ export class EfsFilesSubpaths extends EfsElement {
       ${heading}
       <p class="efs-quiet efs-subpaths-raw">${t('files.path.subpathsRaw')}</p>
       <ul class="efs-entries" role="list">
-        ${shown.map((row) => {
+        ${shown.map(({ row, reasons }) => {
           const label = row.word
             ? visible(pathParts([...path.words, row.word]), t)
             : shortId(row.topic);
-          return html`<li class="efs-entry efs-subpath">
+          return html`<li
+            class="efs-entry efs-subpath"
+            data-out-of-the-way=${reasonsAttr(reasons)}
+          >
             ${
               row.word
                 ? html`<button
@@ -153,6 +220,7 @@ export class EfsFilesSubpaths extends EfsElement {
                   >
                     ${appIcon('folder')}
                     <span class="efs-entry-name" translate="no" dir="auto">${/* safe-text: shown parts (visible or tRich), above */ label}</span>
+                    ${reasonBadges(t, reasons, t('files.kind.folder'))}
                   </button>`
                 : html`<span class="efs-entry-open">
                     ${appIcon('folder')}
@@ -171,7 +239,7 @@ export class EfsFilesSubpaths extends EfsElement {
               <wa-button size="s" class="efs-subpaths-all" @click=${() => this.#showAll.set(true)}
                 >${
                   c.finished
-                    ? t('files.topic.childrenAll', { count: c.rows.length })
+                    ? t('files.topic.childrenAll', { count: visibleCount })
                     : t('files.topic.childrenMore')
                 }</wa-button
               >

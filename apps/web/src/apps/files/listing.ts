@@ -225,7 +225,7 @@ export class EfsFilesListing extends EfsElement {
     services: { attribute: false },
     folders: { attribute: false },
     folderNamed: { attribute: false },
-    foldersLeft: { attribute: false },
+    othersLeft: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -247,8 +247,11 @@ export class EfsFilesListing extends EfsElement {
   declare folders: ReadonlySignal<FoldersShown> | undefined;
   /** Whether the Folders group's shared folder of this word is hidden or system (subfolders.ts). */
   declare folderNamed: ((word: string) => readonly OutOfTheWay[]) | undefined;
-  /** What the Folders group leaves out: on this listing's one count line in the Files view. */
-  declare foldersLeft: ReadonlySignal<LeftOut> | undefined;
+  /**
+   * What the groups beside it leave out (Folders, Paths under this one): on this listing's one
+   * count line in the Files view.
+   */
+  declare othersLeft: readonly ReadonlySignal<LeftOut>[] | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -1112,7 +1115,9 @@ export class EfsFilesListing extends EfsElement {
       incomplete: out.incomplete,
     };
     const all =
-      view.id === FILES_VIEW.id && this.foldersLeft ? joinLeft(own, this.foldersLeft.get()) : own;
+      view.id === FILES_VIEW.id
+        ? (this.othersLeft ?? []).reduce((sum, other) => joinLeft(sum, other.get()), own)
+        : own;
     return html`${leftOutLine(t, all, all.more, all.simulated, (reasons) => this.#reveal(reasons))}
     ${incompleteNotice(t, all.incomplete)}`;
   }
@@ -1489,7 +1494,7 @@ export class EfsFilesListing extends EfsElement {
       // Hidden and system entries, left out unless their switch is on (out-of-the-way.ts): after
       // the Lens has selected each name's entry, and after the View's own picks, so the count is
       // this View's. The flags arrive for the page at once, never per row.
-      const flags = pageFlagsOf(s.rows, rowRef);
+      const flags = pageFlagsOf(s.rows, rowRef, s.flagPages);
       this.#flagged = { folder, rows: s.rows, flags };
       const out = sortOut(
         visibleEntries(view, entriesOf(s.rows), this.#also.get()).map((e) => e.row),

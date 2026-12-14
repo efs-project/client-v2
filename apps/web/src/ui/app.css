@@ -1654,7 +1654,11 @@ efs-files-listing .efs-entry-name {
  */
 [data-out-of-the-way] > .efs-entry-open > wa-icon,
 wa-tree-item[data-out-of-the-way] > wa-icon {
-  opacity: 0.5;
+  /*
+   * Dimmed by a token, never an opacity: the theme validator holds text-quiet to 4.5:1 on every
+   * surface (theme-file.ts), so a voted theme sitting on its own floor still clears 3:1 here.
+   */
+  color: var(--wa-color-text-quiet);
 }
 
 .efs-out-of-the-way-badge {
@@ -1667,14 +1671,16 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
 
 /*
  * "7 system items not shown · Show (simulated…)": the count and Show stay on one row at 320 px
- * (Show's own padding trimmed, still a 24 px target); the demo's note wraps below.
+ * (the gap and Show's own padding trimmed; the word alone is still a 24 px target); the demo's
+ * note wraps below.
  */
 .efs-out-of-the-way-line {
   margin: 0;
   row-gap: 0;
+  column-gap: var(--wa-space-2xs);
 }
 .efs-out-of-the-way-show::part(base) {
-  padding-inline: var(--wa-space-2xs);
+  padding-inline: 0;
 }
 
 /* A menu's group name ("Sort", "Kind") above its items, as Web Awesome's dropdown labels do. */

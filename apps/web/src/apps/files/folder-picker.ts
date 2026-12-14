@@ -286,7 +286,7 @@ export class EfsFolderPicker extends EfsElement {
       ></efs-outcome>`;
     } else {
       // The flags arrive for the page at once, never per row.
-      const flags = pageFlagsOf(s.rows, rowRef);
+      const flags = pageFlagsOf(s.rows, rowRef, s.flagPages);
       const picked = pickerFolders(s.rows, this.show ?? SHOW_NONE, this.#revealed.get(), flags);
       const line = withOutOfTheWay(pickerNotice(s), picked.shown.length, picked.left);
       const reveal = (reasons: readonly OutOfTheWay[]) => {

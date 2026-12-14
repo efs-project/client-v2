@@ -51,7 +51,7 @@ import { dataUrl, MEDIA_MAX_BYTES, SVG_MAX_BYTES, SVG_MIME } from './media.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { type ObjectKind, type ObjectKindState, readerOf, readLens } from './object-kind.ts';
-import { flagsForPage } from './out-of-the-way.ts';
+import { flagsAt, scopeOf } from './out-of-the-way.ts';
 import { reasonState } from './out-of-the-way-view.ts';
 import {
   type Content,
@@ -1537,9 +1537,13 @@ export class EfsFilesPreview extends EfsElement {
    * out (the trust signal, with its retry), its declared type and its size.
    */
   /** The file's hidden and system flags, read-only (out-of-the-way.ts): one read for it, by its subject. */
-  #outOfTheWay(subject: string, t: Translator['t']) {
+  #outOfTheWay(subject: string, basis: { readonly blockHash: string }, t: Translator['t']) {
     const ref = { kind: 'object', id: subject } as const;
-    const page = flagsForPage([ref]);
+    // At the snapshot the file was opened at, under the Lens it was read with.
+    const page = flagsAt(
+      [ref],
+      scopeOf(basis, this.#currentLens() ?? verifiedEfs(this.host.reader.get())?.lens.default),
+    );
     return reasonState(t, page.flagsOf(ref), page.simulated, (author) =>
       authorLabel(verifiedEfs(this.host.reader.get()), author, undefined, this.host.names.get()),
     );
@@ -1559,7 +1563,7 @@ export class EfsFilesPreview extends EfsElement {
       }
       ${
         // Hidden or system (out-of-the-way.ts): said here, read-only; its link opens it anyway.
-        file ? this.#outOfTheWay(file.file, t) : nothing
+        file && open.status === 'PRESENT' ? this.#outOfTheWay(file.file, open.basis, t) : nothing
       }
       <div class="wa-cluster wa-gap-xs efs-preview-badges">
         <efs-outcome

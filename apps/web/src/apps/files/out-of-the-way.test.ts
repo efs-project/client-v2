@@ -3,10 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { listingNotice, withFolders } from './folder-model.ts';
 import {
   type Flag,
+  type FlagScope,
+  type FlagSource,
   fixtureFlags,
-  flagsForPage,
+  flagsAt,
   leftWords,
+  NO_FLAGS,
   NOT_READ,
+  OFF,
   type OutOfTheWayRef,
   outOfTheWayNamed,
   type PageFlags,
@@ -14,8 +18,10 @@ import {
   pickerFolders,
   placeRef,
   reasonsOf,
+  refKey,
   rowRef,
   SHOW_NONE,
+  scopeOf,
   showOf,
   simulateFlags,
   sortOut,
@@ -55,19 +61,43 @@ const readme = fileRow('README.md', 5);
 const both = fileRow('both.json', 6);
 const rows = [themes, frontPages, notes, tile, readme, both];
 // As the data will arrive: one page's flags at once, keyed by exact identity.
-const page: PageFlags = fixtureFlags([
+/** A loaded page's flags, as flagsAt answers once its load has landed. */
+const flagPage = (
+  entries: readonly { ref: OutOfTheWayRef; hidden?: Flag; system?: Flag }[],
+): PageFlags => {
+  const map = new Map(
+    entries.map((e) => [refKey(e.ref), { hidden: e.hidden ?? OFF, system: e.system ?? OFF }]),
+  );
+  return { read: 'complete', simulated: true, flagsOf: (r) => map.get(refKey(r)) ?? NO_FLAGS };
+};
+const page: PageFlags = flagPage([
   { ref: obj(1), system: ON },
   { ref: obj(2), system: ON },
   { ref: obj(4), hidden: ON },
   { ref: obj(6), hidden: ON, system: ON },
-])([]);
+]);
 const names = (out: { shown: readonly { row: FolderRow }[] }) => out.shown.map((p) => p.row.name);
 
 afterEach(() => simulateFlags(undefined));
 
+const S1: FlagScope = { snapshot: `0x${'b1'.repeat(32)}`, lens: 'a,b' };
+const S2: FlagScope = { snapshot: `0x${'b2'.repeat(32)}`, lens: 'a,b' };
+const landed = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** A source that counts its loads, answering `system` on for obj(1) at S1 only. */
+const counting = () => {
+  const loads: { refs: readonly OutOfTheWayRef[]; scope: FlagScope }[] = [];
+  const source: FlagSource = async (refs, scope) => {
+    loads.push({ refs, scope });
+    const flags = new Map();
+    if (scope.snapshot === S1.snapshot) flags.set(refKey(obj(1)), { hidden: OFF, system: ON });
+    return { read: 'complete', flags };
+  };
+  return { loads, source };
+};
+
 describe('the seam', () => {
   it('reads nothing in a product build: no flags, nothing hidden, nothing said incomplete', () => {
-    const flags = pageFlagsOf(rows, rowRef);
+    const flags = pageFlagsOf(rows, rowRef, [{ scope: S1, count: rows.length }]);
     expect(flags).toBe(NOT_READ);
     expect(flags.read).toBe('none');
     const out = sortOut(rows, rowRef, SHOW_NONE, flags);
@@ -76,32 +106,102 @@ describe('the seam', () => {
     expect(out.incomplete).toBe(false);
   });
 
-  it('asks once per page, with every item of it, never once per row', () => {
-    const asked: (readonly OutOfTheWayRef[])[] = [];
-    pageFlagsOf(rows, rowRef, (refs) => {
-      asked.push(refs);
-      return NOT_READ;
-    });
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toHaveLength(rows.length);
+  it("asks once per page, with every item of it, at that page's own snapshot", () => {
+    const asked: { refs: readonly OutOfTheWayRef[]; scope: FlagScope | undefined }[] = [];
+    pageFlagsOf(
+      rows,
+      rowRef,
+      [
+        { scope: S1, count: 4 },
+        { scope: S2, count: 2 },
+      ],
+      (refs, scope) => {
+        asked.push({ refs, scope });
+        return NOT_READ;
+      },
+    );
+    expect(asked.map((a) => [a.refs.length, a.scope])).toEqual([
+      [4, S1],
+      [2, S2],
+    ]);
   });
 
-  it('asks nothing for a page with no items', () => {
+  it('asks nothing for a page with no items, and reads nothing with no snapshot', () => {
     let asked = 0;
-    pageFlagsOf([], rowRef, () => {
+    pageFlagsOf([], rowRef, [{ scope: S1, count: 0 }], () => {
       asked++;
       return NOT_READ;
     });
     expect(asked).toBe(0);
+    simulateFlags(counting().source);
+    expect(flagsAt([obj(1)], undefined)).toBe(NOT_READ);
+    expect(scopeOf(undefined, undefined)).toBeUndefined();
   });
 
-  it('uses a supplied source (the local demo fixture), labelled simulated', () => {
+  it('loads with the page, asynchronously; pending hides nothing and says nothing', async () => {
+    const { loads, source } = counting();
+    simulateFlags(source);
+    const first = flagsAt([obj(1), obj(2)], S1);
+    expect(first.read).toBe('pending');
+    const out = sortOut([themes, frontPages], rowRef, SHOW_NONE, first);
+    expect(out.left).toBe(0);
+    expect(out.incomplete).toBe(false);
+    await landed();
+    const now = flagsAt([obj(1), obj(2)], S1);
+    expect(now.read).toBe('complete');
+    expect(reasonsOf(now.flagsOf(obj(1)))).toEqual(['system']);
+    expect(loads).toHaveLength(1);
+  });
+
+  it('no reload on a switch toggle; shared by item at one snapshot and Lens', async () => {
+    const { loads, source } = counting();
+    simulateFlags(source);
+    flagsAt([obj(1), obj(2)], S1);
+    await landed();
+    // Drawn again (a switch toggled), and another list at the same scope asking for one of them.
+    flagsAt([obj(1), obj(2)], S1);
+    flagsAt([obj(2)], S1);
+    expect(loads).toHaveLength(1);
+  });
+
+  it("never reuses a stale page's flags: another snapshot or Lens loads its own", async () => {
+    const { loads, source } = counting();
+    simulateFlags(source);
+    flagsAt([obj(1)], S1);
+    await landed();
+    expect(flagsAt([obj(1)], S2).read).toBe('pending');
+    expect(flagsAt([obj(1)], { ...S1, lens: 'b,a' }).read).toBe('pending');
+    await landed();
+    expect(reasonsOf(flagsAt([obj(1)], S2).flagsOf(obj(1)))).toEqual([]);
+    expect(reasonsOf(flagsAt([obj(1)], S1).flagsOf(obj(1)))).toEqual(['system']);
+    expect(loads.map((l) => l.scope)).toEqual([S1, S2, { ...S1, lens: 'b,a' }]);
+  });
+
+  it('a failed load is unknown: it hides nothing and the page says it is incomplete', async () => {
+    simulateFlags(async () => {
+      throw new Error('down');
+    });
+    const quiet = console.error;
+    console.error = () => {};
+    flagsAt([obj(1)], S1);
+    await landed();
+    console.error = quiet;
+    const flags = flagsAt([obj(1)], S1);
+    expect(flags.read).toBe('incomplete');
+    const out = sortOut([themes], rowRef, SHOW_NONE, flags);
+    expect(out.left).toBe(0);
+    expect(out.incomplete).toBe(true);
+  });
+
+  it('uses a supplied source (the local demo fixture), labelled simulated', async () => {
     simulateFlags(fixtureFlags([{ ref: obj(1), system: ON }]));
-    const flags = flagsForPage([obj(1)]);
+    flagsAt([obj(1)], S1);
+    await landed();
+    const flags = flagsAt([obj(1)], S1);
     expect(flags.simulated).toBe(true);
     expect(flags.flagsOf(obj(1)).system).toEqual(ON);
     simulateFlags(undefined);
-    expect(flagsForPage([obj(1)])).toBe(NOT_READ);
+    expect(flagsAt([obj(1)], S1)).toBe(NOT_READ);
   });
 
   it('keys by identity, never a name: two rows called themes differ', () => {
@@ -111,9 +211,7 @@ describe('the seam', () => {
   });
 
   it('tells an object from a place with the same id, case-insensitively', () => {
-    const p = fixtureFlags([{ ref: { kind: 'place', id: id(0xcd).toUpperCase() }, system: ON }])(
-      [],
-    );
+    const p = flagPage([{ ref: { kind: 'place', id: id(0xcd).toUpperCase() }, system: ON }]);
     expect(reasonsOf(p.flagsOf(placeRef({ place: id(0xcd) })))).toEqual(['system']);
     expect(reasonsOf(p.flagsOf(obj(0xcd)))).toEqual([]);
   });
@@ -154,10 +252,10 @@ describe('filtering and counts', () => {
   });
 
   it('never hides on an unknown flag, and says the page is incomplete', () => {
-    const p = fixtureFlags([
+    const p = flagPage([
       { ref: obj(1), system: UNKNOWN },
       { ref: obj(4), hidden: UNKNOWN, system: ON },
-    ])([]);
+    ]);
     const out = sortOut([themes, tile], rowRef, SHOW_NONE, p);
     expect(names(out)).toEqual(['themes']);
     // tile.svg's system flag is known to be on: it still applies.

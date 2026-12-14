@@ -44,11 +44,15 @@ import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
 import {
-  flagsForPage,
+  type FlagScope,
+  flagsAt,
+  NOT_READ,
   type OutOfTheWay,
   pageFlagsOf,
   placeRef,
   reasonsOf,
+  rowRef,
+  scopeOf,
   showOf,
   sortOut,
 } from './out-of-the-way.ts';
@@ -139,7 +143,15 @@ export class EfsFilesTree extends EfsElement {
    * opened shared path, by its words: shown as path nodes beside the opened paths.
    */
   #marks = state<
-    ReadonlyMap<string, readonly { readonly words: readonly string[]; readonly place: string }[]>
+    ReadonlyMap<
+      string,
+      readonly {
+        readonly words: readonly string[];
+        readonly place: string;
+        /** The read's snapshot and Lens: its hidden and system flags are looked up there. */
+        readonly scope: FlagScope | undefined;
+      }[]
+    >
   >(new Map());
   /**
    * Hidden and system path folders (out-of-the-way.ts) shown, from the last #pathsShown: each
@@ -264,9 +276,10 @@ export class EfsFilesTree extends EfsElement {
         counts: false,
       });
       if (page.status !== 'PRESENT' || verifiedEfs(this.host.reader.get()) !== efs) return;
+      const scope = scopeOf(page.basis, placeLens(efs, parentOf(efs, words), reader));
       const children = page.rows
         .filter((r) => r.group === 'marked' && r.word !== '')
-        .map((r) => ({ words: [...words, r.word], place: r.place }));
+        .map((r) => ({ words: [...words, r.word], place: r.place, scope }));
       const next = new Map(this.#marks.get());
       next.set(key, children);
       this.#marks.set(next);
@@ -299,7 +312,7 @@ export class EfsFilesTree extends EfsElement {
     this.#pathReasons.clear();
     const show = showOf(this.host.folderView.get());
     for (const list of this.#marks.get().values()) {
-      const flags = pageFlagsOf(list, placeRef);
+      const flags = pageFlagsOf(list, placeRef, [{ scope: list[0]?.scope, count: list.length }]);
       const sorted = sortOut(list, placeRef, show, flags, (m) => onPath(m.words));
       for (const { row, reasons } of sorted.shown) {
         if (reasons.length > 0) this.#pathReasons.set(row.words.join('/'), reasons);
@@ -312,7 +325,7 @@ export class EfsFilesTree extends EfsElement {
       if (this.#pathReasons.has(key)) continue;
       const mark = [...this.#marks.get().values()].flat().find((m) => m.words.join('/') === key);
       if (!mark) continue;
-      const reasons = reasonsOf(flagsForPage([placeRef(mark)]).flagsOf(placeRef(mark)));
+      const reasons = reasonsOf(flagsAt([placeRef(mark)], mark.scope).flagsOf(placeRef(mark)));
       if (reasons.length > 0) this.#pathReasons.set(key, reasons);
     }
     return out;
@@ -506,15 +519,17 @@ export class EfsFilesTree extends EfsElement {
   ): unknown {
     const t = this.host.translator.t.bind(this.host.translator);
     this.#placed.set(key, at);
-    const view = treeView(this.#nodes.get().get(key));
+    const node = this.#nodes.get().get(key);
+    const view = treeView(node);
     // Hidden and system folders, left out unless switched on; the one on the path to the place
     // on screen is kept (dimmed), so the tree still reaches it.
     const onPath = new Set(this.nav.path.get().map((step) => step.folder.directory.toLowerCase()));
-    // A created directory's flags are keyed by its record id; they arrive for the node's folders
-    // at once, never per row.
+    // A created directory's flags are keyed by its record id; they load for each page the node
+    // read, at that page's snapshot, never per row.
     const refOf = (f: (typeof view.folders)[number]) =>
       ({ kind: 'object', id: f.folder.directory }) as const;
-    const flags = pageFlagsOf(view.folders, refOf);
+    const flags =
+      node?.phase === 'page' ? pageFlagsOf(node.rows, rowRef, node.flagPages) : NOT_READ;
     const out = sortOut(view.folders, refOf, showOf(this.host.folderView.get()), flags, (f) =>
       onPath.has(f.folder.directory.toLowerCase()),
     );

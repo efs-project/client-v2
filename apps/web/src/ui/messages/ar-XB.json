@@ -1394,7 +1394,7 @@
   "files.list.writesOff": "\u202ENothing can be saved here until this is fixed: this place's network key couldn't be worked out. Reloading the page may fix it.\u202C",
   "files.path.registers": "\u202EIt also creates the shared path \u202C{$path}\u202E on the network, for everyone and for good: anyone can then name things there, and it can't be removed.\u202C",
   "files.path.subpaths": "\u202EPaths under this one\u202C",
-  "files.path.subpathsRaw": "\u202EAnyone can add a path here. Your view doesn't filter this list.\u202C",
+  "files.path.subpathsRaw": "\u202EAnyone can add a path here. Everyone's paths are listed, except items your view marks hidden or system.\u202C",
   "files.path.subpathsUnknown": "\u202EThe paths under this one can't be listed right now.\u202C",
   "lens.control.view": "\u202Eyour view: \u202C{$names}",
   "lens.control.link": "\u202Ethis link's view: \u202C{$names}",

@@ -5,7 +5,7 @@
 // its words. Every author's registered sub-paths stay in their own raw group (subpaths.ts), never
 // mixed in here.
 
-import type { Efs } from '@efs/sdk';
+import type { Efs, Lens } from '@efs/sdk';
 import type { ParentRef } from '@efs/sdk/files';
 import type { SubfolderRow, SubfoldersCursor, SubfoldersPage } from '@efs/sdk/tags';
 import type { OwnerScope } from '../../platform/scope.ts';
@@ -20,14 +20,17 @@ import { type FoldersShown, placeLens, rootFolder } from './folder-model.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import { readerOf } from './object-kind.ts';
 import {
+  type FlagPages,
   type LeftOut,
   NOTHING_LEFT,
   type OutOfTheWay,
   outOfTheWayNamed,
   pageFlagsOf,
   placeRef,
+  scopeOf,
   showOf,
   sortOut,
+  withFlagPage,
 } from './out-of-the-way.ts';
 import { reasonBadges, reasonsAttr } from './out-of-the-way-view.ts';
 import { placeLink } from './target.ts';
@@ -43,12 +46,15 @@ export type SubfoldersState =
       readonly rows: readonly SubfolderRow[];
       readonly next?: SubfoldersCursor;
       readonly more?: 'loading' | 'failed';
+      /** Each page's snapshot and Lens, for its rows' hidden and system flags. */
+      readonly flagPages?: FlagPages;
     };
 
 /** A page read into the state: marked rows with a word, appended to what was shown before. */
 export function fromSubfoldersPage(
   page: SubfoldersPage,
   before?: Extract<SubfoldersState, { phase: 'page' }>,
+  lens?: Lens,
 ): SubfoldersState {
   if (page.status !== 'PRESENT') {
     // The root lists no unmarked children (NOT_LISTED); only "marked" is asked for, so this is
@@ -60,6 +66,7 @@ export function fromSubfoldersPage(
     phase: 'page',
     rows: [...(before?.rows ?? []), ...rows],
     ...(!page.finished && page.next ? { next: page.next } : {}),
+    flagPages: withFlagPage(before?.flagPages, scopeOf(page.basis, lens), rows.length),
   };
 }
 
@@ -92,7 +99,7 @@ export class EfsFilesSubfolders extends EfsElement {
   #sorted = computed(() => {
     const c = this.#state.get();
     if (c?.phase !== 'page') return undefined;
-    const flags = pageFlagsOf(c.rows, placeRef);
+    const flags = pageFlagsOf(c.rows, placeRef, c.flagPages);
     return { flags, out: sortOut(c.rows, placeRef, showOf(this.host.folderView.get()), flags) };
   });
   /**
@@ -182,8 +189,9 @@ export class EfsFilesSubfolders extends EfsElement {
     try {
       const { subFolders } = await loadTags();
       const reader = readerOf(this.host);
+      const lens = placeLens(efs, parentOf(efs, words), reader);
       const page = await subFolders(efs, words.length > 0 ? words : { kind: 'root' }, {
-        lens: placeLens(efs, parentOf(efs, words), reader),
+        lens,
         groups: ['marked'],
         counts: false,
         ...(reader ? { me: reader as `0x${string}` } : {}),
@@ -194,6 +202,7 @@ export class EfsFilesSubfolders extends EfsElement {
       const next = fromSubfoldersPage(
         page,
         before?.phase === 'page' && cursor ? before : undefined,
+        lens,
       );
       this.#state.set(next);
       this.#shown.set(foldersShown(next));
@@ -233,7 +242,7 @@ export class EfsFilesSubfolders extends EfsElement {
   outOfTheWayNamed(word: string): readonly OutOfTheWay[] {
     const c = this.#state.get();
     if (c?.phase !== 'page') return [];
-    const flags = this.#sorted.get()?.flags ?? pageFlagsOf(c.rows, placeRef);
+    const flags = this.#sorted.get()?.flags ?? pageFlagsOf(c.rows, placeRef, c.flagPages);
     return outOfTheWayNamed(c.rows, (r) => r.word, placeRef, flags, word);
   }
 

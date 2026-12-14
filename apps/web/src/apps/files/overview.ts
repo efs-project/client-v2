@@ -31,7 +31,7 @@ import { homeLine } from './home-line.ts';
 import { type FolderNav, ownerOf, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
-import { flagsForPage, type OutOfTheWayRef } from './out-of-the-way.ts';
+import { flagsAt, type OutOfTheWayRef } from './out-of-the-way.ts';
 import { reasonState } from './out-of-the-way-view.ts';
 import type { PlaceLink } from './topic.ts';
 import { authorLabel } from './who.ts';
@@ -124,7 +124,8 @@ export class EfsFilesOverview extends EfsElement {
       }
     }
     if (!ref) return nothing;
-    const page = flagsForPage([ref]);
+    // At the snapshot and Lens the place's listing was read at (its first page's).
+    const page = flagsAt([ref], s.flagPages?.[0]?.scope);
     return reasonState(t, page.flagsOf(ref), page.simulated, (author) =>
       authorLabel(efs, author, undefined, this.host.names.get()),
     );
