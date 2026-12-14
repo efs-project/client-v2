@@ -34,7 +34,7 @@ their owners; they are listed in the second section, "Third-party images".
 
 ## Third-party images (`third-party/`)
 
-**Local demo pack. Not cleared for publication on a public chain.**
+**Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.**
 
 These files belong to their owners, are not covered by the repository's licence, and are shown
 to identify the projects (see `third-party/NOTICE`). Each was fetched from the owner's own site,
