@@ -120,7 +120,7 @@ export function externalSvgProblem(bytes: Uint8Array): string | undefined {
   } catch {
     return 'an SVG that is not UTF-8 text';
   }
-  if (text.startsWith('﻿')) return 'an SVG with a byte-order mark';
+  if (text.startsWith('\uFEFF')) return 'an SVG with a byte-order mark';
   const back = new TextEncoder().encode(text);
   if (back.length !== bytes.length || back.some((b, i) => b !== bytes[i]))
     return 'an SVG whose text does not encode back to its bytes';
