@@ -210,6 +210,7 @@
   "files.version.intro": "{$picked}\u202E becomes the new version of \u202C{$name}\u202E: the same name and place, with new content.\u202C",
   "files.version.review": "\u202ESaves a new version of \u202C{$name}\u202E.\u202C",
   "files.version.audienceAbout": "\u202Ewho sees it\u202C",
+  "files.version.ownFact": "\u202ESaves as your own version; theirs stays as it is.\u202C",
   "files.version.othersFile": "\u202EThis is \u202C{$author}\u202E's file. Your new version is your own: it appears to anyone whose lens includes you, and \u202C{$author}\u202E's version stays as it is.\u202C",
   "files.version.linkReview": "\u202ELinks a new version of \u202C{$name}\u202E to the copy stored at:\u202C",
   "files.version.notVisible": "\u202EYour new version will be saved, but this view shows another version of this file first.\u202C",
