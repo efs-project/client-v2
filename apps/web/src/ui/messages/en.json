@@ -1202,6 +1202,7 @@
   "wallet.faucet": "{$network} is a test network: its {$symbol} has no value, and you can get some free from its faucet:",
   "wallet.faucetNoSymbol": "{$network} is a test network: its coin has no value, and you can get some free from its faucet:",
   "wallet.faucetSwap": "That faucet pays into the network's native accounts first; move the coins to your wallet's account with:",
+  "wallet.disconnectAbout": "what this browser forgets",
   "wallet.disconnectHint": "Disconnecting forgets the wallet in this browser, so reloading the page won't reconnect it. Your wallet keeps its own permission for this site until you remove it there.",
   "wallet.disconnect": "Disconnect",
   "save.saved": "Saved",

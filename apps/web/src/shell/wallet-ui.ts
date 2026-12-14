@@ -395,7 +395,7 @@ export class EfsWallet extends EfsElement {
             <wa-button size="s" appearance="outlined" @click=${() => this.wallet.disconnect()}
               >${t('wallet.disconnect')}</wa-button
             >
-            ${help(t, 'efs-help-wallet-disconnect', t('wallet.disconnect'), html`<p>${t('wallet.disconnectHint')}</p>`)}
+            ${help(t, 'efs-help-wallet-disconnect', t('wallet.disconnectAbout'), html`<p>${t('wallet.disconnectHint')}</p>`)}
           </div>`;
       }
     }
