@@ -1,20 +1,22 @@
 # Ethereum File System
 
-This is the shared root of an EFS deployment. Nobody owns it: anyone can put a file or folder here.
-Which ones you see depends on whose files you have chosen to read.
+This is the top folder of the Ethereum File System on this network. Nobody owns it: anyone can
+put a file or folder here. Which ones you see depends on whose files you have chosen to read.
 
-## Shelves
+## Where to start
 
-- **cypherpunk**: the Cypherpunk Canon. The writing behind private communication, digital cash
-  and cryptography as a check on power, with nine classic texts in full.
+- **humanode**: the Humanode library. Project cards and polls where verified humans vote on how
+  the folder looks.
+- **cypherpunk**: the Cypherpunk Canon. Nine classic texts in full, from the writing behind
+  private communication and digital cash.
 
-Open a shelf from the list beside this page. Each shelf's README says what is in it and where its
-texts come from.
+Open a folder from the list beside this page. Each folder's README is its front page.
 
 ## How these files are kept
 
-Each text here is stored on IPFS. Its record on the chain holds the text's IPFS address, length and
-SHA-256 hash. Before showing a text, the reader checks the bytes it fetched against that record.
+Every file has a record on the chain. The texts and pictures here are stored on IPFS: the record
+holds the file's IPFS address, length and SHA-256 hash, and this app checks what it fetched
+against that record before showing it.
 
 The texts belong to their authors. EFS stores copies and does not relicense them.
 

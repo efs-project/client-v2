@@ -10,9 +10,8 @@ replaced by their text; nothing else in it changed. `source sha256` is the catal
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
-| files/README.md | the repository's licence (MIT) | EFS contributors |  | made for this pack | 850 | `f86045c6e260fc9fb917202ff2df0d8574afe0c4e79cf75771c72e65dff4bb30` | `bafkreihymbc4nyta7sp3sfzaf7zn6dmfosx6brhhtt3vo4ohfzs575f3ga` |  |
-| files/cypherpunk/README.md | CC0-1.0 | EFS contributors | https://github.com/efs-project/content/tree/main/datasets/cypherpunk-canon | verbatim | 1797 | `58b688648971e7101d03b3f9f8bb0ff63ef0e9ad3063680a48b905e812cc66c6` | `bafkreicyw2egjclr44ib2a5t7h4lwd7wh3yotljqmnuausfzaxubftdgyy` | `58b688648971e7101d03b3f9f8bb0ff63ef0e9ad3063680a48b905e812cc66c6` |
-| files/cypherpunk/collection.md | CC0-1.0 | EFS contributors | https://github.com/efs-project/content/tree/main/datasets/cypherpunk-canon | verbatim | 2105 | `0e3b9fab074c5f740d3b73bd34292b16850d8da07d192098b2b4de9276540cae` | `bafkreiaohop2wb2ml52a2o3txu2cskywqugy3id5deqjrmvu32jhmvamvy` | `0e3b9fab074c5f740d3b73bd34292b16850d8da07d192098b2b4de9276540cae` |
+| files/README.md | the repository's licence (MIT) | EFS contributors |  | written for the v2 pack | 963 | `b42f0d6dc15949074ad919f12e3c7656030acc5eca339f7a9b9420c056b30ad5` | `bafkreifuf4gw3qkzjeduvwiz6exdy5swamfmyxwkgopxvg4uedafnmyk2u` |  |
+| files/cypherpunk/README.md | CC0-1.0 | EFS contributors | https://github.com/efs-project/content/tree/main/datasets/cypherpunk-canon | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286 | 1576 | `2b8d774d0f951285c61606270c23eab4ce43a461cfb6627b34dc3bee5d030384` | `bafkreiblrv3u2d4vckc4mfqge4gch2vuzzb2iyopwzrhwng4hpxf2aydqq` | `58b688648971e7101d03b3f9f8bb0ff63ef0e9ad3063680a48b905e812cc66c6` |
 | files/cypherpunk/cypherpunks-manifesto-full.md | NOASSERTION | Eric Hughes | https://www.activism.net/cypherpunk/manifesto.html | verbatim | 5264 | `a89e2be1ed25e1ce87cb72dd3957d7da3767282e40fcacc865ec499d3abccad5` | `bafkreifityv6d3jf4hhips3s3u4vpv62g5tsqlsa7swmqzpmjgotvpgk2u` | `a89e2be1ed25e1ce87cb72dd3957d7da3767282e40fcacc865ec499d3abccad5` |
 | files/cypherpunk/crypto-anarchist-manifesto-full.md | NOASSERTION | Timothy C. May | https://www.activism.net/cypherpunk/crypto-anarchy.html | verbatim | 4443 | `660064e7f9b2145b49cd090874d089d1c169f36a6532f5e037b210132474de01` | `bafkreidgabsop6nscrnuttijbb2nbcoryfu7g2tfgl26an5scajsi5g6ae` | `660064e7f9b2145b49cd090874d089d1c169f36a6532f5e037b210132474de01` |
 | files/cypherpunk/b-money.md | NOASSERTION | Wei Dai | https://www.weidai.com/bmoney.txt | verbatim | 8388 | `6395cc912b7d4f56172b78d729b0ee4cdb86746d29cee8e01d241ab71bf77e6b` | `bafkreiddsxgjck35j5lbok3y24u3b3sm3odhi3jjz3uoahjedk3rx536nm` | `6395cc912b7d4f56172b78d729b0ee4cdb86746d29cee8e01d241ab71bf77e6b` |
@@ -44,6 +43,7 @@ replaced by their text; nothing else in it changed. `source sha256` is the catal
 
 ## Left out
 
+- `datasets/cypherpunk-canon/collection.md`: lists works that are not on this shelf (client lead, 2026-12-14): left out until a v2 list of only what is present
 - `datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf`: application/pdf of 1815735 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only (and one IPFS block holds at most 1048576)
 - `datasets/cypherpunk-canon/the-praxeology-of-privacy.md`: the about-card of the-praxeology-of-privacy.pdf, which is left out
 - `datasets/cypherpunk-canon/21-lessons.pdf`: application/pdf of 19286327 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only (and one IPFS block holds at most 1048576)

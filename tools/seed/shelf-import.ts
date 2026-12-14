@@ -24,7 +24,7 @@
 // Nothing here touches a network or a chain: it reads files and writes files.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { externalTextProblem, MAX_EXTERNAL, rawCidOf } from './content.ts';
@@ -105,6 +105,15 @@ const PICTURE_TYPES = new Set(['image/png', 'image/jpeg']);
 /** A small SVG goes on the ledger as a file step: external SVG is not in content.ts on main. */
 const LEDGER_SVG_MAX = 16 * 1024;
 
+/**
+ * Catalog files the packs leave out on purpose, with the reason (SOURCES.md lists them).
+ * collection.md lists works that are not on the shelf.
+ */
+const EXCLUDED: Record<string, string> = {
+  'datasets/cypherpunk-canon/collection.md':
+    'lists works that are not on this shelf (client lead, 2026-12-14): left out until a v2 list of only what is present',
+};
+
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const hex = (b: Uint8Array) => sha(b).toString('hex');
 const cidOf = (b: Uint8Array) => rawCidOf(sha(b));
@@ -171,11 +180,11 @@ function buildPack(
       bytes: keep.length,
       sha256: hex(keep),
       cid: cidOf(keep),
-      from: '(written for this pack)',
+      from: '(written for the v2 pack)',
       license: "the repository's licence (MIT)",
       author: 'EFS contributors',
       source: '',
-      change: 'made for this pack',
+      change: 'written for the v2 pack',
     });
   }
 
@@ -205,6 +214,11 @@ function buildPack(
         leave(f, from, `not deployable (${status ?? 'no status'})`);
         continue;
       }
+      const excluded = EXCLUDED[from];
+      if (excluded) {
+        leave(f, from, excluded);
+        continue;
+      }
       const subject = cardOf.get(f.path);
       if (
         subject !== undefined &&
@@ -222,7 +236,17 @@ function buildPack(
       const rel = `files/${shelf.words[0]}/${name}`;
       let bytes = raw;
       let change = 'verbatim';
-      if (type === 'text/markdown') {
+      // An override (overrides/<path>/<name>, kept in the pack) replaces a catalog page whose text
+      // is wrong for this pack: written for the v2 pack, adapted from the catalog's page.
+      const override = join(out, 'overrides', shelf.words[0], name);
+      if (existsSync(override)) {
+        bytes = new Uint8Array(readFileSync(override));
+        const problem = externalTextProblem(bytes);
+        if (problem) throw new Error(`${override}: ${problem}`);
+        if (rewriteLinks(new TextDecoder().decode(bytes), override).unlinked.length)
+          throw new Error(`${override}: an override holds only https links`);
+        change = `written for the v2 pack, adapted from the catalog's ${name} at ${commit}`;
+      } else if (type === 'text/markdown') {
         const problem = externalTextProblem(raw);
         if (problem) throw new Error(`${from}: ${problem}`);
         const r = rewriteLinks(new TextDecoder().decode(raw), from);
@@ -275,7 +299,7 @@ function buildPack(
         from,
         sourceSha256: hex(raw),
         license,
-        author: f.author ?? '',
+        author: existsSync(override) ? 'EFS contributors' : (f.author ?? ''),
         source: f.source ?? '',
         change,
       });
@@ -292,7 +316,31 @@ function buildPack(
   };
   writeFileSync(join(out, 'seed.json'), `${JSON.stringify(seed, null, 2)}\n`);
   writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left));
+  writeFileSync(join(out, 'NOTICE'), notice(out, commit));
   return { rows, left };
+}
+
+/**
+ * The pack's NOTICE: whose its files are. Not one of the pinned files, so changing its clearance
+ * line moves no CID. The line changes only on the EFS owner's yes (CLEARANCE).
+ */
+export const CLEARANCE = 'Not yet cleared for pinning or publication.';
+
+function notice(out: string, commit: string): string {
+  const pack = out.split(/[\\/]/).at(-1);
+  return [
+    `Third-party files in the ${pack} seed pack`,
+    '',
+    CLEARANCE,
+    '',
+    `The files under files/ come from the EFS content catalog (efs-project/content) at commit`,
+    `${commit}, except those SOURCES.md marks "written for the v2 pack". They belong to their`,
+    "authors and owners and are not covered by this repository's licence: each one's licence as",
+    'the catalog records it, its author and where it came from are in SOURCES.md. EFS stores',
+    'copies and does not relicense them. The files written for the v2 pack are under the',
+    "repository's licence (MIT).",
+    '',
+  ].join('\n');
 }
 
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');

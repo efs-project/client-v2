@@ -15,6 +15,7 @@
       "!tests/e2e/transcripts",
       "!tools/seed/content/humanode-gallery/third-party",
       "!tools/seed/content/starter-shelf/files",
+      "!tools/seed/content/starter-shelf/overrides",
       "!tools/seed/content/starter-games/files"
     ]
   },

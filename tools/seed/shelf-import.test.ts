@@ -78,8 +78,24 @@ describe('the starter shelf (Codex, PM 2026-12-14)', () => {
     const atRoot = seed.steps.filter((s) => 'in' in s && s.in === seed.steps[0]?.id);
     expect(atRoot.map((s) => ('name' in s ? s.name : ''))).toEqual(['README.md']);
   });
-  it('leaves out /standards and /whitepapers, and every link-only record', () => {
+  it('leaves out /standards, /whitepapers, collection.md and every link-only record', () => {
     const names = seed.steps.map((s) => ('file' in s ? s.file : 'text' in s ? s.text : ''));
-    expect(names.some((n) => /standards|whitepapers|-record\.md$/.test(n))).toBe(false);
+    expect(names.some((n) => /standards|whitepapers|collection\.md|-record\.md$/.test(n))).toBe(
+      false,
+    );
+  });
+});
+
+describe('the cypherpunk README override (client lead 2026-12-14)', () => {
+  const dir = resolve(PACKS, SHELF_PACK);
+  const page = readFileSync(resolve(dir, 'files/cypherpunk/README.md'), 'utf8');
+  it('is the override, published as it is, and SOURCES.md says so', () => {
+    expect(page).toBe(readFileSync(resolve(dir, 'overrides/cypherpunk/README.md'), 'utf8'));
+    expect(readFileSync(resolve(dir, 'SOURCES.md'), 'utf8')).toMatch(
+      /\| files\/cypherpunk\/README\.md \|[^\n]*written for the v2 pack, adapted from the catalog's README\.md at [0-9a-f]{40}/,
+    );
+  });
+  it('claims nothing the shelf lacks: no PDFs, no link records, no "on chain" storage', () => {
+    expect(page).not.toMatch(/PDF|link records|stored on chain/);
   });
 });

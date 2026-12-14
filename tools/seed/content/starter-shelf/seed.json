@@ -23,7 +23,7 @@
       "name": "README.md",
       "mediaType": "text/markdown",
       "file": "files/README.md",
-      "locator": "ipfs://bafkreihymbc4nyta7sp3sfzaf7zn6dmfosx6brhhtt3vo4ohfzs575f3ga"
+      "locator": "ipfs://bafkreifuf4gw3qkzjeduvwiz6exdy5swamfmyxwkgopxvg4uedafnmyk2u"
     },
     {
       "id": "cp-shelf",
@@ -39,17 +39,7 @@
       "name": "README.md",
       "mediaType": "text/markdown",
       "file": "files/cypherpunk/README.md",
-      "locator": "ipfs://bafkreicyw2egjclr44ib2a5t7h4lwd7wh3yotljqmnuausfzaxubftdgyy"
-    },
-    {
-      "id": "cp-collection-md",
-      "by": "a",
-      "do": "external",
-      "in": "cp-shelf",
-      "name": "collection.md",
-      "mediaType": "text/markdown",
-      "file": "files/cypherpunk/collection.md",
-      "locator": "ipfs://bafkreiaohop2wb2ml52a2o3txu2cskywqugy3id5deqjrmvu32jhmvamvy"
+      "locator": "ipfs://bafkreiblrv3u2d4vckc4mfqge4gch2vuzzb2iyopwzrhwng4hpxf2aydqq"
     },
     {
       "id": "cp-cypherpunks-manifesto-full-md",
