@@ -157,6 +157,11 @@ export interface SavingHost {
    */
   readonly readingAccount: ReadonlySignal<string | undefined>;
   /**
+   * The wallet remembered from last time is being reconnected: who is reading isn't known yet.
+   * Display only (the File Browser's "last seen" waits on it); never for a save or a vote.
+   */
+  readonly restoring?: ReadonlySignal<boolean>;
+  /**
    * Whether the SDK's journal coordinates saves across this site's tabs (Web Locks): false means
    * no save is sent here (shell/save-guard.ts); undefined until the first writer is made (a save
    * prepared). Never about votes.
@@ -467,6 +472,12 @@ export interface AppMount {
 }
 
 export interface AppEntry {
+  /**
+   * Awaited before `mount`, for what the app must have at its first paint (the File Browser's
+   * "last seen" look, apps/files/last-seen-service.ts). The app bounds its own wait and never
+   * fails: a rejection is logged and the app mounts anyway. Display-only work only.
+   */
+  prepare?(host: AppHost, signal: AbortSignal): Promise<void>;
   mount(host: AppHost, scope: OwnerScope): AppMount;
 }
 

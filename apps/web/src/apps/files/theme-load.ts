@@ -12,6 +12,7 @@ import {
   floorMiss,
   parseThemeFile,
   THEME_FILE_MAX_BYTES,
+  type ThemeFile,
   themeCss,
   themeImages,
 } from './theme-file.ts';
@@ -34,8 +35,20 @@ export interface FloorMissed {
   readonly need: string;
 }
 
+/** A theme's verified bytes: its file, and each image it names that was read (by its path). */
+export interface ThemeBytes {
+  readonly theme: Uint8Array;
+  readonly images: ReadonlyMap<string, Uint8Array>;
+}
+
 export type ThemeLoad =
-  | { readonly phase: 'themed'; readonly css: string; readonly dropped: number }
+  | {
+      readonly phase: 'themed';
+      readonly css: string;
+      readonly dropped: number;
+      /** What it was made from (a fresh read's), for "last seen" (last-seen.ts). */
+      readonly bytes?: ThemeBytes;
+    }
   | {
       readonly phase: 'plain';
       readonly why: PlainWhy;
@@ -116,12 +129,42 @@ export async function loadTheme(i: ThemeLoadInput): Promise<ThemeLoad> {
     maxBytes: BigInt(THEME_FILE_MAX_BYTES),
   });
   if (read.grade !== 'VERIFIED' || !read.bytes) return plain('theme-unreadable');
-  const parsed = parseThemeFile(read.bytes);
+  // Parsed and floored before any image is read: a theme that fails reads nothing more.
+  const checked = checkTheme(read.bytes);
+  if (checked.phase !== 'checked') return checked;
+
+  // Images: verified bytes from the poll's folder.
+  const bytes = new Map<string, Uint8Array>();
+  const named = themeImages(checked.theme).slice(0, THEME_MAX_IMAGES);
+  await Promise.all(
+    named.map(async (names) => {
+      const img = await readImage(i, files, names, at).catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        console.error(error);
+        return undefined;
+      });
+      if (img) bytes.set(names.join('/'), img);
+    }),
+  );
+  const made = themeFromBytes({
+    theme: read.bytes,
+    images: bytes,
+    id: i.id,
+    reducedMotion: i.reducedMotion,
+  });
+  return made.phase === 'themed' ? { ...made, bytes: { theme: read.bytes, images: bytes } } : made;
+}
+
+/** The theme file's bytes, parsed and held to the contrast floor in both sets; else plain and why. */
+function checkTheme(
+  bytes: Uint8Array,
+): { readonly phase: 'checked'; readonly theme: ThemeFile } | ThemeLoad {
+  if (bytes.length > THEME_FILE_MAX_BYTES) return plain('theme-too-large');
+  const parsed = parseThemeFile(bytes);
   if (parsed.status === 'UNKNOWN_SCHEMA') return plain('theme-unknown');
   if (parsed.status === 'INVALID') return plain('theme-invalid', { at: parsed.at });
   const theme = parsed.theme;
-
-  // The floor, from the theme's own tokens, both sets, before anything else is read.
+  // The floor, from the theme's own tokens, both sets.
   const miss = floorMiss(theme);
   if (miss)
     return plain('theme-contrast', {
@@ -133,36 +176,48 @@ export async function loadTheme(i: ThemeLoadInput): Promise<ThemeLoad> {
         need: String(miss.pair.need),
       },
     });
+  return { phase: 'checked', theme };
+}
 
-  // Images: verified svg, png or webp from the poll's folder, as data: URLs.
-  const images = new Map<string, string>();
+/**
+ * A theme's stylesheet from its verified bytes: the one path a fresh read and a remembered one
+ * (last-seen.ts) both take. The file is parsed and floored again; each image it names is used only
+ * if its bytes are an image type this client allows (sniffed from the bytes, never a name) within
+ * the size limit, and, under reduced motion, still. Images it doesn't name are ignored.
+ */
+export function themeFromBytes(o: {
+  readonly theme: Uint8Array;
+  readonly images: ReadonlyMap<string, Uint8Array>;
+  readonly id: string;
+  readonly reducedMotion: boolean;
+}): ThemeLoad {
+  const checked = checkTheme(o.theme);
+  if (checked.phase !== 'checked') return checked;
+  const urls = new Map<string, string>();
   // Left out because the reader asked for reduced motion: honoured, not a refusal to warn about.
   const stilled = new Set<string>();
-  const named = themeImages(theme).slice(0, THEME_MAX_IMAGES);
-  await Promise.all(
-    named.map(async (names) => {
-      const url = await readImage(i, files, names, at).catch((error: unknown) => {
-        if (signal.aborted) throw error;
-        console.error(error);
-        return undefined;
-      });
-      if (url === STILLED) stilled.add(names.join('/'));
-      else if (url) images.set(names.join('/'), url);
-    }),
-  );
-  const { css, dropped } = themeCss(theme, i.id, images, stilled);
+  for (const names of themeImages(checked.theme).slice(0, THEME_MAX_IMAGES)) {
+    const path = names.join('/');
+    const bytes = o.images.get(path);
+    if (!bytes || bytes.length > THEME_IMAGE_MAX_BYTES) continue;
+    // The type is the verified bytes' own, never the file's name (media.ts sniffMedia).
+    const media = sniffMedia(bytes);
+    if (!media || !THEME_IMAGE_TYPES.has(media.mime)) continue;
+    // Reduced motion: an image that animates by itself is left out.
+    if (o.reducedMotion && imageMoves(media.mime, bytes)) stilled.add(path);
+    else urls.set(path, dataUrl(media.mime, bytes));
+  }
+  const { css, dropped } = themeCss(checked.theme, o.id, urls, stilled);
   return { phase: 'themed', css, dropped };
 }
 
-/** readImage's answer for an image that animates by itself, under reduced motion. */
-const STILLED = Symbol('stilled');
-
+/** An image the theme names, as verified bytes from the poll's folder (undefined: not usable). */
 async function readImage(
   i: ThemeLoadInput,
   files: typeof import('@efs/sdk/files'),
   names: readonly string[],
   at: { readonly lens?: Lens },
-): Promise<string | typeof STILLED | undefined> {
+): Promise<Uint8Array | undefined> {
   const imgAt = await from(i.folder, names);
   if (!imgAt) return undefined;
   const img = await files.readPath(i.efs, imgAt.names, {
@@ -172,10 +227,5 @@ async function readImage(
     maxBytes: BigInt(THEME_IMAGE_MAX_BYTES),
   });
   if (img.status !== 'VERIFIED' || img.bytes.length > THEME_IMAGE_MAX_BYTES) return undefined;
-  // The type is the verified bytes' own, never the file's name (media.ts sniffMedia).
-  const media = sniffMedia(img.bytes);
-  if (!media || !THEME_IMAGE_TYPES.has(media.mime)) return undefined;
-  // Reduced motion: an image that animates by itself is left out.
-  if (i.reducedMotion && imageMoves(media.mime, img.bytes)) return STILLED;
-  return dataUrl(media.mime, img.bytes);
+  return img.bytes;
 }

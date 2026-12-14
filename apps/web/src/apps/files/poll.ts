@@ -59,6 +59,7 @@ import { shortHash, txHashLine } from '../../ui/tx-hash.ts';
 import { freeParts, labelParts, visible } from '../../ui/visible-text.ts';
 import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
+import type { LastSeenPoll } from './last-seen.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { onPageReturn } from './page-return.ts';
 import { placeAndOpen, placeStillSelects, placeToCheck } from './place-settings.ts';
@@ -265,6 +266,7 @@ export class EfsFilesPoll extends EfsElement {
     counts: { attribute: false },
     folder: { attribute: false },
     threads: { attribute: false },
+    onSeen: { attribute: false },
   };
   declare host: AppHost;
   declare efs: Efs | undefined;
@@ -293,6 +295,11 @@ export class EfsFilesPoll extends EfsElement {
   /** The place the poll is at: a shared path's poll has its comment thread below it (thread.ts). */
   declare folder: ParentRef | undefined;
   declare threads: ThreadSourceLoader | undefined;
+  /**
+   * Told each count this poll shows, for "last seen" (last-seen.ts): write-only. Nothing a vote
+   * or a plan decides comes back from it.
+   */
+  declare onSeen: ((seen: LastSeenPoll) => void) | undefined;
 
   #view = state<PollView>({ phase: 'none' });
   /** The poll's marks as last shown, for its thread (#thread). */
@@ -755,6 +762,28 @@ export class EfsFilesPoll extends EfsElement {
     const next = nextOutcome(last, view, () => void this.#read(), this.decides, previous);
     this.#stale.set(next.kept);
     if (!next.kept) this.#view.set(view);
+    // Counted: handed to "last seen" (display only; nothing here reads it back).
+    if (!next.kept && view.phase === 'shown' && view.result.status === 'PRESENT' && this.onSeen) {
+      const basis = view.pinned?.count ?? view.pinned?.file;
+      if (basis)
+        this.onSeen({
+          countChain: view.poll.countChain.chainId,
+          counter: view.poll.counter?.address.toLowerCase() ?? '',
+          block: basis.blockNumber.toString(),
+          question: view.poll.poll.question,
+          choices: view.poll.poll.choices.map((c, i) => ({
+            label: c.label,
+            count: (view.result.status === 'PRESENT'
+              ? (view.result.counts[i] ?? 0n)
+              : 0n
+            ).toString(),
+          })),
+          winner: setsNothingYet(this.decides, view.result.winner.decidedBy)
+            ? -1
+            : view.result.winner.index,
+          seenAt: Date.now(),
+        });
+    }
     // The Selected item's heading reads the question through the place's shared read: a poll its
     // row hasn't opened (another View lists no row) is told here.
     if (this.file) {
