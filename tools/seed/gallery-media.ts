@@ -6,10 +6,11 @@
 //
 //   node tools/seed/gallery-media.ts <raw download folder>
 //
-// On chain (tiles/, gallery/): JPEG at the largest size that fits the seed's 16 KiB file cap at
-// quality 60 or better; PNG for a mark too large as SVG; an SVG that passes the seed's SVG check
-// is copied byte for byte, as is a file already small enough in an accepted format.
-// On IPFS (originals/, the pack's external steps): the download byte for byte; a PNG over the
+// Small (tiles/, gallery/, thumbnails/): JPEG at the largest size that fits 16 KiB at quality 60
+// or better; PNG for a mark too large as SVG; an SVG that passes the seed's SVG check is copied
+// byte for byte, as is a file already small enough in an accepted format. Every picture the pack
+// publishes is on IPFS (an external step); thumbnails/ is not published yet.
+// Full size (originals/): the download byte for byte; a PNG over the
 // seed's 1 MiB external cap re-encoded as JPEG at quality 90 with the same pixels; and the PNG an
 // SVG only wraps, taken out of it byte for byte. Prints a TSV: out, source, bytes in, bytes out,
 // what was done.
@@ -118,6 +119,51 @@ export const MEDIA: readonly { readonly out: string; readonly src: string; reado
   { out: 'originals/catacomb-saerei.webp', src: 'catacomb/saerei-v2.webp', how: { as: 'copy' } },
   { out: 'originals/catacomb-crypt.webp', src: 'catacomb/01-t.webp', how: { as: 'copy' } },
   { out: 'originals/catacomb-gameplay.webp', src: 'catacomb/play-3-t.webp', how: { as: 'copy' } },
+  // The 15 originals' thumbnails-to-be, from the blog's 600 px pictures: not published yet (no
+  // step names them; they will go on IPFS too).
+  { out: 'thumbnails/humanodecon-v.jpg', src: 'blog/Humanodecon1.jpeg', how: { as: 'jpeg' } },
+  {
+    out: 'thumbnails/humanode-agentlink.jpg',
+    src: 'humanode/images-agentlink.svg',
+    how: { as: 'jpeg' },
+  },
+  { out: 'thumbnails/vortex-dao.jpg', src: 'blog/vortex.png', how: { as: 'jpeg' } },
+  {
+    out: 'thumbnails/vortex-update.jpg',
+    src: 'blog/vortex-ui-ux-update.jpeg',
+    how: { as: 'jpeg' },
+  },
+  {
+    out: 'thumbnails/vortex-dev-log-21.jpg',
+    src: 'blog/vortex-dev-log-21.png',
+    how: { as: 'jpeg' },
+  },
+  {
+    out: 'thumbnails/post-quantum-roadmap.jpg',
+    src: 'blog/post-quantum-plan.jpg',
+    how: { as: 'jpeg' },
+  },
+  {
+    out: 'thumbnails/safe-is-live.jpg',
+    src: 'blog/safe-is-live-on-humanode.jpg',
+    how: { as: 'jpeg' },
+  },
+  { out: 'thumbnails/botbasher-refresh.jpg', src: 'blog/BBUp.png', how: { as: 'jpeg' } },
+  {
+    out: 'thumbnails/who-authorized-this.jpg',
+    src: 'blog/Whoauthorizedthis.png',
+    how: { as: 'jpeg' },
+  },
+  {
+    out: 'thumbnails/botkiller-banner.jpg',
+    src: 'botkiller/botk-banner.jpg',
+    how: { as: 'jpeg' },
+  },
+  { out: 'thumbnails/catacomb-atreida.jpg', src: 'catacomb/atreida.webp', how: { as: 'jpeg' } },
+  { out: 'thumbnails/catacomb-emethyr.jpg', src: 'catacomb/emethyr.webp', how: { as: 'jpeg' } },
+  { out: 'thumbnails/catacomb-saerei.jpg', src: 'catacomb/saerei-v2.webp', how: { as: 'jpeg' } },
+  { out: 'thumbnails/catacomb-crypt.jpg', src: 'catacomb/01-t.webp', how: { as: 'jpeg' } },
+  { out: 'thumbnails/catacomb-gameplay.jpg', src: 'catacomb/play-3-t.webp', how: { as: 'jpeg' } },
 ];
 
 const sips = (args: string[]) => execFileSync('/usr/bin/sips', args, { stdio: 'pipe' });

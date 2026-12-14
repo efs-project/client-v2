@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Not cleared for publication on a public chain. Editor A, the library's project author, puts Humanode's logo and art, BotKiller's banner and five abstract pieces made for this pack at /humanode/gallery/ and marks that folder, and a tile beside each project card at /humanode/ (botkiller.jpg beside botkiller.md: a demo reading convention only): each project's own mark, and a made-for-the-pack letter tile for Vortex. Catacomb Crawlers' game art comes last, in its own steps (tp-catacomb-*). Fifteen pictures (HumanodeCon V first, the blog's, BotKiller's banner and Catacomb Crawlers' art) are external steps: their bytes are on IPFS (third-party/originals/, CIDs checked against the bytes), and the dev launcher seeds them only through a gateway given with --ipfs-gateway that serves them; without one the gallery shows its ten on-chain pictures. Third-party files are in third-party/ (NOTICE; SOURCES.md says where each came from). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
+  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Not cleared for publication on a public chain. Editor A, the library's project author, puts Humanode's logo and art, BotKiller's banner and five abstract pieces made for this pack at /humanode/gallery/ and marks that folder, and a tile beside each project card at /humanode/ (botkiller.jpg beside botkiller.md: a demo reading convention only): each project's own mark, and a made-for-the-pack letter tile for Vortex. Catacomb Crawlers' game art comes last, in its own steps (tp-catacomb-*). Every picture is an external step: its bytes are on IPFS, not on the chain (CIDs checked against the local files; HumanodeCon V first, the full-size pictures in third-party/originals/), and the dev launcher seeds each only through a gateway given with --ipfs-gateway that serves it; without one nothing is published for them, and the folders show only what is already there. third-party/thumbnails/ holds the full-size pictures' thumbnails-to-be: no step publishes them yet. Third-party files are in third-party/ (NOTICE; SOURCES.md says where each came from). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -35,38 +35,42 @@
     {
       "id": "tp-humanode-logo",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "humanode-logo.svg",
-      "text": "third-party/gallery/humanode-logo.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "third-party/gallery/humanode-logo.svg",
+      "locator": "ipfs://bafkreifshhjxpodwq2pe6qyenxgpruvb3vd2tsbpd3oa7shm4jpgt5fjj4"
     },
     {
       "id": "tp-humanode-protocol",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "humanode-protocol.svg",
-      "text": "third-party/gallery/humanode-protocol.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "third-party/gallery/humanode-protocol.svg",
+      "locator": "ipfs://bafkreicdqm76okshufkm6jlj5ivunwfv6u46wftp422wmvalbfct6pv6am"
     },
     {
       "id": "tp-humanode-cvm",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "humanode-cvm.svg",
-      "text": "third-party/gallery/humanode-cvm.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "third-party/gallery/humanode-cvm.svg",
+      "locator": "ipfs://bafkreidfm6dun3qo3rwfkm6xeq4dayxd24aifkmfvau3ewal5yhv5jtkau"
     },
     {
       "id": "tp-humanode-oauth",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "humanode-oauth.svg",
-      "text": "third-party/gallery/humanode-oauth.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "third-party/gallery/humanode-oauth.svg",
+      "locator": "ipfs://bafkreifz2diez2sr72pnkavweznl7lvzsybya53lfokupxcver6pmuczle"
     },
     {
       "id": "tp-humanode-agentlink",
@@ -161,56 +165,62 @@
     {
       "id": "art-dusk",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "dusk.svg",
-      "text": "gallery/dusk.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "gallery/dusk.svg",
+      "locator": "ipfs://bafkreidjl3i5kee43w723xmzevxmxpqbuaa3q7pw4owbu7rxblp5u54cgy"
     },
     {
       "id": "art-ember",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "ember.svg",
-      "text": "gallery/ember.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "gallery/ember.svg",
+      "locator": "ipfs://bafkreibdu3srvxdnthdgw57eech7amttl6d5myvzfydekmcbg5icqpewhe"
     },
     {
       "id": "art-prism",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "prism.svg",
-      "text": "gallery/prism.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "gallery/prism.svg",
+      "locator": "ipfs://bafkreid5gk3tg3ezlpdib7aokawshv5cuj7k6kg7bgtvpugygodz5oe7fq"
     },
     {
       "id": "art-orbit",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "orbit.svg",
-      "text": "gallery/orbit.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "gallery/orbit.svg",
+      "locator": "ipfs://bafkreigsxfdvetpsnibyx2hmv265vc3zwkwhazbxhsejbyptnkny5qvaca"
     },
     {
       "id": "art-bloom",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "bloom.svg",
-      "text": "gallery/bloom.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "gallery/bloom.svg",
+      "locator": "ipfs://bafkreieopnrpgsvzuxv7kvyzouhgzbpxgiqwzzcltzb2mtuina4553tsbe"
     },
     {
       "id": "png-rings",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "gallery",
       "name": "rings.png",
-      "text": "png/rings.png",
-      "mediaType": "image/png"
+      "mediaType": "image/png",
+      "file": "png/rings.png",
+      "locator": "ipfs://bafkreib2mxn4mbdh5osexevgsdgaahbilwt4v2m2c6nudzacodbcrb2wqa"
     },
     {
       "id": "a-mark-gallery",
@@ -221,65 +231,72 @@
     {
       "id": "tile-vortex",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "projects",
       "name": "vortex.svg",
-      "text": "tiles/vortex.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "tiles/vortex.svg",
+      "locator": "ipfs://bafkreid2bsx2rxpfjjaxwcytprqjxtdpwj54sje6coai7uys2hbuvp635e"
     },
     {
       "id": "tp-tile-biomapper",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "projects",
       "name": "biomapper.png",
-      "text": "third-party/tiles/biomapper.png",
-      "mediaType": "image/png"
+      "mediaType": "image/png",
+      "file": "third-party/tiles/biomapper.png",
+      "locator": "ipfs://bafkreies73xkpttpe5oz4ltstgf4yfkssewvlszot26zqwh4ejqthbwlhm"
     },
     {
       "id": "tp-tile-botbasher",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "projects",
       "name": "botbasher.svg",
-      "text": "third-party/tiles/botbasher.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "third-party/tiles/botbasher.svg",
+      "locator": "ipfs://bafkreifcru2lim4vaf442xcmvmavcpx5ph5thsaow4zs7jwak6xbiz2vlu"
     },
     {
       "id": "tp-tile-botkiller",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "projects",
       "name": "botkiller.jpg",
-      "text": "third-party/tiles/botkiller.jpg",
-      "mediaType": "image/jpeg"
+      "mediaType": "image/jpeg",
+      "file": "third-party/tiles/botkiller.jpg",
+      "locator": "ipfs://bafkreieknty6cwsyz6xvlnuzwtldml2k7uzhgjg6itgbo67jsvv5kwgcia"
     },
     {
       "id": "tp-tile-catacomb-crawlers",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "projects",
       "name": "catacomb-crawlers.png",
-      "text": "third-party/tiles/catacomb-crawlers.png",
-      "mediaType": "image/png"
+      "mediaType": "image/png",
+      "file": "third-party/tiles/catacomb-crawlers.png",
+      "locator": "ipfs://bafkreigwilh4t2c5t64ypwbdstsi5ljr3hk6z6zbsacjqhuktvnzkry5sy"
     },
     {
       "id": "tp-tile-safe-on-humanode",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "projects",
       "name": "safe-on-humanode.svg",
-      "text": "third-party/tiles/safe-on-humanode.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "third-party/tiles/safe-on-humanode.svg",
+      "locator": "ipfs://bafkreihwwaxqbmayioe3d5njdgsihmhbtcmteijjh7ttz6fygp5ltj36ea"
     },
     {
       "id": "tp-tile-humanode-launcher",
       "by": "a",
-      "do": "file",
+      "do": "external",
       "in": "projects",
       "name": "humanode-launcher.svg",
-      "text": "third-party/tiles/humanode-launcher.svg",
-      "mediaType": "image/svg+xml"
+      "mediaType": "image/svg+xml",
+      "file": "third-party/tiles/humanode-launcher.svg",
+      "locator": "ipfs://bafkreickj6razn3hqlz4uxws7ypbvobxfhuau67wi3iahohy3xrugivmmu"
     },
     {
       "id": "tp-catacomb-atreida",

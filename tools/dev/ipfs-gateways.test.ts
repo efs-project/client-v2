@@ -87,7 +87,7 @@ describe('which IPFS pictures the launcher seeds', () => {
     const { seed: kept, lines } = await chooseExternals(seed, [], readBack);
     expect(kept.steps.map((s) => s.id)).toEqual(['gallery', 'own', 'mark']);
     expect(lines).toEqual([
-      '2 IPFS pictures skipped: not pinned / no gateway given (--ipfs-gateway). The folder shows its 1 on-chain pictures only.',
+      '2 IPFS pictures skipped: not pinned / no gateway given (--ipfs-gateway). Nothing is published for them.',
     ]);
     expect(readBack).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe('which IPFS pictures the launcher seeds', () => {
     const { seed: kept, lines } = await chooseExternals(seed, ['https://a.example'], readBack);
     expect(kept.steps.map((s) => s.id)).toEqual(['gallery', 'own', 'tp-x', 'mark']);
     expect(lines).toEqual([
-      'IPFS picture y.jpg skipped: https://a.example did not serve exactly its bytes (UNAVAILABLE).',
+      'IPFS picture y.jpg skipped: https://a.example did not serve exactly its bytes (UNAVAILABLE). Nothing is published for it.',
     ]);
   });
 

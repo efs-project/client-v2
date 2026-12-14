@@ -497,39 +497,44 @@ describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
   const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
   const gallery = loadSeed(dir('humanode-gallery'));
   const library = loadSeed(dir('humanode-library'));
-  const files = gallery.steps.flatMap((s) => (s.do === 'file' ? [s] : []));
-  /** Files made for the pack; third-party files are steps named tp-* (their own commit). */
+  /** Every picture: on IPFS, as an external step (no picture is on the ledger). */
+  const files = gallery.steps.flatMap((s) => (s.do === 'external' ? [s] : []));
+  const bytesOf = (f: (typeof files)[number]) => gallery.external.get(f.id) as Uint8Array;
+  const textOf = (f: (typeof files)[number]) => new TextDecoder().decode(bytesOf(f));
+  /** Pictures made for the pack; third-party ones are steps named tp-* (their own commit). */
   const own = files.filter((f) => !f.id.startsWith('tp-'));
   const paths = new Map(
     gallery.steps.flatMap((s) => (s.do === 'path' ? [[s.id, s.words.join('/')] as const] : [])),
   );
   const inGallery = (f: (typeof files)[number]) => paths.get(f.in) === 'humanode/gallery';
 
-  it("is Editor A's: the library's names, only paths, files (on chain or IPFS) and one mark", () => {
+  it("is Editor A's: the library's names, only paths, IPFS pictures and one mark", () => {
     expect(gallery.names).toEqual(library.names);
     expect(gallery.steps.every((s) => s.by === 'a')).toBe(true);
-    for (const s of gallery.steps) expect(['path', 'file', 'external', 'mark']).toContain(s.do);
+    for (const s of gallery.steps) expect(['path', 'external', 'mark']).toContain(s.do);
     expect(gallery.steps.filter((s) => s.do === 'mark')).toHaveLength(1);
+    // James 2026-12-14: no picture on the ledger; media go on IPFS.
+    expect(gallery.steps.filter((s) => s.do === 'file')).toHaveLength(0);
   });
 
   it('holds images only, each under the cap; its own pieces stay small', () => {
     expect(own.filter(inGallery).length).toBeGreaterThanOrEqual(5);
     for (const f of files) {
-      expect(['image/svg+xml', 'image/png', 'image/jpeg'], f.name).toContain(f.mediaType);
-      expect(contentBytes(f).length, f.name).toBeLessThanOrEqual(16 * 1024);
+      expect(['image/svg+xml', 'image/png', 'image/jpeg', 'image/webp'], f.name).toContain(
+        f.mediaType,
+      );
+      expect(f.length, f.name).toBeLessThanOrEqual(MAX_EXTERNAL);
     }
     for (const f of own)
-      expect(contentBytes(f).length, f.name).toBeLessThanOrEqual(
-        f.mediaType === 'image/png' ? 2048 : 4096,
-      );
+      expect(f.length, f.name).toBeLessThanOrEqual(f.mediaType === 'image/png' ? 2048 : 4096);
   });
 
   it('every SVG passes the seed check; its own SVGs draw only shapes', () => {
     for (const f of files.filter((x) => x.mediaType === 'image/svg+xml'))
-      expect(svgProblem(f.text), f.name).toBeUndefined();
+      expect(svgProblem(textOf(f)), f.name).toBeUndefined();
     for (const f of own.filter((x) => x.mediaType === 'image/svg+xml')) {
-      expect(f.text, f.name).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
-      expect(f.text, f.name).not.toMatch(/<(text|image|use|style)\b|data:|xlink/i);
+      expect(textOf(f), f.name).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+      expect(textOf(f), f.name).not.toMatch(/<(text|image|use|style)\b|data:|xlink/i);
     }
   });
 
@@ -548,11 +553,11 @@ describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
     expect(tiles.sort()).toEqual(cards.sort());
   });
 
-  it('marks /humanode/gallery/ after a file registers it', () => {
+  it('marks /humanode/gallery/ after its first picture', () => {
     const at = (p: (s: (typeof gallery.steps)[number]) => boolean) => gallery.steps.findIndex(p);
     const mark = at((s) => s.do === 'mark');
     expect(gallery.steps[mark]).toMatchObject({ by: 'a', words: ['humanode', 'gallery'] });
-    expect(at((s) => s.do === 'file' && inGallery(s))).toBeLessThan(mark);
+    expect(at((s) => s.do === 'external' && inGallery(s))).toBeLessThan(mark);
   });
 
   it('its PNGs are what tools/seed/gallery-png.ts makes, byte for byte', () => {
@@ -560,9 +565,9 @@ describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
       const f = own.find((x) => x.name === name);
       expect(f, name).toBeDefined();
       if (f)
-        expect(
-          Buffer.compare(Buffer.from(contentBytes(f)), Buffer.from(encodePicture(picture))),
-        ).toBe(0);
+        expect(Buffer.compare(Buffer.from(bytesOf(f)), Buffer.from(encodePicture(picture)))).toBe(
+          0,
+        );
     }
   });
 
@@ -599,9 +604,10 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
     (s) => (s.do === 'file' || s.do === 'external') && s.id.startsWith('tp-'),
   );
   const external = gallery.steps.flatMap((s) => (s.do === 'external' ? [s] : []));
-  const onDisk = ['tiles', 'gallery', 'originals'].flatMap((sub) =>
+  const onDisk = ['tiles', 'gallery', 'originals', 'thumbnails'].flatMap((sub) =>
     readdirSync(resolve(root, 'third-party', sub)).map((n) => `${sub}/${n}`),
   );
+  const thumbnails = onDisk.filter((f) => f.startsWith('thumbnails/'));
 
   it('are all in third-party/, with a NOTICE, and each has its SOURCES.md row', () => {
     const notice = readFileSync(resolve(root, 'third-party', 'NOTICE'), 'utf8');
@@ -609,7 +615,8 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
     expect(notice).toContain('Not cleared for publication on a public chain');
     const sources = readFileSync(resolve(root, 'SOURCES.md'), 'utf8');
     expect(sources).toContain('are not covered by the repository');
-    expect(tp).toHaveLength(onDisk.length);
+    // Each picture a step publishes, and the thumbnails no step publishes yet.
+    expect(tp.length + thumbnails.length).toBe(onDisk.length);
     for (const f of onDisk) {
       const size = statSync(resolve(root, 'third-party', f)).size;
       // Its row: the file, then (bytes out) its size, then what was done and the terms.
@@ -623,14 +630,14 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
     expect(sources).not.toMatch(/permission/i);
   });
 
-  it('puts 15 pictures on IPFS, HumanodeCon V first: each in originals/, a CID of its bytes', () => {
-    expect(external).toHaveLength(15);
-    const inGallery = gallery.steps.filter(
-      (s) => (s.do === 'file' || s.do === 'external') && s.in === 'gallery',
-    );
+  it('puts every picture on IPFS, HumanodeCon V first: each a CID of its bytes', () => {
+    // 15 full-size originals, 10 more third-party pictures, 7 of our own.
+    expect(external).toHaveLength(32);
+    expect(external.filter((s) => s.file.startsWith('third-party/originals/'))).toHaveLength(15);
+    const inGallery = gallery.steps.filter((s) => s.do === 'external' && s.in === 'gallery');
     expect(inGallery[0]?.id).toBe('tp-humanodecon-v');
     for (const s of external) {
-      expect(s.file, s.id).toBe(`third-party/originals/${s.name}`);
+      expect(s.file.endsWith(`/${s.name}`), s.id).toBe(true);
       expect(s.length, s.id).toBeLessThanOrEqual(MAX_EXTERNAL);
       const bytes = readFileSync(resolve(root, s.file));
       expect(s.locator, s.id).toBe(
@@ -639,14 +646,21 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
     }
   });
 
-  it('without its IPFS pictures, the gallery still shows its ten on-chain ones', () => {
-    const onChain = gallery.steps.filter(
-      (s) => s.do === 'file' && s.in === 'gallery' && s.mediaType.startsWith('image/'),
+  it('keeps the 15 thumbnails in the pack, not published yet, one per original', () => {
+    const originals = external.filter((s) => s.file.startsWith('third-party/originals/'));
+    expect(thumbnails.sort()).toEqual(
+      originals.map((s) => `thumbnails/${s.name.replace(/\.[a-z]+$/, '.jpg')}`).sort(),
     );
-    expect(onChain).toHaveLength(10);
-    // ...and the mark still comes after a file that registers the folder.
-    const ids = gallery.steps.filter((s) => s.do !== 'external').map((s) => s.id);
-    expect(ids.indexOf(onChain[0]?.id ?? '')).toBeLessThan(ids.indexOf('a-mark-gallery'));
+    expect(external.some((s) => s.file.includes('/thumbnails/'))).toBe(false);
+    const sources = readFileSync(resolve(root, 'SOURCES.md'), 'utf8');
+    for (const s of originals) {
+      const row = sources
+        .split('\n')
+        .find((l) =>
+          l.startsWith(`| \`third-party/thumbnails/${s.name.replace(/\.[a-z]+$/, '')}.jpg\``),
+        );
+      expect(row, s.id).toContain(`thumbnail for ${s.name}, not yet published`);
+    }
   });
 
   it("keeps Catacomb Crawlers' game art in its own steps, last", () => {

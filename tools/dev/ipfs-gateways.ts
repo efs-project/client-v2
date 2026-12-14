@@ -65,12 +65,8 @@ export async function chooseExternals(
   const drop = new Set<string>();
   if (origins.length === 0) {
     for (const s of ext) drop.add(s.id);
-    const folders = new Set(ext.map((s) => s.in));
-    const onChain = seed.steps.filter(
-      (s) => s.do === 'file' && folders.has(s.in) && s.mediaType.startsWith('image/'),
-    ).length;
     lines.push(
-      `${ext.length} IPFS pictures skipped: not pinned / no gateway given (${IPFS_GATEWAY_FLAG}). The folder shows its ${onChain} on-chain pictures only.`,
+      `${ext.length} IPFS pictures skipped: not pinned / no gateway given (${IPFS_GATEWAY_FLAG}). Nothing is published for them.`,
     );
   } else
     for (const s of ext) {
@@ -78,7 +74,7 @@ export async function chooseExternals(
       if (r.status === 'VERIFIED') continue;
       drop.add(s.id);
       lines.push(
-        `IPFS picture ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${r.status}).`,
+        `IPFS picture ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${r.status}). Nothing is published for it.`,
       );
     }
   return {
