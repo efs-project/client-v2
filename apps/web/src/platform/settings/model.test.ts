@@ -278,6 +278,25 @@ describe('readSettings content', () => {
       );
     }
   });
+  it('tile reads at once: 2 unless the record says otherwise; any whole number from 1', () => {
+    const plain = readSettings({ schema: 'efs-settings/1' });
+    expect(plain.status === 'OK' && plain.settings.content.listingPictureReadsAtOnce).toBe(2);
+    const six = readSettings({
+      schema: 'efs-settings/1',
+      content: { listingPictureReadsAtOnce: 6 },
+    });
+    expect(six.status === 'OK' && six.settings.content.listingPictureReadsAtOnce).toBe(6);
+    for (const bad of [0, -1, 1.5, 'many', Number.NaN]) {
+      const read = readSettings({
+        schema: 'efs-settings/1',
+        content: { listingPictureReadsAtOnce: bad },
+      });
+      expect(read.status === 'OK' && read.settings.content.listingPictureReadsAtOnce).toBe(2);
+      expect(read.status === 'OK' ? read.issues.map((i) => i.at.join('.')) : []).toContain(
+        'content.listingPictureReadsAtOnce',
+      );
+    }
+  });
 });
 
 describe('readSettings views', () => {

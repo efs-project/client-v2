@@ -1192,6 +1192,8 @@
   "settings.content.listingSvgMaxKB": "Largest SVG a tile fetches by itself (KB)",
   "settings.content.listingSvgMaxKBHint": "An SVG costs its markup, not its pixels, so it has its own, smaller limit. Tiles never fetch more than the Preview itself shows for an SVG.",
   "settings.content.listingPictureMaxMegapixels": "Largest picture a tile decodes (megapixels)",
+  "settings.content.listingPictureReadsAtOnce": "Pictures a listing reads at once",
+  "settings.content.listingPictureReadsAtOnceHint": "Each picture is read over your RPC or a gateway. More at once fills tiles faster but leaves less room for everything else the page reads, a vote among them. Tiles start no new read while a vote is being reviewed or sent.",
   "settings.content.listingPictureMaxMegapixelsHint": "Read from the picture's header before decoding: a small file can unpack to a huge image. A bigger one keeps its icon.",
   "settings.saving.bundle": "Bundle steps into one approval when the wallet can",
   "settings.saving.bundleHint": "Some saves take several steps. When your wallet supports it, they go together for one approval. Turn this off if your wallet has trouble with that; each step then asks on its own. On by default.",

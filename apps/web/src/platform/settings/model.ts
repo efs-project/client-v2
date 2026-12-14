@@ -372,6 +372,11 @@ export interface UserSettings {
     readonly listingSvgMaxKB: number;
     /** A tile's pixel budget, in megapixels. Default 24 (TILE_DEFAULT_MAX_PIXELS); any positive. */
     readonly listingPictureMaxMegapixels: number;
+    /**
+     * Tile pictures read at once, across a listing. Default 2 (gallery-model
+     * TILE_DEFAULT_READS_AT_ONCE, where the reason is written); any whole number from 1.
+     */
+    readonly listingPictureReadsAtOnce: number;
   };
   readonly saving: {
     /**
@@ -756,6 +761,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
     listingPictureMaxMB: 10,
     listingSvgMaxKB: 64,
     listingPictureMaxMegapixels: 24,
+    listingPictureReadsAtOnce: 2,
   },
   saving: { bundle: true },
   views: { folder: DEFAULT_FOLDER_VIEW },
@@ -1194,6 +1200,11 @@ export function readSettings(raw: unknown): SettingsRead {
     if (v !== undefined && !ok) issues.push({ at: ['content', key], kind: 'invalidValue' });
     return ok ? (v as number) : DEFAULT_SETTINGS.content[key];
   };
+  const atOnce = content.listingPictureReadsAtOnce;
+  const atOnceOk = typeof atOnce === 'number' && Number.isInteger(atOnce) && atOnce >= 1;
+  if (atOnce !== undefined && !atOnceOk) {
+    issues.push({ at: ['content', 'listingPictureReadsAtOnce'], kind: 'invalidValue' });
+  }
   if (saving.bundle !== undefined && typeof saving.bundle !== 'boolean') {
     issues.push({ at: ['saving', 'bundle'], kind: 'invalidValue' });
   }
@@ -1226,6 +1237,9 @@ export function readSettings(raw: unknown): SettingsRead {
       listingPictureMaxMB: positive('listingPictureMaxMB'),
       listingSvgMaxKB: positive('listingSvgMaxKB'),
       listingPictureMaxMegapixels: positive('listingPictureMaxMegapixels'),
+      listingPictureReadsAtOnce: atOnceOk
+        ? (atOnce as number)
+        : DEFAULT_SETTINGS.content.listingPictureReadsAtOnce,
     },
     // Only an explicit false turns it off. `bannerRows`, a hint an older client kept so its saves
     // banner could hold room at boot, is dropped, unsaid: the notifications float over the page

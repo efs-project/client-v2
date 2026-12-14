@@ -84,12 +84,12 @@ import {
   browserDecodeSize,
   createLimiter,
   createTileReads,
-  GALLERY_READS_AT_ONCE,
   galleryTile,
   type PictureContext,
   rowPicture,
   TILE_DEFAULT_MAX_BYTES,
   TILE_DEFAULT_MAX_PIXELS,
+  TILE_DEFAULT_READS_AT_ONCE,
   TILE_SVG_DEFAULT_MAX_BYTES,
   type TilePolicy,
   type TileRequest,
@@ -353,12 +353,20 @@ export class EfsFilesListing extends EfsElement {
   /** The tiles' picture reads, shared by every tile in the pane (gallery-model.ts). */
   /** The folder tiles were last read for (a change is a new visit; TileReads.newVisit). */
   #visit: string | undefined;
+  /**
+   * The tiles' read slots: the Settings number at once (TILE_DEFAULT_READS_AT_ONCE), and none
+   * starting while a vote is in hand (AppHost.holdTiles), so its reads never queue behind tiles.
+   */
+  #tileLimiter = createLimiter(
+    () => this.host.listingPictures?.get().readsAtOnce ?? TILE_DEFAULT_READS_AT_ONCE,
+    () => this.host.tilesHeld?.get() ?? false,
+  );
   #tiles = createTileReads(
     async () => {
       const { openFile, readBytes } = await import('@efs/sdk/files');
       return { openFile, readBytes };
     },
-    createLimiter(GALLERY_READS_AT_ONCE),
+    this.#tileLimiter,
     browserDecodeSize,
   );
   /** The reader's settings and media policy (the Preview's media gate), as tiles ask them. */
@@ -404,6 +412,12 @@ export class EfsFilesListing extends EfsElement {
     effect(scope, () => {
       const s = this.#state.get();
       queueMicrotask(() => this.shown?.set(s));
+    });
+    // A vote put down or a new number of reads at once: tiles waiting may start.
+    effect(scope, () => {
+      this.host.tilesHeld?.get();
+      this.host.listingPictures?.get().readsAtOnce;
+      queueMicrotask(() => this.#tileLimiter.wake());
     });
     // A file renamed since it was opened: the Preview, its "Save a copy" and the tab title follow
     // the name this listing shows now (FolderNav.relist).
