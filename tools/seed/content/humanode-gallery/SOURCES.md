@@ -22,19 +22,19 @@ bytes), sha256 and size, and the local demo seeds it only when a gateway serves 
 
 | File | Bytes | Source |
 |---|---|---|
-| `gallery/bloom.svg` | 671 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/dusk.svg` | 604 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/ember.svg` | 664 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/orbit.svg` | 834 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/prism.svg` | 940 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `png/rings.png` | 1148 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
+| `gallery/bloom.svg` | 671 | made for this pack, under the repository's licence |
+| `gallery/dusk.svg` | 604 | made for this pack, under the repository's licence |
+| `gallery/ember.svg` | 664 | made for this pack, under the repository's licence |
+| `gallery/orbit.svg` | 834 | made for this pack, under the repository's licence |
+| `gallery/prism.svg` | 940 | made for this pack, under the repository's licence |
+| `png/rings.png` | 1148 | made for this pack, under the repository's licence |
 | `tiles/biomapper.svg` | 326 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `tiles/botbasher.svg` | 326 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `tiles/botkiller.svg` | 326 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `tiles/catacomb-crawlers.svg` | 282 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `tiles/humanode-launcher.svg` | 271 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `tiles/safe-on-humanode.svg` | 340 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `tiles/vortex.svg` | 277 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
+| `tiles/vortex.svg` | 277 | made for this pack, under the repository's licence |
 
 ## Third-party images (`third-party/`)
 

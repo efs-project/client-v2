@@ -573,12 +573,15 @@ describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
 
   it('SOURCES.md says every image in its own folders was made for this pack', () => {
     const sources = readFileSync(resolve(dir('humanode-gallery'), 'SOURCES.md'), 'utf8');
+    // The ones it publishes (on IPFS) say whose licence they are under (PM 2026-12-14).
+    const published = new Set(own.map((f) => f.file));
     for (const sub of ['gallery', 'png', 'tiles'])
       for (const n of readdirSync(resolve(dir('humanode-gallery'), sub))) {
         const size = statSync(resolve(dir('humanode-gallery'), sub, n)).size;
-        expect(sources, n).toContain(
-          `| \`${sub}/${n}\` | ${size} | made for this pack, 2026-12-14, by Claude Opus 5.5 |`,
-        );
+        const says = published.has(`${sub}/${n}`)
+          ? "made for this pack, under the repository's licence"
+          : 'made for this pack, 2026-12-14, by Claude Opus 5.5';
+        expect(sources, n).toContain(`| \`${sub}/${n}\` | ${size} | ${says} |`);
       }
     expect(new Set(files.map((f) => `${f.in}/${f.name}`)).size).toBe(files.length);
   });
