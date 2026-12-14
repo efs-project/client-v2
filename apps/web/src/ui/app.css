@@ -1646,6 +1646,45 @@ efs-files-listing .efs-entry-name {
   background: currentColor;
 }
 
+/*
+ * Hidden and system items shown anyway (apps/files/out-of-the-way.ts): the icon is dimmed and a
+ * small badge names the reason (in the tree, the name and tooltip say it: no badge). The name
+ * keeps its full contrast; the badge's outline uses text-quiet (Web Awesome's loud border is under
+ * 3:1 on some themes).
+ */
+[data-out-of-the-way] > .efs-entry-open > wa-icon,
+wa-tree-item[data-out-of-the-way] > wa-icon {
+  /*
+   * Dimmed by a token, never an opacity: the theme validator holds text-quiet to 4.5:1 on every
+   * surface (theme-file.ts), so a voted theme sitting on its own floor still clears 3:1 here.
+   */
+  color: var(--wa-color-text-quiet);
+}
+
+.efs-out-of-the-way-badge {
+  --wa-color-border-loud: var(--wa-color-text-quiet);
+  --wa-color-on-quiet: var(--wa-color-text-normal);
+  margin-inline-start: var(--wa-space-2xs);
+  font-size: var(--wa-font-size-2xs);
+  vertical-align: middle;
+}
+
+/*
+ * "7 system items not shown · Show (simulated…)": one line of text that wraps by words; the
+ * dot (aria-hidden) keeps its gap to Show at any wrap. Show is a plain word, still a 24 px target.
+ */
+.efs-out-of-the-way-line {
+  margin: 0;
+}
+.efs-out-of-the-way-show {
+  vertical-align: baseline;
+}
+.efs-out-of-the-way-show::part(base) {
+  padding-inline: 0;
+  block-size: auto;
+  min-block-size: 1.5rem;
+}
+
 /* A menu's group name ("Sort", "Kind") above its items, as Web Awesome's dropdown labels do. */
 .efs-menu-heading {
   margin: 0;

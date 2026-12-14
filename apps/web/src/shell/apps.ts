@@ -10,6 +10,7 @@ import type { Hosting } from '../platform/hosting.ts';
 import type { OwnerScope } from '../platform/scope.ts';
 import type {
   EffectiveCountNetwork,
+  FolderViewChange,
   FolderViewOptions,
   SwarmUploadSetting,
 } from '../platform/settings/model.ts';
@@ -382,9 +383,7 @@ export interface AppHost {
    */
   readonly folderView: ReadonlySignal<FolderViewOptions>;
   /** Changes some of the Folder view's options, saved on this device only, never on chain. */
-  setFolderView(
-    change: Partial<Pick<FolderViewOptions, 'layout' | 'details'>>,
-  ): Promise<'SAVED' | 'FAILED'>;
+  setFolderView(change: FolderViewChange): Promise<'SAVED' | 'FAILED'>;
 }
 
 /**

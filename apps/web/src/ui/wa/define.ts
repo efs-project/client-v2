@@ -8,6 +8,8 @@
 
 import { registerIconLibrary } from '@awesome.me/webawesome/dist/components/icon/library.js';
 import '@awesome.me/webawesome/dist/components/avatar/avatar.js';
+// Hidden and system items' reason beside a revealed row (apps/files/out-of-the-way-view.ts).
+import '@awesome.me/webawesome/dist/components/badge/badge.js';
 import '@awesome.me/webawesome/dist/components/breadcrumb/breadcrumb.js';
 import '@awesome.me/webawesome/dist/components/breadcrumb-item/breadcrumb-item.js';
 import '@awesome.me/webawesome/dist/components/button/button.js';

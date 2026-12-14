@@ -45,6 +45,24 @@ import { isSameProcess, processFacts } from './ownership.ts';
 import { type Persona, readyPersonas } from './personas.ts';
 import { startBlockTicker } from './ticker.ts';
 
+/** Where the dev server serves the simulated flags module (never a file in the repository). */
+const SIMULATED_FLAGS_MODULE = '/@efs-dev/simulated-flags.js';
+
+/**
+ * The module that hands the local demo's simulated flags to the app (out-of-the-way.ts
+ * simulateFlags), by the app's own module URL so it is the instance the app uses. With no entries
+ * it supplies nothing (the arcade and plain demos, and a page loaded before the seed finished).
+ */
+function simulatedFlagsModule(entries: readonly unknown[]): string {
+  if (entries.length === 0) return '// No simulated hidden or system flags on this demo.\n';
+  return [
+    '// SIMULATED hidden and system flags for this local demo only (tools/dev/humanode.ts).',
+    "import { fixtureFlags, simulateFlags } from '/src/apps/files/out-of-the-way.ts';",
+    `simulateFlags(fixtureFlags(${JSON.stringify(entries)}));`,
+    '',
+  ].join('\n');
+}
+
 const ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const STATE_DIR = join(ROOT, '.efs-dev');
 const STATE_FILE = join(STATE_DIR, 'state.json');
@@ -299,6 +317,7 @@ async function start(
     ipfsGateways,
   );
   const files = new Map<string, string>([
+    [SIMULATED_FLAGS_MODULE, simulatedFlagsModule([])],
     ['/efs.config.json', JSON.stringify(config, null, 2)],
     [`/deployments/${NETWORK_ID}.json`, JSON.stringify(chain.deployment, null, 2)],
   ]);
@@ -313,13 +332,26 @@ async function start(
         name: 'efs-dev-config',
         configureServer(vite) {
           vite.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
-            const body = req.url ? files.get(req.url.split('?')[0] ?? '') : undefined;
+            const at = req.url?.split('?')[0] ?? '';
+            const body = files.get(at);
             if (body === undefined) return next();
-            res.setHeader('content-type', 'application/json');
+            res.setHeader(
+              'content-type',
+              at.endsWith('.js') ? 'text/javascript' : 'application/json',
+            );
             res.setHeader('cache-control', 'no-store');
             res.end(body);
           });
         },
+        // The local demo's simulated hidden and system flags (out-of-the-way.ts): a module only
+        // this dev server serves and injects, so a product build has no flag source at all.
+        transformIndexHtml: () => [
+          {
+            tag: 'script',
+            attrs: { type: 'module', src: SIMULATED_FLAGS_MODULE },
+            injectTo: 'body',
+          },
+        ],
       },
     ],
   });
@@ -378,6 +410,7 @@ async function start(
         gateways: ipfsGateways,
         say: (line) => console.log(line),
       });
+      files.set(SIMULATED_FLAGS_MODULE, simulatedFlagsModule(humanode.simulatedFlags));
       // The app opens on /humanode/ (efs.config.json home), read through the site's lens list
       // (both editors); the Deployer is this site's default OS maintainer.
       const site = config as {

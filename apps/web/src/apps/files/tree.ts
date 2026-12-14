@@ -43,6 +43,20 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import {
+  type FlagScope,
+  flagsAt,
+  NOT_READ,
+  type OutOfTheWay,
+  pageFlagsOf,
+  placeRef,
+  reasonsOf,
+  rowRef,
+  scopeOf,
+  showOf,
+  sortOut,
+} from './out-of-the-way.ts';
+import { REASON_BADGE, reasonsAttr } from './out-of-the-way-view.ts';
 import { parentOf } from './subfolders.ts';
 import { placeLink } from './target.ts';
 import {
@@ -65,12 +79,21 @@ import { shortId } from './who.ts';
  * Awesome points the label's `aria-labelledby` at the tooltip, whose text is hidden until it
  * shows, and the item's name from its content would then be empty.
  */
-function nameLabel(key: string, label: string, dir: 'ltr' | 'auto', t: Translator['t']) {
+function nameLabel(
+  key: string,
+  label: string,
+  dir: 'ltr' | 'auto',
+  t: Translator['t'],
+  reasons: readonly OutOfTheWay[] = [],
+) {
   const id = tooltipId('tree', key);
   const shown = visible(labelParts(label), t);
+  // A hidden or system folder shown (its switch on) is dimmed, and says why in its tooltip, as in
+  // its accessible name; no badge, so the name keeps its room in the narrow column.
+  const why = reasons.length > 0 ? `, ${reasons.map((r) => t(REASON_BADGE[r])).join(', ')}` : '';
   return html`<span id=${id} class="efs-tree-label" translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>${tooltip(
     id,
-    html`<span translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>`,
+    html`<span translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>${why}`,
   )}`;
 }
 
@@ -119,7 +142,22 @@ export class EfsFilesTree extends EfsElement {
    * The path folders a Lens author marks (subFolders, first page) at the root ("") and at each
    * opened shared path, by its words: shown as path nodes beside the opened paths.
    */
-  #marks = state<ReadonlyMap<string, readonly (readonly string[])[]>>(new Map());
+  #marks = state<
+    ReadonlyMap<
+      string,
+      readonly {
+        readonly words: readonly string[];
+        readonly place: string;
+        /** The read's snapshot and Lens: its hidden and system flags are looked up there. */
+        readonly scope: FlagScope | undefined;
+      }[]
+    >
+  >(new Map());
+  /**
+   * Hidden and system path folders (out-of-the-way.ts) shown, from the last #pathsShown: each
+   * one's reasons by its words. The tree draws no count: the pane beside it carries the one line.
+   */
+  #pathReasons = new Map<string, readonly OutOfTheWay[]>();
   #marksRead = new Set<string>();
 
   protected override createRenderRoot() {
@@ -238,9 +276,10 @@ export class EfsFilesTree extends EfsElement {
         counts: false,
       });
       if (page.status !== 'PRESENT' || verifiedEfs(this.host.reader.get()) !== efs) return;
+      const scope = scopeOf(page.basis, placeLens(efs, parentOf(efs, words), reader));
       const children = page.rows
         .filter((r) => r.group === 'marked' && r.word !== '')
-        .map((r) => [...words, r.word]);
+        .map((r) => ({ words: [...words, r.word], place: r.place, scope }));
       const next = new Map(this.#marks.get());
       next.set(key, children);
       this.#marks.set(next);
@@ -262,7 +301,33 @@ export class EfsFilesTree extends EfsElement {
       out.push({ kind: 'path', words });
     };
     for (const p of this.nav.paths.get()) add(p.words);
-    for (const list of this.#marks.get().values()) for (const words of list) add(words);
+    // Marked path folders, less the hidden and system ones (by child place id, the flags read for
+    // each parent's folders at once). An opened path is always shown: dimmed when it is one.
+    const opened = new Set(this.nav.paths.get().map((p) => p.words.join('/')));
+    const onPath = (words: readonly string[]) => {
+      const at = words.join('/');
+      for (const o of opened) if (o === at || o.startsWith(`${at}/`)) return true;
+      return false;
+    };
+    this.#pathReasons.clear();
+    const show = showOf(this.host.folderView.get());
+    for (const list of this.#marks.get().values()) {
+      const flags = pageFlagsOf(list, placeRef, [{ scope: list[0]?.scope, count: list.length }]);
+      const sorted = sortOut(list, placeRef, show, flags, (m) => onPath(m.words));
+      for (const { row, reasons } of sorted.shown) {
+        if (reasons.length > 0) this.#pathReasons.set(row.words.join('/'), reasons);
+        add(row.words);
+      }
+    }
+    // An opened path that is itself flagged (opened by its link) keeps its reasons, dimmed.
+    for (const p of this.nav.paths.get()) {
+      const key = p.words.join('/');
+      if (this.#pathReasons.has(key)) continue;
+      const mark = [...this.#marks.get().values()].flat().find((m) => m.words.join('/') === key);
+      if (!mark) continue;
+      const reasons = reasonsOf(flagsAt([placeRef(mark)], mark.scope).flagsOf(placeRef(mark)));
+      if (reasons.length > 0) this.#pathReasons.set(key, reasons);
+    }
     return out;
   }
 
@@ -449,10 +514,25 @@ export class EfsFilesTree extends EfsElement {
     icon: 'folder' | 'house' | 'hard-drive' = 'folder',
     /** More nodes under this one, after its folders: the root's opened shared paths. */
     below: readonly unknown[] = [],
+    /** Why it is out of the way, when it is shown anyway (switched on, or on the path here). */
+    reasons: readonly OutOfTheWay[] = [],
   ): unknown {
     const t = this.host.translator.t.bind(this.host.translator);
     this.#placed.set(key, at);
-    const view = treeView(this.#nodes.get().get(key));
+    const node = this.#nodes.get().get(key);
+    const view = treeView(node);
+    // Hidden and system folders, left out unless switched on; the one on the path to the place
+    // on screen is kept (dimmed), so the tree still reaches it.
+    const onPath = new Set(this.nav.path.get().map((step) => step.folder.directory.toLowerCase()));
+    // A created directory's flags are keyed by its record id; they load for each page the node
+    // read, at that page's snapshot, never per row.
+    const refOf = (f: (typeof view.folders)[number]) =>
+      ({ kind: 'object', id: f.folder.directory }) as const;
+    const flags =
+      node?.phase === 'page' ? pageFlagsOf(node.rows, rowRef, node.flagPages) : NOT_READ;
+    const out = sortOut(view.folders, refOf, showOf(this.host.folderView.get()), flags, (f) =>
+      onPath.has(f.folder.directory.toLowerCase()),
+    );
     const expanded = this.#expanded.get().has(key);
     const own = (e: Event) => e.target === e.currentTarget;
     // A folder read with no folders of its own is a leaf, unless something else sits below it.
@@ -501,7 +581,8 @@ export class EfsFilesTree extends EfsElement {
     return html`<wa-tree-item
       data-key=${key}
       data-name=${label}
-      aria-label=${labelText(label)}
+      aria-label=${[labelText(label), ...reasons.map((r) => t(REASON_BADGE[r]))].join(', ')}
+      data-out-of-the-way=${reasonsAttr(reasons)}
       class=${icon === 'hard-drive' ? 'efs-tree-folder efs-drive efs-drive-in-view' : 'efs-tree-folder'}
       ?expanded=${expanded && !leaf(view)}
       ?selected=${key === current}
@@ -518,9 +599,9 @@ export class EfsFilesTree extends EfsElement {
       }}
     >
       ${appIcon(icon)}
-      ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto', this.#t())}
+      ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto', this.#t(), reasons)}
       ${reading}
-      ${view.folders.map((f) => {
+      ${out.shown.map(({ row: f, reasons }) => {
         const path = [...at.path, { folder: f.folder, name: f.name }];
         // Below its parent's own key (the root's is "", so a root key is the names from the root).
         return this.#item(
@@ -528,6 +609,9 @@ export class EfsFilesTree extends EfsElement {
           { folder: f.folder, path, ...(at.base ? { base: at.base } : {}) },
           f.name,
           current,
+          'folder',
+          [],
+          reasons,
         );
       })}
       ${tail} ${below}
@@ -543,11 +627,14 @@ export class EfsFilesTree extends EfsElement {
    * (James, 2026-12-13: "/humanode/" beside "james" read as two kinds of thing).
    */
   #pathItem(node: PathNode, current: string | undefined): unknown {
+    const t = this.host.translator.t.bind(this.host.translator);
     const key = pathKey(node.path.words);
     const label = node.words.join('/');
+    const reasons = this.#pathReasons.get(node.path.words.join('/')) ?? [];
     return html`<wa-tree-item
       class="efs-tree-folder efs-tree-path"
-      aria-label=${labelText(label)}
+      aria-label=${[labelText(label), ...reasons.map((r) => t(REASON_BADGE[r]))].join(', ')}
+      data-out-of-the-way=${reasonsAttr(reasons)}
       data-key=${key}
       data-action="path"
       data-open=${node.path.words.join('/')}
@@ -555,7 +642,7 @@ export class EfsFilesTree extends EfsElement {
       ?selected=${key === current}
     >
       ${appIcon('folder')}
-      ${nameLabel(key, label, 'auto', this.#t())}
+      ${nameLabel(key, label, 'auto', this.#t(), reasons)}
       ${node.children.map((c) => this.#pathItem(c, current))}
     </wa-tree-item>`;
   }
@@ -660,14 +747,9 @@ export class EfsFilesTree extends EfsElement {
       @wa-selection-change=${this.#onSelect}
     >
       ${before.map((d) => this.#driveItem(d))}
-      ${this.#item(
-        ROOT,
-        { folder: rootFolder(efs), path: [] },
-        rootName,
-        current,
-        'hard-drive',
-        pathForest(this.#pathsShown()).map((node) => this.#pathItem(node, current)),
-      )}
+      ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, rootName, current, 'hard-drive', [
+        ...pathForest(this.#pathsShown()).map((node) => this.#pathItem(node, current)),
+      ])}
       ${this.nav.homes
         .get()
         .map((home) =>

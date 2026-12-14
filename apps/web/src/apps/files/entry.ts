@@ -341,6 +341,11 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   });
   // The listing's empty line knows whether folders are shown beside it (folder-model withFolders).
   list.folders = subfolders.folders;
+  // New folder says when a hidden or system folder of that word is already here.
+  list.folderNamed = (word) => subfolders.outOfTheWayNamed(word);
+  // One count line for the Data pane: the listing's, with what the Folders group and the paths
+  // under this one leave out.
+  list.othersLeft = [subfolders.leftOut, subpaths.leftOut];
   const topic = document.createElement('efs-files-topic') as EfsFilesTopic;
   topic.host = host;
   topic.nav = shared.nav;

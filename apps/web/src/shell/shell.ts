@@ -19,6 +19,7 @@ import {
   checkEndpoint,
   EMPTY_CONFIG,
   effectiveCountNetworks,
+  type FolderViewChange,
   type FolderViewOptions,
   readPlainViews,
   realmOf,
@@ -662,7 +663,7 @@ export class EfsShell extends EfsElement {
    * choices on top until they are saved. A record this client may not write (a newer client's)
    * still lets the person switch, for this tab.
    */
-  #folderViewTab = state<Partial<Pick<FolderViewOptions, 'layout' | 'details'>>>({});
+  #folderViewTab = state<FolderViewChange>({});
   #folderView = computed<FolderViewOptions>(() => ({
     ...this.os.settings.get().views.folder,
     ...this.#folderViewTab.get(),
@@ -939,10 +940,9 @@ export class EfsShell extends EfsElement {
         if (result.status !== 'SAVED') return 'FAILED';
         // Saved: the record says it now, so a later import is not hidden by the tab's choice. A
         // key changed again while this one saved stays the tab's until its own save.
-        const tab = { ...this.#folderViewTab.get() };
-        if (tab.layout === change.layout) delete tab.layout;
-        if (tab.details === change.details) delete tab.details;
-        this.#folderViewTab.set(tab);
+        const tab: Record<string, unknown> = { ...this.#folderViewTab.get() };
+        for (const [key, value] of Object.entries(change)) if (tab[key] === value) delete tab[key];
+        this.#folderViewTab.set(tab as FolderViewChange);
         return 'SAVED';
       },
       // Both start from the list as stored (the person's switched-off gateways and labels kept),

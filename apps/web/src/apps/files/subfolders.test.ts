@@ -18,9 +18,15 @@ const page = (rows: unknown[], finished: boolean, next?: unknown): SubfoldersPag
 describe('fromSubfoldersPage: the marked folders of a place', () => {
   it('keeps marked rows with a word, and the cursor while the listing has not ended', () => {
     const s = fromSubfoldersPage(page([row('a'), row('b', 'unmarked'), row('')], false, { v: 1 }));
-    expect(s).toEqual({ phase: 'page', rows: [row('a')], next: { v: 1 } });
+    // No basis on these pages: nothing to look flags up at (out-of-the-way.ts).
+    const unread = { scope: undefined, count: 1 };
+    expect(s).toEqual({ phase: 'page', rows: [row('a')], next: { v: 1 }, flagPages: [unread] });
     const more = fromSubfoldersPage(page([row('c')], true), s as never);
-    expect(more).toEqual({ phase: 'page', rows: [row('a'), row('c')] });
+    expect(more).toEqual({
+      phase: 'page',
+      rows: [row('a'), row('c')],
+      flagPages: [unread, unread],
+    });
   });
 
   it('an unread page is unknown, never "no folders"; a later page failing keeps what was shown', () => {
