@@ -169,6 +169,16 @@
       "locator": "ipfs://bafkreidwxwj4hc6dvaxtui2abguspjokzjx2kcaccfvzospganptehj6h4"
     },
     {
+      "id": "g-dante-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "dante.html",
+      "mediaType": "text/html",
+      "file": "files/games/dante.html",
+      "locator": "ipfs://bafkreigxptkeyhiuypyogjfsbyad65d4jxfanxta53ucv5j4uowppsn7zq"
+    },
+    {
       "id": "g-mark",
       "by": "a",
       "do": "mark",

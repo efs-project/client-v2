@@ -256,7 +256,7 @@ function buildPack(
       } else if (type === 'text/html') {
         // A game is published byte for byte (its notices stay as they are): one that fails the
         // exact-text check is left out, never edited.
-        const problem = externalTextProblem(raw);
+        const problem = externalTextProblem(raw, 'allow');
         if (problem) {
           leave(f, from, `${problem}: games are published unedited`);
           continue;

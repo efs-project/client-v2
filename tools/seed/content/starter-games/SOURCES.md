@@ -25,7 +25,8 @@ replaced by their text; nothing else in it changed. `source sha256` is the catal
 | files/games/pong.html | MIT | Jake Gordon | https://github.com/jakesgordon/javascript-pong/tree/ca3240536e4f79ab7144388e56ed19de715b6662 | verbatim | 69443 | `0c6bd84de5d4a98246248213b05035187df25ccffcf28b08df6704fec282343f` | `bafkreiamnpme3zouvgbemjeccoyfaniypxzfzt746kfqrx3hat7mfaruh4` | `0c6bd84de5d4a98246248213b05035187df25ccffcf28b08df6704fec282343f` |
 | files/games/tiny-yurts.html | MIT | burntcustard | https://github.com/burntcustard/tiny-yurts | verbatim | 18269 | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` | `bafkreid3xv426xe3zcctuz6jtsmzmgcmcabfsrjgxzke7ymd75lagzmy6u` | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` |
 | files/games/infernal-throne.html | MIT | Ariel Wexler | https://github.com/arikwex/infernal-sigil | verbatim | 199630 | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` | `bafkreidwxwj4hc6dvaxtui2abguspjokzjx2kcaccfvzospganptehj6h4` | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` |
+| files/games/dante.html | MIT | Salvatore Previti | https://github.com/SalvatorePreviti/js13k-2022 | verbatim | 37383 | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` | `bafkreigxptkeyhiuypyogjfsbyad65d4jxfanxta53ucv5j4uowppsn7zq` | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` |
 
 ## Left out
 
-- `datasets/web-games/dante.html`: text with a byte-order mark: games are published unedited
+Nothing.
