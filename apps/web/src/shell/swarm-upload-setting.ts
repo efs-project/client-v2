@@ -14,6 +14,7 @@ import {
 } from '../platform/settings/model.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
+import { help } from '../ui/help.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 
 type Valued = HTMLElement & { value: string };
@@ -65,8 +66,18 @@ export class EfsSwarmUploadSetting extends EfsElement {
     const value = this.value;
     const error = this.#error.get();
     return html`<section class="wa-stack wa-gap-s efs-swarm-upload-setting">
-      <h4>${t('settings.swarmUpload.heading')}</h4>
-      <p class="efs-quiet">${t('settings.swarmUpload.about')}</p>
+      <div class="efs-with-help efs-settings-heading">
+        <h4>${t('settings.swarmUpload.heading')}</h4>
+        ${help(
+          t,
+          'efs-help-settings-swarm',
+          t('settings.swarmUpload.heading'),
+          html`<p>${t('settings.swarmUpload.about')}</p>
+            <p class="efs-swarm-trial-setting">
+              ${t('settings.swarmUpload.trial', { host: FOUNDATION_UPLOAD_HOST })}
+            </p>`,
+        )}
+      </div>
       ${
         value
           ? html`<p>
@@ -112,9 +123,6 @@ export class EfsSwarmUploadSetting extends EfsElement {
             : nothing
         }
       </div>
-      <p class="efs-quiet efs-swarm-trial-setting">
-        ${t('settings.swarmUpload.trial', { host: FOUNDATION_UPLOAD_HOST })}
-      </p>
     </section>`;
   }
 }

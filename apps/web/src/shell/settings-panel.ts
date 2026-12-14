@@ -24,6 +24,7 @@ import {
 import type { SaveResult } from '../platform/settings/store.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
+import { help } from '../ui/help.ts';
 import type { MessageId, MessageValues, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { tRich } from '../ui/rich.ts';
@@ -266,7 +267,15 @@ export class EfsSettingsPanel extends EfsElement {
     const { mode, theme, animatedBackground } = this.os.appearance.get();
     const readOnly = this.os.settingsInfo.get().readOnly;
     return html`<section class="wa-stack wa-gap-m" data-section="appearance">
-      <h3 tabindex="-1">${t('settings.appearance.heading')}</h3>
+      <div class="efs-with-help efs-settings-heading">
+        <h3 tabindex="-1">${t('settings.appearance.heading')}</h3>
+        ${help(
+          t,
+          'efs-help-settings-appearance',
+          t('settings.appearance.heading'),
+          html`<p>${t('settings.appearance.animatedBackgroundHint')}</p>`,
+        )}
+      </div>
       <wa-radio-group
         label=${t('settings.appearance.mode')}
         orientation="horizontal"
@@ -295,7 +304,7 @@ export class EfsSettingsPanel extends EfsElement {
       >
         ${THEMES.map((x) => html`<wa-option value=${x}>${t(THEME_LABEL[x])}</wa-option>`)}
       </wa-select>
-      <div class="wa-stack wa-gap-2xs">
+      <div>
         <wa-switch
           class="efs-animated-background"
           ?checked=${animatedBackground}
@@ -309,7 +318,6 @@ export class EfsSettingsPanel extends EfsElement {
           }}
           >${t('settings.appearance.animatedBackground')}</wa-switch
         >
-        <p class="efs-quiet">${t('settings.appearance.animatedBackgroundHint')}</p>
       </div>
     </section>`;
   }
@@ -342,7 +350,18 @@ export class EfsSettingsPanel extends EfsElement {
           ></efs-endpoint-list>`
         : nothing;
     return html`<section class="wa-stack wa-gap-m" data-section="network">
-      <h3 tabindex="-1">${t('settings.network.heading')}</h3>
+      <div class="efs-with-help efs-settings-heading">
+        <h3 tabindex="-1">${t('settings.network.heading')}</h3>
+        ${help(
+          t,
+          'efs-help-settings-network',
+          t('settings.network.heading'),
+          html`<p>${t('settings.network.selectHint')}</p>
+            <p>${t('settings.network.privacy')}</p>
+            ${definition ? html`<p class="efs-gateway-privacy">${t('settings.network.gatewayPrivacy')}</p>` : nothing}
+            <p>${t('settings.saving.bundleHint')}</p>`,
+        )}
+      </div>
       ${
         config.status === 'INVALID'
           ? html`<wa-callout variant="danger"
@@ -355,7 +374,6 @@ export class EfsSettingsPanel extends EfsElement {
           ? html`<p>${t('settings.network.none')}</p>`
           : html`<wa-select
               label=${t('settings.network.select')}
-              hint=${t('settings.network.selectHint')}
               .value=${fallback?.id ?? ''}
               ?disabled=${readOnly || networks.length < 2}
               @change=${(event: Event) => {
@@ -378,7 +396,6 @@ export class EfsSettingsPanel extends EfsElement {
           : nothing
       }
       ${this.#networkStatus()}
-      <p class="efs-quiet">${t('settings.network.privacy')}</p>
       <div class="wa-stack wa-gap-2xs">
         <wa-switch
           class="efs-publisher-locations"
@@ -390,9 +407,9 @@ export class EfsSettingsPanel extends EfsElement {
           }}
           >${t('settings.content.publisherLocations')}</wa-switch
         >
-        <p class="efs-quiet">${t('settings.content.publisherLocationsHint')}</p>
+        <p class="efs-quiet">${t('settings.content.publisherLocationsShort')}</p>
       </div>
-      <div class="wa-stack wa-gap-2xs">
+      <div>
         <wa-switch
           class="efs-bundle-steps"
           ?checked=${settings.saving.bundle}
@@ -403,10 +420,8 @@ export class EfsSettingsPanel extends EfsElement {
           }}
           >${t('settings.saving.bundle')}</wa-switch
         >
-        <p class="efs-quiet">${t('settings.saving.bundleHint')}</p>
       </div>
       ${list('rpcs', 'settings.network.rpcs', 'rpc')} ${this.#countNetworks(readOnly)}
-      ${definition ? html`<p class="efs-quiet efs-gateway-privacy">${t('settings.network.gatewayPrivacy')}</p>` : nothing}
       ${CARRIERS.map((c) => list(GATEWAY_LIST[c], GATEWAYS_HEADING[c], 'gateway'))}
       ${
         definition
@@ -434,8 +449,15 @@ export class EfsSettingsPanel extends EfsElement {
     const t = this.translator.t.bind(this.translator);
     const overrides = this.os.settings.get().network.overrides;
     return html`<div class="wa-stack wa-gap-s efs-count-networks">
-      <h4>${t('settings.network.countHeading')}</h4>
-      <p class="efs-quiet">${t('settings.network.countHint')}</p>
+      <div class="efs-with-help efs-settings-heading">
+        <h4>${t('settings.network.countHeading')}</h4>
+        ${help(
+          t,
+          'efs-help-settings-count',
+          t('settings.network.countHeading'),
+          html`<p>${t('settings.network.countHint')}</p>`,
+        )}
+      </div>
       ${counts.map(
         (n) => html`<efs-endpoint-list
           class="efs-count-network"
@@ -555,7 +577,17 @@ export class EfsSettingsPanel extends EfsElement {
     const info = this.os.settingsInfo.get();
     const pending = this.#pending.get();
     return html`<section class="wa-stack wa-gap-m" data-section="data">
-      <h3 tabindex="-1">${t('settings.data.heading')}</h3>
+      <div class="efs-with-help efs-settings-heading">
+        <h3 tabindex="-1">${t('settings.data.heading')}</h3>
+        ${help(
+          t,
+          'efs-help-settings-data',
+          t('settings.data.heading'),
+          html`<p>${t('settings.data.perSite')}</p>
+            ${info.sharedGateway ? nothing : html`<p class="efs-settings-wallet-kept">${t('settings.data.wallet')}</p>`}
+            ${info.sharedGateway ? nothing : html`<p>${t('settings.data.cache')}</p>`}`,
+        )}
+      </div>
       <p>
         ${t(
           info.sharedGateway
@@ -567,8 +599,6 @@ export class EfsSettingsPanel extends EfsElement {
                 : 'settings.data.notPersistent',
         )}
       </p>
-      <p class="efs-quiet">${t('settings.data.perSite')}</p>
-      ${info.sharedGateway ? nothing : html`<p class="efs-quiet efs-settings-wallet-kept">${t('settings.data.wallet')}</p>`}
       ${info.sharedGateway ? nothing : this.#cache(t)}
       <div class="wa-cluster wa-gap-xs">
         <wa-button size="s" @click=${() => this.#export()}
@@ -636,7 +666,6 @@ export class EfsSettingsPanel extends EfsElement {
   #cache(t: Translator['t']) {
     const forgot = this.#forgot.get();
     return html`<div class="wa-stack wa-gap-xs efs-settings-cache">
-      <p class="efs-quiet">${t('settings.data.cache')}</p>
       <div>
         <wa-button
           size="s"
