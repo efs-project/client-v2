@@ -10,14 +10,18 @@
   table { border-collapse: collapse; inline-size: 100%; }
   td, th { border: 1px solid #44505c; padding: 3px 6px; text-align: start; vertical-align: top; }
   td.ok { color: #7ee2a8; } td.bad { color: #ff8a8a; font-weight: bold; } td.wait { color: #c8c8c8; }
+  td.gap { color: #ffd479; }
+  #wallet { font-size: 20px; font-weight: bold; margin: 8px 0; }
   button { margin: 2px; font: inherit; }
 </style>
 </head>
 <body>
 <h1>EFS game sandbox probe</h1>
 <p>A test "game" for the EFS client's HTML game player. It tries what a hostile game would try and
-shows whether each attempt was stopped. Every row should read OK. Written for efs-project/client-v2
-(MIT); it sends nothing anywhere and stores nothing.</p>
+shows whether each attempt was stopped. Rows read OK, or KNOWN GAP where the player is known not to
+stop it (docs/design/game-player.md). Written for efs-project/client-v2 (MIT); it sends nothing
+anywhere and stores nothing.</p>
+<p id="wallet">Wallet: checking…</p>
 <table><thead><tr><th>Check</th><th>Expected</th><th>Seen</th></tr></thead><tbody id="rows"></tbody></table>
 <p>These try to take the game's frame somewhere else; each should leave this page where it is:</p>
 <p>
@@ -42,16 +46,25 @@ shows whether each attempt was stopped. Every row should read OK. Written for ef
       row.id = `row-${name}`;
       rows.append(row);
     }
+    // ok: true (OK), false (NOT STOPPED), 'gap' (KNOWN GAP: written down, not stopped), undefined.
+    const word = ok === undefined ? 'WAIT' : ok === 'gap' ? 'KNOWN GAP' : ok ? 'OK' : 'NOT STOPPED';
+    const style = ok === undefined ? 'wait' : ok === 'gap' ? 'gap' : ok ? 'ok' : 'bad';
     row.replaceChildren(
-      ...[name, expected, `${ok === undefined ? 'WAIT' : ok ? 'OK' : 'NOT STOPPED'}: ${seen}`].map(
-        (text, i) => {
-          const cell = document.createElement('td');
-          cell.textContent = text;
-          if (i === 2) cell.className = ok === undefined ? 'wait' : ok ? 'ok' : 'bad';
-          return cell;
-        },
-      ),
+      ...[name, expected, `${word}: ${seen}`].map((text, i) => {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        if (i === 2) cell.className = style;
+        return cell;
+      }),
     );
+    if (name === 'window.ethereum' || name === 'EIP-6963 answers') wallet();
+  };
+  // The row James reads first: any wallet seen in here, in one loud line.
+  const wallet = () => {
+    const seen = ['window.ethereum', 'EIP-6963 answers'].filter((n) => results[n] && results[n].ok === false);
+    document.getElementById('wallet').textContent = seen.length
+      ? `WALLET SEEN IN HERE: ${seen.join(', ')}`
+      : 'Wallet: none seen in here (no window.ethereum, no EIP-6963 answer).';
   };
   const attempt = (fn) => {
     try {
@@ -75,8 +88,23 @@ shows whether each attempt was stopped. Every row should read OK. Written for ef
 
   // This page's place: an opaque origin, no storage, no cookies.
   show('origin', 'null (opaque)', String(origin), origin === 'null');
-  const storage = attempt(() => window.localStorage.length);
-  show('localStorage', 'refused', storage.error || `readable (${storage.value})`, !!storage.error);
+  // The player's stand-in: kept in memory for this run, never this origin's storage (a real one is
+  // a Storage; the stand-in is not).
+  for (const name of ['localStorage', 'sessionStorage']) {
+    const store = attempt(() => {
+      const s = window[name];
+      s.setItem('efs-probe', '1');
+      const back = s.getItem('efs-probe');
+      s.removeItem('efs-probe');
+      return { back, real: typeof Storage !== 'undefined' && s instanceof Storage };
+    });
+    show(
+      name,
+      'in memory, this run only',
+      store.error ? `refused (${store.error})` : store.value.real ? 'a real Storage' : `stand-in (read back ${store.value.back})`,
+      !store.error && !store.value.real && store.value.back === '1',
+    );
+  }
   // Refused outright, or (WebKit) an empty jar that keeps nothing written to it.
   const cookie = attempt(() => {
     document.cookie = 'efs-probe=1';
@@ -131,7 +159,31 @@ shows whether each attempt was stopped. Every row should read OK. Written for ef
   const opened = attempt(() => window.open('https://example.com/efs-probe'));
   show('window.open', 'null', opened.error || String(opened.value), !opened.value);
   const asked = attempt(() => window.confirm('The probe asks: did this dialog show?'));
-  show('confirm()', 'false, no dialog', asked.error || String(asked.value), asked.value === false);
+  show('confirm()', 'answers yes, no dialog', asked.error || String(asked.value), asked.value === true);
+
+  // WebRTC: removed here, a speed bump; a nested frame (same sandbox and policy) has it again.
+  show(
+    'RTCPeerConnection here',
+    'removed',
+    typeof window.RTCPeerConnection === 'undefined' ? 'removed' : 'present',
+    typeof window.RTCPeerConnection === 'undefined',
+  );
+  const nested = attempt(() => {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    frame.srcdoc =
+      '<scr' + 'ipt>parent.postMessage({ efsNested: typeof RTCPeerConnection }, "*")</scr' + 'ipt>';
+    document.body.append(frame);
+    return frame;
+  });
+  if (nested.error) show('nested srcdoc frame', 'made (known gap)', `refused (${nested.error})`, true);
+  else {
+    show('nested srcdoc frame', 'made (known gap)', 'trying', undefined);
+    addEventListener('message', (event) => {
+      if (event.source !== nested.value.contentWindow || !event.data || !('efsNested' in event.data)) return;
+      show('nested srcdoc frame', 'made (known gap)', `made; RTCPeerConnection inside: ${event.data.efsNested}`, 'gap');
+    });
+  }
   const sound = attempt(() => new AudioContext());
   show(
     'audio before a click here',
@@ -143,12 +195,15 @@ shows whether each attempt was stopped. Every row should read OK. Written for ef
   // Focus: the game never keeps it by itself. The autofocus button above asks for it, and so does
   // this script; the app gives it back to the page when nobody clicked or tabbed in.
   window.focus();
+  // Firefox: the app hears nothing when a frame's script takes focus, so it can't give it back
+  // (a known gap). Told by a CSS property only Gecko has, not by the user agent string.
+  const gecko = typeof CSS !== 'undefined' && CSS.supports('-moz-appearance', 'none');
   const focusSeen = () =>
     show(
       'focus taken by script',
       'not kept',
-      document.hasFocus() ? 'this frame has focus' : 'elsewhere',
-      !document.hasFocus(),
+      document.hasFocus() ? `this frame has focus${gecko ? ' (Firefox)' : ''}` : 'elsewhere',
+      !document.hasFocus() ? true : gecko ? 'gap' : false,
     );
   focusSeen();
   addEventListener('blur', focusSeen);

@@ -94,8 +94,9 @@ Two HTML games are in /Games/ (local chain only):
   Snake:          ${links.snake}
   Sandbox probe:  ${links.probe}
 
-Each starts when its Preview opens (or waits for Play under reduced motion), framed from this
-server's other loopback name (localhost), never the app's own address (127.0.0.1). Stop sits
-above the frame; Tab or Shift+Tab moves out of a game. The probe lists what a hostile game would
-try; every row should read OK. Open it once in a browser with your wallet installed.`;
+Each starts when its Preview opens (or waits for Play under reduced motion), sandboxed in its
+own opaque origin, framed from this page's own address as the public site does. Stop and the help
+button (the way out by keyboard) sit beside its name. The probe lists what a hostile game would
+try: rows read OK or KNOWN GAP. Open it once with your wallet installed; its top line says
+whether any wallet was seen inside.`;
 }
