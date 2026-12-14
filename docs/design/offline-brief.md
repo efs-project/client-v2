@@ -18,7 +18,7 @@
 | 2 | Writes and settings on shared IPFS path gateways | Read-only there, now. Nothing is persisted, and Connect/Edit explain why. | PM, 2026-11-25: yes, as the next slice |
 | 3 | Who selects the running client version? | A local selection record the person changes ("Update, then reload"). Never the Service Worker. | PM, 2026-11-25: yes; AM's four fixtures before any Service Worker ships |
 | 4 | Where does rescue live? | A separately retained copy on a second origin, plus a downloadable zip. Never the primary origin's cache. | **Queued for James** (which origin); shape as recommended |
-| 5 | Persistent byte cache | Stays memory-only by default. An opt-in "Keep files I open on this device" on stable origins only. | PM, 2026-11-25: yes, with a cap, Clear and re-verify on read |
+| 5 | Persistent byte cache | Stays memory-only by default. An opt-in "Keep files I open on this device" on stable origins only. | Superseded by James, 2026-12-14: cache by default, no opt-in (s.5) |
 | 6 | What must work offline first? | The app opens; opted-in files read with their age shown; listings and writes say they need the network. No offline write queue. | PM, 2026-11-25: yes |
 | 7 | Install metadata (`manifest.webmanifest`) | Add it now, inert, with a fixed `id`. | PM, 2026-11-25: commit it with `id` `/`, but link it only on the stable origin (see 7) |
 | 8 | Storage ownership across tabs | Keep per-store CAS plus Web Locks. Add one lock so a version switch waits for unsettled saves. | PM, 2026-11-25: yes |
@@ -134,7 +134,7 @@
 
 **Decision (PM, 2026-11-25):** as recommended: memory-only by default, and the opt-in only on the stable origin, with a cap, Clear and re-verify on read.
 
-**Not this cache: "last seen" (2026-12-14, to the PM before main).** James asked that a place's second load be instant ("the first time this is inevitable but the second time should be instant"). The IndexedDB store `efs-last-seen` (`shell.md`, "What this browser remembers") keeps, per place, only what a person saw there: the voted theme file and its images, the Wiki's page text, and the place's poll counts. It is **on by default**, so it departs from the opt-in above for these few things, and it reveals which places were visited to anyone with the device. Limits: never on a shared gateway; at most 24 places and 640 KiB a place; every theme re-checked by the same validator on read; display only, labelled "last seen" until read again; Settings → Data → "Forget what this browser remembers". Files opened, listings and anything else stay memory-only. Whether it should rather be opt-in, or limited to the stable origin, is the PM's call.
+**Superseded (James, 2026-12-14):** "Why would caching be opt in? … We should be caching for performance anyway." Caching is on by default on every origin but a shared path gateway, with no switch: the client loads from cache and replaces with fresh data as it arrives. Kept from the decision above: a cap, verified bytes re-checked on read, and a way to clear it (Settings → Data → Forget, and Reset). The first such cache is `efs-last-seen` (`shell.md`, "What this browser remembers"); it reveals which places were visited to anyone with the device.
 
 ## 6. What must work offline first? (PM)
 

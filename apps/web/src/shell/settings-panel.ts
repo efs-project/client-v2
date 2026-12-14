@@ -255,6 +255,10 @@ export class EfsSettingsPanel extends EfsElement {
     const replacement = pending.kind === 'import' ? pending.settings : DEFAULT_SETTINGS;
     // Keep the compare-and-set revision of what we're replacing.
     void this.#save((current) => ({ ...replacement, revision: current.revision }));
+    // Reset also forgets what this browser remembers of places (never on a shared gateway, where
+    // nothing was kept).
+    if (pending.kind === 'reset' && !this.os.settingsInfo.get().sharedGateway)
+      void forgetLastSeen(globalThis.indexedDB);
   }
 
   #appearance() {
