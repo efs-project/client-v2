@@ -165,6 +165,36 @@ export class EfsSettingsPanel extends EfsElement {
     );
   }
 
+  /** One of the listing-picture limits: any positive number; anything else puts the saved one back. */
+  #pictureLimit(
+    settings: UserSettings,
+    readOnly: boolean,
+    key: 'listingPictureMaxMB' | 'listingSvgMaxKB' | 'listingPictureMaxMegapixels',
+    cls: string,
+    label: string,
+    hint: string,
+  ) {
+    return html`<wa-input
+      class=${cls}
+      type="number"
+      inputmode="decimal"
+      min="0"
+      step="any"
+      label=${label}
+      hint=${hint}
+      .value=${String(settings.content[key])}
+      ?disabled=${readOnly || !settings.content.listingPictures}
+      @change=${(event: Event) => {
+        const input = event.target as HTMLInputElement;
+        const value = Number(input.value);
+        if (!Number.isFinite(value) || value <= 0) {
+          input.value = String(settings.content[key]);
+          return;
+        }
+        void this.#save((s) => ({ ...s, content: { ...s.content, [key]: value } }));
+      }}
+    ></wa-input>`;
+  }
   async #save(change: (s: UserSettings) => UserSettings): Promise<void> {
     const result = await this.os.updateSettings(change);
     this.#notice.set(
@@ -391,6 +421,22 @@ export class EfsSettingsPanel extends EfsElement {
           >${t('settings.content.publisherLocations')}</wa-switch
         >
         <p class="efs-quiet">${t('settings.content.publisherLocationsHint')}</p>
+      </div>
+      <div class="wa-stack wa-gap-2xs">
+        <wa-switch
+          class="efs-listing-pictures"
+          ?checked=${settings.content.listingPictures}
+          ?disabled=${readOnly}
+          @change=${(event: Event) => {
+            const on = (event.target as HTMLInputElement).checked;
+            void this.#save((s) => ({ ...s, content: { ...s.content, listingPictures: on } }));
+          }}
+          >${t('settings.content.listingPictures')}</wa-switch
+        >
+        <p class="efs-quiet">${t('settings.content.listingPicturesHint')}</p>
+        ${this.#pictureLimit(settings, readOnly, 'listingPictureMaxMB', 'efs-listing-picture-max', t('settings.content.listingPictureMaxMB'), t('settings.content.listingPictureMaxMBHint'))}
+        ${this.#pictureLimit(settings, readOnly, 'listingSvgMaxKB', 'efs-listing-svg-max', t('settings.content.listingSvgMaxKB'), t('settings.content.listingSvgMaxKBHint'))}
+        ${this.#pictureLimit(settings, readOnly, 'listingPictureMaxMegapixels', 'efs-listing-picture-pixels', t('settings.content.listingPictureMaxMegapixels'), t('settings.content.listingPictureMaxMegapixelsHint'))}
       </div>
       <div class="wa-stack wa-gap-2xs">
         <wa-switch

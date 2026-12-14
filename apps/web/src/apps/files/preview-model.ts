@@ -15,7 +15,14 @@ import type {
   ReadOpts,
   RevisionRef,
 } from '@efs/sdk/files';
-import { agrees, type MediaKind, sniffMedia } from './media.ts';
+import {
+  agrees,
+  MEDIA_MAX_BYTES,
+  type MediaKind,
+  SVG_MAX_BYTES,
+  SVG_MIME,
+  sniffMedia,
+} from './media.ts';
 
 export type PreviewTarget = FileRef | RevisionRef;
 
@@ -107,6 +114,28 @@ export function classifyContent(bytes: Uint8Array, declared?: string): Content {
   return text.length > PREVIEW_MAX_CHARS
     ? { kind: 'text', text: text.slice(0, PREVIEW_MAX_CHARS), truncated: true }
     : { kind: 'text', text, truncated: false };
+}
+
+/**
+ * How a finished read's media may be shown, or nothing: VERIFIED bytes the signature names as
+ * media, within its kind's size cap. `data` for SVG (a data: URL only, never blob:, see media.ts),
+ * `blob` for every other kind. The one rule the Preview and the Gallery's tiles both show by.
+ */
+export type MediaSource = {
+  readonly url: 'data' | 'blob';
+  readonly media: MediaKind;
+  readonly bytes: Uint8Array;
+};
+
+export function mediaSource(s: PreviewState): MediaSource | undefined {
+  if (s.phase !== 'read' || s.content?.kind !== 'media' || !s.bytes.bytes) return undefined;
+  if (s.bytes.grade !== 'VERIFIED') return undefined;
+  const { media } = s.content;
+  const bytes = s.bytes.bytes;
+  if (media.mime === SVG_MIME) {
+    return bytes.length > SVG_MAX_BYTES ? undefined : { url: 'data', media, bytes };
+  }
+  return bytes.length > MEDIA_MAX_BYTES[media.kind] ? undefined : { url: 'blob', media, bytes };
 }
 
 export interface PreviewOptions {
