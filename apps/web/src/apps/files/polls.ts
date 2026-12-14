@@ -8,7 +8,8 @@
 // Lens rule; a tie: the first tied choice). With no votes the front page is the first choice, and
 // the look is nothing at all (James 2026-12-13: the folder keeps the app's look until someone
 // votes). `view.poll.json` decides the folder's look (themes.md); `wiki.poll.json` its front page,
-// the page the Wiki shows in place of the README.
+// the page the Wiki shows in place of the README; `featured.poll.json` the file listed first (with
+// no votes, none).
 // Every other is a plain poll: its question, choices, counts and vote, and it changes nothing.
 // The place's Lens shows one entry per name, so two polls can never claim the same setting. The
 // Governance pane is built around the list, never around "the poll".
@@ -24,11 +25,17 @@ export const POLL_SUFFIX = '.poll.json';
 export const WIKI_POLL = 'wiki.poll.json';
 
 /**
+ * The featured poll: its winner (a revision of one of the folder's files) puts that file first in
+ * the folder's "As listed" order (featured.ts).
+ */
+export const FEATURED_POLL = 'featured.poll.json';
+
+/**
  * What a setting poll's winner is: the folder's look (`theme`, its own key, never `efs/view`: a
  * look chooses colours, a View chooses data; planning Reviews/2026-12-12-voting-codex-reply.md),
- * or its front page.
+ * its front page, or the file it lists first (`featured`).
  */
-export type PollDecides = 'theme' | 'front-page';
+export type PollDecides = 'theme' | 'front-page' | 'featured';
 
 /** One setting a poll can decide. A new one is a row here, and a consumer that reads its winner. */
 export interface SettingPoll {
@@ -99,6 +106,17 @@ export const SETTING_POLLS: readonly SettingPoll[] = [
     does: 'files.poll.does.frontPage',
     effect: { now: 'files.poll.effect.frontPage.now', still: 'files.poll.effect.frontPage.still' },
     notices: 'named',
+  },
+  {
+    // The PM 2026-12-14: a setting poll like the other two (its vote takes their path). With no
+    // votes it features nothing; a tie features its first tied choice.
+    decides: 'featured',
+    name: FEATURED_POLL,
+    sets: 'files.poll.sets.featured',
+    does: 'files.poll.does.featured',
+    effect: { now: 'files.poll.effect.featured.now', still: 'files.poll.effect.featured.still' },
+    notices: 'named',
+    unvotedSetsNothing: true,
   },
 ];
 

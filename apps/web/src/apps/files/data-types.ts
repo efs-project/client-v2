@@ -179,6 +179,7 @@ const iconOf = (type: DataType): Thumbnail => ({ kind: 'icon', icon: type.icon }
 const SETS_ICON: Readonly<Record<PollDecides, AppIcon>> = {
   theme: 'palette',
   'front-page': 'house',
+  featured: 'arrow-up',
 };
 
 /**
