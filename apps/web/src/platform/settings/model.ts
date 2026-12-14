@@ -354,6 +354,24 @@ export interface UserSettings {
      * reader's IP). Off by default; the Preview offers a one-time load per host instead.
      */
     readonly publisherLocations: boolean;
+    /**
+     * Pictures in listings: an image's tile (the icons layout, the Media View) fetches and shows
+     * the picture by itself, through the same RPC and gateways as any file. On by default; off,
+     * tiles show icons and fetch nothing for them.
+     */
+    readonly listingPictures: boolean;
+    /**
+     * The most one tile fetches by itself, in MB (MiB); a larger picture keeps its icon and opens
+     * in the Preview as before. Default 10 (gallery-model TILE_DEFAULT_MAX_BYTES); any positive number.
+     */
+    readonly listingPictureMaxMB: number;
+    /**
+     * The most one SVG tile fetches by itself, in KB (KiB). Default 64 (gallery-model
+     * TILE_SVG_DEFAULT_MAX_BYTES); any positive number. Tiles never pass the Preview's own caps.
+     */
+    readonly listingSvgMaxKB: number;
+    /** A tile's pixel budget, in megapixels. Default 24 (TILE_DEFAULT_MAX_PIXELS); any positive. */
+    readonly listingPictureMaxMegapixels: number;
   };
   readonly saving: {
     /**
@@ -682,7 +700,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   revision: 0,
   appearance: { mode: 'system', theme: 'cypher', animatedBackground: true },
   network: { overrides: {} },
-  content: { publisherLocations: false },
+  content: {
+    publisherLocations: false,
+    listingPictures: true,
+    listingPictureMaxMB: 10,
+    listingSvgMaxKB: 64,
+    listingPictureMaxMegapixels: 24,
+  },
   saving: { bundle: true },
   views: { folder: DEFAULT_FOLDER_VIEW },
 };
@@ -1105,6 +1129,17 @@ export function readSettings(raw: unknown): SettingsRead {
   if (content.publisherLocations !== undefined && typeof content.publisherLocations !== 'boolean') {
     issues.push({ at: ['content', 'publisherLocations'], kind: 'invalidValue' });
   }
+  if (content.listingPictures !== undefined && typeof content.listingPictures !== 'boolean') {
+    issues.push({ at: ['content', 'listingPictures'], kind: 'invalidValue' });
+  }
+  const positive = (
+    key: 'listingPictureMaxMB' | 'listingSvgMaxKB' | 'listingPictureMaxMegapixels',
+  ) => {
+    const v = content[key];
+    const ok = typeof v === 'number' && Number.isFinite(v) && v > 0;
+    if (v !== undefined && !ok) issues.push({ at: ['content', key], kind: 'invalidValue' });
+    return ok ? (v as number) : DEFAULT_SETTINGS.content[key];
+  };
   if (saving.bundle !== undefined && typeof saving.bundle !== 'boolean') {
     issues.push({ at: ['saving', 'bundle'], kind: 'invalidValue' });
   }
@@ -1129,7 +1164,15 @@ export function readSettings(raw: unknown): SettingsRead {
       overrides: readOverrides(network.overrides, issues),
     },
     // Only an explicit true turns it on.
-    content: { ...content, publisherLocations: content.publisherLocations === true },
+    // listingPictures: only an explicit false turns it off.
+    content: {
+      ...content,
+      publisherLocations: content.publisherLocations === true,
+      listingPictures: content.listingPictures !== false,
+      listingPictureMaxMB: positive('listingPictureMaxMB'),
+      listingSvgMaxKB: positive('listingSvgMaxKB'),
+      listingPictureMaxMegapixels: positive('listingPictureMaxMegapixels'),
+    },
     // Only an explicit false turns it off. `bannerRows`, a hint an older client kept so its saves
     // banner could hold room at boot, is dropped, unsaid: the notifications float over the page
     // now and need none (2026-12-12). No choice of the person's; the next write leaves it out.

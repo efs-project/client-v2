@@ -1,0 +1,387 @@
+// Tile pictures: wherever the listing draws its rows as tiles (the Files View's icons layout, the
+// Media View's grid), an image entry's tile shows its picture, read when the tile nears the
+// viewport, through the Preview's read path and rule (a raster image from a blob: URL, SVG only
+// from a data: URL); any other entry keeps its type icon. Each tile is the row's own link, so it
+// opens the Preview; a demo card (card.md beside card.svg, one author) shows card.svg as its
+// picture, a link to the image. No tile fetches beyond the local app and chain. Anvil #0 (the
+// default Lens) puts dot.png (a 1×1 PNG), mark.svg, card.md and card.svg at the shared root and makes /pics/inner/ (a folder with only a folder in it); the fixture seed's text
+// files are there too. The test wallet is anvil #6. Live (the e2e-live-chain job) and, once its
+// transcript is recorded (the lead records), replay.
+//
+// Replay-safe by shape: every act runs first, in the same order in every mode, and nothing it reads
+// from Node is used afterwards; the page is at rest (chain.idle) before it navigates.
+
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { AxeBuilder } from '@axe-core/playwright';
+import { type Page, test } from '@playwright/test';
+import { CHAIN_MODE, testChain } from './chain.ts';
+import { expect, preview } from './edit-support.ts';
+import {
+  chooseView,
+  entries,
+  fixtureAtRoot,
+  folderRow,
+  openRoot,
+  row,
+  seededRandom,
+} from './folder-support.ts';
+import { press } from './press.ts';
+import {
+  booted,
+  dialogsAtRest,
+  openSettings,
+  serveConfig,
+  serveDeployment,
+  TEST_CONFIG,
+} from './support.ts';
+
+const NAME = 'client-gallery';
+const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+test.skip(
+  ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
+  'the live chain runs in Chromium only',
+);
+
+/** A 1×1 PNG, the smallest a browser draws (naturalWidth 1). */
+const DOT_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const MARK_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="teal"/></svg>';
+
+/** Goes to `hash` in the same page (a link followed in the app). */
+const goTo = (page: Page, hash: string) =>
+  page.evaluate((h) => {
+    location.hash = h;
+  }, hash);
+const list = (page: Page) => entries(page).locator('ul.efs-entries');
+const layout = (page: Page) => entries(page).locator('wa-radio-group.efs-entries-layout');
+const picture = (page: Page, name: string) => row(page, name).locator('img.efs-gallery-image');
+/** A tile's picture has drawn (decoded, non-zero width). */
+const drawn = (page: Page, name: string) =>
+  expect
+    .poll(() =>
+      picture(page, name).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+
+test('Tiles show pictures: in the icons layout and the Media View, image entries show their picture (PNG from blob:, SVG from data:), others their icon; a tile opens the Preview; folders and the empty-files line as in the list', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(NAME), 'not recorded yet: live only');
+  const chain = await testChain(
+    NAME,
+    'anvil #0 puts dot.png and mark.svg at the shared root and makes /pics/inner/.',
+  );
+  try {
+    // Every act first, in every mode (openRoot finds the fixture already named).
+    await fixtureAtRoot(chain);
+    await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save: done }) => {
+      await done(
+        await files.planCreateFile(efs, writer, {
+          folder: root,
+          name: 'dot.png',
+          content: new Uint8Array(Buffer.from(DOT_PNG, 'base64')),
+          lens,
+        }),
+      );
+      await done(
+        await files.planCreateFile(efs, writer, {
+          folder: root,
+          name: 'mark.svg',
+          content: new TextEncoder().encode(MARK_SVG),
+          lens,
+        }),
+      );
+      // A demo card and its picture (the exact stem, the same author).
+      await done(
+        await files.planCreateFile(efs, writer, {
+          folder: root,
+          name: 'card.md',
+          content: new TextEncoder().encode('# Card\n'),
+          lens,
+        }),
+      );
+      await done(
+        await files.planCreateFile(efs, writer, {
+          folder: root,
+          name: 'card.svg',
+          content: new TextEncoder().encode(MARK_SVG),
+          lens,
+        }),
+      );
+      const { planNewFolder } = await import('@efs/sdk/tags');
+      await done(await planNewFolder(efs, writer, { path: ['pics', 'inner'] }));
+    });
+    chain.step('anvil #0 puts dot.png and mark.svg at the root and makes /pics/inner/');
+
+    // A tile fetches nothing beyond the app and the person's RPC (the test's configured endpoint,
+    // served by the test chain): no gateway, no other origin.
+    const elsewhere: string[] = [];
+    page.on('request', (r) => {
+      const url = new URL(r.url());
+      if (/^(data|blob):$/.test(url.protocol)) return;
+      if (url.origin === 'https://rpc.example.net') return;
+      if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) elsewhere.push(r.url());
+    });
+
+    await openRoot(page, chain);
+    await expect(row(page, 'dot.png')).toBeVisible();
+    await expect(list(page)).toHaveAttribute('data-layout', 'list');
+    // The list draws no picture boxes, and reads no picture.
+    await expect(entries(page).locator('efs-files-gallery-thumb')).toHaveCount(0);
+
+    await press(layout(page).locator('wa-radio[value="icons"]'));
+    await expect(list(page)).toHaveAttribute('data-layout', 'icons');
+    // A raster image from a blob: URL, alt text its name; SVG from a data: URL, never inline.
+    await expect(picture(page, 'dot.png')).toHaveAttribute('src', /^blob:/);
+    await expect(picture(page, 'dot.png')).toHaveAttribute('alt', 'dot.png');
+    await expect(picture(page, 'mark.svg')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+    await expect(row(page, 'mark.svg').locator('svg circle')).toHaveCount(0);
+    await drawn(page, 'dot.png');
+    await drawn(page, 'mark.svg');
+    // Any other entry: its type icon in the same box, no picture, nothing alarming.
+    await expect(row(page, 'readme.txt').locator('.efs-gallery-icon wa-icon')).toBeVisible();
+    await expect(row(page, 'readme.txt').locator('img')).toHaveCount(0);
+    await expect(row(page, 'readme.txt')).not.toContainText(/fail|error|couldn/i);
+    // The Folders group as in the list.
+    await expect(folderRow(page, 'pics')).toBeVisible();
+    await chain.idle(500);
+    await dialogsAtRest(page);
+    const axe = await new AxeBuilder({ page })
+      .include('efs-files-listing')
+      .withTags(TAGS)
+      .analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+    // The demo card: card.md shows card.svg as its picture, the picture the image's own link and
+    // the name the card's; card.svg keeps its own tile.
+    const cardPicture = row(page, 'card.md').locator('a.efs-gallery-link');
+    const cardName = row(page, 'card.md').locator('a.efs-entry-open');
+    const svgHref = await row(page, 'card.svg').locator('a.efs-entry-open').getAttribute('href');
+    const mdHref = await cardName.getAttribute('href');
+    expect(svgHref).toBeTruthy();
+    expect(mdHref).not.toBe(svgHref);
+    await expect(cardPicture).toHaveAttribute('href', svgHref ?? '');
+    await expect(cardPicture.locator('img')).toHaveAttribute('alt', 'card.svg');
+    await expect(cardName).toContainText('card.md');
+    await expect(picture(page, 'card.svg')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+    expect(elsewhere).toEqual([]);
+    chain.step('Icons: dot.png and mark.svg show their pictures, readme.txt its icon');
+
+    // A tile is the row's link: it opens the Preview, which shows the same picture.
+    await press(row(page, 'dot.png').getByRole('link'));
+    await expect(preview(page).locator('img.efs-preview-media')).toBeVisible();
+    await chain.idle(500);
+    chain.step('A tile opens the Preview');
+
+    // The Media View (its own grid, in the address's view slot): the same pictures, images only.
+    await chooseView(page, 'media');
+    await expect(list(page)).toHaveAttribute('data-view', 'media');
+    await expect(row(page, 'readme.txt')).toHaveCount(0);
+    await drawn(page, 'dot.png');
+    await drawn(page, 'mark.svg');
+    await chain.idle(500);
+    chain.step('The Media View: the same pictures');
+
+    // Back to Files at the root (a link followed in the app; the Folders group shows only there,
+    // not beside a selected file), and to a list: no picture boxes.
+    await chooseView(page, 'files');
+    await goTo(page, '#/');
+    await expect(folderRow(page, 'pics')).toBeVisible();
+    await expect(list(page)).toHaveAttribute('data-layout', 'icons');
+    await chain.idle(500);
+    await press(layout(page).locator('wa-radio[value="list"]'));
+    await expect(list(page)).toHaveAttribute('data-layout', 'list');
+    await expect(entries(page).locator('efs-files-gallery-thumb')).toHaveCount(0);
+
+    // At 320 px the tiles fit: nothing scrolls sideways; a tile below the fold is read once near.
+    await press(layout(page).locator('wa-radio[value="icons"]'));
+    await page.setViewportSize({ width: 320, height: 640 });
+    await press(page.getByRole('tab', { name: 'Data' }));
+    await expect(list(page)).toHaveAttribute('data-layout', 'icons');
+    await row(page, 'dot.png').scrollIntoViewIfNeeded();
+    await drawn(page, 'dot.png');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(0);
+    await chain.idle(500);
+    chain.step('List again, then icons at 320 px: nothing scrolls sideways');
+
+    // A folder with only a folder in it: the Folders group and "No files here yet." as in the list.
+    await press(folderRow(page, 'pics').locator('button.efs-entry-open'));
+    await expect(folderRow(page, 'inner')).toBeVisible();
+    await expect(entries(page).locator('p.efs-entries-notice')).toHaveText('No files here yet.');
+    await chain.idle(500);
+    chain.step('In the icons layout, /pics/: its folder listed, "No files here yet."');
+  } finally {
+    await chain.finish();
+  }
+});
+
+const GATEWAY_NAME = 'client-gallery-gateway';
+const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest();
+
+/** `b` as a CIDv1 raw (sha2-256) in base32: a well-formed ipfs:// id for those bytes. */
+function rawCid(b: Uint8Array): string {
+  const data = Buffer.concat([Buffer.from([0x01, 0x55, 0x12, 0x20]), sha256(b)]);
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  let bits = 0;
+  let value = 0;
+  let out = 'b';
+  for (const byte of data) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return out;
+}
+
+/** Fifteen different pictures: the 1×1 PNG with a different trailer each (after IEND, ignored). */
+const PICTURES = Array.from({ length: 15 }, (_, i) =>
+  Buffer.concat([Buffer.from(DOT_PNG, 'base64'), Buffer.from(`#${i}`)]),
+);
+const pictureName = (i: number) => `p${String(i).padStart(2, '0')}.png`;
+
+test("Tiles through gateways: 15 ipfs:// pictures load through the reader's own gateway, once each, shared by both Views; a publisher's https picture is never fetched, even with publisher addresses on; pictures off fetches nothing", async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(GATEWAY_NAME), 'not recorded yet: live only');
+  let stub: Server | undefined;
+  const chain = await testChain(
+    GATEWAY_NAME,
+    "anvil #0 links p00.png..p14.png at ipfs:// and web.png at a publisher's https:// address, at the shared root.",
+  );
+  try {
+    await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save: done }) => {
+      const link = async (name: string, content: Uint8Array, locator: string) =>
+        done(
+          await files.planCreateFile(efs, writer, {
+            folder: root,
+            name,
+            content: {
+              kind: 'external',
+              length: BigInt(content.byteLength),
+              sha256: `0x${sha256(content).toString('hex')}`,
+              locator,
+              verify: false,
+            },
+            mediaType: 'image/png',
+            lens,
+          }),
+        );
+      for (const [i, b] of PICTURES.entries()) await link(pictureName(i), b, `ipfs://${rawCid(b)}`);
+      await link('web.png', PICTURES[0] as Buffer, 'https://pictures.example.com/web.png');
+    });
+    chain.step("anvil #0 links 15 pictures at ipfs:// and one at a publisher's https:// address");
+
+    // The reader's own ipfs gateway, a stub on this computer (the only gateway its config lists):
+    // each CID answers its bytes; the last picture's first ask is redirected within the gateway,
+    // which a tile follows as the Preview does. (A local server, not page.route: Playwright does
+    // not route the hop of a fulfilled redirect.)
+    const byCid = new Map(PICTURES.map((b) => [rawCid(b), b]));
+    const redirected = rawCid(PICTURES[PICTURES.length - 1] as Buffer);
+    const gateway: string[] = [];
+    const hops: string[] = [];
+    stub = createServer((req, res) => {
+      const url = req.url ?? '';
+      const cid = [...byCid.keys()].find((c) => url.includes(c));
+      const hop = url.endsWith('?hop=1');
+      (hop ? hops : gateway).push(cid ?? url);
+      const cors = { 'access-control-allow-origin': '*' };
+      if (cid === redirected && !hop) {
+        res.writeHead(302, { ...cors, location: `${url}?hop=1` }).end();
+      } else if (cid) {
+        res.writeHead(200, { ...cors, 'content-type': 'image/png' }).end(byCid.get(cid));
+      } else {
+        res.writeHead(404, cors).end();
+      }
+    });
+    const server = stub;
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const config = {
+      ...TEST_CONFIG,
+      networks: TEST_CONFIG.networks.map((n) => ({
+        ...n,
+        ipfsGateways: [{ url: `http://127.0.0.1:${port}/` }],
+      })),
+    };
+    const publisher: string[] = [];
+    await page.route(/^https:\/\/pictures\.example\.com\//, (route) => {
+      publisher.push(route.request().url());
+      return route.abort();
+    });
+
+    await page.setViewportSize({ width: 1512, height: 900 });
+    await seededRandom(page);
+    await chain.attach(page);
+    await serveConfig(page, config);
+    await serveDeployment(page, chain.deployment);
+    await page.goto('./#/');
+    await booted(page);
+    await expect(row(page, 'p00.png')).toBeVisible();
+    // Even with publishers' own addresses allowed (for the Preview), a tile never fetches one.
+    await openSettings(page);
+    await press(page.locator('wa-switch.efs-publisher-locations'));
+    await expect(page.locator('wa-switch.efs-publisher-locations')).toHaveAttribute('checked', '');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
+
+    await chooseView(page, 'media');
+    await expect(list(page)).toHaveAttribute('data-view', 'media');
+    for (let i = 0; i < PICTURES.length; i++) {
+      await row(page, pictureName(i)).scrollIntoViewIfNeeded();
+      await drawn(page, pictureName(i));
+    }
+    await row(page, 'web.png').scrollIntoViewIfNeeded();
+    await expect(row(page, 'web.png').locator('.efs-gallery-icon')).toBeVisible();
+    await chain.idle(500);
+    // One gateway request per picture, each CID once (one redirect hop followed); nothing to the
+    // publisher's host.
+    expect(gateway.length).toBe(PICTURES.length);
+    expect(new Set(gateway).size).toBe(PICTURES.length);
+    expect(hops).toEqual([redirected]);
+    expect(publisher).toEqual([]);
+    chain.step(
+      'The Media View: 15 pictures, one gateway request each, one redirect followed; web.png its icon, unfetched',
+    );
+
+    // The Files View's icons: the same pictures, shared; no new request.
+    await chooseView(page, 'files');
+    await press(layout(page).locator('wa-radio[value="icons"]'));
+    await expect(list(page)).toHaveAttribute('data-layout', 'icons');
+    await row(page, 'p00.png').scrollIntoViewIfNeeded();
+    await drawn(page, 'p00.png');
+    await chain.idle(500);
+    expect(gateway.length).toBe(PICTURES.length);
+    chain.step('Files as icons: the same pictures, no new gateway request');
+
+    // Pictures in listings off: icons, and nothing fetched for them (after a reload, too).
+    await openSettings(page);
+    await press(page.locator('wa-switch.efs-listing-pictures'));
+    await expect(page.locator('wa-switch.efs-listing-pictures')).not.toHaveAttribute('checked');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
+    await expect(row(page, 'p00.png').locator('img')).toHaveCount(0);
+    await chain.idle(500);
+    gateway.length = 0;
+    await page.reload();
+    await booted(page);
+    await expect(row(page, 'p00.png').locator('.efs-gallery-icon')).toBeVisible();
+    await chain.idle(500);
+    expect(gateway).toEqual([]);
+    expect(publisher).toEqual([]);
+    chain.step('Pictures off: icons, nothing fetched, after a reload too');
+  } finally {
+    await chain.finish();
+    stub?.close();
+  }
+});

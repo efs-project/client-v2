@@ -250,6 +250,34 @@ describe('readSettings content', () => {
     const on = readSettings({ schema: 'efs-settings/1', content: { publisherLocations: true } });
     expect(on.status === 'OK' && on.settings.content.publisherLocations).toBe(true);
   });
+  it('pictures in listings are on (10 MB each) unless the record says otherwise; any positive size', () => {
+    const plain = readSettings({ schema: 'efs-settings/1' });
+    expect(plain.status === 'OK' && plain.settings.content).toMatchObject({
+      listingPictures: true,
+      listingPictureMaxMB: 10,
+      listingSvgMaxKB: 64,
+      listingPictureMaxMegapixels: 24,
+    });
+    const off = readSettings({
+      schema: 'efs-settings/1',
+      content: { listingPictures: false, listingPictureMaxMB: 50 },
+    });
+    expect(off.status === 'OK' && off.settings.content).toMatchObject({
+      listingPictures: false,
+      listingPictureMaxMB: 50,
+    });
+    for (const bad of [0, -1, 'big', Number.NaN]) {
+      const read = readSettings({
+        schema: 'efs-settings/1',
+        content: { listingPictures: 'no', listingPictureMaxMB: bad },
+      });
+      expect(read.status === 'OK' && read.settings.content.listingPictureMaxMB).toBe(10);
+      expect(read.status === 'OK' && read.settings.content.listingPictures).toBe(true);
+      expect(read.status === 'OK' ? read.issues.map((i) => i.at.join('.')) : []).toEqual(
+        expect.arrayContaining(['content.listingPictures', 'content.listingPictureMaxMB']),
+      );
+    }
+  });
 });
 
 describe('readSettings views', () => {

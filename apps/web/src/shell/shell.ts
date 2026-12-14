@@ -664,6 +664,17 @@ export class EfsShell extends EfsElement {
     ...this.#folderViewTab.get(),
   }));
 
+  /** Pictures in listings: the Settings record's (local only), MB as bytes. */
+  #listingPictures = computed(() => {
+    const c = this.os.settings.get().content;
+    return {
+      on: c.listingPictures,
+      maxBytes: Math.floor(c.listingPictureMaxMB * 1024 * 1024),
+      maxSvgBytes: Math.floor(c.listingSvgMaxKB * 1024),
+      maxPixels: Math.floor(c.listingPictureMaxMegapixels * 1_000_000),
+    };
+  });
+
   /** The folders this person views plain on the network in view (Settings record, local only). */
   #plainViews = computed<ReadonlySet<string>>(() => {
     const now = this.os.network.get();
@@ -926,6 +937,7 @@ export class EfsShell extends EfsElement {
         return result.status === 'SAVED' ? 'SAVED' : 'FAILED';
       },
       folderView: this.#folderView,
+      listingPictures: this.#listingPictures,
       setFolderView: async (change) => {
         this.#folderViewTab.set({ ...this.#folderViewTab.get(), ...change });
         const result = await this.os.updateSettings((s) => ({

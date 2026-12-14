@@ -41,6 +41,7 @@ import { NO_RECORD } from '../../ui/outcome.ts';
 import { person } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, labelText, plainVisible, visible } from '../../ui/visible-text.ts';
+import type { AppIcon } from '../../ui/wa/icon-ids.ts';
 import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
 import { type Composer, newFileKey } from './compose.ts';
 import {
@@ -79,6 +80,19 @@ import type {
   FolderSavedDetail,
   SelectedEntry,
 } from './folder-save.ts';
+import {
+  createLimiter,
+  createTileReads,
+  GALLERY_READS_AT_ONCE,
+  galleryTile,
+  type PictureContext,
+  rowPicture,
+  TILE_DEFAULT_MAX_BYTES,
+  TILE_DEFAULT_MAX_PIXELS,
+  TILE_SVG_DEFAULT_MAX_BYTES,
+  type TilePolicy,
+  type TileRequest,
+} from './gallery-model.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import type { EfsFilesPollStart } from './poll-start.ts';
@@ -271,6 +285,22 @@ export class EfsFilesListing extends EfsElement {
    * removal landing) after a dialog has given focus back to it: focus then drops to the page.
    */
   #focused: Element | undefined;
+  /** The tiles' picture reads, shared by every tile in the pane (gallery-model.ts). */
+  #tiles = createTileReads(async () => {
+    const { openFile, readBytes } = await import('@efs/sdk/files');
+    return { openFile, readBytes };
+  }, createLimiter(GALLERY_READS_AT_ONCE));
+  /** The reader's settings and media policy (the Preview's media gate), as tiles ask them. */
+  get #tilePolicy(): TilePolicy {
+    const pictures = this.host.listingPictures?.get();
+    return {
+      on: pictures?.on ?? true,
+      maxBytes: pictures?.maxBytes ?? TILE_DEFAULT_MAX_BYTES,
+      maxSvgBytes: pictures?.maxSvgBytes ?? TILE_SVG_DEFAULT_MAX_BYTES,
+      maxPixels: pictures?.maxPixels ?? TILE_DEFAULT_MAX_PIXELS,
+      gated: (key) => this.nav.gated.get().has(key),
+    };
+  }
 
   protected override createRenderRoot() {
     return this;
@@ -770,6 +800,7 @@ export class EfsFilesListing extends EfsElement {
     pending: Pending,
     lens: Lens | undefined,
     view: DataViewSpec,
+    pictures: Omit<PictureContext, 'thumbnail'>,
   ) {
     const entry: DataEntry = { row, type: typeOf(row) };
     const efs = this.#efs;
@@ -791,6 +822,7 @@ export class EfsFilesListing extends EfsElement {
           lens,
           view.layout === 'grid' ||
             (view.layout === 'rows' && this.host.folderView.get().layout === 'icons'),
+          pictures,
         ),
       selected:
         location.kind === 'realm' &&
@@ -857,8 +889,76 @@ export class EfsFilesListing extends EfsElement {
     >`;
   }
 
-  #row(row: FolderRow, folder: ParentRef, pending: Pending, lens: Lens | undefined, card = false) {
+  /**
+   * A tile's picture box (the icons layout and the Media View's grid): an image entry's own
+   * picture (read when the tile nears the viewport) or, for any other entry, its type icon in the
+   * same box.
+   */
+  #galleryBox(
+    request: TileRequest | undefined,
+    name: string,
+    icon: AppIcon,
+    open?: { readonly href: string | undefined; readonly click: (event: MouseEvent) => void },
+  ) {
+    return html`<efs-files-gallery-thumb
+      class="efs-gallery-box"
+      .efs=${this.#efs}
+      .request=${request}
+      .tiles=${this.#tiles}
+      .name=${name}
+      .icon=${icon}
+      .href=${open?.href}
+      .opener=${open?.click}
+    ></efs-files-gallery-thumb>`;
+  }
+
+  /**
+   * A file row's link: its readable link at a shared path (`humanode/README.md`, PM 2026-12-09),
+   * else (or for a name it can't be written with) its object link, and what following it in the
+   * app does. A clean link: the Lens this row was shown in travels in the tab's memory, not the
+   * URL, so a copied link never carries the person's trust list.
+   */
+  #fileOpen(name: string, subject: string, lens: Lens | undefined) {
+    const location = this.host.location.get();
+    const place = this.#state.get();
+    const objectLink = fileLink(
+      place?.phase === 'page' ? place.folder : undefined,
+      name,
+      subject as never,
+    );
+    const href =
+      location.kind === 'realm' ? formatRealmRoute(location.realm, objectLink) : undefined;
+    const click = (event: MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+      event.preventDefault();
+      if (lens) this.nav.rememberLens(subject as never, lens);
+      this.nav.rememberName(subject as never, name);
+      this.host.openLink(objectLink);
+    };
+    return { href, click };
+  }
+
+  #row(
+    row: FolderRow,
+    folder: ParentRef,
+    pending: Pending,
+    lens: Lens | undefined,
+    card = false,
+    pictures?: Omit<PictureContext, 'thumbnail'>,
+  ) {
     const t = this.host.translator.t.bind(this.host.translator);
+    // A tile's picture: what stands for this row (gallery-model rowPicture), tiles only.
+    const thumbnail = card
+      ? galleryTile({ row, type: typeOf(row) }, { services: this.#servicesFor(folder) })
+      : undefined;
+    const rowPic =
+      thumbnail && pictures
+        ? rowPicture(row, { ...pictures, thumbnail }, this.#tilePolicy)
+        : undefined;
+    const glyph = (icon: AppIcon) =>
+      card
+        ? this.#galleryBox(rowPic?.image ? undefined : rowPic?.request, row.name, icon)
+        : appIcon(icon);
     const saves = pending.get(placeKey(this.#keyOf(folder), row.name) ?? '');
     const saving = saves !== undefined;
     // Writes need the place's chain key: an address's is read lazily (its entries are read-only
@@ -983,6 +1083,7 @@ export class EfsFilesListing extends EfsElement {
           >`;
     const target = row.target;
     let open: unknown;
+    let picture: unknown = nothing;
     if (row.kind === 'folder' && target?.kind === 'folder') {
       open = html`<button
         type="button"
@@ -993,37 +1094,31 @@ export class EfsFilesListing extends EfsElement {
           this.host.openLink(link({ kind: 'object', subject: target.directory as never }));
         }}
       >
-        ${appIcon('folder')} ${name}
+        ${glyph('folder')} ${name}
       </button>`;
     } else if (row.kind === 'file' && target?.kind === 'file') {
-      const location = this.host.location.get();
-      // A clean link: the Lens this row was shown in travels in the tab's memory, not the URL, so a
-      // copied link never carries the person's trust list. At a shared path, the file's readable
-      // link (`humanode/README.md`, PM 2026-12-09); else, or for a name it can't be written with,
-      // its object link.
-      const place = this.#state.get();
-      const objectLink = fileLink(
-        place?.phase === 'page' ? place.folder : undefined,
-        row.name,
-        target.subject,
-      );
-      const href =
-        location.kind === 'realm' ? formatRealmRoute(location.realm, objectLink) : undefined;
-      open = html`<a
-        class="efs-entry-open"
-        href=${href ?? nothing}
-        @click=${(event: MouseEvent) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-          event.preventDefault();
-          if (lens) this.nav.rememberLens(target.subject, lens);
-          this.nav.rememberName(target.subject, row.name);
-          this.host.openLink(objectLink);
-        }}
-        >${appIcon(typeOf(row).icon)} ${name}</a
-      >`;
+      const { href, click } = this.#fileOpen(row.name, target.subject, lens);
+      const image = rowPic?.image;
+      if (card && rowPic && image?.target?.kind === 'file') {
+        // A demo card's picture (gallery-model cardPicture): the image's own link above the card's
+        // name, its icon until the picture is read. The card's name still opens the card.
+        picture = this.#galleryBox(
+          rowPic.request,
+          image.name,
+          typeOf(row).icon,
+          this.#fileOpen(image.name, image.target.subject, lens),
+        );
+        open = html`<a class="efs-entry-open" href=${href ?? nothing} @click=${click}
+          >${name}</a
+        >`;
+      } else {
+        open = html`<a class="efs-entry-open" href=${href ?? nothing} @click=${click}
+          >${glyph(typeOf(row).icon)} ${name}</a
+        >`;
+      }
     } else {
       // Other and invalid rows are shown, never opened as something they aren't.
-      open = html`<span class="efs-entry-open">${appIcon('circle-info')} ${name}</span>`;
+      open = html`<span class="efs-entry-open">${glyph('circle-info')} ${name}</span>`;
     }
     const select =
       writable && this.#isMine(row.author) && row.kind !== 'invalid'
@@ -1047,7 +1142,7 @@ export class EfsFilesListing extends EfsElement {
           />`
         : nothing;
     return html`<li class="efs-entry" data-kind=${row.kind}>
-      ${select} ${open} ${meta} ${actions}
+      ${select} ${picture} ${open} ${meta} ${actions}
     </li>`;
   }
 
@@ -1398,6 +1493,14 @@ export class EfsFilesListing extends EfsElement {
       const unsaved = this.#unsavedNewFiles(folder);
       const view = this.#view();
       const shownRows = visibleEntries(view, entriesOf(s.rows), this.#also.get()).map((e) => e.row);
+      // The demo's card pictures: the Files View at a folder, as icons; from these rows only.
+      const pictures = {
+        rows: s.rows,
+        cards:
+          view.id === FILES_VIEW.id &&
+          view.layout === 'rows' &&
+          this.host.folderView.get().layout === 'icons',
+      };
       const restoreAsk = removedSave
         ? removedSave.other
           ? { kind: 'unhide' as const, entries: removedSave.entries.map((e) => e.entry) }
@@ -1470,7 +1573,7 @@ export class EfsFilesListing extends EfsElement {
                 // Keyed by entry: a re-read that reorders the rows (a sort, a save's refresh)
                 // keeps each row's elements, and focus, with its own entry.
                 (row) => `${row.name}\u0000${row.admission}`,
-                (row) => this.#draw(row, folder, pending, placeLens, view),
+                (row) => this.#draw(row, folder, pending, placeLens, view, pictures),
               )}
               ${unsaved}
               ${creating.map(

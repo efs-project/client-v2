@@ -376,6 +376,17 @@ export interface AppHost {
    * own, on this device (the Settings record's `views.folder`), the same on every network.
    */
   readonly folderView: ReadonlySignal<FolderViewOptions>;
+  /**
+   * Pictures in listings (Settings, this device): whether tiles fetch their pictures, the most one
+   * fetches by itself (any image, an SVG), in bytes, and its pixel budget. Absent (a test's host):
+   * on, at the defaults.
+   */
+  readonly listingPictures?: ReadonlySignal<{
+    readonly on: boolean;
+    readonly maxBytes: number;
+    readonly maxSvgBytes: number;
+    readonly maxPixels: number;
+  }>;
   /** Changes some of the Folder view's options, saved on this device only, never on chain. */
   setFolderView(
     change: Partial<Pick<FolderViewOptions, 'layout' | 'details'>>,

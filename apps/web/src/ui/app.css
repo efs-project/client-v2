@@ -1673,7 +1673,9 @@ efs-files-listing .efs-entry-name {
    the list row's elements, so focus, selection and a save's state stay with their entry. */
 .efs-entries[data-layout="icons"] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
+  /* Wide enough for a picture to read as one (a folder of images is a gallery), and never wider
+     than the pane: at 320 px a tile is the pane's width. */
+  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
   gap: var(--wa-space-s);
   padding-block-start: var(--wa-space-s);
   border-block-start: 0;
@@ -1695,10 +1697,6 @@ efs-files-listing .efs-entry-name {
   flex-direction: column;
   align-items: center;
   inline-size: 100%;
-}
-
-.efs-entries[data-layout="icons"] .efs-entry-open > wa-icon {
-  font-size: 2.5rem;
 }
 
 /* The name never shrinks below its line: it clips its overflow (the ellipsis), so as a flex item
@@ -1726,6 +1724,45 @@ efs-files-listing .efs-entry-name {
   position: absolute;
   inset-block-start: var(--wa-space-xs);
   inset-inline-start: var(--wa-space-xs);
+}
+
+/* Each tile's picture box (gallery-thumb.ts): an image entry's own picture, any other entry its
+   type icon, in a box with its size from the first frame, so a picture arriving moves nothing. A
+   picture is shown whole (contain), never cropped, on the quiet surface every folder theme sets. */
+.efs-entries[data-layout="icons"] .efs-entry-open {
+  gap: var(--wa-space-xs);
+}
+
+efs-files-gallery-thumb.efs-gallery-box {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-surface-lowered);
+}
+
+/* A demo card's picture is the image's own link (gallery-model cardPicture): the whole box. */
+.efs-gallery-link {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.efs-gallery-image {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
+.efs-gallery-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  font-size: var(--wa-font-size-3xl);
+  color: var(--wa-color-text-quiet);
 }
 
 /* Each control at least 24 px tall (WCAG 2.5.8, rule 7), not only by its spacing: the small size
