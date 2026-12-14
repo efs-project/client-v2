@@ -981,6 +981,7 @@
   "files.thread.refused.already": "You've already posted this here.",
   "files.thread.refused.topicAbsent": "This discussion's place doesn't exist on the network, so the comment can't go there.",
   "files.poll.mark.test": "Test",
+  "files.poll.mark.testAlone": "Test poll",
   "files.poll.mark.custom": "Custom gate",
   "files.poll.gate.verified": "Each vote counted here is from an account Humanode's Biomapper verified as one unique human in Biomapper's current generation.",
   "files.poll.gate.verifiedEarlier": "Each vote counted here is from an account Humanode's Biomapper verified as one unique human. This poll counts an earlier Biomapper generation: only accounts verified in that generation can vote in it.",

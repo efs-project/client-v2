@@ -68,6 +68,10 @@ describe('gateCopy: the SDK’s label only (PM rules, 2026-12-08)', () => {
     expect(gateCopy({ label: 'TEST', kind: 'eligibility', name: 'x' }).mark).toBe(
       'files.poll.mark.test',
     );
+    // Alone on its own line (the vote review) it takes its noun: a bare "Test" reads as the network's.
+    expect(gateCopy({ label: 'TEST', kind: 'eligibility', name: 'x' }).alone).toBe(
+      'files.poll.mark.testAlone',
+    );
   });
   it('CUSTOM is marked as a custom gate and claims nothing', () => {
     expect(gateCopy({ label: 'CUSTOM' })).toMatchObject({

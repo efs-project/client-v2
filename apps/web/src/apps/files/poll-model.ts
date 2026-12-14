@@ -258,6 +258,11 @@ export function viewOfOpen(
 export interface GateCopy {
   /** The short mark beside the result and on each vote button; none for UNKNOWN. */
   readonly mark?: MessageId;
+  /**
+   * The mark where it stands alone on its own line (the vote review), when the short one would
+   * read as the network's: "Test poll", never a bare "Test" (PM, 2026-12-14). Else `mark`.
+   */
+  readonly alone?: MessageId;
   readonly line: MessageId;
   /** "Who can vote", in a few plain words (the poll's facts, pollFacts). */
   readonly who: MessageId;
@@ -281,6 +286,7 @@ export function gateCopy(label: GateLabel): GateCopy {
     case 'TEST':
       return {
         mark: 'files.poll.mark.test',
+        alone: 'files.poll.mark.testAlone',
         line: 'files.poll.gate.test',
         who: 'files.poll.who.test',
         variant: 'warning',

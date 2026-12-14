@@ -1301,11 +1301,13 @@ export class EfsFilesPoll extends EfsElement {
     }
   }
 
-  #mark(copy: ReturnType<typeof gateCopy>, t: Translator['t'], where: string) {
-    // The leading space keeps the mark a word of its own in a button's accessible name.
-    return copy.mark
+  #mark(copy: ReturnType<typeof gateCopy>, t: Translator['t'], where: string, alone = false) {
+    // The leading space keeps the mark a word of its own in a button's accessible name. Alone on
+    // its own line, the mark takes its noun ("Test poll"): a bare "Test" reads as the network's.
+    const mark = alone ? (copy.alone ?? copy.mark) : copy.mark;
+    return mark
       ? html` <span class="efs-poll-mark ${where}" data-variant=${copy.variant}
-          >${t(copy.mark)}</span
+          >${t(mark)}</span
         >`
       : nothing;
   }
@@ -2450,7 +2452,7 @@ export class EfsFilesPoll extends EfsElement {
           // behind the help; a gate with no mark keeps its sentence visible.
           copy.mark
             ? html`<div class="efs-with-help efs-review-line efs-poll-review-gate-line">
-                ${this.#mark(copy, t, 'efs-poll-mark-review')}
+                ${this.#mark(copy, t, 'efs-poll-mark-review', true)}
                 ${help(
                   t,
                   `${this.#titleId}-review-gate`,
