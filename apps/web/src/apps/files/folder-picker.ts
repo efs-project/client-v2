@@ -26,6 +26,14 @@ import {
 } from './folder-model.ts';
 import type { ViewPath } from './folder-requests.ts';
 import { type NavStep, ownerOf, viewPath } from './navigation.ts';
+import {
+  type OutOfTheWay,
+  pickerFolders,
+  SHOW_NONE,
+  type ShowOutOfTheWay,
+  withOutOfTheWay,
+} from './out-of-the-way.ts';
+import { leftOutLine, reasonBadge } from './out-of-the-way-view.ts';
 import { cannotMoveHere, cannotOpen, pickerNotice } from './picker-model.ts';
 import { authorLabel } from './who.ts';
 
@@ -57,6 +65,7 @@ export class EfsFolderPicker extends EfsElement {
     start: { attribute: false },
     source: { attribute: false },
     moving: { attribute: false },
+    show: { attribute: false },
   };
   declare efs: Efs | undefined;
   /** The connected account (the place Lens puts it first). */
@@ -74,6 +83,9 @@ export class EfsFolderPicker extends EfsElement {
   declare moving: readonly FolderRef[];
 
   #path = state<readonly NavStep[] | undefined>(undefined);
+  /** Hidden and system folders shown here (out-of-the-way.ts): the view menu's, or "Show" here. */
+  declare show: ShowOutOfTheWay | undefined;
+  #revealed = state<ShowOutOfTheWay>(SHOW_NONE);
   #listing = state<ListingState | undefined>(undefined);
   #loaded: string | undefined;
   #announced: string | undefined;
@@ -184,7 +196,7 @@ export class EfsFolderPicker extends EfsElement {
     this.requestUpdate();
   }
 
-  #row(row: FolderRow, owner: string | undefined) {
+  #row(row: FolderRow, owner: string | undefined, reason?: OutOfTheWay) {
     const t = this.translator.t.bind(this.translator);
     const target = row.target;
     if (row.kind !== 'folder' || target?.kind !== 'folder') return nothing;
@@ -199,14 +211,15 @@ export class EfsFolderPicker extends EfsElement {
         : html`<span class="efs-entry-whose"
             >${mine ? t('files.whose.yours') : tRich(t, 'files.whose.author', { author: labelParts(authorLabel(this.efs, row.author, undefined, this.names)) })}</span
           >`;
-    return html`<li class="efs-entry" data-kind="folder">
+    return html`<li class="efs-entry" data-kind="folder" data-out-of-the-way=${reason ?? nothing}>
       <button
         type="button"
         class="efs-entry-open"
         ?disabled=${why !== undefined}
         @click=${() => this.#path.set([...this.#pathNow(), { folder: target, name: row.name }])}
       >
-        ${appIcon('folder')} <span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(row.name), t)}</span>
+        ${appIcon('folder')} <span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(row.name), t)}</span
+        >${reasonBadge(t, reason, t('files.kind.folder'))}
       </button>
       <span class="efs-entry-meta efs-quiet">${whose}${why ? html`<span>${t(why)}</span>` : nothing}</span>
     </li>`;
@@ -260,15 +273,20 @@ export class EfsFolderPicker extends EfsElement {
         @efs-retry=${() => this.#retry()}
       ></efs-outcome>`;
     } else {
-      const line = pickerNotice(s);
-      const rows = s.rows.filter((r) => r.kind === 'folder' && r.target?.kind === 'folder');
+      const picked = pickerFolders(s.rows, this.show ?? SHOW_NONE, this.#revealed.get());
+      const line = withOutOfTheWay(pickerNotice(s), picked.shown.length, picked.left);
       body = html`${
-        rows.length > 0
+        picked.shown.length > 0
           ? html`<ul class="efs-entries efs-picker-folders" aria-label=${t('files.move.folders')}>
-              ${rows.map((row) => this.#row(row, ownerOf(s.folder)))}
+              ${picked.shown.map(({ row, reason }) => this.#row(row, ownerOf(s.folder), reason))}
             </ul>`
           : nothing
       }
+      ${leftOutLine(t, picked.left, (reason) => {
+        // Here only: the dialog's own choice, never the stored switch.
+        this.#revealed.set({ ...this.#revealed.get(), [reason]: true });
+        this.querySelector<HTMLElement>('.efs-picker-folders .efs-entry-open')?.focus();
+      })}
       ${
         line
           ? html`<p class="efs-quiet efs-picker-notice" role="status">

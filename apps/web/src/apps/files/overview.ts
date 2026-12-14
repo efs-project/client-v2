@@ -29,6 +29,8 @@ import { homeLine } from './home-line.ts';
 import { type FolderNav, ownerOf, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
+import { isOutOfTheWay } from './out-of-the-way.ts';
+import { reasonState } from './out-of-the-way-view.ts';
 import type { PlaceLink } from './topic.ts';
 import { authorLabel } from './who.ts';
 import { wikiWritable, writeWikiPage } from './wiki-write.ts';
@@ -114,6 +116,13 @@ export class EfsFilesOverview extends EfsElement {
     );
     return html`<div class="wa-stack wa-gap-xs efs-folder-summary">
       <h3 translate="no" dir="auto">${visible(labelParts(this.#folderName(s)), t)}</h3>
+      ${
+        // Hidden or system (out-of-the-way.ts): said here, read-only. Opened by its link, it
+        // lists its own contents normally.
+        s.folder.kind === 'folder'
+          ? reasonState(t, isOutOfTheWay({ kind: 'object', id: s.folder.directory }))
+          : nothing
+      }
       <p class="efs-quiet">
         ${
           root

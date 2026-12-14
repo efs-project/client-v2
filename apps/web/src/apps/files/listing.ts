@@ -81,6 +81,15 @@ import type {
 } from './folder-save.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
+import {
+  leftCount,
+  type OutOfTheWay,
+  rowRef,
+  showOf,
+  sortOut,
+  withOutOfTheWay,
+} from './out-of-the-way.ts';
+import { changeFor, leftOutLine, outOfTheWayMenu, reasonBadge } from './out-of-the-way-view.ts';
 import type { EfsFilesPollStart } from './poll-start.ts';
 import { choiceFiles } from './poll-start-model.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
@@ -271,6 +280,8 @@ export class EfsFilesListing extends EfsElement {
    * removal landing) after a dialog has given focus back to it: focus then drops to the page.
    */
   #focused: Element | undefined;
+  /** The rows on screen that are out of the way but shown (out-of-the-way.ts): drawn dimmed. */
+  #reasons = new WeakMap<FolderRow, OutOfTheWay>();
 
   protected override createRenderRoot() {
     return this;
@@ -993,7 +1004,7 @@ export class EfsFilesListing extends EfsElement {
           this.host.openLink(link({ kind: 'object', subject: target.directory as never }));
         }}
       >
-        ${appIcon('folder')} ${name}
+        ${appIcon('folder')} ${name}${reasonBadge(t, this.#reasons.get(row), t(typeOf(row).label))}
       </button>`;
     } else if (row.kind === 'file' && target?.kind === 'file') {
       const location = this.host.location.get();
@@ -1019,7 +1030,7 @@ export class EfsFilesListing extends EfsElement {
           this.nav.rememberName(target.subject, row.name);
           this.host.openLink(objectLink);
         }}
-        >${appIcon(typeOf(row).icon)} ${name}</a
+        >${appIcon(typeOf(row).icon)} ${name}${reasonBadge(t, this.#reasons.get(row), t(typeOf(row).label))}</a
       >`;
     } else {
       // Other and invalid rows are shown, never opened as something they aren't.
@@ -1046,9 +1057,22 @@ export class EfsFilesListing extends EfsElement {
               )}
           />`
         : nothing;
-    return html`<li class="efs-entry" data-kind=${row.kind}>
+    return html`<li
+      class="efs-entry"
+      data-kind=${row.kind}
+      data-out-of-the-way=${this.#reasons.get(row) ?? nothing}
+    >
       ${select} ${open} ${meta} ${actions}
     </li>`;
+  }
+
+  /**
+   * "Show" on the count line: turns that reason's switch on (saved on this device), and puts focus
+   * on the view menu that holds it, since the line and its button go.
+   */
+  #reveal(reason: OutOfTheWay): void {
+    void this.host.setFolderView(changeFor(reason, true));
+    this.querySelector<HTMLElement>('.efs-out-of-the-way-button')?.focus();
   }
 
   /** Selects or unselects one of the person's own rows. */
@@ -1397,7 +1421,16 @@ export class EfsFilesListing extends EfsElement {
         : [];
       const unsaved = this.#unsavedNewFiles(folder);
       const view = this.#view();
-      const shownRows = visibleEntries(view, entriesOf(s.rows), this.#also.get()).map((e) => e.row);
+      // Hidden and system entries, left out unless their switch is on (out-of-the-way.ts).
+      const out = sortOut(
+        visibleEntries(view, entriesOf(s.rows), this.#also.get()).map((e) => e.row),
+        rowRef,
+        showOf(this.host.folderView.get()),
+      );
+      const shownRows = out.shown.map((p) => p.row);
+      this.#reasons = new WeakMap();
+      for (const p of out.shown) if (p.reason) this.#reasons.set(p.row, p.reason);
+      const shownLine = withOutOfTheWay(line, shownRows.length, out.left);
       const restoreAsk = removedSave
         ? removedSave.other
           ? { kind: 'unhide' as const, entries: removedSave.entries.map((e) => e.entry) }
@@ -1437,19 +1470,20 @@ export class EfsFilesListing extends EfsElement {
       }
       ${notice?.id === 'files.path.new' || notice?.id === 'files.path.empty' ? this.#notNamedLine(folder, t) : nothing}
       ${
-        line &&
+        shownLine &&
         !(
-          (line.id === 'files.list.empty' ||
-            line.id === 'files.list.noFiles' ||
-            line.id === 'files.path.empty' ||
-            line.id === 'files.path.new') &&
+          (shownLine.id === 'files.list.empty' ||
+            shownLine.id === 'files.list.noFiles' ||
+            shownLine.id === 'files.path.empty' ||
+            shownLine.id === 'files.path.new') &&
           creating.length + unsaved.length > 0
         )
           ? html`<p class="efs-entries-notice" role="status">
-              ${t(line.id, 'count' in line ? { count: line.count } : {})}
+              ${t(shownLine.id, 'count' in shownLine ? { count: shownLine.count } : {})}
             </p>`
           : nothing
       }
+      ${leftOutLine(t, out.left, (reason) => this.#reveal(reason))}
         ${this.#selectionBar()}
         ${
           // Sorted among the rows read so far: said, when there may be more (never a whole order).
@@ -1489,7 +1523,10 @@ export class EfsFilesListing extends EfsElement {
             : nothing
         }
         ${
-          shownRows.length === 0 && s.rows.length > 0 && creating.length + unsaved.length === 0
+          shownRows.length === 0 &&
+          s.rows.length > 0 &&
+          creating.length + unsaved.length === 0 &&
+          leftCount(out.left) === 0
             ? html`<p class="efs-quiet efs-view-empty" role="status">${t(view.empty)}</p>`
             : nothing
         }
@@ -1581,7 +1618,7 @@ export class EfsFilesListing extends EfsElement {
           ? nothing
           : html`${this.#sorter()}${this.#view().picks === 'unhomed' ? this.#filter() : nothing}${
               this.#view().layout === 'rows' ? this.#layoutSwitch() : nothing
-            }`
+            }${outOfTheWayMenu(t, showOf(this.host.folderView.get()), (change) => void this.host.setFolderView(change))}`
       }
       ${
         folder && author

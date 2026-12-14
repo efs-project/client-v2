@@ -1646,6 +1646,29 @@ efs-files-listing .efs-entry-name {
   background: currentColor;
 }
 
+/*
+ * Hidden and system items shown anyway (apps/files/out-of-the-way.ts): the icon is dimmed and a
+ * small badge names the reason. The name keeps its full contrast; the badge's outline uses
+ * text-quiet (Web Awesome's loud border is under 3:1 on some themes).
+ */
+[data-out-of-the-way] > .efs-entry-open > wa-icon,
+wa-tree-item[data-out-of-the-way] > wa-icon {
+  opacity: 0.5;
+}
+
+.efs-out-of-the-way-badge {
+  --wa-color-border-loud: var(--wa-color-text-quiet);
+  --wa-color-on-quiet: var(--wa-color-text-normal);
+  margin-inline-start: var(--wa-space-2xs);
+  font-size: var(--wa-font-size-2xs);
+  vertical-align: middle;
+}
+
+/* "2 hidden items · Show": the count, and its button, wrap at narrow widths. */
+.efs-out-of-the-way-line {
+  margin: 0;
+}
+
 /* A menu's group name ("Sort", "Kind") above its items, as Web Awesome's dropdown labels do. */
 .efs-menu-heading {
   margin: 0;

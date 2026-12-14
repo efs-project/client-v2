@@ -114,6 +114,7 @@ import { readMyLabel } from './names.ts';
 import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import { showOf } from './out-of-the-way.ts';
 import { placementLines } from './placement-review.ts';
 import type { PollShown } from './poll-start-model.ts';
 import { type PublicWhat, publicLine } from './public-line.ts';
@@ -1649,6 +1650,7 @@ export class EfsFolderSave extends EfsElement {
         .start=${ask.start}
         .source=${ask.entries[0]?.entry.folder}
         .moving=${ask.entries.flatMap((e) => (e.moving ? [e.moving] : []))}
+        .show=${showOf(this.host.folderView.get())}
         @efs-picker-change=${(event: Event) =>
           this.#pick.set((event as CustomEvent<PickerSelection>).detail)}
       ></efs-files-folder-picker>

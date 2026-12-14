@@ -19,6 +19,8 @@ import { visible, wordParts } from '../../ui/visible-text.ts';
 import { type FoldersShown, placeLens, rootFolder } from './folder-model.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import { readerOf } from './object-kind.ts';
+import { placeRef, showOf, sortOut } from './out-of-the-way.ts';
+import { changeFor, leftOutLine, reasonBadge } from './out-of-the-way-view.ts';
 import { placeLink } from './target.ts';
 import { authorLabel } from './who.ts';
 
@@ -213,15 +215,27 @@ export class EfsFilesSubfolders extends EfsElement {
     }
     // No folder marked here in this view: no group at all (the place's own entries say the rest).
     if (c.rows.length === 0 && !c.next) return dialog;
+    // Hidden and system folders, left out unless their switch is on (out-of-the-way.ts).
+    const out = sortOut(c.rows, placeRef, showOf(this.host.folderView.get()));
     const reader = readerOf(this.host);
     const writable = reader !== undefined && this.host.saving.availability.get().status === 'READY';
     return html`<section class="wa-stack wa-gap-2xs efs-subfolders" data-section="subfolders">
       ${heading}
+      ${leftOutLine(t, out.left, (reason) => {
+        void this.host.setFolderView(changeFor(reason, true));
+        (this.closest('efs-files-view') ?? document)
+          .querySelector<HTMLElement>('.efs-out-of-the-way-button')
+          ?.focus();
+      })}
       <ul class="efs-entries" role="list">
-        ${c.rows.map((row) => {
+        ${out.shown.map(({ row, reason }) => {
           const path = [...words, row.word];
           const mine = row.mine?.state === 'pinned' || row.mine?.state === 'walk';
-          return html`<li class="efs-entry efs-subfolder" data-name=${row.word}>
+          return html`<li
+            class="efs-entry efs-subfolder"
+            data-name=${row.word}
+            data-out-of-the-way=${reason ?? nothing}
+          >
             <button
               type="button"
               class="efs-entry-open"
@@ -234,7 +248,8 @@ export class EfsFilesSubfolders extends EfsElement {
               }}
             >
               ${appIcon('folder')}
-              <span class="efs-entry-name" translate="no" dir="auto">${visible(wordParts(row.word), t)}</span>
+              <span class="efs-entry-name" translate="no" dir="auto">${visible(wordParts(row.word), t)}</span
+              >${reasonBadge(t, reason, t('files.kind.folder'))}
             </button>
             <span class="efs-entry-meta efs-quiet">
               ${

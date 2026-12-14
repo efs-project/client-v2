@@ -259,6 +259,8 @@ describe('readSettings views', () => {
       expect(read.status === 'OK' && read.settings.views.folder).toEqual({
         layout: 'list',
         details: false,
+        showHidden: false,
+        showSystem: false,
       });
       expect(read.status === 'OK' && read.issues).toEqual([]);
     }
@@ -269,7 +271,32 @@ describe('readSettings views', () => {
     expect(icons.status === 'OK' && icons.settings.views.folder).toEqual({
       layout: 'icons',
       details: true,
+      showHidden: false,
+      showSystem: false,
     });
+  });
+
+  it('shows hidden and system items only when the record says so, on this device', () => {
+    const on = readSettings({
+      schema: 'efs-settings/1',
+      views: { folder: { showHidden: true, showSystem: true } },
+    });
+    expect(on.status === 'OK' && on.settings.views.folder).toMatchObject({
+      showHidden: true,
+      showSystem: true,
+    });
+    const wrong = readSettings({
+      schema: 'efs-settings/1',
+      views: { folder: { showHidden: 'yes', showSystem: 1 } },
+    });
+    expect(wrong.status === 'OK' && wrong.settings.views.folder).toMatchObject({
+      showHidden: false,
+      showSystem: false,
+    });
+    expect(wrong.status === 'OK' && wrong.issues).toEqual([
+      { at: ['views', 'folder', 'showHidden'], kind: 'invalidValue' },
+      { at: ['views', 'folder', 'showSystem'], kind: 'invalidValue' },
+    ]);
   });
 
   it('a value this client does not know is its default, and said', () => {
@@ -297,7 +324,13 @@ describe('readSettings views', () => {
       views: { folder: { layout: 'icons', panes: ['entries'] }, media: { size: 'l' } },
     });
     expect(read.status === 'OK' && read.settings.views).toEqual({
-      folder: { layout: 'icons', details: false, panes: ['entries'] },
+      folder: {
+        layout: 'icons',
+        details: false,
+        showHidden: false,
+        showSystem: false,
+        panes: ['entries'],
+      },
       media: { size: 'l' },
     });
   });

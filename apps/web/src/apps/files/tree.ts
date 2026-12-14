@@ -43,6 +43,8 @@ import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { touchesFolder } from './listing-sync.ts';
 import type { FolderNav, NavStep } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
+import { leftLine, type OutOfTheWay, showOf, sortOut } from './out-of-the-way.ts';
+import { changeFor, REASON_BADGE } from './out-of-the-way-view.ts';
 import { parentOf } from './subfolders.ts';
 import { placeLink } from './target.ts';
 import {
@@ -416,6 +418,9 @@ export class EfsFilesTree extends EfsElement {
       if (action === 'more') this.#more(key);
       else if (action === 'retry') this.#read(key, true);
       else if (action === 'retry-trail') this.trail?.retry();
+      // "2 hidden items · Show": that reason's switch on (out-of-the-way.ts), on this device.
+      else if (action === 'reveal' && (open === 'hidden' || open === 'system'))
+        void this.host.setFolderView(changeFor(open, true));
       // Another drive: its root opens (the app is mounted again for it).
       else if (action === 'drive' && open) this.host.openDrive(open);
       else if (action === 'home' && open)
@@ -449,10 +454,22 @@ export class EfsFilesTree extends EfsElement {
     icon: 'folder' | 'house' | 'hard-drive' = 'folder',
     /** More nodes under this one, after its folders: the root's opened shared paths. */
     below: readonly unknown[] = [],
+    /** Why it is out of the way, when it is shown anyway (switched on, or on the path here). */
+    reason?: OutOfTheWay,
   ): unknown {
     const t = this.host.translator.t.bind(this.host.translator);
     this.#placed.set(key, at);
     const view = treeView(this.#nodes.get().get(key));
+    // Hidden and system folders, left out unless switched on; the one on the path to the place
+    // on screen is kept (dimmed), so the tree still reaches it.
+    const onPath = new Set(this.nav.path.get().map((step) => step.folder.directory.toLowerCase()));
+    const out = sortOut(
+      view.folders,
+      (f) => ({ kind: 'object', id: f.folder.directory }),
+      showOf(this.host.folderView.get()),
+      undefined,
+      (f) => onPath.has(f.folder.directory.toLowerCase()),
+    );
     const expanded = this.#expanded.get().has(key);
     const own = (e: Event) => e.target === e.currentTarget;
     // A folder read with no folders of its own is a leaf, unless something else sits below it.
@@ -501,7 +518,8 @@ export class EfsFilesTree extends EfsElement {
     return html`<wa-tree-item
       data-key=${key}
       data-name=${label}
-      aria-label=${labelText(label)}
+      aria-label=${reason ? `${labelText(label)}, ${t(REASON_BADGE[reason])}` : labelText(label)}
+      data-out-of-the-way=${reason ?? nothing}
       class=${icon === 'hard-drive' ? 'efs-tree-folder efs-drive efs-drive-in-view' : 'efs-tree-folder'}
       ?expanded=${expanded && !leaf(view)}
       ?selected=${key === current}
@@ -519,8 +537,19 @@ export class EfsFilesTree extends EfsElement {
     >
       ${appIcon(icon)}
       ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto', this.#t())}
+      ${
+        reason
+          ? html`<wa-badge
+              variant="neutral"
+              appearance="outlined"
+              class="efs-out-of-the-way-badge"
+              aria-hidden="true"
+              >${t(REASON_BADGE[reason])}</wa-badge
+            >`
+          : nothing
+      }
       ${reading}
-      ${view.folders.map((f) => {
+      ${out.shown.map(({ row: f, reason }) => {
         const path = [...at.path, { folder: f.folder, name: f.name }];
         // Below its parent's own key (the root's is "", so a root key is the names from the root).
         return this.#item(
@@ -528,8 +557,22 @@ export class EfsFilesTree extends EfsElement {
           { folder: f.folder, path, ...(at.base ? { base: at.base } : {}) },
           f.name,
           current,
+          'folder',
+          [],
+          reason,
         );
       })}
+      ${leftLine(out.left).map(
+        ({ reason, count }) =>
+          html`<wa-tree-item
+            class="efs-tree-note efs-out-of-the-way-line"
+            data-key=${`~reveal:${key}:${reason}`}
+            data-action="reveal"
+            data-open=${reason}
+            >${t(reason === 'hidden' ? 'files.outOfTheWay.leftHidden' : 'files.outOfTheWay.leftSystem', { count })}
+            · ${t('files.outOfTheWay.show')}</wa-tree-item
+          >`,
+      )}
       ${tail} ${below}
     </wa-tree-item>`;
   }

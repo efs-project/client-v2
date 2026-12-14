@@ -51,6 +51,8 @@ import { dataUrl, MEDIA_MAX_BYTES, SVG_MAX_BYTES, SVG_MIME } from './media.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { type ObjectKind, type ObjectKindState, readerOf, readLens } from './object-kind.ts';
+import { isOutOfTheWay } from './out-of-the-way.ts';
+import { reasonState } from './out-of-the-way-view.ts';
 import {
   type Content,
   gateKey,
@@ -1545,6 +1547,10 @@ export class EfsFilesPreview extends EfsElement {
               ${visible(labelParts(name), t)}
             </h3>`
           : nothing
+      }
+      ${
+        // Hidden or system (out-of-the-way.ts): said here, read-only; its link opens it anyway.
+        file ? reasonState(t, isOutOfTheWay({ kind: 'object', id: file.file })) : nothing
       }
       <div class="wa-cluster wa-gap-xs efs-preview-badges">
         <efs-outcome

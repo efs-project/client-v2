@@ -437,11 +437,27 @@ export interface FolderViewOptions {
    * extra actions. Closed by default; the file itself always shows first.
    */
   readonly details: boolean;
+  /**
+   * The view menu's "Hidden items" and "System items" (out-of-the-way.ts): out-of-the-way entries
+   * shown in ordinary listings, dimmed with their reason. Off by default; never in a link.
+   */
+  readonly showHidden: boolean;
+  readonly showSystem: boolean;
   /** Fields this version doesn't understand, kept verbatim. */
   readonly [unknownField: string]: unknown;
 }
 
-export const DEFAULT_FOLDER_VIEW: FolderViewOptions = { layout: 'list', details: false };
+export const DEFAULT_FOLDER_VIEW: FolderViewOptions = {
+  layout: 'list',
+  details: false,
+  showHidden: false,
+  showSystem: false,
+};
+
+/** The Folder view's options the person changes from the app (the rest is kept as stored). */
+export type FolderViewChange = Partial<
+  Pick<FolderViewOptions, 'layout' | 'details' | 'showHidden' | 'showSystem'>
+>;
 
 /**
  * A network a folder's poll may be counted on that this site doesn't browse (James, 2026-12-08:
@@ -1040,14 +1056,18 @@ function readFolderView(raw: unknown, issues: SettingsIssue[]): FolderViewOption
   if (layout === undefined && raw.layout !== undefined) {
     issues.push({ at: ['views', 'folder', 'layout'], kind: 'invalidValue' });
   }
-  if (raw.details !== undefined && typeof raw.details !== 'boolean') {
-    issues.push({ at: ['views', 'folder', 'details'], kind: 'invalidValue' });
+  for (const key of ['details', 'showHidden', 'showSystem'] as const) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'boolean') {
+      issues.push({ at: ['views', 'folder', key], kind: 'invalidValue' });
+    }
   }
   return {
     ...raw,
     layout: layout ?? DEFAULT_FOLDER_VIEW.layout,
-    // Only an explicit true opens it.
+    // Only an explicit true opens it, or shows what is out of the way.
     details: raw.details === true,
+    showHidden: raw.showHidden === true,
+    showSystem: raw.showSystem === true,
   };
 }
 
