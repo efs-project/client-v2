@@ -16,6 +16,7 @@
       "!tests/e2e/fixtures/games",
       "!tools/seed/content/humanode-gallery/third-party",
       "!tools/seed/content/starter-shelf",
+      "!tools/seed/content/starter-shelf-public",
       "!tools/seed/content/starter-games",
       "!tools/seed/content/starter-games-stage-1"
     ]
