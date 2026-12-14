@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { parseSeed, rawCidOf } from '../seed/content.ts';
+import { parseSeed, rawCidOf, type Seed } from '../seed/content.ts';
+import { SeedStop } from '../seed/engine.ts';
 import {
   chooseExternals,
   IPFS_GATEWAY_ENV,
@@ -8,6 +9,7 @@ import {
   ipfsGatewaysFrom,
   LEDGER_TEXT_MAX,
   markdownOnLedgerWithoutGateway,
+  runLeavingOutExternals,
 } from './ipfs-gateways.ts';
 
 const jpeg = (n: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, n]);
@@ -105,9 +107,108 @@ describe('which IPFS pictures the launcher seeds', () => {
     ]);
   });
 
+  it('reads each external step back exactly once, whatever each answers (and says why)', async () => {
+    const readBack = vi.fn(async (s: { id: string }) => {
+      if (s.id === 'tp-x') throw new Error('fetch failed');
+      return {
+        status: 'UNAVAILABLE',
+        attempts: [{ location: 'https://a.example', outcome: 'FAILED', detail: 'HTTP 429' }],
+      };
+    });
+    const { seed: kept, lines } = await chooseExternals(seed, ['https://a.example'], readBack);
+    expect(readBack).toHaveBeenCalledTimes(2);
+    expect(readBack.mock.calls.map(([s]) => s.id)).toEqual(['tp-x', 'tp-y']);
+    expect(kept.steps.map((s) => s.id)).toEqual(['gallery', 'own', 'mark']);
+    expect(lines).toEqual([
+      'IPFS picture x.jpg skipped: https://a.example did not serve exactly its bytes (the read failed: fetch failed).',
+      'IPFS picture y.jpg skipped: https://a.example did not serve exactly its bytes (UNAVAILABLE [https://a.example: FAILED (HTTP 429)]).',
+    ]);
+  });
+
   it('a pack with no external step is handed over as it is', async () => {
     const plain = { ...seed, steps: seed.steps.filter((s) => s.do !== 'external') };
     expect(await chooseExternals(plain, [], vi.fn())).toEqual({ seed: plain, lines: [] });
+  });
+});
+
+describe('a pack whose external steps the engine refuses: at most two runs, never one per file', () => {
+  const ids = (s: Seed) => s.steps.map((x) => x.id);
+
+  it('runs once when the engine takes the pack', async () => {
+    const run = vi.fn(async () => 'ok');
+    expect(
+      await runLeavingOutExternals(
+        seed,
+        run,
+        () => false,
+        () => {},
+      ),
+    ).toBe('ok');
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('a refusal leaves out every external step not yet done, named, and runs the rest once more', async () => {
+    const done = new Set(['gallery', 'own', 'tp-x']);
+    const said: string[] = [];
+    const run = vi.fn(async (s: Seed) => {
+      if (run.mock.calls.length === 1)
+        throw new SeedStop('[4/5] tp-y (external, curator a): its address did not read back');
+      return ids(s);
+    });
+    const out = await runLeavingOutExternals(
+      seed,
+      run,
+      (id) => done.has(id),
+      (l) => said.push(l),
+    );
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(out).toEqual(['gallery', 'own', 'tp-x', 'mark']);
+    expect(said).toEqual([
+      'IPFS read-back refused while seeding: [4/5] tp-y (external, curator a): its address did not read back',
+      'IPFS file y.jpg left out: not read back again this run; nothing was sent for it.',
+    ]);
+  });
+
+  it("a second refusal is the pack's failure: no third run", async () => {
+    const run = vi.fn(async () => {
+      throw new SeedStop('refused');
+    });
+    await expect(
+      runLeavingOutExternals(
+        seed,
+        run,
+        () => false,
+        () => {},
+      ),
+    ).rejects.toThrow('refused');
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('a stop with no external step left, or not a SeedStop, is not retried', async () => {
+    const stop = vi.fn(async () => {
+      throw new SeedStop('a vote was refused');
+    });
+    await expect(
+      runLeavingOutExternals(
+        seed,
+        stop,
+        () => true,
+        () => {},
+      ),
+    ).rejects.toThrow('a vote was refused');
+    expect(stop).toHaveBeenCalledOnce();
+    const bug = vi.fn(async () => {
+      throw new Error('bug');
+    });
+    await expect(
+      runLeavingOutExternals(
+        seed,
+        bug,
+        () => false,
+        () => {},
+      ),
+    ).rejects.toThrow('bug');
+    expect(bug).toHaveBeenCalledOnce();
   });
 });
 
