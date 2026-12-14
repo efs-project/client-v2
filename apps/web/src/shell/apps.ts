@@ -156,6 +156,11 @@ export interface SavingHost {
    * vote", own-entry actions) takes this, never `availability`, which is for saves alone.
    */
   readonly readingAccount: ReadonlySignal<string | undefined>;
+  /**
+   * Whether the SDK's journal coordinates saves across this site's tabs (Web Locks): false means
+   * no save is sent here (shell/save-guard.ts); undefined until known. Never about votes.
+   */
+  readonly crossContext: ReadonlySignal<boolean | undefined>;
   /** Opens the wallet dialog: Connect, or Switch network. Call only from a click. */
   requestWallet(): void;
   /**

@@ -1173,6 +1173,7 @@
   "save.feeScheduleUnknown": "\u202EThis app's deployment was set up for the \u202C{$document}\u202E fee schedule, but this network uses one this app doesn't recognize. Nothing was sent.\u202C",
   "save.busy": "\u202EAnother tab is saving for this account. Try again when it finishes.\u202C",
   "save.noJournal": "\u202EThis browser isn't keeping data for this site (for example, a private window), so saving is turned off here.\u202C",
+  "save.noCrossContext": "\u202EThis browser can't coordinate saves across this site's tabs, so saving is turned off here and your wallet isn't asked. To save, open the site over https or at localhost, in a browser with Web Locks.\u202C",
   "save.abandoned": "\u202EStopped. Parts already sent stay on the network but won't appear as a file.\u202C",
   "save.notSent": "\u202ENot sent. Nothing was saved.\u202C",
   "save.stalled": "\u202ENot sent: the network hasn't made a block for \u202C{$minutes :integer}\u202E minutes, so it can't take this save yet. Nothing was saved. Send again once it's making blocks.\u202C",

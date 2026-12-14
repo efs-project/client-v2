@@ -59,6 +59,7 @@ export function saveLevel(o: SaveOutcome): SaveLevel {
     case 'fee-schedule':
     case 'busy':
     case 'no-journal':
+    case 'no-cross-context':
     case 'not-sent':
     case 'stalled':
     case 'nothing-new':

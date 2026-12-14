@@ -1007,6 +1007,7 @@ export class EfsShell extends EfsElement {
     return {
       availability: this.writer.availability,
       readingAccount: this.writer.readingAccount,
+      crossContext: this.writer.crossContext,
       requestWallet: () => this.#requestWallet(),
       writer: () => this.writer.writer(),
       callWallet: () => this.writer.callWallet(),

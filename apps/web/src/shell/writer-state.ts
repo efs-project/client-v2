@@ -6,9 +6,10 @@
 import type { Address } from '@efs/sdk';
 import type { EfsWriter } from '@efs/sdk/actions';
 import type { Eip1193Provider } from '../platform/wallet/discovery.ts';
-import { computed, type ReadonlySignal } from '../state/signals.ts';
+import { computed, type ReadonlySignal, state } from '../state/signals.ts';
 import type { NetworkState } from './network-state.ts';
 import { type ReaderState, verifiedEfs } from './reader-state.ts';
+import { guardWriter } from './save-guard.ts';
 import type { WalletState } from './wallet-state.ts';
 
 export type WriterAvailability =
@@ -37,7 +38,16 @@ export interface WriterSession {
    * never changes who the app reads as.
    */
   readonly readingAccount: ReadonlySignal<string | undefined>;
-  /** The writer for the connected account, created on first use; undefined unless READY. */
+  /**
+   * Whether the SDK's journal coordinates saves across this site's tabs (its `crossContext`: Web
+   * Locks): undefined until the journal module has loaded, never on a shared gateway. False means
+   * no save is sent here (save-guard.ts); reading and earlier saves stay available.
+   */
+  readonly crossContext: ReadonlySignal<boolean | undefined>;
+  /**
+   * The writer for the connected account, created on first use; undefined unless READY. Its sends
+   * (send, run, runSequence, resume) are refused unless its own journal's `crossContext` is true.
+   */
   writer(): Promise<EfsWriter | undefined>;
   /** The connected wallet and account; undefined unless READY. */
   callWallet(): CallWallet | undefined;
@@ -89,6 +99,19 @@ export function createWriterSession(
     { equals: (a, b) => a?.toLowerCase() === b?.toLowerCase() },
   );
 
+  // Read from the SDK's journal itself, as soon as its module loads (creating one writes nothing),
+  // so a review can say so before the press; every writer's own journal says it again.
+  const crossContext = state<boolean | undefined>(undefined);
+  if (!sharedGateway) {
+    loadJournal()
+      .then(({ indexedDbJournal }) => {
+        const probe = indexedDbJournal();
+        if (crossContext.get() === undefined) crossContext.set(probe.crossContext === true);
+        probe.close();
+      })
+      .catch((error: unknown) => console.error(error));
+  }
+
   let cached:
     | { efs: object; provider: object; account: string; writer: Promise<EfsWriter> }
     | undefined;
@@ -96,6 +119,7 @@ export function createWriterSession(
   return {
     availability,
     readingAccount,
+    crossContext,
     callWallet() {
       const w = wallet.get();
       if (w.status !== 'CONNECTED' || availability.get().status !== 'READY') return undefined;
@@ -120,17 +144,24 @@ export function createWriterSession(
           loadActions(),
           loadJournal(),
         ]);
+        const journal = indexedDbJournal();
+        const shared = journal.crossContext === true;
+        crossContext.set(shared);
         // The account named explicitly: the writer signs as exactly the account shown and cached
-        // on, never whatever the wallet lists first later.
-        return createWriter(efs, {
-          authorizer: {
-            kind: 'eip1193',
-            profile: 'direct',
-            provider: w.option.provider,
-            account: w.account as Address,
-          },
-          journal: indexedDbJournal(),
-        });
+        // on, never whatever the wallet lists first later. Its sends go only where its own journal
+        // coordinates them across tabs (save-guard.ts): the one gate every caller passes.
+        return guardWriter(
+          await createWriter(efs, {
+            authorizer: {
+              kind: 'eip1193',
+              profile: 'direct',
+              provider: w.option.provider,
+              account: w.account as Address,
+            },
+            journal,
+          }),
+          () => shared,
+        );
       })();
       cached = { efs, provider: w.option.provider, account: w.account, writer };
       try {

@@ -116,6 +116,7 @@ import { readerOf } from './object-kind.ts';
 import { placementLines } from './placement-review.ts';
 import type { PollShown } from './poll-start-model.ts';
 import { type PublicWhat, publicLine } from './public-line.ts';
+import { guardNote, guardReason, saveRefused } from './save-guard-note.ts';
 import {
   batchId,
   checkBatch,
@@ -1819,11 +1820,12 @@ export class EfsFolderSave extends EfsElement {
               size="s"
               appearance="outlined"
               class="efs-swarm-start"
-              ?disabled=${print.status !== 'done' || this.#swarmTooBig(ask)}
+              ?disabled=${print.status !== 'done' || this.#swarmTooBig(ask) || saveRefused(this.host)}
               @click=${() => this.#startSwarm(name)}
-              >${t('files.swarm.offer')}</wa-button
+              >${t('files.swarm.offer')}${guardReason(saveRefused(this.host), t)}</wa-button
             >
           </div>
+          ${guardNote(saveRefused(this.host), t)}
           ${
             this.#swarmTooBig(ask)
               ? html`<p class="efs-quiet">
@@ -2033,6 +2035,8 @@ export class EfsFolderSave extends EfsElement {
     const fp = this.#fingerprint.get();
     const print = fp?.of === ask ? fp.value : undefined;
     if (s.phase !== 'swarm' || s.swarm.step !== 'editing' || print?.status !== 'done') return;
+    // No silent upload: an upload whose ledger record would be refused here never starts.
+    if (saveRefused(this.host)) return;
     const errors = this.#swarmFieldError(s.swarm);
     if (errors.endpoint || errors.batch) {
       this.#phase.set({ ...s, swarm: { ...s.swarm, touched: true } });
@@ -2650,10 +2654,10 @@ export class EfsFolderSave extends EfsElement {
               slot="footer"
               variant="brand"
               class="efs-swarm-upload"
-              ?disabled=${print?.status !== 'done'}
+              ?disabled=${print?.status !== 'done' || saveRefused(this.host)}
               ?loading=${busy}
               @click=${() => void this.#swarmUpload(ask)}
-              >${t('files.swarm.upload')}</wa-button
+              >${t('files.swarm.upload')}${guardReason(saveRefused(this.host), t)}</wa-button
             >`
           : html`<wa-button
               slot="footer"
@@ -3907,6 +3911,8 @@ export class EfsFolderSave extends EfsElement {
             sent.outcome.kind === 'nonce-held' ||
             (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
           const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
+          // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
+          const refused = saveRefused(this.host);
           // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
           const resplit = sent?.outcome.kind === 'resplit';
           const prepareAgain = sent?.outcome.kind === 'stale' || hold?.kind === 'account';
@@ -3953,6 +3959,7 @@ export class EfsFolderSave extends EfsElement {
                   </p>`
                   : nothing
               }
+              ${guardNote(refused, t)}
               ${
                 sent
                   ? html`<wa-callout variant="warning" size="small" class="efs-review-not-sent">
@@ -4042,7 +4049,9 @@ export class EfsFolderSave extends EfsElement {
                       variant=${isRemove ? 'danger' : 'brand'}
                       class="efs-folder-send"
                       ?loading=${sending}
-                      .disabled=${live(sending || !canSendAgain || tooLarge || hold !== undefined)}
+                      .disabled=${live(
+                        sending || refused || !canSendAgain || tooLarge || hold !== undefined,
+                      )}
                       @click=${(e: Event) => {
                         if (s.phase === 'review' && this.#send(s, nonce.passHold)) pressedOnce(e);
                       }}
@@ -4082,7 +4091,7 @@ export class EfsFolderSave extends EfsElement {
                                                 ? 'files.adopt.backYes'
                                                 : 'files.adopt.yes'
                                               : 'review.send',
-                      )}</wa-button
+                      )}${guardReason(refused, t)}</wa-button
                     >`
             }`;
           break;
