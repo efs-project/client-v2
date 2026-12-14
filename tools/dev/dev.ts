@@ -12,6 +12,11 @@
 //   pnpm dev:stop      stop this worktree's instance
 //   pnpm dev:reset     stop it and forget its state (the next start is a fresh chain anyway)
 //
+//   --ipfs-gateway <https origin> (repeatable; or EFS_DEV_IPFS_GATEWAYS): the dev network's IPFS
+//   gateways in the generated config, replacing the client's defaults, and where the Humanode
+//   gallery's IPFS pictures are read back before they are seeded. None: the config is as before,
+//   and those pictures are skipped, saying so (ipfs-gateways.ts). dev:status shows the list.
+//
 // Ownership: everything is recorded in this worktree's `.efs-dev/state.json` (gitignored).
 // status/stop/reset read only that file, and stop signals only the process it records, after
 // checking that the process is this worktree's dev command. Nothing is ever killed by port.
@@ -35,6 +40,7 @@ import { localCountChainId, startLocalCountChain } from './count-chain.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
 import { type HumanodeLinks, humanodeNetwork, humanodePersonas, seedHumanode } from './humanode.ts';
 import { devIdentity } from './identity.ts';
+import { ipfsGatewayConfig, ipfsGatewaysFrom } from './ipfs-gateways.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
 import { type Persona, readyPersonas } from './personas.ts';
 import { startBlockTicker } from './ticker.ts';
@@ -58,6 +64,8 @@ interface DevState {
   readonly rpcUrl: string;
   readonly chainId: number;
   readonly startedAt: string;
+  /** The IPFS gateways the dev network lists (--ipfs-gateway); none: the client's defaults. */
+  readonly ipfsGateways?: readonly string[];
 }
 
 const readState = (): DevState | undefined => {
@@ -105,6 +113,11 @@ async function status(): Promise<void> {
   console.log(`Running since ${state.startedAt} (pid ${state.pid})`);
   console.log(`  App:   ${state.uiUrl}`);
   console.log(`  Chain: ${state.rpcUrl} (chain id ${state.chainId}), ${chain}`);
+  console.log(
+    state.ipfsGateways?.length
+      ? `  IPFS:  ${state.ipfsGateways.join(', ')} (the dev network's only IPFS gateways)`
+      : "  IPFS:  the client's default gateways (no --ipfs-gateway given)",
+  );
 }
 
 async function stop(): Promise<boolean> {
@@ -149,6 +162,8 @@ function devConfig(
   countRpcUrl?: string,
   /** The files network's name (the drive's, the tree root's); else "Local dev chain N". */
   label = `Local dev chain ${chainId}`,
+  /** --ipfs-gateway: the dev network's IPFS gateways, replacing the client's defaults. */
+  ipfsGateways: readonly string[] = [],
 ): { readonly config: unknown; readonly label: string } {
   return {
     label,
@@ -185,7 +200,9 @@ function devConfig(
           // An anvil chain: a test network (the header says so; a public line names a reset, and
           // a vote's claim from before a re-seed is said as reset: poll.ts).
           testnet: true,
-          // No gateway lists: the client's default public gateways (carriers.ts), listed in Settings.
+          // No gateway lists unless --ipfs-gateway names IPFS ones (only those, then): else the
+          // client's default public gateways (carriers.ts), listed in Settings.
+          ...ipfsGatewayConfig(ipfsGateways),
           // "EFS dev accounts" in the wallet picker: names and addresses; the chain signs.
           devAccounts,
         },
@@ -199,6 +216,8 @@ async function start(
   names: ArcadeNames = DEFAULT_NAMES,
   twoChains = false,
 ): Promise<void> {
+  // Checked before anything starts: a bad --ipfs-gateway starts nothing.
+  const ipfsGateways = ipfsGatewaysFrom(process.argv.slice(2), process.env);
   const already = running();
   if (already) {
     console.log(`Already running: ${already.uiUrl} (pnpm dev:status, pnpm dev:stop)`);
@@ -277,6 +296,7 @@ async function start(
     // The Humanode demos stand in for Humanode Testnet 5: "Humanode Testnet (Local)", never the
     // count chain's "Humanode (Local)", so the two local chains are never confused.
     demo === 'humanode' ? HUMANODE_FILES_LABEL : undefined,
+    ipfsGateways,
   );
   const files = new Map<string, string>([
     ['/efs.config.json', JSON.stringify(config, null, 2)],
@@ -321,6 +341,7 @@ async function start(
     rpcUrl: chain.rpcUrl,
     chainId: chain.chainId,
     startedAt: new Date().toISOString(),
+    ...(ipfsGateways.length ? { ipfsGateways } : {}),
   };
   writeFileSync(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`);
 
@@ -353,7 +374,10 @@ async function start(
       'Seeding the Humanode library: the poll contracts, both editors, the themes and the votes…',
     );
     try {
-      humanode = await seedHumanode(chain, (l) => `${uiUrl}#${id.chainId}/${l}`, countChain);
+      humanode = await seedHumanode(chain, (l) => `${uiUrl}#${id.chainId}/${l}`, countChain, {
+        gateways: ipfsGateways,
+        say: (line) => console.log(line),
+      });
       // The app opens on /humanode/ (efs.config.json home), read through the site's lens list
       // (both editors); the Deployer is this site's default OS maintainer.
       const site = config as {

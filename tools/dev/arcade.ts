@@ -18,9 +18,16 @@
 import { resolve } from 'node:path';
 
 import { curatorName, loadSeed } from '../seed/content.ts';
-import { anvilFinality, type CuratorSetup, runSeed } from '../seed/engine.ts';
+import {
+  anvilFinality,
+  type CuratorSetup,
+  readBackThrough,
+  runSeed,
+  SeedStop,
+} from '../seed/engine.ts';
 import { memoryProgress } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
+import { chooseExternals } from './ipfs-gateways.ts';
 import type { Persona } from './personas.ts';
 
 /** The editors' display names: fictional by default. */
@@ -161,6 +168,11 @@ export interface LocalCountChain {
  * editors, deploying the poll contracts if it has a poll. With `countChain`, its polls are counted
  * on that second local chain (their contracts and votes go there; anvil's same unlocked accounts).
  * Returns each step's object id: a folder's directory or a file's subject.
+ *
+ * A pack's external (IPFS) steps go only through `ipfs.gateways`, and only those the gateways serve
+ * now (ipfs-gateways.ts chooseExternals): with none given, none is seeded and `ipfs.say` says so.
+ * A step the engine still refuses (its read-back failed at the step) is left out, said, and the
+ * rest go on.
  */
 export async function seedPack(
   chain: Chain,
@@ -168,12 +180,18 @@ export async function seedPack(
   countChain?: LocalCountChain,
   /** The curators' names in the pack's text (`demo:humanode` passes its editors' persona names). */
   names: ArcadeNames = DEFAULT_NAMES,
+  ipfs: { readonly gateways: readonly string[]; readonly say: (line: string) => void } = {
+    gateways: [],
+    say: (line) => console.log(line),
+  },
 ): Promise<Record<string, string>> {
-  const [{ POLL_ARTIFACTS }, { memoryJournal }, { loadWordFold }] = await Promise.all([
-    import('../seed/poll/contracts.ts'),
-    import('@efs/sdk/actions'),
-    import('@efs/sdk'),
-  ]);
+  const [{ POLL_ARTIFACTS }, { memoryJournal }, { loadWordFold, createEfs }, { checkRetrieval }] =
+    await Promise.all([
+      import('../seed/poll/contracts.ts'),
+      import('@efs/sdk/actions'),
+      import('@efs/sdk'),
+      import('@efs/sdk/files'),
+    ]);
   // A non-ASCII path word is folded as the seed is read (content.ts): the fold first.
   await loadWordFold();
   const rpc = rpcTo(chain.rpcUrl);
@@ -207,28 +225,61 @@ export async function seedPack(
       wallet,
     };
   };
-  const { outputs } = await runSeed({
-    rpcUrl: chain.rpcUrl,
-    deployment: chain.deployment,
-    seed: loadSeed(dir, names),
-    curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
-    progress: memoryProgress(),
-    localChain: true,
-    // A step is done only when final: on these anvils, the blocks for it are mined on the spot.
-    finalityNudge: anvilFinality(...(countRpc ? [rpc, countRpc] : [rpc])),
-    finalityPollMs: 50,
-    ...(countChain && countRpc
-      ? {
-          countChain: {
-            ...countChain,
-            wallets: {
-              a: anvilWallet(countRpc, chain.accounts.unlocked[EDITOR_A]?.toLowerCase() ?? ''),
-              b: anvilWallet(countRpc, chain.accounts.unlocked[EDITOR_B]?.toLowerCase() ?? ''),
+  const loaded = loadSeed(dir, names);
+  const chosen = await chooseExternals(
+    loaded,
+    ipfs.gateways,
+    readBackThrough(
+      checkRetrieval as never,
+      ipfs.gateways.length
+        ? createEfs({
+            rpcs: [chain.rpcUrl],
+            deployment: chain.deployment as never,
+            gateways: { ipfs: [...ipfs.gateways], allowSchemes: ['ipfs'] },
+          })
+        : undefined,
+    ),
+  );
+  for (const line of chosen.lines) ipfs.say(line);
+  let seed = chosen.seed;
+  const progress = memoryProgress();
+  const run = (s: typeof seed) =>
+    runSeed({
+      rpcUrl: chain.rpcUrl,
+      deployment: chain.deployment,
+      seed: s,
+      ...(ipfs.gateways.length ? { ipfsGateways: ipfs.gateways } : {}),
+      curators: { a: curator(EDITOR_A), b: curator(EDITOR_B) },
+      progress,
+      localChain: true,
+      // A step is done only when final: on these anvils, the blocks for it are mined on the spot.
+      finalityNudge: anvilFinality(...(countRpc ? [rpc, countRpc] : [rpc])),
+      finalityPollMs: 50,
+      ...(countChain && countRpc
+        ? {
+            countChain: {
+              ...countChain,
+              wallets: {
+                a: anvilWallet(countRpc, chain.accounts.unlocked[EDITOR_A]?.toLowerCase() ?? ''),
+                b: anvilWallet(countRpc, chain.accounts.unlocked[EDITOR_B]?.toLowerCase() ?? ''),
+              },
             },
-          },
-        }
-      : {}),
-  });
+          }
+        : {}),
+    });
+  let outputs: Awaited<ReturnType<typeof run>>['outputs'];
+  for (;;) {
+    try {
+      outputs = (await run(seed)).outputs;
+      break;
+    } catch (e) {
+      // The engine stopped at an external step (its read-back failed there): leave it out, go on.
+      const next = seed.steps.find((s) => progress.get(s.id)?.state !== 'done');
+      if (!(e instanceof SeedStop) || next?.do !== 'external') throw e;
+      ipfs.say(`IPFS picture ${next.name} refused: ${e.message}`);
+      seed = { ...seed, steps: seed.steps.filter((s) => s.id !== next.id) };
+    }
+  }
   const ids: Record<string, string> = {};
   for (const [id, o] of outputs) {
     if (o.kind === 'folder')
