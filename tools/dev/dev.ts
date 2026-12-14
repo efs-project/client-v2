@@ -48,6 +48,7 @@ import {
 } from './humanode.ts';
 import { devIdentity } from './identity.ts';
 import { ipfsGatewayConfig, ipfsGatewaysFrom } from './ipfs-gateways.ts';
+import { errorText } from './keep-up.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
 import { type Persona, readyPersonas } from './personas.ts';
 import { startBlockTicker } from './ticker.ts';
@@ -407,7 +408,7 @@ async function start(
     await chain.stop().catch((error: unknown) => console.error('the chain did not stop', error));
     await server.close().catch(() => undefined);
     if (readState()?.pid === process.pid) rmSync(STATE_FILE, { force: true });
-    // A failure on the way (the demo's seed) has set exitCode already.
+    // A seed's failure never comes here: the chain and the app stay up (leaveOut).
     process.exit();
   };
   // Ctrl-C, dev:stop, and a closed terminal all stop the chain with the app. Vite installs its
@@ -417,6 +418,14 @@ async function start(
     process.on(signal, () => void shutdown());
   }
 
+  // A seed that fails never stops the chain or the app (keep-up.ts): what it left out, and why,
+  // is said now and again after the links.
+  const leftOut: string[] = [];
+  const leaveOut = (what: string, error: unknown) => {
+    const line = `${what} was left out: ${errorText(error)}`;
+    leftOut.push(line);
+    console.error(`${line}\nThe chain and the app stay up with what was seeded.`);
+  };
   let links: DemoLinks | undefined;
   let arcade: ArcadeLinks | undefined;
   let gameLinks: GameLinks | undefined;
@@ -472,12 +481,7 @@ async function start(
         ),
       );
     } catch (error) {
-      console.error(
-        'The Humanode library could not be seeded:',
-        error instanceof Error ? error.message : error,
-      );
-      process.exitCode = 1;
-      await shutdown();
+      leaveOut('The Humanode library', error);
     }
   }
   if (demo === 'arcade') {
@@ -485,12 +489,7 @@ async function start(
     try {
       arcade = await seedArcade(chain, (l) => `${uiUrl}#${id.chainId}/${l}`, names);
     } catch (error) {
-      console.error(
-        'The arcade rehearsal could not be seeded:',
-        error instanceof Error ? error.message : error,
-      );
-      process.exitCode = 1;
-      await shutdown();
+      leaveOut('The arcade rehearsal', error);
     }
   }
   if (demo === 'demo') {
@@ -498,12 +497,7 @@ async function start(
     try {
       links = await seedDemo(chain, (l) => `${uiUrl}#${id.chainId}/${l}`);
     } catch (error) {
-      console.error(
-        'The demo could not be seeded:',
-        error instanceof Error ? error.message : error,
-      );
-      process.exitCode = 1;
-      await shutdown();
+      leaveOut('The demo', error);
     }
   }
 
@@ -512,12 +506,7 @@ async function start(
     try {
       gameLinks = await seedGames(chain, (l) => `${uiUrl}#${id.chainId}/${l}`);
     } catch (error) {
-      console.error(
-        'The games could not be seeded:',
-        error instanceof Error ? error.message : error,
-      );
-      process.exitCode = 1;
-      await shutdown();
+      leaveOut('The games', error);
     }
   }
 
@@ -562,6 +551,10 @@ pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (arcade) console.log(arcadeText(arcade, names));
   if (gameLinks) console.log(gamesText(gameLinks));
   if (humanode) console.log(humanodeText(humanode, uiUrl));
+  if (leftOut.length)
+    console.log(
+      `\nLeft out of this run (the rest is seeded):\n${leftOut.map((l) => `  ${l}`).join('\n')}`,
+    );
   if (humanode && countChain)
     console.log(`
 Two chains: the poll is counted on a second local anvil standing in for Humanode mainnet
