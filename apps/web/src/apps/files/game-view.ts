@@ -346,7 +346,7 @@ export class GamePlayerView {
 
   /**
    * What stays off the page, one press away and before the frame in tab order (it holds the
-   * keyboard way out, WCAG 2.1.2): what the file can't see, what never to type into it, the network,
+   * keyboard way out, WCAG 2.1.2): what EFS doesn't share with the file, what never to type into it, the network,
    * progress, the keys. wa-button drops aria-label, so its name is hidden text inside.
    */
   #help(t: Translator['t']) {
