@@ -38,7 +38,13 @@ import {
 } from './arcade.ts';
 import { localCountChainId, startLocalCountChain } from './count-chain.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
-import { type HumanodeLinks, humanodeNetwork, humanodePersonas, seedHumanode } from './humanode.ts';
+import {
+  type HumanodeLinks,
+  humanodeNetwork,
+  humanodePersonas,
+  STARTER_GAMES_FLAG,
+  seedHumanode,
+} from './humanode.ts';
 import { devIdentity } from './identity.ts';
 import { ipfsGatewayConfig, ipfsGatewaysFrom } from './ipfs-gateways.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
@@ -406,10 +412,13 @@ async function start(
       'Seeding the Humanode library: the poll contracts, both editors, the themes and the votes…',
     );
     try {
-      humanode = await seedHumanode(chain, (l) => `${uiUrl}#${id.chainId}/${l}`, countChain, {
-        gateways: ipfsGateways,
-        say: (line) => console.log(line),
-      });
+      humanode = await seedHumanode(
+        chain,
+        (l) => `${uiUrl}#${id.chainId}/${l}`,
+        countChain,
+        { gateways: ipfsGateways, say: (line) => console.log(line) },
+        process.argv.includes(STARTER_GAMES_FLAG),
+      );
       files.set(SIMULATED_FLAGS_MODULE, simulatedFlagsModule(humanode.simulatedFlags));
       // The app opens on /humanode/ (efs.config.json home), read through the site's lens list
       // (both editors); the Deployer is this site's default OS maintainer.

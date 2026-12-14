@@ -6,6 +6,8 @@ import {
   IPFS_GATEWAY_ENV,
   ipfsGatewayConfig,
   ipfsGatewaysFrom,
+  LEDGER_TEXT_MAX,
+  markdownOnLedgerWithoutGateway,
 } from './ipfs-gateways.ts';
 
 const jpeg = (n: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, n]);
@@ -106,5 +108,61 @@ describe('which IPFS pictures the launcher seeds', () => {
   it('a pack with no external step is handed over as it is', async () => {
     const plain = { ...seed, steps: seed.steps.filter((s) => s.do !== 'external') };
     expect(await chooseExternals(plain, [], vi.fn())).toEqual({ seed: plain, lines: [] });
+  });
+});
+
+describe('the starter shelf on a local chain with no gateway: Markdown on the ledger', () => {
+  const small = new TextEncoder().encode('# Small\n\nhttps://example.org/\n');
+  const big = new TextEncoder().encode(`# Big\n\n${'x'.repeat(LEDGER_TEXT_MAX)}\n`);
+  const files: Record<string, Uint8Array> = { 's.md': small, 'b.md': big, 'x.jpg': jpeg(1) };
+  const md = (id: string, file: string, bytes: Uint8Array, mediaType = 'text/markdown') => ({
+    id,
+    by: 'a',
+    do: 'external',
+    in: 'shelf',
+    name: file,
+    mediaType,
+    file,
+    locator: `ipfs://${cidOf(bytes)}`,
+  });
+  const shelf = parseSeed(
+    {
+      schema: 'efs-seed/1',
+      curators: { a: { name: 'One' }, b: { name: 'Two' } },
+      steps: [
+        { id: 'shelf', by: 'a', do: 'path', words: ['shelf'] },
+        md('s', 's.md', small),
+        md('b', 'b.md', big),
+        md('x', 'x.jpg', files['x.jpg'] as Uint8Array, 'image/jpeg'),
+      ],
+    },
+    (f) => {
+      const b = files[f];
+      if (!b) throw new Error(`${f}: not found`);
+      return Buffer.from(b).toString('base64');
+    },
+  );
+
+  it('puts Markdown up to 16 KiB on the ledger, the same bytes, and names what it skipped', () => {
+    const { seed: s, lines } = markdownOnLedgerWithoutGateway(shelf, []);
+    expect(s.steps.map((x) => `${x.id}:${x.do}`)).toEqual(['shelf:path', 's:file', 'x:external']);
+    const moved = s.steps[1];
+    expect(moved?.do === 'file' && new TextEncoder().encode(moved.text)).toEqual(small);
+    expect(lines).toEqual([
+      '1 Markdown files put on the ledger instead of IPFS: no gateway given (--ipfs-gateway). Local chain only.',
+      '1 Markdown files over 16 KiB skipped (IPFS only, no gateway given): b.md.',
+    ]);
+  });
+
+  it('with a gateway, changes nothing: every file is read back from IPFS', () => {
+    expect(markdownOnLedgerWithoutGateway(shelf, ['https://a.example'])).toEqual({
+      seed: shelf,
+      lines: [],
+    });
+  });
+
+  it('then leaves the pictures to chooseExternals, which says "files" when a pack mixes types', async () => {
+    const { lines } = await chooseExternals(shelf, [], vi.fn());
+    expect(lines[0]).toMatch(/^3 IPFS files skipped/);
   });
 });

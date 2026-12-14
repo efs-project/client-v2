@@ -27,7 +27,7 @@ import {
 } from '../seed/engine.ts';
 import { memoryProgress } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
-import { chooseExternals } from './ipfs-gateways.ts';
+import { chooseExternals, markdownOnLedgerWithoutGateway } from './ipfs-gateways.ts';
 import type { Persona } from './personas.ts';
 
 /** The editors' display names: fictional by default. */
@@ -185,6 +185,11 @@ export async function seedPack(
     gateways: [],
     say: (line) => console.log(line),
   },
+  /**
+   * With no gateway, put the pack's external Markdown of up to 16 KiB on the ledger instead
+   * (markdownOnLedgerWithoutGateway): a launcher choice on these local chains only.
+   */
+  opts: { readonly markdownOnLedger?: boolean } = {},
 ): Promise<Record<string, string>> {
   const [{ POLL_ARTIFACTS }, { memoryJournal }, { loadWordFold, createEfs }, { checkRetrieval }] =
     await Promise.all([
@@ -226,7 +231,12 @@ export async function seedPack(
       wallet,
     };
   };
-  const loaded = loadSeed(dir, names);
+  let loaded = loadSeed(dir, names);
+  if (opts.markdownOnLedger) {
+    const moved = markdownOnLedgerWithoutGateway(loaded, ipfs.gateways);
+    for (const line of moved.lines) ipfs.say(line);
+    loaded = moved.seed;
+  }
   const chosen = await chooseExternals(
     loaded,
     ipfs.gateways,

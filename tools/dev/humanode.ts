@@ -42,6 +42,11 @@ export const HUMANODE_CONTENT = resolve(
 
 /** The local demo's gallery pack (beside HUMANODE_CONTENT), seeded after the library marks. */
 export const HUMANODE_GALLERY = 'humanode-gallery';
+/** The starter shelf (shelf-import.ts): the root's front page and its shelves, seeded last. */
+export const STARTER_SHELF = 'starter-shelf';
+/** The starter games: seeded only with --starter-games. */
+export const STARTER_GAMES = 'starter-games';
+export const STARTER_GAMES_FLAG = '--starter-games';
 
 /** Anvil's accounts: the deployer and the seed's curators (seedPack). */
 export const DEPLOYER = 0;
@@ -285,6 +290,8 @@ export async function seedHumanode(
    * where the launcher's lines go. None: they are skipped, saying so (ipfs-gateways.ts).
    */
   ipfs?: { readonly gateways: readonly string[]; readonly say: (line: string) => void },
+  /** Seed the starter games too (--starter-games; off by default). */
+  starterGames = false,
 ): Promise<HumanodeLinks> {
   const ids = await seedPack(chain, HUMANODE_CONTENT, countChain, HUMANODE_NAMES);
   // Then the library-marks pack, on the files chain only: each curator shows /humanode/ and the
@@ -306,6 +313,29 @@ export async function seedHumanode(
     HUMANODE_NAMES,
     ipfs,
   );
+  // Then the starter shelf, on the files chain only: the shared root's README.md and the
+  // /cypherpunk/, /history/ and /media/ shelves, all on IPFS (shelf-import.ts). With no gateway
+  // its Markdown of up to 16 KiB goes on the ledger instead, saying what it skipped. The games,
+  // only when asked for. This launcher only: no e2e test seeds them.
+  await seedPack(
+    chain,
+    resolve(HUMANODE_CONTENT, '..', STARTER_SHELF),
+    undefined,
+    HUMANODE_NAMES,
+    ipfs,
+    { markdownOnLedger: true },
+  );
+  if (starterGames)
+    await seedPack(
+      chain,
+      resolve(HUMANODE_CONTENT, '..', STARTER_GAMES),
+      undefined,
+      HUMANODE_NAMES,
+      ipfs,
+      {
+        markdownOnLedger: true,
+      },
+    );
   const [{ createEfs, link }, bio, { allowInTestGate }] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/integrations/biomapper'),

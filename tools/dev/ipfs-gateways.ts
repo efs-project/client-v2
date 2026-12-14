@@ -63,6 +63,8 @@ export async function chooseExternals(
   if (ext.length === 0) return { seed, lines: [] };
   const lines: string[] = [];
   const drop = new Set<string>();
+  // Pictures say "pictures" (the gallery's lines); a pack with other files says "files".
+  const what = ext.every((s) => s.mediaType.startsWith('image/')) ? 'picture' : 'file';
   if (origins.length === 0) {
     for (const s of ext) drop.add(s.id);
     const folders = new Set(ext.map((s) => s.in));
@@ -70,7 +72,7 @@ export async function chooseExternals(
       (s) => s.do === 'file' && folders.has(s.in) && s.mediaType.startsWith('image/'),
     ).length;
     lines.push(
-      `${ext.length} IPFS pictures skipped: not pinned / no gateway given (${IPFS_GATEWAY_FLAG}). The folder shows its ${onChain} on-chain pictures only.`,
+      `${ext.length} IPFS ${what}s skipped: not pinned / no gateway given (${IPFS_GATEWAY_FLAG}). The folder shows its ${onChain} on-chain pictures only.`,
     );
   } else
     for (const s of ext) {
@@ -78,11 +80,65 @@ export async function chooseExternals(
       if (r.status === 'VERIFIED') continue;
       drop.add(s.id);
       lines.push(
-        `IPFS picture ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${r.status}).`,
+        `IPFS ${what} ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${r.status}).`,
       );
     }
   return {
     seed: { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) },
     lines,
   };
+}
+
+/** The largest text a file step carries on the ledger: content.ts's MAX_TEXT (16 KiB). */
+export const LEDGER_TEXT_MAX = 16 * 1024;
+
+/**
+ * A launcher choice for local chains only (never seed:network): with no gateway given, a pack's
+ * external Markdown of up to LEDGER_TEXT_MAX bytes is put on the ledger instead, as a file step
+ * with the same bytes, so the shelf still reads; larger Markdown is left out, named. With a
+ * gateway, the pack is unchanged (chooseExternals reads each file back). Pictures and other
+ * external files are left to chooseExternals.
+ */
+export function markdownOnLedgerWithoutGateway(
+  seed: Seed,
+  origins: readonly string[],
+): { readonly seed: Seed; readonly lines: readonly string[] } {
+  if (origins.length > 0) return { seed, lines: [] };
+  const md = seed.steps.filter(
+    (s): s is ExternalStep => s.do === 'external' && s.mediaType === 'text/markdown',
+  );
+  if (md.length === 0) return { seed, lines: [] };
+  const big: string[] = [];
+  let moved = 0;
+  const steps = seed.steps.flatMap((s): Step[] => {
+    if (s.do !== 'external' || s.mediaType !== 'text/markdown') return [s];
+    const bytes = seed.external.get(s.id);
+    if (!bytes) throw new Error(`launcher: no bytes for ${s.id}`);
+    if (bytes.length > LEDGER_TEXT_MAX) {
+      big.push(s.name);
+      return [];
+    }
+    moved++;
+    // content.ts refused a placeholder in external text, so these bytes are published as they are.
+    return [
+      {
+        id: s.id,
+        by: s.by,
+        do: 'file',
+        in: s.in,
+        name: s.name,
+        text: new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+        mediaType: 'text/markdown',
+      },
+    ];
+  });
+  const lines = [
+    `${moved} Markdown files put on the ledger instead of IPFS: no gateway given (${IPFS_GATEWAY_FLAG}). Local chain only.`,
+    ...(big.length
+      ? [
+          `${big.length} Markdown files over ${LEDGER_TEXT_MAX / 1024} KiB skipped (IPFS only, no gateway given): ${big.join(', ')}.`,
+        ]
+      : []),
+  ];
+  return { seed: { ...seed, steps }, lines };
 }
