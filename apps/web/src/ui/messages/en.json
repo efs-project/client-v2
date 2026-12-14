@@ -40,6 +40,7 @@
   "outcome.pin.verified": "Connected to the expected EFS deployment.",
   "outcome.pin.mismatch": "This network doesn't have the expected EFS contracts. Nothing will be read from it.",
   "outcome.pin.unknown": "Couldn't check the EFS deployment on this network right now.",
+  "help.about": "About {$thing}",
   "shell.skipLink": "Skip to main content",
   "shell.title.place": "{$name} · EFS",
   "shell.title.bare": "EFS",
