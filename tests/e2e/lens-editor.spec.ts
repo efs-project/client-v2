@@ -17,7 +17,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink } from './edit-support.ts';
-import { entries, openRootAsGuest, row } from './folder-support.ts';
+import { entries, fixtureAtRoot, openRootAsGuest, row } from './folder-support.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -119,6 +119,7 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     'client-lens-editor',
     "The fixture's seed only. A guest edits their view: adds #6 and #5, moves #5 up twice by keyboard, removes #6, saves, then resets to this site's view.",
   );
+  await fixtureAtRoot(chain);
   try {
     await page.setViewportSize({ width: 1440, height: 800 });
     await open(page, chain, './#/');

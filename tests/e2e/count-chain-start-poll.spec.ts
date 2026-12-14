@@ -16,7 +16,15 @@ import { TEST_SCOPE } from '../../tools/seed/engine.ts';
 import { allowInTestGate, pollContracts } from '../../tools/seed/poll/contracts.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save } from './edit-support.ts';
-import { dialog, OPEN, row, selectedPoll, send, startPollForm } from './folder-support.ts';
+import {
+  dialog,
+  fixtureAtRoot,
+  OPEN,
+  row,
+  selectedPoll,
+  send,
+  startPollForm,
+} from './folder-support.ts';
 import { choose, press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -68,6 +76,7 @@ test('two chains: Start a poll offers the count network TEST gate, saves on the 
     'client-count-chain-start-poll',
     'Satoshi (a dev account) starts a poll at the realm root counted on a second local chain, then votes in it there.',
   );
+  await fixtureAtRoot(chain);
   let counts: LocalCountChainRun | undefined;
   try {
     counts = await startLocalCountChain({ chainId: CHAIN_IDS.first, ttlSeconds: 600 });

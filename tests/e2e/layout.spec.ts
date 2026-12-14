@@ -1,6 +1,7 @@
 import { link } from '@efs/sdk';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { testChain } from './chain.ts';
+import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
+import { fixtureAtRoot } from './folder-support.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -171,6 +172,7 @@ test('narrow panes switch by tab and keep each view mounted; a pane with nothing
   // The realm root, replayed: a folder with no front page and nothing selected. The Wiki is
   // always there (James, 2026-12-12), one quiet line; nothing to show as the Selected item.
   const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
+  opened.push(chain);
   await chain.attach(page);
   await serveConfig(page);
   await serveDeployment(page, chain.deployment);
@@ -255,6 +257,8 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
   // 214 px. Sort and Kind took focus just under the stack's edge, where every engine counted them
   // as in view and left them hidden. The List/Icons switch (one tab stop) comes first, going up.
   const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
+  opened.push(chain);
+  await fixtureAtRoot(chain);
   await page.setViewportSize({ width: 320, height: 568 });
   await chain.attach(page);
   await serveConfig(page);
@@ -336,11 +340,24 @@ const frames = (page: Page) =>
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
 
+/**
+ * The chains these boots open, stopped after each test when live: each is an anvil of its own, and
+ * one left running holds a port of the run's range. Live only: these boots borrow the folders
+ * list's transcript, so finishing would check (replay) or overwrite (record) that whole case.
+ */
+const opened: TestChain[] = [];
+test.afterEach(async () => {
+  const live = opened.splice(0);
+  if (CHAIN_MODE === 'live') for (const chain of live) await chain.finish();
+});
+
 /** A fresh boot: a guest with nothing set up, or the realm root's listing (replayed). */
 const BOOTS: Record<string, (page: Page) => Promise<void>> = {
   guest: async () => {},
   listing: async (page) => {
     const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
+    opened.push(chain);
+    await fixtureAtRoot(chain);
     await chain.attach(page);
     await serveConfig(page);
     await serveDeployment(page, chain.deployment);

@@ -73,7 +73,7 @@ const axe = async (page: Page) => {
 
 /** What overflows sideways in the folder dialog (its panel, footer, regions and buttons), if anything. */
 const overflow = (page: Page) =>
-  page.locator('wa-dialog.efs-folder-save').evaluate((d) => {
+  page.locator('efs-files-listing wa-dialog.efs-folder-save').evaluate((d) => {
     const parts = ['dialog', 'body', 'footer'].map((p) =>
       d.shadowRoot?.querySelector<HTMLElement>(`[part~="${p}"]`),
     );

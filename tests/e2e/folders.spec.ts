@@ -11,7 +11,7 @@ import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, objectLink, preview } from './edit-support.ts';
-import { frontTab, itemName, treeAsColumn, withDocs } from './folder-support.ts';
+import { fixtureAtRoot, frontTab, itemName, treeAsColumn, withDocs } from './folder-support.ts';
 import { pick, press } from './press.ts';
 import {
   booted,
@@ -506,6 +506,9 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     if (m.text().includes('Variable not available')) unfilled.push(m.text().split('\n')[0] ?? '');
   });
   try {
+    // First, as every case that borrows this transcript (layout, saves-no-shift) does: the
+    // fixture's files at the shared root, so a replayed first actAs #0 is the same write for all.
+    await fixtureAtRoot(chain);
     await withDocs(chain);
     await withNotes(chain);
     await open(page, chain, './');
