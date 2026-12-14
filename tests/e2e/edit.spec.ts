@@ -68,6 +68,12 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
     await expect(review).toContainText(
       "it's refused if what you're editing changes before it lands",
     );
+    // Another author's version: that the save is your own version is said on the page, not
+    // only in Details.
+    await expect(review.locator('.efs-review-own')).toHaveText(
+      'Saves as your own version; theirs stays as it is.',
+    );
+    await expect(review.locator('.efs-review-own')).toBeInViewport();
     // "Saved as" is named by what it shows (a short account), not a hidden padded principal.
     await expect(review.locator('.efs-facts [title]')).toHaveCount(0);
     // Before the wallet is asked: one line, inside the review's named region, says it is public

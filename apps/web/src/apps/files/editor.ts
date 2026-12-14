@@ -1014,6 +1014,14 @@ export class EfsFileEditor extends EfsElement {
           <dt>${t('review.size')}</dt>
           <dd>${fileSizeExact(r.size, t)}</dd>
         </dl>
+        ${
+          // Editing another author's version makes the writer's own: it changes what Send does,
+          // so it is said on the page, as in the new-version review (PM, 2026-12-14). Whether a
+          // change under it is refused stays in Details.
+          'guard' in r && r.guard !== 'own-head'
+            ? html`<p class="efs-review-own">${t('files.version.ownFact')}</p>`
+            : nothing
+        }
         ${publicLine(
           t,
           'file',
