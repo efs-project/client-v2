@@ -6,6 +6,9 @@ import { loadSeed, rawCidOf } from './content.ts';
 import {
   CLEARANCE,
   GAMES_PACK,
+  GAMES_POLL_LIVE_PACK,
+  GAMES_POLL_PACK,
+  GAMES_POLL_QUESTION,
   GAMES_STAGE_1_PACK,
   rewriteLinks,
   SHELF_PACK,
@@ -197,5 +200,40 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
     expect(CLEARANCE).toBe(
       'Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.',
     );
+  });
+});
+
+describe("/games/'s featured poll: its own generated packs (PM 2026-12-14)", () => {
+  const games = loadSeed(resolve(PACKS, GAMES_PACK));
+  const local = loadSeed(resolve(PACKS, GAMES_POLL_PACK));
+  const live = loadSeed(resolve(PACKS, GAMES_POLL_LIVE_PACK));
+  const html = games.steps.filter((s) => s.do === 'external' && s.mediaType === 'text/html');
+  it('leaves the games pack itself without a poll, so its stages run on any chain as they are', () => {
+    expect(games.steps.some((s) => s.do === 'poll' || s.do === 'vote')).toBe(false);
+  });
+  for (const [name, pack] of [
+    ['local', local],
+    ['live', live],
+  ] as const)
+    it(`${name}: every games step, then one poll at /games/ with every game a choice by title, no votes`, () => {
+      expect(pack.steps.slice(0, games.steps.length)).toEqual(games.steps);
+      const added = pack.steps.slice(games.steps.length);
+      expect(added).toHaveLength(1);
+      const poll = added[0];
+      if (poll?.do !== 'poll') throw new Error('not a poll');
+      expect(poll).toMatchObject({
+        id: 'g-featured-poll',
+        in: 'g-shelf',
+        name: 'featured.poll.json',
+        question: GAMES_POLL_QUESTION,
+      });
+      expect(poll.choices.map((c) => c.target)).toEqual(html.map((s) => s.id));
+      expect(poll.choices).toHaveLength(15);
+      expect(poll.choices[0]).toEqual({ label: 'Snake', target: 'g-snake-html' });
+    });
+  it('local is a TEST gate with no count chain (no count RPC); live is 5234 through Biomapper', () => {
+    expect(local.steps.at(-1)).toMatchObject({ gate: 'test' });
+    expect(local.steps.at(-1)).not.toHaveProperty('countedOn');
+    expect(live.steps.at(-1)).toMatchObject({ gate: 'biomapper', countedOn: 5234 });
   });
 });
