@@ -69,6 +69,67 @@ describe('import rules', () => {
 });
 
 /**
+ * "Last seen" (apps/files/last-seen.ts) is display only: what this browser last saw at a place,
+ * shown until read again. Only these modules may read it (the look, the Wiki, and the composition
+ * that wires them); a poll may only hand its counts to it (`import type`, a write-only callback).
+ * Nothing on a vote's or a save's path (poll-model.ts mayStillVote and pinnedCount,
+ * place-settings.ts placeStillSelects, the claim store, every plan) may import it at all.
+ */
+const LAST_SEEN_READERS = new Set([
+  'apps/files/entry.ts',
+  'apps/files/look.ts',
+  'apps/files/wiki.ts',
+  'apps/files/last-seen.ts',
+  'apps/files/last-seen-db.ts',
+  'apps/files/last-seen-service.ts',
+]);
+/** May name its types (to hand a count over), never read a record. */
+const LAST_SEEN_WRITE_ONLY = new Set(['apps/files/poll.ts', 'apps/files/governance.ts']);
+/** Only Settings' Forget, which deletes it unread. */
+const LAST_SEEN_FORGET = new Set(['shell/settings-panel.ts']);
+
+describe('last seen is display only', () => {
+  for (const file of sources()) {
+    const path = rel(file);
+    const code = readFileSync(file, 'utf8');
+    const imports = [
+      ...code.matchAll(
+        /\b(import|export)(\s+type)?\s[^'"`;]*?from\s*['"]([^'"]*last-seen[^'"]*)['"]/g,
+      ),
+      ...code.matchAll(/\bimport\(\s*['"]([^'"]*last-seen[^'"]*)['"]\s*\)/g),
+    ];
+    if (imports.length === 0 && !/lastSeen\??\.(record|primed)\b/.test(code)) continue;
+    it(`${path}: reads last seen only where it is shown`, () => {
+      if (LAST_SEEN_READERS.has(path)) return;
+      expect(code, `${path} reads a last-seen record`).not.toMatch(
+        /lastSeen\??\.(record|primed)\b/,
+      );
+      for (const m of imports) {
+        const spec = (m[3] ?? m[1]) as string;
+        if (LAST_SEEN_FORGET.has(path)) {
+          expect(spec, `${path} may only forget`).toMatch(/platform\/last-seen-forget\.ts$/);
+          continue;
+        }
+        expect(LAST_SEEN_WRITE_ONLY.has(path), `${path} imports ${spec}`).toBe(true);
+        expect(m[2], `${path} imports ${spec} for more than its types`).toBeDefined();
+      }
+    });
+  }
+
+  it('finds a send-path module that reads it, and one that imports its values', () => {
+    const reads = 'if (this.lastSeen?.record.get()) send();';
+    expect(/lastSeen\??\.(record|primed)\b/.test(reads)).toBe(true);
+    const value = "import { parseRecord } from './last-seen.ts';";
+    const m = [
+      ...value.matchAll(
+        /\b(import|export)(\s+type)?\s[^'"`;]*?from\s*['"]([^'"]*last-seen[^'"]*)['"]/g,
+      ),
+    ];
+    expect(m[0]?.[2]).toBeUndefined();
+  });
+});
+
+/**
  * SDK writers the client must not call yet (sdk-v2 3b5b6e4 pack note): planPublishRecords publishes
  * records of any Type, permanently, with no typed journal effect; the raw mark actions bypass the
  * planners' walk and review. Lift a name only when its slice lands. planNewFolder and planFolderMark

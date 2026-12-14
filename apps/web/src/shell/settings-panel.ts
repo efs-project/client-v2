@@ -2,6 +2,7 @@
 // shell (conserved System Chrome), not of any app. Every change goes through OsState's
 // compare-and-set save; the result is announced politely, never by a native dialog.
 
+import { forgetLastSeen } from '../platform/last-seen-forget.ts';
 import { CARRIERS, type Carrier, GATEWAY_LIST } from '../platform/settings/carriers.ts';
 import {
   COLOR_MODES,
@@ -124,6 +125,8 @@ export class EfsSettingsPanel extends EfsElement {
 
   #notice = state<MessageId | undefined>(undefined);
   #pending = state<Pending | undefined>(undefined);
+  /** "Forget what this browser remembers": what the last press did. */
+  #forgot = state<'forgotten' | 'failed' | undefined>(undefined);
   #release = state<ReleaseState>({ kind: 'idle' });
   #releaseAbort: AbortController | undefined;
 
@@ -562,6 +565,7 @@ export class EfsSettingsPanel extends EfsElement {
       </p>
       <p class="efs-quiet">${t('settings.data.perSite')}</p>
       ${info.sharedGateway ? nothing : html`<p class="efs-quiet efs-settings-wallet-kept">${t('settings.data.wallet')}</p>`}
+      ${info.sharedGateway ? nothing : this.#lastSeen(t)}
       <div class="wa-cluster wa-gap-xs">
         <wa-button size="s" @click=${() => this.#export()}
           ><span slot="start">${appIcon('download')}</span>${t('settings.data.export')}</wa-button
@@ -619,6 +623,31 @@ export class EfsSettingsPanel extends EfsElement {
           : nothing
       }
     </section>`;
+  }
+
+  /**
+   * What the File Browser remembers of places ("last seen", apps/files/last-seen.ts), and the one
+   * control that forgets it all. A cache: not part of the settings, so not exported or imported.
+   */
+  #lastSeen(t: Translator['t']) {
+    const forgot = this.#forgot.get();
+    return html`<div class="wa-stack wa-gap-xs efs-settings-last-seen">
+      <p class="efs-quiet">${t('settings.data.lastSeen')}</p>
+      <div>
+        <wa-button
+          size="s"
+          appearance="outlined"
+          @click=${async () => {
+            this.#forgot.set(undefined);
+            this.#forgot.set((await forgetLastSeen(globalThis.indexedDB)) ? 'forgotten' : 'failed');
+          }}
+          >${t('settings.data.lastSeen.forget')}</wa-button
+        >
+      </div>
+      <p class="efs-quiet efs-settings-last-seen-said" role="status">
+        ${forgot ? t(forgot === 'forgotten' ? 'settings.data.lastSeen.forgotten' : 'settings.data.lastSeen.failed') : nothing}
+      </p>
+    </div>`;
   }
 
   #about() {

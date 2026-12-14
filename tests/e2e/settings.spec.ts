@@ -194,6 +194,37 @@ test('settings export, reset and import round-trip', async ({ page }) => {
   await expect(rpcList(page)).toContainText('Socket');
 });
 
+test('Forget what this browser remembers deletes the last-seen store, and nothing else', async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await page.goto('./');
+  await booted(page);
+  // A store as the app writes it on a first visit (apps/files/last-seen-db.ts).
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('efs-last-seen', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('places');
+        open.onsuccess = () => {
+          open.result.close();
+          resolve();
+        };
+        open.onerror = () => reject(open.error);
+      }),
+  );
+  const names = () =>
+    page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).sort());
+  expect(await names()).toContain('efs-last-seen');
+  const others = (await names()).filter((n) => n !== 'efs-last-seen');
+  await openSettings(page);
+  await press(page.getByRole('button', { name: 'Forget what this browser remembers' }));
+  await expect(page.locator('efs-settings-panel')).toContainText(
+    'Forgotten. Places will load from the network next time.',
+  );
+  await expect.poll(names).toEqual(others);
+});
+
 test("an imported file says every part it won't keep, where and why, before anything is replaced", async ({
   page,
 }) => {

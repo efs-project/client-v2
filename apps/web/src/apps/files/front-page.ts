@@ -14,6 +14,7 @@
 //   wiki page, with no line, as with no poll.
 // - Plain view shows the wiki page.
 
+import type { ShownListing } from './folder-model.ts';
 import type { PlaceOutcome } from './governance.ts';
 import type { Block } from './markdown.ts';
 import type { PollWinner } from './poll-model.ts';
@@ -26,6 +27,8 @@ export type PageRead =
       readonly phase: 'shown';
       readonly blocks: readonly Block[];
       readonly truncated: boolean;
+      /** Its text, for "last seen" (last-seen.ts). */
+      readonly text?: string;
     }
   /** Read, but not shown: not present, not verified text, too large, or unreadable now. */
   | { readonly target: string; readonly phase: 'not-shown' };
@@ -106,4 +109,13 @@ export function frontPage(i: FrontPageInput): FrontPage {
   if (page.phase === 'not-shown') return { show: 'readme', why: 'page-unreadable', winner };
   const shown = { show: 'page', winner, blocks: page.blocks, truncated: page.truncated } as const;
   return outcome.stale ? { ...shown, stale: outcome.stale } : shown;
+}
+
+/**
+ * Whether the Wiki says the place couldn't be read: only once its read has failed (an SDK answer
+ * other than a page, or no answer at all). While it is still being read (`loading`, or nothing
+ * yet) there is no line: a failure said a moment before the page arrives is false.
+ */
+export function placeUnread(shown: ShownListing | undefined): boolean {
+  return shown !== undefined && shown.phase !== 'page' && shown.phase !== 'loading';
 }

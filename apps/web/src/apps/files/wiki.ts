@@ -44,8 +44,11 @@ import {
   holdLastPage,
   type PageRead,
   pageToRead,
+  placeUnread,
 } from './front-page.ts';
 import { type PlaceOutcome, pollIdentity } from './governance.ts';
+import type { LastSeenWiki } from './last-seen.ts';
+import type { LastSeen } from './last-seen-service.ts';
 import type { LookState } from './look.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
@@ -78,7 +81,13 @@ const loadReads = async (): Promise<PreviewReads> => {
 type Readme =
   | { readonly phase: 'none' }
   | { readonly phase: 'reading' }
-  | { readonly phase: 'shown'; readonly blocks: readonly Block[]; readonly truncated: boolean }
+  | {
+      readonly phase: 'shown';
+      readonly blocks: readonly Block[];
+      readonly truncated: boolean;
+      /** Its text, for "last seen" (last-seen.ts). */
+      readonly text: string;
+    }
   /** Found, but not shown: too large, not verified text, or not readable now. */
   | { readonly phase: 'not-shown'; readonly why: 'too-large' | 'not-text' | 'unavailable' };
 
@@ -133,6 +142,7 @@ export class EfsFilesWiki extends EfsElement {
     settings: { attribute: false },
     showPoll: { attribute: false },
     composer: { attribute: false },
+    lastSeen: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -154,8 +164,15 @@ export class EfsFilesWiki extends EfsElement {
   declare showPoll: ((decides: PollDecides, placeLink: string) => void) | undefined;
   /** "New text file"'s composer: "Write the wiki page" starts wiki.md with it. */
   declare composer: Composer | undefined;
+  /**
+   * What this browser last saw here (last-seen-service.ts): the page last shown in the wiki page's
+   * place, shown, labelled as last seen, until this visit's read replaces it.
+   */
+  declare lastSeen: LastSeen | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
+  /** The page last handed to "last seen", so the same page isn't written again. */
+  #remembered: string | undefined;
   /** "Write the front page" couldn't be started (a shared path's key couldn't be worked out). */
   #writeFailed = state(false);
   #loaded: string | undefined;
@@ -242,10 +259,105 @@ export class EfsFilesWiki extends EfsElement {
       this.#pageRun = run;
       queueMicrotask(() => this.#readPage(efs, won, run));
     });
+    // What the wiki page's place shows, once read here, handed to "last seen" for next time: the
+    // voted front page (a fresh, not stale, winner), or the wiki page where no poll chooses one.
+    effect(scope, () => {
+      const efs = verifiedEfs(this.host.reader.get());
+      const s = this.#page();
+      if (!efs || !s || !this.lastSeen) return;
+      const place = parentKey(s.folder);
+      const part = this.#seenPage(place, s);
+      if (!part) return;
+      const said = `${place}|${part.kind}|${part.target}|${part.text.length}`;
+      if (said === this.#remembered) return;
+      this.#remembered = said;
+      const folder = s.folder;
+      queueMicrotask(() => this.lastSeen?.remember(efs, folder, { kind: 'wiki', wiki: part }));
+    });
     scope.signal.addEventListener('abort', () => {
       this.#run?.abort();
       this.#pageRun?.abort();
     });
+  }
+
+  /** The page this visit has read for the wiki page's place, as "last seen" keeps it. */
+  #seenPage(place: string, s: Page): LastSeenWiki | undefined {
+    if (this.host.plainViews.get().has(place)) return undefined;
+    const front = this.#setting(place, 'front-page');
+    if (front?.status === 'poll') {
+      const o = front.outcome;
+      const read = this.#frontRead.get();
+      if (o?.phase !== 'won' || o.stale || read?.phase !== 'shown' || read.text === undefined)
+        return undefined;
+      if (read.target.toLowerCase() !== o.winner.target.toLowerCase()) return undefined;
+      return {
+        kind: 'front',
+        poll: pollIdentity(front.source.file.subject, front.source.author),
+        target: read.target,
+        text: read.text,
+        truncated: read.truncated,
+        seenAt: Date.now(),
+      };
+    }
+    if (front?.status !== 'none') return undefined;
+    const readme = this.#readme.get();
+    const row = wikiRow(s.rows);
+    if (readme.phase !== 'shown' || row?.target?.kind !== 'file') return undefined;
+    return {
+      kind: 'readme',
+      target: row.target.subject,
+      text: readme.text,
+      truncated: readme.truncated,
+      seenAt: Date.now(),
+    };
+  }
+
+  /**
+   * The page last seen in the wiki page's place, while this visit's read hasn't answered (or failed:
+   * `failed`), when it is this place's and the same page source: the same front-page poll, or the
+   * same wiki page file. `s` undefined: before the folder's page is read (the route's record).
+   */
+  #lastSeenPage(s: Page | undefined, want: 'front' | 'readme' | 'any'): LastSeenWiki | undefined {
+    const r = this.lastSeen?.record.get();
+    const w = r?.wiki;
+    if (!r || !w || (want !== 'any' && w.kind !== want)) return undefined;
+    if (!s) return w;
+    const place = parentKey(s.folder);
+    if (r.place !== place || this.host.plainViews.get().has(place)) return undefined;
+    if (w.kind === 'front') {
+      const front = this.#setting(place, 'front-page');
+      if (front?.status === 'reading') return w;
+      return front?.status === 'poll' &&
+        pollIdentity(front.source.file.subject, front.source.author) === w.poll
+        ? w
+        : undefined;
+    }
+    const row = wikiRow(s.rows);
+    return row?.target?.kind === 'file' &&
+      row.target.subject.toLowerCase() === w.target.toLowerCase()
+      ? w
+      : undefined;
+  }
+
+  /** A page last seen, through the wiki page's own Markdown path, labelled with when. */
+  #lastSeenBody(w: LastSeenWiki, failed: boolean) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const when = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(w.seenAt);
+    return html`<section
+      class="wa-stack wa-gap-s efs-readme efs-last-seen-page"
+      data-last-seen=${failed ? 'failed' : 'checking'}
+      aria-label=${t(w.kind === 'front' ? 'files.wiki.front.region' : 'files.overview.readme')}
+    >
+      <p class="efs-quiet efs-last-seen" role="status">
+        ${failed ? nothing : html`<wa-spinner></wa-spinner>`}
+        ${t(failed ? 'files.lastSeen.failed' : 'files.lastSeen.checking', { when })}
+      </p>
+      <div class="efs-readme-body" translate="no" dir="auto">${/* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(parseMarkdown(w.text), this.#resolve)}</div>
+      ${w.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
+    </section>`;
   }
 
   /**
@@ -318,6 +430,7 @@ export class EfsFilesWiki extends EfsElement {
                 phase: 'shown',
                 blocks: parseMarkdown(c.text),
                 truncated: c.truncated,
+                text: c.text,
               });
             else notShown();
           }
@@ -365,7 +478,12 @@ export class EfsFilesWiki extends EfsElement {
               const c = p.content;
               this.#readme.set(
                 c?.kind === 'text'
-                  ? { phase: 'shown', blocks: parseMarkdown(c.text), truncated: c.truncated }
+                  ? {
+                      phase: 'shown',
+                      blocks: parseMarkdown(c.text),
+                      truncated: c.truncated,
+                      text: c.text,
+                    }
                   : { phase: 'not-shown', why: c ? 'not-text' : 'unavailable' },
               );
             }
@@ -398,19 +516,38 @@ export class EfsFilesWiki extends EfsElement {
   override render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const notice = readerNotice(this, this.host, t);
+    // Still connecting (not a failure): the page last seen here stands in for "Connecting…".
+    const connecting =
+      this.host.reader.get().status === 'OPENING' || this.host.reader.get().status === 'PINNING';
+    const early =
+      notice && connecting && !notFolder(this.place?.get())
+        ? this.#lastSeenPage(undefined, 'any')
+        : undefined;
+    if (early)
+      return html`<efs-files-folder-view .content=${this.#lastSeenBody(early, false)}></efs-files-folder-view>`;
     if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
     const s = this.#page();
     if (!s) {
       // Always there at a place (James, 2026-12-12): where its read failed, one quiet line says
       // why. While the place is still read: nothing yet (no line a moment before the page).
-      const shown = this.shown.get();
-      const why = shown && shown.phase !== 'page' ? t('files.wiki.unread') : undefined;
-      return why ? html`<p class="efs-quiet efs-wiki-why" role="status">${why}</p>` : nothing;
+      const why = placeUnread(this.shown.get()) ? t('files.wiki.unread') : undefined;
+      if (why) return html`<p class="efs-quiet efs-wiki-why" role="status">${why}</p>`;
+      // The page last seen here, from the first paint, until the place is read.
+      const seen = notFolder(this.place?.get()) ? undefined : this.#lastSeenPage(undefined, 'any');
+      return seen
+        ? html`<efs-files-folder-view .content=${this.#lastSeenBody(seen, false)}></efs-files-folder-view>`
+        : nothing;
     }
     if (!wikiRow(s.rows)) {
       const front = this.#setting(parentKey(s.folder), 'front-page')?.status;
-      // Not known yet: nothing (no "no front page" a moment before a voted one).
-      if (front === 'reading' || front === undefined) return nothing;
+      // Not known yet: nothing (no "no front page" a moment before a voted one), or the front
+      // page last seen here.
+      if (front === 'reading' || front === undefined) {
+        const seen = this.#lastSeenPage(s, 'front');
+        return seen
+          ? html`<efs-files-folder-view .content=${this.#lastSeenBody(seen, false)}></efs-files-folder-view>`
+          : nothing;
+      }
       if (front !== 'poll') return this.#noFront(s);
     }
     const view = this.#view();
@@ -728,8 +865,21 @@ export class EfsFilesWiki extends EfsElement {
   /** The wiki page's place: the front page, a wait for it, or the wiki page itself. */
   #frontBody(s: Page, front: FrontPage | undefined) {
     const t = this.host.translator.t.bind(this.host.translator);
-    if (front?.show === 'waiting')
+    // Whether a poll chooses the front page isn't known yet: the page last seen here, either kind.
+    if (this.#setting(parentKey(s.folder), 'front-page')?.status === 'reading') {
+      const seen = this.#lastSeenPage(s, 'any');
+      if (seen) return this.#lastSeenBody(seen, false);
+    }
+    if (front?.show === 'waiting') {
+      const seen = this.#lastSeenPage(s, 'front');
+      if (seen) return this.#lastSeenBody(seen, false);
       return html`<p class="efs-quiet" role="status"><wa-spinner></wa-spinner> ${t('files.wiki.front.reading')}</p>`;
+    }
+    // The front-page poll couldn't be read just now: the page last seen here stays, said so.
+    if (front?.show === 'readme' && front.why === 'poll-unreadable') {
+      const seen = this.#lastSeenPage(s, 'front');
+      if (seen) return this.#lastSeenBody(seen, true);
+    }
     if (front?.show === 'page')
       return html`<section
         class="wa-stack wa-gap-s efs-readme efs-front-page"
@@ -781,6 +931,15 @@ export class EfsFilesWiki extends EfsElement {
         <div class="efs-readme-body" translate="no" dir="auto">${/* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(readme.blocks, this.#resolve)}</div>
         ${readme.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}
       </section>`;
+    }
+    // Not read yet on this visit, or unreadable just now: the wiki page last seen here, if any.
+    if (readme.phase === 'reading' || readme.phase === 'none') {
+      const seen = this.#lastSeenPage(s, 'readme');
+      if (seen) return this.#lastSeenBody(seen, false);
+    }
+    if (readme.phase === 'not-shown' && readme.why === 'unavailable') {
+      const seen = this.#lastSeenPage(s, 'readme');
+      if (seen) return this.#lastSeenBody(seen, true);
     }
     if (readme.phase === 'not-shown') {
       return html`<div class="wa-stack wa-gap-s">
