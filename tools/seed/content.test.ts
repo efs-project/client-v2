@@ -453,10 +453,10 @@ describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
   );
   const inGallery = (f: (typeof files)[number]) => paths.get(f.in) === 'humanode/gallery';
 
-  it("is Editor A's: the library's names, only paths, files and one mark", () => {
+  it("is Editor A's: the library's names, only paths, files (on chain or IPFS) and one mark", () => {
     expect(gallery.names).toEqual(library.names);
     expect(gallery.steps.every((s) => s.by === 'a')).toBe(true);
-    expect(new Set(gallery.steps.map((s) => s.do))).toEqual(new Set(['path', 'file', 'mark']));
+    for (const s of gallery.steps) expect(['path', 'file', 'external', 'mark']).toContain(s.do);
     expect(gallery.steps.filter((s) => s.do === 'mark')).toHaveLength(1);
   });
 
@@ -543,8 +543,11 @@ describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
 describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)", () => {
   const root = resolve(import.meta.dirname, 'content', 'humanode-gallery');
   const gallery = loadSeed(root);
-  const tp = gallery.steps.filter((s) => s.do === 'file' && s.id.startsWith('tp-'));
-  const onDisk = ['tiles', 'gallery', 'catacomb'].flatMap((sub) =>
+  const tp = gallery.steps.filter(
+    (s) => (s.do === 'file' || s.do === 'external') && s.id.startsWith('tp-'),
+  );
+  const external = gallery.steps.flatMap((s) => (s.do === 'external' ? [s] : []));
+  const onDisk = ['tiles', 'gallery', 'originals'].flatMap((sub) =>
     readdirSync(resolve(root, 'third-party', sub)).map((n) => `${sub}/${n}`),
   );
 
@@ -566,6 +569,32 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
       expect(cells[8], f).toMatch(/used on the EFS owner's decision of 2026-12-14 \|$/);
     }
     expect(sources).not.toMatch(/permission/i);
+  });
+
+  it('puts 15 pictures on IPFS, HumanodeCon V first: each in originals/, a CID of its bytes', () => {
+    expect(external).toHaveLength(15);
+    const inGallery = gallery.steps.filter(
+      (s) => (s.do === 'file' || s.do === 'external') && s.in === 'gallery',
+    );
+    expect(inGallery[0]?.id).toBe('tp-humanodecon-v');
+    for (const s of external) {
+      expect(s.file, s.id).toBe(`third-party/originals/${s.name}`);
+      expect(s.length, s.id).toBeLessThanOrEqual(MAX_EXTERNAL);
+      const bytes = readFileSync(resolve(root, s.file));
+      expect(s.locator, s.id).toBe(
+        `ipfs://${rawCidOf(createHash('sha256').update(bytes).digest())}`,
+      );
+    }
+  });
+
+  it('without its IPFS pictures, the gallery still shows its ten on-chain ones', () => {
+    const onChain = gallery.steps.filter(
+      (s) => s.do === 'file' && s.in === 'gallery' && s.mediaType.startsWith('image/'),
+    );
+    expect(onChain).toHaveLength(10);
+    // ...and the mark still comes after a file that registers the folder.
+    const ids = gallery.steps.filter((s) => s.do !== 'external').map((s) => s.id);
+    expect(ids.indexOf(onChain[0]?.id ?? '')).toBeLessThan(ids.indexOf('a-mark-gallery'));
   });
 
   it("keeps Catacomb Crawlers' game art in its own steps, last", () => {
