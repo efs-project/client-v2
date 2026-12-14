@@ -140,6 +140,38 @@ export function startsByItself(reduceMotion: boolean, stopped: boolean): boolean
   return !reduceMotion && !stopped;
 }
 
+/** What the person (or a dialog, for them) chose for a file: run it, or keep it stopped. */
+export interface GameChoice {
+  readonly key: string;
+  readonly run: boolean;
+  /** Stopped because a dialog or drawer opened: it stays stopped until Play, even read again. */
+  readonly byDialog?: boolean;
+}
+
+/**
+ * Whether file `key` runs now. A choice for it decides; with none it starts by itself, but never
+ * while a dialog or drawer is open (PM, 2026-12-14: nothing starts behind a review, whatever
+ * re-read lands under it).
+ */
+export function gameRuns(entry: {
+  readonly key: string;
+  readonly choice: GameChoice | undefined;
+  readonly reduceMotion: boolean;
+  readonly dialogOpen: boolean;
+}): boolean {
+  if (entry.choice?.key === entry.key) return entry.choice.run;
+  return !entry.dialogOpen && startsByItself(entry.reduceMotion, false);
+}
+
+/**
+ * The choice kept when the Preview reads a file again (the same file after a connect or an account
+ * change, or another file): a stop a dialog made holds until Play; any other choice goes, and the
+ * file starts by its own rule again. Kept by key, so another file is never held by it.
+ */
+export function choiceAfterReread(choice: GameChoice | undefined): GameChoice | undefined {
+  return choice?.byDialog && !choice.run ? choice : undefined;
+}
+
 /**
  * Whether a file's author is outside the reader's view (their own list, else the site's): the
  * Preview then says so, with the one caution that stays on the page. Unknown (no view yet, no

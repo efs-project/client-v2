@@ -97,8 +97,11 @@ own realm (`environment()` in `player.html`), and then writes the file with `doc
 - Stop sits outside the frame; the same control plays it again. It stops before any dialog or
   drawer opens (every send, review and wallet prompt is one): its frame leaves the DOM, and it
   stays stopped when the dialog closes, until Play. It also stops when its frame is hidden (another
-  pane tab in front) and when the Preview leaves the file. A new revision starts afresh, and so does
-  the same file read again (a connect reads it again). `tests/e2e/game.spec.ts`.
+  pane tab in front) and when the Preview leaves the file. Nothing starts by itself while a dialog
+  or drawer is open, and a file a dialog stopped stays stopped across a re-read of it (a connect, or
+  an account change in the wallet, which can land while a review is open) until Play
+  (`gameRuns`, `choiceAfterReread`). Otherwise a re-read, or a new revision, starts it afresh.
+  `tests/e2e/game.spec.ts`.
 - The frame is a 4:3 box up to 75% of the viewport's height, with a visible edge. It never
   resizes to its content: the file has no channel to say its size, by design.
 

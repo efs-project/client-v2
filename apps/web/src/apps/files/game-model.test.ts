@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   authorOutsideView,
+  choiceAfterReread,
   focusStays,
   GAME_MAX_BYTES,
   gameMessage,
   gameOf,
+  gameRuns,
   isHtmlDocument,
   isPlayerReady,
   PLAYER_SANDBOX,
@@ -179,5 +181,32 @@ describe("focus entering a file's frame", () => {
     play.cancel();
     expect(play.allows(frame)).toBe(false);
     expect(play.take(frame)).toBe(false);
+  });
+});
+
+describe('a file and the dialogs over it', () => {
+  const at = { key: 'a', reduceMotion: false, dialogOpen: false, choice: undefined };
+  it('starts by itself, but never while a dialog or drawer is open', () => {
+    expect(gameRuns(at)).toBe(true);
+    expect(gameRuns({ ...at, dialogOpen: true })).toBe(false);
+    expect(gameRuns({ ...at, reduceMotion: true })).toBe(false);
+  });
+  it('stopped by a dialog, then read again: still stopped, dialog or not, until Play', () => {
+    const stopped = { key: 'a', run: false, byDialog: true };
+    const kept = choiceAfterReread(stopped);
+    expect(kept).toEqual(stopped);
+    expect(gameRuns({ ...at, choice: kept })).toBe(false);
+    expect(gameRuns({ ...at, choice: kept, dialogOpen: true })).toBe(false);
+    // Play: the person's choice replaces it.
+    expect(gameRuns({ ...at, choice: { key: 'a', run: true } })).toBe(true);
+  });
+  it('another file is not held by it', () => {
+    const kept = choiceAfterReread({ key: 'a', run: false, byDialog: true });
+    expect(gameRuns({ ...at, key: 'b', choice: kept })).toBe(true);
+  });
+  it('any other choice goes on a re-read: the file starts by its own rule again', () => {
+    expect(choiceAfterReread({ key: 'a', run: false })).toBeUndefined();
+    expect(choiceAfterReread({ key: 'a', run: true })).toBeUndefined();
+    expect(choiceAfterReread(undefined)).toBeUndefined();
   });
 });

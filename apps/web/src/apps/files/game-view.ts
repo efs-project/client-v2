@@ -16,16 +16,18 @@ import { appIcon } from '../../ui/icons.ts';
 import { messageParts } from '../../ui/message-parts.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import {
+  choiceAfterReread,
   focusStays,
   GAME_MAX_BYTES,
+  type GameChoice,
   type GameRead,
   gameMessage,
+  gameRuns,
   isPlayerLooped,
   isPlayerReady,
   PLAYER_SANDBOX,
   type PlayerPlace,
   PlayFocus,
-  startsByItself,
 } from './game-model.ts';
 
 /** What the Preview shows an HTML file for: its version, and its name and author when known. */
@@ -46,7 +48,11 @@ let helpIds = 0;
 
 export class GamePlayerView {
   /** Stopped (by the person, a dialog or a hidden frame) or played, for one game; else its default. */
-  #choice = state<{ readonly key: string; readonly run: boolean } | undefined>(undefined);
+  #choice = state<GameChoice | undefined>(undefined);
+  /** The dialogs and drawers that said they were opening (wa-show) and haven't closed. */
+  #overlays = new Set<Element>();
+  /** Bumped when one closes: the view looks again (#overlayOpen). */
+  #overlaysChanged = state(0);
   #reduceMotion = state(false);
   /** The file the player stopped for reloading itself over and over, until it is played again. */
   #looped = state<string | undefined>(undefined);
@@ -132,18 +138,40 @@ export class GamePlayerView {
       keys,
     );
     // Before any dialog or drawer opens (its own wa-show, at capture, ahead of the dialog), and as
-    // a backstop any rendered already open: nothing a game draws sits beside a dialog.
+    // a backstop any rendered already open: nothing a game draws sits beside a dialog, and nothing
+    // starts by itself until every one has closed (a re-read can land under one at any time: a
+    // connect, or an account change in the wallet).
+    const overlay = (event: Event) => {
+      const at = event.composedPath()[0];
+      return at instanceof Element && (at.localName === 'wa-dialog' || at.localName === 'wa-drawer')
+        ? at
+        : undefined;
+    };
+    const changed = () => this.#overlaysChanged.set(this.#overlaysChanged.get() + 1);
     document.addEventListener(
       'wa-show',
       (event) => {
-        const name = (event.composedPath()[0] as Element | undefined)?.localName;
-        if (name === 'wa-dialog' || name === 'wa-drawer') this.#stopRunning();
+        const one = overlay(event);
+        if (!one) return;
+        this.#overlays.add(one);
+        this.#stopRunning(true);
+        changed();
+      },
+      { capture: true, signal: scope.signal },
+    );
+    document.addEventListener(
+      'wa-after-hide',
+      (event) => {
+        const one = overlay(event);
+        if (!one) return;
+        this.#overlays.delete(one);
+        changed();
       },
       { capture: true, signal: scope.signal },
     );
     const opened = new MutationObserver(() => {
       if (this.#running === undefined) return;
-      if (document.querySelector('wa-dialog[open], wa-drawer[open]')) this.#stopRunning();
+      if (document.querySelector('wa-dialog[open], wa-drawer[open]')) this.#stopRunning(true);
     });
     opened.observe(document.body, {
       subtree: true,
@@ -158,9 +186,28 @@ export class GamePlayerView {
     });
   }
 
-  /** Another file, or the same one read again: its game starts by its own rule again. */
+  /**
+   * Another file, or the same one read again: it starts by its own rule again, unless a dialog
+   * stopped it (that holds until Play; game-model.ts choiceAfterReread).
+   */
   reset(): void {
-    this.#choice.set(undefined);
+    this.#choice.set(choiceAfterReread(this.#choice.get()));
+  }
+
+  /**
+   * Whether a dialog or drawer is open now: one that said it was opening and is still open and on
+   * the page (a show another listener cancelled, or one removed, doesn't count), or one rendered
+   * open.
+   */
+  #overlayOpen(): boolean {
+    this.#overlaysChanged.get();
+    for (const one of this.#overlays) {
+      if (!one.isConnected || !(one as Element & { open?: boolean }).open)
+        this.#overlays.delete(one);
+    }
+    return (
+      this.#overlays.size > 0 || document.querySelector('wa-dialog[open], wa-drawer[open]') !== null
+    );
   }
 
   #cancelPlayFocus(): void {
@@ -168,9 +215,9 @@ export class GamePlayerView {
     this.#playFocus.cancel();
   }
 
-  #stopRunning(): void {
+  #stopRunning(byDialog = false): void {
     const key = this.#running;
-    if (key !== undefined) this.#choice.set({ key, run: false });
+    if (key !== undefined) this.#choice.set({ key, run: false, byDialog });
   }
 
   /**
@@ -272,7 +319,12 @@ export class GamePlayerView {
     }
     const choice = this.#choice.get();
     const reduce = this.#reduceMotion.get();
-    const running = choice?.key === key ? choice.run : startsByItself(reduce, false);
+    const running = gameRuns({
+      key,
+      choice,
+      reduceMotion: reduce,
+      dialogOpen: this.#overlayOpen(),
+    });
     this.#running = running ? key : undefined;
     const payload = { html: game.html, title: t('files.game.frameTitle') };
     // Someone else's text: the name in an isolate with its hidden code points shown, the author as

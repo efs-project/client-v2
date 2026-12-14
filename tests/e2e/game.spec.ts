@@ -153,7 +153,9 @@ test('opened by keyboard from the list, a file starts without the keyboard; a di
   }
 });
 
-test('opened by link, a file starts without the keyboard', async ({ page }) => {
+test('opened by link, a file starts without the keyboard; a connect under the wallet dialog reads it again and it stays stopped until Play', async ({
+  page,
+}) => {
   const chain = await testChain('client-game-link-open', 'game.html by anvil #0, by link.');
   try {
     await withGame(chain);
@@ -163,6 +165,21 @@ test('opened by link, a file starts without the keyboard', async ({ page }) => {
     await expect.poll(async () => (await game(page)).starts).toBe(1);
     chain.step('Open game.html by link: it starts');
     expect(await focused(page)).not.toMatch(/^iframe/);
+
+    // Connect with the file running: the wallet dialog stops it, and the connect reads the file
+    // again while the dialog is open. Nothing starts behind the dialog, and after it the file
+    // stays stopped until Play.
+    await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
+    const wallet = page.locator('wa-dialog.efs-wallet-dialog');
+    await expect(wallet).toContainText(/Your wallet is on .*Testnet/);
+    await expect(page.locator('iframe.efs-game-frame')).toHaveCount(0);
+    chain.step('Connect (the file read again under the wallet dialog): no frame');
+    await page.keyboard.press('Escape');
+    await expect(wallet).not.toHaveAttribute('open');
+    await expect(page.locator('efs-wallet wa-button.efs-wallet-button')).toBeFocused();
+    await expect(toggle(page)).toContainText('Play');
+    await expect(page.locator('iframe.efs-game-frame')).toHaveCount(0);
+    expect((await game(page)).starts).toBe(1);
   } finally {
     await chain.finish();
   }
