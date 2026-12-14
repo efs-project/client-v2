@@ -119,6 +119,7 @@ import { readFloorReset } from '../../shell/read-floor.ts';
 import { fileSize } from '../../ui/file-size.ts';
 import {
   featuredFile,
+  featuredReading,
   featuredRevision,
   featuredRow,
   RevisionFiles,
@@ -1784,7 +1785,14 @@ export class EfsFilesListing extends EfsElement {
       ${
         empty
           ? nothing
-          : html`${this.#sorter()}${this.#view().picks === 'unhomed' ? this.#filter() : nothing}${
+          : html`${
+              // The featured poll still being read: the Wiki's words for its own pending vote.
+              place && featuredReading(this.settings?.settingFor(parentKey(place), 'featured'))
+                ? html`<span class="efs-quiet efs-featured-reading" role="status"
+                    >${t('files.wiki.vote.reading')}</span
+                  >`
+                : nothing
+            }${this.#sorter()}${this.#view().picks === 'unhomed' ? this.#filter() : nothing}${
               this.#view().layout === 'rows' ? this.#layoutSwitch() : nothing
             }${
               // Only where something supplies flags (the local demo's simulated ones today): with

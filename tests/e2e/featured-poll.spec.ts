@@ -190,6 +190,8 @@ test('a vote reorders the folder: the leader listed first with its mark, which o
     await booted(page);
     await settled(page);
     await first(page, 'vortex.md');
+    // The poll is read: its cue ("Reading the vote…") is gone.
+    await expect(page.locator('efs-files-listing .efs-featured-reading')).toHaveCount(0);
     // One list item per file: the featured one moved, not copied.
     const names = (await listed(page)).map((n) => n.trim());
     expect(new Set(names).size).toBe(names.length);
