@@ -191,7 +191,6 @@ export class EfsFilesSubfolders extends EfsElement {
       <ul class="efs-entries" role="list">
         ${c.rows.map((row) => {
           const path = [...words, row.word];
-          const label = visible(wordParts(row.word), t);
           const mine = row.mine?.state === 'pinned' || row.mine?.state === 'walk';
           return html`<li class="efs-entry efs-subfolder" data-name=${row.word}>
             <button
@@ -206,7 +205,7 @@ export class EfsFilesSubfolders extends EfsElement {
               }}
             >
               ${appIcon('folder')}
-              <span class="efs-entry-name" translate="no" dir="auto">${label}</span>
+              <span class="efs-entry-name" translate="no" dir="auto">${visible(wordParts(row.word), t)}</span>
             </button>
             <span class="efs-entry-meta efs-quiet">
               ${
@@ -258,7 +257,9 @@ export class EfsFilesSubfolders extends EfsElement {
       }}
     >
       <wa-button slot="trigger" size="s" appearance="plain" class="efs-subfolder-actions"
-        >${appIcon('ellipsis', t('files.subfolders.actions', { name: word }))}</wa-button
+        >${appIcon('ellipsis')}<span class="wa-visually-hidden"
+          >${t('files.subfolders.actions', { name: word })}</span
+        ></wa-button
       >
       ${
         mine

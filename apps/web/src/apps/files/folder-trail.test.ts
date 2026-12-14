@@ -84,7 +84,6 @@ const atRoot = (text: string, author = ME) => ({
   name: { text, author, parent: { kind: 'root' as const } },
 });
 const opts = (over: object = {}) => ({
-  root: ROOT,
   reader: ME as never,
   lensFor: () => lens,
   signal: new AbortController().signal,
@@ -105,9 +104,8 @@ describe('walkTrail: the path above a folder opened by its link', () => {
       folder('x'),
       opts({ onLevel: (w: TrailWalk) => levels.push(names(w) ?? []) }),
     );
-    // A name at the SDK's shared root (RootRef): the walk ends there, as its own top, drawn with no
-    // link while `#/` still opens the seeded Directory (PM, 2026-12-13).
-    expect(walk?.top).toEqual({ kind: 'shared-root' });
+    // A name at the SDK's shared root (RootRef): the walk ends at the root, which `#/` opens.
+    expect(walk?.top).toEqual({ kind: 'root' });
     expect(names(walk)).toEqual(['Docs', 'Guides']);
     // The reader's own name needs no "named by"; another author's does. A partial scan isn't final.
     expect(walk?.folders[0]?.name).toEqual({ text: 'Docs', by: undefined, settled: false });
@@ -199,11 +197,12 @@ describe('walkTrail: the path above a folder opened by its link', () => {
     expect(names(thrown)).toEqual([null]);
   });
 
-  it("a name in the root view's folder (the seeded Directory) ends the walk at the root too", async () => {
-    const r = reads({ [id('x')]: inFolder('Guides', '0') });
+  it("a name in the deployment's seeded Directory walks on: that Directory isn't the shared root", async () => {
+    // Its own name unread: the walk ends unknown above it, never at the root.
+    const r = reads({ [id('x')]: inFolder('Guides', '0'), [ROOT]: {} });
     const walk = await walkTrail(r, efs, folder('x'), opts());
-    expect(r.asked).toEqual([id('x')]);
-    expect(walk?.top).toEqual({ kind: 'root' });
+    expect(r.asked).toEqual([id('x'), ROOT]);
+    expect(walk?.top).toEqual({ kind: 'unknown' });
   });
 
   it('an aborted walk resolves with nothing', async () => {
@@ -259,11 +258,6 @@ describe('rootSteps and followsDown: a root trail only when the names lead back 
   const lensFor = (f: ParentRef) =>
     ({ tag: (f as FolderRef).directory.slice(2, 4) }) as unknown as Lens;
   const signal = new AbortController().signal;
-
-  it('a walk that ended at the shared root is never steps from the root route (that opens another parent)', () => {
-    expect(rootSteps({ ...walk, top: { kind: 'shared-root' } })).toBeUndefined();
-    expect(topSteps({ ...walk, top: { kind: 'shared-root' } })).toBeUndefined();
-  });
 
   it('rootSteps: the names from the root, only for a walk that reached it named at each level', () => {
     expect(rootSteps(walk)?.map((s) => s.name)).toEqual(['Docs', 'Guides']);

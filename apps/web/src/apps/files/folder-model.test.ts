@@ -272,21 +272,14 @@ describe("wikiRow: the folder's wiki page, from the published rows (James, 2026-
 });
 
 describe('newFolderPath: the folder is the path', () => {
-  const ROOT_DIR = `0x${'0f'.repeat(32)}`;
-  const efs = { deployment: { root: { directoryRecordId: ROOT_DIR } } } as never;
-  it('the root folder is the root ([]), a shared path its words; an owned folder or an address none', () => {
+  it('the shared root is [], a shared path its words; any owned folder (the seeded Directory too) or an address none', () => {
+    expect(newFolderPath({ kind: 'root' } as never)).toEqual([]);
+    expect(newFolderPath({ kind: 'path', words: ['humanode'] })).toEqual(['humanode']);
     expect(
-      newFolderPath({ kind: 'folder', directory: ROOT_DIR.toUpperCase() as never }, efs),
-    ).toEqual([]);
-    expect(newFolderPath({ kind: 'path', words: ['humanode'] }, efs)).toEqual(['humanode']);
-    expect(
-      newFolderPath({ kind: 'folder', directory: `0x${'d1'.repeat(32)}` as never }, efs),
+      newFolderPath({ kind: 'folder', directory: `0x${'d1'.repeat(32)}` as never }),
     ).toBeUndefined();
     expect(
-      newFolderPath({ kind: 'home', address: `0x${'aa'.repeat(20)}` as never }, efs),
-    ).toBeUndefined();
-    expect(
-      newFolderPath({ kind: 'folder', directory: ROOT_DIR as never }, undefined),
+      newFolderPath({ kind: 'home', address: `0x${'aa'.repeat(20)}` as never }),
     ).toBeUndefined();
   });
 });

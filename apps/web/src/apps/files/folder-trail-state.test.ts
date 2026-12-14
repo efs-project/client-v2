@@ -31,7 +31,7 @@ const named = {
   rows: [
     {
       folder: X,
-      name: { text: 'Guides', author: id('5'), parent: { kind: 'folder', directory: ROOT } },
+      name: { text: 'Guides', author: id('5'), parent: { kind: 'root' } },
       creator: id('5'),
       complete: true,
     },
@@ -100,6 +100,11 @@ describe('trailState: a link-opened folder walks once, and a BEHIND walk once mo
     nav.resetTo({ folder, name: '' });
     await vi.waitFor(() => expect(nav.path.get()[0]?.name).toBe('Guides'));
     expect(nav.path.get()[0]?.named).toEqual({ text: 'Guides', by: id('5'), settled: true });
+    // Looked up at the shared root (sdk-v2 eb9f626's RootRef), never the seeded Directory.
+    expect(sdk.lookupEntry.mock.calls[0]?.[1]).toMatchObject({
+      folder: { kind: 'root' },
+      name: 'Guides',
+    });
   });
 
   it('a walk that reaches an address opens it and, the names leading back, becomes the trail from it', async () => {

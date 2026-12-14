@@ -140,12 +140,9 @@ export class EfsFilesOverview extends EfsElement {
    */
   #homeLine(root: boolean) {
     if (!root) return nothing;
-    const efs = verifiedEfs(this.host.reader.get());
-    const line = homeLine(
-      this.host.home?.get(),
-      this.host.startLink?.get(),
-      efs ? rootFolder(efs).directory : undefined,
-    );
+    // The shared root has no object link of its own (its link is the root route), so no start
+    // link can name it by id.
+    const line = homeLine(this.host.home?.get(), this.host.startLink?.get(), undefined);
     if (!line) return nothing;
     const t = this.host.translator.t.bind(this.host.translator);
     return html`<div class="wa-stack wa-gap-3xs efs-overview-home">

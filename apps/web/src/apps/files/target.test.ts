@@ -352,9 +352,9 @@ describe('addressLinkLine: what Entries says under an address with names below i
   });
 });
 
-describe('parentLink: a parent with no link of its own (PM 2026-12-13)', () => {
-  it('the shared root (RootRef) has none: `#/` still opens the seeded Directory, another parent', () => {
-    expect(parentLink({ kind: 'root' } as never)).toBeUndefined();
+describe('parentLink: every parent has a link (the shared root is `#/`)', () => {
+  it('the shared root (RootRef) is the root route: `#/` opens the shared root', () => {
+    expect(parentLink({ kind: 'root' } as never)).toBe('#/');
   });
   it('a folder keeps its object link, an address its home link', () => {
     expect(parentLink({ kind: 'folder', directory: SUBJECT } as never)).toBe(

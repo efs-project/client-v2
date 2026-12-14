@@ -1244,7 +1244,7 @@ export class EfsFilesListing extends EfsElement {
     // The folder is the path (James, 2026-12-13): New folder at the root or a shared path makes a
     // path folder (planNewFolder). The app no longer makes owned folder objects, so inside one (or
     // at an address) it isn't offered, with its reason.
-    const path = newFolderPath(folder, this.#efs);
+    const path = newFolderPath(folder);
     const noFolder = path === undefined;
     // What this View makes: its types' create actions (data-views.ts createsOf). "Write the wiki page"
     // only where the place has none on any page read (all read: one on a later page isn't

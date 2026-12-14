@@ -230,7 +230,7 @@ export async function withDocs(chain: TestChain): Promise<void> {
 /** inbox/ and archive/ by anvil #6 at the root; note.txt and sub/ inside inbox/. */
 export async function withInbox(chain: TestChain): Promise<void> {
   await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
-    const folderIn = async (parent: import('@efs/sdk/files').FolderRef, name: string) =>
+    const folderIn = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
       (
         (await done(await files.planCreateFolder(efs, writer, { folder: parent, name, lens }))) as {
           created: import('@efs/sdk/files').FolderRef;

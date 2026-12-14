@@ -16,41 +16,34 @@ import type {
   FolderCoverage,
   FolderCursor,
   FolderPage,
-  FolderRef,
   FolderRow,
   ParentRef,
+  RootRef,
 } from '@efs/sdk/files';
 import { ownerOf } from './navigation.ts';
 import type { PlaceLink } from './topic.ts';
 
 /**
- * The realm's root view, from the pinned deployment: the deployment's seeded Directory, as before
- * sdk-v2 eb9f626. That SDK also names a shared root, `{ kind: "root" }` (RootRef: the fixed,
- * ownerless parent of top-level names and child marks); a row whose parent is it is handled
- * everywhere, but switching the root view to it changes what `#/` shows and waits for the PM
- * (branch wip/2026-12-13-root-as-rootref).
+ * The realm's shared root (`/`): the SDK's fixed, ownerless parent of top-level names and child
+ * marks (sdk-v2 eb9f626), not a Directory record. The deployment's seeded Directory
+ * (`deployment.root.directoryRecordId`) is an ordinary folder, opened by its own link.
  */
-export function rootFolder(efs: Efs): FolderRef {
-  const root = efs.deployment.root;
-  return { kind: 'folder', directory: root.directoryRecordId, owner: root.principalId };
+export const SHARED_ROOT: RootRef = Object.freeze({ kind: 'root' }) as RootRef;
+
+/** The realm's shared root: the start of every walk. `efs` is kept for the call sites' shape. */
+export function rootFolder(_efs?: Efs): RootRef {
+  return SHARED_ROOT;
 }
 
 /**
  * Where New folder makes a path folder (the folder is the path): a shared path's own words, or the
- * root's ([]), the realm's root folder standing for the root. Undefined inside an owned folder
- * object or at an address: the app no longer makes owned folders, and an address has no words.
+ * shared root's ([]). Undefined inside an owned folder object (the deployment's seeded Directory
+ * included: an ordinary folder now) or at an address: the app no longer makes owned folders, and an
+ * address has no words.
  */
-export function newFolderPath(
-  folder: ParentRef,
-  efs: Pick<Efs, 'deployment'> | undefined,
-): readonly string[] | undefined {
+export function newFolderPath(folder: ParentRef): readonly string[] | undefined {
   if (folder.kind === 'path') return folder.words;
-  if (
-    folder.kind === 'folder' &&
-    efs !== undefined &&
-    folder.directory.toLowerCase() === efs.deployment.root.directoryRecordId.toLowerCase()
-  )
-    return [];
+  if (folder.kind === 'root') return [];
   return undefined;
 }
 

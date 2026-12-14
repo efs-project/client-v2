@@ -98,7 +98,7 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-        chain.step('New folder "projects": checkName, then planNewFolder (the folder is the path)');
+    chain.step('New folder "projects": checkName, then planNewFolder (the folder is the path)');
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
     await expect(save(page, 'saved').or(save(page, 'confirming'))).toBeVisible();
@@ -1818,7 +1818,7 @@ test('a folder cycle in the tree is opened one level per expand, five levels rou
     // The tree as a column (narrower, it is a drawer).
     await treeAsColumn(page);
     await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save }) => {
-      const made = async (parent: import('@efs/sdk/files').FolderRef, name: string) =>
+      const made = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
         (
           (await save(
             await files.planCreateFolder(efs, writer, { folder: parent, name, lens }),
@@ -1892,7 +1892,7 @@ test("a folder opened by its link, two levels down: the breadcrumb names the pat
   );
   try {
     await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
-      const made = async (parent: import('@efs/sdk/files').FolderRef, name: string) =>
+      const made = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
         (
           (await done(
             await files.planCreateFolder(efs, writer, { folder: parent, name, lens }),
@@ -2066,7 +2066,7 @@ test("a folder opened by its link whose names loop: the path above is shown as a
       .locator('.efs-entry', { has: page.locator('.efs-entry-name', { hasText: name }) });
   try {
     await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
-      const made = async (parent: import('@efs/sdk/files').FolderRef, name: string) =>
+      const made = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
         (
           (await done(
             await files.planCreateFolder(efs, writer, { folder: parent, name, lens }),
@@ -2153,7 +2153,7 @@ test("a folder opened by its link whose names reach the root but lead elsewhere 
   );
   try {
     await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save: done }) => {
-      const made = async (parent: import('@efs/sdk/files').FolderRef, name: string) =>
+      const made = async (parent: import('@efs/sdk/files').ParentRef, name: string) =>
         (
           (await done(
             await files.planCreateFolder(efs, writer, { folder: parent, name, lens }),
@@ -2223,7 +2223,7 @@ test("the Wiki shows a folder's README formatted (verified text only), links kep
     'guide/ by anvil #6 at the root, holding a README.md in the EFS Markdown subset.',
   );
   try {
-    await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
+    await chain.actAs?.(6, async ({ files, root, seeded, lens, writer, efs, save: done }) => {
       const guide = (
         (await done(
           await files.planCreateFolder(efs, writer, { folder: root, name: 'guide', lens }),
@@ -2232,7 +2232,7 @@ test("the Wiki shows a folder's README formatted (verified text only), links kep
       const readme = [
         '# Welcome',
         '',
-        `This folder has **notes** and [docs](https://example.org/docs). Back to [the root](${objectLink(root.directory)}).`,
+        `This folder has **notes** and [docs](https://example.org/docs). Back to [the seeded folder](${objectLink(seeded.directory)}).`,
         '',
         '- one',
         '- two',
@@ -2276,11 +2276,13 @@ test("the Wiki shows a folder's README formatted (verified text only), links kep
     chain.step('Open guide/: its README, verified, formatted; raw HTML and javascript: stay text');
 
     // An EFS link in the README opens in the app.
-    await press(body.locator('a', { hasText: 'the root' }));
+    // The deployment's seeded Directory (an ordinary folder since sdk-v2 eb9f626: the shared root
+    // has no object link) has no README either.
+    await press(body.locator('a', { hasText: 'the seeded folder' }));
     await expect.poll(() => new URL(page.url()).hash).toContain('/~efs/o/');
     await expect(empty).toContainText('This folder has no front page yet.');
     await chain.idle(500);
-    chain.step('Its EFS link opens the root, in the app');
+    chain.step('Its EFS link opens the seeded folder, in the app');
   } finally {
     await chain.finish();
   }
