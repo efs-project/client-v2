@@ -145,7 +145,8 @@ test('the view control: open, add an address, refuse a duplicate, reorder by key
     await expect(dialog(page).locator('li.efs-lens-you-row')).toHaveCount(0);
     const listed = dialog(page).locator('.efs-lens-list > li');
     await expect(listed.first()).toHaveClass(/efs-lens-owner-row/);
-    await expect(listed.first().locator('wa-button')).toHaveCount(0);
+    // Fixed: no move or remove, only its help.
+    await expect(listed.first().locator('wa-button:not(.efs-help)')).toHaveCount(0);
     await expect(dialog(page).locator('wa-button.efs-lens-save')).toHaveAttribute('disabled', '');
 
     // Not an address; then #6, #5; then #6 again.
@@ -581,8 +582,8 @@ test('connected: you are row 1 of the view, fixed, with your address to copy; si
     await expect(rows(page).nth(0)).toHaveAttribute('data-principal', a);
     await expect(youRow).toContainText('You always read your own entries first while connected.');
     await expect(youRow).toContainText(/also in your saved list/);
-    // Fixed: nothing to drag, move or remove.
-    await expect(youRow.locator('wa-button')).toHaveCount(0);
+    // Fixed: nothing to drag, move or remove (its only button is its help).
+    await expect(youRow.locator('wa-button:not(.efs-help)')).toHaveCount(0);
     await expect(youRow).not.toHaveAttribute('draggable', 'true');
     // Its address to copy (efs-person's copy button).
     await expect(youRow.locator('efs-person wa-copy-button')).toHaveAttribute(
