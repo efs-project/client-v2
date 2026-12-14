@@ -114,7 +114,8 @@ import { readMyLabel } from './names.ts';
 import type { NavStep } from './navigation.ts';
 import { ownerOf, pathShown } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
-import { showOf } from './out-of-the-way.ts';
+import { type OutOfTheWay, showOf } from './out-of-the-way.ts';
+import { alreadyHereNote } from './out-of-the-way-view.ts';
 import { placementLines } from './placement-review.ts';
 import type { PollShown } from './poll-start-model.ts';
 import { type PublicWhat, publicLine } from './public-line.ts';
@@ -622,7 +623,16 @@ export class EfsFolderSave extends EfsElement {
     lens: { attribute: false },
     keyOf: { attribute: false },
     threads: { attribute: false },
+    outOfTheWayAt: { attribute: false },
+    revealOutOfTheWay: { attribute: false },
   };
+  /**
+   * Whether an item already at a name is hidden or system (out-of-the-way.ts), from the listing's
+   * whole selected page: said before a create or rename, with Reveal. A message only: the save
+   * path is unchanged.
+   */
+  declare outOfTheWayAt: ((folder: ParentRef, name: string) => readonly OutOfTheWay[]) | undefined;
+  declare revealOutOfTheWay: ((reasons: readonly OutOfTheWay[]) => void) | undefined;
   declare host: AppHost;
   /** Where a comment is planned (thread-source.ts); default: the SDK's (loadThreadSource). */
   declare threads: ThreadSource | undefined;
@@ -1650,6 +1660,7 @@ export class EfsFolderSave extends EfsElement {
         .start=${ask.start}
         .source=${ask.entries[0]?.entry.folder}
         .moving=${ask.entries.flatMap((e) => (e.moving ? [e.moving] : []))}
+        .movingNames=${ask.entries.map((e) => e.entry.name)}
         .show=${showOf(this.host.folderView.get())}
         @efs-picker-change=${(event: Event) =>
           this.#pick.set((event as CustomEvent<PickerSelection>).detail)}
@@ -2908,6 +2919,20 @@ export class EfsFolderSave extends EfsElement {
       }`;
   }
 
+  /** "A system item called themes is already here", with Reveal (out-of-the-way.ts). */
+  #alreadyHere(ask: FolderAsk, name: string | undefined) {
+    if (!name || !this.outOfTheWayAt) return nothing;
+    const folder =
+      ask.kind === 'createFolder' || ask.kind === 'createFile' || ask.kind === 'upload'
+        ? ask.folder
+        : ask.kind === 'rename' && name !== ask.from.name
+          ? ask.from.folder
+          : undefined;
+    if (!folder) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    return alreadyHereNote(t, name, this.outOfTheWayAt(folder, name), this.revealOutOfTheWay);
+  }
+
   #naming(ask: FolderAsk, value: string) {
     if (ask.kind === 'label') return this.#labelling(ask, value);
     if (ask.kind === 'version') return this.#versionStart(ask);
@@ -2967,6 +2992,7 @@ export class EfsFolderSave extends EfsElement {
           }}
         ></wa-input>
         ${error ? html`<p class="efs-folder-name-error" role="alert">${error}</p>` : nothing}
+        ${this.#alreadyHere(ask, check?.status === 'VALID' ? check.text : undefined)}
         ${
           check?.status === 'VALID' && !check.nfc
             ? html`<p class="efs-quiet">${t('files.name.notNfc')}</p>`

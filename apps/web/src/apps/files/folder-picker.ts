@@ -28,12 +28,21 @@ import type { ViewPath } from './folder-requests.ts';
 import { type NavStep, ownerOf, viewPath } from './navigation.ts';
 import {
   type OutOfTheWay,
+  outOfTheWayNamed,
+  pageFlagsOf,
   pickerFolders,
+  rowRef,
   SHOW_NONE,
   type ShowOutOfTheWay,
   withOutOfTheWay,
 } from './out-of-the-way.ts';
-import { leftOutLine, reasonBadge } from './out-of-the-way-view.ts';
+import {
+  alreadyHereNote,
+  incompleteNotice,
+  leftOutLine,
+  reasonBadges,
+  reasonsAttr,
+} from './out-of-the-way-view.ts';
 import { cannotMoveHere, cannotOpen, pickerNotice } from './picker-model.ts';
 import { authorLabel } from './who.ts';
 
@@ -66,6 +75,7 @@ export class EfsFolderPicker extends EfsElement {
     source: { attribute: false },
     moving: { attribute: false },
     show: { attribute: false },
+    movingNames: { attribute: false },
   };
   declare efs: Efs | undefined;
   /** The connected account (the place Lens puts it first). */
@@ -85,6 +95,8 @@ export class EfsFolderPicker extends EfsElement {
   #path = state<readonly NavStep[] | undefined>(undefined);
   /** Hidden and system folders shown here (out-of-the-way.ts): the view menu's, or "Show" here. */
   declare show: ShowOutOfTheWay | undefined;
+  /** The names being moved: a hidden or system item at one of them here is said (out-of-the-way.ts). */
+  declare movingNames: readonly string[] | undefined;
   #revealed = state<ShowOutOfTheWay>(SHOW_NONE);
   #listing = state<ListingState | undefined>(undefined);
   #loaded: string | undefined;
@@ -196,7 +208,7 @@ export class EfsFolderPicker extends EfsElement {
     this.requestUpdate();
   }
 
-  #row(row: FolderRow, owner: string | undefined, reason?: OutOfTheWay) {
+  #row(row: FolderRow, owner: string | undefined, reasons: readonly OutOfTheWay[]) {
     const t = this.translator.t.bind(this.translator);
     const target = row.target;
     if (row.kind !== 'folder' || target?.kind !== 'folder') return nothing;
@@ -211,7 +223,7 @@ export class EfsFolderPicker extends EfsElement {
         : html`<span class="efs-entry-whose"
             >${mine ? t('files.whose.yours') : tRich(t, 'files.whose.author', { author: labelParts(authorLabel(this.efs, row.author, undefined, this.names)) })}</span
           >`;
-    return html`<li class="efs-entry" data-kind="folder" data-out-of-the-way=${reason ?? nothing}>
+    return html`<li class="efs-entry" data-kind="folder" data-out-of-the-way=${reasonsAttr(reasons)}>
       <button
         type="button"
         class="efs-entry-open"
@@ -219,7 +231,7 @@ export class EfsFolderPicker extends EfsElement {
         @click=${() => this.#path.set([...this.#pathNow(), { folder: target, name: row.name }])}
       >
         ${appIcon('folder')} <span class="efs-entry-name" translate="no" dir="auto">${visible(labelParts(row.name), t)}</span
-        >${reasonBadge(t, reason, t('files.kind.folder'))}
+        >${reasonBadges(t, reasons, t('files.kind.folder'))}
       </button>
       <span class="efs-entry-meta efs-quiet">${whose}${why ? html`<span>${t(why)}</span>` : nothing}</span>
     </li>`;
@@ -273,20 +285,36 @@ export class EfsFolderPicker extends EfsElement {
         @efs-retry=${() => this.#retry()}
       ></efs-outcome>`;
     } else {
-      const picked = pickerFolders(s.rows, this.show ?? SHOW_NONE, this.#revealed.get());
+      // The flags arrive for the page at once, never per row.
+      const flags = pageFlagsOf(s.rows, rowRef);
+      const picked = pickerFolders(s.rows, this.show ?? SHOW_NONE, this.#revealed.get(), flags);
       const line = withOutOfTheWay(pickerNotice(s), picked.shown.length, picked.left);
+      const reveal = (reasons: readonly OutOfTheWay[]) => {
+        // Here only: the dialog's own choice, never the stored switch.
+        const now = this.#revealed.get();
+        this.#revealed.set({
+          hidden: now.hidden || reasons.includes('hidden'),
+          system: now.system || reasons.includes('system'),
+        });
+      };
+      // Moving into a folder that already has a hidden or system item at a moved name.
+      const already = (this.movingNames ?? []).flatMap((name) => {
+        const reasons = outOfTheWayNamed(s.rows, (r) => r.name, rowRef, flags, name);
+        return reasons.length > 0 ? [{ name, reasons }] : [];
+      });
       body = html`${
         picked.shown.length > 0
           ? html`<ul class="efs-entries efs-picker-folders" aria-label=${t('files.move.folders')}>
-              ${picked.shown.map(({ row, reason }) => this.#row(row, ownerOf(s.folder), reason))}
+              ${picked.shown.map(({ row, reasons }) => this.#row(row, ownerOf(s.folder), reasons))}
             </ul>`
           : nothing
       }
-      ${leftOutLine(t, picked.left, (reason) => {
-        // Here only: the dialog's own choice, never the stored switch.
-        this.#revealed.set({ ...this.#revealed.get(), [reason]: true });
+      ${leftOutLine(t, picked, s.next !== undefined, flags.simulated, (reasons) => {
+        reveal(reasons);
         this.querySelector<HTMLElement>('.efs-picker-folders .efs-entry-open')?.focus();
       })}
+      ${incompleteNotice(t, picked.incomplete)}
+      ${already.map((a) => alreadyHereNote(t, a.name, a.reasons, reveal))}
       ${
         line
           ? html`<p class="efs-quiet efs-picker-notice" role="status">

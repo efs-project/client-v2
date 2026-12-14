@@ -82,14 +82,23 @@ import type {
 import { lensToggle } from './lens-toggle.ts';
 import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import {
-  leftCount,
   type OutOfTheWay,
+  outOfTheWayNamed,
+  type PageFlags,
+  pageFlagsOf,
   rowRef,
   showOf,
   sortOut,
   withOutOfTheWay,
 } from './out-of-the-way.ts';
-import { changeFor, leftOutLine, outOfTheWayMenu, reasonBadge } from './out-of-the-way-view.ts';
+import {
+  changeFor,
+  incompleteNotice,
+  leftOutLine,
+  outOfTheWayMenu,
+  reasonBadges,
+  reasonsAttr,
+} from './out-of-the-way-view.ts';
 import type { EfsFilesPollStart } from './poll-start.ts';
 import { choiceFiles } from './poll-start-model.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
@@ -213,6 +222,7 @@ export class EfsFilesListing extends EfsElement {
     settings: { attribute: false },
     services: { attribute: false },
     folders: { attribute: false },
+    folderNamed: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -232,6 +242,8 @@ export class EfsFilesListing extends EfsElement {
   declare services: PlaceServicesHub | undefined;
   /** What the Folders group beside this listing shows (subfolders.ts); none when unset. */
   declare folders: ReadonlySignal<FoldersShown> | undefined;
+  /** Whether the Folders group's shared folder of this word is hidden or system (subfolders.ts). */
+  declare folderNamed: ((word: string) => readonly OutOfTheWay[]) | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -281,7 +293,9 @@ export class EfsFilesListing extends EfsElement {
    */
   #focused: Element | undefined;
   /** The rows on screen that are out of the way but shown (out-of-the-way.ts): drawn dimmed. */
-  #reasons = new WeakMap<FolderRow, OutOfTheWay>();
+  #reasons = new WeakMap<FolderRow, readonly OutOfTheWay[]>();
+  /** The selected page on screen and its flags: "already here" before a create or replace. */
+  #flagged: { folder: ParentRef; rows: readonly FolderRow[]; flags: PageFlags } | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -1004,7 +1018,7 @@ export class EfsFilesListing extends EfsElement {
           this.host.openLink(link({ kind: 'object', subject: target.directory as never }));
         }}
       >
-        ${appIcon('folder')} ${name}${reasonBadge(t, this.#reasons.get(row), t(typeOf(row).label))}
+        ${appIcon('folder')} ${name}${reasonBadges(t, this.#reasons.get(row) ?? [], t(typeOf(row).label))}
       </button>`;
     } else if (row.kind === 'file' && target?.kind === 'file') {
       const location = this.host.location.get();
@@ -1030,7 +1044,7 @@ export class EfsFilesListing extends EfsElement {
           this.nav.rememberName(target.subject, row.name);
           this.host.openLink(objectLink);
         }}
-        >${appIcon(typeOf(row).icon)} ${name}${reasonBadge(t, this.#reasons.get(row), t(typeOf(row).label))}</a
+        >${appIcon(typeOf(row).icon)} ${name}${reasonBadges(t, this.#reasons.get(row) ?? [], t(typeOf(row).label))}</a
       >`;
     } else {
       // Other and invalid rows are shown, never opened as something they aren't.
@@ -1060,7 +1074,7 @@ export class EfsFilesListing extends EfsElement {
     return html`<li
       class="efs-entry"
       data-kind=${row.kind}
-      data-out-of-the-way=${this.#reasons.get(row) ?? nothing}
+      data-out-of-the-way=${reasonsAttr(this.#reasons.get(row) ?? [])}
     >
       ${select} ${open} ${meta} ${actions}
     </li>`;
@@ -1070,10 +1084,28 @@ export class EfsFilesListing extends EfsElement {
    * "Show" on the count line: turns that reason's switch on (saved on this device), and puts focus
    * on the view menu that holds it, since the line and its button go.
    */
-  #reveal(reason: OutOfTheWay): void {
-    void this.host.setFolderView(changeFor(reason, true));
+  #reveal(reasons: readonly OutOfTheWay[]): void {
+    void this.host.setFolderView(changeFor(reasons));
     this.querySelector<HTMLElement>('.efs-out-of-the-way-button')?.focus();
   }
+
+  /**
+   * Whether an item already at this name in this folder is out of the way (from the whole
+   * selected page on screen, shown or not): the create and rename dialogs say so with Reveal.
+   */
+  outOfTheWayAt = (folder: ParentRef, name: string): readonly OutOfTheWay[] => {
+    const page = this.#flagged;
+    if (!page || !sameParent(page.folder, folder)) return [];
+    const entry = outOfTheWayNamed(page.rows, (r) => r.name, rowRef, page.flags, name);
+    if (entry.length > 0) return entry;
+    // A shared folder of that word, in the Folders group beside this listing.
+    return this.folderNamed?.(name) ?? [];
+  };
+
+  /** Reveal from a create or rename dialog: the switches, saved on this device. */
+  revealOutOfTheWay = (reasons: readonly OutOfTheWay[]): void => {
+    void this.host.setFolderView(changeFor(reasons));
+  };
 
   /** Selects or unselects one of the person's own rows. */
   #toggle(item: SelectedItem, on: boolean): void {
@@ -1421,15 +1453,20 @@ export class EfsFilesListing extends EfsElement {
         : [];
       const unsaved = this.#unsavedNewFiles(folder);
       const view = this.#view();
-      // Hidden and system entries, left out unless their switch is on (out-of-the-way.ts).
+      // Hidden and system entries, left out unless their switch is on (out-of-the-way.ts): after
+      // the Lens has selected each name's entry, and after the View's own picks, so the count is
+      // this View's. The flags arrive for the page at once, never per row.
+      const flags = pageFlagsOf(s.rows, rowRef);
+      this.#flagged = { folder, rows: s.rows, flags };
       const out = sortOut(
         visibleEntries(view, entriesOf(s.rows), this.#also.get()).map((e) => e.row),
         rowRef,
         showOf(this.host.folderView.get()),
+        flags,
       );
       const shownRows = out.shown.map((p) => p.row);
       this.#reasons = new WeakMap();
-      for (const p of out.shown) if (p.reason) this.#reasons.set(p.row, p.reason);
+      for (const p of out.shown) if (p.reasons.length > 0) this.#reasons.set(p.row, p.reasons);
       const shownLine = withOutOfTheWay(line, shownRows.length, out.left);
       const restoreAsk = removedSave
         ? removedSave.other
@@ -1483,7 +1520,8 @@ export class EfsFilesListing extends EfsElement {
             </p>`
           : nothing
       }
-      ${leftOutLine(t, out.left, (reason) => this.#reveal(reason))}
+      ${leftOutLine(t, out, s.next !== undefined, flags.simulated, (reasons) => this.#reveal(reasons))}
+      ${incompleteNotice(t, out.incomplete)}
         ${this.#selectionBar()}
         ${
           // Sorted among the rows read so far: said, when there may be more (never a whole order).
@@ -1526,7 +1564,7 @@ export class EfsFilesListing extends EfsElement {
           shownRows.length === 0 &&
           s.rows.length > 0 &&
           creating.length + unsaved.length === 0 &&
-          leftCount(out.left) === 0
+          out.left === 0
             ? html`<p class="efs-quiet efs-view-empty" role="status">${t(view.empty)}</p>`
             : nothing
         }
@@ -1695,6 +1733,8 @@ export class EfsFilesListing extends EfsElement {
         .efs=${efs}
         .lens=${efs && place ? this.#lens(efs, place) : undefined}
         .keyOf=${this.#keyOf}
+        .outOfTheWayAt=${this.outOfTheWayAt}
+        .revealOutOfTheWay=${this.revealOutOfTheWay}
       ></efs-files-folder-save>`;
   }
 

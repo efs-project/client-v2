@@ -1664,7 +1664,15 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   vertical-align: middle;
 }
 
-/* "2 hidden items · Show": the count, and its button, wrap at narrow widths. */
+/* In the tree the name gives way (it truncates), never the badge. */
+wa-tree-item > .efs-out-of-the-way-badge {
+  flex: none;
+}
+efs-files-tree wa-tree-item[data-out-of-the-way] > .efs-tree-label {
+  min-inline-size: 2rem;
+}
+
+/* "3 hidden or system items not shown · Show": the count, and its button, wrap when narrow. */
 .efs-out-of-the-way-line {
   margin: 0;
 }

@@ -7,11 +7,13 @@
 // It reads nothing of its own: the counts are the listing the Files pane already read. At the realm
 // root it also says where the site's home is (home-line.ts), from the site's config, never counted.
 
+import type { Efs } from '@efs/sdk';
 import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
@@ -29,7 +31,7 @@ import { homeLine } from './home-line.ts';
 import { type FolderNav, ownerOf, sameParent } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { readerOf } from './object-kind.ts';
-import { isOutOfTheWay } from './out-of-the-way.ts';
+import { flagsForPage, type OutOfTheWayRef } from './out-of-the-way.ts';
 import { reasonState } from './out-of-the-way-view.ts';
 import type { PlaceLink } from './topic.ts';
 import { authorLabel } from './who.ts';
@@ -95,6 +97,39 @@ export class EfsFilesOverview extends EfsElement {
     return efs !== undefined && sameParent(rootFolder(efs), s.folder);
   }
 
+  /**
+   * The folder's own hidden and system flags, read-only, with who decided (out-of-the-way.ts): a
+   * created directory by its record id, a shared folder by its child place id. One read for the
+   * folder on screen, never per row.
+   */
+  #placeRefId: typeof import('@efs/sdk/tags').placeRefId | undefined;
+
+  #outOfTheWay(s: Page, efs: Efs | undefined, t: Translator['t']) {
+    let ref: OutOfTheWayRef | undefined;
+    if (s.folder.kind === 'folder') ref = { kind: 'object', id: s.folder.directory };
+    else if (s.folder.kind === 'path' && s.folder.words.length > 0 && efs) {
+      // The tags module loads with the first shared folder shown (lazily, as the tree's does).
+      const placeRefId = this.#placeRefId;
+      if (!placeRefId) {
+        void import('@efs/sdk/tags').then((m) => {
+          this.#placeRefId = m.placeRefId;
+          this.requestUpdate();
+        });
+        return nothing;
+      }
+      try {
+        ref = { kind: 'place', id: placeRefId(efs, { kind: 'path', words: s.folder.words }) };
+      } catch {
+        ref = undefined;
+      }
+    }
+    if (!ref) return nothing;
+    const page = flagsForPage([ref]);
+    return reasonState(t, page.flagsOf(ref), page.simulated, (author) =>
+      authorLabel(efs, author, undefined, this.host.names.get()),
+    );
+  }
+
   #summary(s: Page) {
     const t = this.host.translator.t.bind(this.host.translator);
     const root = this.#isRoot(s);
@@ -119,9 +154,7 @@ export class EfsFilesOverview extends EfsElement {
       ${
         // Hidden or system (out-of-the-way.ts): said here, read-only. Opened by its link, it
         // lists its own contents normally.
-        s.folder.kind === 'folder'
-          ? reasonState(t, isOutOfTheWay({ kind: 'object', id: s.folder.directory }))
-          : nothing
+        this.#outOfTheWay(s, efs, t)
       }
       <p class="efs-quiet">
         ${

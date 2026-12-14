@@ -203,6 +203,17 @@ export interface HumanodeLinks {
    * with a second chain, that count network's entry (dev.ts). Start a poll offers it there, so a
    * poll started in the app is counted where the seeded ones are (start-a-poll.md).
    */
+  /**
+   * The local demo's SIMULATED hidden and system flags (apps/web/src/apps/files/out-of-the-way.ts):
+   * the two utility places (themes, front-pages) by child place id and the project tiles by File
+   * subject, exactly as this seed made them, all marked system by Editor A. Nothing is published:
+   * the real flags are `efs:hidden` / `efs:system` properties the pinned SDK can't read in a batch
+   * yet. dev.ts hands these to the app through a module only the dev server serves.
+   */
+  readonly simulatedFlags: readonly {
+    readonly ref: { readonly kind: 'object' | 'place'; readonly id: string };
+    readonly system: { readonly state: 'on'; readonly by: string };
+  }[];
   readonly devTestPoll?: {
     readonly chainId: number;
     readonly counter: string;
@@ -232,7 +243,7 @@ export async function seedHumanode(
   // Then the gallery pack, on the files chain only: images made for it (SOURCES.md) at
   // /humanode/gallery/, marked by Editor A, and a letter tile beside each project card. This
   // launcher only: no e2e test seeds it, so no recorded transcript reads it.
-  await seedPack(
+  const gallery = await seedPack(
     chain,
     resolve(HUMANODE_CONTENT, '..', HUMANODE_GALLERY),
     undefined,
@@ -304,7 +315,29 @@ export async function seedHumanode(
 
   await postComments(chain, efs);
 
+  // The simulated flags: exact identities from this seed, never names.
+  const { placeRefId } = await import('@efs/sdk/tags');
+  const by = efs.lens.principalOf(editorA as never).toLowerCase();
+  const place = (step: string) => ({
+    kind: 'place' as const,
+    id: placeRefId(efs, {
+      kind: 'path',
+      words: id(step)
+        .replace(/^\/|\/$/g, '')
+        .split('/'),
+    }).toLowerCase(),
+  });
+  const tiles = Object.entries(gallery)
+    .filter(([step]) => step.startsWith('tile-'))
+    .map(([, subject]) => ({ kind: 'object' as const, id: String(subject).toLowerCase() }));
+  const simulatedFlags = [
+    ...(ids.themes ? [place('themes')] : []),
+    ...(ids['front-pages'] ? [place('front-pages')] : []),
+    ...tiles,
+  ].map((ref) => ({ ref, system: { state: 'on' as const, by } }));
+
   return {
+    simulatedFlags,
     projects: path('projects'),
     start: path('start'),
     themes: path('themes'),
