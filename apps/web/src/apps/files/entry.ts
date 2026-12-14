@@ -187,6 +187,25 @@ interface Shared {
 }
 
 /**
+ * "See the vote": a setting poll of the folder on screen, selected in the Governance View, by its
+ * link in the place. A place without a path (a folder opened by its object link) has no link naming
+ * the poll in it (a file's object link leaves its folder behind, and the poll would show as a plain
+ * file): there it opens the place's Governance View, the poll among its rows.
+ */
+function showSettingPoll(host: AppHost, shared: Shared, decides: PollDecides): void {
+  const s = shared.folderPage.get();
+  const setting = s ? shared.placeSettings.settingFor(parentKey(s.folder), decides) : undefined;
+  if (!s || setting?.status !== 'poll') return;
+  // The poll where it is: this folder's, or (a theme) the nearest folder above with one.
+  const { name, file, folder } = setting.source;
+  shared.nav.rememberName(file.subject, name);
+  const at = folder.kind === 'path' ? fileLink(folder, name, file.subject) : parentLink(folder);
+  // The shared root has no link of its own yet (parentLink): nothing to open.
+  if (at === undefined) return;
+  host.openLink(withView(at, GOVERNANCE_VIEW.id));
+}
+
+/**
  * The Wiki pane: the folder's wiki page (or the front page its poll chose), in its own area, in the
  * look its poll chose.
  */
@@ -200,22 +219,7 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   element.look = shared.look.state;
   element.composer = shared.composer;
   element.lastSeen = shared.lastSeen;
-  // "See the vote": the poll selected in the Governance View, by its link in the place. A place
-  // without a path (a folder opened by its object link) has no link naming the poll in it (a
-  // file's object link leaves its folder behind, and the poll would show as a plain file): there
-  // it opens the place's Governance View, the poll among its rows.
-  element.showPoll = (decides) => {
-    const s = shared.folderPage.get();
-    const setting = s ? shared.placeSettings.settingFor(parentKey(s.folder), decides) : undefined;
-    if (!s || setting?.status !== 'poll') return;
-    // The poll where it is: this folder's, or (a theme) the nearest folder above with one.
-    const { name, file, folder } = setting.source;
-    shared.nav.rememberName(file.subject, name);
-    const at = folder.kind === 'path' ? fileLink(folder, name, file.subject) : parentLink(folder);
-    // The shared root has no link of its own yet (parentLink): nothing to open.
-    if (at === undefined) return;
-    host.openLink(withView(at, GOVERNANCE_VIEW.id));
-  };
+  element.showPoll = (decides) => showSettingPoll(host, shared, decides);
   // Brought into sight because the Selected item asked for it (wikiAsked): its front page's line
   // takes focus. Brought into sight for another reason (the person's own vote changed the look),
   // focus stays where it is.
@@ -315,6 +319,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   list.object = shared.object;
   list.composer = shared.composer;
   list.settings = shared.placeSettings;
+  list.showFeaturedPoll = () => showSettingPoll(host, shared, 'featured');
   list.services = shared.services;
   list.shown = shared.shown;
   // A tag is also a shared path (James's model, PM 2026-12-09): like an address, it lists its own
