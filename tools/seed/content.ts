@@ -118,19 +118,27 @@ const EXTERNAL_TEXT_TYPES: readonly string[] = [MARKDOWN, HTML];
 
 /**
  * Why these bytes may not be an external text file, or undefined: they must be UTF-8 that decodes
- * and encodes back to exactly these bytes (no byte-order mark, nothing the decoder drops or
- * replaces), so the text a reader is shown is the file the CID names. A curator placeholder
- * ({{a}}, {{b}}) is refused too: an on-chain Markdown step renders it, but an external file's
- * bytes are fixed by its CID, so it would be published as written.
+ * and encodes back to exactly these bytes (nothing the decoder drops or replaces), so the text a
+ * reader is shown is the file the CID names. A leading byte-order mark is refused, except for
+ * HTML (`leadingMark`): a browser reads an HTML page's leading mark as its encoding and drops it,
+ * and the catalog's games are pinned byte for byte, mark included (the EFS owner: no game is
+ * cut). The decoder keeps the mark (ignoreBOM), so the round trip still covers it. A U+FEFF
+ * anywhere else is an ordinary character that round-trips, and is left alone. A curator
+ * placeholder ({{a}}, {{b}}) is refused too: an on-chain Markdown step renders it, but an external
+ * file's bytes are fixed by its CID, so it would be published as written.
  */
-export function externalTextProblem(bytes: Uint8Array): string | undefined {
+export function externalTextProblem(
+  bytes: Uint8Array,
+  leadingMark: 'refuse' | 'allow' = 'refuse',
+): string | undefined {
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     return 'not UTF-8 text';
   }
-  if (text.charCodeAt(0) === 0xfeff) return 'text with a byte-order mark';
+  if (text.charCodeAt(0) === 0xfeff && leadingMark === 'refuse')
+    return 'text with a byte-order mark';
   const back = new TextEncoder().encode(text);
   if (back.length !== bytes.length || back.some((b, i) => b !== bytes[i]))
     return 'text that does not encode back to its bytes';
@@ -680,7 +688,7 @@ export function parseSeed(
         const file = str(s.file, `${where}.file`);
         const bytes = new Uint8Array(Buffer.from(read(file, s, true), 'base64'));
         if (EXTERNAL_TEXT_TYPES.includes(mediaType)) {
-          const text = externalTextProblem(bytes);
+          const text = externalTextProblem(bytes, mediaType === HTML ? 'allow' : 'refuse');
           if (text) fail(`${where} (${file})`, text);
         } else {
           const sig = SIGNATURES[mediaType];

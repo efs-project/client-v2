@@ -415,14 +415,42 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
         mediaType: 'text/html',
         length: page.length,
       });
-      const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...page]);
-      expect(() =>
-        parseSeed(doc([folder, { ...html, locator: `ipfs://${cidOf(bom)}` }]), reading(bom)),
-      ).toThrow(/byte-order mark/);
       const latin1 = new Uint8Array([...utf8('<p>caf'), 0xe9, ...utf8('</p>')]);
       expect(() =>
         parseSeed(doc([folder, { ...html, locator: `ipfs://${cidOf(latin1)}` }]), reading(latin1)),
       ).toThrow(/not UTF-8 text/);
+    });
+
+    it('lets HTML (only) start with a byte-order mark, published byte for byte (EFS owner: no game is cut)', () => {
+      const page = utf8('<!doctype html><title>Dante</title>\n');
+      const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...page]);
+      const html = { ...md(bom), name: 'e.html', mediaType: 'text/html' };
+      const s = parseSeed(doc([folder, html]), reading(bom));
+      expect(s.steps[1]).toMatchObject({ mediaType: 'text/html', length: bom.length });
+      expect(s.external.get('e')).toEqual(bom);
+      // The round trip still covers the mark: a lone mark byte, or a mark then bad UTF-8, fails.
+      for (const bad of [
+        new Uint8Array([0xef, 0xbb, ...page]),
+        new Uint8Array([0xef, 0xbb, 0xbf, 0xff]),
+      ])
+        expect(() =>
+          parseSeed(doc([folder, { ...html, locator: `ipfs://${cidOf(bad)}` }]), reading(bad)),
+        ).toThrow(/not UTF-8 text/);
+      // So does the placeholder check.
+      const ph = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8('by {{a}}')]);
+      expect(() =>
+        parseSeed(doc([folder, { ...html, locator: `ipfs://${cidOf(ph)}` }]), reading(ph)),
+      ).toThrow(/curator placeholder/);
+    });
+
+    it('still refuses a leading mark in Markdown; a U+FEFF inside the text is an ordinary character', () => {
+      const lead = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8('# T\n')]);
+      expect(() => parseSeed(doc([folder, md(lead)]), reading(lead))).toThrow(/byte-order mark/);
+      for (const mediaType of ['text/markdown', 'text/html']) {
+        const inner = new Uint8Array([...utf8('a'), 0xef, 0xbb, 0xbf, ...utf8('b\n')]);
+        const step = { ...md(inner), mediaType };
+        expect(parseSeed(doc([folder, step]), reading(inner)).external.get('e')).toEqual(inner);
+      }
     });
   });
 });
