@@ -9,9 +9,9 @@
 //   his own browser with his wallet installed: the one check no automated test can make.
 //
 // With --starter-games the shared /games/ is the starter pack's (its Snake among them), so this
-// seeds no second Snake and no folder beside it: the probe goes in anvil #0's own home folder,
-// out of the shared tree, reached by its printed link (gamesPlan). The folder is always lower-case
-// games, so the two can never differ by case.
+// seeds no second Snake: the probe goes at the shared path /dev/, unmarked so the root doesn't list
+// it, reached by its printed link (gamesPlan). Never a folder object (no owned folders, James
+// 2026-12-14): files go at a shared path, lower case, as the seed's path steps put them.
 
 import { readFileSync } from 'node:fs';
 import { anvilWallet, rpcTo } from './demo.ts';
@@ -23,22 +23,22 @@ interface Chain {
 }
 
 export interface GameLinks {
-  /** Where the probe is: /games/, or anvil #0's home folder beside the starter pack. */
+  /** Where the probe is: /games/, or /dev/ beside the starter pack. */
   readonly folder: string;
   /** Snake, unless the starter pack's is there. */
   readonly snake?: string;
   readonly probe: string;
-  /** The starter pack holds /games/: the probe alone, in anvil #0's home. */
+  /** The starter pack holds /games/: the probe alone, at /dev/. */
   readonly besidePack: boolean;
 }
 
-/** What --games seeds: with the starter pack, the probe alone in anvil #0's home; else both. */
+/** What --games seeds, at which shared path: with the starter pack, the probe alone at /dev/. */
 export function gamesPlan(starterGames: boolean): {
-  readonly folder: 'home' | 'games';
+  readonly folder: 'dev' | 'games';
   readonly files: readonly string[];
 } {
   return starterGames
-    ? { folder: 'home', files: ['sandbox-probe.html'] }
+    ? { folder: 'dev', files: ['sandbox-probe.html'] }
     : { folder: 'games', files: ['snake.html', 'sandbox-probe.html'] };
 }
 
@@ -79,12 +79,9 @@ export async function seedGames(
     if (done.state !== 'COMPLETE') throw new Error(`games: ${step} ended ${done.state}`);
     return plan.review as R;
   };
-  // The shared path /games/ (as the starter pack's), never a folder of anvil #0's named like it:
-  // a folder made at the root is its maker's entry there, while /games/ opens the shared path.
-  const folder: import('@efs/sdk/files').ParentRef =
-    plan.folder === 'home'
-      ? { kind: 'home', address: account as never }
-      : { kind: 'path', words: ['games'] };
+  // A shared path (as the seed's path steps), never a folder object: a folder made at the root is
+  // its maker's entry there, while /games/ opens the shared path (the empty /Games/ of before).
+  const folder: import('@efs/sdk/files').ParentRef = { kind: 'path', words: [plan.folder] };
   const game = async (name: string) =>
     (
       await save<{ file: import('@efs/sdk/files').FileRef }>(
@@ -105,21 +102,18 @@ export async function seedGames(
     await save('mark games', await tags.planNewFolder(efs, writer, { path: ['games'] }));
   const route = (target: Parameters<typeof link>[0]) => uiRoute(link(target));
   return {
-    folder:
-      folder.kind === 'home'
-        ? route({ kind: 'home', address: account as never, names: [] })
-        : uiRoute('games/'),
+    folder: uiRoute(`${plan.folder}/`),
     ...(snake ? { snake: route({ kind: 'object', subject: snake.subject as never }) } : {}),
     probe: route({ kind: 'object', subject: probe.subject as never }),
-    besidePack: plan.folder === 'home',
+    besidePack: plan.folder === 'dev',
   };
 }
 
 /** What `--games` seeded, and what to try. */
 export function gamesText(links: GameLinks): string {
   const where = links.besidePack
-    ? `The sandbox probe is in anvil #0's home folder, out of the shared tree (local chain only;
-/games/ is the starter pack's, its Snake included):`
+    ? `The sandbox probe is at /dev/, not listed at the root (local chain only; /games/ is the
+starter pack's, its Snake included):`
     : 'Two HTML games are in /games/ (local chain only):';
   return `
 ${where}

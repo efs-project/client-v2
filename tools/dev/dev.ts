@@ -504,7 +504,7 @@ async function start(
   if (games) {
     console.log(
       process.argv.includes(STARTER_GAMES_FLAG)
-        ? "Seeding the sandbox probe in anvil #0's home (/games/ is the starter pack's)…"
+        ? "Seeding the sandbox probe at /dev/ (/games/ is the starter pack's)…"
         : 'Seeding two HTML games at /games/: Snake and the sandbox probe…',
     );
     try {
