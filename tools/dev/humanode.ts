@@ -54,8 +54,11 @@ export const STARTER_SHELF_PUBLIC = 'starter-shelf-public';
 /** Which shelf pack a run seeds: the public cut with a gateway, the full shelf with none. */
 export const shelfPack = (gateways: readonly string[]): string =>
   gateways.length > 0 ? STARTER_SHELF_PUBLIC : STARTER_SHELF;
-/** The starter games: seeded only with --starter-games. */
-export const STARTER_GAMES = 'starter-games';
+/**
+ * The starter games with /games/'s featured poll (TEST gate, no votes; it extends starter-games):
+ * seeded only with --starter-games. Games left out (no gateway) take the poll with them.
+ */
+export const STARTER_GAMES = 'starter-games-poll';
 export const STARTER_GAMES_FLAG = '--starter-games';
 
 /** Anvil's accounts: the deployer and the seed's curators (seedPack). */
