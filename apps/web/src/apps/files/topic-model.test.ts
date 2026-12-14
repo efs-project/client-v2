@@ -8,6 +8,7 @@ import type {
   TopicRow,
 } from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
+import en from '../../ui/messages/en.json' with { type: 'json' };
 import {
   aboutCount,
   badWord,
@@ -27,6 +28,7 @@ import {
   sections,
   shownPlaces,
   type TopicListState,
+  taggedHere,
   topicKindOpts,
   viaLine,
   wordText,
@@ -529,5 +531,39 @@ describe("a refused word's reason: parseLink's detail, in the person's words (sd
     expect(new Set(said).size, 'no two reasons share their words').toBe(WORD_DETAILS.length);
     // A caller's own fold refusing (this app passes none).
     expect(t(badWordReason('fold-refused'))).toBe("this app's rule for tag words refused it");
+  });
+});
+
+describe("what is tagged at a place, for Files' empty line (no read of its own)", () => {
+  const page = (rows: number, finished: boolean): TopicListState =>
+    ({
+      phase: 'page',
+      place: '0x01',
+      rows: Array.from({ length: rows }, (_, i) => ({ id: i }) as never),
+      finished,
+      dedupBounded: false,
+      filtered: 0,
+      more: 'idle',
+    }) as TopicListState;
+  const at = '#/humanode/start-here/';
+
+  it('the rows the Tagged View read, and whether more pages follow', () => {
+    expect(taggedHere(page(4, true), at, at)).toEqual({ count: 4, more: false });
+    expect(taggedHere(page(25, false), at, at)).toEqual({ count: 25, more: true });
+  });
+
+  it('nothing for an empty list, a list still loading or unknown, or one read at another place', () => {
+    expect(taggedHere(page(0, true), at, at)).toBeUndefined();
+    expect(taggedHere({ phase: 'loading' }, at, at)).toBeUndefined();
+    expect(taggedHere(page(4, true), '#/humanode/', at)).toBeUndefined();
+    expect(taggedHere(page(4, true), undefined, at)).toBeUndefined();
+    expect(taggedHere(page(4, true), at, undefined)).toBeUndefined();
+    expect(taggedHere(undefined, at, at)).toBeUndefined();
+  });
+
+  it('its words: one short line, a plural, and a floor when more follow', () => {
+    expect(en['files.path.tagged']).toContain('one {{1 tagged thing}}');
+    expect(en['files.path.tagged']).toContain('* {{{$count} tagged things}}');
+    expect(en['files.path.taggedMore']).toBe('{$count :number}+ tagged things');
   });
 });

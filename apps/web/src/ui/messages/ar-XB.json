@@ -1432,6 +1432,8 @@
   "files.swarm.uploadAgain": "\u202EUpload again\u202C",
   "files.swarm.stoppedMayHave": "\u202EThe upload to \u202C{$host}\u202E was stopped, but the file may have reached it already: anyone with its address could read it.\u202C",
   "files.path.empty": "\u202ENothing here from the people in your view. Others may have put something at this path.\u202C",
+  "files.path.tagged": ".input {$count :number}\n.match $count\none {{\u202E1 tagged thing\u202C}}\n* {{{$count}\u202E tagged things\u202C}}",
+  "files.path.taggedMore": "{$count :number}\u202E+ tagged things\u202C",
   "files.path.new": "\u202ENothing has been put at this path yet.\u202C",
   "files.path.notNamed": "\u202ENothing is named \u202C{$name}\u202E at \u202C{$parent}\u202E, so this is the path below it.\u202C",
   "files.path.notNamedRoot": "\u202ENothing is named \u202C{$name}\u202E at the top level, so this is the path of that name.\u202C",

@@ -109,6 +109,29 @@ export function topicKindOpts(filter: TopicKindFilter): {
   }
 }
 
+/** What is tagged at a place, as its Tagged View already read it: for Files' empty line. */
+export interface TaggedHere {
+  /** The rows read so far. */
+  readonly count: number;
+  /** More pages to read: the count is a floor ("4+"). */
+  readonly more: boolean;
+}
+
+/**
+ * What the Tagged View has read at `place` (its list's state, read at `listedAt`): its rows, when
+ * there are any. Nothing for a list not read yet, read elsewhere, empty or unknown: the line then
+ * shows nothing more, never a guess. No read of its own.
+ */
+export function taggedHere(
+  s: TopicListState | undefined,
+  listedAt: string | undefined,
+  place: string | undefined,
+): TaggedHere | undefined {
+  if (place === undefined || listedAt !== place || s?.phase !== 'page' || s.rows.length === 0)
+    return undefined;
+  return { count: s.rows.length, more: !s.finished };
+}
+
 export type TopicListState =
   | { readonly phase: 'loading' }
   | {

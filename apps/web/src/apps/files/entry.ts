@@ -346,6 +346,11 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   // One count line for the Data pane: the listing's, with what the Folders group and the paths
   // under this one leave out.
   list.othersLeft = [subfolders.leftOut, subpaths.leftOut];
+  // An empty Files at a tag place links to what is tagged there, by the Tagged tab's own switch.
+  list.showTagged = () => {
+    const tagged = shared.offered.get().find((v) => v.source === 'tagged');
+    if (tagged) shared.views.setView(tagged);
+  };
   const topic = document.createElement('efs-files-topic') as EfsFilesTopic;
   topic.host = host;
   topic.nav = shared.nav;
@@ -393,6 +398,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     return readAt === p.canonical ? p : undefined;
   });
   word.opened = shared.opened;
+  list.taggedHere = topic.taggedHere;
   word.plain = shared.plain;
   box.append(bar, head, list, subfolders, subpaths, topic, word, reader);
   effect(scope, () => {
