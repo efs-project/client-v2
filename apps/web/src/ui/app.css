@@ -2020,6 +2020,17 @@ wa-breadcrumb-item.efs-crumb-text::part(label) {
   align-self: center;
 }
 
+/* A settings heading with its group's help beside it (settings-panel.ts). */
+.efs-settings-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+}
+
+.efs-settings-heading > :is(h3, h4) {
+  margin: 0;
+}
+
 .efs-review-public-short {
   font-weight: var(--wa-font-weight-semibold);
 }
