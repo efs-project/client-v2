@@ -36,7 +36,10 @@
 //               refused unless the CID is exactly those bytes (rawCidOf), checked here with no
 //               IPFS node and no network. The engine reads the address back through a gateway
 //               and compares again before it publishes (always: there is no way to skip it).
-//               Only PNG, JPEG and WebP, up to MAX_EXTERNAL bytes (see there for why)
+//               Only PNG, JPEG and WebP, up to MAX_EXTERNAL bytes (see there for why).
+//               Optional `standIn: { text: <file>, mediaType }`: a small on-chain copy, checked as a
+//               file step's is (Seed.standIns). Only the dev launcher uses it, in the external
+//               step's place when it does not seed that step; the engine never reads it
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
@@ -292,6 +295,12 @@ export interface Seed {
   readonly digest: string;
   /** Each external step's bytes, by step id (bound to the digest through the step's sha256). */
   readonly external: ReadonlyMap<string, Uint8Array>;
+  /**
+   * An external step's small on-chain copy, by step id (its `standIn`), checked as a file step's
+   * text is. Only the dev launcher seeds it, under the step's name, when it leaves the external
+   * step out; it is not in the digest, and the engine never reads it.
+   */
+  readonly standIns: ReadonlyMap<string, { readonly text: string; readonly mediaType: string }>;
 }
 
 /**
@@ -484,6 +493,7 @@ export function parseSeed(
   /** Each poll step's number of choices. */
   const polls = new Map<string, number>();
   const external = new Map<string, Uint8Array>();
+  const standIns = new Map<string, { text: string; mediaType: string }>();
 
   const steps = d.steps.map((raw: unknown, i: number): Step => {
     const s = (raw ?? {}) as Record<string, unknown>;
@@ -633,6 +643,11 @@ export function parseSeed(
         const bad = externalProblem(locator, bytes);
         if (bad) fail(`${where} (${file})`, bad);
         external.set(id, bytes);
+        if (s.standIn !== undefined) {
+          if (typeof s.standIn !== 'object' || s.standIn === null)
+            fail(`${where}.standIn`, 'expected { text, mediaType }');
+          standIns.set(id, withText(s.standIn as Record<string, unknown>, `${where}.standIn`));
+        }
         step = {
           id,
           by,
@@ -683,7 +698,7 @@ export function parseSeed(
   });
 
   const digest = createHash('sha256').update(JSON.stringify({ names, steps })).digest('hex');
-  return { names, steps, digest, external };
+  return { names, steps, digest, external, standIns };
 }
 
 /** The file step a step's revision belongs to (a file step itself, or the file an edit revises). */

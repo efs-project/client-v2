@@ -6,7 +6,8 @@
 //
 //   node tools/seed/gallery-media.ts <raw download folder>
 //
-// On chain (tiles/, gallery/): JPEG at the largest size that fits the seed's 16 KiB file cap at
+// On chain (tiles/, gallery/, catacomb/: catacomb/ and gallery/*.jpg are the IPFS pictures'
+// small copies): JPEG at the largest size that fits the seed's 16 KiB file cap at
 // quality 60 or better; PNG for a mark too large as SVG; an SVG that passes the seed's SVG check
 // is copied byte for byte, as is a file already small enough in an accepted format.
 // On IPFS (originals/, the pack's external steps): the download byte for byte; a PNG over the
@@ -118,6 +119,40 @@ export const MEDIA: readonly { readonly out: string; readonly src: string; reado
   { out: 'originals/catacomb-saerei.webp', src: 'catacomb/saerei-v2.webp', how: { as: 'copy' } },
   { out: 'originals/catacomb-crypt.webp', src: 'catacomb/01-t.webp', how: { as: 'copy' } },
   { out: 'originals/catacomb-gameplay.webp', src: 'catacomb/play-3-t.webp', how: { as: 'copy' } },
+  // The small on-chain copy of each IPFS picture (its external step's standIn), from the blog's
+  // 600 px pictures: the dev launcher seeds one under the original's name when it leaves the
+  // original out.
+  { out: 'gallery/humanodecon-v.jpg', src: 'blog/Humanodecon1.jpeg', how: { as: 'jpeg' } },
+  {
+    out: 'gallery/humanode-agentlink.jpg',
+    src: 'humanode/images-agentlink.svg',
+    how: { as: 'jpeg' },
+  },
+  { out: 'gallery/vortex-dao.jpg', src: 'blog/vortex.png', how: { as: 'jpeg' } },
+  { out: 'gallery/vortex-update.jpg', src: 'blog/vortex-ui-ux-update.jpeg', how: { as: 'jpeg' } },
+  { out: 'gallery/vortex-dev-log-21.jpg', src: 'blog/vortex-dev-log-21.png', how: { as: 'jpeg' } },
+  {
+    out: 'gallery/post-quantum-roadmap.jpg',
+    src: 'blog/post-quantum-plan.jpg',
+    how: { as: 'jpeg' },
+  },
+  {
+    out: 'gallery/safe-is-live.jpg',
+    src: 'blog/safe-is-live-on-humanode.jpg',
+    how: { as: 'jpeg' },
+  },
+  { out: 'gallery/botbasher-refresh.jpg', src: 'blog/BBUp.png', how: { as: 'jpeg' } },
+  {
+    out: 'gallery/who-authorized-this.jpg',
+    src: 'blog/Whoauthorizedthis.png',
+    how: { as: 'jpeg' },
+  },
+  { out: 'gallery/botkiller-banner.jpg', src: 'botkiller/botk-banner.jpg', how: { as: 'jpeg' } },
+  { out: 'catacomb/catacomb-atreida.jpg', src: 'catacomb/atreida.webp', how: { as: 'jpeg' } },
+  { out: 'catacomb/catacomb-emethyr.jpg', src: 'catacomb/emethyr.webp', how: { as: 'jpeg' } },
+  { out: 'catacomb/catacomb-saerei.jpg', src: 'catacomb/saerei-v2.webp', how: { as: 'jpeg' } },
+  { out: 'catacomb/catacomb-crypt.jpg', src: 'catacomb/01-t.webp', how: { as: 'jpeg' } },
+  { out: 'catacomb/catacomb-gameplay.jpg', src: 'catacomb/play-3-t.webp', how: { as: 'jpeg' } },
 ];
 
 const sips = (args: string[]) => execFileSync('/usr/bin/sips', args, { stdio: 'pipe' });

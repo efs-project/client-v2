@@ -4,12 +4,14 @@
 // - Given: the generated efs.config.json lists exactly these for the dev network (an explicit list
 //   replaces the client's default gateways: docs/design/reads.md, "Defaults that protect the
 //   person"), and a pack's external (IPFS) steps are read back through them before they are
-//   seeded. A picture the gateways don't serve is skipped, saying which; the rest go on.
+//   seeded. A picture the gateways don't serve is left out, saying which; the rest go on.
 // - None given: the config is unchanged (the client's defaults apply), and the launcher hands the
-//   engine no external step: nothing is published for a picture that isn't pinned, and one line
+//   engine no external step: nothing is published at an address that isn't pinned, and one line
 //   says so.
+// A picture left out is seeded as its small on-chain copy (the step's standIn), under the same
+// name, so the folder has the same pictures either way: one entry per name, never both.
 // The engine always reads an external step back before it publishes it (tools/seed/engine.ts):
-// skipping is only this launcher's choice of which steps to hand it.
+// leaving one out is only this launcher's choice of which steps to hand it.
 import type { Seed, Step } from '../seed/content.ts';
 import { gatewayOrigins, type ReadBack } from '../seed/engine.ts';
 
@@ -50,9 +52,34 @@ export function ipfsGatewayConfig(
 type ExternalStep = Extract<Step, { do: 'external' }>;
 
 /**
+ * The step seeded in an external step's place: its small on-chain copy (Seed.standIns) as a file
+ * step with the same id, folder and name, or nothing when the pack gives it none.
+ */
+export function standInFor(seed: Seed, step: ExternalStep): Step | undefined {
+  const s = seed.standIns.get(step.id);
+  return s && { id: step.id, by: step.by, do: 'file', in: step.in, name: step.name, ...s };
+}
+
+/** The seed with these external steps each replaced by its stand-in (left out without one). */
+export function withStandIns(seed: Seed, ids: ReadonlySet<string>): Seed {
+  return {
+    ...seed,
+    steps: seed.steps.flatMap((s) => {
+      if (s.do !== 'external' || !ids.has(s.id)) return [s];
+      const standIn = standInFor(seed, s);
+      return standIn ? [standIn] : [];
+    }),
+  };
+}
+
+/** What the launcher shows for an external step it leaves out. */
+export const insteadOf = (seed: Seed, step: ExternalStep): string =>
+  seed.standIns.has(step.id) ? 'showing its small on-chain copy' : 'it has no small copy to show';
+
+/**
  * The pack the launcher seeds: its external steps only where the gateways serve their bytes now
- * (each read back), and a line for what it left out. With no gateway, every external step is left
- * out and one line says how many, and what the folder shows instead.
+ * (each read back), every other one as its small on-chain copy, and a line for each change. With
+ * no gateway, no external step is seeded and one line says how many.
  */
 export async function chooseExternals(
   seed: Seed,
@@ -62,27 +89,21 @@ export async function chooseExternals(
   const ext = seed.steps.filter((s): s is ExternalStep => s.do === 'external');
   if (ext.length === 0) return { seed, lines: [] };
   const lines: string[] = [];
-  const drop = new Set<string>();
+  const out = new Set<string>();
   if (origins.length === 0) {
-    for (const s of ext) drop.add(s.id);
-    const folders = new Set(ext.map((s) => s.in));
-    const onChain = seed.steps.filter(
-      (s) => s.do === 'file' && folders.has(s.in) && s.mediaType.startsWith('image/'),
-    ).length;
+    for (const s of ext) out.add(s.id);
+    const copies = ext.filter((s) => seed.standIns.has(s.id)).length;
     lines.push(
-      `${ext.length} IPFS pictures skipped: not pinned / no gateway given (${IPFS_GATEWAY_FLAG}). The folder shows its ${onChain} on-chain pictures only.`,
+      `${ext.length} IPFS pictures not pinned / no gateway given (${IPFS_GATEWAY_FLAG}): showing ${copies === ext.length ? 'their' : `${copies} of their`} small on-chain copies.`,
     );
   } else
     for (const s of ext) {
       const r = await readBack(s);
       if (r.status === 'VERIFIED') continue;
-      drop.add(s.id);
+      out.add(s.id);
       lines.push(
-        `IPFS picture ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${r.status}).`,
+        `IPFS picture ${s.name}: ${origins.join(', ')} did not serve exactly its bytes (${r.status}); ${insteadOf(seed, s)}.`,
       );
     }
-  return {
-    seed: { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) },
-    lines,
-  };
+  return { seed: withStandIns(seed, out), lines };
 }

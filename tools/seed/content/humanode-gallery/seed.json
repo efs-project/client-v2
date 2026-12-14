@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Not cleared for publication on a public chain. Editor A, the library's project author, puts Humanode's logo and art, BotKiller's banner and five abstract pieces made for this pack at /humanode/gallery/ and marks that folder, and a tile beside each project card at /humanode/ (botkiller.jpg beside botkiller.md: a demo reading convention only): each project's own mark, and a made-for-the-pack letter tile for Vortex. Catacomb Crawlers' game art comes last, in its own steps (tp-catacomb-*). Fifteen pictures (HumanodeCon V first, the blog's, BotKiller's banner and Catacomb Crawlers' art) are external steps: their bytes are on IPFS (third-party/originals/, CIDs checked against the bytes), and the dev launcher seeds them only through a gateway given with --ipfs-gateway that serves them; without one the gallery shows its ten on-chain pictures. Third-party files are in third-party/ (NOTICE; SOURCES.md says where each came from). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
+  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Not cleared for publication on a public chain. Editor A, the library's project author, puts Humanode's logo and art, BotKiller's banner and five abstract pieces made for this pack at /humanode/gallery/ and marks that folder, and a tile beside each project card at /humanode/ (botkiller.jpg beside botkiller.md: a demo reading convention only): each project's own mark, and a made-for-the-pack letter tile for Vortex. Catacomb Crawlers' game art comes last, in its own steps (tp-catacomb-*). Fifteen pictures (HumanodeCon V first, the blog's, BotKiller's banner and Catacomb Crawlers' art) are external steps: their bytes are on IPFS (third-party/originals/, CIDs checked against the bytes), and the dev launcher seeds them only through a gateway given with --ipfs-gateway that serves them. Each has a small on-chain copy (standIn, in third-party/gallery/ and third-party/catacomb/) that the launcher seeds under the same name instead when it leaves the original out, so the gallery has 25 pictures either way; seed:network never uses them. Third-party files are in third-party/ (NOTICE; SOURCES.md says where each came from). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -30,6 +30,10 @@
       "name": "humanodecon-v.jpeg",
       "mediaType": "image/jpeg",
       "file": "third-party/originals/humanodecon-v.jpeg",
+      "standIn": {
+        "text": "third-party/gallery/humanodecon-v.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreibxvuwayfwfjmyb45dlrachrcjothjmpikhiuru545vghg67gsycu"
     },
     {
@@ -76,6 +80,10 @@
       "name": "humanode-agentlink.png",
       "mediaType": "image/png",
       "file": "third-party/originals/humanode-agentlink.png",
+      "standIn": {
+        "text": "third-party/gallery/humanode-agentlink.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreicvetugmfrzgb3wzmxdzo5ygql356odo77vl3uo3qw42nrxmfzzam"
     },
     {
@@ -86,6 +94,10 @@
       "name": "vortex-dao.jpg",
       "mediaType": "image/jpeg",
       "file": "third-party/originals/vortex-dao.jpg",
+      "standIn": {
+        "text": "third-party/gallery/vortex-dao.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreibip4iogeqolvkgzdfstnxkfnayamz6nnksdyn6o5hqqijwulypem"
     },
     {
@@ -96,6 +108,10 @@
       "name": "vortex-update.jpeg",
       "mediaType": "image/jpeg",
       "file": "third-party/originals/vortex-update.jpeg",
+      "standIn": {
+        "text": "third-party/gallery/vortex-update.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreicfpjwty7jb2rs7lcunxskpyijntwcjt7ojopnlsruuw2kjurxyzi"
     },
     {
@@ -106,6 +122,10 @@
       "name": "vortex-dev-log-21.png",
       "mediaType": "image/png",
       "file": "third-party/originals/vortex-dev-log-21.png",
+      "standIn": {
+        "text": "third-party/gallery/vortex-dev-log-21.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreiavoplxctj5rodf4xatwtiwid4noavxdeldosex54n2xis36wb74y"
     },
     {
@@ -116,6 +136,10 @@
       "name": "post-quantum-roadmap.jpg",
       "mediaType": "image/jpeg",
       "file": "third-party/originals/post-quantum-roadmap.jpg",
+      "standIn": {
+        "text": "third-party/gallery/post-quantum-roadmap.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreiagt22t6peabjjpvv2kye34hirmnbn2uiv5xmotyafiuk64zbpequ"
     },
     {
@@ -126,6 +150,10 @@
       "name": "safe-is-live.jpg",
       "mediaType": "image/jpeg",
       "file": "third-party/originals/safe-is-live.jpg",
+      "standIn": {
+        "text": "third-party/gallery/safe-is-live.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreid5ul2a2aotawyr7usfc2zz2qcaokuhbrdtobylb2ic7mh3ymmwsq"
     },
     {
@@ -136,6 +164,10 @@
       "name": "botbasher-refresh.jpg",
       "mediaType": "image/jpeg",
       "file": "third-party/originals/botbasher-refresh.jpg",
+      "standIn": {
+        "text": "third-party/gallery/botbasher-refresh.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreid53rd2iqq2icb3t2uvojy5neni3az65nupafwsablp2vwvzzbmwe"
     },
     {
@@ -146,6 +178,10 @@
       "name": "who-authorized-this.png",
       "mediaType": "image/png",
       "file": "third-party/originals/who-authorized-this.png",
+      "standIn": {
+        "text": "third-party/gallery/who-authorized-this.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreic3mzeogvqvjqlytlqzuk6d35bwfje2w5gnm5ydc3voygmtmxrybm"
     },
     {
@@ -156,6 +192,10 @@
       "name": "botkiller-banner.jpg",
       "mediaType": "image/jpeg",
       "file": "third-party/originals/botkiller-banner.jpg",
+      "standIn": {
+        "text": "third-party/gallery/botkiller-banner.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreicvamdrx2hwmegckg5u2vsr5663klzzktypnu5qfiqwefbl2447fa"
     },
     {
@@ -289,6 +329,10 @@
       "name": "catacomb-atreida.webp",
       "mediaType": "image/webp",
       "file": "third-party/originals/catacomb-atreida.webp",
+      "standIn": {
+        "text": "third-party/catacomb/catacomb-atreida.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreif65iqm4d4xxzn2m3ingwojugmnno5dhpdznzn6ow3g777k2vn6ki"
     },
     {
@@ -299,6 +343,10 @@
       "name": "catacomb-emethyr.webp",
       "mediaType": "image/webp",
       "file": "third-party/originals/catacomb-emethyr.webp",
+      "standIn": {
+        "text": "third-party/catacomb/catacomb-emethyr.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreihbko55prbtnw5iuz5w2yyyp24eesnh7cl7glhyfretzieogjy3tq"
     },
     {
@@ -309,6 +357,10 @@
       "name": "catacomb-saerei.webp",
       "mediaType": "image/webp",
       "file": "third-party/originals/catacomb-saerei.webp",
+      "standIn": {
+        "text": "third-party/catacomb/catacomb-saerei.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreifnd7nkyc7cjcfj3fkcmjtjaan2ggpskgftqganuxywpbqatdip4u"
     },
     {
@@ -319,6 +371,10 @@
       "name": "catacomb-crypt.webp",
       "mediaType": "image/webp",
       "file": "third-party/originals/catacomb-crypt.webp",
+      "standIn": {
+        "text": "third-party/catacomb/catacomb-crypt.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreiaxdf25ritz2vnkabdfrzxdlm3q6yehj4xu4sbceicckmrljvssay"
     },
     {
@@ -329,6 +385,10 @@
       "name": "catacomb-gameplay.webp",
       "mediaType": "image/webp",
       "file": "third-party/originals/catacomb-gameplay.webp",
+      "standIn": {
+        "text": "third-party/catacomb/catacomb-gameplay.jpg",
+        "mediaType": "image/jpeg"
+      },
       "locator": "ipfs://bafkreici5owfhqwk5peoe4bn2oxdhkj5qdlp4lpvxe72nkcywb43p35vou"
     }
   ]

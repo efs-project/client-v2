@@ -15,7 +15,8 @@
 //   --ipfs-gateway <https origin> (repeatable; or EFS_DEV_IPFS_GATEWAYS): the dev network's IPFS
 //   gateways in the generated config, replacing the client's defaults, and where the Humanode
 //   gallery's IPFS pictures are read back before they are seeded. None: the config is as before,
-//   and those pictures are skipped, saying so (ipfs-gateways.ts). dev:status shows the list.
+//   and those pictures are seeded as their small on-chain copies, saying so (ipfs-gateways.ts).
+//   dev:status shows the list.
 //
 // Ownership: everything is recorded in this worktree's `.efs-dev/state.json` (gitignored).
 // status/stop/reset read only that file, and stop signals only the process it records, after

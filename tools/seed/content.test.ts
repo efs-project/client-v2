@@ -547,7 +547,7 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
     (s) => (s.do === 'file' || s.do === 'external') && s.id.startsWith('tp-'),
   );
   const external = gallery.steps.flatMap((s) => (s.do === 'external' ? [s] : []));
-  const onDisk = ['tiles', 'gallery', 'originals'].flatMap((sub) =>
+  const onDisk = ['tiles', 'gallery', 'catacomb', 'originals'].flatMap((sub) =>
     readdirSync(resolve(root, 'third-party', sub)).map((n) => `${sub}/${n}`),
   );
 
@@ -557,7 +557,8 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
     expect(notice).toContain('Not cleared for publication on a public chain');
     const sources = readFileSync(resolve(root, 'SOURCES.md'), 'utf8');
     expect(sources).toContain('are not covered by the repository');
-    expect(tp).toHaveLength(onDisk.length);
+    // Each file a step publishes, plus each external step's small on-chain copy.
+    expect(tp.length + gallery.standIns.size).toBe(onDisk.length);
     for (const f of onDisk) {
       const size = statSync(resolve(root, 'third-party', f)).size;
       // Its row: the file, then (bytes out) its size, then what was done and the terms.
@@ -584,6 +585,16 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
       expect(s.locator, s.id).toBe(
         `ipfs://${rawCidOf(createHash('sha256').update(bytes).digest())}`,
       );
+    }
+  });
+
+  it('gives each IPFS picture its small on-chain copy: the same picture, a JPEG under 16 KiB', () => {
+    for (const s of external) {
+      const copy = gallery.standIns.get(s.id);
+      const sub = s.id.startsWith('tp-catacomb-') ? 'catacomb' : 'gallery';
+      const file = `third-party/${sub}/${s.name.replace(/\.[a-z]+$/, '.jpg')}`;
+      expect(copy?.mediaType, s.id).toBe('image/jpeg');
+      expect(copy?.text, s.id).toBe(readFileSync(resolve(root, file)).toString('base64'));
     }
   });
 

@@ -27,7 +27,7 @@ import {
 } from '../seed/engine.ts';
 import { memoryProgress } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
-import { chooseExternals } from './ipfs-gateways.ts';
+import { chooseExternals, insteadOf, withStandIns } from './ipfs-gateways.ts';
 import type { Persona } from './personas.ts';
 
 /** The editors' display names: fictional by default. */
@@ -171,8 +171,9 @@ export interface LocalCountChain {
  *
  * A pack's external (IPFS) steps go only through `ipfs.gateways`, and only those the gateways serve
  * now (ipfs-gateways.ts chooseExternals): with none given, none is seeded and `ipfs.say` says so.
- * A step the engine still refuses (its read-back failed at the step) is left out, said, and the
- * rest go on.
+ * Each one left out is seeded as its small on-chain copy under the same name. A step the engine
+ * still refuses (its read-back failed at the step, or the name holds another file) is replaced
+ * the same way, said, and the rest go on.
  */
 export async function seedPack(
   chain: Chain,
@@ -273,11 +274,13 @@ export async function seedPack(
       outputs = (await run(seed)).outputs;
       break;
     } catch (e) {
-      // The engine stopped at an external step (its read-back failed there): leave it out, go on.
+      // The engine stopped at an external step (its read-back failed there, or the name already
+      // holds another file, such as its small copy from an earlier run): seed its small copy in
+      // its place, and go on. The external step never takes over a file already there.
       const next = seed.steps.find((s) => progress.get(s.id)?.state !== 'done');
       if (!(e instanceof SeedStop) || next?.do !== 'external') throw e;
-      ipfs.say(`IPFS picture ${next.name} refused: ${e.message}`);
-      seed = { ...seed, steps: seed.steps.filter((s) => s.id !== next.id) };
+      ipfs.say(`IPFS picture ${next.name} refused (${insteadOf(seed, next)}): ${e.message}`);
+      seed = withStandIns(seed, new Set([next.id]));
     }
   }
   const ids: Record<string, string> = {};

@@ -221,7 +221,8 @@ export async function seedHumanode(
   countChain?: LocalCountChain,
   /**
    * The gallery's IPFS pictures: the gateways they are read back through (--ipfs-gateway), and
-   * where the launcher's lines go. None: they are skipped, saying so (ipfs-gateways.ts).
+   * where the launcher's lines go. None: their small on-chain copies instead, saying so
+   * (ipfs-gateways.ts).
    */
   ipfs?: { readonly gateways: readonly string[]; readonly say: (line: string) => void },
 ): Promise<HumanodeLinks> {
