@@ -981,6 +981,7 @@
   "files.thread.refused.already": "\u202EYou've already posted this here.\u202C",
   "files.thread.refused.topicAbsent": "\u202EThis discussion's place doesn't exist on the network, so the comment can't go there.\u202C",
   "files.poll.mark.test": "\u202ETest\u202C",
+  "files.poll.mark.testAlone": "\u202ETest poll\u202C",
   "files.poll.mark.custom": "\u202ECustom gate\u202C",
   "files.poll.gate.verified": "\u202EEach vote counted here is from an account Humanode's Biomapper verified as one unique human in Biomapper's current generation.\u202C",
   "files.poll.gate.verifiedEarlier": "\u202EEach vote counted here is from an account Humanode's Biomapper verified as one unique human. This poll counts an earlier Biomapper generation: only accounts verified in that generation can vote in it.\u202C",
