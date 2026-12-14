@@ -74,6 +74,6 @@ One row per web-platform feature the client **actually uses**. A PR that adds a 
 | CSP Level 3 via meta (`csp`), incl. `style-src-attr` + `'unsafe-hashes'` | CSP3 | Baseline high | required defense-in-depth | portable meta subset; header-only directives are hosting items. A browser that doesn't apply `'unsafe-hashes'` to style attributes blocks one harmless Web Awesome attribute | `index.html` (see `docs/design/shell.md`) | security/security |
 | Trusted Types (`trusted-types`) | Trusted Types | Baseline low (2026-02) | enhancement (required-forward in the spec set) | enforced where supported (Chromium 83+, Firefox 148+, Safari 26+) | `index.html` CSP | security/security §1.2 |
 
-**Library:** Web Awesome 3.15.0 (free components only, MIT; icons Font Awesome Free, CC BY 4.0). Loaded and themed only through `apps/web/src/ui/wa/`. Consult its two release-matched skills in the installed package (`dist/skills/webawesome`, `dist/skills/webawesome-design`), never a floating copy.
+**Library:** Web Awesome 3.16.0 (free components only, MIT; icons Font Awesome Free, CC BY 4.0). Loaded and themed only through `apps/web/src/ui/wa/`. Consult its two release-matched skills in the installed package (`dist/skills/webawesome`, `dist/skills/webawesome-design`), never a floating copy.
 
 Features deliberately **not** used yet: Service Worker, Web App Manifest, Navigation API, View Transitions, Popover (Web Awesome positions its own popups), `light-dark()`, `@scope`.
