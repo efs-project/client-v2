@@ -446,3 +446,39 @@ describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
     }
   });
 });
+
+describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)", () => {
+  const root = resolve(import.meta.dirname, 'content', 'humanode-gallery');
+  const gallery = loadSeed(root);
+  const tp = gallery.steps.filter((s) => s.do === 'file' && s.id.startsWith('tp-'));
+  const onDisk = ['tiles', 'gallery', 'catacomb'].flatMap((sub) =>
+    readdirSync(resolve(root, 'third-party', sub)).map((n) => `${sub}/${n}`),
+  );
+
+  it('are all in third-party/, with a NOTICE, and each has its SOURCES.md row', () => {
+    const notice = readFileSync(resolve(root, 'third-party', 'NOTICE'), 'utf8');
+    expect(notice).toContain('not covered by this repository');
+    expect(notice).toContain('Not cleared for publication on a public chain');
+    const sources = readFileSync(resolve(root, 'SOURCES.md'), 'utf8');
+    expect(sources).toContain('are not covered by the repository');
+    expect(tp).toHaveLength(onDisk.length);
+    for (const f of onDisk) {
+      const size = statSync(resolve(root, 'third-party', f)).size;
+      // Its row: the file, then (bytes out) its size, then what was done and the terms.
+      const row = sources.split('\n').find((l) => l.startsWith(`| \`third-party/${f}\` |`));
+      expect(row, f).toBeDefined();
+      const cells = (row ?? '').split(' | ');
+      expect(cells, f).toHaveLength(9);
+      expect(cells[6], f).toBe(String(size));
+      expect(cells[8], f).toMatch(/used on the EFS owner's decision of 2026-12-14 \|$/);
+    }
+    expect(sources).not.toMatch(/permission/i);
+  });
+
+  it("keeps Catacomb Crawlers' game art in its own steps, last", () => {
+    const ids = gallery.steps.map((s) => s.id);
+    const art = ids.filter((id) => id.startsWith('tp-catacomb-'));
+    expect(art.length).toBeGreaterThan(0);
+    expect(ids.slice(-art.length)).toEqual(art);
+  });
+});

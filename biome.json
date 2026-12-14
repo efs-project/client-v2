@@ -12,7 +12,8 @@
       "!**/*.json.d.ts",
       "!apps/web/src/ui/wa/icon-ids.ts",
       "!apps/web/public/icons",
-      "!tests/e2e/transcripts"
+      "!tests/e2e/transcripts",
+      "!tools/seed/content/humanode-gallery/third-party"
     ]
   },
   "formatter": {

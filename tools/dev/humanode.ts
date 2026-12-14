@@ -229,9 +229,10 @@ export async function seedHumanode(
     undefined,
     HUMANODE_NAMES,
   );
-  // Then the gallery pack, on the files chain only: images made for it (SOURCES.md) at
-  // /humanode/gallery/, marked by Editor A, and a letter tile beside each project card. This
-  // launcher only: no e2e test seeds it, so no recorded transcript reads it.
+  // Then the gallery pack, on the files chain only: Humanode's art and the projects' marks
+  // (third-party, local demo only: the pack's NOTICE and SOURCES.md) and pieces made for it at
+  // /humanode/gallery/, marked by Editor A, and a tile beside each project card. This launcher
+  // only: no e2e test seeds it, so no recorded transcript reads it.
   await seedPack(
     chain,
     resolve(HUMANODE_CONTENT, '..', HUMANODE_GALLERY),

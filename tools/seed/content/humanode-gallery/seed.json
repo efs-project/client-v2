@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Every image was made for this pack (SOURCES.md): no third-party image, logo or screenshot. Editor A, the library's project author, puts five abstract SVGs and one small PNG at /humanode/gallery/ and marks that folder, and puts a plain letter tile beside each project card at /humanode/ (botkiller.svg beside botkiller.md: a demo reading convention only). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
+  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Not cleared for publication on a public chain. Editor A, the library's project author, puts Humanode's logo and art, BotKiller's banner and five abstract pieces made for this pack at /humanode/gallery/ and marks that folder, and a tile beside each project card at /humanode/ (botkiller.jpg beside botkiller.md: a demo reading convention only): each project's own mark, and a made-for-the-pack letter tile for Vortex. Catacomb Crawlers' game art comes last, in its own steps (tp-catacomb-*). Third-party files are in third-party/ (NOTICE; SOURCES.md says where each came from). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -21,6 +21,141 @@
       "by": "a",
       "do": "path",
       "words": ["humanode", "gallery"]
+    },
+    {
+      "id": "tp-humanodecon-v",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "humanodecon-v.jpg",
+      "text": "third-party/gallery/humanodecon-v.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-humanode-logo",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "humanode-logo.svg",
+      "text": "third-party/gallery/humanode-logo.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "tp-humanode-protocol",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "humanode-protocol.svg",
+      "text": "third-party/gallery/humanode-protocol.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "tp-humanode-cvm",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "humanode-cvm.svg",
+      "text": "third-party/gallery/humanode-cvm.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "tp-humanode-oauth",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "humanode-oauth.svg",
+      "text": "third-party/gallery/humanode-oauth.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "tp-humanode-agentlink",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "humanode-agentlink.jpg",
+      "text": "third-party/gallery/humanode-agentlink.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-vortex-dao",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "vortex-dao.jpg",
+      "text": "third-party/gallery/vortex-dao.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-vortex-update",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "vortex-update.jpg",
+      "text": "third-party/gallery/vortex-update.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-vortex-dev-log-21",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "vortex-dev-log-21.jpg",
+      "text": "third-party/gallery/vortex-dev-log-21.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-post-quantum-roadmap",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "post-quantum-roadmap.jpg",
+      "text": "third-party/gallery/post-quantum-roadmap.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-safe-is-live",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "safe-is-live.jpg",
+      "text": "third-party/gallery/safe-is-live.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-world-vs-humanode",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "world-vs-humanode.jpg",
+      "text": "third-party/gallery/world-vs-humanode.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-botbasher-refresh",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "botbasher-refresh.jpg",
+      "text": "third-party/gallery/botbasher-refresh.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-who-authorized-this",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "who-authorized-this.jpg",
+      "text": "third-party/gallery/who-authorized-this.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-botkiller-banner",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "botkiller-banner.jpg",
+      "text": "third-party/gallery/botkiller-banner.jpg",
+      "mediaType": "image/jpeg"
     },
     {
       "id": "art-dusk",
@@ -77,31 +212,10 @@
       "mediaType": "image/png"
     },
     {
-      "id": "tile-biomapper",
+      "id": "a-mark-gallery",
       "by": "a",
-      "do": "file",
-      "in": "projects",
-      "name": "biomapper.svg",
-      "text": "tiles/biomapper.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
-      "id": "tile-botbasher",
-      "by": "a",
-      "do": "file",
-      "in": "projects",
-      "name": "botbasher.svg",
-      "text": "tiles/botbasher.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
-      "id": "tile-botkiller",
-      "by": "a",
-      "do": "file",
-      "in": "projects",
-      "name": "botkiller.svg",
-      "text": "tiles/botkiller.svg",
-      "mediaType": "image/svg+xml"
+      "do": "mark",
+      "words": ["humanode", "gallery"]
     },
     {
       "id": "tile-vortex",
@@ -113,37 +227,103 @@
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "tile-catacomb-crawlers",
+      "id": "tp-tile-biomapper",
       "by": "a",
       "do": "file",
       "in": "projects",
-      "name": "catacomb-crawlers.svg",
-      "text": "tiles/catacomb-crawlers.svg",
-      "mediaType": "image/svg+xml"
+      "name": "biomapper.png",
+      "text": "third-party/tiles/biomapper.png",
+      "mediaType": "image/png"
     },
     {
-      "id": "tile-humanode-launcher",
+      "id": "tp-tile-botbasher",
       "by": "a",
       "do": "file",
       "in": "projects",
-      "name": "humanode-launcher.svg",
-      "text": "tiles/humanode-launcher.svg",
+      "name": "botbasher.svg",
+      "text": "third-party/tiles/botbasher.svg",
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "tile-safe-on-humanode",
+      "id": "tp-tile-botkiller",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "botkiller.jpg",
+      "text": "third-party/tiles/botkiller.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-tile-catacomb-crawlers",
+      "by": "a",
+      "do": "file",
+      "in": "projects",
+      "name": "catacomb-crawlers.png",
+      "text": "third-party/tiles/catacomb-crawlers.png",
+      "mediaType": "image/png"
+    },
+    {
+      "id": "tp-tile-safe-on-humanode",
       "by": "a",
       "do": "file",
       "in": "projects",
       "name": "safe-on-humanode.svg",
-      "text": "tiles/safe-on-humanode.svg",
+      "text": "third-party/tiles/safe-on-humanode.svg",
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "a-mark-gallery",
+      "id": "tp-tile-humanode-launcher",
       "by": "a",
-      "do": "mark",
-      "words": ["humanode", "gallery"]
+      "do": "file",
+      "in": "projects",
+      "name": "humanode-launcher.svg",
+      "text": "third-party/tiles/humanode-launcher.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "tp-catacomb-atreida",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "catacomb-atreida.jpg",
+      "text": "third-party/catacomb/catacomb-atreida.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-catacomb-emethyr",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "catacomb-emethyr.jpg",
+      "text": "third-party/catacomb/catacomb-emethyr.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-catacomb-saerei",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "catacomb-saerei.jpg",
+      "text": "third-party/catacomb/catacomb-saerei.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-catacomb-crypt",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "catacomb-crypt.jpg",
+      "text": "third-party/catacomb/catacomb-crypt.jpg",
+      "mediaType": "image/jpeg"
+    },
+    {
+      "id": "tp-catacomb-gameplay",
+      "by": "a",
+      "do": "file",
+      "in": "gallery",
+      "name": "catacomb-gameplay.jpg",
+      "text": "third-party/catacomb/catacomb-gameplay.jpg",
+      "mediaType": "image/jpeg"
     }
   ]
 }
