@@ -8,6 +8,7 @@ import {
   ipfsGatewayConfig,
   ipfsGatewaysFrom,
   LEDGER_TEXT_MAX,
+  leaveOut,
   markdownOnLedgerWithoutGateway,
   runLeavingOutExternals,
 } from './ipfs-gateways.ts';
@@ -265,5 +266,66 @@ describe('the starter shelf on a local chain with no gateway: Markdown on the le
   it('then leaves the pictures to chooseExternals, which says "files" when a pack mixes types', async () => {
     const { lines } = await chooseExternals(shelf, [], vi.fn());
     expect(lines[0]).toMatch(/^3 IPFS files skipped/);
+  });
+});
+
+describe('a poll over a left-out file is left out with it (the games poll)', () => {
+  const withPoll = parseSeed(
+    {
+      schema: 'efs-seed/1',
+      curators: { a: { name: 'One' }, b: { name: 'Two' } },
+      steps: [
+        { id: 'gallery', by: 'a', do: 'path', words: ['gallery'] },
+        {
+          id: 'own',
+          by: 'a',
+          do: 'file',
+          in: 'gallery',
+          name: 'own.png',
+          text: 'own.png',
+          mediaType: 'image/png',
+        },
+        ...['x', 'y'].map((n) => ({
+          id: `tp-${n}`,
+          by: 'a',
+          do: 'external',
+          in: 'gallery',
+          name: `${n}.jpg`,
+          mediaType: 'image/jpeg',
+          file: `${n}.jpg`,
+          locator: `ipfs://${cidOf(pictures[`${n}.jpg`] as Uint8Array)}`,
+        })),
+        {
+          id: 'poll',
+          by: 'a',
+          do: 'poll',
+          in: 'gallery',
+          name: 'featured.poll.json',
+          question: 'Which?',
+          choices: [
+            { label: 'X', target: 'tp-x' },
+            { label: 'Own', target: 'own' },
+          ],
+          gate: 'test',
+        },
+        { id: 'vote', by: 'b', do: 'vote', poll: 'poll', choice: 0 },
+      ],
+    },
+    (f) => (f === 'own.png' ? PNG : Buffer.from(pictures[f] as Uint8Array).toString('base64')),
+  );
+  it('drops the poll and its votes, said once; a poll whose choices are all there stays', () => {
+    const lines: string[] = [];
+    const out = leaveOut(withPoll, new Set(['tp-x']), (l) => lines.push(l));
+    expect(out.steps.map((s) => s.id)).toEqual(['gallery', 'own', 'tp-y']);
+    expect(lines).toEqual([
+      'Poll featured.poll.json left out: a file it offers as a choice is left out; nothing was sent for it.',
+    ]);
+    const kept = leaveOut(withPoll, new Set(['tp-y']), () => {});
+    expect(kept.steps.map((s) => s.id)).toEqual(['gallery', 'own', 'tp-x', 'poll', 'vote']);
+  });
+  it('with no gateway, every IPFS file is skipped, so the poll is too', async () => {
+    const { seed: out, lines } = await chooseExternals(withPoll, [], vi.fn());
+    expect(out.steps.map((s) => s.id)).toEqual(['gallery', 'own']);
+    expect(lines.at(-1)).toMatch(/^Poll featured\.poll\.json left out/);
   });
 });

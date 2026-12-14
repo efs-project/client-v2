@@ -92,10 +92,25 @@ export async function chooseExternals(
         `IPFS ${what} ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${answer}).`,
       );
     }
-  return {
-    seed: { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) },
-    lines,
-  };
+  return { seed: leaveOut(seed, drop, (line) => lines.push(line)), lines };
+}
+
+/**
+ * `seed` without the steps in `drop`, and without what can't stand without them: a poll naming a
+ * left-out file as a choice (the games poll), named, and the votes in it. A poll is never sent
+ * with a choice that isn't there (its bytes are made from its choices' revisions).
+ */
+export function leaveOut(seed: Seed, drop: ReadonlySet<string>, say: (line: string) => void): Seed {
+  const gone = new Set(drop);
+  for (const s of seed.steps)
+    if (s.do === 'poll' && s.choices.some((c) => gone.has(c.target))) {
+      gone.add(s.id);
+      say(
+        `Poll ${s.name} left out: a file it offers as a choice is left out; nothing was sent for it.`,
+      );
+    }
+  for (const s of seed.steps) if (s.do === 'vote' && gone.has(s.poll)) gone.add(s.id);
+  return { ...seed, steps: seed.steps.filter((s) => !gone.has(s.id)) };
 }
 
 /**
@@ -122,8 +137,7 @@ export async function runLeavingOutExternals<R>(
     say(`IPFS read-back refused while seeding: ${error.message}`);
     for (const s of left)
       say(`IPFS file ${s.name} left out: not read back again this run; nothing was sent for it.`);
-    const drop = new Set(left.map((s) => s.id));
-    return await run({ ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) });
+    return await run(leaveOut(seed, new Set(left.map((s) => s.id)), say));
   }
 }
 
