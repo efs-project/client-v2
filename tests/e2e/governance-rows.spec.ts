@@ -264,6 +264,8 @@ test('a front-page vote says what it did; its line brings the Wiki forward and f
     await press(poll.locator('.efs-poll-choice[data-index="0"] wa-button.efs-poll-vote'));
     const review = page.locator('wa-dialog.efs-poll-review');
     await expect(review).toHaveAttribute('open', '');
+    // Alone on its line in the review, the mark has its noun: a bare "Test" reads as the network's.
+    await expect(review.locator('.efs-poll-mark-review')).toHaveText('Test poll');
     await press(review.locator('wa-button.efs-poll-send'));
     const outcome = poll.locator('.efs-poll-outcome');
     await expect(outcome).toContainText('Your vote is counted.');
