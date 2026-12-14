@@ -64,11 +64,17 @@ export interface LastSeen {
     folderPage: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined>,
   ): void;
   /**
-   * A fresh read's answer for the place `folder`, written back for next time: only while `folder`
-   * is the place on screen (the route's), so a read that finishes after the person moved on is
-   * never stored under the next place's key.
+   * Where a read for `folder` that starts now is written back: the route's key as it was when that
+   * folder's page arrived on screen, or undefined (not this folder's page, or no record kept here).
+   * Taken when a read starts and handed to `remember`, never worked out when it finishes: the page
+   * on screen trails the route, so a key read at the end may already be the next place's.
    */
-  remember(efs: Efs, folder: ParentRef, part: LastSeenPart): void;
+  keyFor(folder: ParentRef): string | undefined;
+  /**
+   * A fresh read's answer for the place `folder`, written back for next time under `key` (from
+   * `keyFor` when the read began) or not at all; and only while `folder` is the place on screen.
+   */
+  remember(efs: Efs, folder: ParentRef, part: LastSeenPart, key: string | undefined): void;
   /** A fresh read said something else about this piece: it is no longer shown. */
   disown(part: 'look' | 'wiki'): void;
 }
@@ -84,6 +90,8 @@ export function createLastSeen(host: AppHost): LastSeen {
   let writes: Promise<unknown> = Promise.resolve();
   let themeFromBytes: typeof import('./theme-load.ts').themeFromBytes | undefined;
   let page: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined> | undefined;
+  /** The place on screen and the route's key when its page arrived (keyFor). */
+  let paged: { readonly place: string; readonly key: string | undefined } | undefined;
   /** Closed under us (another tab forgot it, say): counts with this tab's forgets. */
   let closes = 0;
   const generation = () => forgetCount() + closes;
@@ -234,6 +242,15 @@ export function createLastSeen(host: AppHost): LastSeen {
     start(scope, folderPage) {
       page = folderPage;
       if (!enabled) return;
+      // The route's key, paired with the place when its page arrives (or once the reader is
+      // known): never moved by a later route change while the same page is still on screen.
+      effect(scope, () => {
+        const s = folderPage.get();
+        const place = s ? parentKey(s.folder) : undefined;
+        const key = keyNow();
+        if (!place) paged = undefined;
+        else if (place !== paged?.place || paged.key === undefined) paged = { place, key };
+      });
       // The route, the reader or the Lens moved: that context's record, or none.
       effect(scope, () => {
         const key = keyNow();
@@ -268,12 +285,14 @@ export function createLastSeen(host: AppHost): LastSeen {
       });
     },
 
-    remember(efs, folder, part) {
-      if (!enabled || verifiedEfs(host.reader.get()) !== efs) return;
+    keyFor(folder) {
+      return paged?.place === parentKey(folder) ? paged.key : undefined;
+    },
+
+    remember(efs, folder, part, key) {
+      if (!enabled || !key || verifiedEfs(host.reader.get()) !== efs) return;
       const s = page?.get();
       if (!s || parentKey(s.folder) !== parentKey(folder)) return;
-      const key = keyNow();
-      if (!key) return;
       const base = baseOf(efs, folder);
       // Nothing queued before a forget writes after it (nor recreates the database).
       const at = generation();
@@ -312,4 +331,19 @@ export function createLastSeen(host: AppHost): LastSeen {
       place: parentKey(folder),
     };
   }
+}
+
+/**
+ * Hands a fresh read's answer to `remember` on a microtask (out of the effect that found it), with
+ * the key taken now, when the answer was found, never when the microtask runs (the Wiki's pages).
+ */
+export function rememberSoon(
+  lastSeen: LastSeen | undefined,
+  efs: Efs,
+  folder: ParentRef,
+  part: LastSeenPart,
+): void {
+  if (!lastSeen) return;
+  const key = lastSeen.keyFor(folder);
+  queueMicrotask(() => lastSeen.remember(efs, folder, part, key));
 }

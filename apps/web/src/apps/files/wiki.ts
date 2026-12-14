@@ -49,7 +49,7 @@ import {
 } from './front-page.ts';
 import { type PlaceOutcome, pollIdentity } from './governance.ts';
 import type { LastSeenWiki } from './last-seen.ts';
-import type { LastSeen } from './last-seen-service.ts';
+import { type LastSeen, rememberSoon } from './last-seen-service.ts';
 import { type LookState, unconfirmedLook } from './look.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
@@ -277,16 +277,14 @@ export class EfsFilesWiki extends EfsElement {
         // page masked, hidden or gone): the page remembered is not shown again.
         if (!this.#pageGone(place, s) || this.#remembered === `${place}|gone`) return;
         this.#remembered = `${place}|gone`;
-        queueMicrotask(() => {
-          this.lastSeen?.disown('wiki');
-          this.lastSeen?.remember(efs, folder, { kind: 'drop', part: 'wiki' });
-        });
+        queueMicrotask(() => this.lastSeen?.disown('wiki'));
+        rememberSoon(this.lastSeen, efs, folder, { kind: 'drop', part: 'wiki' });
         return;
       }
       const said = `${place}|${part.kind}|${part.target}|${part.text.length}`;
       if (said === this.#remembered) return;
       this.#remembered = said;
-      queueMicrotask(() => this.lastSeen?.remember(efs, folder, { kind: 'wiki', wiki: part }));
+      rememberSoon(this.lastSeen, efs, folder, { kind: 'wiki', wiki: part });
     });
     scope.signal.addEventListener('abort', () => {
       this.#run?.abort();

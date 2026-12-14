@@ -236,13 +236,15 @@ export function createLook(o: {
         setting?.status === 'none' ||
         outcome?.phase === 'no-change' ||
         outcome?.phase === 'unvoted';
-      if (efs && unchosen) forget(efs, s.folder);
+      if (efs && unchosen) forget(efs, s.folder, o.lastSeen?.keyFor(s.folder));
       return;
     }
     decided = here;
     const mine = new AbortController();
     run = mine;
     runPlace = here;
+    // Where this read's answer is remembered: taken now, never when it lands (keyFor).
+    const seenKey = o.lastSeen?.keyFor(s.folder);
     const source = setting.source;
     const folder = s.folder;
     // A new winner for the same folder: its theme stays until the next one is read (no flash to
@@ -289,7 +291,7 @@ export function createLook(o: {
           }
           // The winner can't be shown (unreadable, invalid, under the floor): what was remembered
           // is not shown again either.
-          forget(efs, folder);
+          forget(efs, folder, seenKey);
           look.set({
             phase: 'plain',
             place: here,
@@ -318,18 +320,23 @@ export function createLook(o: {
           dropped: t.dropped,
         });
         if (t.bytes)
-          o.lastSeen?.remember(efs, folder, {
-            kind: 'look',
-            look: {
-              poll: pollIdentity(source.file.subject, source.author),
-              at: source.at,
-              target: won.target,
-              label: won.label,
-              theme: t.bytes.theme,
-              images: [...t.bytes.images].map(([names, bytes]) => ({ names, bytes })),
-              seenAt: Date.now(),
+          o.lastSeen?.remember(
+            efs,
+            folder,
+            {
+              kind: 'look',
+              look: {
+                poll: pollIdentity(source.file.subject, source.author),
+                at: source.at,
+                target: won.target,
+                label: won.label,
+                theme: t.bytes.theme,
+                images: [...t.bytes.images].map(([names, bytes]) => ({ names, bytes })),
+                seenAt: Date.now(),
+              },
             },
-          });
+            seenKey,
+          );
       })
       .catch((error: unknown) => {
         if (mine.signal.aborted) return;
@@ -344,9 +351,10 @@ export function createLook(o: {
   function forget(
     efs: Parameters<LastSeen['remember']>[0],
     folder: Parameters<LastSeen['remember']>[1],
+    key: string | undefined,
   ) {
     o.lastSeen?.disown('look');
-    o.lastSeen?.remember(efs, folder, { kind: 'drop', part: 'look' });
+    o.lastSeen?.remember(efs, folder, { kind: 'drop', part: 'look' }, key);
   }
 
   const area = computed<AppArea | undefined>(
