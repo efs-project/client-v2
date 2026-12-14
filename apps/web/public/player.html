@@ -121,8 +121,17 @@
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.title = data.title;
     frame.srcdoc = bootstrap(data.html);
+    // Focus given to this page (the person's Play, a click, Tab) goes on to the file: now, when
+    // it comes, and once the file has loaded. WebKit 26.6 refuses this hand-on (the player keeps
+    // the focus; a click in the file moves it in): see docs/design/game-player.md.
+    const pass = () => {
+      if (document.hasFocus() && frame.isConnected) frame.focus();
+    };
+    frame.addEventListener('load', () => requestAnimationFrame(pass));
     watch(frame);
     document.body.replaceChildren(frame);
+    pass();
+    addEventListener('focus', () => requestAnimationFrame(pass));
   });
   parent.postMessage({ type: 'efs-player-ready' }, '*');
 })();

@@ -154,3 +154,41 @@ export function authorOutsideView(
   const who = author.toLowerCase();
   return who !== me?.toLowerCase() && !view.some((p) => p.toLowerCase() === who);
 }
+
+/**
+ * Whether focus that entered a file's frame stays there. The person's own ways in keep it: Tab, a
+ * click or tap into the frame (the pointer is over it), or their own press of Play, once. Anything
+ * else is the file's script taking it, and it goes back (the file never takes the keyboard by
+ * itself; the automatic start on open takes no focus).
+ */
+export function focusStays(entry: {
+  readonly tabbed: boolean;
+  readonly hovered: boolean;
+  readonly played: boolean;
+}): boolean {
+  return entry.tabbed || entry.hovered || entry.played;
+}
+
+/**
+ * The one focus a person's Play click hands its frame: allowed for that frame once, taken by the
+ * first focus that enters it, and cancelled if the person moves on (a click elsewhere, Tab) first.
+ */
+export class PlayFocus<T> {
+  #for: T | undefined;
+  allow(frame: T): void {
+    this.#for = frame;
+  }
+  cancel(): void {
+    this.#for = undefined;
+  }
+  /** Whether `frame` is the one allowed now. */
+  allows(frame: T): boolean {
+    return this.#for !== undefined && this.#for === frame;
+  }
+  /** True once for the allowed frame, then never again until the next allow. */
+  take(frame: T): boolean {
+    if (!this.allows(frame)) return false;
+    this.#for = undefined;
+    return true;
+  }
+}

@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   authorOutsideView,
+  focusStays,
   GAME_MAX_BYTES,
   gameMessage,
   gameOf,
   isHtmlDocument,
   isPlayerReady,
   PLAYER_SANDBOX,
+  PlayFocus,
   playerPlace,
   startsByItself,
 } from './game-model.ts';
@@ -147,5 +149,35 @@ describe("an author outside the reader's view", () => {
     expect(authorOutsideView('0xCCC', view, '0xccc')).toBe(false);
     expect(authorOutsideView('0xccc', undefined, undefined)).toBe(false);
     expect(authorOutsideView(undefined, view, undefined)).toBe(false);
+  });
+});
+
+describe("focus entering a file's frame", () => {
+  it("stays for the person's Tab, pointer or Play; goes back otherwise", () => {
+    const none = { tabbed: false, hovered: false, played: false };
+    expect(focusStays(none)).toBe(false);
+    expect(focusStays({ ...none, tabbed: true })).toBe(true);
+    expect(focusStays({ ...none, hovered: true })).toBe(true);
+    expect(focusStays({ ...none, played: true })).toBe(true);
+  });
+  it('a Play press hands its frame focus once, and only that frame', () => {
+    const play = new PlayFocus<object>();
+    const frame = {};
+    const other = {};
+    expect(play.take(frame)).toBe(false);
+    play.allow(frame);
+    expect(play.allows(other)).toBe(false);
+    expect(play.take(other)).toBe(false);
+    expect(play.take(frame)).toBe(true);
+    // Once: a second focus (the file's own script) is not the person's.
+    expect(play.take(frame)).toBe(false);
+  });
+  it('the person moving on first cancels it', () => {
+    const play = new PlayFocus<object>();
+    const frame = {};
+    play.allow(frame);
+    play.cancel();
+    expect(play.allows(frame)).toBe(false);
+    expect(play.take(frame)).toBe(false);
   });
 });

@@ -109,3 +109,59 @@ test('another site cannot frame it at all: the host refuses (the gateway headers
   }
   expect(await ready(page)).toEqual([]);
 });
+
+// Nothing here reads the file's frame from Playwright before the keys: in WebKit a locator wait
+// there let the refused focus through in our runs. The file reports for itself.
+test("focus given to the player (the person's Play) goes on to the file; without it, keys stay out", async ({
+  page,
+  browserName,
+}) => {
+  const file =
+    '<!doctype html><script>addEventListener("keydown", (e) => top.postMessage({ efsKey: e.key }, "*")); const tell = () => top.postMessage({ efsHas: document.hasFocus() }, "*"); tell(); addEventListener("focus", tell); addEventListener("blur", tell)</script><p>keys</p>';
+  const host = (focus: boolean) => `<!doctype html><body><input id="app"><script>
+    window.keys = [];
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
+    addEventListener('message', (e) => {
+      if (e.data && e.data.efsKey) window.keys.push(e.data.efsKey);
+      if (e.data && 'efsHas' in e.data) window.fileHas = e.data.efsHas;
+      if (e.data && e.data.type === 'efs-player-ready' && e.source === f.contentWindow)
+        f.contentWindow.postMessage({ type: 'efs-game', title: 'T', html: ${JSON.stringify(file).replace(/</g, '\\u003c')} }, '*');
+    });
+    ${focus ? "f.addEventListener('load', () => f.focus(), { once: true });" : "document.getElementById('app').focus();"}
+    f.src = 'player.html';
+    document.body.append(f);
+  </script>`;
+  const read = <T>(name: string) =>
+    page.evaluate((n) => (window as never as Record<string, T>)[n], name);
+  for (const focus of [true, false]) {
+    const url = `http://127.0.0.1:${PORT}/focus-${focus}.html`;
+    await page.route(url, (route) =>
+      route.fulfill({ contentType: 'text/html', body: host(focus) }),
+    );
+    await page.goto(url);
+    // The file is running once it has reported in.
+    await expect.poll(() => read<boolean | undefined>('fileHas')).not.toBeUndefined();
+    if (focus && browserName === 'webkit') {
+      // Measured (WebKit 26.6): the player keeps the focus it was given; keys reach neither the
+      // app nor the file until the person clicks into the file.
+      await page.keyboard.press('a');
+      await page.locator('iframe').click(); // press-raw: a click into a frame, not a control
+      await expect.poll(() => read<boolean>('fileHas')).toBe(true);
+      await page.keyboard.press('c');
+      await expect.poll(() => read<string[]>('keys')).toEqual(['c']);
+      expect(await page.locator('#app').inputValue()).toBe('');
+      continue;
+    }
+    if (focus) await expect.poll(() => read<boolean>('fileHas')).toBe(true);
+    await page.keyboard.press('a');
+    await page.keyboard.press('b');
+    if (focus) {
+      await expect.poll(() => read<string[]>('keys')).toEqual(['a', 'b']);
+    } else {
+      // Both keys reached the app's field, so neither is still on its way to the file.
+      await expect.poll(() => page.locator('#app').inputValue()).toBe('ab');
+      expect(await read<string[]>('keys')).toEqual([]);
+    }
+  }
+});

@@ -16,6 +16,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { messageParts } from '../../ui/message-parts.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import {
+  focusStays,
   GAME_MAX_BYTES,
   type GameRead,
   gameMessage,
@@ -23,6 +24,7 @@ import {
   isPlayerReady,
   PLAYER_SANDBOX,
   type PlayerPlace,
+  PlayFocus,
   startsByItself,
 } from './game-model.ts';
 
@@ -60,6 +62,10 @@ export class GamePlayerView {
   #tabbing = false;
   /** What had focus on the page before it last moved: where a taken focus goes back to. */
   #lastFocus: HTMLElement | undefined;
+  /** The file the person just pressed Play for: its frame gets the keyboard once it loads. */
+  #played: string | undefined;
+  /** The frame a Play press hands focus to, once (game-model.ts PlayFocus). */
+  #playFocus = new PlayFocus<HTMLIFrameElement>();
 
   /** Follows reduced motion, the player's messages and dialogs opening, until `scope` ends. */
   start(scope: OwnerScope): void {
@@ -76,6 +82,8 @@ export class GamePlayerView {
       'keydown',
       (event) => {
         this.#tabbing = event.key === 'Tab';
+        // Tabbing on before the frame loaded: the person moved on; Play's focus is not handed.
+        if (event.key === 'Tab') this.#cancelPlayFocus();
       },
       keys,
     );
@@ -83,16 +91,22 @@ export class GamePlayerView {
       'pointerdown',
       () => {
         this.#tabbing = false;
+        this.#cancelPlayFocus();
       },
       keys,
     );
     // Focus moving into a frame blurs this window (no focus event reaches the frame's element in
-    // every engine): then the frame is the page's active element.
+    // every engine): then the frame is the page's active element. One entry fires both events:
+    // it is judged once, by what the person did before the first.
+    let judging = false;
     const entered = () => {
+      if (judging) return;
+      judging = true;
       const theirs = this.#tabbing;
       this.#tabbing = false;
       // Read once focus has landed: Firefox moves the active element after these events.
       setTimeout(() => {
+        judging = false;
         const into = document.activeElement;
         if (into instanceof HTMLIFrameElement && this.#frames.has(into)) {
           this.#frameFocus(into, theirs);
@@ -149,6 +163,11 @@ export class GamePlayerView {
     this.#choice.set(undefined);
   }
 
+  #cancelPlayFocus(): void {
+    this.#played = undefined;
+    this.#playFocus.cancel();
+  }
+
   #stopRunning(): void {
     const key = this.#running;
     if (key !== undefined) this.#choice.set({ key, run: false });
@@ -189,6 +208,19 @@ export class GamePlayerView {
     }
     if (!(frame instanceof HTMLIFrameElement) || this.#frames.has(frame)) return;
     this.#payloads.set(frame, payload);
+    // The person pressed Play: once the player has loaded, the keyboard goes to the file (the
+    // player passes focus on to it), as on any page they opened. Never for the start on open.
+    if (this.#played === key) {
+      this.#played = undefined;
+      this.#playFocus.allow(frame);
+      frame.addEventListener(
+        'load',
+        () => {
+          if (this.#playFocus.allows(frame)) frame.focus();
+        },
+        { once: true },
+      );
+    }
     // Hidden (another pane tab in front, the pane closed): stopped, never playing unseen.
     const watch = new ResizeObserver(([entry]) => {
       const box = entry?.contentRect;
@@ -201,12 +233,13 @@ export class GamePlayerView {
   }
 
   /**
-   * Focus entered a game's frame. The person's when they pressed Tab, or when the pointer is over
-   * the frame (a click or tap into it); otherwise the game's own script took it, and it goes back
+   * Focus entered a game's frame. The person's when they pressed Tab, when the pointer is over the
+   * frame (a click or tap into it), or once after their own Play press; otherwise the game's own script took it, and it goes back
    * to where it was (or to the page), so the game never takes the keyboard by itself.
    */
   #frameFocus(frame: HTMLIFrameElement, tabbed: boolean): void {
-    if (tabbed || frame.matches(':hover')) return;
+    const played = this.#playFocus.take(frame);
+    if (focusStays({ tabbed, hovered: frame.matches(':hover'), played })) return;
     // Back where it was; with nothing focused before, back to the page itself.
     if (this.#lastFocus?.isConnected) this.#lastFocus.focus({ preventScroll: true });
     else frame.blur();
@@ -271,9 +304,14 @@ export class GamePlayerView {
           size="s"
           class="efs-game-toggle"
           variant=${running ? 'neutral' : 'brand'}
-          @click=${() => {
+          @click=${(event: Event) => {
             this.#looped.set(undefined);
             this.#choice.set({ key, run: !running });
+            if (running) {
+              // Stopped: the keyboard stays on this control (now Play).
+              this.#cancelPlayFocus();
+              (event.currentTarget as HTMLElement).focus();
+            } else this.#played = key;
           }}
           ><span slot="start">${appIcon(running ? 'stop' : 'play')}</span>${t(
             running ? 'files.game.stop' : 'files.game.play',
