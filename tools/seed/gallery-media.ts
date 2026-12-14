@@ -86,7 +86,6 @@ export const MEDIA: readonly { readonly out: string; readonly src: string; reado
     src: 'blog/safe-is-live-on-humanode.jpg',
     how: { as: 'jpeg' },
   },
-  { out: 'gallery/world-vs-humanode.jpg', src: 'blog/worldvshumans.png', how: { as: 'jpeg' } },
   { out: 'gallery/botbasher-refresh.jpg', src: 'blog/BBUp.png', how: { as: 'jpeg' } },
   {
     out: 'gallery/who-authorized-this.jpg',

@@ -122,15 +122,6 @@
       "mediaType": "image/jpeg"
     },
     {
-      "id": "tp-world-vs-humanode",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "world-vs-humanode.jpg",
-      "text": "third-party/gallery/world-vs-humanode.jpg",
-      "mediaType": "image/jpeg"
-    },
-    {
       "id": "tp-botbasher-refresh",
       "by": "a",
       "do": "file",
