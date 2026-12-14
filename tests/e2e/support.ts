@@ -132,6 +132,13 @@ export async function showDetails(page: Page): Promise<void> {
   if ((await details.getAttribute('open')) === null)
     await press(details.locator(':scope > [slot="summary"]'));
   await expect(details).toHaveAttribute('open', '');
+  // `open` is set when the opening starts; the body then grows over its show duration, and what
+  // is inside moves when it ends. A press during it can go down on one element and up on another,
+  // so no click reaches either (versions.spec in WebKit, about 1 in 20: the Versions summary
+  // moved 382 px between mousedown and mouseup). Done only once the opening has finished.
+  await expect
+    .poll(() => details.evaluate((d) => (d as HTMLElement & { isAnimating: boolean }).isAnimating))
+    .toBe(false);
 }
 
 /**
