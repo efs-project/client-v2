@@ -235,6 +235,12 @@ export function simulateFlags(read: FlagSource | undefined): void {
   source.set(read);
 }
 
+/**
+ * Whether anything supplies flags (simulateFlags): the view menu's switches show only then, since
+ * with no source they would change nothing. Reactive, like flagsAt.
+ */
+export const hasFlagSource = (): boolean => source.get() !== undefined;
+
 /** A key for a ref: an object and a place with one id are different things. */
 export function refKey(ref: OutOfTheWayRef): string {
   return `${ref.kind}:${ref.id.toLowerCase()}`;
