@@ -37,6 +37,25 @@ export function gateKey(target: PreviewTarget): string {
 
 /** Largest file the pane reads by itself. Bigger files wait for an explicit "Load". */
 export const PREVIEW_MAX_BYTES = 1024n * 1024n;
+
+/**
+ * Largest picture the pane reads by itself (10 MiB, James 2026-12-14: "The preview should load
+ * and display files normally"; a 1.4 MB photo stopping at "Load it" is not that). The same
+ * default as a tile's (gallery-model TILE_DEFAULT_MAX_BYTES) and the same Settings value
+ * (content.listingPictureMaxMB) when the host gives one, never past the Preview's own cap for the
+ * type (MEDIA_MAX_BYTES.image, SVG_MAX_BYTES) nor under PREVIEW_MAX_BYTES. Only a revision that
+ * declares an image type; every other type keeps PREVIEW_MAX_BYTES and the "Load it" step.
+ */
+export const PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** What the pane reads by itself for a file of `mediaType` (PREVIEW_IMAGE_MAX_BYTES). */
+export function autoReadLimit(mediaType: string | undefined, imageMaxBytes?: number): bigint {
+  const type = mediaType?.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!type.startsWith('image/')) return PREVIEW_MAX_BYTES;
+  const cap = type === SVG_MIME ? SVG_MAX_BYTES : MEDIA_MAX_BYTES.image;
+  const limit = BigInt(Math.min(imageMaxBytes ?? PREVIEW_IMAGE_MAX_BYTES, cap));
+  return limit > PREVIEW_MAX_BYTES ? limit : PREVIEW_MAX_BYTES;
+}
 /** Text beyond this many characters is cut from the on-screen preview (never from a save). */
 export const PREVIEW_MAX_CHARS = 200_000;
 
@@ -58,7 +77,7 @@ export type PreviewState =
   /** The file couldn't be opened as PRESENT: ABSENT_PROVEN, MASKED, CONFLICT, UNKNOWN, INVALID. */
   | { readonly phase: 'not-present'; readonly open: Exclude<OpenResult, Present> }
   /** Opened; larger than the automatic preview limit, so nothing is fetched until asked. */
-  | { readonly phase: 'too-large'; readonly open: Present }
+  | { readonly phase: 'too-large'; readonly open: Present; readonly limit: bigint }
   /**
    * Opened from a tag's public tier (the media gate): nobody the person trusts vouched for it, so
    * nothing is fetched until they ask ("Show preview").
@@ -155,6 +174,8 @@ export interface PreviewOptions {
    * place of a second openFile for the same read.
    */
   readonly opened?: OpenResult;
+  /** The reader's picture setting, in bytes (autoReadLimit); unset, PREVIEW_IMAGE_MAX_BYTES. */
+  readonly imageMaxBytes?: number;
 }
 
 /**
@@ -167,7 +188,7 @@ export async function runPreview(
   target: PreviewTarget,
   signal: AbortSignal,
   emit: (state: PreviewState) => void,
-  { force = false, gated = false, lens, allowOrigins, opened }: PreviewOptions = {},
+  { force = false, gated = false, lens, allowOrigins, opened, imageMaxBytes }: PreviewOptions = {},
 ): Promise<void> {
   emit({ phase: 'opening' });
   const open = opened ?? (await reads.openFile(efs, target, lens ? { signal, lens } : { signal }));
@@ -180,14 +201,15 @@ export async function runPreview(
     emit({ phase: 'gated', open });
     return;
   }
-  if (!force && open.file.size > PREVIEW_MAX_BYTES) {
-    emit({ phase: 'too-large', open });
+  const limit = autoReadLimit(open.file.mediaType, imageMaxBytes);
+  if (!force && open.file.size > limit) {
+    emit({ phase: 'too-large', open, limit });
     return;
   }
   emit({ phase: 'reading', open });
   const bytes = await reads.readBytes(efs, open.file, {
     signal,
-    ...(force ? {} : { maxBytes: PREVIEW_MAX_BYTES }),
+    ...(force ? {} : { maxBytes: limit }),
     ...(allowOrigins && allowOrigins.length > 0 ? { allowOrigins } : {}),
   });
   if (signal.aborted) return;

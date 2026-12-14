@@ -685,7 +685,7 @@
   "files.preview.opening": "Opening the file…",
   "files.preview.reading": "Reading and verifying the contents…",
   "files.preview.failed": "The preview couldn't load.",
-  "files.preview.tooLarge": "This file is {$size :number} bytes. Files up to 1 MiB load automatically.",
+  "files.preview.tooLarge": "This file is {$size :number} bytes. Files like it load automatically up to {$limit :number} bytes.",
   "files.preview.load": "Load it",
   "files.preview.binary": "This version can't preview this kind of file. Save a copy to open it.",
   "files.preview.mismatch": "This file says it's {$declared}, but its contents are a different kind of file, so it isn't shown. Save a copy to open it.",

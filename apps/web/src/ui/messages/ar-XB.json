@@ -685,7 +685,7 @@
   "files.preview.opening": "\u202EOpening the file…\u202C",
   "files.preview.reading": "\u202EReading and verifying the contents…\u202C",
   "files.preview.failed": "\u202EThe preview couldn't load.\u202C",
-  "files.preview.tooLarge": "\u202EThis file is \u202C{$size :number}\u202E bytes. Files up to 1 MiB load automatically.\u202C",
+  "files.preview.tooLarge": "\u202EThis file is \u202C{$size :number}\u202E bytes. Files like it load automatically up to \u202C{$limit :number}\u202E bytes.\u202C",
   "files.preview.load": "\u202ELoad it\u202C",
   "files.preview.binary": "\u202EThis version can't preview this kind of file. Save a copy to open it.\u202C",
   "files.preview.mismatch": "\u202EThis file says it's \u202C{$declared}\u202E, but its contents are a different kind of file, so it isn't shown. Save a copy to open it.\u202C",
