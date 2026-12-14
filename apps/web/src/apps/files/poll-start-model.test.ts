@@ -26,6 +26,8 @@ import {
   nameFromQuestion,
   type PollDraft,
   pollChecker,
+  pollFileName,
+  pollStem,
 } from './poll-start-model.ts';
 
 const SDK = { counters: KNOWN_COUNTERS, gates: KNOWN_GATES };
@@ -261,6 +263,42 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
     expect(checkDraft(draft({ name: 'view' }), input).name).toBe('files.pollStart.name.view');
     expect(checkDraft(draft({ name: 'x'.repeat(300) }), input).name).toBe(
       'files.name.rule.tooLong',
+    );
+  });
+
+  it('a typed suffix is taken off before the form adds its own, and the checks run on the result', () => {
+    // Plain: as typed (what is published for it does not change).
+    expect(pollStem('Lunch')).toBe('Lunch');
+    expect(draftFileName(draft({ name: 'Lunch' }))).toBe('Lunch.poll.json');
+    // With the suffix, once or twice, in any case: one suffix, never doubled.
+    expect(draftFileName(draft({ name: 'democracy.poll.json' }))).toBe('democracy.poll.json');
+    expect(draftFileName(draft({ name: 'democracy.poll.json.poll.json' }))).toBe(
+      'democracy.poll.json',
+    );
+    expect(draftFileName(draft({ name: 'Democracy.POLL.JSON' }))).toBe('Democracy.poll.json');
+    // ".poll" alone would double the suffix's first part; ".json" alone doesn't, and stays.
+    expect(pollFileName('democracy.Poll')).toBe('democracy.poll.json');
+    expect(pollFileName('notes.json')).toBe('notes.json.poll.json');
+    // A suffix in the middle is part of the name.
+    expect(pollStem('a.poll.json b')).toBe('a.poll.json b');
+    expect(checkDraft(draft({ name: 'democracy.poll.json' }), input).name).toBeUndefined();
+    // Reserved names are refused with the suffix typed, in any case.
+    expect(checkDraft(draft({ name: 'view.poll.json' }), input).name).toBe(
+      'files.pollStart.name.view',
+    );
+    expect(checkDraft(draft({ name: 'wiki.POLL.json' }), input).name).toBe(
+      'files.pollStart.name.wiki',
+    );
+    // Only the suffix: no name at all.
+    expect(checkDraft(draft({ name: '.poll.json' }), input).name).toBe(
+      'files.pollStart.name.required',
+    );
+    // The length and character rules see the saved name, not the typed one.
+    expect(checkDraft(draft({ name: `${'x'.repeat(300)}.poll.json` }), input).name).toBe(
+      'files.name.rule.tooLong',
+    );
+    expect(checkDraft(draft({ name: 'a/b.poll.json' }), input).name).toBe(
+      'files.name.rule.reservedCharacter',
     );
   });
 
