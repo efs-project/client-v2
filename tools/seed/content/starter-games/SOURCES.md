@@ -13,7 +13,7 @@ else in such a file changed. `source sha256` is the catalog file's;
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
-| files/games/README.md | CC0-1.0 |  |  | 19 links made text | 2406 | `a787e63a5da59ec70e89513fa174c4498edbff639b623476eaa85306b48fb603` | `bafkreifhq7tduxnft3dq5ckrh6qxjrcjr3n76y43mi2hn2vikmdljd5wam` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
+| files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286 | 1973 | `2db4a8f33a57189a33b1d380ac96eaf5db21cfa15023d80710bd5e385509d355` | `bafkreibnwsupgosxdcndhmotqcwjn2xv3mq47ikqepmaoef5ly4fkcotku` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
 | files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
 | files/games/tetris.html | CC0-1.0 | straker | https://gist.github.com/straker/3c98304f8a6a9174efd8292800891ea1 | verbatim | 7526 | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` | `bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle` | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` |
 | files/games/breakout.html | CC0-1.0 | straker | https://gist.github.com/straker/98a2aed6a7686d26c04810f08bfaf66b | verbatim | 6322 | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` | `bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4` | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` |
@@ -32,9 +32,14 @@ else in such a file changed. `source sha256` is the catalog file's;
 
 ## Notes
 
-files/games/README.md says each game plays right here in a sandboxed frame. That is true only
-once the client's HTML document player is on main: client-v2 has none today, so a seeded game
-shows as a file. The pack is not seeded by default (the launcher's --starter-games).
+files/games/README.md (written for the v2 pack) says a game opens in the Preview and runs there
+in a sealed frame. That is true once the client's HTML document player is on main; without it
+a seeded game shows as a file. The launcher seeds this pack only with --starter-games.
+
+Publishing it is staged: first starter-games-stage-1 (the /games/ path, README.md, snake.html
+and the mark), then this whole pack. On the second run the engine finds README.md and
+snake.html already published by the same editor with the same bytes and sends nothing for them
+(the chain is the record, engine.ts); only the other 14 games are sent.
 
 ## Left out
 

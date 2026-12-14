@@ -1,0 +1,10 @@
+Third-party files in the starter-games-stage-1 seed pack
+
+Not yet cleared for pinning or publication.
+
+The files under files/ come from the EFS content catalog (efs-project/content) at commit
+081792211b613a985442ca8584db1060c9baf286, except those SOURCES.md marks "written for the v2 pack". They belong to their
+authors and owners and are not covered by this repository's licence: each one's licence as
+the catalog records it, its author and where it came from are in SOURCES.md. EFS stores
+copies and does not relicense them. The files written for the v2 pack are under the
+repository's licence (MIT).

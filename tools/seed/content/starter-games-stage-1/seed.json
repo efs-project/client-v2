@@ -1,0 +1,50 @@
+{
+  "schema": "efs-seed/1",
+  "about": "Stage 1 of publishing the starter games, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the games README.md and snake.html at /games/ on IPFS and marks it. Stage 2 is the starter-games pack: run after this one, it sends nothing for these two files and publishes the other 14 games.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "g-shelf",
+      "by": "a",
+      "do": "path",
+      "words": [
+        "games"
+      ]
+    },
+    {
+      "id": "g-readme-md",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/games/README.md",
+      "locator": "ipfs://bafkreibnwsupgosxdcndhmotqcwjn2xv3mq47ikqepmaoef5ly4fkcotku"
+    },
+    {
+      "id": "g-snake-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "snake.html",
+      "mediaType": "text/html",
+      "file": "files/games/snake.html",
+      "locator": "ipfs://bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy"
+    },
+    {
+      "id": "g-mark",
+      "by": "a",
+      "do": "mark",
+      "words": [
+        "games"
+      ]
+    }
+  ]
+}

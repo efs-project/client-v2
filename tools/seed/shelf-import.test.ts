@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadSeed, rawCidOf } from './content.ts';
-import { GAMES_PACK, rewriteLinks, SHELF_PACK } from './shelf-import.ts';
+import {
+  CLEARANCE,
+  GAMES_PACK,
+  GAMES_STAGE_1_PACK,
+  rewriteLinks,
+  SHELF_PACK,
+} from './shelf-import.ts';
 
 const PACKS = resolve(import.meta.dirname, 'content');
 
@@ -38,7 +44,7 @@ describe('the starter shelf importer: links right on any deployment', () => {
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 
-for (const pack of [SHELF_PACK, GAMES_PACK])
+for (const pack of [SHELF_PACK, GAMES_PACK, GAMES_STAGE_1_PACK])
   describe(`the generated ${pack} pack`, () => {
     const dir = resolve(PACKS, pack);
     const seed = loadSeed(dir);
@@ -46,7 +52,9 @@ for (const pack of [SHELF_PACK, GAMES_PACK])
 
     it('loads through every seed check, every file external but one small SVG', () => {
       for (const s of seed.steps) if (s.do === 'file') expect(s.mediaType).toBe('image/svg+xml');
-      expect(seed.steps.filter((s) => s.do === 'external').length).toBeGreaterThan(10);
+      expect(seed.steps.filter((s) => s.do === 'external').length).toBeGreaterThan(
+        pack === GAMES_STAGE_1_PACK ? 1 : 10,
+      );
     });
 
     it('names every file in SOURCES.md with its licence, sha256 and CID', () => {
@@ -149,7 +157,43 @@ describe('the local shelves say only what is true in v2 (client lead 2026-12-14)
   });
   it('says in the games SOURCES when the games README becomes true', () => {
     expect(readFileSync(resolve(PACKS, GAMES_PACK, 'SOURCES.md'), 'utf8')).toMatch(
-      /true only\s+once the client's HTML document player is on main/,
+      /true once the client's HTML document player is on main/,
     );
+  });
+});
+
+describe('the games, published in two stages (client lead 2026-12-14)', () => {
+  const full = loadSeed(resolve(PACKS, GAMES_PACK));
+  const stage1 = loadSeed(resolve(PACKS, GAMES_STAGE_1_PACK));
+  it("stage 1 is the path, README.md, snake.html and the mark, byte for byte stage 2's", () => {
+    expect(stage1.steps.map((s) => s.id)).toEqual([
+      'g-shelf',
+      'g-readme-md',
+      'g-snake-html',
+      'g-mark',
+    ]);
+    for (const s of stage1.steps) {
+      const twin = full.steps.find((x) => x.id === s.id);
+      expect(twin, s.id).toEqual(s);
+      if (s.do === 'external') expect(full.external.get(s.id)).toEqual(stage1.external.get(s.id));
+    }
+  });
+  it('stage 2 is all 15 games and the README, every one on IPFS', () => {
+    const ext = full.steps.filter((s) => s.do === 'external');
+    expect(ext).toHaveLength(16);
+    expect(full.steps.filter((s) => s.do === 'file')).toEqual([]);
+    expect(ext.filter((s) => s.mediaType === 'text/html')).toHaveLength(15);
+  });
+  it('the README is written for v2: the Preview, no saves, https links only, no v1 paths', () => {
+    const readme = new TextDecoder().decode(full.external.get('g-readme-md'));
+    expect(readme).toContain('opens\nin the Preview');
+    expect(readme).toContain('Your progress is not kept');
+    expect(readme).not.toMatch(/app\.efs|explorer|sandboxed|right here/);
+    expect(rewriteLinks(readme, 'README').unlinked).toEqual([]);
+  });
+  it('every games pack carries a NOTICE that is not yet cleared', () => {
+    for (const pack of [GAMES_PACK, GAMES_STAGE_1_PACK])
+      expect(readFileSync(resolve(PACKS, pack, 'NOTICE'), 'utf8')).toContain(CLEARANCE);
+    expect(CLEARANCE).toBe('Not yet cleared for pinning or publication.');
   });
 });

@@ -212,6 +212,12 @@ function buildPack(
   shelves: readonly Shelf[],
   about: string,
   withRoot: boolean,
+  opts: {
+    /** Only these catalog files (by name); the rest are not this pack's (a staged pack). */
+    readonly pick?: ReadonlySet<string>;
+    /** Where the pack's overrides live (another pack's, for a staged pack); default its own. */
+    readonly overrides?: string;
+  } = {},
 ): { rows: Row[]; left: Left[] } {
   const catalog = JSON.parse(readFileSync(join(content, 'catalog.json'), 'utf8')) as Catalog;
   const rows: Row[] = [];
@@ -288,6 +294,7 @@ function buildPack(
       left.push({ from, why });
     };
     for (const f of m.files) {
+      if (opts.pick && !opts.pick.has(f.name ?? f.path)) continue;
       const from = `${ds.path}/${f.path}`;
       const status = f.redistributionStatus ?? ds.status;
       if (status !== 'deployable') {
@@ -318,7 +325,7 @@ function buildPack(
       let change = 'verbatim';
       // An override (overrides/<path>/<name>, kept in the pack) replaces a catalog page whose text
       // is wrong for this pack: written for the v2 pack, adapted from the catalog's page.
-      const override = join(out, 'overrides', shelf.words[0], name);
+      const override = join(opts.overrides ?? out, 'overrides', shelf.words[0], name);
       if (existsSync(override)) {
         bytes = new Uint8Array(readFileSync(override));
         const problem = externalTextProblem(bytes);
@@ -443,9 +450,19 @@ const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 /** Per-pack notes for SOURCES.md: what a page says that is not true yet, and when it will be. */
 const NOTES: Record<string, readonly string[]> = {
   'starter-games': [
-    'files/games/README.md says each game plays right here in a sandboxed frame. That is true only',
-    "once the client's HTML document player is on main: client-v2 has none today, so a seeded game",
-    "shows as a file. The pack is not seeded by default (the launcher's --starter-games).",
+    'files/games/README.md (written for the v2 pack) says a game opens in the Preview and runs there',
+    "in a sealed frame. That is true once the client's HTML document player is on main; without it",
+    'a seeded game shows as a file. The launcher seeds this pack only with --starter-games.',
+    '',
+    'Publishing it is staged: first starter-games-stage-1 (the /games/ path, README.md, snake.html',
+    'and the mark), then this whole pack. On the second run the engine finds README.md and',
+    'snake.html already published by the same editor with the same bytes and sends nothing for them',
+    '(the chain is the record, engine.ts); only the other 14 games are sent.',
+  ],
+  'starter-games-stage-1': [
+    'Stage 1 of publishing the games: the /games/ path, README.md, snake.html and the mark, from the',
+    'same catalog commit and the same README override as starter-games (its stage 2). Each file is',
+    'byte for byte the one in starter-games, so stage 2 sends nothing for them.',
   ],
 };
 
@@ -487,6 +504,8 @@ function sources(
 
 export const SHELF_PACK = 'starter-shelf';
 export const GAMES_PACK = 'starter-games';
+/** Stage 1 of publishing the games: README.md and snake.html (stage 2 is GAMES_PACK). */
+export const GAMES_STAGE_1_PACK = 'starter-games-stage-1';
 
 function main(): void {
   const { values } = parseArgs({
@@ -519,9 +538,19 @@ function main(): void {
     `The starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their README.md at /games/ on IPFS and marks it. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.`,
     false,
   );
+  const stage1 = buildPack(
+    content,
+    commit,
+    join(packs, GAMES_STAGE_1_PACK),
+    [{ dataset: 'web-games', words: ['games'], prefix: 'g-' }],
+    `Stage 1 of publishing the starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the games README.md and snake.html at /games/ on IPFS and marks it. Stage 2 is the starter-games pack: run after this one, it sends nothing for these two files and publishes the other 14 games.`,
+    false,
+    { pick: new Set(['README.md', 'snake.html']), overrides: join(packs, GAMES_PACK) },
+  );
   for (const [name, r] of [
     [SHELF_PACK, shelf],
     [GAMES_PACK, games],
+    [GAMES_STAGE_1_PACK, stage1],
   ] as const)
     console.log(`${name}: ${r.rows.length} files, ${r.left.length} left out`);
 }
