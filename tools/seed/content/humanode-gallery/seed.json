@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Every image was made for this pack (SOURCES.md): no third-party image, logo or screenshot. Editor A, the library's project author, puts ten abstract SVGs and three small PNGs at /humanode/gallery/ and marks that folder, and puts a plain letter tile beside each project card at /humanode/ (botkiller.svg beside botkiller.md: a demo reading convention only). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
+  "about": "Gallery images for the LOCAL Humanode demo only (pnpm demo:humanode runs it after humanode-library-marks, on the files chain). Every image was made for this pack (SOURCES.md): no third-party image, logo or screenshot. Editor A, the library's project author, puts five abstract SVGs and one small PNG at /humanode/gallery/ and marks that folder, and puts a plain letter tile beside each project card at /humanode/ (botkiller.svg beside botkiller.md: a demo reading convention only). It changes nothing in the library packs. Safe to re-run: a file already published with the same bytes sends nothing.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -41,42 +41,6 @@
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "art-moss",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "moss.svg",
-      "text": "gallery/moss.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
-      "id": "art-tide",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "tide.svg",
-      "text": "gallery/tide.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
-      "id": "art-dunes",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "dunes.svg",
-      "text": "gallery/dunes.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
-      "id": "art-aurora",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "aurora.svg",
-      "text": "gallery/aurora.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
       "id": "art-prism",
       "by": "a",
       "do": "file",
@@ -95,15 +59,6 @@
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "art-signal",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "signal.svg",
-      "text": "gallery/signal.svg",
-      "mediaType": "image/svg+xml"
-    },
-    {
       "id": "art-bloom",
       "by": "a",
       "do": "file",
@@ -113,30 +68,12 @@
       "mediaType": "image/svg+xml"
     },
     {
-      "id": "png-checks",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "checks.png",
-      "text": "png/checks.png",
-      "mediaType": "image/png"
-    },
-    {
       "id": "png-rings",
       "by": "a",
       "do": "file",
       "in": "gallery",
       "name": "rings.png",
       "text": "png/rings.png",
-      "mediaType": "image/png"
-    },
-    {
-      "id": "png-bands",
-      "by": "a",
-      "do": "file",
-      "in": "gallery",
-      "name": "bands.png",
-      "text": "png/bands.png",
       "mediaType": "image/png"
     },
     {

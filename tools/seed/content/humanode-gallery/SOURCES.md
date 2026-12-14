@@ -15,18 +15,11 @@ colours are taken from the library's own theme files (`../humanode-library/*.the
 
 | File | Bytes | Source |
 |---|---|---|
-| `gallery/aurora.svg` | 685 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `gallery/bloom.svg` | 671 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/dunes.svg` | 466 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `gallery/dusk.svg` | 604 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `gallery/ember.svg` | 664 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/moss.svg` | 688 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `gallery/orbit.svg` | 834 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `gallery/prism.svg` | 940 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/signal.svg` | 682 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `gallery/tide.svg` | 550 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `png/bands.png` | 1151 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
-| `png/checks.png` | 1142 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `png/rings.png` | 1148 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `tiles/biomapper.svg` | 326 | made for this pack, 2026-12-14, by Claude Opus 5.5 |
 | `tiles/botbasher.svg` | 326 | made for this pack, 2026-12-14, by Claude Opus 5.5 |

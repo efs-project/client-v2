@@ -27,20 +27,10 @@ interface Picture {
 }
 
 export const PICTURES: Readonly<Record<string, Picture>> = {
-  // A two-tone checkerboard, 4-pixel squares: teal and cream.
-  'checks.png': {
-    palette: [hex('#0e8f7e'), hex('#fff1b8')],
-    pixel: (x, y) => ((x >> 2) + (y >> 2)) & 1,
-  },
   // Rings out from the centre, cycling through four warm colours.
   'rings.png': {
     palette: [hex('#c2281d'), hex('#f2a65a'), hex('#ffc857'), hex('#1a1533')],
     pixel: (x, y) => Math.floor(Math.hypot(x - 15.5, y - 15.5) / 3) % 4,
-  },
-  // Diagonal bands, violet to green.
-  'bands.png': {
-    palette: [hex('#6a35c2'), hex('#9a6cf7'), hex('#7cffb2'), hex('#3f8a45'), hex('#06060a')],
-    pixel: (x, y) => Math.floor((x + y) / 7) % 5,
   },
 };
 
