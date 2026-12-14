@@ -14,9 +14,9 @@ Open a folder from the list beside this page. Each folder's README is its front 
 
 ## How these files are kept
 
-Every file has a record on the chain. The texts and pictures here are stored on IPFS: the record
-holds the file's IPFS address, length and SHA-256 hash, and this app checks what it fetched
-against that record before showing it.
+Every file has a record on the chain. Small files are stored on the chain itself. Larger texts
+and pictures are stored on IPFS: the record holds the file's IPFS address, length and SHA-256
+hash, and this app checks what it fetched against that record before showing it.
 
 The texts belong to their authors. EFS stores copies and does not relicense them.
 
