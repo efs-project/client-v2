@@ -1114,6 +1114,48 @@ audio.efs-preview-media {
   color: var(--wa-color-warning-on-quiet);
 }
 
+/* The help button (ui/help.ts): a quiet question mark beside what it explains, at least 24 px. */
+.efs-help {
+  vertical-align: middle;
+  color: var(--wa-color-text-quiet);
+  flex: none;
+}
+
+.efs-help::part(base) {
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  padding: 0 var(--wa-space-2xs);
+}
+
+.efs-help-popover {
+  --max-width: min(22rem, calc(100vw - 2 * var(--wa-space-m)));
+}
+
+.efs-help-body {
+  display: grid;
+  gap: var(--wa-space-xs);
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-body);
+  line-height: var(--wa-line-height-normal);
+  color: var(--wa-color-text-normal);
+  text-align: start;
+}
+
+.efs-help-body > :is(p, ul) {
+  margin: 0;
+}
+
+.efs-help-body > ul {
+  padding-inline-start: var(--wa-space-m);
+}
+
+/* A label, heading or fact with its help button beside it. */
+.efs-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+}
+
 .efs-game-help-list {
   display: grid;
   gap: var(--wa-space-xs);
