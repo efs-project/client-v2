@@ -185,3 +185,59 @@ describe('the read-back has no off switch', () => {
     expect(options).not.toMatch(/verify|unread|skip/i);
   });
 });
+
+// A poll may name an external step as a choice (the games poll). It still can't go before what it
+// names is read back and published: the loader takes a choice only from an EARLIER step, the run
+// reads every external back before its first send (the poll's included), and the steps are sent in
+// order, the poll's bytes made from its choices' recorded revisions (engine.ts revisionOf).
+describe('a poll over an external choice is sent only after that file is read back (PM 2026-12-14)', () => {
+  const second = { ...seedStep('pic'), id: 'pic2', name: 'pic2.jpg' };
+  const poll = {
+    id: 'poll',
+    by: 'a',
+    do: 'poll',
+    in: 'g',
+    name: 'featured.poll.json',
+    question: 'Which?',
+    choices: [
+      { label: 'Pic', target: 'pic' },
+      { label: 'Pic 2', target: 'pic2' },
+    ],
+    gate: 'test',
+  };
+  const load = (steps: unknown[]) =>
+    parseSeed(
+      { schema: 'efs-seed/1', curators: { a: { name: 'One' }, b: { name: 'Two' } }, steps },
+      () => Buffer.from(bytes).toString('base64'),
+    );
+  const folderStep = { id: 'g', by: 'a', do: 'folder', name: 'G' };
+
+  it('is refused when it comes before a file it names', () => {
+    expect(() => load([folderStep, seedStep('pic'), poll, second])).toThrow(
+      /choices\[1\]\.target: "pic2" is not an earlier step/,
+    );
+  });
+
+  it("stops the whole run, the poll unsent, when a file it names doesn't read back", async () => {
+    const withPoll = load([folderStep, seedStep('pic'), second, poll]);
+    expect(withPoll.steps.at(-1)?.do).toBe('poll');
+    const { readBack } = through(() => new Response('not found', { status: 404 }));
+    await expect(checkExternals(withPoll.steps, [GATEWAY], readBack)).rejects.toThrow(
+      /2 of 2 external step\(s\).*Nothing was sent\./,
+    );
+  });
+});
+
+/** The raw external step (as in the pack's JSON) for `id`, with the bytes above. */
+function seedStep(id: string) {
+  return {
+    id,
+    by: 'a',
+    do: 'external',
+    in: 'g',
+    name: `${id}.jpg`,
+    mediaType: 'image/jpeg',
+    file: `${id}.jpg`,
+    locator: `ipfs://${cid}`,
+  };
+}
