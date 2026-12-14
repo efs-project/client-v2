@@ -164,8 +164,28 @@ export interface RunOptions {
 }
 
 type ExternalStep = Extract<Step, { do: 'external' }>;
+/** One location a read-back tried (the SDK's LocationAttempt): what it answered, and why. */
+export interface ReadAttempt {
+  readonly location: string;
+  readonly outcome: string;
+  /** "HTTP 429", "timeout", "no data for N ms", or fetch's own message. */
+  readonly detail?: string;
+}
 /** What checkExternals needs from the SDK's checkRetrieval: the status of one read-back. */
-export type ReadBack = (step: ExternalStep) => Promise<{ status: string; reason?: unknown }>;
+export type ReadBack = (
+  step: ExternalStep,
+) => Promise<{ status: string; reason?: unknown; attempts?: readonly ReadAttempt[] }>;
+
+/**
+ * Each attempt of a read-back in a message, so a failure says what each location answered:
+ * " [https://gw/ipfs/…: FAILED (HTTP 429); …]". Nothing when there were none.
+ */
+export function attemptsText(attempts: readonly ReadAttempt[] | undefined): string {
+  if (!attempts?.length) return '';
+  return ` [${attempts
+    .map((a) => `${a.location}: ${a.outcome}${a.detail ? ` (${a.detail})` : ''}`)
+    .join('; ')}]`;
+}
 
 /**
  * Each IPFS gateway as an origin, or why it can't be one: https, no path (the SDK adds /ipfs/),
@@ -201,7 +221,7 @@ export const readBackThrough =
     checkRetrieval: (
       efs: E,
       input: { locator: string; length: bigint; sha256: `0x${string}` },
-    ) => Promise<{ status: string; reason?: unknown }>,
+    ) => Promise<{ status: string; reason?: unknown; attempts?: readonly ReadAttempt[] }>,
     efs: E,
   ): ReadBack =>
   (step) =>
@@ -231,7 +251,8 @@ export async function checkExternals(
   const bad: string[] = [];
   for (const step of ext) {
     const r = await readBack(step);
-    if (r.status !== 'VERIFIED') bad.push(`${step.id}: ${r.status}${why(r.reason)}`);
+    if (r.status !== 'VERIFIED')
+      bad.push(`${step.id}: ${r.status}${why(r.reason)}${attemptsText(r.attempts)}`);
   }
   if (bad.length)
     throw new SeedStop(
@@ -1437,9 +1458,13 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       }
       if (planned.status === 'LOCATION_UNVERIFIED') {
         // Never planned again without the check: the step stops, and nothing is sent for it.
-        const check = (planned as { check?: { status?: string; reason?: unknown } }).check;
+        const check = (
+          planned as {
+            check?: { status?: string; reason?: unknown; attempts?: readonly ReadAttempt[] };
+          }
+        ).check;
         throw new SeedStop(
-          `${label}: its address did not read back as these bytes (${check?.status ?? 'no check'}${why(check?.reason)}). Nothing was sent for it.`,
+          `${label}: its address did not read back as these bytes (${check?.status ?? 'no check'}${why(check?.reason)}${attemptsText(check?.attempts)}). Nothing was sent for it.`,
         );
       }
       if (
