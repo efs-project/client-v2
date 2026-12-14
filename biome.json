@@ -13,7 +13,9 @@
       "!apps/web/src/ui/wa/icon-ids.ts",
       "!apps/web/public/icons",
       "!tests/e2e/transcripts",
-      "!tools/seed/content/humanode-gallery/third-party"
+      "!tools/seed/content/humanode-gallery/third-party",
+      "!tools/seed/content/starter-shelf/files",
+      "!tools/seed/content/starter-games/files"
     ]
   },
   "formatter": {

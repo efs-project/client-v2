@@ -1,0 +1,364 @@
+{
+  "schema": "efs-seed/1",
+  "about": "The starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md (written for this pack) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "root",
+      "by": "a",
+      "do": "root"
+    },
+    {
+      "id": "root-readme",
+      "by": "a",
+      "do": "external",
+      "in": "root",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/README.md",
+      "locator": "ipfs://bafkreihymbc4nyta7sp3sfzaf7zn6dmfosx6brhhtt3vo4ohfzs575f3ga"
+    },
+    {
+      "id": "cp-shelf",
+      "by": "a",
+      "do": "path",
+      "words": ["cypherpunk"]
+    },
+    {
+      "id": "cp-readme-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/README.md",
+      "locator": "ipfs://bafkreicyw2egjclr44ib2a5t7h4lwd7wh3yotljqmnuausfzaxubftdgyy"
+    },
+    {
+      "id": "cp-collection-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "collection.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/collection.md",
+      "locator": "ipfs://bafkreiaohop2wb2ml52a2o3txu2cskywqugy3id5deqjrmvu32jhmvamvy"
+    },
+    {
+      "id": "cp-cypherpunks-manifesto-full-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "cypherpunks-manifesto-full.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/cypherpunks-manifesto-full.md",
+      "locator": "ipfs://bafkreifityv6d3jf4hhips3s3u4vpv62g5tsqlsa7swmqzpmjgotvpgk2u"
+    },
+    {
+      "id": "cp-crypto-anarchist-manifesto-full-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "crypto-anarchist-manifesto-full.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/crypto-anarchist-manifesto-full.md",
+      "locator": "ipfs://bafkreidgabsop6nscrnuttijbb2nbcoryfu7g2tfgl26an5scajsi5g6ae"
+    },
+    {
+      "id": "cp-b-money-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "b-money.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/b-money.md",
+      "locator": "ipfs://bafkreiddsxgjck35j5lbok3y24u3b3sm3odhi3jjz3uoahjedk3rx536nm"
+    },
+    {
+      "id": "cp-declaration-of-independence-of-cyberspace-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "declaration-of-independence-of-cyberspace.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/declaration-of-independence-of-cyberspace.md",
+      "locator": "ipfs://bafkreiczelwod46rbzul7vbhulchacpdc4ducperkwxcax7qb4bx5n35oe"
+    },
+    {
+      "id": "cp-protecting-privacy-with-electronic-cash-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "protecting-privacy-with-electronic-cash.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/protecting-privacy-with-electronic-cash.md",
+      "locator": "ipfs://bafkreie5vpci342wq6do2yvrvqz4pgimmatbkgvikbchcjyfnuzsofqm4m"
+    },
+    {
+      "id": "cp-why-i-wrote-pgp-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "why-i-wrote-pgp.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/why-i-wrote-pgp.md",
+      "locator": "ipfs://bafkreiexnt2qchzwfwv26h2d3wlgyrkdpboilygmtjnhds326byzbjiag4"
+    },
+    {
+      "id": "cp-the-conscience-of-a-hacker-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "the-conscience-of-a-hacker.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/the-conscience-of-a-hacker.md",
+      "locator": "ipfs://bafkreidmlqyuo5h7cyeqi7q25qcmxzxan5oc6prqbzflt5eupyyi7s2oqm"
+    },
+    {
+      "id": "cp-the-beauty-of-ecash-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "the-beauty-of-ecash.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/the-beauty-of-ecash.md",
+      "locator": "ipfs://bafkreihbtajnszpaddqmx5r7kjimuym2xeg65a4n4dewpxoh5t2wdxyvau"
+    },
+    {
+      "id": "cp-libertaria-in-cyberspace-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "libertaria-in-cyberspace.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/libertaria-in-cyberspace.md",
+      "locator": "ipfs://bafkreicvmd5y7y7btxw4u7qd66ciweip73i7blkq77fhwwewrvxtvwbmq4"
+    },
+    {
+      "id": "h-shelf",
+      "by": "a",
+      "do": "path",
+      "words": ["history"]
+    },
+    {
+      "id": "h-readme-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/README.md",
+      "locator": "ipfs://bafkreig3chqlgxwlmu3v4ao47g3bvkxfbbo2snhvj35vluj2hvndfi4t2a"
+    },
+    {
+      "id": "h-timeline-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "timeline.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/timeline.md",
+      "locator": "ipfs://bafkreiaer7ow7woxzlpibxayomnstnh6ijsutkutfyejendeophlwffboi"
+    },
+    {
+      "id": "h-ethereum-now-going-public-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "ethereum-now-going-public.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/ethereum-now-going-public.md",
+      "locator": "ipfs://bafkreic3a3h5cv4ujjqu53byy6aovtkht34mbo2tn43gx2z2fqaxp6qiru"
+    },
+    {
+      "id": "h-dapps-what-web3-looks-like-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "dapps-what-web3-looks-like.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/dapps-what-web3-looks-like.md",
+      "locator": "ipfs://bafkreibte32nhzbr7wiu2k776thfa6jiysqebptbi2g3mtbg6svxxp3czq"
+    },
+    {
+      "id": "h-devcon-0-recap-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "devcon-0-recap.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/devcon-0-recap.md",
+      "locator": "ipfs://bafkreib5ybyikwkbpngzamk4knc6bo4dxsi4kprmq3dxxymvea5vqtgxui"
+    },
+    {
+      "id": "h-ethereum-launches-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "ethereum-launches.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/ethereum-launches.md",
+      "locator": "ipfs://bafkreibz6e3hzsgmbe3p2yub6pfhshfulzedq5ea7wnxljsprkoxux44hq"
+    },
+    {
+      "id": "h-genesis-block-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "genesis-block.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/genesis-block.md",
+      "locator": "ipfs://bafkreih57xaasdqqmpn3mlvz3u2h72tmcolnszklalzpt4vo7okhptvorm"
+    },
+    {
+      "id": "h-critical-update-re-dao-vulnerability-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "critical-update-re-dao-vulnerability.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/critical-update-re-dao-vulnerability.md",
+      "locator": "ipfs://bafkreiefglhvf5g3gigsl56ptteayrzf7bewjr6acjmjcyciwjpfkwxifm"
+    },
+    {
+      "id": "h-eip-779-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "eip-779.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/eip-779.md",
+      "locator": "ipfs://bafkreic4sh3d5croxm2ehv3j6geob5c4rih7566nyx5toysdjmiwdstrve"
+    },
+    {
+      "id": "h-mainnet-merge-announcement-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "mainnet-merge-announcement.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/mainnet-merge-announcement.md",
+      "locator": "ipfs://bafkreigy3lfcj6rrdj5mqeatacz7qccryei7g5dubu5hrookxivfsuegba"
+    },
+    {
+      "id": "h-eip-3675-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "eip-3675.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/eip-3675.md",
+      "locator": "ipfs://bafkreid5zaid6uyl6pafta7e27glb4n37wcjqz43xzz332k75j2afu44oq"
+    },
+    {
+      "id": "h-last-proof-of-work-block-md",
+      "by": "a",
+      "do": "external",
+      "in": "h-shelf",
+      "name": "last-proof-of-work-block.md",
+      "mediaType": "text/markdown",
+      "file": "files/history/last-proof-of-work-block.md",
+      "locator": "ipfs://bafkreibpqx3fgdqp4igoys5gihjawcwe2b4qpejfszpdmts6xuk3yzc5la"
+    },
+    {
+      "id": "m-shelf",
+      "by": "a",
+      "do": "path",
+      "words": ["media"]
+    },
+    {
+      "id": "m-readme-md",
+      "by": "a",
+      "do": "external",
+      "in": "m-shelf",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/media/README.md",
+      "locator": "ipfs://bafkreid4cfejf5sakbp6n4oecd7z7gyug2ljt5fboohn6wqxjqltypnehu"
+    },
+    {
+      "id": "m-voyager-golden-record-cover-jpg",
+      "by": "a",
+      "do": "external",
+      "in": "m-shelf",
+      "name": "voyager-golden-record-cover.jpg",
+      "mediaType": "image/jpeg",
+      "file": "files/media/voyager-golden-record-cover.jpg",
+      "locator": "ipfs://bafkreihbds73brkntwsl4ia4tzgn2fbiq3tgdwaccxgxeyog6iluovry6q"
+    },
+    {
+      "id": "m-voyager-golden-record-cover-md",
+      "by": "a",
+      "do": "external",
+      "in": "m-shelf",
+      "name": "voyager-golden-record-cover.md",
+      "mediaType": "text/markdown",
+      "file": "files/media/voyager-golden-record-cover.md",
+      "locator": "ipfs://bafkreibgxxnxzmrueont2qtdjd6tusgdqyloe23xvpgqgtrookftucf7km"
+    },
+    {
+      "id": "m-pale-blue-dot-png",
+      "by": "a",
+      "do": "external",
+      "in": "m-shelf",
+      "name": "pale-blue-dot.png",
+      "mediaType": "image/png",
+      "file": "files/media/pale-blue-dot.png",
+      "locator": "ipfs://bafkreidi2dydpjci3qez5cj3rs7u2mb77jfufcmqhr3e643rahlk25kv3u"
+    },
+    {
+      "id": "m-pale-blue-dot-md",
+      "by": "a",
+      "do": "external",
+      "in": "m-shelf",
+      "name": "pale-blue-dot.md",
+      "mediaType": "text/markdown",
+      "file": "files/media/pale-blue-dot.md",
+      "locator": "ipfs://bafkreib4fyz6qy7by46cunxzouzvns7paffaxv2y2tw2x3awmiwr73svdi"
+    },
+    {
+      "id": "m-ethereum-icon-purple-svg",
+      "by": "a",
+      "do": "file",
+      "in": "m-shelf",
+      "name": "ethereum-icon-purple.svg",
+      "text": "files/media/ethereum-icon-purple.svg",
+      "mediaType": "image/svg+xml"
+    },
+    {
+      "id": "m-ethereum-icon-purple-md",
+      "by": "a",
+      "do": "external",
+      "in": "m-shelf",
+      "name": "ethereum-icon-purple.md",
+      "mediaType": "text/markdown",
+      "file": "files/media/ethereum-icon-purple.md",
+      "locator": "ipfs://bafkreicvsputs2bqfhhryhv4suwdybdgi2zs7zmgy372uyn4aa2rzd7q2i"
+    },
+    {
+      "id": "cp-mark",
+      "by": "a",
+      "do": "mark",
+      "words": ["cypherpunk"]
+    },
+    {
+      "id": "h-mark",
+      "by": "a",
+      "do": "mark",
+      "words": ["history"]
+    },
+    {
+      "id": "m-mark",
+      "by": "a",
+      "do": "mark",
+      "words": ["media"]
+    }
+  ]
+}

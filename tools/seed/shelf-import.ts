@@ -1,0 +1,368 @@
+// The starter shelf importer: turns the EFS content catalog (efs-project/content, a checkout or an
+// extracted archive at a pinned commit) into two seed packs, committed beside the others:
+//
+//   tools/seed/content/starter-shelf/  the shared root's front page and the /cypherpunk/,
+//                                      /history/ and /media/ shelves (the launcher seeds it)
+//   tools/seed/content/starter-games/  the /games/ shelf: single-file HTML games (not seeded by
+//                                      default: --starter-games)
+//
+//   node tools/seed/shelf-import.ts --from <content folder> --commit <40-hex sha>
+//
+// Every file is a file from the catalog (or, for the root's README.md, a page written for the
+// pack: files/README.md, kept as it is). Only entries the catalog marks deployable go in: an
+// entry's own redistributionStatus where it has one, else its dataset's catalog status. Every
+// text, picture and page is external (IPFS): its record holds the address, length and sha256, and
+// the seed proves the CID is these bytes (content.ts). A file that cannot be one raw block (over
+// MAX_EXTERNAL) is left out and listed in SOURCES.md.
+//
+// Links. A page's links must work wherever its pinned bytes are read: on a local chain and on a
+// public one alike. So only https links stay links. An EFS object link names a subject on one
+// deployment, made by one writer with a random salt, so no fixed bytes can hold one that is right
+// on both; links into the v1 app (app.efs.eth.*), http links and in-page (#) links become their
+// text. Anything else stops the import (rewriteLinks).
+//
+// Nothing here touches a network or a chain: it reads files and writes files.
+
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { externalTextProblem, MAX_EXTERNAL, rawCidOf } from './content.ts';
+
+/** The v1 app's hosts: a link into them names a v1 place, not one on this deployment. */
+const V1_APP = /^https:\/\/app\.efs\.eth\.(limo|link)(\/|$)/i;
+
+export interface Rewritten {
+  readonly text: string;
+  /** The links that became their text, in order. */
+  readonly unlinked: readonly string[];
+}
+
+/**
+ * A Markdown page's links, made right for any deployment: https links stay (images too: the
+ * client shows an image's alt text and loads nothing); a v1 app link, an http link or an in-page
+ * (#) link becomes its text. A link of any other form, a reference definition, or a v1 app
+ * address outside a link throws: the importer never guesses.
+ */
+export function rewriteLinks(source: string, where: string): Rewritten {
+  const unlinked: string[] = [];
+  if (/^ {0,3}\[[^\]]+\]:\s/m.test(source))
+    throw new Error(`${where}: a reference link definition (not handled)`);
+  let text = source.replace(
+    /(!?)\[([^\]\n]*)\]\(([^)\s]+)(\s+"[^"\n]*")?\)/g,
+    (whole, bang: string, label: string, url: string) => {
+      if (/^https:\/\//i.test(url) && !V1_APP.test(url)) return whole;
+      if (bang) throw new Error(`${where}: an image that is not an https address: ${url}`);
+      if (V1_APP.test(url) || /^http:\/\//i.test(url) || url.startsWith('#')) {
+        unlinked.push(url);
+        return label;
+      }
+      throw new Error(
+        `${where}: a link that is neither https nor one the importer unlinks: ${url}`,
+      );
+    },
+  );
+  text = text.replace(/<(https?:\/\/[^>\s]+)>/g, (whole, url: string) => {
+    if (/^https:\/\//i.test(url) && !V1_APP.test(url)) return whole;
+    unlinked.push(url);
+    return url;
+  });
+  if (/app\.efs\.eth\.(limo|link)/i.test(text.replace(/\]\(https:[^)]*\)/g, '')))
+    throw new Error(`${where}: a v1 app address outside a link (not handled)`);
+  return { text, unlinked };
+}
+
+interface Entry {
+  readonly path: string;
+  readonly name?: string;
+  readonly title?: string;
+  readonly contentType?: string;
+  readonly license?: string;
+  readonly author?: string;
+  readonly source?: string;
+  readonly redistributionStatus?: string;
+  /** The entry's about-card (another entry's path): it goes only where the entry goes. */
+  readonly aboutCard?: string;
+}
+interface Manifest {
+  readonly anchorPath: string;
+  readonly defaults?: { readonly contentType?: string; readonly license?: string };
+  readonly files: readonly Entry[];
+}
+interface Catalog {
+  readonly datasets: readonly { id: string; path: string; status?: string }[];
+}
+
+/** A shelf: a catalog dataset, the shared path it goes at, and its step-id prefix. */
+interface Shelf {
+  readonly dataset: string;
+  readonly words: readonly [string];
+  readonly prefix: string;
+}
+
+const TEXT_TYPES = new Set(['text/markdown', 'text/html']);
+const PICTURE_TYPES = new Set(['image/png', 'image/jpeg']);
+/** A small SVG goes on the ledger as a file step: external SVG is not in content.ts on main. */
+const LEDGER_SVG_MAX = 16 * 1024;
+
+const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
+const hex = (b: Uint8Array) => sha(b).toString('hex');
+const cidOf = (b: Uint8Array) => rawCidOf(sha(b));
+
+/** One row of SOURCES.md, one line of the pin list. */
+interface Row {
+  readonly repoPath: string;
+  readonly step: string;
+  readonly bytes: number;
+  readonly sha256: string;
+  readonly cid?: string;
+  readonly from: string;
+  readonly sourceSha256?: string;
+  readonly license: string;
+  readonly author: string;
+  readonly source: string;
+  readonly change: string;
+}
+interface Left {
+  readonly from: string;
+  readonly why: string;
+}
+
+/** Builds one pack in `out` from `shelves`; returns its rows and what it left out. */
+function buildPack(
+  content: string,
+  commit: string,
+  out: string,
+  shelves: readonly Shelf[],
+  about: string,
+  withRoot: boolean,
+): { rows: Row[]; left: Left[] } {
+  const catalog = JSON.parse(readFileSync(join(content, 'catalog.json'), 'utf8')) as Catalog;
+  const rows: Row[] = [];
+  const left: Left[] = [];
+  const steps: Record<string, unknown>[] = [];
+  const files = join(out, 'files');
+  const keep = withRoot ? readFileSync(join(files, 'README.md')) : undefined;
+  rmSync(files, { recursive: true, force: true });
+  const write = (rel: string, bytes: Uint8Array) => {
+    const at = join(out, rel);
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, bytes);
+  };
+
+  if (withRoot && keep) {
+    const problem = externalTextProblem(keep);
+    if (problem) throw new Error(`files/README.md: ${problem}`);
+    write('files/README.md', keep);
+    steps.push({ id: 'root', by: 'a', do: 'root' });
+    steps.push({
+      id: 'root-readme',
+      by: 'a',
+      do: 'external',
+      in: 'root',
+      name: 'README.md',
+      mediaType: 'text/markdown',
+      file: 'files/README.md',
+      locator: `ipfs://${cidOf(keep)}`,
+    });
+    rows.push({
+      repoPath: 'files/README.md',
+      step: 'root-readme',
+      bytes: keep.length,
+      sha256: hex(keep),
+      cid: cidOf(keep),
+      from: '(written for this pack)',
+      license: "the repository's licence (MIT)",
+      author: 'EFS contributors',
+      source: '',
+      change: 'made for this pack',
+    });
+  }
+
+  const marks: Record<string, unknown>[] = [];
+  for (const shelf of shelves) {
+    const ds = catalog.datasets.find((d) => d.id === shelf.dataset);
+    if (!ds) throw new Error(`catalog: no dataset ${shelf.dataset}`);
+    const base = join(content, ds.path);
+    const m = JSON.parse(readFileSync(join(base, 'manifest.json'), 'utf8')) as Manifest;
+    if (m.anchorPath !== `/${shelf.words[0]}`)
+      throw new Error(`${ds.id}: anchorPath ${m.anchorPath}, expected /${shelf.words[0]}`);
+    const pathStep = `${shelf.prefix}shelf`;
+    steps.push({ id: pathStep, by: 'a', do: 'path', words: [...shelf.words] });
+    // An about-card describes its entry: a card whose entry is left out is left out with it.
+    const cardOf = new Map(
+      m.files.flatMap((f) => (f.aboutCard ? [[f.aboutCard, f.path] as const] : [])),
+    );
+    const leftOut = new Set<string>();
+    const leave = (f: Entry, from: string, why: string) => {
+      leftOut.add(f.path);
+      left.push({ from, why });
+    };
+    for (const f of m.files) {
+      const from = `${ds.path}/${f.path}`;
+      const status = f.redistributionStatus ?? ds.status;
+      if (status !== 'deployable') {
+        leave(f, from, `not deployable (${status ?? 'no status'})`);
+        continue;
+      }
+      const subject = cardOf.get(f.path);
+      if (
+        subject !== undefined &&
+        (leftOut.has(subject) || !m.files.some((g) => g.path === subject))
+      ) {
+        leave(f, from, `the about-card of ${subject}, which is left out`);
+        continue;
+      }
+      const type = f.contentType ?? m.defaults?.contentType ?? '';
+      const raw = new Uint8Array(readFileSync(join(base, f.path)));
+      const name = f.name ?? f.path;
+      // The whole name, its extension too: a picture and its about-card share a stem.
+      const id = `${shelf.prefix}${name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
+      if (id.length > 64) throw new Error(`${from}: step id ${id} is over 64 characters`);
+      const rel = `files/${shelf.words[0]}/${name}`;
+      let bytes = raw;
+      let change = 'verbatim';
+      if (type === 'text/markdown') {
+        const problem = externalTextProblem(raw);
+        if (problem) throw new Error(`${from}: ${problem}`);
+        const r = rewriteLinks(new TextDecoder().decode(raw), from);
+        bytes = new TextEncoder().encode(r.text);
+        if (r.unlinked.length)
+          change = `${r.unlinked.length} link${r.unlinked.length === 1 ? '' : 's'} made text`;
+      } else if (type === 'text/html') {
+        // A game is published byte for byte (its notices stay as they are): one that fails the
+        // exact-text check is left out, never edited.
+        const problem = externalTextProblem(raw);
+        if (problem) {
+          leave(f, from, `${problem}: games are published unedited`);
+          continue;
+        }
+      }
+      const license = f.license ?? m.defaults?.license ?? 'NOASSERTION';
+      if (type === 'image/svg+xml' && bytes.length <= LEDGER_SVG_MAX) {
+        write(rel, bytes);
+        steps.push({ id, by: 'a', do: 'file', in: pathStep, name, text: rel, mediaType: type });
+      } else if (TEXT_TYPES.has(type) || PICTURE_TYPES.has(type)) {
+        if (bytes.length > MAX_EXTERNAL) {
+          leave(f, from, `${bytes.length} bytes: over one raw IPFS block (${MAX_EXTERNAL})`);
+          continue;
+        }
+        write(rel, bytes);
+        steps.push({
+          id,
+          by: 'a',
+          do: 'external',
+          in: pathStep,
+          name,
+          mediaType: type,
+          file: rel,
+          locator: `ipfs://${cidOf(bytes)}`,
+        });
+      } else {
+        leave(
+          f,
+          from,
+          `${type || 'no type'} of ${raw.length} bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only (and one IPFS block holds at most ${MAX_EXTERNAL})`,
+        );
+        continue;
+      }
+      rows.push({
+        repoPath: rel,
+        step: id,
+        bytes: bytes.length,
+        sha256: hex(bytes),
+        ...(steps.at(-1)?.do === 'external' ? { cid: cidOf(bytes) } : {}),
+        from,
+        sourceSha256: hex(raw),
+        license,
+        author: f.author ?? '',
+        source: f.source ?? '',
+        change,
+      });
+    }
+    marks.push({ id: `${shelf.prefix}mark`, by: 'a', do: 'mark', words: [...shelf.words] });
+  }
+  steps.push(...marks);
+
+  const seed = {
+    schema: 'efs-seed/1',
+    about,
+    curators: { a: { name: 'Editor A' }, b: { name: 'Editor B' } },
+    steps,
+  };
+  writeFileSync(join(out, 'seed.json'), `${JSON.stringify(seed, null, 2)}\n`);
+  writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left));
+  return { rows, left };
+}
+
+const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+
+function sources(commit: string, rows: readonly Row[], left: readonly Left[]): string {
+  const lines = [
+    '# Sources (generated by tools/seed/shelf-import.ts; do not edit)',
+    '',
+    `Imported from the EFS content catalog (efs-project/content) at commit \`${commit}\`.`,
+    'Each text belongs to its author. EFS stores copies and does not relicense them. A licence',
+    "below is the catalog's: NOASSERTION means the source states none; such a text is here by",
+    "the EFS owner's decision of 2026-10-27, recorded in the catalog. A file whose change is",
+    '"N links made text" is the catalog file with those links (v1 app, http or in-page links)',
+    "replaced by their text; nothing else in it changed. `source sha256` is the catalog file's;",
+    '`sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).',
+    '',
+    '| file | licence | author | source | change | bytes | sha256 | CID | source sha256 |',
+    '|---|---|---|---|---|---:|---|---|---|',
+    ...rows.map(
+      (r) =>
+        `| ${cell(r.repoPath)} | ${cell(r.license)} | ${cell(r.author)} | ${cell(r.source)} | ${cell(r.change)} | ${r.bytes} | \`${r.sha256}\` | ${r.cid ? `\`${r.cid}\`` : 'on the ledger'} | ${r.sourceSha256 ? `\`${r.sourceSha256}\`` : ''} |`,
+    ),
+    '',
+    '## Left out',
+    '',
+    ...(left.length ? left.map((l) => `- \`${l.from}\`: ${l.why}`) : ['Nothing.']),
+    '',
+  ];
+  return lines.join('\n');
+}
+
+export const SHELF_PACK = 'starter-shelf';
+export const GAMES_PACK = 'starter-games';
+
+function main(): void {
+  const { values } = parseArgs({
+    options: { from: { type: 'string' }, commit: { type: 'string' } },
+  });
+  if (!values.from || !/^[0-9a-f]{40}$/.test(values.commit ?? ''))
+    throw new Error(
+      'usage: node tools/seed/shelf-import.ts --from <content folder> --commit <sha>',
+    );
+  const content = resolve(values.from);
+  const packs = resolve(import.meta.dirname, 'content');
+  const commit = values.commit as string;
+  const shelf = buildPack(
+    content,
+    commit,
+    join(packs, SHELF_PACK),
+    [
+      { dataset: 'cypherpunk-canon', words: ['cypherpunk'], prefix: 'cp-' },
+      { dataset: 'history', words: ['history'], prefix: 'h-' },
+      { dataset: 'media', words: ['media'], prefix: 'm-' },
+    ],
+    `The starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md (written for this pack) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.`,
+    true,
+  );
+  const games = buildPack(
+    content,
+    commit,
+    join(packs, GAMES_PACK),
+    [{ dataset: 'web-games', words: ['games'], prefix: 'g-' }],
+    `The starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their README.md at /games/ on IPFS and marks it. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.`,
+    false,
+  );
+  for (const [name, r] of [
+    [SHELF_PACK, shelf],
+    [GAMES_PACK, games],
+  ] as const)
+    console.log(`${name}: ${r.rows.length} files, ${r.left.length} left out`);
+}
+
+if (import.meta.main) main();

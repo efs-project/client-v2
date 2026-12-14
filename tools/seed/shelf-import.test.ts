@@ -1,0 +1,85 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { loadSeed, rawCidOf } from './content.ts';
+import { GAMES_PACK, rewriteLinks, SHELF_PACK } from './shelf-import.ts';
+
+const PACKS = resolve(import.meta.dirname, 'content');
+
+describe('the starter shelf importer: links right on any deployment', () => {
+  it('keeps https links and images, and their titles', () => {
+    const md =
+      'See [EFF](https://www.eff.org/x "t") and ![alt](https://example.org/a.png) <https://example.org/>.';
+    expect(rewriteLinks(md, 'x')).toEqual({ text: md, unlinked: [] });
+  });
+
+  it('makes v1 app, http and in-page links their text', () => {
+    const r = rewriteLinks(
+      '[timeline](https://app.efs.eth.limo/explorer/history/timeline.md), [old](http://example.org/), [EVM](#evm), [v1](https://app.efs.eth.link/x) <http://example.org/>',
+      'x',
+    );
+    expect(r.text).toBe('timeline, old, EVM, v1 http://example.org/');
+    expect(r.unlinked).toHaveLength(5);
+  });
+
+  it('stops on anything it does not handle: never a guess', () => {
+    for (const bad of [
+      '[a](relative/path.md)',
+      '[a](/history/)',
+      '[a](ipfs://bafkrei)',
+      '[a]: https://example.org/',
+      '![a](images/x.png)',
+      'Read it at https://app.efs.eth.limo/explorer/history/',
+    ])
+      expect(() => rewriteLinks(bad, 'x'), bad).toThrow(/^x: /);
+  });
+});
+
+const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
+
+for (const pack of [SHELF_PACK, GAMES_PACK])
+  describe(`the generated ${pack} pack`, () => {
+    const dir = resolve(PACKS, pack);
+    const seed = loadSeed(dir);
+    const sources = readFileSync(resolve(dir, 'SOURCES.md'), 'utf8');
+
+    it('loads through every seed check, every file external but one small SVG', () => {
+      for (const s of seed.steps) if (s.do === 'file') expect(s.mediaType).toBe('image/svg+xml');
+      expect(seed.steps.filter((s) => s.do === 'external').length).toBeGreaterThan(10);
+    });
+
+    it('names every file in SOURCES.md with its licence, sha256 and CID', () => {
+      for (const s of seed.steps) {
+        if (s.do !== 'external') continue;
+        const bytes = seed.external.get(s.id);
+        if (!bytes) throw new Error(`${s.id}: no bytes`);
+        const row = sources.split('\n').find((l) => l.startsWith(`| ${s.file} |`));
+        expect(row, s.file).toBeDefined();
+        expect(row).toContain(`\`${sha(bytes).toString('hex')}\``);
+        expect(row).toContain(`\`${rawCidOf(sha(bytes))}\``);
+        expect(row?.split('|')[2]?.trim(), `${s.file} licence`).not.toBe('');
+      }
+    });
+
+    it('holds no link a deployment cannot follow: https only', () => {
+      for (const s of seed.steps) {
+        if (s.do !== 'external' || s.mediaType !== 'text/markdown') continue;
+        const text = new TextDecoder().decode(seed.external.get(s.id));
+        expect(rewriteLinks(text, s.file).unlinked, s.file).toEqual([]);
+      }
+    });
+  });
+
+describe('the starter shelf (Codex, PM 2026-12-14)', () => {
+  const seed = loadSeed(resolve(PACKS, SHELF_PACK));
+  it('puts its README at the shared root, and only there', () => {
+    expect(seed.steps[0]).toMatchObject({ do: 'root' });
+    const atRoot = seed.steps.filter((s) => 'in' in s && s.in === seed.steps[0]?.id);
+    expect(atRoot.map((s) => ('name' in s ? s.name : ''))).toEqual(['README.md']);
+  });
+  it('leaves out /standards and /whitepapers, and every link-only record', () => {
+    const names = seed.steps.map((s) => ('file' in s ? s.file : 'text' in s ? s.text : ''));
+    expect(names.some((n) => /standards|whitepapers|-record\.md$/.test(n))).toBe(false);
+  });
+});

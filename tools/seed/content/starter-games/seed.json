@@ -1,0 +1,176 @@
+{
+  "schema": "efs-seed/1",
+  "about": "The starter games, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their README.md at /games/ on IPFS and marks it. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "g-shelf",
+      "by": "a",
+      "do": "path",
+      "words": ["games"]
+    },
+    {
+      "id": "g-readme-md",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/games/README.md",
+      "locator": "ipfs://bafkreiedv55qjmt3fdqg72erp7dknxfnqozadiwekzf4n33lm4rnn743hy"
+    },
+    {
+      "id": "g-snake-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "snake.html",
+      "mediaType": "text/html",
+      "file": "files/games/snake.html",
+      "locator": "ipfs://bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy"
+    },
+    {
+      "id": "g-tetris-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "tetris.html",
+      "mediaType": "text/html",
+      "file": "files/games/tetris.html",
+      "locator": "ipfs://bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle"
+    },
+    {
+      "id": "g-breakout-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "breakout.html",
+      "mediaType": "text/html",
+      "file": "files/games/breakout.html",
+      "locator": "ipfs://bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4"
+    },
+    {
+      "id": "g-block-dude-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "block-dude.html",
+      "mediaType": "text/html",
+      "file": "files/games/block-dude.html",
+      "locator": "ipfs://bafkreieabx2hkdogmm73uq2rtkvuard6e25pvwacnt3qqeirtllk3a7mbu"
+    },
+    {
+      "id": "g-helicopter-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "helicopter.html",
+      "mediaType": "text/html",
+      "file": "files/games/helicopter.html",
+      "locator": "ipfs://bafkreiglo4pei5pjyj6zg7epzyitlljbmp4wj4e4utpoeejjzktbrrmzuy"
+    },
+    {
+      "id": "g-puzzle-bobble-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "puzzle-bobble.html",
+      "mediaType": "text/html",
+      "file": "files/games/puzzle-bobble.html",
+      "locator": "ipfs://bafkreibx2ggfua4zupuhrbj4ydkrp4vifockjio76mu6n4ujqxd6xiusky"
+    },
+    {
+      "id": "g-doodle-jump-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "doodle-jump.html",
+      "mediaType": "text/html",
+      "file": "files/games/doodle-jump.html",
+      "locator": "ipfs://bafkreifz5rdmbcs5y7k2xpgzltnx277iax4dkdqonm4o4ara77xy5qiwjy"
+    },
+    {
+      "id": "g-sokoban-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "sokoban.html",
+      "mediaType": "text/html",
+      "file": "files/games/sokoban.html",
+      "locator": "ipfs://bafkreicyb6hsdc4wyx5rcuab7n4bggqz7a63i5gtnb2glc6w6rylwn6txq"
+    },
+    {
+      "id": "g-missile-command-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "missile-command.html",
+      "mediaType": "text/html",
+      "file": "files/games/missile-command.html",
+      "locator": "ipfs://bafkreicvdeaoi2wsafm46tyvgbacm7cnmqijhgt7bx5t2de5m5palgsec4"
+    },
+    {
+      "id": "g-frogger-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "frogger.html",
+      "mediaType": "text/html",
+      "file": "files/games/frogger.html",
+      "locator": "ipfs://bafkreier26qj2wjc7x2mzfallzuzh27vkvg7eosol76yqrqcdkyejuyqt4"
+    },
+    {
+      "id": "g-bomberman-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "bomberman.html",
+      "mediaType": "text/html",
+      "file": "files/games/bomberman.html",
+      "locator": "ipfs://bafkreidlhyhx4b6sfh323dcxlcjwoztkkrxr4ryqoooitxi22zjzycitlm"
+    },
+    {
+      "id": "g-pong-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "pong.html",
+      "mediaType": "text/html",
+      "file": "files/games/pong.html",
+      "locator": "ipfs://bafkreiamnpme3zouvgbemjeccoyfaniypxzfzt746kfqrx3hat7mfaruh4"
+    },
+    {
+      "id": "g-tiny-yurts-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "tiny-yurts.html",
+      "mediaType": "text/html",
+      "file": "files/games/tiny-yurts.html",
+      "locator": "ipfs://bafkreid3xv426xe3zcctuz6jtsmzmgcmcabfsrjgxzke7ymd75lagzmy6u"
+    },
+    {
+      "id": "g-infernal-throne-html",
+      "by": "a",
+      "do": "external",
+      "in": "g-shelf",
+      "name": "infernal-throne.html",
+      "mediaType": "text/html",
+      "file": "files/games/infernal-throne.html",
+      "locator": "ipfs://bafkreidwxwj4hc6dvaxtui2abguspjokzjx2kcaccfvzospganptehj6h4"
+    },
+    {
+      "id": "g-mark",
+      "by": "a",
+      "do": "mark",
+      "words": ["games"]
+    }
+  ]
+}
