@@ -52,6 +52,7 @@ import type { AppHost } from '../../shell/apps.ts';
 import type { CallWallet } from '../../shell/writer-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { help } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { person } from '../../ui/person-element.ts';
 import { shownValues, tRich } from '../../ui/rich.ts';
@@ -1423,7 +1424,21 @@ export class EfsFilesPoll extends EfsElement {
           </h3>
           ${this.#mark(copy, t, 'efs-poll-mark-result efs-trusted')}
         </div>
-        <p class="efs-poll-does">${t(words.does)}</p>
+        ${
+          canVote && result.status === 'PRESENT' && rulesLine(poll.gate)
+            ? html`<div class="efs-with-help efs-review-line">
+                <p class="efs-poll-does">${t(words.does)}</p>
+                ${help(
+                  t,
+                  `${this.#titleId}-rules`,
+                  t('files.poll.rulesAbout'),
+                  html`<p class="efs-trusted efs-poll-rules" data-label=${poll.gate.label}>
+                    ${t(rulesLine(poll.gate) as MessageId)}
+                  </p>`,
+                )}
+              </div>`
+            : html`<p class="efs-poll-does">${t(words.does)}</p>`
+        }
       </div>
       ${
         copy.reason
@@ -1438,13 +1453,6 @@ export class EfsFilesPoll extends EfsElement {
       ${this.#status(t, result)}
       <div class="wa-stack wa-gap-s efs-poll-body">
         ${choices}
-        ${
-          canVote && result.status === 'PRESENT' && rulesLine(poll.gate)
-            ? html`<p class="efs-trusted efs-poll-rules" data-label=${poll.gate.label}>
-                ${t(rulesLine(poll.gate) as MessageId)}
-              </p>`
-            : nothing
-        }
         ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere)}
       </div>
       ${this.#about(poll, t, mark, copy, counted, action.phase === 'said' ? action.txHash : undefined)}
@@ -2427,7 +2435,21 @@ export class EfsFilesPoll extends EfsElement {
     >
       <div class="wa-stack wa-gap-s">
         ${what ? html`<p class="efs-poll-review-what">${tRich(t, what.id, shownValues(what.values, freeParts))}</p>` : nothing}
-        <p class="efs-poll-review-gate">${this.#mark(copy, t, 'efs-poll-mark-review')} ${t(copy.line)}</p>
+        ${
+          // Whose votes count: a mark (Test, Verified) stays on the page and its sentence goes
+          // behind the help; a gate with no mark keeps its sentence visible.
+          copy.mark
+            ? html`<div class="efs-with-help efs-review-line efs-poll-review-gate-line">
+                ${this.#mark(copy, t, 'efs-poll-mark-review')}
+                ${help(
+                  t,
+                  `${this.#titleId}-review-gate`,
+                  t('files.poll.rulesAbout'),
+                  html`<p class="efs-poll-review-gate">${t(copy.line)}</p>`,
+                )}
+              </div>`
+            : html`<p class="efs-poll-review-gate">${t(copy.line)}</p>`
+        }
         <p class="efs-poll-review-public">${publicLine}</p>
         <p class="efs-poll-cost">${this.#mod && onHumanodeMainnet(this.#mod.BIOMAPPER_CHAINS, planned.result.plan.chainId) ? html`<strong>${t('files.poll.review.humanode')}</strong> ` : nothing}${costLine}</p>
         ${

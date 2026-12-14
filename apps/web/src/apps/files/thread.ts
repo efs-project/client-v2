@@ -26,6 +26,7 @@ import type { AppHost } from '../../shell/apps.ts';
 import { networkName } from '../../shell/network-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../../ui/element.ts';
+import { help } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { person } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
@@ -547,7 +548,6 @@ export class EfsFilesThread extends EfsElement {
             </p>`
           : nothing
       }
-      <p class="efs-quiet efs-comment-public">${tRich(t, 'files.thread.publicNote', { network: labelParts(network) })}</p>
       <div class="wa-cluster wa-gap-xs">
         ${
           a.status === 'READY'
@@ -565,6 +565,12 @@ export class EfsFilesThread extends EfsElement {
                 >${a.status === 'WRONG_CHAIN' ? walletAsk(this.host, t).label : t('files.thread.connect')}</wa-button
               >`
         }
+        ${help(
+          t,
+          `${this.#headingId}-public`,
+          t('review.publicAbout'),
+          html`<p class="efs-comment-public">${tRich(t, 'files.thread.publicNote', { network: labelParts(network) })}</p>`,
+        )}
       </div>
       <p class="efs-quiet efs-comment-status" role="status">${said ? t(said.id) : nothing}</p>
     </div>`;
