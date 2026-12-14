@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><title>Orbit</title>
+<rect width="240" height="240" fill="#1b1f3a"/>
+<g fill="none" stroke="#f2a65a" stroke-opacity=".7" stroke-width="2">
+<ellipse cx="120" cy="120" rx="100" ry="36" transform="rotate(-20 120 120)"/>
+<ellipse cx="120" cy="120" rx="70" ry="24" transform="rotate(-20 120 120)"/>
+<ellipse cx="120" cy="120" rx="40" ry="14" transform="rotate(-20 120 120)"/>
+</g>
+<circle cx="120" cy="120" r="16" fill="#ffc857"/>
+<circle cx="214" cy="86" r="8" fill="#e0527a"/>
+<circle cx="61" cy="135" r="6" fill="#7cffb2"/>
+<circle cx="155" cy="113" r="4" fill="#bcd2ff"/>
+<g fill="#ffffff" fill-opacity=".6"><circle cx="30" cy="30" r="1"/><circle cx="200" cy="200" r="1"/><circle cx="60" cy="210" r="1"/><circle cx="190" cy="24" r="1"/></g>
+</svg>

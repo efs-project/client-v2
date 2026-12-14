@@ -1,14 +1,24 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PERSONAS } from '../dev/personas.ts';
-import { fileOfStep, loadSeed, parseSeed, svgProblem } from './content.ts';
+import { contentBytes, fileOfStep, loadSeed, parseSeed, svgProblem } from './content.ts';
+import { encodePicture, PICTURES } from './gallery-png.ts';
 
 const TEXTS: Record<string, string> = {
   'bg.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(#g)"/><!-- {{a}} --></svg>',
   'a.md': 'by {{a}}',
   'b.md': 'by {{b}} and {{a}}',
   'bad.md': '{{c}}',
+  // Binary files come to parseSeed as base64.
+  'p.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2]).toString(
+    'base64',
+  ),
+  'fake.png': Buffer.from('not a png').toString('base64'),
+  'big.png': Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(16 * 1024),
+  ]).toString('base64'),
 };
 const read = (f: string) => {
   const t = TEXTS[f];
@@ -169,9 +179,21 @@ describe('media types', () => {
   });
 
   it('refuses a type it does not publish', () => {
-    expect(() => parseSeed(doc([folder, { ...file, mediaType: 'image/png' }]), read)).toThrow(
+    expect(() => parseSeed(doc([folder, { ...file, mediaType: 'image/gif' }]), read)).toThrow(
       /mediaType: one of text\/markdown/,
     );
+  });
+
+  it('publishes a PNG byte for byte (carried as base64), and refuses one without the signature or too large', () => {
+    const png = { ...file, id: 'p', name: 'p.png', text: 'p.png', mediaType: 'image/png' };
+    const s = parseSeed(doc([folder, png]), read);
+    const step = s.steps[1] as { text: string; mediaType: string };
+    expect([...contentBytes(step)]).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2,
+    ]);
+    expect([...contentBytes({ text: 'é', mediaType: 'text/plain' })]).toEqual([0xc3, 0xa9]);
+    expect(() => parseSeed(doc([folder, { ...png, text: 'fake.png' }]), read)).toThrow(/not a PNG/);
+    expect(() => parseSeed(doc([folder, { ...png, text: 'big.png' }]), read)).toThrow(/over 16384/);
   });
 
   it('refuses an SVG that could run or load anything', () => {
@@ -303,6 +325,97 @@ describe('the library-marks pack (PM 2026-12-13)', () => {
 
   it("adding the mark step changes nothing the library packs publish (their gas references' content digests hold)", () => {
     for (const pack of ['humanode-library', 'humanode-library-rehearsal']) {
+      const ref = JSON.parse(readFileSync(resolve(dir(pack), 'gas-reference.json'), 'utf8')) as {
+        content: string;
+      };
+      expect(loadSeed(dir(pack)).digest, pack).toBe(ref.content);
+    }
+  });
+});
+
+describe('the gallery pack (local demo only, PM 2026-12-14)', () => {
+  const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
+  const gallery = loadSeed(dir('humanode-gallery'));
+  const library = loadSeed(dir('humanode-library'));
+  const files = gallery.steps.flatMap((s) => (s.do === 'file' ? [s] : []));
+  const paths = new Map(
+    gallery.steps.flatMap((s) => (s.do === 'path' ? [[s.id, s.words.join('/')] as const] : [])),
+  );
+
+  it("is Editor A's: the library's names, only paths, files and one mark", () => {
+    expect(gallery.names).toEqual(library.names);
+    expect(gallery.steps.every((s) => s.by === 'a')).toBe(true);
+    expect(new Set(gallery.steps.map((s) => s.do))).toEqual(new Set(['path', 'file', 'mark']));
+  });
+
+  it('puts 8 to 12 images at /humanode/gallery/, SVG and PNG, each small', () => {
+    const art = files.filter((f) => paths.get(f.in) === 'humanode/gallery');
+    expect(art.length).toBeGreaterThanOrEqual(8);
+    expect(art.length).toBeLessThanOrEqual(13);
+    expect(art.filter((f) => f.mediaType === 'image/png').length).toBeGreaterThanOrEqual(2);
+    for (const f of files) {
+      expect(['image/svg+xml', 'image/png'], f.name).toContain(f.mediaType);
+      const size = contentBytes(f).length;
+      expect(size, f.name).toBeLessThanOrEqual(f.mediaType === 'image/png' ? 2048 : 4096);
+    }
+  });
+
+  it('its SVGs draw only shapes: no text, no image, nothing outside the file', () => {
+    for (const f of files.filter((x) => x.mediaType === 'image/svg+xml')) {
+      expect(svgProblem(f.text), f.name).toBeUndefined();
+      expect(f.text, f.name).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+      expect(f.text, f.name).not.toMatch(/<(text|image|use|style)\b|data:|xlink/i);
+    }
+  });
+
+  it('a letter tile beside each project card at /humanode/, named after it', () => {
+    const libPaths = new Map(
+      library.steps.flatMap((s) => (s.do === 'path' ? [[s.id, s.words.join('/')] as const] : [])),
+    );
+    const cards = library.steps.flatMap((s) =>
+      s.do === 'file' && libPaths.get(s.in) === 'humanode' && s.name !== 'README.md'
+        ? [s.name.replace(/\.md$/, '.svg')]
+        : [],
+    );
+    const tiles = files.filter((f) => paths.get(f.in) === 'humanode').map((f) => f.name);
+    expect(tiles.sort()).toEqual(cards.sort());
+  });
+
+  it('marks /humanode/gallery/ after the files that register it', () => {
+    const last = gallery.steps[gallery.steps.length - 1];
+    expect(last).toMatchObject({ do: 'mark', by: 'a', words: ['humanode', 'gallery'] });
+  });
+
+  it('its PNGs are what tools/seed/gallery-png.ts makes, byte for byte', () => {
+    for (const [name, picture] of Object.entries(PICTURES)) {
+      const f = files.find((x) => x.name === name);
+      expect(f, name).toBeDefined();
+      if (f)
+        expect(
+          Buffer.compare(Buffer.from(contentBytes(f)), Buffer.from(encodePicture(picture))),
+        ).toBe(0);
+    }
+  });
+
+  it('SOURCES.md says every image was made for this pack', () => {
+    const sources = readFileSync(resolve(dir('humanode-gallery'), 'SOURCES.md'), 'utf8');
+    for (const sub of ['gallery', 'png', 'tiles'])
+      for (const n of readdirSync(resolve(dir('humanode-gallery'), sub))) {
+        const size = statSync(resolve(dir('humanode-gallery'), sub, n)).size;
+        expect(sources, n).toContain(
+          `| \`${sub}/${n}\` | ${size} | made for this pack, 2026-12-14, by Claude Opus 5.5 |`,
+        );
+      }
+    const seeded = new Set(files.map((f) => f.name));
+    expect(seeded.size).toBe(files.length);
+  });
+
+  it("changes nothing the library packs publish (their gas references' content digests hold)", () => {
+    for (const pack of [
+      'humanode-library',
+      'humanode-library-rehearsal',
+      'humanode-library-live',
+    ]) {
       const ref = JSON.parse(readFileSync(resolve(dir(pack), 'gas-reference.json'), 'utf8')) as {
         content: string;
       };

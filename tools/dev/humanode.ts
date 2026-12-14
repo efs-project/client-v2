@@ -40,6 +40,9 @@ export const HUMANODE_CONTENT = resolve(
   'humanode-library-rehearsal',
 );
 
+/** The local demo's gallery pack (beside HUMANODE_CONTENT), seeded after the library marks. */
+export const HUMANODE_GALLERY = 'humanode-gallery';
+
 /** Anvil's accounts: the deployer and the seed's curators (seedPack). */
 export const DEPLOYER = 0;
 export const EDITOR_A = 1;
@@ -223,6 +226,15 @@ export async function seedHumanode(
   await seedPack(
     chain,
     resolve(HUMANODE_CONTENT, '..', 'humanode-library-marks'),
+    undefined,
+    HUMANODE_NAMES,
+  );
+  // Then the gallery pack, on the files chain only: images made for it (SOURCES.md) at
+  // /humanode/gallery/, marked by Editor A, and a letter tile beside each project card. This
+  // launcher only: no e2e test seeds it, so no recorded transcript reads it.
+  await seedPack(
+    chain,
+    resolve(HUMANODE_CONTENT, '..', HUMANODE_GALLERY),
     undefined,
     HUMANODE_NAMES,
   );

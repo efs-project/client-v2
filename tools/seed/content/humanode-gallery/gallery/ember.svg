@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><title>Ember</title>
+<rect width="240" height="240" fill="#0a0501"/>
+<g fill="none" stroke-linecap="round">
+<path d="M40 200A80 80 0 0 1 200 200" stroke="#ffb000" stroke-width="14"/>
+<path d="M64 200A56 56 0 0 1 176 200" stroke="#d18f00" stroke-width="10"/>
+<path d="M88 200A32 32 0 0 1 152 200" stroke="#c2281d" stroke-width="8"/>
+</g>
+<g fill="#ffc233"><circle cx="120" cy="60" r="5"/><circle cx="70" cy="80" r="3"/><circle cx="170" cy="80" r="3"/><circle cx="40" cy="120" r="2"/><circle cx="200" cy="120" r="2"/></g>
+<circle cx="120" cy="200" r="10" fill="#b3241a"/>
+</svg>

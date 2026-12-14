@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><title>Tide</title>
+<rect width="240" height="240" fill="#e8f5d8"/>
+<path d="M0 70Q30 50 60 70T120 70T180 70T240 70V240H0Z" fill="#aed0b4"/>
+<path d="M0 110Q30 90 60 110T120 110T180 110T240 110V240H0Z" fill="#6fa592"/>
+<path d="M0 150Q30 130 60 150T120 150T180 150T240 150V240H0Z" fill="#0e8f7e"/>
+<path d="M0 190Q30 170 60 190T120 190T180 190T240 190V240H0Z" fill="#0a6b5e"/>
+<path d="M0 225Q30 210 60 225T120 225T180 225T240 225V240H0Z" fill="#123831"/>
+</svg>

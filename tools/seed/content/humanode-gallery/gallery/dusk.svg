@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><title>Dusk</title>
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1533"/><stop offset=".6" stop-color="#6a35c2"/><stop offset="1" stop-color="#e0527a"/></linearGradient></defs>
+<rect width="240" height="240" fill="url(#s)"/>
+<circle cx="160" cy="132" r="34" fill="#f2a65a"/>
+<path d="M0 150Q60 120 120 146T240 140V240H0Z" fill="#4b3590"/>
+<path d="M0 178Q70 150 140 176T240 170V240H0Z" fill="#33245e"/>
+<path d="M0 206Q80 186 160 204T240 200V240H0Z" fill="#17172a"/>
+</svg>

@@ -32,9 +32,11 @@
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
-// (default text/markdown; also text/plain, image/svg+xml, application/json). Only Markdown may say
-// {{a}} or {{b}} for a curator's name; any other type is published byte for byte, and an SVG with
-// a script, an event handler or a reference outside itself is refused.
+// (default text/markdown; also text/plain, image/svg+xml, application/json, text/css, and one
+// binary type, image/png). Only Markdown may say {{a}} or {{b}} for a curator's name; any other
+// type is published byte for byte, an SVG with a script, an event handler or a reference outside
+// itself is refused, and a PNG must start with the PNG signature. A PNG step's `text` holds its
+// bytes in base64 (contentBytes gives the bytes back).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, normalize, sep } from 'node:path';
@@ -57,6 +59,19 @@ export const TEXT_TYPES: readonly string[] = [
   'application/json',
   'text/css',
 ];
+/** The binary media types a step may name (read as bytes, carried as base64 in the step). */
+export const BINARY_TYPES: readonly string[] = ['image/png'];
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** The bytes a file or edit step publishes: UTF-8 text, or a binary type's base64 decoded. */
+export function contentBytes(step: {
+  readonly text: string;
+  readonly mediaType: string;
+}): Uint8Array {
+  return BINARY_TYPES.includes(step.mediaType)
+    ? new Uint8Array(Buffer.from(step.text, 'base64'))
+    : new TextEncoder().encode(step.text);
+}
 
 /**
  * Why an SVG may not be seeded, or undefined: no script, no event handler, no foreignObject, and
@@ -231,7 +246,8 @@ function foldLoaded<T>(fold: () => T, where: string): T {
  */
 export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>>): Seed {
   const doc = readDoc(dir);
-  if (doc.extends === undefined) return parseSeed(doc, (file) => readText(dir, file), names);
+  if (doc.extends === undefined)
+    return parseSeed(doc, (file, _step, binary) => readText(dir, file, binary), names);
   const base = doc.extends;
   if (typeof base !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(base))
     return fail('extends', 'the name of a content folder beside this one');
@@ -253,13 +269,16 @@ export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>
   };
   return parseSeed(
     merged,
-    (file, step) => readText(step?.[ORIGIN] === 'base' ? baseDir : dir, file),
+    (file, step, binary) => readText(step?.[ORIGIN] === 'base' ? baseDir : dir, file, binary),
     names,
   );
 }
 
-/** A text file named by seed.json: a relative path that stays inside the content folder. */
-function readText(dir: string, file: string): string {
+/**
+ * A text file named by seed.json: a relative path that stays inside the content folder. A binary
+ * file (`binary`) comes back as base64.
+ */
+function readText(dir: string, file: string, binary = false): string {
   const path = normalize(file);
   if (isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`))
     fail(file, 'a text file must be a path inside the content folder');
@@ -269,14 +288,18 @@ function readText(dir: string, file: string): string {
   } catch {
     return fail(file, 'not found in the content folder');
   }
+  if (binary) return bytes.toString('base64');
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   return text;
 }
 
-/** Checks a parsed seed.json; `read` returns a text file's contents (for the step that names it). */
+/**
+ * Checks a parsed seed.json; `read` returns a text file's contents (for the step that names it),
+ * or a binary file's bytes in base64 when `binary` is set.
+ */
 export function parseSeed(
   doc: unknown,
-  read: (file: string, step?: Record<PropertyKey, unknown>) => string,
+  read: (file: string, step?: Record<PropertyKey, unknown>, binary?: boolean) => string,
   override: Partial<Record<CuratorKey, string>> = {},
 ): Seed {
   if (typeof doc !== 'object' || doc === null) return fail('seed.json', 'not a JSON object');
@@ -299,6 +322,14 @@ export function parseSeed(
     mediaType: string,
     step: Record<PropertyKey, unknown>,
   ): string => {
+    if (BINARY_TYPES.includes(mediaType)) {
+      const raw = read(file, step, true);
+      const bytes = contentBytes({ text: raw, mediaType });
+      if (bytes.length > MAX_TEXT) fail(`${where} (${file})`, `over ${MAX_TEXT} bytes`);
+      if (!PNG_SIGNATURE.every((b, i) => bytes[i] === b))
+        fail(`${where} (${file})`, 'not a PNG (no PNG signature)');
+      return raw;
+    }
     const raw = read(file, step);
     const text =
       mediaType === MARKDOWN
@@ -318,8 +349,8 @@ export function parseSeed(
   };
   const typeOf = (raw: unknown, where: string): string => {
     if (raw === undefined) return MARKDOWN;
-    if (typeof raw !== 'string' || !TEXT_TYPES.includes(raw))
-      fail(`${where}.mediaType`, `one of ${TEXT_TYPES.join(', ')}`);
+    if (typeof raw !== 'string' || !(TEXT_TYPES.includes(raw) || BINARY_TYPES.includes(raw)))
+      fail(`${where}.mediaType`, `one of ${[...TEXT_TYPES, ...BINARY_TYPES].join(', ')}`);
     return raw as string;
   };
   const withText = (s: Record<string, unknown>, where: string) => {

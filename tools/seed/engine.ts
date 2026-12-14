@@ -24,7 +24,7 @@
 // because planVote reads the curator's vote first and answers UNCHANGED when it is already there.
 import { createHash } from 'node:crypto';
 import type { Authorizer } from '@efs/sdk/actions';
-import type { CuratorKey, Seed, Step } from './content.ts';
+import { type CuratorKey, contentBytes, type Seed, type Step } from './content.ts';
 import {
   allowInTestGate,
   type Eip1193Like,
@@ -428,7 +428,6 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     const w = writers[step.by];
     const me = account(step.by);
     const lens = efs.lens.mineFirst(me as never);
-    const text = (s: string) => new TextEncoder().encode(s);
     switch (step.do) {
       case 'folder':
         return files.planCreateFolder(efs, w, {
@@ -442,7 +441,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         return files.planCreateFile(efs, w, {
           folder: out(step.in, 'folder').ref as ParentRef,
           name: step.name,
-          content: text(step.text),
+          content: contentBytes(step),
           mediaType: step.mediaType,
           lens,
         }) as Promise<Planned>;
@@ -472,7 +471,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         return files.planEditFile(efs, w, {
           file: target,
           base: { kind: 'revision', recordId: base as never, file: target.subject },
-          content: text(step.text),
+          content: contentBytes(step),
           mediaType: step.mediaType,
           lens,
         }) as Promise<Planned>;
@@ -975,7 +974,6 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         );
       return b;
     };
-    const text = (t: string) => new TextEncoder().encode(t);
     const taken = refusals.find((r) => r.code === 'NAME_TAKEN_MINE')?.existing?.target;
     switch (step.do) {
       case 'folder': {
@@ -997,7 +995,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
             `a file first published by this curator (${mine})`,
           );
         let want: string;
-        if (step.do === 'file') want = sha256Of(text(step.text));
+        if (step.do === 'file') want = sha256Of(contentBytes(step));
         else {
           const parsed = bio.parsePoll(await bytesOf(first));
           if (!parsed.ok)
@@ -1073,7 +1071,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
             `file ${subject}'s versions under this curator (${revs.map((r) => r.revision).join(' <- ')}) hold no edit of ${base}`,
             `an edit of ${base}`,
           );
-        const want = sha256Of(text(step.text));
+        const want = sha256Of(contentBytes(step));
         if (child.revisionPublisher.toLowerCase() !== mine || child.sha256.toLowerCase() !== want)
           throw differs(
             `the edit of ${base} is revision ${child.revision}, by ${child.revisionPublisher}, content sha256 ${child.sha256}`,

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><title>Dunes</title>
+<rect width="240" height="240" fill="#fff1b8"/>
+<circle cx="60" cy="56" r="22" fill="#fffef7"/>
+<path d="M0 120C60 90 120 140 240 100V240H0Z" fill="#fde58c"/>
+<path d="M0 150C80 120 140 170 240 135V240H0Z" fill="#ffc857"/>
+<path d="M0 185C70 160 150 205 240 170V240H0Z" fill="#f2b705"/>
+<path d="M0 215C90 195 150 230 240 205V240H0Z" fill="#a36d0a"/>
+</svg>

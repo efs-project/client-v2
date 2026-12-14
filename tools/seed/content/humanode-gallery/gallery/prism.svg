@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><title>Prism</title>
+<rect width="240" height="240" fill="#f6f3fa"/>
+<path d="M0 0H80L0 80Z" fill="#e0527a"/><path d="M80 0H160L80 80Z" fill="#f2b705"/><path d="M160 0H240L160 80Z" fill="#0e8f7e"/>
+<path d="M80 0V80H0Z" fill="#6a35c2"/><path d="M160 0V80H80Z" fill="#d43f69"/><path d="M240 0V80H160Z" fill="#3f8a45"/>
+<path d="M0 80H80L0 160Z" fill="#f2a65a"/><path d="M80 80H160L80 160Z" fill="#4b3590"/><path d="M160 80H240L160 160Z" fill="#ffb000"/>
+<path d="M80 80V160H0Z" fill="#0a6b5e"/><path d="M160 80V160H80Z" fill="#e0527a"/><path d="M240 80V160H160Z" fill="#9a6cf7"/>
+<path d="M0 160H80L0 240Z" fill="#8bc34a"/><path d="M80 160H160L80 240Z" fill="#c2281d"/><path d="M160 160H240L160 240Z" fill="#6fa592"/>
+<path d="M80 160V240H0Z" fill="#ffc857"/><path d="M160 160V240H80Z" fill="#1b1f3a"/><path d="M240 160V240H160Z" fill="#f2b705"/>
+</svg>
