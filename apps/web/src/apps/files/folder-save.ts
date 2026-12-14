@@ -3568,18 +3568,23 @@ export class EfsFolderSave extends EfsElement {
         // Whose file it is and who sees the new version (v1-eyes F1): another person's file keeps
         // their version; the new one is the writer's own.
         const owner = ask.kind === 'version' ? ask.author : undefined;
-        const audience =
-          owner && owner.toLowerCase() !== r.author.toLowerCase()
-            ? html`<p class="efs-version-audience">
+        const others = owner != null && owner.toLowerCase() !== r.author.toLowerCase();
+        // Someone else's file: the click makes the writer's own version, so that stays a fact on
+        // the page; the why is behind the help (client lead, 2026-12-14).
+        const ownFact = others
+          ? html`<p class="efs-version-own">${t('files.version.ownFact')}</p>`
+          : nothing;
+        const audience = others && owner
+          ? html`<p class="efs-version-audience">
                 ${tRich(t, 'files.version.othersFile', {
                   author: labelParts(
                     authorLabel(this.efs, owner, undefined, this.host.names.get()),
                   ),
                 })}
               </p>`
-            : html`<p class="efs-version-audience">${t('review.appears')}</p>`;
+          : html`<p class="efs-version-audience">${t('review.appears')}</p>`;
         if (r.layout === 'external')
-          return html`${this.#linkReview(r, ask)}${audience}${notVisible}`;
+          return html`${this.#linkReview(r, ask)}${ownFact}${audience}${notVisible}`;
         return html`<div class="efs-with-help efs-review-line">
             <p class="efs-version-review">
               ${tRich(t, 'files.version.review', {
@@ -3588,6 +3593,7 @@ export class EfsFolderSave extends EfsElement {
             </p>
             ${help(t, 'efs-help-version-audience', t('files.version.audienceAbout'), audience)}
           </div>
+          ${ownFact}
           ${notVisible}
           <p class="efs-upload-type">
             ${
