@@ -198,6 +198,103 @@ It's named a kind filter until topic views bring a filter by Type id (SDK dev, 2
 - **Rows the filter removed are counted, never hidden silently:** "Showing folders · 14 other entries hidden by the filter". An empty filtered page says "No folders in the first 200 entries. [Keep looking]", never "No folders".
 - **The filter is view state, kept for this tab.** It isn't put in the link, so a shared folder link isn't filtered for the person who opens it.
 
+## Tile pictures (2026-12-14)
+
+Where the listing draws its rows as tiles (the Files View's icons layout, the Media View's grid),
+an image entry's tile shows the image itself in place of its type icon. Audio and video keep their
+icons. No new view, link form, address slot or stored state: the layouts and Views are as before.
+Code: `apps/files/gallery-model.ts` (the rules), `gallery-thumb.ts` (one tile).
+
+**A tile is not a click.** Opening a file in the Preview is the person asking for it; a tile reads
+by itself, so it reads less, and only what it can check:
+
+- **Which bytes.** The listed entry's own version: the tile carries the HEAD revision the listing's
+  Lens selected for that row and opens that revision, never the file's mutable HEAD again. The
+  open must name the row's own file and that revision, so a later save or another author's head
+  can't put other bytes in the tile. A new revision is a new tile read.
+- **Whether.** Settings first: "Show pictures in listings" (this device, on by default; off,
+  icons and no tile fetches) and the most one tile fetches by itself. Then the reader's media
+  policy (the Preview's media gate) and the listed size, all before a read is queued; then the
+  opened size, declared type and where the bytes are, before any byte is read.
+- **Where from (James, 2026-12-14).** Ledger content over the person's own RPC, and ipfs, ar and
+  bzz content through the reader's own listed gateways for that carrier, the Preview's lists and
+  order ("Gateways give us a good user experience"). Never a publisher's own http(s) location,
+  even with "fetch from publishers' own web addresses" on (a revision naming one keeps its icon),
+  and no fallback to the digest list's other locations. The SDK verifies length and sha256
+  against the record before anything is drawn. No retry. Requests go without credentials (the
+  SDK's `credentials: "omit"`) and without a referrer (the page's `<meta name="referrer"
+  content="no-referrer">`; the page address names the folder being browsed). A listed gateway
+  that answers by redirect within itself is followed, as the Preview follows it on open.
+- **How much.** Three defaults, each with its reason beside it in gallery-model.ts, each
+  raisable in Settings:
+  - 10 MiB of source per tile (`TILE_DEFAULT_MAX_BYTES`; James: thumbnails should be small and
+    never a video);
+  - 64 KiB per SVG tile (`TILE_SVG_DEFAULT_MAX_BYTES`): an SVG's cost is its markup, which
+    nothing bounds at decode; the demo's largest is 5.3 KiB;
+  - 24 megapixels per tile (`TILE_DEFAULT_MAX_PIXELS`): a 10 MB JPEG can decode to hundreds of
+    megapixels. Read from the image's own header before decoding; a header that doesn't say
+    (AVIF) keeps the icon.
+
+  The upper bound of a raised setting is the Preview's own cap for that type (`MEDIA_MAX_BYTES.image`,
+  `SVG_MAX_BYTES` in media.ts; `tileCap`): a tile never reads more than the Preview would show.
+  The cap is checked on the opened size before any byte, and again on the bytes read. A larger
+  image keeps its icon and opens in the Preview as before. Images only: a revision declaring
+  audio or video is never fetched, whatever its size.
+- **What shows.** The Preview's rule: the bytes' signature says image and agrees with the declared
+  type; SVG only from a `data:` URL in an `<img>`, never inline; a raster image from a `blob:` URL
+  revoked when the tile goes away.
+- **When.** Only tiles on or near the screen read (an `IntersectionObserver`), at most two at once
+  across the pane. Navigation or a policy change cancels what no tile still waits for. Reads are shared: one read per revision across both Views, kept in the tab's
+  memory for the listing's life (nothing stored), and a read no tile still waits for is stopped.
+
+Any miss keeps the generic type icon, quietly, as file browsers do (James, 2026-12-14): no
+gateway listed, a gateway error, wrong bytes, a timeout, over a ceiling, or the switch off. No
+error text in the grid, no broken-image mark (an `<img>` is put in only once its bytes verified,
+and taken out again if the browser cannot draw them), no layout shift (the picture box has a fixed
+4:3 shape either way), and the name and the row's link work as before. One attempt per visit:
+within a folder visit a picture that could not be had is not asked for again (a redraw or a View
+switch reuses the miss); moving to another folder and back tries again (`TileReads.newVisit`).
+The timeout is the reader's own gateway timeout, `GATEWAY_TIMEOUT_MS` (15 s per gateway, then the
+next listed one; reason in carriers.ts: a cold public gateway can take that long, and the next
+visit usually finds it cached). A slow gateway holds one of the two read slots meanwhile, so the
+other tiles keep filling.
+
+The pixel budget is checked on the image's own header before anything is decoded, walked as a
+decoder walks it: a GIF to its trailer, every frame inside the logical screen; a WebP's chunks,
+every animation frame inside the canvas and a still bitstream equal to it; a JPEG's markers with
+fill bytes skipped, standalone markers without a length, every segment length at least 2 and
+inside the buffer, and no scan before the frame. Anything unexpected keeps the icon. Then the
+browser decodes it off the DOM (`createImageBitmap`, released at once) and the decoded size must
+equal the header's: a header that lies keeps the icon. That costs one extra decode per drawn
+tile, bounded by the pixel budget.
+
+**What stands for a row** is decided in one place, `rowPicture` (gallery-model.ts): today a demo
+card's sibling image, else the row's own selected revision when it is an image. The direction
+(James, 2026-12-14) is a stored thumbnail first: the row's `thumbnail` property naming a small
+image revision, falling back to the file itself, so a folder view stops pulling every full file;
+the Preview keeps showing the real file. A tile needs only "the thumbnail's revision and how to
+open it" (`TileRequest`), so the thumbnail may be content with no folder entry, or a named system
+file. Trust: read under the same lens as the entry, and by default only the entry's own author's
+thumbnail stands in. Not built yet. Until then, only tiles on or near the screen read, and a
+folder of large pictures costs their full bytes.
+
+### The demo's project cards (a reading convention, not a Files rule)
+
+In the Files View at a folder, as icons, a Markdown card `x.md` shows the image `x.<ext>` from the
+same folder as its picture (`botkiller.md` with `botkiller.svg` in `/humanode/`). Only from the
+rows already listed, at the same basis; the exact stem, no extension hunt; exactly one image with
+that stem (two is ambiguous: the icon); both rows placed by the same named author, neither row nor
+its HEAD from `everyone`, no different HEAD author named; and once opened, the image revision's
+publisher must be that author (never inferred from a HEAD author the listing leaves out). Masked,
+uncertain, ambiguous, another author's or unavailable: the card's own icon. The image keeps its
+own row, and neither file changes meaning. The card's name opens the Markdown; the picture is the
+image's own link and opens the image. This is a restriction on the sample, not a ban on credited
+artwork by someone else.
+
+The lasting form is not a filename rule: it is the card author's own `thumbnail` property on the
+card's file subject, naming an exact image revision (SDK `tags/keyform.ts`, `THUMBNAIL_KEY`),
+resolved in Lens order and verified like any read. Target only; not built.
+
 ## Create a file
 
 **Add ▾** offers New folder, New text file, Upload a file and Start a poll (see the toolbar, above).

@@ -166,6 +166,34 @@ export class EfsSettingsPanel extends EfsElement {
     );
   }
 
+  /** One of the listing-picture limits: any positive number; anything else puts the saved one back. */
+  #pictureLimit(
+    settings: UserSettings,
+    readOnly: boolean,
+    key: 'listingPictureMaxMB' | 'listingSvgMaxKB' | 'listingPictureMaxMegapixels',
+    cls: string,
+    label: string,
+  ) {
+    return html`<wa-input
+      class=${cls}
+      type="number"
+      inputmode="decimal"
+      min="0"
+      step="any"
+      label=${label}
+      .value=${String(settings.content[key])}
+      ?disabled=${readOnly || !settings.content.listingPictures}
+      @change=${(event: Event) => {
+        const input = event.target as HTMLInputElement;
+        const value = Number(input.value);
+        if (!Number.isFinite(value) || value <= 0) {
+          input.value = String(settings.content[key]);
+          return;
+        }
+        void this.#save((s) => ({ ...s, content: { ...s.content, [key]: value } }));
+      }}
+    ></wa-input>`;
+  }
   async #save(change: (s: UserSettings) => UserSettings): Promise<void> {
     const result = await this.os.updateSettings(change);
     this.#notice.set(
@@ -359,7 +387,11 @@ export class EfsSettingsPanel extends EfsElement {
           html`<p>${t('settings.network.selectHint')}</p>
             <p>${t('settings.network.privacy')}</p>
             ${definition ? html`<p class="efs-gateway-privacy">${t('settings.network.gatewayPrivacy')}</p>` : nothing}
-            <p>${t('settings.saving.bundleHint')}</p>`,
+            <p>${t('settings.saving.bundleHint')}</p>
+            <p>${t('settings.content.listingPicturesHint')}</p>
+            <p>${t('settings.content.listingPictureMaxMBHint')}</p>
+            <p>${t('settings.content.listingSvgMaxKBHint')}</p>
+            <p>${t('settings.content.listingPictureMaxMegapixelsHint')}</p>`,
         )}
       </div>
       ${
@@ -410,6 +442,22 @@ export class EfsSettingsPanel extends EfsElement {
         <p class="efs-quiet">${t('settings.content.publisherLocationsShort')}</p>
       </div>
       <div>
+        <wa-switch
+          class="efs-listing-pictures"
+          ?checked=${settings.content.listingPictures}
+          ?disabled=${readOnly}
+          @change=${(event: Event) => {
+            const on = (event.target as HTMLInputElement).checked;
+            void this.#save((s) => ({ ...s, content: { ...s.content, listingPictures: on } }));
+          }}
+          >${t('settings.content.listingPictures')}</wa-switch
+        >
+        <p class="efs-quiet">${t('settings.content.listingPicturesShort')}</p>
+        ${this.#pictureLimit(settings, readOnly, 'listingPictureMaxMB', 'efs-listing-picture-max', t('settings.content.listingPictureMaxMB'))}
+        ${this.#pictureLimit(settings, readOnly, 'listingSvgMaxKB', 'efs-listing-svg-max', t('settings.content.listingSvgMaxKB'))}
+        ${this.#pictureLimit(settings, readOnly, 'listingPictureMaxMegapixels', 'efs-listing-picture-pixels', t('settings.content.listingPictureMaxMegapixels'))}
+      </div>
+      <div class="wa-stack wa-gap-2xs">
         <wa-switch
           class="efs-bundle-steps"
           ?checked=${settings.saving.bundle}
