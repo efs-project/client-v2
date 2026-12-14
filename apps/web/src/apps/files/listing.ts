@@ -82,6 +82,8 @@ import type {
 import { lensToggle } from './lens-toggle.ts';
 import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import {
+  joinLeft,
+  type LeftOut,
   type OutOfTheWay,
   outOfTheWayNamed,
   type PageFlags,
@@ -223,6 +225,7 @@ export class EfsFilesListing extends EfsElement {
     services: { attribute: false },
     folders: { attribute: false },
     folderNamed: { attribute: false },
+    foldersLeft: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -244,6 +247,8 @@ export class EfsFilesListing extends EfsElement {
   declare folders: ReadonlySignal<FoldersShown> | undefined;
   /** Whether the Folders group's shared folder of this word is hidden or system (subfolders.ts). */
   declare folderNamed: ((word: string) => readonly OutOfTheWay[]) | undefined;
+  /** What the Folders group leaves out: on this listing's one count line in the Files view. */
+  declare foldersLeft: ReadonlySignal<LeftOut> | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -1084,6 +1089,34 @@ export class EfsFilesListing extends EfsElement {
    * "Show" on the count line: turns that reason's switch on (saved on this device), and puts focus
    * on the view menu that holds it, since the line and its button go.
    */
+  /**
+   * The Data pane's one count line: this listing's rows left out, and in the Files view its
+   * Folders group's too ("9 hidden or system items not shown · Show"), and one incomplete notice.
+   */
+  #leftOutLine(
+    t: Translator['t'],
+    view: DataViewSpec,
+    out: {
+      readonly left: number;
+      readonly needs: readonly OutOfTheWay[];
+      readonly incomplete: boolean;
+    },
+    more: boolean,
+    simulated: boolean,
+  ) {
+    const own: LeftOut = {
+      left: out.left,
+      needs: out.needs,
+      more,
+      simulated,
+      incomplete: out.incomplete,
+    };
+    const all =
+      view.id === FILES_VIEW.id && this.foldersLeft ? joinLeft(own, this.foldersLeft.get()) : own;
+    return html`${leftOutLine(t, all, all.more, all.simulated, (reasons) => this.#reveal(reasons))}
+    ${incompleteNotice(t, all.incomplete)}`;
+  }
+
   #reveal(reasons: readonly OutOfTheWay[]): void {
     void this.host.setFolderView(changeFor(reasons));
     this.querySelector<HTMLElement>('.efs-out-of-the-way-button')?.focus();
@@ -1520,8 +1553,7 @@ export class EfsFilesListing extends EfsElement {
             </p>`
           : nothing
       }
-      ${leftOutLine(t, out, s.next !== undefined, flags.simulated, (reasons) => this.#reveal(reasons))}
-      ${incompleteNotice(t, out.incomplete)}
+      ${this.#leftOutLine(t, view, out, s.next !== undefined, flags.simulated === true)}
         ${this.#selectionBar()}
         ${
           // Sorted among the rows read so far: said, when there may be more (never a whole order).

@@ -12,7 +12,7 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { type ReadonlySignal, state } from '../../state/signals.ts';
+import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible, wordParts } from '../../ui/visible-text.ts';
@@ -20,6 +20,8 @@ import { type FoldersShown, placeLens, rootFolder } from './folder-model.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import { readerOf } from './object-kind.ts';
 import {
+  type LeftOut,
+  NOTHING_LEFT,
   type OutOfTheWay,
   outOfTheWayNamed,
   pageFlagsOf,
@@ -27,13 +29,7 @@ import {
   showOf,
   sortOut,
 } from './out-of-the-way.ts';
-import {
-  changeFor,
-  incompleteNotice,
-  leftOutLine,
-  reasonBadges,
-  reasonsAttr,
-} from './out-of-the-way-view.ts';
+import { reasonBadges, reasonsAttr } from './out-of-the-way-view.ts';
 import { placeLink } from './target.ts';
 import { authorLabel } from './who.ts';
 
@@ -89,6 +85,32 @@ export class EfsFilesSubfolders extends EfsElement {
   declare parent: ReadonlySignal<readonly string[] | undefined>;
 
   #state = state<SubfoldersState | undefined>(undefined);
+  /**
+   * The rows read, sorted by the hidden and system switches (out-of-the-way.ts): the flags arrive
+   * for the rows read at once, never per row.
+   */
+  #sorted = computed(() => {
+    const c = this.#state.get();
+    if (c?.phase !== 'page') return undefined;
+    const flags = pageFlagsOf(c.rows, placeRef);
+    return { flags, out: sortOut(c.rows, placeRef, showOf(this.host.folderView.get()), flags) };
+  });
+  /**
+   * What this group leaves out, for the Data pane's one count line (the listing draws it, with its
+   * own entries'): this group draws none of its own.
+   */
+  readonly leftOut: ReadonlySignal<LeftOut> = computed(() => {
+    const sorted = this.#sorted.get();
+    const c = this.#state.get();
+    if (!sorted || c?.phase !== 'page') return NOTHING_LEFT;
+    return {
+      left: sorted.out.left,
+      needs: sorted.out.needs,
+      more: c.next !== undefined,
+      simulated: sorted.flags.simulated === true,
+      incomplete: sorted.out.incomplete,
+    };
+  });
   #shown = state<FoldersShown>('pending');
   /**
    * The place #shown answers for: a re-read of the same place keeps its last answer. null before
@@ -211,7 +233,8 @@ export class EfsFilesSubfolders extends EfsElement {
   outOfTheWayNamed(word: string): readonly OutOfTheWay[] {
     const c = this.#state.get();
     if (c?.phase !== 'page') return [];
-    return outOfTheWayNamed(c.rows, (r) => r.word, placeRef, pageFlagsOf(c.rows, placeRef), word);
+    const flags = this.#sorted.get()?.flags ?? pageFlagsOf(c.rows, placeRef);
+    return outOfTheWayNamed(c.rows, (r) => r.word, placeRef, flags, word);
   }
 
   override render() {
@@ -238,23 +261,15 @@ export class EfsFilesSubfolders extends EfsElement {
     }
     // No folder marked here in this view: no group at all (the place's own entries say the rest).
     if (c.rows.length === 0 && !c.next) return dialog;
-    // Hidden and system folders, left out unless their switch is on (out-of-the-way.ts).
-    // The flags arrive for the rows read at once, never per row.
-    const flags = pageFlagsOf(c.rows, placeRef);
-    const out = sortOut(c.rows, placeRef, showOf(this.host.folderView.get()), flags);
+    // Hidden and system folders, left out unless their switch is on (out-of-the-way.ts). Their
+    // count is on the listing's one line for the pane (leftOut).
+    const shown = this.#sorted.get()?.out.shown ?? [];
     const reader = readerOf(this.host);
     const writable = reader !== undefined && this.host.saving.availability.get().status === 'READY';
     return html`<section class="wa-stack wa-gap-2xs efs-subfolders" data-section="subfolders">
       ${heading}
-      ${leftOutLine(t, out, c.next !== undefined, flags.simulated, (reasons) => {
-        void this.host.setFolderView(changeFor(reasons));
-        (this.closest('efs-files-view') ?? document)
-          .querySelector<HTMLElement>('.efs-out-of-the-way-button')
-          ?.focus();
-      })}
       <ul class="efs-entries" role="list">
-      ${incompleteNotice(t, out.incomplete)}
-        ${out.shown.map(({ row, reasons }) => {
+        ${shown.map(({ row, reasons }) => {
           const path = [...words, row.word];
           const mine = row.mine?.state === 'pinned' || row.mine?.state === 'walk';
           return html`<li

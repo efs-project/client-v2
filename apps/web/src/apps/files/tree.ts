@@ -52,7 +52,7 @@ import {
   showOf,
   sortOut,
 } from './out-of-the-way.ts';
-import { changeFor, REASON_BADGE, reasonsAttr } from './out-of-the-way-view.ts';
+import { REASON_BADGE, reasonsAttr } from './out-of-the-way-view.ts';
 import { parentOf } from './subfolders.ts';
 import { placeLink } from './target.ts';
 import {
@@ -75,12 +75,21 @@ import { shortId } from './who.ts';
  * Awesome points the label's `aria-labelledby` at the tooltip, whose text is hidden until it
  * shows, and the item's name from its content would then be empty.
  */
-function nameLabel(key: string, label: string, dir: 'ltr' | 'auto', t: Translator['t']) {
+function nameLabel(
+  key: string,
+  label: string,
+  dir: 'ltr' | 'auto',
+  t: Translator['t'],
+  reasons: readonly OutOfTheWay[] = [],
+) {
   const id = tooltipId('tree', key);
   const shown = visible(labelParts(label), t);
+  // A hidden or system folder shown (its switch on) is dimmed, and says why in its tooltip, as in
+  // its accessible name; no badge, so the name keeps its room in the narrow column.
+  const why = reasons.length > 0 ? `, ${reasons.map((r) => t(REASON_BADGE[r])).join(', ')}` : '';
   return html`<span id=${id} class="efs-tree-label" translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>${tooltip(
     id,
-    html`<span translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>`,
+    html`<span translate="no" dir=${dir}>${/* safe-text: shown parts (visible or tRich), above */ shown}</span>${why}`,
   )}`;
 }
 
@@ -133,14 +142,10 @@ export class EfsFilesTree extends EfsElement {
     ReadonlyMap<string, readonly { readonly words: readonly string[]; readonly place: string }[]>
   >(new Map());
   /**
-   * Hidden and system path folders (out-of-the-way.ts), from the last #pathsShown: each shown
-   * one's reasons by its words, and what each parent left out, by the parent's words.
+   * Hidden and system path folders (out-of-the-way.ts) shown, from the last #pathsShown: each
+   * one's reasons by its words. The tree draws no count: the pane beside it carries the one line.
    */
   #pathReasons = new Map<string, readonly OutOfTheWay[]>();
-  #pathLeft = new Map<
-    string,
-    { readonly left: number; readonly needs: readonly OutOfTheWay[]; readonly simulated: boolean }
-  >();
   #marksRead = new Set<string>();
 
   protected override createRenderRoot() {
@@ -292,21 +297,13 @@ export class EfsFilesTree extends EfsElement {
       return false;
     };
     this.#pathReasons.clear();
-    this.#pathLeft.clear();
     const show = showOf(this.host.folderView.get());
-    for (const [parent, list] of this.#marks.get()) {
+    for (const list of this.#marks.get().values()) {
       const flags = pageFlagsOf(list, placeRef);
       const sorted = sortOut(list, placeRef, show, flags, (m) => onPath(m.words));
       for (const { row, reasons } of sorted.shown) {
         if (reasons.length > 0) this.#pathReasons.set(row.words.join('/'), reasons);
         add(row.words);
-      }
-      if (sorted.left > 0) {
-        this.#pathLeft.set(parent, {
-          left: sorted.left,
-          needs: sorted.needs,
-          simulated: flags.simulated === true,
-        });
       }
     }
     // An opened path that is itself flagged (opened by its link) keeps its reasons, dimmed.
@@ -471,13 +468,6 @@ export class EfsFilesTree extends EfsElement {
       if (action === 'more') this.#more(key);
       else if (action === 'retry') this.#read(key, true);
       else if (action === 'retry-trail') this.trail?.retry();
-      // "2 hidden items · Show": that reason's switch on (out-of-the-way.ts), on this device.
-      else if (action === 'reveal' && open)
-        void this.host.setFolderView(
-          changeFor(
-            open.split(' ').filter((r): r is OutOfTheWay => r === 'hidden' || r === 'system'),
-          ),
-        );
       // Another drive: its root opens (the app is mounted again for it).
       else if (action === 'drive' && open) this.host.openDrive(open);
       else if (action === 'home' && open)
@@ -528,7 +518,6 @@ export class EfsFilesTree extends EfsElement {
     const out = sortOut(view.folders, refOf, showOf(this.host.folderView.get()), flags, (f) =>
       onPath.has(f.folder.directory.toLowerCase()),
     );
-    const more = view.tail.kind === 'more' || view.tail.kind === 'more-failed';
     const expanded = this.#expanded.get().has(key);
     const own = (e: Event) => e.target === e.currentTarget;
     // A folder read with no folders of its own is a leaf, unless something else sits below it.
@@ -595,8 +584,7 @@ export class EfsFilesTree extends EfsElement {
       }}
     >
       ${appIcon(icon)}
-      ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto', this.#t())}
-      ${this.#badges(reasons)}
+      ${nameLabel(key, label, icon === 'house' ? 'ltr' : 'auto', this.#t(), reasons)}
       ${reading}
       ${out.shown.map(({ row: f, reasons }) => {
         const path = [...at.path, { folder: f.folder, name: f.name }];
@@ -611,7 +599,6 @@ export class EfsFilesTree extends EfsElement {
           reasons,
         );
       })}
-      ${this.#leftItem(`~reveal:${key}`, out.left, more, out.needs, flags.simulated === true)}
       ${tail} ${below}
     </wa-tree-item>`;
   }
@@ -640,53 +627,9 @@ export class EfsFilesTree extends EfsElement {
       ?selected=${key === current}
     >
       ${appIcon('folder')}
-      ${nameLabel(key, label, 'auto', this.#t())} ${this.#badges(reasons)}
+      ${nameLabel(key, label, 'auto', this.#t(), reasons)}
       ${node.children.map((c) => this.#pathItem(c, current))}
-      ${this.#pathLeftItem(node.path.words.join('/'))}
     </wa-tree-item>`;
-  }
-
-  /** A tree item's reason badges (its name says them for assistive tech: aria-label). */
-  #badges(reasons: readonly OutOfTheWay[]): unknown {
-    const t = this.host.translator.t.bind(this.host.translator);
-    return reasons.map(
-      (r) =>
-        html`<wa-badge
-          variant="neutral"
-          appearance="outlined"
-          class="efs-out-of-the-way-badge"
-          aria-hidden="true"
-          >${t(REASON_BADGE[r])}</wa-badge
-        >`,
-    );
-  }
-
-  /** "2 hidden or system items not shown · Show" under a path's node (the root's: ""). */
-  #pathLeftItem(parent: string): unknown {
-    const left = this.#pathLeft.get(parent);
-    if (!left) return nothing;
-    return this.#leftItem(`~reveal-path:${parent}`, left.left, false, left.needs, left.simulated);
-  }
-
-  #leftItem(
-    key: string,
-    count: number,
-    more: boolean,
-    needs: readonly OutOfTheWay[],
-    simulated: boolean,
-  ): unknown {
-    const t = this.host.translator.t.bind(this.host.translator);
-    if (count === 0) return nothing;
-    // Short in the narrow column: the listing's own line says the rest (so far, simulated).
-    return html`<wa-tree-item
-      class="efs-tree-note efs-out-of-the-way-line"
-      data-key=${key}
-      data-action="reveal"
-      data-open=${needs.join(' ')}
-      data-more=${more ? 'true' : nothing}
-      data-simulated=${simulated ? 'true' : nothing}
-      >${t('files.outOfTheWay.treeLeft', { count })}</wa-tree-item
-    >`;
   }
 
   /** The "above" node's own label: what's above the walked path, in words. */
@@ -791,8 +734,6 @@ export class EfsFilesTree extends EfsElement {
       ${before.map((d) => this.#driveItem(d))}
       ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, rootName, current, 'hard-drive', [
         ...pathForest(this.#pathsShown()).map((node) => this.#pathItem(node, current)),
-        // The root's marked folders left out (after #pathsShown has sorted them).
-        this.#pathLeftItem(''),
       ])}
       ${this.nav.homes
         .get()

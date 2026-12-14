@@ -34,6 +34,13 @@ export const changeFor = (reasons: readonly OutOfTheWay[], on = true): FolderVie
   ...(reasons.includes('system') ? { showSystem: on } : {}),
 });
 
+/**
+ * The menu's switch for one reason: flips that reason's stored switch, the same one the count
+ * line's Show turns on (changeFor), so the two never disagree.
+ */
+export const toggleFor = (show: ShowOutOfTheWay, reason: OutOfTheWay): FolderViewChange =>
+  changeFor([reason], !show[reason]);
+
 /** Said wherever the local demo's fixture flags show: they were never read from the chain. */
 const simulatedNote = (t: T, simulated: boolean | undefined) =>
   simulated
@@ -55,7 +62,7 @@ export function outOfTheWayMenu(
     @wa-select=${(event: CustomEvent<{ item: HTMLElement & { checked?: boolean } }>) => {
       const reason = event.detail.item.dataset.reason as OutOfTheWay | undefined;
       if (reason !== 'hidden' && reason !== 'system') return;
-      set(changeFor([reason], !show[reason]));
+      set(toggleFor(show, reason));
     }}
   >
     <wa-button
@@ -67,7 +74,6 @@ export function outOfTheWayMenu(
       ?data-on=${on}
       ><span slot="start">${appIcon('eye')}</span>${t('files.outOfTheWay.menu')}</wa-button
     >
-    <h3 class="efs-menu-heading">${t('files.outOfTheWay.heading')}</h3>
     ${OUT_OF_THE_WAY.map(
       (reason) =>
         html`<wa-dropdown-item
@@ -93,7 +99,7 @@ export function leftOutLine(
   simulated: boolean | undefined,
   reveal: (reasons: readonly OutOfTheWay[]) => void,
 ) {
-  const words = leftWords(out.left, more);
+  const words = leftWords(out.left, out.needs, more);
   if (!words) return nothing;
   return html`<p class="efs-quiet efs-out-of-the-way-line wa-cluster wa-gap-xs" role="status">
     <span class="efs-out-of-the-way-count">${t(words.id, { count: words.count })}</span>
@@ -103,7 +109,7 @@ export function leftOutLine(
       class="efs-out-of-the-way-show"
       @click=${() => reveal(out.needs)}
       >${t('files.outOfTheWay.show')}<span class="wa-visually-hidden">
-        ${t('files.outOfTheWay.showWhat')}</span
+        ${t(words.what)}</span
       ></wa-button
     >
     ${simulatedNote(t, simulated)}

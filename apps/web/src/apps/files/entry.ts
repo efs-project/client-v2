@@ -336,6 +336,8 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   list.folders = subfolders.folders;
   // New folder says when a hidden or system folder of that word is already here.
   list.folderNamed = (word) => subfolders.outOfTheWayNamed(word);
+  // One count line for the Data pane: the listing's, with the Folders group's rows left out.
+  list.foldersLeft = subfolders.leftOut;
   const topic = document.createElement('efs-files-topic') as EfsFilesTopic;
   topic.host = host;
   topic.nav = shared.nav;

@@ -2930,7 +2930,25 @@ export class EfsFolderSave extends EfsElement {
           : undefined;
     if (!folder) return nothing;
     const t = this.host.translator.t.bind(this.host.translator);
-    return alreadyHereNote(t, name, this.outOfTheWayAt(folder, name), this.revealOutOfTheWay);
+    const reasons = this.outOfTheWayAt(folder, name);
+    // Reveal only while one of its switches is off: once shown, the note just says what it is.
+    const show = showOf(this.host.folderView.get());
+    const hidden = reasons.some((r) => !show[r]);
+    const reveal = this.revealOutOfTheWay;
+    return alreadyHereNote(
+      t,
+      name,
+      reasons,
+      hidden && reveal
+        ? (open) => {
+            reveal(open);
+            // Reveal goes once the item is shown: focus back to the name, never to the page.
+            void this.updateComplete.then(() =>
+              this.querySelector<HTMLElement>('.efs-folder-name')?.focus(),
+            );
+          }
+        : undefined,
+    );
   }
 
   #naming(ask: FolderAsk, value: string) {

@@ -196,12 +196,31 @@ describe('filtering and counts', () => {
 
 describe('the count line', () => {
   it('says nothing when nothing is left out', () => {
-    expect(leftWords(0, false)).toBeUndefined();
+    expect(leftWords(0, [], false)).toBeUndefined();
   });
 
-  it('counts the rows left out, and "so far" while there is more to read', () => {
-    expect(leftWords(3, false)).toEqual({ id: 'files.outOfTheWay.left', count: 3 });
-    expect(leftWords(3, true)).toEqual({ id: 'files.outOfTheWay.leftSoFar', count: 3 });
+  it('says which kind when there is one, and "hidden or system" only for a mix', () => {
+    expect(leftWords(7, ['system'], false)).toEqual({
+      id: 'files.outOfTheWay.leftSystem',
+      count: 7,
+      what: 'files.outOfTheWay.showSystem',
+    });
+    expect(leftWords(2, ['hidden'], false)).toEqual({
+      id: 'files.outOfTheWay.leftHidden',
+      count: 2,
+      what: 'files.outOfTheWay.showHidden',
+    });
+    expect(leftWords(3, ['hidden', 'system'], false)).toEqual({
+      id: 'files.outOfTheWay.left',
+      count: 3,
+      what: 'files.outOfTheWay.showWhat',
+    });
+  });
+
+  it('says "so far" while there is more to read', () => {
+    expect(leftWords(3, ['system'], true)?.id).toBe('files.outOfTheWay.leftSystemSoFar');
+    expect(leftWords(3, ['hidden'], true)?.id).toBe('files.outOfTheWay.leftHiddenSoFar');
+    expect(leftWords(3, ['hidden', 'system'], true)?.id).toBe('files.outOfTheWay.leftSoFar');
   });
 });
 

@@ -1648,8 +1648,9 @@ efs-files-listing .efs-entry-name {
 
 /*
  * Hidden and system items shown anyway (apps/files/out-of-the-way.ts): the icon is dimmed and a
- * small badge names the reason. The name keeps its full contrast; the badge's outline uses
- * text-quiet (Web Awesome's loud border is under 3:1 on some themes).
+ * small badge names the reason (in the tree, the name and tooltip say it: no badge). The name
+ * keeps its full contrast; the badge's outline uses text-quiet (Web Awesome's loud border is under
+ * 3:1 on some themes).
  */
 [data-out-of-the-way] > .efs-entry-open > wa-icon,
 wa-tree-item[data-out-of-the-way] > wa-icon {
@@ -1664,17 +1665,16 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   vertical-align: middle;
 }
 
-/* In the tree the name gives way (it truncates), never the badge. */
-wa-tree-item > .efs-out-of-the-way-badge {
-  flex: none;
-}
-efs-files-tree wa-tree-item[data-out-of-the-way] > .efs-tree-label {
-  min-inline-size: 2rem;
-}
-
-/* "3 hidden or system items not shown · Show": the count, and its button, wrap when narrow. */
+/*
+ * "7 system items not shown · Show (simulated…)": the count and Show stay on one row at 320 px
+ * (Show's own padding trimmed, still a 24 px target); the demo's note wraps below.
+ */
 .efs-out-of-the-way-line {
   margin: 0;
+  row-gap: 0;
+}
+.efs-out-of-the-way-show::part(base) {
+  padding-inline: var(--wa-space-2xs);
 }
 
 /* A menu's group name ("Sort", "Kind") above its items, as Web Awesome's dropdown labels do. */

@@ -193,21 +193,39 @@ export function pageFlagsOf<T>(
   return refs.length === 0 ? NOT_READ : read(refs);
 }
 
+/** The count line's message ids, by which switches the rows left out need. */
+const LEFT = {
+  hidden: { all: 'files.outOfTheWay.leftHidden', soFar: 'files.outOfTheWay.leftHiddenSoFar' },
+  system: { all: 'files.outOfTheWay.leftSystem', soFar: 'files.outOfTheWay.leftSystemSoFar' },
+  mixed: { all: 'files.outOfTheWay.left', soFar: 'files.outOfTheWay.leftSoFar' },
+} as const;
+type LeftId = (typeof LEFT)[keyof typeof LEFT][keyof (typeof LEFT)['mixed']];
+const SHOW_WHAT = {
+  hidden: 'files.outOfTheWay.showHidden',
+  system: 'files.outOfTheWay.showSystem',
+  mixed: 'files.outOfTheWay.showWhat',
+} as const;
+
 /**
- * The count line's words: "3 hidden or system items not shown", or on a page with more to read,
- * "3 not shown so far". Nothing when no row was left out.
+ * The count line's words. One kind says which ("7 system items not shown", "2 hidden items not
+ * shown"); "hidden or system" only for a mix (or an item that is both). On a page with more to
+ * read: "… not shown so far". `what` is what Show shows, for its accessible name. Nothing when no
+ * row was left out.
  */
 export function leftWords(
   left: number,
+  needs: readonly OutOfTheWay[],
   more: boolean,
 ):
   | {
-      readonly id: 'files.outOfTheWay.left' | 'files.outOfTheWay.leftSoFar';
+      readonly id: LeftId;
       readonly count: number;
+      readonly what: (typeof SHOW_WHAT)[keyof typeof SHOW_WHAT];
     }
   | undefined {
   if (left === 0) return undefined;
-  return { id: more ? 'files.outOfTheWay.leftSoFar' : 'files.outOfTheWay.left', count: left };
+  const kind = needs.length === 1 && needs[0] ? needs[0] : 'mixed';
+  return { id: LEFT[kind][more ? 'soFar' : 'all'], count: left, what: SHOW_WHAT[kind] };
 }
 
 /** A listing's empty wordings that would be untrue while rows are left out. */
@@ -290,4 +308,35 @@ export function outOfTheWayNamed<T>(
   const row = rows.find((r) => nameOf(r) === name);
   const ref = row === undefined ? undefined : refOf(row);
   return ref ? reasonsOf(page.flagsOf(ref)) : [];
+}
+
+/**
+ * What one group leaves out, for a pane's single count line (the Data pane's Files view counts its
+ * entries and its Folders group together).
+ */
+export interface LeftOut {
+  readonly left: number;
+  readonly needs: readonly OutOfTheWay[];
+  readonly more: boolean;
+  readonly simulated: boolean;
+  readonly incomplete: boolean;
+}
+
+export const NOTHING_LEFT: LeftOut = {
+  left: 0,
+  needs: [],
+  more: false,
+  simulated: false,
+  incomplete: false,
+};
+
+/** Two groups' counts as one line: rows added, switches joined, "so far" if either has more. */
+export function joinLeft(a: LeftOut, b: LeftOut): LeftOut {
+  return {
+    left: a.left + b.left,
+    needs: OUT_OF_THE_WAY.filter((r) => a.needs.includes(r) || b.needs.includes(r)),
+    more: (a.left > 0 && a.more) || (b.left > 0 && b.more),
+    simulated: a.simulated || b.simulated,
+    incomplete: a.incomplete || b.incomplete,
+  };
 }
