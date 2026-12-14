@@ -5,6 +5,7 @@ import {
   frontPage,
   holdLastPage,
   type PageRead,
+  pageGone,
   pageToRead,
   placeUnread,
   placeWinner,
@@ -199,5 +200,24 @@ describe('placeUnread: the Wiki says the place could not be read only after a fa
     expect(placeUnread({ phase: 'invalid', reason })).toBe(true);
     expect(placeUnread({ phase: 'absent', reason })).toBe(true);
     expect(placeUnread({ phase: 'load-failed' })).toBe(true);
+  });
+});
+
+describe('pageGone: the fresh reads say there is no page (a remembered one is dropped)', () => {
+  const poll = (phase: string) => ({ status: 'poll', outcome: { phase } }) as never;
+  it('a front-page poll with no votes, or a tie that changes nothing', () => {
+    expect(pageGone({ plain: false, front: poll('unvoted'), wikiListed: true })).toBe(true);
+    expect(pageGone({ plain: false, front: poll('no-change'), wikiListed: true })).toBe(true);
+    expect(pageGone({ plain: false, front: poll('won'), wikiListed: false })).toBe(false);
+    expect(pageGone({ plain: false, front: poll('failed'), wikiListed: false })).toBe(false);
+  });
+  it('no poll, and the wiki page no longer listed (masked, hidden or removed since)', () => {
+    expect(pageGone({ plain: false, front: { status: 'none' }, wikiListed: false })).toBe(true);
+    expect(pageGone({ plain: false, front: { status: 'none' }, wikiListed: true })).toBe(false);
+  });
+  it('never while still read, unknown, or in Plain view', () => {
+    expect(pageGone({ plain: false, front: { status: 'reading' }, wikiListed: false })).toBe(false);
+    expect(pageGone({ plain: false, front: { status: 'unknown' }, wikiListed: false })).toBe(false);
+    expect(pageGone({ plain: true, front: { status: 'none' }, wikiListed: false })).toBe(false);
   });
 });

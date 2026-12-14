@@ -17,6 +17,7 @@
 import type { ShownListing } from './folder-model.ts';
 import type { PlaceOutcome } from './governance.ts';
 import type { Block } from './markdown.ts';
+import type { PlaceSetting } from './place-settings.ts';
 import type { PollWinner } from './poll-model.ts';
 
 /** The winning page's read, for one target (its revision's record id). */
@@ -118,4 +119,21 @@ export function frontPage(i: FrontPageInput): FrontPage {
  */
 export function placeUnread(shown: ShownListing | undefined): boolean {
   return shown !== undefined && shown.phase !== 'page' && shown.phase !== 'loading';
+}
+
+/**
+ * Whether this visit's reads say a place has no page for its Wiki to show (outside Plain view): its
+ * front-page poll sets nothing (no votes, or a tie that changes nothing), or no poll chooses one
+ * and its wiki page isn't listed (never written, or masked, hidden or removed since). A page
+ * remembered from before is then not shown again. Still being read, or unknown: not gone.
+ */
+export function pageGone(o: {
+  readonly plain: boolean;
+  readonly front: PlaceSetting | undefined;
+  readonly wikiListed: boolean;
+}): boolean {
+  if (o.plain) return false;
+  if (o.front?.status === 'poll')
+    return o.front.outcome?.phase === 'no-change' || o.front.outcome?.phase === 'unvoted';
+  return o.front?.status === 'none' && !o.wikiListed;
 }

@@ -569,7 +569,7 @@ export class EfsSettingsPanel extends EfsElement {
       </p>
       <p class="efs-quiet">${t('settings.data.perSite')}</p>
       ${info.sharedGateway ? nothing : html`<p class="efs-quiet efs-settings-wallet-kept">${t('settings.data.wallet')}</p>`}
-      ${info.sharedGateway ? nothing : this.#lastSeen(t)}
+      ${info.sharedGateway ? nothing : this.#cache(t)}
       <div class="wa-cluster wa-gap-xs">
         <wa-button size="s" @click=${() => this.#export()}
           ><span slot="start">${appIcon('download')}</span>${t('settings.data.export')}</wa-button
@@ -633,10 +633,10 @@ export class EfsSettingsPanel extends EfsElement {
    * What the File Browser remembers of places ("last seen", apps/files/last-seen.ts), and the one
    * control that forgets it all. A cache: not part of the settings, so not exported or imported.
    */
-  #lastSeen(t: Translator['t']) {
+  #cache(t: Translator['t']) {
     const forgot = this.#forgot.get();
-    return html`<div class="wa-stack wa-gap-xs efs-settings-last-seen">
-      <p class="efs-quiet">${t('settings.data.lastSeen')}</p>
+    return html`<div class="wa-stack wa-gap-xs efs-settings-cache">
+      <p class="efs-quiet">${t('settings.data.cache')}</p>
       <div>
         <wa-button
           size="s"
@@ -645,11 +645,11 @@ export class EfsSettingsPanel extends EfsElement {
             this.#forgot.set(undefined);
             this.#forgot.set((await forgetLastSeen(globalThis.indexedDB)) ? 'forgotten' : 'failed');
           }}
-          >${t('settings.data.lastSeen.forget')}</wa-button
+          >${t('settings.data.cache.forget')}</wa-button
         >
       </div>
-      <p class="efs-quiet efs-settings-last-seen-said" role="status">
-        ${forgot ? t(forgot === 'forgotten' ? 'settings.data.lastSeen.forgotten' : 'settings.data.lastSeen.failed') : nothing}
+      <p class="efs-quiet efs-settings-cache-said" role="status">
+        ${forgot ? t(forgot === 'forgotten' ? 'settings.data.cache.forgotten' : 'settings.data.cache.failed') : nothing}
       </p>
     </div>`;
   }

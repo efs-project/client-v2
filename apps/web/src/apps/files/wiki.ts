@@ -43,13 +43,14 @@ import {
   frontPage,
   holdLastPage,
   type PageRead,
+  pageGone,
   pageToRead,
   placeUnread,
 } from './front-page.ts';
 import { type PlaceOutcome, pollIdentity } from './governance.ts';
 import type { LastSeenWiki } from './last-seen.ts';
 import type { LastSeen } from './last-seen-service.ts';
-import type { LookState } from './look.ts';
+import { type LookState, unconfirmedLook } from './look.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { type LinkResolver, renderMarkdown } from './markdown-view.ts';
@@ -107,7 +108,10 @@ type VoteState =
   | 'plain'
   | 'unusable'
   /** The look's poll has no votes yet: the folder keeps the app's look (polls.ts setsNothingYet). */
-  | 'unvoted';
+  | 'unvoted'
+  /** The look on screen is the one this browser last saw here: being checked, or the check failed. */
+  | 'lastSeen'
+  | 'lastSeenFailed';
 
 /** Chosen by votes, by a tie (the first tied choice), or the default (no votes yet). */
 function byVotes(winner: PollWinner): VoteState {
@@ -267,16 +271,35 @@ export class EfsFilesWiki extends EfsElement {
       if (!efs || !s || !this.lastSeen) return;
       const place = parentKey(s.folder);
       const part = this.#seenPage(place, s);
-      if (!part) return;
+      const folder = s.folder;
+      if (!part) {
+        // The fresh answer is "no page here" now (no votes, a tie that changes nothing, the wiki
+        // page masked, hidden or gone): the page remembered is not shown again.
+        if (!this.#pageGone(place, s) || this.#remembered === `${place}|gone`) return;
+        this.#remembered = `${place}|gone`;
+        queueMicrotask(() => {
+          this.lastSeen?.disown('wiki');
+          this.lastSeen?.remember(efs, folder, { kind: 'drop', part: 'wiki' });
+        });
+        return;
+      }
       const said = `${place}|${part.kind}|${part.target}|${part.text.length}`;
       if (said === this.#remembered) return;
       this.#remembered = said;
-      const folder = s.folder;
       queueMicrotask(() => this.lastSeen?.remember(efs, folder, { kind: 'wiki', wiki: part }));
     });
     scope.signal.addEventListener('abort', () => {
       this.#run?.abort();
       this.#pageRun?.abort();
+    });
+  }
+
+  /** Whether this visit's reads say the place has no page to show (front-page.ts pageGone). */
+  #pageGone(place: string, s: Page): boolean {
+    return pageGone({
+      plain: this.host.plainViews.get().has(place),
+      front: this.#setting(place, 'front-page'),
+      wikiListed: wikiRow(s.rows) !== undefined,
     });
   }
 
@@ -321,7 +344,8 @@ export class EfsFilesWiki extends EfsElement {
     const r = this.lastSeen?.record.get();
     const w = r?.wiki;
     if (!r || !w || (want !== 'any' && w.kind !== want)) return undefined;
-    if (!s) return w;
+    // Before the folder's page is read: the route's record, never in Plain view for its place.
+    if (!s) return this.host.plainViews.get().has(r.place) ? undefined : w;
     const place = parentKey(s.folder);
     if (r.place !== place || this.host.plainViews.get().has(place)) return undefined;
     if (w.kind === 'front') {
@@ -339,13 +363,18 @@ export class EfsFilesWiki extends EfsElement {
       : undefined;
   }
 
+  /** When something was last seen, as the page's language writes a date and time. */
+  #when(at: number): string {
+    return new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(at);
+  }
+
   /** A page last seen, through the wiki page's own Markdown path, labelled with when. */
   #lastSeenBody(w: LastSeenWiki, failed: boolean) {
     const t = this.host.translator.t.bind(this.host.translator);
-    const when = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(w.seenAt);
+    const when = this.#when(w.seenAt);
     return html`<section
       class="wa-stack wa-gap-s efs-readme efs-last-seen-page"
       data-last-seen=${failed ? 'failed' : 'checking'}
@@ -614,8 +643,11 @@ export class EfsFilesWiki extends EfsElement {
    * shows, and the Plain view switch in the pane's header with it.
    */
   #settingShown(s: Page, view: FolderViewState, front: FrontPage | undefined): boolean {
+    // A look last seen here counts whatever the settings say yet: Plain view must be reachable.
     const look =
-      view.phase !== 'none' && this.#setting(parentKey(s.folder), 'theme')?.status === 'poll';
+      view.phase !== 'none' &&
+      (this.#setting(parentKey(s.folder), 'theme')?.status === 'poll' ||
+        (view.phase === 'themed' && view.lastSeen !== undefined));
     const frontPoll = front !== undefined && !(front.show === 'readme' && front.why === undefined);
     return look || frontPoll;
   }
@@ -628,7 +660,14 @@ export class EfsFilesWiki extends EfsElement {
   headerActions(): readonly PaneAction[] {
     const t = this.host.translator.t.bind(this.host.translator);
     const s = readerNotice(this, this.host, t) ? undefined : this.#page();
-    if (!s) return [];
+    if (!s) {
+      // Before the place is read, a look last seen here is on screen: Plain view is there for it.
+      const l = this.look?.get();
+      const r = this.lastSeen?.record.get();
+      return l?.phase === 'themed' && l.lastSeen && r?.place === l.place
+        ? [this.#plainFor(l.place)]
+        : [];
+    }
     const front = this.#front();
     const plain = this.#plainSwitch(s, front);
     // Edit wiki page only while the wiki page is what the area shows (not under a voted front page).
@@ -643,7 +682,12 @@ export class EfsFilesWiki extends EfsElement {
   #plainSwitch(s: Page, front: FrontPage | undefined): PaneAction | undefined {
     const t = this.host.translator.t.bind(this.host.translator);
     if (!this.#settingShown(s, this.#view(), front)) return undefined;
-    const folder = parentKey(s.folder);
+    return this.#plainFor(parentKey(s.folder));
+  }
+
+  /** Plain view for the place `folder` (navigation.ts parentKey). */
+  #plainFor(folder: string): PaneAction {
+    const t = this.host.translator.t.bind(this.host.translator);
     return {
       kind: 'switch',
       id: 'view-plain',
@@ -686,7 +730,7 @@ export class EfsFilesWiki extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const said = this.#voteState(folder, view, plain, front);
     if (!said) return nothing;
-    const { decides, state, stale } = said;
+    const { decides, state, stale, seenAt } = said;
     const words: Record<VoteState, MessageId> = {
       chosen: 'files.wiki.vote.chosen',
       default: 'files.wiki.vote.default',
@@ -697,10 +741,16 @@ export class EfsFilesWiki extends EfsElement {
       plain: 'files.wiki.vote.plain',
       unusable: 'files.wiki.vote.unusable',
       unvoted: 'files.wiki.vote.unvoted',
+      lastSeen: 'files.lastSeen.checking',
+      lastSeenFailed: 'files.lastSeen.failed',
     };
     const lookShown = decides === 'theme' || this.#setting(folder, 'theme')?.status === 'poll';
-    // The look the vote chose, by its choice's label, for tests and tools (the line names no choice).
-    const lookLabel = view.phase === 'none' ? undefined : view.label;
+    // The look the vote chose, by its choice's label, for tests and tools (the line names no choice):
+    // never for a look remembered or being replaced, which no vote has vouched for on this visit.
+    const lookLabel =
+      view.phase === 'none' || (view.phase === 'themed' && (view.lastSeen || view.holding))
+        ? undefined
+        : view.label;
     return html`<div
       class="wa-stack wa-gap-2xs efs-view-bar"
       data-phase=${view.phase}
@@ -713,8 +763,8 @@ export class EfsFilesWiki extends EfsElement {
         role="status"
         tabindex="-1"
       >
-        ${state === 'reading' ? html`<wa-spinner></wa-spinner>` : nothing}
-        ${t(words[state])}
+        ${state === 'reading' || state === 'lastSeen' ? html`<wa-spinner></wa-spinner>` : nothing}
+        ${seenAt === undefined ? t(words[state]) : t(words[state], { when: this.#when(seenAt) })}
         <span aria-hidden="true">·</span>
         ${this.#pollLink(s, decides, t('files.wiki.vote.see'), 'efs-vote-see')}
         ${
@@ -755,8 +805,18 @@ export class EfsFilesWiki extends EfsElement {
     plain: boolean,
     front: FrontPage | undefined,
   ):
-    | { decides: PollDecides; state: VoteState; stale?: { readonly retry: () => void } }
+    | {
+        decides: PollDecides;
+        state: VoteState;
+        stale?: { readonly retry: () => void };
+        seenAt?: number;
+      }
     | undefined {
+    const look = this.#setting(folder, 'theme');
+    // A look on screen that this visit hasn't confirmed: the line says so first, in the Wiki's
+    // words, whatever else is chosen here.
+    const unconfirmed = unconfirmedLook(view, plain, look?.status);
+    if (unconfirmed) return { decides: 'theme', ...unconfirmed };
     if (front && !(front.show === 'readme' && front.why === undefined)) {
       const decides = 'front-page' as const;
       if (front.show === 'waiting') return { decides, state: 'reading' };
@@ -767,7 +827,6 @@ export class EfsFilesWiki extends EfsElement {
       if (front.why === 'plain') return { decides, state: 'plain' };
       return { decides, state: front.why === 'page-unreadable' ? 'unusable' : 'failed' };
     }
-    const look = this.#setting(folder, 'theme');
     const decides = 'theme' as const;
     if (look?.status === 'none' && look.unvoted) return { decides, state: 'unvoted' };
     if (look?.status !== 'poll' || view.phase === 'none') return undefined;
