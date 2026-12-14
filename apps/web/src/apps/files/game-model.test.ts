@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  authorOutsideView,
   GAME_MAX_BYTES,
   gameMessage,
   gameOf,
@@ -20,7 +21,7 @@ const fixture = (name: string) =>
 describe('what counts as an HTML game', () => {
   it('a document: a doctype or an <html> tag after whitespace and comments', () => {
     expect(isHtmlDocument('<!DOCTYPE html><html></html>')).toBe(true);
-    expect(isHtmlDocument('﻿<!doctype html><title>x</title>')).toBe(true);
+    expect(isHtmlDocument('\uFEFF<!doctype html><title>x</title>')).toBe(true);
     expect(isHtmlDocument('  \n<!-- a --> <!--b--><HTML lang=en>')).toBe(true);
     expect(isHtmlDocument('<html>')).toBe(true);
     for (const text of [
@@ -135,5 +136,16 @@ describe('the player messages and sandbox', () => {
     expect(startsByItself(false, false)).toBe(true);
     expect(startsByItself(true, false)).toBe(false);
     expect(startsByItself(false, true)).toBe(false);
+  });
+});
+
+describe("an author outside the reader's view", () => {
+  const view = ['0xaaa', '0xBBB'];
+  it('says so only when the view is known and holds neither the author nor the reader', () => {
+    expect(authorOutsideView('0xccc', view, undefined)).toBe(true);
+    expect(authorOutsideView('0xbbb', view, undefined)).toBe(false);
+    expect(authorOutsideView('0xCCC', view, '0xccc')).toBe(false);
+    expect(authorOutsideView('0xccc', undefined, undefined)).toBe(false);
+    expect(authorOutsideView(undefined, view, undefined)).toBe(false);
   });
 });

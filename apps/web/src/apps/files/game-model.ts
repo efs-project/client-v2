@@ -80,7 +80,7 @@ export type GameRead =
  * <html> tag. A fragment, text that merely contains markup, or XML/SVG is not.
  */
 export function isHtmlDocument(text: string): boolean {
-  let rest = text.replace(/^﻿/, '');
+  let rest = text.replace(/^\uFEFF/, '');
   for (;;) {
     rest = rest.trimStart();
     if (!rest.startsWith('<!--')) break;
@@ -138,4 +138,19 @@ export function gameMessage(
  */
 export function startsByItself(reduceMotion: boolean, stopped: boolean): boolean {
   return !reduceMotion && !stopped;
+}
+
+/**
+ * Whether a file's author is outside the reader's view (their own list, else the site's): the
+ * Preview then says so, with the one caution that stays on the page. Unknown (no view yet, no
+ * author) says nothing, never a guess; the reader's own file is theirs.
+ */
+export function authorOutsideView(
+  author: string | undefined,
+  view: readonly string[] | undefined,
+  me: string | undefined,
+): boolean {
+  if (author === undefined || view === undefined) return false;
+  const who = author.toLowerCase();
+  return who !== me?.toLowerCase() && !view.some((p) => p.toLowerCase() === who);
 }

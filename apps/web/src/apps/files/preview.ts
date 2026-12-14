@@ -44,7 +44,7 @@ import type { VersionShowDetail } from './file-versions.ts';
 import { type CopyState, fingerprintLine } from './fingerprint.ts';
 import { placeLens } from './folder-model.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
-import { type GameRead, gameOf, playerPlace } from './game-model.ts';
+import { authorOutsideView, type GameRead, gameOf, playerPlace } from './game-model.ts';
 import { GamePlayerView } from './game-view.ts';
 import { gatewayName, gatewayTries, waitingOn } from './gateway-words.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
@@ -1025,6 +1025,15 @@ export class EfsFilesPreview extends EfsElement {
         key: `${this.#canonical()}|${file.revision}`,
         game,
         name: this.nav?.nameFor(file.file),
+        outside:
+          efs !== undefined &&
+          file.author !== null &&
+          // The author is a principal already (as Versions compares it).
+          authorOutsideView(
+            file.author,
+            this.host.lens.list.get(),
+            readerOf(this.host) && efs.lens.principalOf(readerOf(this.host) as never),
+          ),
         author:
           file.author === null
             ? undefined

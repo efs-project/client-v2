@@ -35,7 +35,12 @@ export interface GameSubject {
   readonly name?: string | undefined;
   /** Its author, rendered as the app shows a person (ui/person-element.ts); none when unknown. */
   readonly author?: unknown;
+  /** The author is outside the reader's view (authorOutsideView): one caution line. */
+  readonly outside?: boolean;
 }
+
+/** Ids for each help button and its popover (wa-popover anchors by id). */
+let helpIds = 0;
 
 export class GamePlayerView {
   /** Stopped (by the person, a dialog or a hidden frame) or played, for one game; else its default. */
@@ -245,11 +250,11 @@ export class GamePlayerView {
     const line: MessageId = running
       ? subject.author !== undefined
         ? named
-          ? 'files.game.runningNamed'
-          : 'files.game.running'
+          ? 'files.game.line'
+          : 'files.game.lineUnnamed'
         : named
-          ? 'files.game.runningNamedAnon'
-          : 'files.game.runningAnon'
+          ? 'files.game.lineAnon'
+          : 'files.game.lineUnnamedAnon'
       : this.#looped.get() === key
         ? 'files.game.looped'
         : reduce && choice?.key !== key
@@ -274,7 +279,15 @@ export class GamePlayerView {
             running ? 'files.game.stop' : 'files.game.play',
           )}</wa-button
         >
+        ${this.#help(t)}
       </div>
+      ${
+        running && subject.outside
+          ? html`<p class="efs-game-outside">
+              ${appIcon('triangle-exclamation')}<span>${t('files.game.outside')}</span>
+            </p>`
+          : nothing
+      }
       ${
         running
           ? keyed(
@@ -290,7 +303,26 @@ export class GamePlayerView {
             )
           : nothing
       }
-      <p class="efs-quiet efs-game-keys">${t('files.game.keys')}</p>
     </section>`;
+  }
+
+  /**
+   * What stays off the page, one press away and before the frame in tab order (it holds the
+   * keyboard way out, WCAG 2.1.2): what the file can't see, what never to type into it, the network,
+   * progress, the keys. wa-button drops aria-label, so its name is hidden text inside.
+   */
+  #help(t: Translator['t']) {
+    const id = `efs-game-help-${++helpIds}`;
+    return html`<wa-button id=${id} size="s" appearance="plain" class="efs-game-help"
+        >${appIcon('circle-question')}<span class="wa-visually-hidden">${t('files.game.help')}</span></wa-button
+      ><wa-popover for=${id} placement="bottom-end" class="efs-game-help-popover">
+        <ul class="efs-game-help-list">
+          <li>${t('files.game.helpApart')}</li>
+          <li>${t('files.game.helpTyping')}</li>
+          <li>${t('files.game.helpNetwork')}</li>
+          <li>${t('files.game.helpProgress')}</li>
+          <li>${t('files.game.helpKeys')}</li>
+        </ul>
+      </wa-popover>`;
   }
 }
