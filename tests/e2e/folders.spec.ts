@@ -53,10 +53,18 @@ const row = (page: Page, name: string) =>
 const crumbs = (page: Page) => page.locator('wa-breadcrumb wa-breadcrumb-item');
 
 /** `notes/todo.txt` under the realm's root, created by anvil #0 (live and record). */
-async function withNotes(chain: TestChain): Promise<void> {
-  await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save }) => {
+/**
+ * notes/ (with todo.txt) by anvil #0 and mine/ by #6, at the shared root (`#/`), or with
+ * `seeded`, in the deployment's seeded Directory: a folder object a path link can start from.
+ */
+async function withNotes(chain: TestChain, at: 'root' | 'seeded' = 'root'): Promise<void> {
+  await chain.actAs?.(0, async ({ files, root, seeded, lens, writer, efs, save }) => {
     const made = (await save(
-      await files.planCreateFolder(efs, writer, { folder: root, name: 'notes', lens }),
+      await files.planCreateFolder(efs, writer, {
+        folder: at === 'seeded' ? seeded : root,
+        name: 'notes',
+        lens,
+      }),
     )) as { created: import('@efs/sdk/files').FolderRef };
     await save(
       await files.planCreateFile(efs, writer, {
@@ -69,10 +77,20 @@ async function withNotes(chain: TestChain): Promise<void> {
     return { notes: made.created.directory as string };
   });
   // The test wallet's account (anvil #6), which isn't in the default Lens.
-  await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save }) => {
-    await save(await files.planCreateFolder(efs, writer, { folder: root, name: 'mine', lens }));
+  await chain.actAs?.(6, async ({ files, root, seeded, lens, writer, efs, save }) => {
+    await save(
+      await files.planCreateFolder(efs, writer, {
+        folder: at === 'seeded' ? seeded : root,
+        name: 'mine',
+        lens,
+      }),
+    );
   });
-  chain.step('anvil #0 creates notes/ and notes/todo.txt under the realm root; #6 creates mine/');
+  chain.step(
+    at === 'seeded'
+      ? 'anvil #0 creates notes/ and notes/todo.txt in the seeded Directory; #6 creates mine/'
+      : 'anvil #0 creates notes/ and notes/todo.txt under the realm root; #6 creates mine/',
+  );
 }
 
 /**
@@ -497,11 +515,14 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(page).toHaveTitle('EFS');
     chain.step('The bare root becomes the realm root, which lists its shared folder');
 
-    // The root's own folders carry no label. A guest's Lens doesn't include #6, so mine/ isn't
-    // shown; once #6 connects, the place Lens puts them first and their entry says "yours".
+    // The shared root has no owner, so every author's row names them (anvil #0, Satoshi). A guest's
+    // Lens doesn't include #6, so mine/ isn't shown; once #6 connects, the place Lens puts them
+    // first and their entry says "yours".
     await expect(row(page, 'docs')).toContainText('Folder');
     await expect(row(page, 'notes')).toContainText('Folder');
-    await expect(row(page, 'notes').locator('.efs-entry-whose')).toHaveCount(0);
+    await expect(row(page, 'notes').locator('.efs-entry-whose')).toHaveText(
+      /Satoshi Nakamoto, address 0xf39F…2266/,
+    );
     await expect(row(page, 'mine')).toHaveCount(0);
     await sideBySide(page, false);
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
@@ -509,8 +530,10 @@ test('the bare root becomes the realm root and lists its shared folder; folders 
     await expect(wallet).toContainText(/Your wallet is on .*Testnet/);
     await page.keyboard.press('Escape');
     await expect(row(page, 'mine').locator('.efs-entry-whose')).toHaveText('yours');
-    await expect(row(page, 'notes').locator('.efs-entry-whose')).toHaveCount(0);
-    chain.step('Connect as #6: the place Lens is #6, then the root owner, then the default');
+    await expect(row(page, 'notes').locator('.efs-entry-whose')).toHaveText(
+      /Satoshi Nakamoto, address 0xf39F…2266/,
+    );
+    chain.step('Connect as #6: the place Lens is #6, then the default');
 
     // Sort (T1): the rows already read, in another order; nothing is read for it.
     const order = async () =>
@@ -950,9 +973,12 @@ test('a folder link opened before its folder exists: Try again finds it, and the
 test('a path link opens what its names lead to by its own link; a path leading nowhere says which name, and why', async ({
   page,
 }) => {
-  const chain = await testChain('client-folders-path-link', 'notes/todo.txt under the realm root.');
+  const chain = await testChain(
+    'client-folders-path-link',
+    'notes/todo.txt in the seeded Directory (a path link starts from a folder object).',
+  );
   try {
-    await withNotes(chain);
+    await withNotes(chain, 'seeded');
     const root = (JSON.parse(chain.deployment) as { root: { directoryRecordId: string } }).root
       .directoryRecordId;
     const at = (names: string) => `#/~efs/o/${root}/${names}`;
@@ -973,12 +999,17 @@ test('a path link opens what its names lead to by its own link; a path leading n
     await go(at('notes'));
     await expect(row(page, 'todo.txt')).toBeVisible();
     await expect.poll(() => new URL(page.url()).hash).toMatch(objectHash);
-    // The trail is the folders the names came through: Root, then notes.
-    await expect(crumbs(page)).toHaveCount(2);
+    // The trail is the folders the names came through: the seeded Directory (an ordinary folder
+    // since `#/` is the shared root: nobody names it, so what's above it isn't known), then notes.
+    // Root, "…", the Directory by its id, notes.
+    await expect(crumbs(page)).toHaveCount(4);
+    await expect(crumbs(page).nth(1)).toContainText('…');
     await expect(crumbs(page).last()).toContainText('notes');
     // A folder's link: nothing to preview, so no Preview pane (James, 2026-12-10).
     await expect(page.locator('efs-pane-host .efs-pane[data-view="preview"]')).toHaveCount(0);
-    chain.step('A path link to notes/: the folder by its own link, its trail Root > notes');
+    chain.step(
+      'A path link to notes/: the folder by its own link, its trail Root > … > the Directory > notes',
+    );
 
     await go(at('notes/nothing.txt'));
     await expect(noPath).toContainText(/Nothing named\W+nothing\.txt\W+is on this path/);
@@ -1059,10 +1090,10 @@ test("a path link carrying the sender's Lens reads its names in that Lens: an en
 }) => {
   const chain = await testChain(
     'client-folders-path-lens',
-    "notes/todo.txt by anvil #0; anvil #6 (outside the default Lens) adds notes/shared.txt in #0's notes/ and pet.txt at #0's address. A guest opens both by path links carrying the Lens [#6, #0].",
+    "notes/todo.txt by anvil #0 in the seeded Directory; anvil #6 (outside the default Lens) adds notes/shared.txt in #0's notes/ and pet.txt at #0's address. A guest opens both by path links carrying the Lens [#6, #0].",
   );
   try {
-    await withNotes(chain);
+    await withNotes(chain, 'seeded');
     await chain.actAs?.(0, async ({ efs, account }) => ({
       account0: account,
       p0: efs.lens.principalOf(account as never) as string,

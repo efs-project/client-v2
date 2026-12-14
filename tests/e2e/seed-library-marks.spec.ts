@@ -50,8 +50,11 @@ test('library, then library marks, then library marks again: the marks read back
     };
     expect(await marked(accounts.a, [])).toEqual(['humanode']);
     expect(await marked(accounts.b, [])).toEqual(['humanode']);
-    expect(await marked(accounts.a, ['humanode'])).toEqual(['themes']);
-    expect(await marked(accounts.b, ['humanode'])).toEqual(['getting-started']);
+    // Under /humanode/: the marks pack's pins (A themes, B getting-started), and start-here, which
+    // each curator already shows from the library itself (its start-here-a and start-here-b tag
+    // steps: a save walks the path's marks for its writer).
+    expect(await marked(accounts.a, ['humanode'])).toEqual(['start-here', 'themes']);
+    expect(await marked(accounts.b, ['humanode'])).toEqual(['getting-started', 'start-here']);
 
     // Again, from a fresh state folder too: the chain is the record, and nothing is sent.
     for (const state of [`${c.state}-marks`, `${c.state}-marks-fresh`]) {

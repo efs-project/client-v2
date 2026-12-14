@@ -297,12 +297,12 @@ test('Rename: the review says links keep working and what the old name shows aft
   }
 });
 
-test("Remove releases: the dialog says the owner's same-named file will show; it does; Restore brings yours back", async ({
+test("Remove releases: the dialog says the other author's same-named file will show; it does; Restore brings yours back", async ({
   page,
 }) => {
   const chain = await testChain(
     'client-folder-remove-restore',
-    'shared.txt at the root by anvil #0 (the owner) and by anvil #6.',
+    'shared.txt at the root by anvil #0 (in the default Lens) and by anvil #6.',
   );
   try {
     await fileAtRoot(chain, 0, 'shared.txt', "the owner's\n");
@@ -314,7 +314,7 @@ test("Remove releases: the dialog says the owner's same-named file will show; it
     await expect(dialog(page)).toContainText(/Your\W+shared\.txt\W+stops appearing here/);
     await expect(dialog(page)).toContainText(/After this, this view shows .+shared\.txt\W+here/);
     await expect(dialog(page)).toContainText('This removal is itself public. You can restore it.');
-    // The root is anvil #0's: blocking the name is offered only to a place's owner.
+    // The shared root has no owner: blocking the name is offered only to a place's owner.
     await expect(dialog(page).locator('wa-button.efs-folder-block')).toHaveCount(0);
     // Keep it is first: Escape keeps the entry, and nothing is sent.
     await expect(dialog(page).locator('wa-button.efs-folder-keep')).toBeFocused();
@@ -326,12 +326,14 @@ test("Remove releases: the dialog says the owner's same-named file will show; it
     await press(row(page, 'shared.txt').locator('wa-button.efs-entry-remove'));
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
-    // The owner's shared.txt shows through (their own rows carry no label).
-    await expect(row(page, 'shared.txt').locator('.efs-entry-whose')).toHaveCount(0);
+    // Anvil #0's shared.txt shows through, named (the shared root has no owner to go unlabelled).
+    await expect(row(page, 'shared.txt').locator('.efs-entry-whose')).toHaveText(
+      /Satoshi Nakamoto, address 0xf39F…2266/,
+    );
     await expect(entries(page).locator('.efs-entries-removed')).toContainText(
       /removed\W+shared\.txt/,
     );
-    chain.step("Remove: a release; the owner's shared.txt shows through");
+    chain.step("Remove: a release; anvil #0's shared.txt shows through");
 
     await press(entries(page).locator('wa-button.efs-entries-restore'));
     await expect(dialog(page)).toContainText(/Restore\W+shared\.txt\W+here/);

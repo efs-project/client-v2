@@ -162,10 +162,14 @@ test("Alice and Bob at /efs/notes/hello.txt: one place, each their own entry; th
         expect((await rows({ kind: 'root' }, [A], 'marked', A)).map((r) => r.word)).not.toContain(
           'ethereum',
         );
-        const hidden = (await rows({ kind: 'root' }, [A], 'hidden', A)).find(
-          (r) => r.word === 'ethereum',
-        );
-        expect(hidden?.mine?.state).toBe('notThis');
+      });
+      // The root has no list of hidden children (subFolders reads none there), so her own head
+      // is checked by asking for the hide again: unchanged, nothing to send.
+      await chain.actAs?.(6, async ({ efs, writer }) => {
+        const { planFolderMark } = await import('@efs/sdk/tags');
+        const again = await planFolderMark(efs, writer, { path: ['ethereum'], act: 'notThis' });
+        expect(again.status).toBe('REFUSED');
+        expect('code' in again ? again.code : undefined).toBe('UNCHANGED');
       });
     }
 
