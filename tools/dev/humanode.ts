@@ -45,6 +45,15 @@ export const HUMANODE_CONTENT = resolve(
 export const HUMANODE_GALLERY = 'humanode-gallery';
 /** The starter shelf (shelf-import.ts): the root's front page and its shelves, seeded last. */
 export const STARTER_SHELF = 'starter-shelf';
+/**
+ * Its public cut (the root and /cypherpunk/, the files pinned on public IPFS): what the launcher
+ * seeds when a gateway is given, so the local site shows what the public one will.
+ */
+export const STARTER_SHELF_PUBLIC = 'starter-shelf-public';
+
+/** Which shelf pack a run seeds: the public cut with a gateway, the full shelf with none. */
+export const shelfPack = (gateways: readonly string[]): string =>
+  gateways.length > 0 ? STARTER_SHELF_PUBLIC : STARTER_SHELF;
 /** The starter games: seeded only with --starter-games. */
 export const STARTER_GAMES = 'starter-games';
 export const STARTER_GAMES_FLAG = '--starter-games';
@@ -314,9 +323,10 @@ export async function seedHumanode(
     HUMANODE_NAMES,
     ipfs,
   );
-  // Then the starter shelf, on the files chain only: the shared root's README.md and the
-  // /cypherpunk/, /history/ and /media/ shelves, all on IPFS (shelf-import.ts). With no gateway
-  // its Markdown of up to 16 KiB goes on the ledger instead, saying what it skipped. The games,
+  // Then the starter shelf, on the files chain only (shelf-import.ts). With a gateway, its public
+  // cut: the shared root's README.md and /cypherpunk/ on IPFS, as the public site has them. With
+  // none, the whole shelf (/history/ and /media/ too) with its Markdown of up to 16 KiB on the
+  // ledger instead, saying what it skipped. A shelf goes in whole or not at all. The games,
   // only when asked for. This launcher only: no e2e test seeds them.
   // Either pack refused (a gateway that stops serving mid-run): said, and the library goes on.
   const say = ipfs?.say ?? ((line: string) => console.log(line));
@@ -325,12 +335,13 @@ export async function seedHumanode(
     () =>
       seedPack(
         chain,
-        resolve(HUMANODE_CONTENT, '..', STARTER_SHELF),
+        resolve(HUMANODE_CONTENT, '..', shelfPack(ipfs?.gateways ?? [])),
         undefined,
         HUMANODE_NAMES,
         ipfs,
         {
           markdownOnLedger: true,
+          wholeShelves: true,
         },
       ),
     say,
