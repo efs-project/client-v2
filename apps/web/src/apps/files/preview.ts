@@ -50,7 +50,7 @@ import { gatewayName, gatewayTries, waitingOn } from './gateway-words.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
 import { renderMarkdown } from './markdown-view.ts';
-import { dataUrl, MEDIA_MAX_BYTES, SVG_MAX_BYTES, SVG_MIME } from './media.ts';
+import { dataUrl } from './media.ts';
 import type { FolderNav } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import { type ObjectKind, type ObjectKindState, readerOf, readLens } from './object-kind.ts';
@@ -60,6 +60,7 @@ import {
   type Content,
   gateKey,
   isMarkdown,
+  mediaSource,
   type PreviewReads,
   type PreviewState,
   runPreview,
@@ -512,15 +513,13 @@ export class EfsFilesPreview extends EfsElement {
    * there are none in `content`.
    */
   #mediaUrlFor(s: PreviewState, run: OwnerScope): string | undefined {
-    if (s.phase !== 'read' || s.content?.kind !== 'media' || !s.bytes.bytes) return undefined;
-    if (s.bytes.grade !== 'VERIFIED') return undefined;
-    const { media } = s.content;
+    const source = mediaSource(s);
+    if (!source) return undefined;
     // SVG: a data: URL only (see media.ts), never blob:.
-    if (media.mime === SVG_MIME) {
-      return s.bytes.bytes.length > SVG_MAX_BYTES ? undefined : dataUrl(SVG_MIME, s.bytes.bytes);
-    }
-    if (s.bytes.bytes.length > MEDIA_MAX_BYTES[media.kind]) return undefined;
-    const url = URL.createObjectURL(new Blob([s.bytes.bytes as BlobPart], { type: media.mime }));
+    if (source.url === 'data') return dataUrl(source.media.mime, source.bytes);
+    const url = URL.createObjectURL(
+      new Blob([source.bytes as BlobPart], { type: source.media.mime }),
+    );
     run.defer(() => URL.revokeObjectURL(url));
     return url;
   }
