@@ -45,7 +45,8 @@ describe("a count chain's pins (PM 2026-12-09)", () => {
   it('can never be passed on the command line: no option names a pin, a counter, a gate or a log', () => {
     const names = Object.keys(SEED_OPTIONS);
     expect(names).toContain('count-rpc');
-    expect(names.filter((n) => /pin|counter|gate|log|codehash/i.test(n))).toEqual([]);
+    // An IPFS gateway (--ipfs-gateway, where external steps are read back) is not a poll's gate.
+    expect(names.filter((n) => /pin|counter|gate(?!way)|log|codehash/i.test(n))).toEqual([]);
   });
 
   it('reads all three at one block, and says which is missing or other', async () => {

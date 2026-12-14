@@ -41,6 +41,11 @@
 //                               exactly that chain here, on every run from the first. With a live
 //                               files chain, a count RPC on this machine or an anvil/Hardhat node is
 //                               refused.
+//     --ipfs-gateway URL        (repeatable) an IPFS gateway, an https origin only, that external
+//                               (ipfs://) steps are read back through: every one before anything is
+//                               sent, and each again before it is published; each must serve exactly
+//                               its bytes, or nothing is sent for it. A pack with an external step is
+//                               refused without one (there is no way to skip the check)
 //
 // Re-running is always safe: what is done is skipped, a save that may have been sent is settled
 // from the journal first, what the chain already has is proven and recorded, and nothing is sent
@@ -582,6 +587,7 @@ export const SEED_OPTIONS = {
   symbol: { type: 'string' },
   head: { type: 'string' },
   'count-rpc': { type: 'string' },
+  'ipfs-gateway': { type: 'string', multiple: true },
   'finality-timeout-min': { type: 'string', default: '10' },
   [LIVE_FLAG]: { type: 'boolean', default: false },
   [NO_GUARD_FLAG]: { type: 'boolean', default: false },
@@ -923,6 +929,7 @@ export async function runCli(
           readOnly: true,
           log: (l) => lines.push(l),
           finalityTimeoutMs: finalityMinutes * 60_000,
+          ...(values['ipfs-gateway'] ? { ipfsGateways: values['ipfs-gateway'] } : {}),
           ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
           ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
         })
@@ -1119,6 +1126,7 @@ export async function runCli(
       log: (l) => console.log(l),
       localChain: loopback,
       finalityTimeoutMs: finalityMinutes * 60_000,
+      ...(values['ipfs-gateway'] ? { ipfsGateways: values['ipfs-gateway'] } : {}),
       ...(hooks.settleTimeoutMs !== undefined ? { settleTimeoutMs: hooks.settleTimeoutMs } : {}),
       ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
       ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
