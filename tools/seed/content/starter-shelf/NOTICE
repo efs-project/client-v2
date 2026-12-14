@@ -1,6 +1,6 @@
 Third-party files in the starter-shelf seed pack
 
-Not yet cleared for pinning or publication.
+Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.
 
 The files under files/ come from the EFS content catalog (efs-project/content) at commit
 081792211b613a985442ca8584db1060c9baf286, except those SOURCES.md marks "written for the v2 pack". They belong to their

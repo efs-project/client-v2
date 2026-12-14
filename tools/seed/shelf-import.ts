@@ -426,7 +426,8 @@ function buildPack(
  * The pack's NOTICE: whose its files are. Not one of the pinned files, so changing its clearance
  * line moves no CID. The line changes only on the EFS owner's yes (CLEARANCE).
  */
-export const CLEARANCE = 'Not yet cleared for pinning or publication.';
+export const CLEARANCE =
+  'Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.';
 
 function notice(out: string, commit: string): string {
   const pack = out.split(/[\\/]/).at(-1);
