@@ -38,6 +38,7 @@ import {
 } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import { askerName, type EfsFilesGovernance, type SettingSinks } from './governance.ts';
+import { createLastSeen, type LastSeen } from './last-seen-service.ts';
 import {
   type FolderParts,
   folderTabs,
@@ -130,6 +131,11 @@ interface Shared {
    * and the area's sheet the shell adopts around the panes.
    */
   readonly look: Look;
+  /**
+   * What this browser last saw at the route's place (last-seen-service.ts): shown until the fresh
+   * reads replace it. Display only: nothing that can cause or shape a send reads it.
+   */
+  readonly lastSeen: LastSeen;
   /** What a place's rows share (place-services.ts): the Data pane's rows and the Selected item. */
   readonly services: PlaceServicesHub;
   /**
@@ -193,6 +199,7 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   element.settings = shared.placeSettings;
   element.look = shared.look.state;
   element.composer = shared.composer;
+  element.lastSeen = shared.lastSeen;
   // "See the vote": the poll selected in the Governance View, by its link in the place. A place
   // without a path (a folder opened by its object link) has no link naming the poll in it (a
   // file's object link leaves its folder behind, and the poll would show as a plain file): there
@@ -240,6 +247,12 @@ function settingReader(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEl
   element.sources = shared.placeSettings.polls;
   element.settings = shared.settings;
   element.threads = loadThreadSource;
+  // Each setting poll's counts, as read, to "last seen" for the folder on screen (write-only).
+  element.onSeen = (poll, seen) => {
+    const s = shared.folderPage.get();
+    const efs = verifiedEfs(host.reader.get());
+    if (s && efs) shared.lastSeen.remember(efs, s.folder, { kind: 'poll', id: poll, poll: seen });
+  };
   // A vote sent on a poll shown elsewhere (the Selected item): if it is one of the place's setting
   // polls, its count here is read again. The selected poll never hands on an outcome itself: the
   // settings service, by the poll it looked up, is the only source of a setting.
@@ -516,8 +529,21 @@ function canonicalLinks(host: AppHost, link: ReadonlySignal<LinkState>, scope: O
   });
 }
 
+/**
+ * "Last seen" read before the first paint (AppEntry.prepare), handed to the mount for the same
+ * shell host: one per mount, created in this composition step and passed explicitly from there.
+ */
+const prepared = new WeakMap<AppHost, LastSeen>();
+
 export const entry: AppEntry = {
+  async prepare(shellHost: AppHost, signal: AbortSignal): Promise<void> {
+    const lastSeen = createLastSeen(shellHost);
+    prepared.set(shellHost, lastSeen);
+    await lastSeen.prepare(signal);
+  },
   mount(shellHost: AppHost, scope: OwnerScope): AppMount {
+    const lastSeen = prepared.get(shellHost) ?? createLastSeen(shellHost);
+    prepared.delete(shellHost);
     registerFilesElements();
     // The panes see the link without its `;view`; the Data View is read from it (view-slot.ts).
     const dataViews = viewSlot(shellHost);
@@ -611,6 +637,7 @@ export const entry: AppEntry = {
       const s = shown.get();
       return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
     });
+    lastSeen.start(scope, folderPage);
     const shared: Shared = {
       services: createPlaceServicesHub(scope),
       nav,
@@ -632,7 +659,8 @@ export const entry: AppEntry = {
       ),
       wikiAsked: state(0),
       folderPage,
-      look: createLook({ host, scope, settings: placeSettings, folderPage }),
+      lastSeen,
+      look: createLook({ host, scope, settings: placeSettings, folderPage, lastSeen }),
       topicView: state<TopicView>(DEFAULT_TOPIC_VIEW),
       views: dataViews,
       dataView: computed(() => {
@@ -905,7 +933,11 @@ export const entry: AppEntry = {
         const place = l.status === 'topic' || (l.status === 'home' && l.names.length === 0);
         const unread =
           place && (readerFailed(host) || (listed !== undefined && listed.phase !== 'page'));
-        if (!shared.folderPage.get() && !unread) hidden.add('wiki');
+        // A place this browser has a record for (last seen) keeps its Wiki from the first paint,
+        // so the Data pane doesn't narrow under the reader when the place's page arrives.
+        const remembered =
+          shared.lastSeen.record.get() !== undefined && !notFolder(shared.place.get());
+        if (!shared.folderPage.get() && !unread && !remembered) hidden.add('wiki');
         const kind = shared.object.kind.get().status;
         const nothingToPreview =
           l.status === 'none' ||

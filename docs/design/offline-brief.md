@@ -134,6 +134,8 @@
 
 **Decision (PM, 2026-11-25):** as recommended: memory-only by default, and the opt-in only on the stable origin, with a cap, Clear and re-verify on read.
 
+**Not this cache: "last seen" (2026-12-14, to the PM before main).** James asked that a place's second load be instant ("the first time this is inevitable but the second time should be instant"). The IndexedDB store `efs-last-seen` (`shell.md`, "What this browser remembers") keeps, per place, only what a person saw there: the voted theme file and its images, the Wiki's page text, and the place's poll counts. It is **on by default**, so it departs from the opt-in above for these few things, and it reveals which places were visited to anyone with the device. Limits: never on a shared gateway; at most 24 places and 640 KiB a place; every theme re-checked by the same validator on read; display only, labelled "last seen" until read again; Settings → Data → "Forget what this browser remembers". Files opened, listings and anything else stay memory-only. Whether it should rather be opt-in, or limited to the stable origin, is the PM's call.
+
 ## 6. What must work offline first? (PM)
 
 **Facts:**

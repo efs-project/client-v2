@@ -10,6 +10,7 @@
 // included (local chain only). The theme file's rules themselves (allowlist, floor, pin) are
 // tested in themes.spec.ts and the unit tests.
 
+import { readFileSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
@@ -95,6 +96,93 @@ const border = (page: Page) =>
     return pane ? getComputedStyle(pane).backgroundColor : 'missing';
   });
 const BOLD = 'rgb(10, 20, 30)';
+/** Quiet's card colour (theme-pack/quiet.theme.json). */
+const QUIET = 'rgb(253, 252, 248)';
+const pack = (name: string) => readFileSync(new URL(`./theme-pack/${name}`, import.meta.url));
+const QUIET_BYTES = [...pack('quiet.theme.json')];
+/** Bold with its words the colour of its cards: under the contrast floor. */
+const DIM_BYTES = [
+  ...Buffer.from(
+    pack('bold.theme.json')
+      .toString('utf8')
+      .replaceAll('"--wa-color-text-normal": "#ffffff"', '"--wa-color-text-normal": "#0b1520"'),
+  ),
+];
+
+type Frame = { theme: string; wiki: string; seen: boolean };
+/**
+ * Added before a load: every animation frame (for about three seconds) in which the panes are
+ * drawn, what the area wears, the Wiki pane's card colour, and whether the Wiki shows a page last
+ * seen. The first entry is what a person sees first.
+ */
+function sampleFrames(): void {
+  const list: Frame[] = [];
+  (window as unknown as { __efsFrames: Frame[] }).__efsFrames = list;
+  const tick = () => {
+    const pane = document.querySelector('efs-pane-host .efs-pane[data-view="wiki"]');
+    if (pane)
+      list.push({
+        theme: document.querySelector('.efs-area')?.getAttribute('data-efs-theme') ?? '',
+        wiki: getComputedStyle(pane).backgroundColor,
+        seen: !!document
+          .querySelector('efs-files-folder-view')
+          ?.shadowRoot?.querySelector('[data-last-seen]'),
+      });
+    if (list.length < 180) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+const frames = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __efsFrames: Frame[] }).__efsFrames);
+async function firstFrame(page: Page): Promise<Frame> {
+  await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(0);
+  return (await frames(page))[0] as Frame;
+}
+/**
+ * Rewrites what this browser remembers for the folder (the efs-last-seen store) as something else
+ * might have: its theme file's bytes and, poisoned, tallies naming another winner.
+ */
+async function rememberTheme(page: Page, theme: number[], poison = false): Promise<void> {
+  const changed = await page.evaluate(
+    async ({ theme, poison }) =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('efs-last-seen');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('places', 'readwrite');
+          const store = tx.objectStore('places');
+          let n = 0;
+          const cursor = store.openCursor();
+          cursor.onsuccess = () => {
+            const c = cursor.result;
+            if (!c) return;
+            const r = c.value;
+            if (r.look) {
+              r.look.theme = new Uint8Array(theme);
+              n += 1;
+            }
+            if (poison)
+              for (const p of Object.values(r.polls ?? {}) as {
+                winner: number;
+                choices: { count: string }[];
+              }[]) {
+                p.choices = p.choices.map((ch, i) => ({ ...ch, count: i === 0 ? '999999' : '0' }));
+                p.winner = 0;
+              }
+            c.update(r);
+            c.continue();
+          };
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve(n);
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { theme, poison },
+  );
+  expect(changed, 'a remembered look to rewrite').toBeGreaterThan(0);
+}
 /** The Wiki pane's share of the panes' width, side by side (0 when it isn't in view). */
 const wikiShare = (page: Page) =>
   page.evaluate(() => {
@@ -494,6 +582,48 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
       'At 1280 to 1920 px the themed box is 20 rem or more and every divider moves 4 rem each way',
     );
 
+    // Last seen (docs/design/shell.md, "What this browser remembers"): loaded again, the folder
+    // wears Bold in the first frame its panes are drawn in (never the app's look first), the Wiki
+    // is there with the page last seen, labelled so until read again; then the fresh read takes over.
+    await page.addInitScript(sampleFrames);
+    const before = await bar.locator('.efs-vote-line').innerText();
+    await page.reload();
+    await booted(page);
+    let first = await firstFrame(page);
+    expect(first.theme).toMatch(THEMED);
+    expect(first.wiki).toBe(BOLD);
+    expect(first.seen).toBe(true);
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'chosen');
+    await expect(host(page).locator('[data-last-seen]')).toHaveCount(0);
+    await expect(host(page).locator('.efs-readme-body')).toContainText('Theme gallery');
+    expect(await frames(page)).not.toContainEqual(expect.objectContaining({ theme: '' }));
+    chain.step('Loaded again: Bold and the Wiki from the first frame, then read again');
+
+    // A winner that changed since: the remembered theme (Quiet here) shows first, and the fresh
+    // read replaces it in place (the same area, no frame of the app's look between).
+    await rememberTheme(page, QUIET_BYTES);
+    await page.reload();
+    await booted(page);
+    first = await firstFrame(page);
+    expect(first.wiki).toBe(QUIET);
+    await expect.poll(() => border(page)).toBe(BOLD);
+    expect(await frames(page)).not.toContainEqual(expect.objectContaining({ theme: '' }));
+    chain.step('A changed winner: the last-seen theme first, then the fresh one in place');
+
+    // A poisoned record (a theme under the contrast floor, tallies naming another winner): the
+    // same validator refuses it, so the first frame is the app's look, and the vote line and every
+    // gate read only the chain. Nothing is sent and no wallet is asked.
+    await rememberTheme(page, DIM_BYTES, true);
+    await page.reload();
+    await booted(page);
+    first = await firstFrame(page);
+    expect(first.theme).toBe('');
+    await expect.poll(() => border(page)).toBe(BOLD);
+    await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'chosen');
+    expect(await bar.locator('.efs-vote-line').innerText()).toBe(before);
+    expect(chain.walletCalls).toEqual([]);
+    chain.step('A poisoned record: refused by the validator, the vote line unchanged');
+
     // Plain view: off for this folder, at once, with nothing sent and no wallet asked.
     const wallet = chain.walletCalls.length;
     const sends = chain.rpcSends.length;
@@ -512,6 +642,11 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect(plainSwitch(page)).toBeChecked();
     await expect(area(page)).not.toHaveAttribute('data-efs-theme');
     await expect(bar.locator('.efs-vote-line')).toHaveAttribute('data-state', 'plain');
+    // Nor for a frame: Plain view keeps the theme last seen off too.
+    await firstFrame(page);
+    expect(await frames(page)).not.toContainEqual(
+      expect.objectContaining({ theme: expect.stringMatching(THEMED) }),
+    );
     chain.step('After a reload the folder is still plain');
 
     // And back.

@@ -27,6 +27,8 @@ export type PageRead =
       readonly phase: 'shown';
       readonly blocks: readonly Block[];
       readonly truncated: boolean;
+      /** Its text, for "last seen" (last-seen.ts). */
+      readonly text?: string;
     }
   /** Read, but not shown: not present, not verified text, too large, or unreadable now. */
   | { readonly target: string; readonly phase: 'not-shown' };

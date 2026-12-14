@@ -17,6 +17,7 @@ import type { OwnerScope } from '../../platform/scope.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../../ui/element.ts';
+import type { LastSeenPoll } from './last-seen.ts';
 import type { EfsFilesPoll } from './poll.ts';
 import { type SettingOutcome, sameOutcome } from './poll-model.ts';
 import { type PlacePoll, type PollDecides, SETTING_POLLS } from './polls.ts';
@@ -97,6 +98,7 @@ export class EfsFilesGovernance extends EfsElement {
     sources: { attribute: false },
     settings: { attribute: false },
     threads: { attribute: false },
+    onSeen: { attribute: false },
   };
   declare host: AppHost;
   /** The polls to show, in order (pollsAt's); empty: nothing to show. */
@@ -105,6 +107,11 @@ export class EfsFilesGovernance extends EfsElement {
   declare settings: SettingSinks | undefined;
   /** Where each poll's comment thread is read and planned (thread-source.ts). */
   declare threads: ThreadSourceLoader | undefined;
+  /**
+   * Told each poll's counts as read (its identity: pollIdentity), for "last seen" (last-seen.ts).
+   * Write-only: nothing here or in a vote reads it back.
+   */
+  declare onSeen: ((poll: string, seen: LastSeenPoll) => void) | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -169,6 +176,12 @@ export class EfsFilesGovernance extends EfsElement {
             .decides=${decides}
             .folder=${s.folder}
             .threads=${this.threads}
+            .onSeen=${
+              this.onSeen
+                ? (seen: LastSeenPoll) =>
+                    this.onSeen?.(pollIdentity(s.poll.file.subject, s.poll.author), seen)
+                : undefined
+            }
             data-decides=${decides ?? nothing}
             .onOutcome=${
               decides !== undefined

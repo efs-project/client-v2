@@ -638,7 +638,11 @@ export class EfsShell extends EfsElement {
     try {
       const entry = await app.load();
       if (generation !== this.#loadGeneration || scope.signal.aborted) return;
-      const mount = entry.mount(this.#hostFor(app), scope);
+      const host = this.#hostFor(app);
+      // What the app needs at its first paint (AppEntry.prepare): bounded by the app, never fatal.
+      await entry.prepare?.(host, scope.signal).catch((error: unknown) => console.error(error));
+      if (generation !== this.#loadGeneration || scope.signal.aborted) return;
+      const mount = entry.mount(host, scope);
       this.#slot.set({ status: 'ready', app, mount });
     } catch (error) {
       if (generation !== this.#loadGeneration) return;
@@ -990,6 +994,9 @@ export class EfsShell extends EfsElement {
     { equals: (a, b) => a?.account === b?.account && a?.chainId === b?.chainId },
   );
 
+  /** The remembered wallet is being reconnected (SavingHost.restoring). */
+  #restoring = computed(() => this.wallet.state.get().status === 'RESTORING');
+
   /** The count networks in effect, leaving out the chain in view (AppHost.countNetworks). */
   #countNetworks = computed(
     () => {
@@ -1007,6 +1014,7 @@ export class EfsShell extends EfsElement {
     return {
       availability: this.writer.availability,
       readingAccount: this.writer.readingAccount,
+      restoring: this.#restoring,
       crossContext: this.writer.crossContext,
       requestWallet: () => this.#requestWallet(),
       writer: () => this.writer.writer(),
