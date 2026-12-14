@@ -4,7 +4,8 @@
 // reads the network with no wallet, and contacts that network's RPC endpoints and, when a file
 // stored on IPFS, Arweave or Swarm is opened, the client's default public gateways (listed by name
 // in Settings, where a reader can change or remove them). Its shipped bytes
-// are the reproducible build's, unchanged; only the two data files are added.
+// are the reproducible build's, unchanged, less the local dev wallet's lazy chunk (DEV_ONLY); only
+// the two data files are added.
 //
 //   pnpm build
 //   pnpm site:bake --network humanode-testnet5 --deployment path/to/efs-deployment.json --out DIR
@@ -17,6 +18,14 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { SITE_ARGS, siteFilesFromArgs } from './network-site.ts';
+
+/**
+ * Build files a public copy leaves out: the lazy chunk of the local dev chain's wallet
+ * (platform/wallet/dev-accounts.ts). The app imports it only for a network whose config names
+ * devAccounts and whose RPCs are all on this computer (devAccountsOf); a baked config never names
+ * them, so nothing asks for it. Its entry stays in release.json, which is shipped unchanged.
+ */
+export const DEV_ONLY = /^assets\/dev-accounts-[^/]*\.js(\.map)?$/;
 
 /** Every file under `dir`, with its size. */
 function walk(dir: string): { path: string; size: number }[] {
@@ -38,13 +47,22 @@ export function bake(dist: string, out: string, files: ReadonlyMap<string, strin
       throw new Error(`refusing to write ${path} outside ${out} (nothing was written)`);
     return [target, text] as const;
   });
-  cpSync(dist, out, { recursive: true });
+  const dropped: string[] = [];
+  cpSync(dist, out, {
+    recursive: true,
+    filter: (source) => {
+      const path = relative(resolve(dist), resolve(source)).split('\\').join('/');
+      if (!DEV_ONLY.test(path)) return true;
+      dropped.push(path);
+      return false;
+    },
+  });
   for (const [target, text] of targets) {
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, text);
   }
   const all = walk(out);
-  return { files: all.length, bytes: all.reduce((n, f) => n + f.size, 0) };
+  return { files: all.length, bytes: all.reduce((n, f) => n + f.size, 0), dropped };
 }
 
 async function main(): Promise<void> {
@@ -66,6 +84,7 @@ async function main(): Promise<void> {
       chainId,
       files: size.files,
       bytes: size.bytes,
+      dropped: size.dropped,
     }),
   );
 }
