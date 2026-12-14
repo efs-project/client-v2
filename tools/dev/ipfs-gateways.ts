@@ -11,7 +11,8 @@
 // The engine always reads an external step back before it publishes it (tools/seed/engine.ts):
 // skipping is only this launcher's choice of which steps to hand it.
 import type { Seed, Step } from '../seed/content.ts';
-import { gatewayOrigins, type ReadBack } from '../seed/engine.ts';
+import { attemptsText, gatewayOrigins, type ReadBack, SeedStop } from '../seed/engine.ts';
+import { errorText } from './keep-up.ts';
 
 export const IPFS_GATEWAY_FLAG = '--ipfs-gateway';
 export const IPFS_GATEWAY_ENV = 'EFS_DEV_IPFS_GATEWAYS';
@@ -51,8 +52,10 @@ type ExternalStep = Extract<Step, { do: 'external' }>;
 
 /**
  * The pack the launcher seeds: its external steps only where the gateways serve their bytes now
- * (each read back), and a line for what it left out. With no gateway, every external step is left
- * out and one line says how many, and what the folder shows instead.
+ * (each read back ONCE: the answer is the launcher's for the whole run, whatever it is), and a line
+ * for what it left out, with what each location answered. A read that throws counts as a failed
+ * one. With no gateway, every external step is left out and one line says how many, and what the
+ * folder shows instead.
  */
 export async function chooseExternals(
   seed: Seed,
@@ -76,17 +79,52 @@ export async function chooseExternals(
     );
   } else
     for (const s of ext) {
-      const r = await readBack(s);
-      if (r.status === 'VERIFIED') continue;
+      let answer: string;
+      try {
+        const r = await readBack(s);
+        if (r.status === 'VERIFIED') continue;
+        answer = `${r.status}${attemptsText(r.attempts)}`;
+      } catch (error) {
+        answer = `the read failed: ${errorText(error)}`;
+      }
       drop.add(s.id);
       lines.push(
-        `IPFS ${what} ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${r.status}).`,
+        `IPFS ${what} ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${answer}).`,
       );
     }
   return {
     seed: { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) },
     lines,
   };
+}
+
+/**
+ * Runs a pack whose external steps the launcher has read back once (chooseExternals), at most
+ * twice: when the engine stops (a gateway that served a step to the launcher refuses it to the
+ * engine's own check or the planner's), every external step not yet done is left out, each named,
+ * and the rest of the pack is run once more. Never once per dropped step: each run of the engine
+ * reads the pack's external steps again (its checkExternals), so a loop would multiply the reads
+ * against a gateway that is already refusing them. A stop with no external step left to drop, or
+ * a second stop, is the pack's failure.
+ */
+export async function runLeavingOutExternals<R>(
+  seed: Seed,
+  run: (seed: Seed) => Promise<R>,
+  done: (id: string) => boolean,
+  say: (line: string) => void,
+): Promise<R> {
+  try {
+    return await run(seed);
+  } catch (error) {
+    if (!(error instanceof SeedStop)) throw error;
+    const left = seed.steps.filter((s): s is ExternalStep => s.do === 'external' && !done(s.id));
+    if (left.length === 0) throw error;
+    say(`IPFS read-back refused while seeding: ${error.message}`);
+    for (const s of left)
+      say(`IPFS file ${s.name} left out: not read back again this run; nothing was sent for it.`);
+    const drop = new Set(left.map((s) => s.id));
+    return await run({ ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) });
+  }
 }
 
 /** The largest text a file step carries on the ledger: content.ts's MAX_TEXT (16 KiB). */

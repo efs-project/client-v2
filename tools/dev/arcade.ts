@@ -18,16 +18,14 @@
 import { resolve } from 'node:path';
 
 import { curatorName, loadSeed } from '../seed/content.ts';
-import {
-  anvilFinality,
-  type CuratorSetup,
-  readBackThrough,
-  runSeed,
-  SeedStop,
-} from '../seed/engine.ts';
+import { anvilFinality, type CuratorSetup, readBackThrough, runSeed } from '../seed/engine.ts';
 import { memoryProgress } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
-import { chooseExternals, markdownOnLedgerWithoutGateway } from './ipfs-gateways.ts';
+import {
+  chooseExternals,
+  markdownOnLedgerWithoutGateway,
+  runLeavingOutExternals,
+} from './ipfs-gateways.ts';
 import type { Persona } from './personas.ts';
 
 /** The editors' display names: fictional by default. */
@@ -252,7 +250,7 @@ export async function seedPack(
     ),
   );
   for (const line of chosen.lines) ipfs.say(line);
-  let seed = chosen.seed;
+  const seed = chosen.seed;
   const progress = memoryProgress();
   const run = (s: typeof seed) =>
     runSeed({
@@ -278,19 +276,13 @@ export async function seedPack(
           }
         : {}),
     });
-  let outputs: Awaited<ReturnType<typeof run>>['outputs'];
-  for (;;) {
-    try {
-      outputs = (await run(seed)).outputs;
-      break;
-    } catch (e) {
-      // The engine stopped at an external step (its read-back failed there): leave it out, go on.
-      const next = seed.steps.find((s) => progress.get(s.id)?.state !== 'done');
-      if (!(e instanceof SeedStop) || next?.do !== 'external') throw e;
-      ipfs.say(`IPFS picture ${next.name} refused: ${e.message}`);
-      seed = { ...seed, steps: seed.steps.filter((s) => s.id !== next.id) };
-    }
-  }
+  // At most two runs, never one per refused file (runLeavingOutExternals).
+  const { outputs } = await runLeavingOutExternals(
+    seed,
+    run,
+    (id) => progress.get(id)?.state === 'done',
+    ipfs.say,
+  );
   const ids: Record<string, string> = {};
   for (const [id, o] of outputs) {
     if (o.kind === 'folder')
