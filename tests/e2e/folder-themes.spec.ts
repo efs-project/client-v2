@@ -167,8 +167,37 @@ const startPx = (page: Page, depth: number) =>
     (s) => s.querySelector(':scope > [slot="start"]')?.getBoundingClientRect().width ?? 0,
   );
 /**
+ * The layout has settled at this window width: the navigation is a column exactly when the window
+ * holds it (shell.ts NAVIGATION_ROOM_REM, 93 rem), and the first pane split is as wide in two
+ * animation frames running. After a resize the column comes in a frame or two later (wa-page's
+ * own view switch, then the panes measured again): until then the panes are laid out across the
+ * whole window, and every check below would pass on that passing layout.
+ */
+async function layoutSettled(page: Page, width: number): Promise<void> {
+  const column = width >= 93 * 16;
+  await expect(page.locator('wa-page.efs-page[data-nav-column]')).toHaveCount(column ? 1 : 0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<boolean>((done) => {
+            const w = () =>
+              document
+                .querySelector('efs-pane-host wa-split-panel.efs-split[data-depth="0"]')
+                ?.getBoundingClientRect().width;
+            const first = w();
+            requestAnimationFrame(() => requestAnimationFrame(() => done(w() === first)));
+          }),
+      ),
+    )
+    .toBe(true);
+}
+
+/**
  * How far a divider moves each way from where it is, in px, by keyboard (Home and End go as far
- * as its clamp lets them); then it is put back.
+ * as its clamp lets them); then it is put back. Measured on a settled layout only (layoutSettled):
+ * the position is a percentage of the split's width, so one taken before the navigation column
+ * came in puts the divider back about 64 px off at 1512 px.
  */
 async function travel(page: Page, depth: number): Promise<{ shrink: number; grow: number }> {
   const at = await startPx(page, depth);
@@ -391,6 +420,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // 0).
     for (const width of SWEEP) {
       await page.setViewportSize({ width, height: 900 });
+      await layoutSettled(page, width);
       await expect(host(page)).toBeVisible();
       await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
       await expect
@@ -416,6 +446,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     }
     // At 1512 px the tree beside the Wiki and Data, no tabs.
     await page.setViewportSize({ width: 1512, height: 900 });
+    await layoutSettled(page, 1512);
     await expect(page.locator('efs-pane-host wa-tab-group')).toHaveCount(0);
     // Each divider is named by what it sits between.
     await expect(
@@ -447,6 +478,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     await expect.poll(() => overflows(page)).toBe(false);
 
     await page.setViewportSize({ width: 1440, height: 900 });
+    await layoutSettled(page, 1440);
     await expect(page.locator('efs-pane-host .efs-pane[data-view="files"]')).toBeVisible();
     await expect.poll(() => wikiShare(page)).toBeGreaterThan(READING);
     const filesAt1440 = await entriesWidth(page);
@@ -507,6 +539,7 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
     // 1024 px: the three panes at their floors. The Wiki shows the folder still themed and
     // confined, with nothing scrolling sideways.
     await page.setViewportSize({ width: 1024, height: 768 });
+    await layoutSettled(page, 1024);
     await expect(host(page)).toBeVisible();
     await expect(area(page)).toHaveAttribute('data-efs-theme', THEMED);
     await expect.poll(() => overflows(page)).toBe(false);
