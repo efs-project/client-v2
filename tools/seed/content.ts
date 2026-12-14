@@ -20,7 +20,7 @@
 //     tag     { topic: [segments], targets: [<file step>…] }
 //     edit    { file: <file step>, text }      a new revision of the curator's own file
 //     adopt   { revision: <file or edit step> } use that revision as the curator's version
-//     poll    { in: <folder step>, name, question, choices: [{ label, target: <file or edit step> }…],
+//     poll    { in: <folder step>, name, question, choices: [{ label, target: <file, edit or external step> }…],
 //               gate: "test" | "biomapper", countedOn?: <chain id> }   a one-person-one-vote poll
 //               file (efs-poll/1, the SDK's Biomapper integration) counted by contracts-v2's
 //               GatedPoll; its bytes are made when it is planned (the counter, the gate and the
@@ -644,7 +644,7 @@ export function parseSeed(
           const x = (c ?? {}) as Record<string, unknown>;
           return {
             label: str(x.label, `${where}.choices[${j}].label`),
-            target: need(x.target, `${where}.choices[${j}].target`, ['file', 'edit']),
+            target: need(x.target, `${where}.choices[${j}].target`, ['file', 'edit', 'external']),
           };
         });
         if (s.gate !== 'test' && s.gate !== 'biomapper')
