@@ -76,6 +76,7 @@ import { renderMarkdown } from './markdown-view.ts';
 import { pathShown } from './navigation.ts';
 import { isMarkdown } from './preview-model.ts';
 import { publicLine } from './public-line.ts';
+import { guardNote, guardReason, saveRefused } from './save-guard-note.ts';
 import { authorLabel } from './who.ts';
 
 type EditPlanned = Extract<EditPlanResult, { status: 'PLANNED' }>;
@@ -955,6 +956,8 @@ export class EfsFileEditor extends EfsElement {
     const resplit = sent?.outcome.kind === 'resplit';
     const prepareAgain = sent?.outcome.kind === 'stale';
     const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
+    // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
+    const refused = saveRefused(this.host);
     return html`<wa-dialog
       class="efs-edit-review"
       label=${t('review.title')}
@@ -1089,6 +1092,7 @@ export class EfsFileEditor extends EfsElement {
               >`
             : nothing
         }
+        ${guardNote(refused, t)}
       </div>
       <wa-button
         slot="footer"
@@ -1116,6 +1120,7 @@ export class EfsFileEditor extends EfsElement {
               ?loading=${sending}
               .disabled=${live(
                 sending ||
+                  refused ||
                   !canSendAgain ||
                   tooLarge ||
                   this.#hold(sent?.sequenceId).hold !== undefined,
@@ -1136,7 +1141,7 @@ export class EfsFileEditor extends EfsElement {
                     : sent
                       ? 'saves.sendAgain'
                       : 'review.send',
-              )}</wa-button
+              )}${guardReason(refused, t)}</wa-button
             >`
       }
     </wa-dialog>`;

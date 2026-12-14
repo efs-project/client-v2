@@ -26,23 +26,68 @@ const connected = (chainId = 31337, o = option(), account = ACCOUNT): WalletStat
 const network = (chainId = 31337): NetworkState =>
   ({ status: 'CONFIGURED', network: { definition: { chainId } }, endpointLabel: 'x' }) as never;
 
-function setup({ sharedGateway = false } = {}) {
+function setup({ sharedGateway = false, locks = true } = {}) {
   const reader = state<ReaderState>({ status: 'OFF' });
   const wallet = state<WalletState>({ status: 'DISCONNECTED' });
   const net = state<NetworkState>(network());
+  const sent: string[] = [];
   const createWriter = vi.fn(async (_efs: unknown, config: { authorizer: unknown }) => ({
     account: ACCOUNT,
     config,
+    runSequence: async () => sent.push('runSequence'),
+    resume: async () => sent.push('resume'),
   }));
+  const journals: { crossContext: boolean }[] = [];
   const session = createWriterSession(reader, wallet, net, {
     loadActions: async () => ({ createWriter }) as never,
-    loadJournal: async () => ({ indexedDbJournal: () => ({ name: 'journal' }) }) as never,
+    loadJournal: async () =>
+      ({
+        indexedDbJournal: () => {
+          const j = { name: 'journal', crossContext: locks, close: () => {} };
+          journals.push(j);
+          return j;
+        },
+      }) as never,
     sharedGateway,
   });
-  return { reader, wallet, net, session, createWriter };
+  return { reader, wallet, net, session, createWriter, sent, journals };
 }
 
 describe('createWriterSession', () => {
+  it("says the journal's crossContext as soon as its module loads, never on a shared gateway", async () => {
+    const shared = setup();
+    const none = setup({ locks: false });
+    const gateway = setup({ sharedGateway: true });
+    await vi.waitFor(() => expect(shared.session.crossContext.get()).toBe(true));
+    await vi.waitFor(() => expect(none.session.crossContext.get()).toBe(false));
+    expect(gateway.session.crossContext.get()).toBeUndefined();
+    expect(gateway.journals).toEqual([]);
+  });
+
+  it('every writer it hands out refuses to send unless its own journal is crossContext', async () => {
+    const none = setup({ locks: false });
+    none.reader.set(verified);
+    none.wallet.set(connected(31337));
+    const writer = await none.session.writer();
+    await expect(writer?.runSequence([])).rejects.toMatchObject({ name: 'CrossContextRefusal' });
+    await expect(writer?.resume(`0x${'11'.repeat(32)}`)).rejects.toMatchObject({
+      name: 'CrossContextRefusal',
+    });
+    expect(none.sent).toEqual([]);
+    // The writer's journal is the one it was given, and the one the guard reads.
+    expect(none.createWriter.mock.calls[0]?.[1]).toMatchObject({
+      journal: { crossContext: false },
+    });
+
+    const shared = setup();
+    shared.reader.set(verified);
+    shared.wallet.set(connected(31337));
+    const ok = await shared.session.writer();
+    await ok?.runSequence([]);
+    await ok?.resume(`0x${'11'.repeat(32)}`);
+    expect(shared.sent).toEqual(['runSequence', 'resume']);
+  });
+
   it('is available only with a verified session, a connected wallet and the same chain', async () => {
     const { reader, wallet, net, session, createWriter } = setup();
     expect(session.availability.get()).toEqual({ status: 'NO_SESSION' });

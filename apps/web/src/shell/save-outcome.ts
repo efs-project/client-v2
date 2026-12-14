@@ -14,6 +14,7 @@
 import type { Hex, Reason } from '@efs/sdk';
 import type { SequenceProgress, WalletAnswerReason } from '@efs/sdk/actions';
 import type { MessageId } from '../ui/i18n.ts';
+import { isCrossContextRefusal } from './save-guard.ts';
 
 export type SaveOutcome =
   | { readonly kind: 'saved' }
@@ -122,6 +123,12 @@ export type SaveOutcome =
   | { readonly kind: 'busy' }
   /** This browser won't keep the save journal (e.g. some private modes): saving is off here. */
   | { readonly kind: 'no-journal' }
+  /**
+   * Not sent: the SDK's journal can't coordinate saves across this site's tabs here (no Web Locks,
+   * `crossContext: false`), so the save guard asked the wallet nothing (save-guard.ts). Nothing to
+   * press: it goes once the site is opened where it can.
+   */
+  | { readonly kind: 'no-cross-context' }
   | { readonly kind: 'abandoned' }
   /** Not sent, for a reason this version doesn't name. Never shown as success. */
   | { readonly kind: 'not-sent'; readonly code: string; readonly canRetry: boolean }
@@ -564,6 +571,7 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
   'fee-schedule': 'save.feeSchedule',
   busy: 'save.busy',
   'no-journal': 'save.noJournal',
+  'no-cross-context': 'save.noCrossContext',
   abandoned: 'save.abandoned',
   'not-sent': 'save.notSent',
   stalled: 'save.stalledRecent',
@@ -808,6 +816,12 @@ export type ThrownOutcome =
  * earlier parts on chain). Anything else, including errors that aren't SDK faults, may have sent.
  */
 export function thrownOutcome(error: unknown): ThrownOutcome {
+  // The save guard refused before the SDK was called: this call asked the wallet nothing.
+  if (isCrossContextRefusal(error)) {
+    return error.sequenceId
+      ? { kind: 'again', outcome: { kind: 'no-cross-context' }, sequenceId: error.sequenceId }
+      : { kind: 'again', outcome: { kind: 'no-cross-context' } };
+  }
   const noJournal = isFault(error, 'JOURNAL_UNAVAILABLE');
   const fault =
     error instanceof Error && error.name === 'EfsFault' ? (error as Error & ThrownSave) : undefined;
