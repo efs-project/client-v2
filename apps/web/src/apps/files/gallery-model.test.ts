@@ -431,9 +431,9 @@ describe('cardPicture: the demo convention (x.md shows x.<image>), same author o
   const card = row('botkiller.md', { target: { kind: 'file', subject: `0x${'55'.repeat(32)}` } });
   const art = row('botkiller.svg', { size: 300n });
 
-  it('a row the hidden or system filter leaves out asks for no tile, nor stands in for a card', () => {
+  it('a row the hidden or system filter leaves out asks for no tile of its own; its card still shows it', () => {
     // The listing's order: the filter first (out-of-the-way.ts sortOut), then tiles for what is
-    // drawn, with the drawn rows as the card context.
+    // drawn; a card's context is the whole read (its picture may be a system item behind it).
     const hiddenArt: PageFlags = {
       read: 'complete',
       flagsOf: (ref) =>
@@ -447,12 +447,14 @@ describe('cardPicture: the demo convention (x.md shows x.<image>), same author o
         name: r.name,
         picture: rowPicture(
           r,
-          { rows: shown, cards: true, thumbnail: galleryTile({ row: r, type: typeOf(r) }) },
+          { rows: [card, art], cards: true, thumbnail: galleryTile({ row: r, type: typeOf(r) }) },
           never,
         ),
       }));
     };
-    expect(drawn(SHOW_NONE)).toEqual([{ name: 'botkiller.md', picture: undefined }]);
+    const hidden = drawn(SHOW_NONE);
+    expect(hidden.map((d) => d.name)).toEqual(['botkiller.md']);
+    expect(hidden[0]?.picture?.image).toBe(art);
     // Revealed (the Show menu): drawn, dimmed by its row, and its picture asked for again.
     const shown = drawn({ hidden: true, system: false });
     expect(shown.map((d) => d.name)).toEqual(['botkiller.md', 'botkiller.svg']);

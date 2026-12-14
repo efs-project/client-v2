@@ -1824,10 +1824,12 @@ export class EfsFilesListing extends EfsElement {
       this.#reasons = new WeakMap();
       for (const p of out.shown) if (p.reasons.length > 0) this.#reasons.set(p.row, p.reasons);
       const shownLine = withOutOfTheWay(line, shownRows.length, out.left);
-      // The demo's card pictures: the Files View at a folder, as icons; from the drawn rows only,
-      // so a row the hidden or system filter left out is never read for a tile.
+      // The demo's card pictures: the Files View at a folder, as icons. Tiles are drawn only for
+      // the rows the hidden and system filter kept (a left-out row has no tile of its own), but a
+      // card's picture may be a left-out sibling of the same read: the demo marks the project
+      // pictures as system items so they sit behind their cards, not beside them.
       const pictures = {
-        rows: shownRows,
+        rows: s.rows,
         cards:
           view.id === FILES_VIEW.id &&
           view.layout === 'rows' &&
