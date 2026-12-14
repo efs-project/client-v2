@@ -1104,8 +1104,21 @@ audio.efs-preview-media {
   background: var(--wa-color-surface-lowered);
 }
 
-.efs-game-keys {
+/* The one caution that stays on the page: a file by someone outside the reader's view. An icon
+   as well as colour. */
+.efs-game-outside {
+  display: flex;
+  gap: var(--wa-space-xs);
+  align-items: baseline;
   margin: 0;
+  color: var(--wa-color-warning-on-quiet);
+}
+
+.efs-game-help-list {
+  display: grid;
+  gap: var(--wa-space-xs);
+  margin: 0;
+  padding-inline-start: var(--wa-space-m);
 }
 
 /* The file editor: the same face as the preview, as wide as the pane. */
