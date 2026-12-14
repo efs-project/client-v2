@@ -8,6 +8,7 @@ import { EfsFileVersions } from './file-versions.ts';
 import { EfsFolderPicker } from './folder-picker.ts';
 import { EfsFolderSave } from './folder-save.ts';
 import { EfsFilesFolderView } from './folder-view.ts';
+import { EfsFilesGalleryThumb } from './gallery-thumb.ts';
 import { EfsFilesGovernance } from './governance.ts';
 import { EfsFilesListing } from './listing.ts';
 import { EfsFilesOverview } from './overview.ts';
@@ -28,6 +29,9 @@ import { EfsFilesWord } from './word.ts';
 
 export function registerFilesElements(): void {
   if (!customElements.get('efs-files-view')) customElements.define('efs-files-view', EfsFilesView);
+  if (!customElements.get('efs-files-gallery-thumb')) {
+    customElements.define('efs-files-gallery-thumb', EfsFilesGalleryThumb);
+  }
   if (!customElements.get('efs-files-data-views')) {
     customElements.define('efs-files-data-views', EfsFilesDataViews);
   }

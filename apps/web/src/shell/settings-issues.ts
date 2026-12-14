@@ -27,6 +27,10 @@ const TOP: Readonly<Record<string, MessageId>> = {
   'network.selected': 'settings.network.select',
   content: 'settings.issue.place.content',
   'content.publisherLocations': 'settings.content.publisherLocations',
+  'content.listingPictures': 'settings.content.listingPictures',
+  'content.listingPictureMaxMB': 'settings.content.listingPictureMaxMB',
+  'content.listingSvgMaxKB': 'settings.content.listingSvgMaxKB',
+  'content.listingPictureMaxMegapixels': 'settings.content.listingPictureMaxMegapixels',
   'saving.bundle': 'settings.saving.bundle',
 };
 
