@@ -398,7 +398,16 @@ export interface AppHost {
     readonly maxBytes: number;
     readonly maxSvgBytes: number;
     readonly maxPixels: number;
+    /** Tile reads at once (Settings; TILE_DEFAULT_READS_AT_ONCE). */
+    readonly readsAtOnce: number;
   }>;
+  /** True while any vote is in hand (holdTiles): tiles start no new picture read then. */
+  readonly tilesHeld?: ReadonlySignal<boolean>;
+  /**
+   * A vote is being planned, reviewed or sent: tile pictures start no new read until the returned
+   * release is called (once; later calls do nothing). Reads already started run on.
+   */
+  holdTiles?(): () => void;
   /** Changes some of the Folder view's options, saved on this device only, never on chain. */
   setFolderView(change: FolderViewChange): Promise<'SAVED' | 'FAILED'>;
 }

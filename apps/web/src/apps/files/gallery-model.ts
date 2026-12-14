@@ -31,12 +31,14 @@ import { MEDIA_MAX_BYTES, SVG_MAX_BYTES, SVG_MIME } from './media.ts';
 import { classifyContent, type MediaSource, type PreviewReads } from './preview-model.ts';
 
 /**
- * Tile pictures read at once, across the whole pane. Each read is an openFile (and, past one
- * record, the content's records) on the person's own RPC; a folder of a few hundred images
- * scrolled quickly would otherwise start them all together and crowd out the reads the rest of
- * the page is waiting for. Raising it only changes how fast tiles fill in, never which ones do.
+ * The default for tile pictures read at once, across the whole pane (content.listingPictureReadsAtOnce
+ * in Settings; any whole number from 1). Each read is an openFile (and, past one record, the
+ * content's records) on the person's own RPC, which a public endpoint rate-limits and shares with
+ * everything else the page reads (a vote's review among them); a folder of a few hundred images
+ * scrolled quickly would otherwise start them all together and crowd out the reads the rest of the
+ * page is waiting for. Raising it only changes how fast tiles fill in, never which ones do.
  */
-export const GALLERY_READS_AT_ONCE = 2;
+export const TILE_DEFAULT_READS_AT_ONCE = 2;
 
 /**
  * The default for the most one tile fetches by itself, in source bytes (10 MiB, James
@@ -495,25 +497,37 @@ export async function readTile(
   }
 }
 
-/** Runs async work at most `limit` at a time, in the order asked. */
+/** Runs async work at most `limit` at a time, in the order asked, and none while held. */
 export interface Limiter {
   /**
-   * Runs `work` once a slot is free. If `signal` aborts while it waits, `work` never starts and
-   * this resolves to undefined.
+   * Runs `work` once a slot is free and the limiter isn't held. If `signal` aborts while it waits,
+   * `work` never starts and this resolves to undefined.
    */
   run<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T | undefined>;
+  /** The limit or the hold changed: start what may start now. */
+  wake(): void;
   /** Started and not finished (for tests). */
   readonly active: number;
   /** Waiting for a slot (for tests). */
   readonly waiting: number;
 }
 
-export function createLimiter(limit: number): Limiter {
-  if (!Number.isInteger(limit) || limit < 1) throw new Error('createLimiter: limit must be ≥ 1');
+/**
+ * `limit` is read at each start (a setting may change it; anything under 1 counts as 1). While
+ * `held()` is true nothing new starts: work already started runs on, the rest waits for `wake()`.
+ */
+export function createLimiter(
+  limit: number | (() => number),
+  held: () => boolean = () => false,
+): Limiter {
+  const max = () => {
+    const n = Math.floor(typeof limit === 'number' ? limit : limit());
+    return Number.isFinite(n) && n >= 1 ? n : 1;
+  };
   let active = 0;
   const queue: (() => void)[] = [];
   const next = () => {
-    while (active < limit && queue.length > 0) queue.shift()?.();
+    while (!held() && active < max() && queue.length > 0) queue.shift()?.();
   };
   return {
     get active() {
@@ -522,6 +536,7 @@ export function createLimiter(limit: number): Limiter {
     get waiting() {
       return queue.length;
     },
+    wake: next,
     run<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T | undefined> {
       return new Promise<T | undefined>((resolve, reject) => {
         const start = () => {

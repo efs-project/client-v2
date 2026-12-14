@@ -170,7 +170,11 @@ export class EfsSettingsPanel extends EfsElement {
   #pictureLimit(
     settings: UserSettings,
     readOnly: boolean,
-    key: 'listingPictureMaxMB' | 'listingSvgMaxKB' | 'listingPictureMaxMegapixels',
+    key:
+      | 'listingPictureMaxMB'
+      | 'listingSvgMaxKB'
+      | 'listingPictureMaxMegapixels'
+      | 'listingPictureReadsAtOnce',
     cls: string,
     label: string,
   ) {
@@ -186,7 +190,8 @@ export class EfsSettingsPanel extends EfsElement {
       @change=${(event: Event) => {
         const input = event.target as HTMLInputElement;
         const value = Number(input.value);
-        if (!Number.isFinite(value) || value <= 0) {
+        const whole = key === 'listingPictureReadsAtOnce';
+        if (!Number.isFinite(value) || value <= 0 || (whole && !Number.isInteger(value))) {
           input.value = String(settings.content[key]);
           return;
         }
@@ -391,7 +396,8 @@ export class EfsSettingsPanel extends EfsElement {
             <p>${t('settings.content.listingPicturesHint')}</p>
             <p>${t('settings.content.listingPictureMaxMBHint')}</p>
             <p>${t('settings.content.listingSvgMaxKBHint')}</p>
-            <p>${t('settings.content.listingPictureMaxMegapixelsHint')}</p>`,
+            <p>${t('settings.content.listingPictureMaxMegapixelsHint')}</p>
+            <p>${t('settings.content.listingPictureReadsAtOnceHint')}</p>`,
         )}
       </div>
       ${
@@ -456,6 +462,7 @@ export class EfsSettingsPanel extends EfsElement {
         ${this.#pictureLimit(settings, readOnly, 'listingPictureMaxMB', 'efs-listing-picture-max', t('settings.content.listingPictureMaxMB'))}
         ${this.#pictureLimit(settings, readOnly, 'listingSvgMaxKB', 'efs-listing-svg-max', t('settings.content.listingSvgMaxKB'))}
         ${this.#pictureLimit(settings, readOnly, 'listingPictureMaxMegapixels', 'efs-listing-picture-pixels', t('settings.content.listingPictureMaxMegapixels'))}
+        ${this.#pictureLimit(settings, readOnly, 'listingPictureReadsAtOnce', 'efs-listing-picture-reads', t('settings.content.listingPictureReadsAtOnce'))}
       </div>
       <div class="wa-stack wa-gap-2xs">
         <wa-switch

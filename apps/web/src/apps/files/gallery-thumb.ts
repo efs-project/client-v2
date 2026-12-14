@@ -4,7 +4,8 @@
 //
 // - Reads nothing until the tile nears the viewport (IntersectionObserver), then once, through
 //   the listing's shared tile reads (one read per revision across the Files View's icons and the
-//   Media View, at most GALLERY_READS_AT_ONCE at a time).
+//   Media View, at most content.listingPictureReadsAtOnce at a time (Settings), and none starting
+//   while a vote is being planned, reviewed or sent).
 // - What it reads is the exact revision the listing selected (`request`): a new revision, another
 //   reader or deployment (`efs`), or no request (the media gate, a size over the ceiling) starts
 //   over, and a result that arrives for a request no longer current is dropped.
