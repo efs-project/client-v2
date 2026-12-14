@@ -44,6 +44,7 @@ import {
   holdLastPage,
   type PageRead,
   pageToRead,
+  placeUnread,
 } from './front-page.ts';
 import { type PlaceOutcome, pollIdentity } from './governance.ts';
 import type { LookState } from './look.ts';
@@ -403,8 +404,7 @@ export class EfsFilesWiki extends EfsElement {
     if (!s) {
       // Always there at a place (James, 2026-12-12): where its read failed, one quiet line says
       // why. While the place is still read: nothing yet (no line a moment before the page).
-      const shown = this.shown.get();
-      const why = shown && shown.phase !== 'page' ? t('files.wiki.unread') : undefined;
+      const why = placeUnread(this.shown.get()) ? t('files.wiki.unread') : undefined;
       return why ? html`<p class="efs-quiet efs-wiki-why" role="status">${why}</p>` : nothing;
     }
     if (!wikiRow(s.rows)) {
