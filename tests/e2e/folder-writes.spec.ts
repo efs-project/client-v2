@@ -85,12 +85,16 @@ test('New folder: bad names are refused as typed; then name, review, one send, a
       /\/projects\W+becomes a folder in\W+\/\W+and you show it there/,
     );
     await expect(dialog(page)).toContainText('One approval in your wallet.');
-    // Before the wallet is asked: one line in the review's region says what becomes public.
+    // Before the wallet is asked: one line in the review's region says it is public and
+    // permanent; what becomes public is behind that line's help.
     const disclosure = dialog(page).locator('[role="region"] p.efs-review-public');
     await expect(disclosure).toHaveText(
       /^Public and permanent: anyone can see this folder's name and your address, and others can keep copies after a removal\.$/,
     );
-    await expect(disclosure).toBeInViewport();
+    await expect(dialog(page).locator('[role="region"] .efs-review-public-short')).toHaveText(
+      'Public and permanent.',
+    );
+    await expect(dialog(page).locator('[role="region"] .efs-review-public-short')).toBeInViewport();
     expect(sendRequests(chain)).toHaveLength(0);
     await dialogsAtRest(page);
     const axe = await new AxeBuilder({ page })
