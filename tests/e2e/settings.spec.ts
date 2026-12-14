@@ -194,14 +194,9 @@ test('settings export, reset and import round-trip', async ({ page }) => {
   await expect(rpcList(page)).toContainText('Socket');
 });
 
-test('Forget what this browser remembers deletes the last-seen store, and nothing else', async ({
-  page,
-}) => {
-  await serveConfig(page);
-  await page.goto('./');
-  await booted(page);
-  // A store as the app writes it on a first visit (apps/files/last-seen-db.ts).
-  await page.evaluate(
+/** Makes the last-seen store as the app does on a first visit (apps/files/last-seen-db.ts). */
+const makeLastSeen = (page: Page) =>
+  page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('efs-last-seen', 1);
@@ -213,16 +208,44 @@ test('Forget what this browser remembers deletes the last-seen store, and nothin
         open.onerror = () => reject(open.error);
       }),
   );
-  const names = () =>
-    page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).sort());
-  expect(await names()).toContain('efs-last-seen');
-  const others = (await names()).filter((n) => n !== 'efs-last-seen');
+const databases = (page: Page) =>
+  page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name ?? '').sort());
+
+test('Forget what this browser remembers deletes the last-seen store, and nothing else', async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await page.goto('./');
+  await booted(page);
+  await makeLastSeen(page);
+  expect(await databases(page)).toContain('efs-last-seen');
+  const others = (await databases(page)).filter((n) => n !== 'efs-last-seen');
   await openSettings(page);
   await press(page.getByRole('button', { name: 'Forget what this browser remembers' }));
+  await expect(page.locator('efs-settings-panel')).toContainText('Forgotten.');
+  await expect.poll(() => databases(page)).toEqual(others);
+});
+
+test('Reset all settings also forgets what this browser remembers', async ({ page }) => {
+  await serveConfig(page);
+  await page.goto('./');
+  await booted(page);
+  await makeLastSeen(page);
+  await openSettings(page);
+  await addEndpoint(page, 'wss://node.example.org/ws', 'Socket');
+  await press(page.getByRole('button', { name: 'Reset all settings' }));
   await expect(page.locator('efs-settings-panel')).toContainText(
-    'Forgotten. Places will load from the network next time.',
+    /what this browser remembers is forgotten/,
   );
-  await expect.poll(names).toEqual(others);
+  // Cancel forgets nothing.
+  await press(page.getByRole('button', { name: 'Cancel' }));
+  expect(await databases(page)).toContain('efs-last-seen');
+  await press(page.getByRole('button', { name: 'Reset all settings' }));
+  await press(page.getByRole('button', { name: 'Reset everything' }));
+  await expect(rpcList(page).locator('li')).toHaveCount(1);
+  await expect.poll(() => databases(page)).not.toContain('efs-last-seen');
+  // The settings themselves are still kept where they always are.
+  expect(await databases(page)).toContain('efs-client');
 });
 
 test("an imported file says every part it won't keep, where and why, before anything is replaced", async ({
