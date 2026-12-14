@@ -29,10 +29,21 @@ export function help(
   content: unknown,
   placement?: HelpPlacement,
 ): TemplateResult {
+  return helpNamed(id, t('help.about', { thing: about }), content, placement);
+}
+
+/**
+ * The same help, for a caller whose button already has its whole name in the catalog (the HTML
+ * file player's "About running files"): `name` is the button's accessible name as given.
+ */
+export function helpNamed(
+  id: string,
+  name: string,
+  content: unknown,
+  placement?: HelpPlacement,
+): TemplateResult {
   return html`<wa-button id=${id} size="s" appearance="plain" class="efs-help"
-      >${appIcon('circle-question')}<span class="wa-visually-hidden"
-        >${t('help.about', { thing: about })}</span
-      ></wa-button
+      >${appIcon('circle-question')}<span class="wa-visually-hidden">${name}</span></wa-button
     ><wa-popover for=${id} placement=${placement ?? nothing} class="efs-help-popover"
       ><div class="efs-help-body">${content}</div></wa-popover
     >`;
