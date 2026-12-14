@@ -10,6 +10,7 @@ import {
   LEDGER_TEXT_MAX,
   markdownOnLedgerWithoutGateway,
   runLeavingOutExternals,
+  wholeShelves,
 } from './ipfs-gateways.ts';
 
 const jpeg = (n: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, n]);
@@ -127,7 +128,11 @@ describe('which IPFS pictures the launcher seeds', () => {
 
   it('a pack with no external step is handed over as it is', async () => {
     const plain = { ...seed, steps: seed.steps.filter((s) => s.do !== 'external') };
-    expect(await chooseExternals(plain, [], vi.fn())).toEqual({ seed: plain, lines: [] });
+    expect(await chooseExternals(plain, [], vi.fn())).toEqual({
+      seed: plain,
+      lines: [],
+      refused: new Set(),
+    });
   });
 });
 
@@ -265,5 +270,95 @@ describe('the starter shelf on a local chain with no gateway: Markdown on the le
   it('then leaves the pictures to chooseExternals, which says "files" when a pack mixes types', async () => {
     const { lines } = await chooseExternals(shelf, [], vi.fn());
     expect(lines[0]).toMatch(/^3 IPFS files skipped/);
+  });
+});
+
+describe('a shelf goes in whole or not at all (client lead 2026-12-14)', () => {
+  const page = (n: string) => new TextEncoder().encode(`# ${n}\n`);
+  const bytes: Record<string, Uint8Array> = {
+    'h1.md': page('h1'),
+    'h2.md': page('h2'),
+    'c1.md': page('c1'),
+  };
+  const ext = (id: string, shelf: string, file: string) => ({
+    id,
+    by: 'a',
+    do: 'external',
+    in: shelf,
+    name: file,
+    mediaType: 'text/markdown',
+    file,
+    locator: `ipfs://${cidOf(bytes[file] as Uint8Array)}`,
+  });
+  const pack = parseSeed(
+    {
+      schema: 'efs-seed/1',
+      curators: { a: { name: 'One' }, b: { name: 'Two' } },
+      steps: [
+        { id: 'h', by: 'a', do: 'path', words: ['history'] },
+        ext('h1', 'h', 'h1.md'),
+        ext('h2', 'h', 'h2.md'),
+        { id: 'c', by: 'a', do: 'path', words: ['cypherpunk'] },
+        ext('c1', 'c', 'c1.md'),
+        { id: 'h-mark', by: 'a', do: 'mark', words: ['history'] },
+        { id: 'c-mark', by: 'a', do: 'mark', words: ['cypherpunk'] },
+      ],
+    },
+    (f) => Buffer.from(bytes[f] as Uint8Array).toString('base64'),
+  );
+  const without = (...ids: string[]) => ({
+    ...pack,
+    steps: pack.steps.filter((s) => !ids.includes(s.id)),
+  });
+  const ids = (s: Seed) => s.steps.map((x) => x.id);
+
+  it('a shelf one stray file of which a gateway served is left out whole, its mark too', async () => {
+    const readBack = vi.fn(async (s: { id: string }) => ({
+      status: s.id === 'h2' ? 'UNAVAILABLE' : 'VERIFIED',
+    }));
+    const chosen = await chooseExternals(pack, ['https://a.example'], readBack);
+    expect([...chosen.refused]).toEqual(['h2']);
+    const { seed: out, lines } = wholeShelves(pack, chosen.seed, chosen.refused);
+    expect(ids(out)).toEqual(['c', 'c1', 'c-mark']);
+    expect(lines).toEqual([
+      'Shelf /history/ left out whole: the gateways did not serve 1 of its 2 files, and a shelf goes in whole or not at all.',
+    ]);
+  });
+
+  it('a shelf none of whose files is here makes no folder and no mark', () => {
+    const { seed: out, lines } = wholeShelves(pack, without('h1', 'h2'), new Set());
+    expect(ids(out)).toEqual(['c', 'c1', 'c-mark']);
+    expect(lines).toEqual([
+      'Shelf /history/ left out: none of its 2 files is here; no folder or mark made for it.',
+    ]);
+  });
+
+  it('every file served: nothing changes, nothing said', () => {
+    expect(wholeShelves(pack, pack, new Set())).toEqual({ seed: pack, lines: [] });
+  });
+
+  it('a file left out with no gateway at all (the local fallback) leaves the rest of its shelf', () => {
+    const { seed: out, lines } = wholeShelves(pack, without('h2'), new Set());
+    expect(ids(out)).toEqual(['h', 'h1', 'c', 'c1', 'h-mark', 'c-mark']);
+    expect(lines).toEqual([]);
+  });
+
+  it('a refusal mid-run leaves the refused file’s shelf out whole on the second run (whole: true)', async () => {
+    const runs: string[][] = [];
+    const run = vi.fn(async (s: Seed) => {
+      runs.push(ids(s));
+      if (runs.length === 1) throw new SeedStop('h2 refused');
+      return 'ok';
+    });
+    const said: string[] = [];
+    await runLeavingOutExternals(
+      pack,
+      run,
+      (id) => id === 'h' || id === 'h1' || id === 'c' || id === 'c1',
+      (l) => said.push(l),
+      true,
+    );
+    expect(runs[1]).toEqual(['c', 'c1', 'c-mark']);
+    expect(said.at(-1)).toMatch(/^Shelf \/history\/ left out whole/);
   });
 });

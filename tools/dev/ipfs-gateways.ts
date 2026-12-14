@@ -61,9 +61,15 @@ export async function chooseExternals(
   seed: Seed,
   origins: readonly string[],
   readBack: ReadBack,
-): Promise<{ readonly seed: Seed; readonly lines: readonly string[] }> {
+): Promise<{
+  readonly seed: Seed;
+  readonly lines: readonly string[];
+  /** The external steps a gateway was asked for and did not serve (not those with no gateway). */
+  readonly refused: ReadonlySet<string>;
+}> {
   const ext = seed.steps.filter((s): s is ExternalStep => s.do === 'external');
-  if (ext.length === 0) return { seed, lines: [] };
+  const refused = new Set<string>();
+  if (ext.length === 0) return { seed, lines: [], refused };
   const lines: string[] = [];
   const drop = new Set<string>();
   // Pictures say "pictures" (the gallery's lines); a pack with other files says "files".
@@ -88,6 +94,7 @@ export async function chooseExternals(
         answer = `the read failed: ${errorText(error)}`;
       }
       drop.add(s.id);
+      refused.add(s.id);
       lines.push(
         `IPFS ${what} ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${answer}).`,
       );
@@ -95,7 +102,52 @@ export async function chooseExternals(
   return {
     seed: { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) },
     lines,
+    refused,
   };
+}
+
+/** The steps a shelf (a path step) holds directly: what is put in it. */
+const inShelf = (s: Step, shelf: string) =>
+  (s.do === 'file' || s.do === 'external' || s.do === 'link' || s.do === 'poll') && s.in === shelf;
+
+/**
+ * A shelf goes in whole or not at all (client lead 2026-12-14). A shelf is a path step of
+ * `original` that holds files. It is left out, with every step in it, its marks and the votes in
+ * its polls, when none of its files is left in `seed` (no empty folder, no mark for one), or when a
+ * gateway refused any of its files (`refused`): a folder is never made for the few that a public
+ * gateway happened to serve. One line says which shelf, and why. Files left out for having no
+ * gateway at all (the local fallback, markdownOnLedgerWithoutGateway) leave the rest standing.
+ */
+export function wholeShelves(
+  original: Seed,
+  seed: Seed,
+  refused: ReadonlySet<string>,
+): { readonly seed: Seed; readonly lines: readonly string[] } {
+  const here = new Set(seed.steps.map((s) => s.id));
+  const gone = new Set<string>();
+  const lines: string[] = [];
+  for (const shelf of original.steps) {
+    if (shelf.do !== 'path' || !here.has(shelf.id)) continue;
+    const held = original.steps.filter((s) => inShelf(s, shelf.id) && s.do !== 'poll');
+    if (held.length === 0) continue;
+    const kept = held.filter((s) => here.has(s.id));
+    const turnedAway = held.filter((s) => refused.has(s.id));
+    if (kept.length > 0 && turnedAway.length === 0) continue;
+    const where = `/${shelf.words.join('/')}/`;
+    lines.push(
+      kept.length === 0
+        ? `Shelf ${where} left out: none of its ${held.length} files is here; no folder or mark made for it.`
+        : `Shelf ${where} left out whole: the gateways did not serve ${turnedAway.length} of its ${held.length} files, and a shelf goes in whole or not at all.`,
+    );
+    gone.add(shelf.id);
+    for (const s of seed.steps) {
+      if (inShelf(s, shelf.id)) gone.add(s.id);
+      if (s.do === 'mark' && s.words.join('/') === shelf.words.join('/')) gone.add(s.id);
+    }
+  }
+  for (const s of seed.steps) if (s.do === 'vote' && gone.has(s.poll)) gone.add(s.id);
+  if (gone.size === 0) return { seed, lines };
+  return { seed: { ...seed, steps: seed.steps.filter((s) => !gone.has(s.id)) }, lines };
 }
 
 /**
@@ -112,6 +164,8 @@ export async function runLeavingOutExternals<R>(
   run: (seed: Seed) => Promise<R>,
   done: (id: string) => boolean,
   say: (line: string) => void,
+  /** Leave a shelf out whole when any file in it is left out here (wholeShelves). */
+  whole = false,
 ): Promise<R> {
   try {
     return await run(seed);
@@ -123,7 +177,10 @@ export async function runLeavingOutExternals<R>(
     for (const s of left)
       say(`IPFS file ${s.name} left out: not read back again this run; nothing was sent for it.`);
     const drop = new Set(left.map((s) => s.id));
-    return await run({ ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) });
+    const rest = { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) };
+    const kept = whole ? wholeShelves(seed, rest, drop) : { seed: rest, lines: [] };
+    for (const line of kept.lines) say(line);
+    return await run(kept.seed);
   }
 }
 

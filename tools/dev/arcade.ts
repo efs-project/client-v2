@@ -25,6 +25,7 @@ import {
   chooseExternals,
   markdownOnLedgerWithoutGateway,
   runLeavingOutExternals,
+  wholeShelves,
 } from './ipfs-gateways.ts';
 import type { Persona } from './personas.ts';
 
@@ -187,7 +188,14 @@ export async function seedPack(
    * With no gateway, put the pack's external Markdown of up to 16 KiB on the ledger instead
    * (markdownOnLedgerWithoutGateway): a launcher choice on these local chains only.
    */
-  opts: { readonly markdownOnLedger?: boolean } = {},
+  opts: {
+    readonly markdownOnLedger?: boolean;
+    /**
+     * Each path the pack fills goes in whole or not at all (wholeShelves): the starter packs'
+     * shelves. Off for the library and its gallery, which keep what the gateways serve.
+     */
+    readonly wholeShelves?: boolean;
+  } = {},
 ): Promise<Record<string, string>> {
   const [{ POLL_ARTIFACTS }, { memoryJournal }, { loadWordFold, createEfs }, { checkRetrieval }] =
     await Promise.all([
@@ -229,7 +237,8 @@ export async function seedPack(
       wallet,
     };
   };
-  let loaded = loadSeed(dir, names);
+  const original = loadSeed(dir, names);
+  let loaded = original;
   if (opts.markdownOnLedger) {
     const moved = markdownOnLedgerWithoutGateway(loaded, ipfs.gateways);
     for (const line of moved.lines) ipfs.say(line);
@@ -250,7 +259,12 @@ export async function seedPack(
     ),
   );
   for (const line of chosen.lines) ipfs.say(line);
-  const seed = chosen.seed;
+  // A shelf goes in whole or not at all: none of its files here, or any refused by a gateway.
+  const whole = opts.wholeShelves
+    ? wholeShelves(original, chosen.seed, chosen.refused)
+    : { seed: chosen.seed, lines: [] };
+  for (const line of whole.lines) ipfs.say(line);
+  const seed = whole.seed;
   const progress = memoryProgress();
   const run = (s: typeof seed) =>
     runSeed({
@@ -282,6 +296,7 @@ export async function seedPack(
     run,
     (id) => progress.get(id)?.state === 'done',
     ipfs.say,
+    opts.wholeShelves ?? false,
   );
   const ids: Record<string, string> = {};
   for (const [id, o] of outputs) {
