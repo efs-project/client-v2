@@ -3,10 +3,15 @@
 // fixtures in tests/e2e/fixtures/games/ (their licences in SOURCES there), written through the
 // SDK's own planners by anvil account #0, as a wallet would send them.
 //
-// - /Games/snake.html: a real catalog game (CC0), to see one play.
-// - /Games/sandbox-probe.html: a probe that tries every way out of the sandbox and shows each
+// - /games/snake.html: a real catalog game (CC0), to see one play.
+// - /games/sandbox-probe.html: a probe that tries every way out of the sandbox and shows each
 //   result (wallet, EIP-6963, storage, network, popups, leaving its frame). James opens it once in
 //   his own browser with his wallet installed: the one check no automated test can make.
+//
+// With --starter-games the shared /games/ is the starter pack's (its Snake among them), so this
+// seeds no second Snake and no folder beside it: the probe goes in anvil #0's own home folder,
+// out of the shared tree, reached by its printed link (gamesPlan). The folder is always lower-case
+// games, so the two can never differ by case.
 
 import { readFileSync } from 'node:fs';
 import { anvilWallet, rpcTo } from './demo.ts';
@@ -18,9 +23,23 @@ interface Chain {
 }
 
 export interface GameLinks {
+  /** Where the probe is: /games/, or anvil #0's home folder beside the starter pack. */
   readonly folder: string;
-  readonly snake: string;
+  /** Snake, unless the starter pack's is there. */
+  readonly snake?: string;
   readonly probe: string;
+  /** The starter pack holds /games/: the probe alone, in anvil #0's home. */
+  readonly besidePack: boolean;
+}
+
+/** What --games seeds: with the starter pack, the probe alone in anvil #0's home; else both. */
+export function gamesPlan(starterGames: boolean): {
+  readonly folder: 'home' | 'games';
+  readonly files: readonly string[];
+} {
+  return starterGames
+    ? { folder: 'home', files: ['sandbox-probe.html'] }
+    : { folder: 'games', files: ['snake.html', 'sandbox-probe.html'] };
 }
 
 const FIXTURES = new URL('../../tests/e2e/fixtures/games/', import.meta.url);
@@ -30,11 +49,14 @@ type Planned = { readonly status: string; readonly parts?: unknown; readonly rev
 export async function seedGames(
   chain: Chain,
   uiRoute: (link: string) => string,
+  starterGames = false,
 ): Promise<GameLinks> {
-  const [{ createEfs, link }, { createWriter, memoryJournal }, files] = await Promise.all([
+  const plan = gamesPlan(starterGames);
+  const [{ createEfs, link }, { createWriter, memoryJournal }, files, tags] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/actions'),
     import('@efs/sdk/files'),
+    import('@efs/sdk/tags'),
   ]);
   const account = chain.accounts.unlocked[0]?.toLowerCase();
   if (!account) throw new Error('no anvil account #0');
@@ -57,12 +79,12 @@ export async function seedGames(
     if (done.state !== 'COMPLETE') throw new Error(`games: ${step} ended ${done.state}`);
     return plan.review as R;
   };
-  const folder = (
-    await save<{ created: import('@efs/sdk/files').FolderRef }>(
-      'folder Games',
-      await files.planCreateFolder(efs, writer, { folder: { kind: 'root' }, name: 'Games', lens }),
-    )
-  ).created;
+  // The shared path /games/ (as the starter pack's), never a folder of anvil #0's named like it:
+  // a folder made at the root is its maker's entry there, while /games/ opens the shared path.
+  const folder: import('@efs/sdk/files').ParentRef =
+    plan.folder === 'home'
+      ? { kind: 'home', address: account as never }
+      : { kind: 'path', words: ['games'] };
   const game = async (name: string) =>
     (
       await save<{ file: import('@efs/sdk/files').FileRef }>(
@@ -76,23 +98,33 @@ export async function seedGames(
         }),
       )
     ).file;
-  const snake = await game('snake.html');
+  const snake = plan.files.includes('snake.html') ? await game('snake.html') : undefined;
   const probe = await game('sandbox-probe.html');
+  // /games/ shown in the root's list, as it was: anvil #0's mark (the SDK's planNewFolder).
+  if (plan.folder === 'games')
+    await save('mark games', await tags.planNewFolder(efs, writer, { path: ['games'] }));
   const route = (target: Parameters<typeof link>[0]) => uiRoute(link(target));
   return {
-    folder: route({ kind: 'object', subject: folder.directory as never }),
-    snake: route({ kind: 'object', subject: snake.subject as never }),
+    folder:
+      folder.kind === 'home'
+        ? route({ kind: 'home', address: account as never, names: [] })
+        : uiRoute('games/'),
+    ...(snake ? { snake: route({ kind: 'object', subject: snake.subject as never }) } : {}),
     probe: route({ kind: 'object', subject: probe.subject as never }),
+    besidePack: plan.folder === 'home',
   };
 }
 
 /** What `--games` seeded, and what to try. */
 export function gamesText(links: GameLinks): string {
+  const where = links.besidePack
+    ? `The sandbox probe is in anvil #0's home folder, out of the shared tree (local chain only;
+/games/ is the starter pack's, its Snake included):`
+    : 'Two HTML games are in /games/ (local chain only):';
   return `
-Two HTML games are in /Games/ (local chain only):
+${where}
 
-  Snake:          ${links.snake}
-  Sandbox probe:  ${links.probe}
+${links.snake ? `  Snake:          ${links.snake}\n` : ''}  Sandbox probe:  ${links.probe}
 
 Each starts when its Preview opens (or waits for Play under reduced motion), sandboxed in its
 own opaque origin, framed from this page's own address as the public site does. Stop and the help

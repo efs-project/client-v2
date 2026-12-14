@@ -248,7 +248,7 @@ async function start(
   demo: 'none' | 'demo' | 'arcade' | 'humanode' = 'none',
   names: ArcadeNames = DEFAULT_NAMES,
   twoChains = false,
-  /** --games: two HTML games in /Games/ for the game player (games.ts). */
+  /** --games: two HTML games in /games/ for the game player (games.ts); the probe alone beside --starter-games. */
   games = false,
 ): Promise<void> {
   // Checked before anything starts: a bad --ipfs-gateway starts nothing.
@@ -502,9 +502,17 @@ async function start(
   }
 
   if (games) {
-    console.log('Seeding two HTML games: Snake and the sandbox probe…');
+    console.log(
+      process.argv.includes(STARTER_GAMES_FLAG)
+        ? "Seeding the sandbox probe in anvil #0's home (/games/ is the starter pack's)…"
+        : 'Seeding two HTML games at /games/: Snake and the sandbox probe…',
+    );
     try {
-      gameLinks = await seedGames(chain, (l) => `${uiUrl}#${id.chainId}/${l}`);
+      gameLinks = await seedGames(
+        chain,
+        (l) => `${uiUrl}#${id.chainId}/${l}`,
+        process.argv.includes(STARTER_GAMES_FLAG),
+      );
     } catch (error) {
       leaveOut('The games', error);
     }
