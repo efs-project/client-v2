@@ -173,6 +173,24 @@ describe('network site', () => {
       error:
         'The client would not take this config: --isolated-copy: delivery.isolatedCopy (invalidValue).',
     });
+    // The game player's origin: https, or http on this computer; never the site's own.
+    const player = 'https://play.efs.example';
+    expect(delivered({ delivery: { stableOrigin: origin, playerOrigin: player } })).toEqual({
+      raw: { stableOrigin: origin, playerOrigin: player },
+      read: { stableOrigin: origin, playerOrigin: player },
+    });
+    expect(delivered({ delivery: { playerOrigin: 'http://localhost:5173' } }).read).toEqual({
+      playerOrigin: 'http://localhost:5173',
+    });
+    for (const bad of ['http://play.efs.example', `${player}/player.html`, 'http://[::1]:5173']) {
+      expect(siteFiles(sepolia(doc, { delivery: { playerOrigin: bad } }))).toEqual({
+        error:
+          'The client would not take this config: --player-origin: delivery.playerOrigin (invalidValue).',
+      });
+    }
+    expect(
+      siteFiles(sepolia(doc, { delivery: { stableOrigin: origin, playerOrigin: origin } })),
+    ).toMatchObject({ error: expect.stringContaining("--player-origin is the site's own origin") });
     // With neither, the config's bytes are exactly as before: no delivery block.
     const before = configText({});
     expect(before).not.toContain('delivery');

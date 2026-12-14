@@ -8,10 +8,12 @@
 //     [--currency "Name:SYMBOL"] [--testnet] [--finality-minutes N] --deployment path/to/efs-deployment.json
 //     [--count-network humanode-mainnet | --count-id <id> --count-chain-id <n> --count-label <name> --count-rpc <url>…]
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { biomapperChain } from '@efs/sdk/integrations/biomapper';
 import { isLoopbackHost, readConfig } from '../../apps/web/src/platform/settings/model.ts';
 import { assertLocalOnlyChainId } from '../dev/count-chain.ts';
+import { playerOverlay } from './player-frame.ts';
 import { serveStatic } from './static-serve.ts';
 
 /** A known network's fields, as SiteOptions takes them. */
@@ -139,10 +141,16 @@ export interface SiteOptions {
   /**
    * How this copy is delivered (`delivery` in efs.config.json, settings/model.ts readDelivery):
    * `stableOrigin`, the bare origin the app is meant to run from; `isolatedCopy`, a writable copy
-   * on its own origin, which a read-only copy (a shared gateway) points to for saving. Each is
-   * written only when given; the client checks both.
+   * on its own origin, which a read-only copy (a shared gateway) points to for saving;
+   * `playerOrigin`, another name for this site that the HTML game player is framed from (the page's
+   * frame-src then names it: player-frame.ts). Each is written only when given; the client checks
+   * all three.
    */
-  readonly delivery?: { readonly stableOrigin?: string; readonly isolatedCopy?: string };
+  readonly delivery?: {
+    readonly stableOrigin?: string;
+    readonly isolatedCopy?: string;
+    readonly playerOrigin?: string;
+  };
 }
 
 /** The flag each field the bake writes from comes from, to name it beside the client's reason. */
@@ -153,6 +161,7 @@ const FLAGS: Readonly<Record<string, string>> = {
   'countNetworks.0': '--count-network',
   'delivery.stableOrigin': '--stable-origin',
   'delivery.isolatedCopy': '--isolated-copy',
+  'delivery.playerOrigin': '--player-origin',
 };
 
 /** One issue the client found: the flag (where there is one), the field and the client's reason. */
@@ -223,12 +232,22 @@ export function siteFiles(
   // Only what was given: with neither flag the config has no delivery block at all.
   const given = options.delivery;
   const delivery =
-    given && (given.stableOrigin !== undefined || given.isolatedCopy !== undefined)
+    given &&
+    (given.stableOrigin !== undefined ||
+      given.isolatedCopy !== undefined ||
+      given.playerOrigin !== undefined)
       ? {
           ...(given.stableOrigin !== undefined ? { stableOrigin: given.stableOrigin } : {}),
           ...(given.isolatedCopy !== undefined ? { isolatedCopy: given.isolatedCopy } : {}),
+          ...(given.playerOrigin !== undefined ? { playerOrigin: given.playerOrigin } : {}),
         }
       : undefined;
+  // The player must be another origin than the app's (the client refuses it too, at run time).
+  if (delivery?.playerOrigin !== undefined && delivery.playerOrigin === delivery.stableOrigin)
+    return {
+      error:
+        "--player-origin is the site's own origin (--stable-origin): a game would run at the app's address. Give another name for the site.",
+    };
   const config = {
     schema: 'efs-config/1',
     defaultNetwork: options.id,
@@ -316,6 +335,7 @@ export const SITE_ARGS = {
   'count-currency': { type: 'string' },
   'stable-origin': { type: 'string' },
   'isolated-copy': { type: 'string' },
+  'player-origin': { type: 'string' },
 } as const;
 
 type SiteArgs = {
@@ -340,6 +360,7 @@ type SiteArgs = {
   'count-currency'?: string;
   'stable-origin'?: string;
   'isolated-copy'?: string;
+  'player-origin'?: string;
 };
 
 /**
@@ -423,9 +444,14 @@ export function siteFilesFromArgs(values: SiteArgs): {
         : {}),
     ...(values['os-maintainer'] ? { osMaintainer: values['os-maintainer'] } : {}),
     ...(countNetwork ? { countNetwork } : {}),
-    ...(values['stable-origin'] !== undefined || values['isolated-copy'] !== undefined
+    ...(values['stable-origin'] !== undefined ||
+    values['isolated-copy'] !== undefined ||
+    values['player-origin'] !== undefined
       ? {
           delivery: {
+            ...(values['player-origin'] !== undefined
+              ? { playerOrigin: values['player-origin'] }
+              : {}),
             ...(values['stable-origin'] !== undefined
               ? { stableOrigin: values['stable-origin'] }
               : {}),
@@ -456,7 +482,8 @@ async function main(): Promise<void> {
     prefix: values.prefix,
     port: Number(values.port),
     host: values.host,
-    overlay: files,
+    // With a player origin, the build's index.html with that origin in frame-src.
+    overlay: playerOverlay(readFileSync(join(values.dir, 'index.html'), 'utf8'), files),
   });
   console.log(JSON.stringify({ event: 'listening', url, network: label, chainId }));
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
