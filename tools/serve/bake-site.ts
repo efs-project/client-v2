@@ -4,19 +4,32 @@
 // reads the network with no wallet, and contacts that network's RPC endpoints and, when a file
 // stored on IPFS, Arweave or Swarm is opened, the client's default public gateways (listed by name
 // in Settings, where a reader can change or remove them). Its shipped bytes
-// are the reproducible build's, unchanged; only the two data files are added.
+// are the reproducible build's, unchanged; only the two data files are added, and, when a game
+// player origin is given, index.html's frame-src names it.
 //
 //   pnpm build
 //   pnpm site:bake --network humanode-testnet5 --deployment path/to/efs-deployment.json --out DIR
 //   (any serve:network option: --rpc, --label, --chain-id, --currency, --id, --core, --count-network, …)
 //   --stable-origin https://efs.example     the bare origin this copy is meant to run from
 //   --isolated-copy https://write.example/  a writable copy a read-only one points to for saving
-//   (each writes efs.config.json's `delivery` only when given, checked by the client's reader)
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+//   --player-origin http://localhost:8080   another name for this site, the HTML game player's
+//   (each writes efs.config.json's `delivery` only when given, checked by the client's reader;
+//   with --player-origin, index.html's meta policy names that origin in frame-src, its one
+//   change to the build's bytes: player-frame.ts)
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { SITE_ARGS, siteFilesFromArgs } from './network-site.ts';
+import { playerOverlay } from './player-frame.ts';
 
 /** Every file under `dir`, with its size. */
 function walk(dir: string): { path: string; size: number }[] {
@@ -57,7 +70,12 @@ async function main(): Promise<void> {
   });
   if (!values.out) throw new Error('--out DIR is required (a new or empty folder)');
   const { files, label, chainId } = siteFilesFromArgs(values);
-  const size = bake(values.dist, values.out, files);
+  const index = join(values.dist, 'index.html');
+  const size = bake(
+    values.dist,
+    values.out,
+    existsSync(index) ? playerOverlay(readFileSync(index, 'utf8'), files) : files,
+  );
   console.log(
     JSON.stringify({
       event: 'baked',

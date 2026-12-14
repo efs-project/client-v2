@@ -234,9 +234,11 @@ style-src-attr 'unsafe-hashes' 'sha256-<"display: block; height: 0;">' 'report-s
 img-src 'self' data: blob:; media-src blob:; font-src 'self';
 connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* http://*.localhost:*
             ws://localhost:* ws://127.0.0.1:* ws://*.localhost:*;
-worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';
+worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none';
 require-trusted-types-for 'script'; trusted-types lit-html
 ```
+
+- **`frame-src 'none'`**: the app frames nothing of its own. A site with an HTML game player (`efs.config.json` `delivery.playerOrigin`, another name for the same site) names that one origin instead, `frame-src <player origin>`: `pnpm site:bake` and `pnpm serve:network` rewrite exactly this directive in `index.html` (`tools/serve/player-frame.ts`; it is the bake's one change to the build's bytes), and nothing else in the policy changes. Why the player has its own origin: `docs/design/game-player.md`.
 
 - `connect-src` is scheme-wide so users can add any RPC or gateway; `script-src 'self'` and enforced Trusted Types keep that from becoming an exfiltration path.
 - **Trusted Types:** the only policy is Lit's own, named `lit-html` (lit-html 3.x creates it, pass-through). Because it passes strings through, `unsafeHTML`/`unsafeSVG`/`unsafeMathML` are banned in our source (Biome). Web Awesome creates no policy. The default no-duplicates rule makes a second Lit copy fail loudly.

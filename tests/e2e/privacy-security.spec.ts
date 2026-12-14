@@ -89,6 +89,8 @@ test('CSP: exact policy, meta precedes scripts, injected inline script is blocke
   expect(directives.get('img-src')).toBe("'self' data: blob:");
   expect(directives.get('media-src')).toBe('blob:');
   expect(directives.get('worker-src')).toBe("'self'");
+  // The build frames nothing; a site with a game player names its origin (player-frame.ts).
+  expect(directives.get('frame-src')).toBe("'none'");
   expect(directives.get('connect-src')).toBe(
     "'self' https: wss: http://localhost:* http://127.0.0.1:* http://*.localhost:* ws://localhost:* ws://127.0.0.1:* ws://*.localhost:*",
   );

@@ -48,6 +48,10 @@ export const CSP = [
   "font-src 'self'",
   `connect-src ${CONNECT_SRC.join(' ')}`,
   "worker-src 'self'",
+  // The app frames nothing of its own. A site with an HTML game player (efs.config.json
+  // delivery.playerOrigin) names that one origin here instead: site:bake and serve:network
+  // rewrite this exact directive (tools/serve/player-frame.ts; docs/design/game-player.md).
+  "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

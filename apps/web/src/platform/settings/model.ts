@@ -517,6 +517,13 @@ export interface DeliveryConfig {
   readonly stableOrigin?: string;
   /** A copy of this app on its own origin, to send people to from a shared IPFS path gateway. */
   readonly isolatedCopy?: string;
+  /**
+   * The origin the HTML game player is framed from (`https://host[:port]`, or http on this
+   * computer): another name for this same site, never the page's own origin (the Preview refuses
+   * it). A game's code then never runs in a document at this app's address
+   * (docs/design/game-player.md). The page's CSP must name it in frame-src; the bake does that.
+   */
+  readonly playerOrigin?: string;
 }
 
 /** An https URL, or http on this computer only (as for endpoints). */
@@ -678,7 +685,7 @@ function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | u
     issues.push({ at: ['delivery'], kind: 'malformed' });
     return undefined;
   }
-  const delivery: { stableOrigin?: string; isolatedCopy?: string } = {};
+  const delivery: { stableOrigin?: string; isolatedCopy?: string; playerOrigin?: string } = {};
   if (raw.stableOrigin !== undefined) {
     const url = webUrl(raw.stableOrigin);
     // An origin exactly: no path, query or fragment.
@@ -689,6 +696,17 @@ function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | u
     const url = webUrl(raw.isolatedCopy);
     if (url) delivery.isolatedCopy = url.href;
     else issues.push({ at: ['delivery', 'isolatedCopy'], kind: 'invalidValue' });
+  }
+  if (raw.playerOrigin !== undefined) {
+    const url = webUrl(raw.playerOrigin);
+    // An origin exactly, which CSP can name in frame-src: no IPv6 literal (isLoopbackHost).
+    if (
+      url &&
+      url.origin === raw.playerOrigin &&
+      (url.protocol === 'https:' || isLoopbackHost(url.hostname))
+    )
+      delivery.playerOrigin = url.origin;
+    else issues.push({ at: ['delivery', 'playerOrigin'], kind: 'invalidValue' });
   }
   return Object.keys(delivery).length > 0 ? delivery : undefined;
 }
