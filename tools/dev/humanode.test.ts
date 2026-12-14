@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { TEXT_MAX_BYTES, textBytes } from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
 import { commentThread, loadThreadNaming } from '../../apps/web/src/apps/files/thread-source.ts';
@@ -8,11 +9,13 @@ import {
   HUMANODE_CAST,
   HUMANODE_COMMENTS,
   HUMANODE_CONTENT,
+  HUMANODE_GALLERY,
   HUMANODE_NAMES,
   HUMANODE_POLLS,
   type HumanodePoll,
   humanodeNetwork,
   humanodePersonas,
+  simulatedFlagPlan,
 } from './humanode.ts';
 import { PERSONAS } from './personas.ts';
 
@@ -181,5 +184,56 @@ describe("the Humanode demo's seeded comments", () => {
     };
     expect(shown('view-poll')).toBe('humanode/talk/view');
     expect(shown('featured-poll')).toBe('humanode/talk/featured');
+  });
+});
+
+describe('the simulated hidden and system flags (local demo only)', () => {
+  const gallery = loadSeed(resolve(HUMANODE_CONTENT, '..', HUMANODE_GALLERY), HUMANODE_NAMES).steps;
+  const library = { themes: '/humanode/themes/', 'front-pages': '/humanode/front-pages/' };
+  const tileSteps = gallery.filter(
+    (s) =>
+      (s.do === 'file' || s.do === 'external') &&
+      s.in === 'projects' &&
+      s.mediaType.startsWith('image/'),
+  );
+  const produced = Object.fromEntries(tileSteps.map((s, i) => [s.id, `0x${String(i).repeat(64)}`]));
+
+  it('marks the two utility places and every project tile picture the seed produced', () => {
+    // Seven tiles beside the seven project cards, whatever their step ids say (tile-, tp-tile-).
+    expect(tileSteps).toHaveLength(7);
+    const plan = simulatedFlagPlan(gallery, library, produced);
+    expect(plan.places).toEqual(['themes', 'front-pages']);
+    expect(plan.tiles.map((t) => t.step).sort()).toEqual(tileSteps.map((s) => s.id).sort());
+    expect(plan.absent).toEqual([]);
+  });
+
+  it('fails loudly on a flag naming what the seed did not produce', () => {
+    const [first] = tileSteps;
+    if (!first) throw new Error('no tile');
+    const fileTile = { ...first, do: 'file' } as never;
+    expect(() => simulatedFlagPlan([fileTile], library, {})).toThrow(/did not produce/);
+    expect(() => simulatedFlagPlan(gallery, { themes: 'x' }, produced)).toThrow(/front-pages/);
+    expect(() => simulatedFlagPlan([], library, {})).toThrow(/no project tile pictures/);
+  });
+
+  it('tolerates an external tile picture no gateway served, and counts it', () => {
+    const [first] = tileSteps;
+    if (!first) throw new Error('no tile');
+    const external = {
+      id: first.id,
+      by: first.by,
+      do: 'external',
+      in: 'projects',
+      name: 'x.png',
+      mediaType: 'image/png',
+      file: 'x.png',
+      locator: 'ipfs://x',
+      sha256: '0x',
+      length: 1,
+    } as never;
+    expect(simulatedFlagPlan([external], library, {})).toMatchObject({
+      tiles: [],
+      absent: [first.id],
+    });
   });
 });

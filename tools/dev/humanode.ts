@@ -26,7 +26,7 @@
 import { resolve } from 'node:path';
 
 import { commentThread, loadThreadNaming } from '../../apps/web/src/apps/files/thread-source.ts';
-import { loadSeed } from '../seed/content.ts';
+import { loadSeed, type Step } from '../seed/content.ts';
 import { type LocalCountChain, seedPack } from './arcade.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
 import { PERSONAS, type Persona } from './personas.ts';
@@ -226,6 +226,56 @@ export interface HumanodeLinks {
  * Seeds the pack on the local dev chain, lets the cast through the TEST gate, casts their votes
  * (HUMANODE_CAST) and posts their comments (HUMANODE_COMMENTS). Returns what to open.
  */
+/** The library's utility places the local demo marks system (its library pack's step ids). */
+export const SIMULATED_SYSTEM_PLACES = ['themes', 'front-pages'] as const;
+
+/**
+ * Which seeded items the local demo's simulated flags mark system, by what the seeds actually
+ * produced, never a step-id prefix: the library's utility places, and every project tile picture
+ * in the gallery pack, found by role (an image file or external step in the projects folder, the
+ * card's picture beside it). Fails loudly when a flag would name something the seeds did not
+ * produce: a utility place missing, no tile step in the pack at all, or a tile that is an ordinary
+ * file step the gallery seed left out. An external (IPFS) tile the seed skipped (no gateway served
+ * it) is tolerated and returned in `absent`, for the launcher to count.
+ */
+export function simulatedFlagPlan(
+  gallerySteps: readonly Step[],
+  library: Readonly<Record<string, string>>,
+  gallery: Readonly<Record<string, string>>,
+): {
+  readonly places: readonly string[];
+  readonly tiles: readonly { readonly step: string; readonly subject: string }[];
+  readonly absent: readonly string[];
+} {
+  for (const step of SIMULATED_SYSTEM_PLACES)
+    if (!library[step])
+      throw new Error(
+        `humanode: a simulated flag names the place "${step}", which the seed did not make`,
+      );
+  const tileSteps = gallerySteps.filter(
+    (s) =>
+      (s.do === 'file' || s.do === 'external') &&
+      s.in === 'projects' &&
+      s.mediaType.startsWith('image/'),
+  );
+  if (tileSteps.length === 0)
+    throw new Error(
+      'humanode: the gallery pack has no project tile pictures for the simulated flags',
+    );
+  const tiles: { step: string; subject: string }[] = [];
+  const absent: string[] = [];
+  for (const s of tileSteps) {
+    const subject = gallery[s.id];
+    if (subject) tiles.push({ step: s.id, subject });
+    else if (s.do === 'external') absent.push(s.id);
+    else
+      throw new Error(
+        `humanode: a simulated flag names the tile "${s.id}", which the gallery seed did not produce`,
+      );
+  }
+  return { places: [...SIMULATED_SYSTEM_PLACES], tiles, absent };
+}
+
 export async function seedHumanode(
   chain: Chain,
   uiRoute: (link: string) => string,
@@ -334,14 +384,21 @@ export async function seedHumanode(
         .split('/'),
     }).toLowerCase(),
   });
-  const tiles = Object.entries(gallery)
-    .filter(([step]) => step.startsWith('tile-'))
-    .map(([, subject]) => ({ kind: 'object' as const, id: String(subject).toLowerCase() }));
+  const plan = simulatedFlagPlan(
+    loadSeed(resolve(HUMANODE_CONTENT, '..', HUMANODE_GALLERY), HUMANODE_NAMES).steps,
+    ids,
+    gallery,
+  );
   const simulatedFlags = [
-    ...(ids.themes ? [place('themes')] : []),
-    ...(ids['front-pages'] ? [place('front-pages')] : []),
-    ...tiles,
+    ...plan.places.map(place),
+    ...plan.tiles.map((t) => ({ kind: 'object' as const, id: t.subject.toLowerCase() })),
   ].map((ref) => ({ ref, system: { state: 'on' as const, by } }));
+  (ipfs?.say ?? console.log)(
+    `Simulated system flags: ${plan.places.join(', ')} and ${plan.tiles.length} project tile pictures` +
+      (plan.absent.length > 0
+        ? `; ${plan.absent.length} external tile pictures not seeded (no gateway served them): ${plan.absent.join(', ')}`
+        : ''),
+  );
 
   return {
     simulatedFlags,
