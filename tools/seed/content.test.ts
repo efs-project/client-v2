@@ -289,6 +289,25 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
   const reading = (bytes: Uint8Array) => (f: string) =>
     f === 'e.jpg' ? Buffer.from(bytes).toString('base64') : read(f);
 
+  it('can be a poll choice: its revision is the file the poll names (the games poll)', () => {
+    const other = { ...ext, id: 'e2', name: 'e2.jpg' };
+    const poll = {
+      id: 'p',
+      by: 'a',
+      do: 'poll',
+      in: 'f',
+      name: 'featured.poll.json',
+      question: 'Which?',
+      choices: [
+        { label: 'E', target: 'e' },
+        { label: 'E2', target: 'e2' },
+      ],
+      gate: 'test',
+    };
+    const seed = parseSeed(doc([folder, ext, other, poll]), reading(small));
+    expect(seed.steps[3]).toMatchObject({ do: 'poll', choices: poll.choices });
+  });
+
   it("derives Kubo's CID for one raw block (checked against `ipfs add` 0.43.1 on a real file)", () => {
     // The sha256 of a file Kubo 0.43.1 added with IPFS_ADD_FLAGS as bafkreid3zq3qexfv…
     const sha = Buffer.from(
