@@ -9,6 +9,7 @@ import {
   GAMES_STAGE_1_PACK,
   rewriteLinks,
   SHELF_PACK,
+  SHELF_PUBLIC_PACK,
 } from './shelf-import.ts';
 
 const PACKS = resolve(import.meta.dirname, 'content');
@@ -44,7 +45,7 @@ describe('the starter shelf importer: links right on any deployment', () => {
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 
-for (const pack of [SHELF_PACK, GAMES_PACK, GAMES_STAGE_1_PACK])
+for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PACK])
   describe(`the generated ${pack} pack`, () => {
     const dir = resolve(PACKS, pack);
     const seed = loadSeed(dir);
@@ -197,5 +198,42 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
     expect(CLEARANCE).toBe(
       'Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.',
     );
+  });
+});
+
+describe('the public cut of the shelf (client lead 2026-12-14)', () => {
+  const full = loadSeed(resolve(PACKS, SHELF_PACK));
+  const cut = loadSeed(resolve(PACKS, SHELF_PUBLIC_PACK));
+  // Pin list 3: the 11 files pinned on public IPFS. Their bytes must never change.
+  const PIN_LIST_3 = [
+    'bafkreiazc6bn23pin5sotodkskxdkzaw2qun4nkrrzpgnch5xriw4qdziu',
+    'bafkreiaoswbp3t334flvgicxoq6cstzcqnymtyp57dpzecr3tqjmf3ogpi',
+    'bafkreifityv6d3jf4hhips3s3u4vpv62g5tsqlsa7swmqzpmjgotvpgk2u',
+    'bafkreidgabsop6nscrnuttijbb2nbcoryfu7g2tfgl26an5scajsi5g6ae',
+    'bafkreidmlqyuo5h7cyeqi7q25qcmxzxan5oc6prqbzflt5eupyyi7s2oqm',
+    'bafkreiczelwod46rbzul7vbhulchacpdc4ducperkwxcax7qb4bx5n35oe',
+    'bafkreihbtajnszpaddqmx5r7kjimuym2xeg65a4n4dewpxoh5t2wdxyvau',
+    'bafkreiddsxgjck35j5lbok3y24u3b3sm3odhi3jjz3uoahjedk3rx536nm',
+    'bafkreicvmd5y7y7btxw4u7qd66ciweip73i7blkq77fhwwewrvxtvwbmq4',
+    'bafkreiexnt2qchzwfwv26h2d3wlgyrkdpboilygmtjnhds326byzbjiag4',
+    'bafkreie5vpci342wq6do2yvrvqz4pgimmatbkgvikbchcjyfnuzsofqm4m',
+  ];
+  it('is the root and /cypherpunk/ only: exactly the 11 pinned files, nothing else', () => {
+    const ext = cut.steps.filter((s) => s.do === 'external');
+    expect(ext.map((s) => s.locator.replace('ipfs://', '')).sort()).toEqual([...PIN_LIST_3].sort());
+    expect(cut.steps.filter((s) => s.do === 'file')).toEqual([]);
+    expect(cut.steps.filter((s) => s.do === 'path').map((s) => s.words)).toEqual([['cypherpunk']]);
+    expect(cut.steps.filter((s) => s.do === 'mark').map((s) => s.words)).toEqual([['cypherpunk']]);
+  });
+  it("is step for step and byte for byte starter-shelf's, so a full run after it sends nothing for them", () => {
+    for (const s of cut.steps) {
+      const twin = full.steps.find((x) => x.id === s.id);
+      expect(twin, s.id).toEqual(s);
+      if (s.do === 'external')
+        expect(full.external.get(s.id), s.id).toEqual(cut.external.get(s.id));
+    }
+  });
+  it('carries a NOTICE like every generated pack', () => {
+    expect(readFileSync(resolve(PACKS, SHELF_PUBLIC_PACK, 'NOTICE'), 'utf8')).toContain(CLEARANCE);
   });
 });

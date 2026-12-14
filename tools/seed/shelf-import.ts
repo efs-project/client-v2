@@ -1,8 +1,9 @@
 // The starter shelf importer: turns the EFS content catalog (efs-project/content, a checkout or an
-// extracted archive at a pinned commit) into two seed packs, committed beside the others:
+// extracted archive at a pinned commit) into seed packs, committed beside the others:
 //
 //   tools/seed/content/starter-shelf/  the shared root's front page and the /cypherpunk/,
 //                                      /history/ and /media/ shelves (the launcher seeds it)
+//   tools/seed/content/starter-shelf-public/  its public cut: the root and /cypherpunk/ only
 //   tools/seed/content/starter-games/  the /games/ shelf: single-file HTML games (not seeded by
 //                                      default: --starter-games)
 //
@@ -217,6 +218,8 @@ function buildPack(
     readonly pick?: ReadonlySet<string>;
     /** Where the pack's overrides live (another pack's, for a staged pack); default its own. */
     readonly overrides?: string;
+    /** The pack whose files/README.md is the root's front page (a cut of it); default its own. */
+    readonly rootFrom?: string;
   } = {},
 ): { rows: Row[]; left: Left[] } {
   const catalog = JSON.parse(readFileSync(join(content, 'catalog.json'), 'utf8')) as Catalog;
@@ -224,7 +227,9 @@ function buildPack(
   const left: Left[] = [];
   const steps: Record<string, unknown>[] = [];
   const files = join(out, 'files');
-  const keep = withRoot ? readFileSync(join(files, 'README.md')) : undefined;
+  const keep = withRoot
+    ? readFileSync(join(opts.rootFrom ?? out, 'files', 'README.md'))
+    : undefined;
   rmSync(files, { recursive: true, force: true });
   const write = (rel: string, bytes: Uint8Array) => {
     const at = join(out, rel);
@@ -460,6 +465,13 @@ const NOTES: Record<string, readonly string[]> = {
     'snake.html already published by the same editor with the same bytes and sends nothing for them',
     '(the chain is the record, engine.ts); only the other 14 games are sent.',
   ],
+  'starter-shelf-public': [
+    "The public cut of the starter shelf: the shared root's README.md and /cypherpunk/, the 11",
+    'files pinned on public IPFS (pin list 3), byte for byte and step for step the ones in',
+    'starter-shelf, from the same catalog commit and the same overrides. /history/ and /media/ stay',
+    'in starter-shelf only (the local demo). A run of starter-shelf after this one sends nothing for',
+    'these files.',
+  ],
   'starter-games-stage-1': [
     'Stage 1 of publishing the games: the /games/ path, README.md, snake.html and the mark, from the',
     'same catalog commit and the same README override as starter-games (its stage 2). Each file is',
@@ -504,6 +516,8 @@ function sources(
 }
 
 export const SHELF_PACK = 'starter-shelf';
+/** The public cut of the shelf: the root and /cypherpunk/ only (the 11 pinned files). */
+export const SHELF_PUBLIC_PACK = 'starter-shelf-public';
 export const GAMES_PACK = 'starter-games';
 /** Stage 1 of publishing the games: README.md and snake.html (stage 2 is GAMES_PACK). */
 export const GAMES_STAGE_1_PACK = 'starter-games-stage-1';
@@ -531,6 +545,15 @@ function main(): void {
     `The starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md (written for this pack) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.`,
     true,
   );
+  const publicCut = buildPack(
+    content,
+    commit,
+    join(packs, SHELF_PUBLIC_PACK),
+    [{ dataset: 'cypherpunk-canon', words: ['cypherpunk'], prefix: 'cp-' }],
+    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/: the 11 files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
+    true,
+    { overrides: join(packs, SHELF_PACK), rootFrom: join(packs, SHELF_PACK) },
+  );
   const games = buildPack(
     content,
     commit,
@@ -550,6 +573,7 @@ function main(): void {
   );
   for (const [name, r] of [
     [SHELF_PACK, shelf],
+    [SHELF_PUBLIC_PACK, publicCut],
     [GAMES_PACK, games],
     [GAMES_STAGE_1_PACK, stage1],
   ] as const)

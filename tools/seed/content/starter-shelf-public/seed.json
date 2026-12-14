@@ -1,0 +1,145 @@
+{
+  "schema": "efs-seed/1",
+  "about": "The public cut of the starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/: the 11 files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "root",
+      "by": "a",
+      "do": "root"
+    },
+    {
+      "id": "root-readme",
+      "by": "a",
+      "do": "external",
+      "in": "root",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/README.md",
+      "locator": "ipfs://bafkreiazc6bn23pin5sotodkskxdkzaw2qun4nkrrzpgnch5xriw4qdziu"
+    },
+    {
+      "id": "cp-shelf",
+      "by": "a",
+      "do": "path",
+      "words": [
+        "cypherpunk"
+      ]
+    },
+    {
+      "id": "cp-readme-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "README.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/README.md",
+      "locator": "ipfs://bafkreiaoswbp3t334flvgicxoq6cstzcqnymtyp57dpzecr3tqjmf3ogpi"
+    },
+    {
+      "id": "cp-cypherpunks-manifesto-full-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "cypherpunks-manifesto-full.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/cypherpunks-manifesto-full.md",
+      "locator": "ipfs://bafkreifityv6d3jf4hhips3s3u4vpv62g5tsqlsa7swmqzpmjgotvpgk2u"
+    },
+    {
+      "id": "cp-crypto-anarchist-manifesto-full-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "crypto-anarchist-manifesto-full.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/crypto-anarchist-manifesto-full.md",
+      "locator": "ipfs://bafkreidgabsop6nscrnuttijbb2nbcoryfu7g2tfgl26an5scajsi5g6ae"
+    },
+    {
+      "id": "cp-b-money-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "b-money.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/b-money.md",
+      "locator": "ipfs://bafkreiddsxgjck35j5lbok3y24u3b3sm3odhi3jjz3uoahjedk3rx536nm"
+    },
+    {
+      "id": "cp-declaration-of-independence-of-cyberspace-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "declaration-of-independence-of-cyberspace.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/declaration-of-independence-of-cyberspace.md",
+      "locator": "ipfs://bafkreiczelwod46rbzul7vbhulchacpdc4ducperkwxcax7qb4bx5n35oe"
+    },
+    {
+      "id": "cp-protecting-privacy-with-electronic-cash-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "protecting-privacy-with-electronic-cash.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/protecting-privacy-with-electronic-cash.md",
+      "locator": "ipfs://bafkreie5vpci342wq6do2yvrvqz4pgimmatbkgvikbchcjyfnuzsofqm4m"
+    },
+    {
+      "id": "cp-why-i-wrote-pgp-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "why-i-wrote-pgp.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/why-i-wrote-pgp.md",
+      "locator": "ipfs://bafkreiexnt2qchzwfwv26h2d3wlgyrkdpboilygmtjnhds326byzbjiag4"
+    },
+    {
+      "id": "cp-the-conscience-of-a-hacker-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "the-conscience-of-a-hacker.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/the-conscience-of-a-hacker.md",
+      "locator": "ipfs://bafkreidmlqyuo5h7cyeqi7q25qcmxzxan5oc6prqbzflt5eupyyi7s2oqm"
+    },
+    {
+      "id": "cp-the-beauty-of-ecash-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "the-beauty-of-ecash.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/the-beauty-of-ecash.md",
+      "locator": "ipfs://bafkreihbtajnszpaddqmx5r7kjimuym2xeg65a4n4dewpxoh5t2wdxyvau"
+    },
+    {
+      "id": "cp-libertaria-in-cyberspace-md",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "libertaria-in-cyberspace.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/libertaria-in-cyberspace.md",
+      "locator": "ipfs://bafkreicvmd5y7y7btxw4u7qd66ciweip73i7blkq77fhwwewrvxtvwbmq4"
+    },
+    {
+      "id": "cp-mark",
+      "by": "a",
+      "do": "mark",
+      "words": [
+        "cypherpunk"
+      ]
+    }
+  ]
+}
