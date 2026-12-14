@@ -61,6 +61,15 @@ const goTo = (page: Page, hash: string) =>
 const list = (page: Page) => entries(page).locator('ul.efs-entries');
 const layout = (page: Page) => entries(page).locator('wa-radio-group.efs-entries-layout');
 const picture = (page: Page, name: string) => row(page, name).locator('img.efs-gallery-image');
+/**
+ * The listing's end state before a step is sealed: every row named (no pending title) and no tile
+ * read waiting, except the `waiting` tiles the test holds open on purpose; then the RPC quiet.
+ */
+const settled = async (page: Page, chain: { idle(ms?: number): Promise<void> }, waiting = 0) => {
+  await expect(list(page).locator('.efs-title-pending')).toHaveCount(0);
+  await expect(list(page).locator('.efs-gallery-icon[aria-busy="true"]')).toHaveCount(waiting);
+  await chain.idle(500);
+};
 /** A tile's picture has drawn (decoded, non-zero width). */
 const drawn = (page: Page, name: string) =>
   expect
@@ -215,7 +224,7 @@ test('Tiles show pictures: in the icons layout and the Media View, image entries
     await press(folderRow(page, 'pics').locator('button.efs-entry-open'));
     await expect(folderRow(page, 'inner')).toBeVisible();
     await expect(entries(page).locator('p.efs-entries-notice')).toHaveText('No files here yet.');
-    await chain.idle(500);
+    await settled(page, chain);
     chain.step('In the icons layout, /pics/: its folder listed, "No files here yet."');
   } finally {
     await chain.finish();
@@ -376,7 +385,7 @@ test("Tiles through gateways: 15 ipfs:// pictures load through the reader's own 
     await page.reload();
     await booted(page);
     await expect(row(page, 'p00.png').locator('.efs-gallery-icon')).toBeVisible();
-    await chain.idle(500);
+    await settled(page, chain);
     expect(gateway).toEqual([]);
     expect(publisher).toEqual([]);
     chain.step('Pictures off: icons, nothing fetched, after a reload too');
@@ -531,7 +540,12 @@ test("Tiles fall back to the type's icon, quietly: a gateway that never answers,
     await expect.poll(() => asks.get('gone')).toBe((before.get('gone') ?? 0) + 1);
     await expect.poll(() => asks.get('wrong')).toBe((before.get('wrong') ?? 0) + 1);
     await expect(row(page, 'gone.png').locator('.efs-gallery-icon')).toBeVisible();
-    await chain.idle(500);
+    // hang.png's read is held open by its gateway on purpose: its tile alone is still waiting.
+    await expect(row(page, 'hang.png').locator('.efs-gallery-icon')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await settled(page, chain, 1);
     chain.step('Away and back: each failed picture asked once more, its icon kept');
   } finally {
     for (const res of held) res.destroy();
