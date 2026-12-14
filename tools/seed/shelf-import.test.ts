@@ -191,9 +191,11 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
     expect(readme).not.toMatch(/app\.efs|explorer|sandboxed|right here/);
     expect(rewriteLinks(readme, 'README').unlinked).toEqual([]);
   });
-  it('every games pack carries a NOTICE that is not yet cleared', () => {
+  it('every games pack carries a NOTICE: cleared for public IPFS, not for a public chain', () => {
     for (const pack of [GAMES_PACK, GAMES_STAGE_1_PACK])
       expect(readFileSync(resolve(PACKS, pack, 'NOTICE'), 'utf8')).toContain(CLEARANCE);
-    expect(CLEARANCE).toBe('Not yet cleared for pinning or publication.');
+    expect(CLEARANCE).toBe(
+      'Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.',
+    );
   });
 });
