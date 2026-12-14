@@ -31,6 +31,7 @@ const TOP: Readonly<Record<string, MessageId>> = {
   'content.listingPictureMaxMB': 'settings.content.listingPictureMaxMB',
   'content.listingSvgMaxKB': 'settings.content.listingSvgMaxKB',
   'content.listingPictureMaxMegapixels': 'settings.content.listingPictureMaxMegapixels',
+  'content.listingPictureReadsAtOnce': 'settings.content.listingPictureReadsAtOnce',
   'saving.bundle': 'settings.saving.bundle',
 };
 

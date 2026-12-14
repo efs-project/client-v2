@@ -677,8 +677,16 @@ export class EfsShell extends EfsElement {
       maxBytes: Math.floor(c.listingPictureMaxMB * 1024 * 1024),
       maxSvgBytes: Math.floor(c.listingSvgMaxKB * 1024),
       maxPixels: Math.floor(c.listingPictureMaxMegapixels * 1_000_000),
+      readsAtOnce: c.listingPictureReadsAtOnce,
     };
   });
+
+  /**
+   * Votes in hand (planned, in review or being sent) in any pane: while any is, tile pictures
+   * start no new read, so a vote's reads never wait behind them on the person's RPC.
+   */
+  #tileHolds = state(0);
+  #tilesHeld = computed(() => this.#tileHolds.get() > 0);
 
   /** The folders this person views plain on the network in view (Settings record, local only). */
   #plainViews = computed<ReadonlySet<string>>(() => {
@@ -947,6 +955,16 @@ export class EfsShell extends EfsElement {
       },
       folderView: this.#folderView,
       listingPictures: this.#listingPictures,
+      tilesHeld: this.#tilesHeld,
+      holdTiles: () => {
+        this.#tileHolds.set(this.#tileHolds.get() + 1);
+        let held = true;
+        return () => {
+          if (!held) return;
+          held = false;
+          this.#tileHolds.set(this.#tileHolds.get() - 1);
+        };
+      },
       setFolderView: async (change) => {
         this.#folderViewTab.set({ ...this.#folderViewTab.get(), ...change });
         const result = await this.os.updateSettings((s) => ({

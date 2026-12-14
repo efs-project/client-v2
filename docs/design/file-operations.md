@@ -243,7 +243,11 @@ by itself, so it reads less, and only what it can check:
   type; SVG only from a `data:` URL in an `<img>`, never inline; a raster image from a `blob:` URL
   revoked when the tile goes away.
 - **When.** Only tiles on or near the screen read (an `IntersectionObserver`), at most two at once
-  across the pane. Navigation or a policy change cancels what no tile still waits for. Reads are shared: one read per revision across both Views, kept in the tab's
+  across the pane by default (Settings, `content.listingPictureReadsAtOnce`: the public RPC is
+  rate-limited and shared with everything else the page reads). While a vote is being planned,
+  reviewed or sent, no new tile read starts (`AppHost.holdTiles`), so the vote's reads never wait
+  behind tiles; reads already started run on, bounded by the SDK's own RPC (10 s) and gateway
+  (15 s) timeouts, one attempt per visit. Navigation or a policy change cancels what no tile still waits for. Reads are shared: one read per revision across both Views, kept in the tab's
   memory for the listing's life (nothing stored), and a read no tile still waits for is stopped.
 
 Any miss keeps the generic type icon, quietly, as file browsers do (James, 2026-12-14): no

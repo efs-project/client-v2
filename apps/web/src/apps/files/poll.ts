@@ -353,6 +353,8 @@ export class EfsFilesPoll extends EfsElement {
 
   /** Ends this connection's return listener (onPageReturn). */
   #returns = new AbortController();
+  /** Lets the tiles read again (AppHost.holdTiles), held while a vote is in hand. */
+  #releaseTiles: (() => void) | undefined;
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -384,6 +386,8 @@ export class EfsFilesPoll extends EfsElement {
   }
 
   #leave(): void {
+    this.#releaseTiles?.();
+    this.#releaseTiles = undefined;
     this.#holdShown();
     this.#sending?.abort();
     this.#sending = undefined;
@@ -552,6 +556,14 @@ export class EfsFilesPoll extends EfsElement {
    */
   #setAction(next: Action): void {
     this.#action.set(next);
+    // A vote in hand holds the listing's tile pictures (no new read starts), so the reads its
+    // review makes, and the send's, never wait behind them on the person's RPC.
+    const inHand = next.phase !== 'idle' && next.phase !== 'said';
+    if (inHand && !this.#releaseTiles) this.#releaseTiles = this.host.holdTiles?.();
+    if (!inHand && this.#releaseTiles) {
+      this.#releaseTiles();
+      this.#releaseTiles = undefined;
+    }
     if ((next.phase === 'idle' || next.phase === 'said') && this.#rereadAfter) {
       this.#rereadAfter = false;
       queueMicrotask(() => void this.#reread('return'));

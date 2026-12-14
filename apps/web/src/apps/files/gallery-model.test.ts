@@ -9,13 +9,13 @@ import {
   cardPicture,
   createLimiter,
   createTileReads,
-  GALLERY_READS_AT_ONCE,
   galleryTile,
   imagePixels,
   readTile,
   rowPicture,
   TILE_DEFAULT_MAX_BYTES,
   TILE_DEFAULT_MAX_PIXELS,
+  TILE_DEFAULT_READS_AT_ONCE,
   TILE_SVG_DEFAULT_MAX_BYTES,
   type TilePolicy,
   type TileRequest,
@@ -583,9 +583,9 @@ describe('createTileReads: one read per revision, shared; stops when no tile wai
   });
 });
 
-describe('createLimiter: at most GALLERY_READS_AT_ONCE reads at a time', () => {
+describe('createLimiter: at most the setting (TILE_DEFAULT_READS_AT_ONCE) reads at a time', () => {
   it('runs in order, never more than the limit, and an aborted wait never starts', async () => {
-    expect(GALLERY_READS_AT_ONCE).toBeGreaterThan(0);
+    expect(TILE_DEFAULT_READS_AT_ONCE).toBe(2);
     const limiter = createLimiter(2);
     const releases: (() => void)[] = [];
     const started: number[] = [];
@@ -613,6 +613,132 @@ describe('createLimiter: at most GALLERY_READS_AT_ONCE reads at a time', () => {
     releases.shift()?.();
     expect([await b, await d]).toEqual([2, 4]);
     expect(limiter.active).toBe(0);
-    expect(() => createLimiter(0)).toThrow();
+  });
+
+  it('the limit is read at each start (a setting change takes effect on wake); under 1 counts as 1', async () => {
+    let limit = 1;
+    const limiter = createLimiter(() => limit);
+    const releases: (() => void)[] = [];
+    const job = () => new Promise<void>((resolve) => releases.push(resolve));
+    const s = new AbortController().signal;
+    void limiter.run(s, job);
+    void limiter.run(s, job);
+    void limiter.run(s, job);
+    expect(limiter.active).toBe(1);
+    limit = 3;
+    limiter.wake();
+    expect(limiter.active).toBe(3);
+    const zero = createLimiter(0);
+    void zero.run(s, job);
+    void zero.run(s, job);
+    expect(zero.active).toBe(1);
+  });
+
+  it('held (a vote being planned, reviewed or sent): nothing new starts; started work runs on; wake resumes', async () => {
+    let held = false;
+    const limiter = createLimiter(2, () => held);
+    const releases: (() => void)[] = [];
+    const started: number[] = [];
+    const job = (n: number) => () =>
+      new Promise<number>((resolve) => {
+        started.push(n);
+        releases.push(() => resolve(n));
+      });
+    const s = new AbortController().signal;
+    const a = limiter.run(s, job(1));
+    held = true;
+    const b = limiter.run(s, job(2));
+    const c = limiter.run(s, job(3));
+    expect(started).toEqual([1]);
+    releases.shift()?.();
+    expect(await a).toBe(1);
+    await Promise.resolve();
+    // A finished read frees its slot, but nothing new starts while held.
+    expect(started).toEqual([1]);
+    expect(limiter.waiting).toBe(2);
+    held = false;
+    limiter.wake();
+    expect(started).toEqual([1, 2, 3]);
+    releases.shift()?.();
+    releases.shift()?.();
+    expect([await b, await c]).toEqual([2, 3]);
+  });
+});
+
+describe('a refused or hung tile read: the icon, one attempt per visit, no loop', () => {
+  it('a 429 (the SDK says UNKNOWN, or throws): the icon; asked again in the visit, no new read', async () => {
+    for (const refuse of [
+      async () => ({ status: 'UNKNOWN' }) as unknown as OpenResult,
+      async (): Promise<OpenResult> => {
+        throw Object.assign(new Error('HTTP 429 Too Many Requests'), { status: 429 });
+      },
+    ]) {
+      const r = { openFile: vi.fn(refuse), readBytes: vi.fn() } satisfies PreviewReads;
+      const tiles = createTileReads(async () => r, createLimiter(2));
+      expect(await tiles.read(efs, ask, signal())).toBeUndefined();
+      // Redraws, View switches, the other tile of the same revision: the same miss, no read.
+      for (let i = 0; i < 5; i++) expect(await tiles.read(efs, ask, signal())).toBeUndefined();
+      expect(r.openFile).toHaveBeenCalledTimes(1);
+      expect(r.readBytes).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a read that hangs 10 s holds one slot only: other tiles read meanwhile; it ends as the icon, once', async () => {
+    vi.useFakeTimers();
+    try {
+      const hung = `0x${'44'.repeat(32)}`;
+      const ok = opened();
+      const r = {
+        // The hung revision answers only when the SDK's own RPC timeout (10 s) ends it.
+        openFile: vi.fn(
+          (_e: Efs, ref: { recordId: string }) =>
+            new Promise<OpenResult>((resolve, reject) => {
+              if (ref.recordId === hung) setTimeout(() => reject(new Error('timed out')), 10_000);
+              else resolve(ok);
+            }),
+        ),
+        readBytes: vi.fn(async () => verified(PNG)),
+      } as unknown as PreviewReads & { openFile: ReturnType<typeof vi.fn> };
+      const tiles = createTileReads(async () => r, createLimiter(2));
+      let hungDone = false;
+      const slow = tiles.read(efs, { ...ask, revision: hung }, signal()).then((v) => {
+        hungDone = true;
+        return v;
+      });
+      // The other slot keeps serving: a tile asked after the hung one still gets its picture.
+      expect((await tiles.read(efs, ask, signal()))?.bytes).toBe(PNG);
+      expect(hungDone).toBe(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await slow).toBeUndefined();
+      expect(await tiles.read(efs, { ...ask, revision: hung }, signal())).toBeUndefined();
+      expect(r.openFile.mock.calls.filter((c) => c[1].recordId === hung)).toHaveLength(1);
+      // No timer is left to try it again.
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a hung read whose tiles all went away (the person left the folder) is stopped and frees its slot', async () => {
+    let seen: AbortSignal | undefined;
+    const r = {
+      openFile: vi.fn(
+        (_e: Efs, _ref: unknown, o: { signal: AbortSignal }) =>
+          new Promise<OpenResult>((_resolve, reject) => {
+            seen = o.signal;
+            o.signal.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      ),
+      readBytes: vi.fn(),
+    } as unknown as PreviewReads;
+    const limiter = createLimiter(1);
+    const tiles = createTileReads(async () => r, limiter);
+    const gone = new AbortController();
+    const waiting = tiles.read(efs, ask, gone.signal);
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    gone.abort();
+    expect(await waiting).toBeUndefined();
+    expect(seen?.aborted).toBe(true);
+    await vi.waitFor(() => expect(limiter.active).toBe(0));
   });
 });
