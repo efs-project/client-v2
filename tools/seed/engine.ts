@@ -361,7 +361,9 @@ const describeOut = (v: StepOut): string =>
     : v.kind === 'folder'
       ? v.ref.kind === 'folder'
         ? `folder ${v.ref.directory}`
-        : `path /${v.ref.words.join('/')}/`
+        : v.ref.kind === 'root'
+          ? 'the shared root /'
+          : `path /${v.ref.words.join('/')}/`
       : v.kind;
 
 /** A stop reason as text: ": CODE (detail)", or nothing. */
@@ -680,6 +682,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         return tags.planNewFolder(efs, w, { path: [...step.words] }) as Promise<Planned>;
       case 'vote':
       case 'path':
+      case 'root':
         throw new Error(`seed: a ${step.do} step is not planned as a save`);
     }
   };
@@ -700,6 +703,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       case 'edit':
         return { kind: 'edit', subject: String(review.file), revision: String(review.revision) };
       case 'path':
+      case 'root':
         throw new Error('seed: a path step is not planned as a save');
       default:
         return { kind: step.do };
@@ -1595,6 +1599,14 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
       remember(step, v);
       log(`${label}: the shared path /${step.words.join('/')}/ (nothing to send)`);
+      return;
+    }
+    if (step.do === 'root') {
+      // The shared root is the fixed, ownerless parent of top-level names: nothing to send.
+      const v: StepOut = { kind: 'folder', ref: { kind: 'root' } };
+      put(step.id, { state: 'done', digest, out: v, parts: 0, txs: [], measured: true });
+      remember(step, v);
+      log(`${label}: the shared root / (nothing to send)`);
       return;
     }
     await saveStep(step, label, digest, rec);

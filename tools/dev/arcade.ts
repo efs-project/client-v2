@@ -126,6 +126,7 @@ export async function seedArcade(
     const o = outputs.get(id);
     if (o?.kind !== 'folder') throw new Error(`arcade: no folder ${id}`);
     // A shared path opens by its place link (its words and `/`); a folder record by its object link.
+    if (o.ref.kind === 'root') return uiRoute('');
     if (o.ref.kind === 'path')
       return route({ kind: 'place', place: { kind: 'path', words: o.ref.words } });
     return route({ kind: 'object', subject: o.ref.directory as never });
@@ -283,7 +284,12 @@ export async function seedPack(
   const ids: Record<string, string> = {};
   for (const [id, o] of outputs) {
     if (o.kind === 'folder')
-      ids[id] = o.ref.kind === 'path' ? `/${o.ref.words.join('/')}/` : (o.ref.directory as string);
+      ids[id] =
+        o.ref.kind === 'root'
+          ? '/'
+          : o.ref.kind === 'path'
+            ? `/${o.ref.words.join('/')}/`
+            : (o.ref.directory as string);
     else if (o.kind === 'file') ids[id] = o.subject as string;
   }
   return ids;

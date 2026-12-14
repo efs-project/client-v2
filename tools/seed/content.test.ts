@@ -45,6 +45,36 @@ const doc = (steps: unknown[], curators: unknown = { a: { name: 'One' }, b: { na
 const folder = { id: 'f', by: 'a', do: 'folder', name: 'Folder' };
 const file = { id: 'x', by: 'a', do: 'file', in: 'f', name: 'x.md', text: 'a.md' };
 
+describe('the shared root as a parent (Codex 2026-12-14)', () => {
+  const root = { id: 'top', by: 'a', do: 'root' };
+
+  it('is its own step: files, links and polls go in it by its id', () => {
+    const s = parseSeed(doc([root, { ...file, in: 'top', name: 'README.md' }]), read);
+    expect(s.steps[0]).toEqual({ id: 'top', by: 'a', do: 'root' });
+    expect(s.steps[1]).toMatchObject({ do: 'file', in: 'top', name: 'README.md' });
+  });
+
+  it('takes no words, name or in: never an empty path, a name or a home', () => {
+    for (const extra of [{ words: [] }, { words: ['x'] }, { name: 'x' }, { in: 'f' }])
+      expect(
+        () => parseSeed(doc([folder, { ...root, ...extra }]), read),
+        JSON.stringify(extra),
+      ).toThrow(/the root step takes no words, name or in/);
+  });
+
+  it('is still not an empty path step', () => {
+    expect(() => parseSeed(doc([{ id: 'p', by: 'a', do: 'path', words: [] }]), read)).toThrow(
+      /expected a list of folded words/,
+    );
+  });
+
+  it('is not a folder a folder step goes in', () => {
+    expect(() =>
+      parseSeed(doc([root, { id: 'g', by: 'a', do: 'folder', name: 'G', in: 'top' }]), read),
+    ).toThrow(/is a root step; expected folder/);
+  });
+});
+
 describe('a seed is checked before any chain is touched', () => {
   it('renders the names into the texts and digests the result', () => {
     const s = parseSeed(

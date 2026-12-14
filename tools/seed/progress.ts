@@ -23,10 +23,11 @@ export const PROGRESS_SCHEMA = 'efs-seed-progress/1';
 export type StepOut =
   | {
       readonly kind: 'folder';
-      /** A folder record, or a shared path (a path step: nothing sent, nobody owns it). */
+      /** A folder record, a shared path or the shared root (path and root steps send nothing). */
       readonly ref:
         | { kind: 'folder'; directory: string; owner?: string }
-        | { kind: 'path'; words: readonly string[] };
+        | { kind: 'path'; words: readonly string[] }
+        | { kind: 'root' };
     }
   | { readonly kind: 'file'; readonly subject: string; readonly revision: string }
   | { readonly kind: 'edit'; readonly subject: string; readonly revision: string }

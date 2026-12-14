@@ -1146,9 +1146,11 @@ export async function runCli(
     if (o?.kind === 'folder')
       console.log(
         `  ${s.id}: #${head}/${
-          o.ref.kind === 'path'
-            ? link({ kind: 'place', place: { kind: 'path', words: o.ref.words } })
-            : link({ kind: 'object', subject: o.ref.directory as never })
+          o.ref.kind === 'root'
+            ? ''
+            : o.ref.kind === 'path'
+              ? link({ kind: 'place', place: { kind: 'path', words: o.ref.words } })
+              : link({ kind: 'object', subject: o.ref.directory as never })
         }`,
       );
   }

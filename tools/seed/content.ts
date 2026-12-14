@@ -11,7 +11,11 @@
 //               nothing is sent for it; files, links and polls `in` it are named there, and the
 //               first one registers its words. Words are already folded (the SDK's foldWord) and
 //               taken by the chain's grammar (checkWord)
-//     file    { in: <folder or path step>, name, text } a Markdown file in that folder
+//     root    {}                               the shared root (`/`), the SDK's { kind: "root" }:
+//               the fixed, ownerless parent of top-level names. Nothing is sent for it; files,
+//               links, polls and external steps `in` it are named at the top level. Not an empty
+//               path and not a curator's home
+//     file    { in: <folder, path or root step>, name, text } a Markdown file in that folder
 //     link    { in: <folder step>, name, target: <file step> }   another curator's file, linked in
 //     tag     { topic: [segments], targets: [<file step>…] }
 //     edit    { file: <file step>, text }      a new revision of the curator's own file
@@ -198,6 +202,12 @@ export type Step =
       readonly by: CuratorKey;
       readonly do: 'path';
       readonly words: readonly string[];
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      /** The shared root (`/`): the SDK's { kind: "root" }. */
+      readonly do: 'root';
     }
   | {
       readonly id: string;
@@ -526,12 +536,18 @@ export function parseSeed(
         step = { id, by, do: s.do, words: s.words as string[] };
         break;
       }
+      case 'root':
+        // The shared root, explicitly: never spelled as an empty path, a name or a home.
+        for (const k of ['words', 'name', 'in'] as const)
+          if (s[k] !== undefined) fail(`${where}.${k}`, 'the root step takes no words, name or in');
+        step = { id, by, do: 'root' };
+        break;
       case 'file':
         step = {
           id,
           by,
           do: 'file',
-          in: need(s.in, `${where}.in`, ['folder', 'path']),
+          in: need(s.in, `${where}.in`, ['folder', 'path', 'root']),
           name: str(s.name, `${where}.name`),
           ...withText(s, where),
         };
@@ -541,7 +557,7 @@ export function parseSeed(
           id,
           by,
           do: 'link',
-          in: need(s.in, `${where}.in`, ['folder', 'path']),
+          in: need(s.in, `${where}.in`, ['folder', 'path', 'root']),
           name: str(s.name, `${where}.name`),
           target: need(s.target, `${where}.target`, ['file']),
         };
@@ -597,7 +613,7 @@ export function parseSeed(
           id,
           by,
           do: 'poll',
-          in: need(s.in, `${where}.in`, ['folder', 'path']),
+          in: need(s.in, `${where}.in`, ['folder', 'path', 'root']),
           name: str(s.name, `${where}.name`),
           question: str(s.question, `${where}.question`),
           choices,
@@ -637,7 +653,7 @@ export function parseSeed(
           id,
           by,
           do: 'external',
-          in: need(s.in, `${where}.in`, ['folder', 'path']),
+          in: need(s.in, `${where}.in`, ['folder', 'path', 'root']),
           name: str(s.name, `${where}.name`),
           mediaType,
           file,
@@ -650,7 +666,7 @@ export function parseSeed(
       default:
         return fail(
           `${where}.do`,
-          'expected folder, path, file, link, tag, edit, adopt, poll, vote, mark or external',
+          'expected folder, path, root, file, link, tag, edit, adopt, poll, vote, mark or external',
         );
     }
     kinds.set(id, step.do);
