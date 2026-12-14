@@ -231,6 +231,7 @@ export class EfsFilesListing extends EfsElement {
     othersLeft: { attribute: false },
     taggedHere: { attribute: false },
     showTagged: { attribute: false },
+    showFeaturedPoll: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -248,6 +249,8 @@ export class EfsFilesListing extends EfsElement {
   declare settings: PlaceSettings | undefined;
   /** The places' shared services (place-services.ts): the Selected item reads through them too. */
   declare services: PlaceServicesHub | undefined;
+  /** Opens the place's featured poll in Governance: the featured row's "Chosen by vote". */
+  declare showFeaturedPoll: (() => void) | undefined;
   /** What the Folders group beside this listing shows (subfolders.ts); none when unset. */
   declare folders: ReadonlySignal<FoldersShown> | undefined;
   /** Whether the Folders group's shared folder of this word is hidden or system (subfolders.ts). */
@@ -820,6 +823,7 @@ export class EfsFilesListing extends EfsElement {
     pending: Pending,
     lens: Lens | undefined,
     view: DataViewSpec,
+    featured = false,
   ) {
     const entry: DataEntry = { row, type: typeOf(row) };
     const efs = this.#efs;
@@ -841,6 +845,7 @@ export class EfsFilesListing extends EfsElement {
           lens,
           view.layout === 'grid' ||
             (view.layout === 'rows' && this.host.folderView.get().layout === 'icons'),
+          featured,
         ),
       selected:
         location.kind === 'realm' &&
@@ -861,6 +866,20 @@ export class EfsFilesListing extends EfsElement {
   }
 
   #ownHub: PlaceServicesHub | undefined;
+
+  /**
+   * The featured row's mark: "Chosen by vote", a plain button that opens the poll in Governance
+   * (as the Wiki's line does). Its name says which item and what it opens, read once with the row.
+   */
+  #featuredMark(t: Translator['t'], row: FolderRow) {
+    return html`<wa-button
+      size="s"
+      appearance="plain"
+      class="efs-entry-featured"
+      @click=${() => this.showFeaturedPoll?.()}
+      >${t('files.featured.mark')}<span class="wa-visually-hidden">${t('files.featured.markFor', { name: labelText(row.name) })}</span></wa-button
+    >`;
+  }
 
   /**
    * The row the place's featured poll puts first (featured.ts), among the rows shown: none until
@@ -960,7 +979,14 @@ export class EfsFilesListing extends EfsElement {
     >`;
   }
 
-  #row(row: FolderRow, folder: ParentRef, pending: Pending, lens: Lens | undefined, card = false) {
+  #row(
+    row: FolderRow,
+    folder: ParentRef,
+    pending: Pending,
+    lens: Lens | undefined,
+    card = false,
+    featured = false,
+  ) {
     const t = this.host.translator.t.bind(this.host.translator);
     const saves = pending.get(placeKey(this.#keyOf(folder), row.name) ?? '');
     const saving = saves !== undefined;
@@ -977,6 +1003,7 @@ export class EfsFilesListing extends EfsElement {
           : nothing
       }
       ${this.#saveState(saves)}
+      ${featured ? this.#featuredMark(t, row) : nothing}
     </span>`;
     // Rename and Remove only on the person's own entries (another author's is theirs to change).
     // Tag on anyone's file or folder: a tag is the tagger's own statement about it.
@@ -1655,7 +1682,7 @@ export class EfsFilesListing extends EfsElement {
                 // Keyed by entry: a re-read that reorders the rows (a sort, a save's refresh)
                 // keeps each row's elements, and focus, with its own entry.
                 (row) => `${row.name}\u0000${row.admission}`,
-                (row) => this.#draw(row, folder, pending, placeLens, view),
+                (row) => this.#draw(row, folder, pending, placeLens, view, row === featured),
               )}
               ${unsaved}
               ${creating.map(
