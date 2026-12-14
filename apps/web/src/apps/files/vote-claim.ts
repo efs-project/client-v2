@@ -212,8 +212,9 @@ export function stillSeen(seen: SeenClaim, key: string, state: ClaimState): bool
  * Whether this tab's own attempt in memory no longer follows the stored record: it is not waiting on
  * the wallet any more, and its claim is gone (nothing stored: refused, or allowed again, in another
  * tab) or a vote is now recorded as counted there (read back in another tab, or a counted record put
- * back). Memory follows the store: the attempt is dropped. Another attempt stored and still held is
- * not this: that is the mismatch (claimMismatch).
+ * back). Memory follows the store: a counted record drops the attempt; a gone one drops it once a
+ * read at or past its block shows it overtaken (poll.ts #reconcile). Another attempt stored and still
+ * held is not this: that is the mismatch (claimMismatch).
  */
 export function memoryForgotten(
   ours: { readonly claim?: string | undefined; readonly sending?: boolean | undefined },

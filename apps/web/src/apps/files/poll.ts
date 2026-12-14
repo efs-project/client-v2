@@ -2171,18 +2171,21 @@ export class EfsFilesPoll extends EfsElement {
       this.#setAction({ phase: 'said', ...outcome });
       return false;
     }
-    // Memory follows the stored record: this tab's own attempt, no longer waiting on the wallet,
-    // whose claim is gone from the store (refused or allowed again in another tab) or which the store
-    // now records as counted (read back elsewhere, or a counted record put back) is dropped, unless
-    // this read shows it counted (then it is said below). It never locks this tab for good.
+    // Memory follows the stored record: this tab's own attempt, no longer waiting on the wallet, is
+    // dropped when the store records a counted vote (read back elsewhere, or a counted record put
+    // back), or when its record is gone (refused, or allowed again, in another tab) and a read at or
+    // past its block shows the account's vote is something else. A read below its block keeps it:
+    // the attempt may still be in the pool, and a vote stored later beside it is the mismatch
+    // (claimMismatch), shown with Check again. A read showing it counted is said below.
     const store = claimsFor(this.host);
+    const stored = store?.read(claimKey(plan.chainId, plan.to, plan.pollId, plan.account));
+    const counted = view.result.status === 'PRESENT' && reflectsVote(plan, floor, view.result);
     if (
-      store &&
-      memoryForgotten(
-        item,
-        store.read(claimKey(plan.chainId, plan.to, plan.pollId, plan.account)),
-      ) &&
-      !(view.result.status === 'PRESENT' && reflectsVote(plan, floor, view.result))
+      stored &&
+      memoryForgotten(item, stored) &&
+      !counted &&
+      (stored.kind === 'counted' ||
+        (view.result.status === 'PRESENT' && view.result.basis.blockNumber >= floor))
     ) {
       pending?.delete(key);
       this.#setAction({ phase: 'idle' });
