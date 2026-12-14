@@ -67,13 +67,16 @@ describe('a place’s settings, looked up by name (never from a listing)', () =>
       '0xreader',
       signal,
     );
-    expect(calls.map(([name]) => name).sort()).toEqual([VIEW_POLL, WIKI_POLL].sort());
+    expect(calls.map(([name]) => name).sort()).toEqual(
+      [VIEW_POLL, WIKI_POLL, 'featured.poll.json'].sort(),
+    );
     for (const [, o] of calls) {
       expect(o).toMatchObject({
         lens: { place: { reader: '0xreader', owner: '0xowner', base: 'site-default-list' } },
       });
     }
     expect(found.theme).toEqual({ status: 'none' });
+    expect(found.featured).toEqual({ status: 'none' });
     expect(found['front-page']).toMatchObject({ status: 'poll', source: { name: WIKI_POLL } });
   });
 
@@ -219,7 +222,7 @@ describe('the settings service: entering a place looks its settings up; settingF
   it('reading until the lookup answers; the poll’s outcome once counted; again only on another place', async () => {
     const scope = createScope();
     const place = state<ParentRef | undefined>(PATH);
-    let answer!: (v: Record<'theme' | 'front-page', SettingLookup>) => void;
+    let answer!: (v: Record<'theme' | 'front-page' | 'featured', SettingLookup>) => void;
     const lookUp = vi.fn<SettingsLookUp>(
       () =>
         new Promise((done) => {
@@ -229,7 +232,7 @@ describe('the settings service: entering a place looks its settings up; settingF
     const settings = createPlaceSettings({ host: host(state(pinned)), place, scope, lookUp });
     expect(settings.settingFor(parentKey(PATH), 'front-page')).toEqual({ status: 'reading' });
     await vi.waitFor(() => expect(lookUp).toHaveBeenCalledTimes(1));
-    answer({ theme: { status: 'none' }, 'front-page': poll });
+    answer({ theme: { status: 'none' }, 'front-page': poll, featured: { status: 'none' } });
     const key = parentKey(PATH);
     await vi.waitFor(() => expect(settings.settingFor(key, 'front-page').status).toBe('poll'));
     expect(settings.settingFor(key, 'theme')).toEqual({ status: 'none' });
@@ -279,6 +282,7 @@ describe('the settings service: entering a place looks its settings up; settingF
     const lookUp = vi.fn<SettingsLookUp>(async () => ({
       theme: { status: 'poll', source: near, above: [{ status: 'poll', source: far }] },
       'front-page': { status: 'none' },
+      featured: { status: 'none' },
     }));
     const settings = createPlaceSettings({ host: host(state(pinned)), place, scope, lookUp });
     const key = parentKey(PATH);
@@ -351,6 +355,7 @@ describe('the settings service: entering a place looks its settings up; settingF
     const lookUp = vi.fn<SettingsLookUp>(async () => ({
       theme: poll,
       'front-page': { status: 'none' },
+      featured: { status: 'none' },
     }));
     const settings = createPlaceSettings({ host: host(state(pinned)), place, scope, lookUp });
     const key = parentKey(FOLDER);
@@ -366,9 +371,10 @@ describe('the settings service: entering a place looks its settings up; settingF
   it('a save that lands (a poll started here, say) looks the place up again, keeping the last answer meanwhile', async () => {
     const scope = createScope();
     const saves = state<unknown[]>([]);
-    let answer: Record<'theme' | 'front-page', SettingLookup> = {
+    let answer: Record<'theme' | 'front-page' | 'featured', SettingLookup> = {
       theme: { status: 'none' },
       'front-page': { status: 'none' },
+      featured: { status: 'none' },
     };
     const lookUp = vi.fn<SettingsLookUp>(async () => answer);
     const settings = createPlaceSettings({
@@ -379,7 +385,7 @@ describe('the settings service: entering a place looks its settings up; settingF
     });
     const key = parentKey(PATH);
     await vi.waitFor(() => expect(settings.settingFor(key, 'front-page').status).toBe('none'));
-    answer = { theme: { status: 'none' }, 'front-page': poll };
+    answer = { theme: { status: 'none' }, 'front-page': poll, featured: { status: 'none' } };
     // Sent, not landed: nothing yet.
     saves.set([{ sequenceId: 's1', final: false, total: 1, committed: 0 }]);
     await new Promise((r) => setTimeout(r, 0));
@@ -393,7 +399,11 @@ describe('the settings service: entering a place looks its settings up; settingF
 
   it('a selected poll that is not the place’s setting poll (another file, or another author’s entry) never changes the look or the front page', async () => {
     const scope = createScope();
-    const lookUp = vi.fn<SettingsLookUp>(async () => ({ theme: poll, 'front-page': poll }));
+    const lookUp = vi.fn<SettingsLookUp>(async () => ({
+      theme: poll,
+      'front-page': poll,
+      featured: { status: 'none' },
+    }));
     const settings = createPlaceSettings({
       host: host(state(pinned)),
       place: state<ParentRef | undefined>(PATH),
