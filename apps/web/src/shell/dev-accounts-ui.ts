@@ -8,6 +8,7 @@ import type { AccountNames } from '../platform/account-names.ts';
 import type { DevAccount, DevAccountRole } from '../platform/settings/model.ts';
 import { authorsOf } from '../session/lens-everyone.ts';
 import { html, nothing, render } from '../ui/element.ts';
+import { help } from '../ui/help.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { personAvatar } from '../ui/person-element.ts';
@@ -27,34 +28,45 @@ export function defaultCurators(efs: Efs | undefined): ReadonlySet<string> {
   return out;
 }
 
-/** A role's line under the account (the local demo names each account's role in its config). */
-const ROLE_LINE = {
+/** A role's tag beside the account (the local demo names each account's role in its config). */
+const ROLE_TAG: Readonly<Partial<Record<DevAccountRole, MessageId>>> = {
   editor: 'devAccounts.role.editor',
-  outside: 'devAccounts.role.outside',
-} as const satisfies Record<DevAccountRole, MessageId>;
+};
 
-/** One line under a dev account's name: its class (tests find it by that) and its message. */
+/** One short tag beside a dev account's address: its class (tests find it by that) and message. */
 export interface DevAccountNote {
-  readonly kind: 'efs-dev-deployer' | 'efs-dev-role' | 'efs-dev-curator';
+  readonly kind: 'efs-dev-role' | 'efs-dev-curator';
   readonly id: MessageId;
 }
 
 /**
- * What the list says under an account, in order: that it deployed the chain (its mark), then its
- * role when its config gives one, else that it is a default curator (what the reader derives).
- * A role replaces the curator line: an editor's role says it already, and an outsider's would
- * contradict it.
+ * What the list says about an account, beside its address (James, 2026-12-14: no repeated row
+ * text): its role when its config gives one worth a tag (an editor), else that it is a default
+ * curator (what the reader derives). An outsider and the deployer get no tag: the absence says
+ * it. A role replaces the curator tag, so an outsider is never also called a curator.
  */
 export function devAccountNotes(
   a: DevAccount,
   curators: ReadonlySet<string>,
 ): readonly DevAccountNote[] {
-  const notes: DevAccountNote[] = [];
-  if (a.deployer) notes.push({ kind: 'efs-dev-deployer', id: 'devAccounts.deployer' });
-  if (a.role) notes.push({ kind: 'efs-dev-role', id: ROLE_LINE[a.role] });
-  else if (curators.has(a.address.toLowerCase()))
-    notes.push({ kind: 'efs-dev-curator', id: 'devAccounts.curator' });
-  return notes;
+  if (a.role) {
+    const id = ROLE_TAG[a.role];
+    return id ? [{ kind: 'efs-dev-role', id }] : [];
+  }
+  return curators.has(a.address.toLowerCase())
+    ? [{ kind: 'efs-dev-curator', id: 'devAccounts.curator' }]
+    : [];
+}
+
+/**
+ * The local-chain-only marker (a trust indicator: these accounts sign for anyone on this
+ * computer): one compact line, what it means behind the help button. `id` is the help's id.
+ */
+export function devOnlyMarker(t: Translator['t'], id: string) {
+  return html`<p class="efs-dev-only efs-with-help">
+    <span class="efs-dev-only-mark">${appIcon('triangle-exclamation')}${t('devAccounts.label')}</span
+    >${help(t, id, t('devAccounts.label'), html`<p>${t('devAccounts.only')}</p>`)}
+  </p>`;
 }
 
 /** A dev account's name in the list: the one name lookup's, else the config's own. */
@@ -90,12 +102,13 @@ export function devAccountList(
           ${personAvatar(a.address)}
           <span class="efs-entry-name" translate="no">${devAccountName(a, names)}</span>
         </button>
-        <span class="efs-entry-meta efs-quiet" translate="no" dir="ltr"
-          >${shortAccount(a.address)}${a.address === current ? html` · ${t('devAccounts.current')}` : nothing}</span
+        <span class="efs-entry-meta efs-quiet"
+          ><span translate="no" dir="ltr">${shortAccount(a.address)}</span>${
+            a.address === current ? html` · ${t('devAccounts.current')}` : nothing
+          }${devAccountNotes(a, curators).map(
+            (n) => html` · <span class=${n.kind}>${t(n.id)}</span>`,
+          )}</span
         >
-        ${devAccountNotes(a, curators).map(
-          (n) => html`<p class="efs-quiet ${n.kind}">${t(n.id)}</p>`,
-        )}
       </li>`,
     )}
   </ul>`;
@@ -130,10 +143,7 @@ export function chooseDevAccount(
         }}
       >
         <div class="wa-stack wa-gap-s">
-          <wa-callout variant="warning" size="small" class="efs-dev-accounts-only">
-            <span slot="icon">${appIcon('triangle-exclamation')}</span>
-            <p>${t('devAccounts.only')}</p>
-          </wa-callout>
+          ${devOnlyMarker(t, 'efs-help-dev-chooser')}
           ${devAccountList(t, accounts, current, curators, names, (a) => {
             chosen = a;
             close();
