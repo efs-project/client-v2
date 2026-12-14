@@ -9,12 +9,13 @@ import type { WalletChain } from '../platform/wallet/connect.ts';
 import type { WalletOption } from '../platform/wallet/discovery.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, nothing } from '../ui/element.ts';
+import { help } from '../ui/help.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { person } from '../ui/person-element.ts';
 import { tRich } from '../ui/rich.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
-import { devAccountList, devAccountName } from './dev-accounts-ui.ts';
+import { devAccountList, devAccountName, devOnlyMarker } from './dev-accounts-ui.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
 import { sharedGatewayNotice } from './shared-gateway.ts';
@@ -233,10 +234,7 @@ export class EfsWallet extends EfsElement {
   #devSection(dev: DevChoice, t: Translator['t']) {
     return html`<section class="wa-stack wa-gap-xs efs-wallet-dev" aria-labelledby="efs-wallet-dev-heading">
       <h3 id="efs-wallet-dev-heading" class="efs-wallet-dev-heading">${t('devAccounts.heading')}</h3>
-      <wa-callout variant="warning" size="small" class="efs-dev-accounts-only">
-        <span slot="icon">${appIcon('triangle-exclamation')}</span>
-        <p>${t('devAccounts.only')}</p>
-      </wa-callout>
+      ${devOnlyMarker(t, 'efs-help-dev-connect')}
       ${devAccountList(t, dev.accounts, dev.current, dev.curators, this.#names(), (a) => void this.wallet.chooseDev(a.address))}
     </section>`;
   }
@@ -249,8 +247,10 @@ export class EfsWallet extends EfsElement {
     >`;
     switch (s.status) {
       case 'DISCONNECTED':
-        return html`<p>${t('wallet.intro')}</p>
-          <div><wa-button variant="brand" @click=${this.#connect}>${t('wallet.connect')}</wa-button></div>`;
+        return html`<div class="efs-with-help">
+          <wa-button variant="brand" @click=${this.#connect}>${t('wallet.connect')}</wa-button>
+          ${help(t, 'efs-help-wallet-connect', t('wallet.title'), html`<p>${t('wallet.intro')}</p>`)}
+        </div>`;
       case 'DISCOVERING':
         return html`<p class="wa-cluster wa-gap-xs" role="status"><wa-spinner></wa-spinner>${t('wallet.discovering')}</p>`;
       case 'RESTORING':
@@ -306,12 +306,7 @@ export class EfsWallet extends EfsElement {
         const chain = this.#walletChain();
         const persona = this.#persona(s);
         return html`${
-          s.option.rdns === DEV_WALLET_RDNS
-            ? html`<wa-callout variant="warning" size="small" class="efs-dev-wallet-label">
-                <span slot="icon">${appIcon('triangle-exclamation')}</span>
-                <p>${t('devAccounts.label')}</p>
-              </wa-callout>`
-            : nothing
+          s.option.rdns === DEV_WALLET_RDNS ? devOnlyMarker(t, 'efs-help-dev-wallet') : nothing
         }<dl class="efs-facts">
             ${
               persona
@@ -396,11 +391,11 @@ export class EfsWallet extends EfsElement {
                 : nothing
           }
           ${faucetLine('network' in this.network ? this.network.network.definition : undefined, 'wallet', t)}
-          <p class="efs-quiet">${t('wallet.disconnectHint')}</p>
-          <div>
+          <div class="efs-with-help">
             <wa-button size="s" appearance="outlined" @click=${() => this.wallet.disconnect()}
               >${t('wallet.disconnect')}</wa-button
             >
+            ${help(t, 'efs-help-wallet-disconnect', t('wallet.disconnect'), html`<p>${t('wallet.disconnectHint')}</p>`)}
           </div>`;
       }
     }
