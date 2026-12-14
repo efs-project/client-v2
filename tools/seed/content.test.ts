@@ -6,6 +6,7 @@ import { PERSONAS } from '../dev/personas.ts';
 import {
   contentBytes,
   externalProblem,
+  externalSvgProblem,
   fileOfStep,
   IPFS_ADD_FLAGS,
   loadSeed,
@@ -306,16 +307,67 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
     expect(externalProblem(`ipfs://${cidOf(small)}/a.jpg`, small)).toMatch(/nothing after/);
   });
 
-  it('takes PNG, JPEG and WebP only, each with its signature', () => {
+  it('takes PNG, JPEG, WebP and SVG only, each raster with its signature', () => {
     expect(() =>
-      parseSeed(doc([folder, { ...ext, mediaType: 'image/svg+xml' }]), reading(small)),
-    ).toThrow(/mediaType: one of image\/png, image\/jpeg, image\/webp/);
+      parseSeed(doc([folder, { ...ext, mediaType: 'image/gif' }]), reading(small)),
+    ).toThrow(/mediaType: one of image\/png, image\/jpeg, image\/webp, image\/svg\+xml/);
     expect(() =>
       parseSeed(doc([folder, { ...ext, mediaType: 'image/png' }]), reading(small)),
     ).toThrow(/not a PNG/);
     const webp = new Uint8Array([...Buffer.from('RIFF'), 9, 9, 9, 9, ...Buffer.from('WEBPVP8 ')]);
     const w = { ...ext, mediaType: 'image/webp', locator: `ipfs://${cidOf(webp)}` };
     expect(parseSeed(doc([folder, w]), reading(webp)).steps[1]).toMatchObject({ length: 16 });
+  });
+
+  describe('an SVG: the on-chain SVG check, on the exact bytes the CID names', () => {
+    const svgStep = (bytes: Uint8Array) => ({
+      ...ext,
+      name: 'e.svg',
+      mediaType: 'image/svg+xml',
+      locator: `ipfs://${cidOf(bytes)}`,
+    });
+    const parse = (bytes: Uint8Array) =>
+      parseSeed(doc([folder, svgStep(bytes)]), reading(bytes)).steps[1];
+    const utf8 = (s: string) => new TextEncoder().encode(s);
+
+    it('takes a clean SVG, byte for byte, with its raw-block CID', () => {
+      const ok = utf8('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(#g)"/>é</svg>');
+      expect(parse(ok)).toMatchObject({ mediaType: 'image/svg+xml', length: ok.length });
+      expect(externalSvgProblem(ok)).toBeUndefined();
+    });
+
+    it('refuses exactly what the on-chain check refuses, with the same words', () => {
+      for (const bad of [
+        '<svg><script>alert(1)</script></svg>',
+        '<svg onload="x()"></svg>',
+        '<svg><image href="https://example.com/a.png"/></svg>',
+        '<svg><rect style="fill:url(https://x/y)"/></svg>',
+        '<svg><foreignObject/></svg>',
+        '<svg><style>@import "x.css";</style></svg>',
+      ]) {
+        const why = svgProblem(bad) as string;
+        expect(why, bad).toBeDefined();
+        expect(externalSvgProblem(utf8(bad)), bad).toBe(why);
+        expect(() => parse(utf8(bad)), bad).toThrow(why);
+      }
+    });
+
+    it('refuses bytes whose text is not exactly them: not UTF-8, or a byte-order mark', () => {
+      expect(() => parse(new Uint8Array([0x3c, 0x73, 0xff, 0x3e]))).toThrow(/not UTF-8 text/);
+      expect(() => parse(new Uint8Array([0xef, 0xbb, 0xbf, ...utf8('<svg/>')]))).toThrow(
+        /byte-order mark/,
+      );
+    });
+
+    it('still proves the CID is the bytes', () => {
+      const ok = utf8('<svg/>');
+      expect(() =>
+        parseSeed(
+          doc([folder, { ...svgStep(ok), locator: `ipfs://${cidOf(utf8('<svg />'))}` }]),
+          reading(ok),
+        ),
+      ).toThrow(/the CID is not these bytes/);
+    });
   });
 });
 

@@ -36,7 +36,9 @@
 //               refused unless the CID is exactly those bytes (rawCidOf), checked here with no
 //               IPFS node and no network. The engine reads the address back through a gateway
 //               and compares again before it publishes (always: there is no way to skip it).
-//               Only PNG, JPEG and WebP, up to MAX_EXTERNAL bytes (see there for why)
+//               Only PNG, JPEG, WebP and SVG, up to MAX_EXTERNAL bytes (see there for why); an
+//               SVG must pass the same check as an on-chain one, on its exact bytes
+//               (externalSvgProblem)
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
@@ -95,8 +97,35 @@ const SIGNATURES: Readonly<
   },
 };
 
-/** The media types an external (IPFS) step may name. */
-export const EXTERNAL_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp'];
+/**
+ * The media types an external (IPFS) step may name. An SVG goes through the same check as an
+ * on-chain one (svgProblem), on exactly the bytes the CID names (externalSvgProblem).
+ */
+export const EXTERNAL_TYPES: readonly string[] = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/svg+xml',
+];
+
+/**
+ * Why these bytes may not be an external SVG, or undefined: they must be UTF-8 text that encodes
+ * back to exactly these bytes (no byte-order mark, nothing the decoder drops), so the text the
+ * check reads is the file the CID names; then the on-chain SVG check, unchanged.
+ */
+export function externalSvgProblem(bytes: Uint8Array): string | undefined {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return 'an SVG that is not UTF-8 text';
+  }
+  if (text.startsWith('﻿')) return 'an SVG with a byte-order mark';
+  const back = new TextEncoder().encode(text);
+  if (back.length !== bytes.length || back.some((b, i) => b !== bytes[i]))
+    return 'an SVG whose text does not encode back to its bytes';
+  return svgProblem(text);
+}
 
 /**
  * The largest external file: 1 MiB, Kubo's largest chunk. Added with that chunker, raw leaves and
@@ -626,9 +655,15 @@ export function parseSeed(
           return fail(`${where}.mediaType`, `one of ${EXTERNAL_TYPES.join(', ')}`);
         const file = str(s.file, `${where}.file`);
         const bytes = new Uint8Array(Buffer.from(read(file, s, true), 'base64'));
-        const sig = SIGNATURES[mediaType];
-        if (!sig?.bytes.every((b, i) => b === undefined || bytes[i] === b))
-          fail(`${where} (${file})`, `not a ${sig?.name} (no ${sig?.name} signature)`);
+        if (mediaType === 'image/svg+xml') {
+          // The on-chain SVG check, on the file's exact bytes, before anything else.
+          const svg = externalSvgProblem(bytes);
+          if (svg) fail(`${where} (${file})`, svg);
+        } else {
+          const sig = SIGNATURES[mediaType];
+          if (!sig?.bytes.every((b, i) => b === undefined || bytes[i] === b))
+            fail(`${where} (${file})`, `not a ${sig?.name} (no ${sig?.name} signature)`);
+        }
         const locator = str(s.locator, `${where}.locator`);
         const bad = externalProblem(locator, bytes);
         if (bad) fail(`${where} (${file})`, bad);
