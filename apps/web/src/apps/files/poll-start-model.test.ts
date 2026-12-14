@@ -261,6 +261,10 @@ describe('checkDraft: the form, field by field, by the SDK', () => {
       'files.name.rule.reservedCharacter',
     );
     expect(checkDraft(draft({ name: 'view' }), input).name).toBe('files.pollStart.name.view');
+    expect(checkDraft(draft({ name: 'featured' }), input).name).toBe(
+      'files.pollStart.name.featured',
+    );
+    expect(checkDraft(draft({ name: 'Featured' }), input).name).toBeUndefined();
     expect(checkDraft(draft({ name: 'x'.repeat(300) }), input).name).toBe(
       'files.name.rule.tooLong',
     );

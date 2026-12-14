@@ -1517,6 +1517,7 @@
   "files.pollStart.name.hint": "\u202ESaved here as \u202C{$file}\u202E.\u202C",
   "files.pollStart.name.required": "\u202EGive the poll a name.\u202C",
   "files.pollStart.name.view": "\u202EThis name is kept for a folder's look poll. Choose another.\u202C",
+  "files.pollStart.name.featured": "\u202EThis name is kept for a folder's featured poll. Choose another.\u202C",
   "files.pollStart.name.wiki": "\u202EThis name is kept for a folder's front-page poll: choose \"This folder's front page\" under What it decides, or another name.\u202C",
   "files.pollStart.name.front": "\u202ESaved here as \u202C{$file}\u202E, the name a folder's front-page poll has.\u202C",
   "files.pollStart.question.label": "\u202EQuestion\u202C",
