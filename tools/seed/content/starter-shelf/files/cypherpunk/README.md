@@ -16,8 +16,8 @@ pseudonymous identity, and cryptography as a check on power. Nine classic texts,
 
 Nine texts in full, as Markdown: the two manifestos, *b-money*, *The Conscience of a Hacker*,
 *Why I Wrote PGP*, *Libertaria in Cyberspace*, *Protecting Privacy with Electronic Cash*,
-*The Beauty of ECash* and *A Declaration of the Independence of Cyberspace*. Each ends with a link
-to the copy it was taken from.
+*The Beauty of ECash* and *A Declaration of the Independence of Cyberspace*. Each ends with the
+address of the copy it was taken from.
 
 Each text is stored on IPFS. Its record on the chain holds the IPFS address, the length and the
 SHA-256 hash, and this app checks what it fetched against that record before showing it.

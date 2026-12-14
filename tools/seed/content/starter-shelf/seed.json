@@ -29,7 +29,9 @@
       "id": "cp-shelf",
       "by": "a",
       "do": "path",
-      "words": ["cypherpunk"]
+      "words": [
+        "cypherpunk"
+      ]
     },
     {
       "id": "cp-readme-md",
@@ -39,7 +41,7 @@
       "name": "README.md",
       "mediaType": "text/markdown",
       "file": "files/cypherpunk/README.md",
-      "locator": "ipfs://bafkreiblrv3u2d4vckc4mfqge4gch2vuzzb2iyopwzrhwng4hpxf2aydqq"
+      "locator": "ipfs://bafkreiaoswbp3t334flvgicxoq6cstzcqnymtyp57dpzecr3tqjmf3ogpi"
     },
     {
       "id": "cp-cypherpunks-manifesto-full-md",
@@ -135,7 +137,9 @@
       "id": "h-shelf",
       "by": "a",
       "do": "path",
-      "words": ["history"]
+      "words": [
+        "history"
+      ]
     },
     {
       "id": "h-readme-md",
@@ -261,7 +265,9 @@
       "id": "m-shelf",
       "by": "a",
       "do": "path",
-      "words": ["media"]
+      "words": [
+        "media"
+      ]
     },
     {
       "id": "m-readme-md",
@@ -336,19 +342,25 @@
       "id": "cp-mark",
       "by": "a",
       "do": "mark",
-      "words": ["cypherpunk"]
+      "words": [
+        "cypherpunk"
+      ]
     },
     {
       "id": "h-mark",
       "by": "a",
       "do": "mark",
-      "words": ["history"]
+      "words": [
+        "history"
+      ]
     },
     {
       "id": "m-mark",
       "by": "a",
       "do": "mark",
-      "words": ["media"]
+      "words": [
+        "media"
+      ]
     }
   ]
 }

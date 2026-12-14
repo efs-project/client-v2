@@ -14,7 +14,9 @@
       "id": "g-shelf",
       "by": "a",
       "do": "path",
-      "words": ["games"]
+      "words": [
+        "games"
+      ]
     },
     {
       "id": "g-readme-md",
@@ -170,7 +172,9 @@
       "id": "g-mark",
       "by": "a",
       "do": "mark",
-      "words": ["games"]
+      "words": [
+        "games"
+      ]
     }
   ]
 }
