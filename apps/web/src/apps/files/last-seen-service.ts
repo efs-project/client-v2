@@ -3,8 +3,8 @@
 // fresh reads' answers, written back as they land.
 //
 // Display only. Its only readers are the look (look.ts: the theme, through theme-load.ts's
-// themeFromBytes), the Wiki (the page last shown, labelled) and a poll still being read (its last
-// counts, labelled, no vote button). Nothing that can cause or shape a send reads it.
+// themeFromBytes) and the Wiki (the page last shown, labelled). Nothing that can cause or shape a
+// send reads it (tools/checks/source-rules.test.ts, "last seen is display only").
 //
 // A record is shown only for exactly this context: the deployment, the route's link, the reader
 // and the Lens. Whatever the fresh reads confirm later and the record disagrees with (the verified
@@ -12,15 +12,17 @@
 
 import type { Efs } from '@efs/sdk';
 import type { ParentRef } from '@efs/sdk/files';
+import { forgetCount } from '../../platform/last-seen-forget.ts';
 import { createScope, type OwnerScope } from '../../platform/scope.ts';
 import type { AppArea, AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { type ReadonlySignal, state } from '../../state/signals.ts';
+import { computed, type ReadonlySignal, state } from '../../state/signals.ts';
 import type { ListingState } from './folder-model.ts';
 import { placeLens } from './folder-model.ts';
 import {
   deploymentId,
+  LAST_SEEN_DB,
   LAST_SEEN_WAIT_MS,
   type LastSeenBase,
   type LastSeenLook,
@@ -29,7 +31,6 @@ import {
   lookupKey,
   parseRecord,
   sameBase,
-  samePoll,
   withPart,
 } from './last-seen.ts';
 import { openLastSeenDb, readLastSeen, writeLastSeen } from './last-seen-db.ts';
@@ -53,6 +54,8 @@ export interface LastSeen {
   readonly record: ReadonlySignal<LastSeenRecord | undefined>;
   /** `record.look` as the area's sheet (made by themeFromBytes), while it is the record's. */
   readonly primed: ReadonlySignal<PrimedLook | undefined>;
+  /** Whether a record is shown for the route (the Wiki pane is there from the first paint). */
+  readonly present: ReadonlySignal<boolean>;
   /** Reads the record for the route before the app's first paint, bounded by LAST_SEEN_WAIT_MS. */
   prepare(signal: AbortSignal): Promise<void>;
   /** Follows the route and the fresh reads (owned by the app's scope). */
@@ -60,7 +63,11 @@ export interface LastSeen {
     scope: OwnerScope,
     folderPage: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined>,
   ): void;
-  /** A fresh read's answer for the place `folder`, written back for next time. */
+  /**
+   * A fresh read's answer for the place `folder`, written back for next time: only while `folder`
+   * is the place on screen (the route's), so a read that finishes after the person moved on is
+   * never stored under the next place's key.
+   */
   remember(efs: Efs, folder: ParentRef, part: LastSeenPart): void;
   /** A fresh read said something else about this piece: it is no longer shown. */
   disown(part: 'look' | 'wiki'): void;
@@ -76,6 +83,10 @@ export function createLastSeen(host: AppHost): LastSeen {
   let loaded: string | undefined;
   let writes: Promise<unknown> = Promise.resolve();
   let themeFromBytes: typeof import('./theme-load.ts').themeFromBytes | undefined;
+  let page: ReadonlySignal<Extract<ListingState, { phase: 'page' }> | undefined> | undefined;
+  /** Closed under us (another tab forgot it, say): counts with this tab's forgets. */
+  let closes = 0;
+  const generation = () => forgetCount() + closes;
 
   /** The handle: a read never creates the database; the first write does. */
   const open = async (create: boolean): Promise<IDBDatabase | undefined> => {
@@ -86,6 +97,7 @@ export function createLastSeen(host: AppHost): LastSeen {
     const opening = openLastSeenDb(indexedDB, {
       create,
       onClosed: () => {
+        closes += 1;
         db = undefined;
         made = false;
         // Forgotten (Settings) or closed by the browser: nothing remembered is shown any more.
@@ -193,6 +205,7 @@ export function createLastSeen(host: AppHost): LastSeen {
   return {
     record,
     primed,
+    present: computed(() => record.get() !== undefined),
 
     async prepare(signal) {
       if (!enabled) return;
@@ -219,6 +232,7 @@ export function createLastSeen(host: AppHost): LastSeen {
     },
 
     start(scope, folderPage) {
+      page = folderPage;
       if (!enabled) return;
       // The route, the reader or the Lens moved: that context's record, or none.
       effect(scope, () => {
@@ -256,24 +270,27 @@ export function createLastSeen(host: AppHost): LastSeen {
 
     remember(efs, folder, part) {
       if (!enabled || verifiedEfs(host.reader.get()) !== efs) return;
+      const s = page?.get();
+      if (!s || parentKey(s.folder) !== parentKey(folder)) return;
       const key = keyNow();
       if (!key) return;
       const base = baseOf(efs, folder);
+      // Nothing queued before a forget writes after it (nor recreates the database).
+      const at = generation();
       writes = writes.then(async () => {
-        const d = await open(true);
+        if (generation() !== at) return;
+        // A drop never makes the database: with none, there is nothing to drop.
+        const d = await open(part.kind !== 'drop');
         if (!d) return;
-        await writeLastSeen(d, key, (cur) => {
-          const r = parseRecord(cur);
-          // The same counts at the same block as remembered: nothing to write.
-          if (
-            part.kind === 'poll' &&
-            r &&
-            sameBase(r, base) &&
-            samePoll(r.polls?.[part.id], part.poll)
-          )
-            return undefined;
-          return withPart(r, base, part, Date.now());
-        });
+        if (generation() !== at) {
+          // Forgotten while this opened: whatever this made is deleted again.
+          d.close();
+          indexedDB.deleteDatabase(LAST_SEEN_DB);
+          return;
+        }
+        await writeLastSeen(d, key, (cur) =>
+          generation() === at ? withPart(parseRecord(cur), base, part, Date.now()) : undefined,
+        );
       });
     },
 

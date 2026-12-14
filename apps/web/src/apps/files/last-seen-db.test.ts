@@ -1,11 +1,20 @@
 // last-seen-db.ts against a small hand-made IndexedDB (as claim-db.test.ts): a read never makes
 // the database, the first write does; a write keeps only the newest LAST_SEEN_PLACES_MAX records,
-// never dropping the one just written; Forget deletes the database.
+// never dropping the one just written; Forget deletes the database. And the service over it
+// (last-seen-service.ts): a read that outlives its place is never stored, and nothing queued
+// before a Forget writes after it.
 
-import { describe, expect, it } from 'vitest';
+import type { Efs } from '@efs/sdk';
+import type { ParentRef } from '@efs/sdk/files';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { forgetLastSeen, LAST_SEEN_DB } from '../../platform/last-seen-forget.ts';
+import { createScope } from '../../platform/scope.ts';
+import type { AppHost } from '../../shell/apps.ts';
+import { state } from '../../state/signals.ts';
+import type { ListingState } from './folder-model.ts';
 import { LAST_SEEN_STORE, type LastSeenRecord } from './last-seen.ts';
 import { openLastSeenDb, readLastSeen, writeLastSeen } from './last-seen-db.ts';
+import { createLastSeen } from './last-seen-service.ts';
 
 type Req = {
   result?: unknown;
@@ -14,7 +23,7 @@ type Req = {
 };
 
 /** One database's items, and a factory over it that runs requests in order, then completes. */
-function fakeFactory() {
+function fakeFactory(o: { blocked?: boolean } = {}) {
   let exists = false;
   const items = new Map<string, { seenAt: number }>();
   const queue: (() => void)[] = [];
@@ -104,8 +113,14 @@ function fakeFactory() {
       return open;
     },
     deleteDatabase() {
-      const del = { onsuccess: null as null | (() => void), onerror: null };
+      const del = {
+        onsuccess: null as null | (() => void),
+        onerror: null,
+        onblocked: null as null | (() => void),
+      };
       setTimeout(() => {
+        // Another tab holds it open and never lets go.
+        if (o.blocked) return del.onblocked?.();
         exists = false;
         items.clear();
         db.onversionchange?.();
@@ -156,5 +171,107 @@ describe('the last-seen store', () => {
     expect(closed).toBe(true);
     expect(f.exists()).toBe(false);
     expect(await forgetLastSeen(undefined)).toBe(false);
+  });
+
+  it('a delete another tab blocks is reported, not waited on for ever', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fakeFactory({ blocked: true });
+      const forgot = forgetLastSeen(f.factory);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await forgot).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+type Page = Extract<ListingState, { phase: 'page' }>;
+const folder = (n: string): ParentRef =>
+  ({ kind: 'folder', directory: `0x${n.repeat(32)}` }) as ParentRef;
+const page = (f: ParentRef) => ({ phase: 'page', folder: f, rows: [] }) as unknown as Page;
+const flush = async () => {
+  for (let i = 0; i < 12; i += 1) await new Promise((r) => setTimeout(r, 0));
+};
+const look = () => ({
+  kind: 'look' as const,
+  look: {
+    poll: 'p',
+    at: 'x',
+    target: 't',
+    label: 'L',
+    theme: new Uint8Array([1]),
+    images: [],
+    seenAt: Date.now(),
+  },
+});
+
+function service(f: ReturnType<typeof fakeFactory>, at: ParentRef | undefined) {
+  vi.stubGlobal('indexedDB', f.factory);
+  const efs = {
+    deployment: { chainId: 1, realmId: '0x01', ledger: '0x02' },
+    lens: { place: () => ({ principals: ['0xaa'] }), default: {} },
+  } as unknown as Efs;
+  const host = {
+    saving: {
+      hosting: { shared: false },
+      restoring: state(false),
+      readingAccount: state(undefined),
+    },
+    location: state({ kind: 'realm', link: 'a/' }),
+    network: state({ network: { definition: { chainId: 1, core: '0x02', lensList: ['0xaa'] } } }),
+    reader: state({ status: 'PINNED', pin: { status: 'VERIFIED' }, efs }),
+  } as unknown as AppHost;
+  const folderPage = state<Page | undefined>(at ? page(at) : undefined);
+  const svc = createLastSeen(host);
+  const scope = createScope();
+  svc.start(scope, folderPage);
+  return { svc, efs, folderPage, scope };
+}
+
+describe('the last-seen service', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const A = folder('aa');
+  const B = folder('bb');
+
+  it("never stores a read for a place that isn't the one on screen (the route's)", async () => {
+    const f = fakeFactory();
+    const { svc, efs, folderPage, scope } = service(f, undefined);
+    // A's theme lands while B's page is still being read, then once B is shown.
+    svc.remember(efs, A, look());
+    await flush();
+    folderPage.set(page(B));
+    svc.remember(efs, A, look());
+    await flush();
+    expect(f.exists()).toBe(false);
+    // B's own answer is stored, under B.
+    svc.remember(efs, B, look());
+    await flush();
+    expect([...f.items.values()]).toEqual([
+      expect.objectContaining({ place: `0x${'bb'.repeat(32)}` }),
+    ]);
+    scope.dispose();
+  });
+
+  it('nothing queued before Forget writes after it, nor makes the database again', async () => {
+    const f = fakeFactory();
+    const { svc, efs, scope } = service(f, A);
+    svc.remember(efs, A, look());
+    await flush();
+    expect(f.items.size).toBe(1);
+    svc.remember(efs, A, {
+      kind: 'wiki',
+      wiki: { kind: 'readme', target: 'w', text: 'hi', truncated: false, seenAt: Date.now() },
+    });
+    const forgot = forgetLastSeen(f.factory);
+    await flush();
+    expect(await forgot).toBe(true);
+    expect(f.exists()).toBe(false);
+    expect(f.items.size).toBe(0);
+    // A drop never makes the database.
+    svc.remember(efs, A, { kind: 'drop', part: 'look' });
+    await flush();
+    expect(f.exists()).toBe(false);
+    scope.dispose();
   });
 });

@@ -302,7 +302,7 @@ export function createSavesSession(
   };
 
   /** The open saves as last scheduled, and how many checks in a row found them unchanged. */
-  let lastSeen = '';
+  let scheduledAs = '';
   let unchanged = 0;
   const schedule = (efs: Efs): void => {
     if (timer !== undefined) clearTimeout(timer);
@@ -315,8 +315,8 @@ export function createSavesSession(
     const seen = open
       .map((p) => `${p.sequenceId}:${p.state}:${p.final}:${p.committed}/${p.total}`)
       .join('|');
-    if (seen !== lastSeen) {
-      lastSeen = seen;
+    if (seen !== scheduledAs) {
+      scheduledAs = seen;
       unchanged = 0;
     } else unchanged++;
     if (base === undefined) return;

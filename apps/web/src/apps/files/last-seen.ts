@@ -9,8 +9,7 @@
 //   the same parser, contrast floor and themeCss as a fresh read (theme-load.ts themeFromBytes).
 // - `wiki`: the text the Wiki last showed in the wiki page's place (the voted front page, or the
 //   wiki page itself), rendered again through the same Markdown path, labelled as last seen.
-// - `polls`: each poll's counts as last read, with the count chain, counter and block, labelled as
-//   last seen and never with a vote button.
+// Poll counts are not kept until something shows them (each with its own "last seen" label).
 //
 // Display only. Nothing that can cause or shape a send reads a record: votes, plans, the place
 // checks before a vote and the claim store read the chain as before (poll-model.ts mayStillVote,
@@ -33,8 +32,8 @@ export const LAST_SEEN_PLACES_MAX = 24;
 /**
  * The most one record may hold, in bytes: the largest theme a fresh read accepts (a 16 KiB theme
  * file and 8 images of 64 KiB: 528 KiB, theme-file.ts THEME_FILE_MAX_BYTES, view-model.ts) plus
- * 112 KiB for the front page and the poll counts. A piece that would take a record over it is
- * not remembered (never cut short): the place then loads that piece cold, as today.
+ * 112 KiB for the front page. A piece that would take a record over it is not remembered (never
+ * cut short), and the piece it would have replaced is dropped: the place then loads it cold.
  */
 export const LAST_SEEN_RECORD_MAX_BYTES = 640 * 1024;
 
@@ -72,19 +71,6 @@ export interface LastSeenWiki {
   readonly seenAt: number;
 }
 
-export interface LastSeenPoll {
-  readonly countChain: number;
-  /** Lowercase; '' when the SDK read no counter. */
-  readonly counter: string;
-  /** The count chain's block the counts were read at (decimal). */
-  readonly block: string;
-  readonly question: string;
-  readonly choices: readonly { readonly label: string; readonly count: string }[];
-  /** The winning choice's index (-1: none applies, a look poll with no votes). */
-  readonly winner: number;
-  readonly seenAt: number;
-}
-
 export interface LastSeenRecord {
   readonly v: 1;
   /** The last write: the oldest records are dropped first. */
@@ -99,7 +85,6 @@ export interface LastSeenRecord {
   readonly place: string;
   readonly look?: LastSeenLook;
   readonly wiki?: LastSeenWiki;
-  readonly polls?: Readonly<Record<string, LastSeenPoll>>;
 }
 
 /** The context a record is for, as the fresh reads confirm it. */
@@ -154,7 +139,6 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const isString = (v: unknown, max = 4096): v is string => typeof v === 'string' && v.length <= max;
 const isTime = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= Date.now() + 60_000;
-const isDecimal = (v: unknown): v is string => isString(v, 80) && /^\d+$/.test(v);
 
 function parseLook(v: unknown): LastSeenLook | undefined {
   if (!isObject(v)) return undefined;
@@ -186,29 +170,17 @@ function parseWiki(v: unknown): LastSeenWiki | undefined {
   };
 }
 
-function parsePoll(v: unknown): LastSeenPoll | undefined {
-  if (!isObject(v)) return undefined;
-  const { countChain, counter, block, question, choices, winner, seenAt } = v;
-  if (typeof countChain !== 'number' || !Number.isSafeInteger(countChain)) return undefined;
-  if (!isString(counter, 64) || !isDecimal(block) || !isString(question)) return undefined;
-  if (!Array.isArray(choices) || choices.length === 0 || choices.length > 256) return undefined;
-  if (typeof winner !== 'number' || !Number.isInteger(winner) || winner < -1) return undefined;
-  if (winner >= choices.length || !isTime(seenAt)) return undefined;
-  const kept: { label: string; count: string }[] = [];
-  for (const c of choices) {
-    if (!isObject(c) || !isString(c.label) || !isDecimal(c.count)) return undefined;
-    kept.push({ label: c.label, count: c.count });
-  }
-  return { countChain, counter, block, question, choices: kept, winner, seenAt };
-}
-
 /**
  * A stored value as a record, or undefined when anything in it isn't what this client writes (a
  * newer client's, a damaged one, one changed by hand): such a record is deleted, never half-used.
  */
+const FIELDS = new Set(['v', 'seenAt', 'deployment', 'lens', 'reader', 'place', 'look', 'wiki']);
+
 export function parseRecord(raw: unknown): LastSeenRecord | undefined {
   if (!isObject(raw) || raw.v !== 1) return undefined;
-  const { seenAt, deployment, lens, reader, place, look, wiki, polls } = raw;
+  // Nothing this client doesn't write (an older build's poll counts, say).
+  if (Object.keys(raw).some((k) => !FIELDS.has(k))) return undefined;
+  const { seenAt, deployment, lens, reader, place, look, wiki } = raw;
   if (!isTime(seenAt) || !isString(deployment) || !isString(reader, 200) || !isString(place))
     return undefined;
   if (!Array.isArray(lens) || lens.length > 1024 || !lens.every((p) => isString(p, 200)))
@@ -225,16 +197,6 @@ export function parseRecord(raw: unknown): LastSeenRecord | undefined {
     const w = parseWiki(wiki);
     if (!w) return undefined;
     out.wiki = w;
-  }
-  if (polls !== undefined) {
-    if (!isObject(polls)) return undefined;
-    const kept: Record<string, LastSeenPoll> = {};
-    for (const [id, p] of Object.entries(polls)) {
-      const parsed = parsePoll(p);
-      if (!parsed || !isString(id, 200)) return undefined;
-      kept[id] = parsed;
-    }
-    out.polls = kept;
   }
   if (recordBytes(out) > LAST_SEEN_RECORD_MAX_BYTES) return undefined;
   return out;
@@ -259,15 +221,15 @@ export function recordBytes(r: LastSeenRecord): number {
 export type LastSeenPart =
   | { readonly kind: 'look'; readonly look: LastSeenLook }
   | { readonly kind: 'wiki'; readonly wiki: LastSeenWiki }
-  | { readonly kind: 'poll'; readonly id: string; readonly poll: LastSeenPoll }
   /** A piece no longer there (the place's poll gone, its page gone): forgotten. */
   | { readonly kind: 'drop'; readonly part: 'look' | 'wiki' };
 
 /**
  * A record with one piece put in (or dropped), for `base`: a stored record for another context
  * (another place behind the same link, another deployment) is replaced, never mixed. A piece that
- * would take the record over LAST_SEEN_RECORD_MAX_BYTES is left out, and the record kept as it was
- * (`undefined`: nothing to write).
+ * would take the record over LAST_SEEN_RECORD_MAX_BYTES is left out, and so is the piece it would
+ * have replaced: the fresh answer wins in the store too, even when it is too large to keep.
+ * `undefined`: nothing to write.
  */
 export function withPart(
   current: LastSeenRecord | undefined,
@@ -285,9 +247,6 @@ export function withPart(
     case 'wiki':
       next = { ...start, wiki: part.wiki };
       break;
-    case 'poll':
-      next = { ...start, polls: { ...start.polls, [part.id]: part.poll } };
-      break;
     case 'drop': {
       if (!kept || kept[part.part] === undefined) return undefined;
       const { [part.part]: _gone, ...rest } = kept;
@@ -295,20 +254,10 @@ export function withPart(
       break;
     }
   }
-  if (recordBytes(next) > LAST_SEEN_RECORD_MAX_BYTES) return undefined;
+  if (recordBytes(next) > LAST_SEEN_RECORD_MAX_BYTES) {
+    if (part.kind === 'drop') return undefined;
+    const { [part.kind]: _old, ...rest } = start;
+    return { ...(rest as LastSeenRecord), seenAt: now };
+  }
   return { ...next, seenAt: now };
-}
-
-/** The same counts at the same block as already remembered: nothing to write. */
-export function samePoll(a: LastSeenPoll | undefined, b: LastSeenPoll): boolean {
-  return (
-    a !== undefined &&
-    a.block === b.block &&
-    a.countChain === b.countChain &&
-    a.counter === b.counter &&
-    a.winner === b.winner &&
-    a.question === b.question &&
-    a.choices.length === b.choices.length &&
-    a.choices.every((c, i) => c.label === b.choices[i]?.label && c.count === b.choices[i]?.count)
-  );
 }

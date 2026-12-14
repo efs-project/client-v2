@@ -247,12 +247,6 @@ function settingReader(host: AppHost, shared: Shared, scope: OwnerScope): HTMLEl
   element.sources = shared.placeSettings.polls;
   element.settings = shared.settings;
   element.threads = loadThreadSource;
-  // Each setting poll's counts, as read, to "last seen" for the folder on screen (write-only).
-  element.onSeen = (poll, seen) => {
-    const s = shared.folderPage.get();
-    const efs = verifiedEfs(host.reader.get());
-    if (s && efs) shared.lastSeen.remember(efs, s.folder, { kind: 'poll', id: poll, poll: seen });
-  };
   // A vote sent on a poll shown elsewhere (the Selected item): if it is one of the place's setting
   // polls, its count here is read again. The selected poll never hands on an outcome itself: the
   // settings service, by the poll it looked up, is the only source of a setting.
@@ -935,8 +929,7 @@ export const entry: AppEntry = {
           place && (readerFailed(host) || (listed !== undefined && listed.phase !== 'page'));
         // A place this browser has a record for (last seen) keeps its Wiki from the first paint,
         // so the Data pane doesn't narrow under the reader when the place's page arrives.
-        const remembered =
-          shared.lastSeen.record.get() !== undefined && !notFolder(shared.place.get());
+        const remembered = shared.lastSeen.present.get() && !notFolder(shared.place.get());
         if (!shared.folderPage.get() && !unread && !remembered) hidden.add('wiki');
         const kind = shared.object.kind.get().status;
         const nothingToPreview =

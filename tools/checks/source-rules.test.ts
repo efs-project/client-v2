@@ -70,62 +70,75 @@ describe('import rules', () => {
 
 /**
  * "Last seen" (apps/files/last-seen.ts) is display only: what this browser last saw at a place,
- * shown until read again. Only these modules may read it (the look, the Wiki, and the composition
- * that wires them); a poll may only hand its counts to it (`import type`, a write-only callback).
- * Nothing on a vote's or a save's path (poll-model.ts mayStillVote and pinnedCount,
- * place-settings.ts placeStillSelects, the claim store, every plan) may import it at all.
+ * shown until read again. Nothing on a vote's or a save's path (poll-model.ts mayStillVote and
+ * pinnedCount, place-settings.ts placeStillSelects, the claim store, every plan) may reach it.
+ * The simplest rule that holds: outside comments, the name itself (lastSeen, LastSeen, last-seen,
+ * LAST_SEEN) appears only in the files that show it. entry.ts, which also wires votes and saves,
+ * only makes it and passes it through: it may call prepare, start and present, and nothing else.
+ * Settings may only forget it.
  */
-const LAST_SEEN_READERS = new Set([
-  'apps/files/entry.ts',
+const LAST_SEEN_SHOWN = new Set([
   'apps/files/look.ts',
   'apps/files/wiki.ts',
   'apps/files/last-seen.ts',
   'apps/files/last-seen-db.ts',
   'apps/files/last-seen-service.ts',
+  'platform/last-seen-forget.ts',
 ]);
-/** May name its types (to hand a count over), never read a record. */
-const LAST_SEEN_WRITE_ONLY = new Set(['apps/files/poll.ts', 'apps/files/governance.ts']);
-/** Only Settings' Forget, which deletes it unread. */
-const LAST_SEEN_FORGET = new Set(['shell/settings-panel.ts']);
+const LAST_SEEN_NAME = /last[-_]?seen/gi;
+/** Code without its comments (a crude strip: enough for names, never for strings with slashes). */
+const uncommented = (code: string) =>
+  code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+/** What entry.ts may do with it: make it, hand it on, and the three calls. */
+function entryUses(code: string): string[] {
+  const left = code
+    .replace("import { createLastSeen, type LastSeen } from './last-seen-service.ts';", '')
+    .replace(/\breadonly lastSeen: LastSeen;/, '')
+    .replace(/\belement\.lastSeen = shared\.lastSeen;/g, '')
+    .replace(/new WeakMap<AppHost, LastSeen>\(\)/, '')
+    .replace(/\bcreateLastSeen\(shellHost\)/g, '')
+    .replace(/\bconst lastSeen = (?=\s*(prepared\.get\(shellHost\) \?\? )?;)/g, '')
+    .replace(/\bprepared\.set\(shellHost, lastSeen\)/, '')
+    .replace(/\b(await )?(shared\.)?lastSeen\.(prepare|start)\(/g, '')
+    .replace(/\bshared\.lastSeen\.present\.get\(\)/g, '')
+    .replace(/^\s*lastSeen,$/m, '')
+    .replace(/\bfolderPage, lastSeen \}\)/, '');
+  return [...left.matchAll(LAST_SEEN_NAME)].map((m) => {
+    const at = m.index ?? 0;
+    return left.slice(Math.max(0, at - 40), at + 40).replace(/\s+/g, ' ');
+  });
+}
 
 describe('last seen is display only', () => {
   for (const file of sources()) {
     const path = rel(file);
-    const code = readFileSync(file, 'utf8');
-    const imports = [
-      ...code.matchAll(
-        /\b(import|export)(\s+type)?\s[^'"`;]*?from\s*['"]([^'"]*last-seen[^'"]*)['"]/g,
-      ),
-      ...code.matchAll(/\bimport\(\s*['"]([^'"]*last-seen[^'"]*)['"]\s*\)/g),
-    ];
-    if (imports.length === 0 && !/lastSeen\??\.(record|primed)\b/.test(code)) continue;
-    it(`${path}: reads last seen only where it is shown`, () => {
-      if (LAST_SEEN_READERS.has(path)) return;
-      expect(code, `${path} reads a last-seen record`).not.toMatch(
-        /lastSeen\??\.(record|primed)\b/,
-      );
-      for (const m of imports) {
-        const spec = (m[3] ?? m[1]) as string;
-        if (LAST_SEEN_FORGET.has(path)) {
-          expect(spec, `${path} may only forget`).toMatch(/platform\/last-seen-forget\.ts$/);
-          continue;
-        }
-        expect(LAST_SEEN_WRITE_ONLY.has(path), `${path} imports ${spec}`).toBe(true);
-        expect(m[2], `${path} imports ${spec} for more than its types`).toBeDefined();
+    if (LAST_SEEN_SHOWN.has(path)) continue;
+    const code = uncommented(readFileSync(file, 'utf8'));
+    it(`${path}: names last seen only to show it`, () => {
+      if (path === 'apps/files/entry.ts') {
+        expect(entryUses(code), 'entry.ts uses last seen beyond passing it on').toEqual([]);
+        return;
       }
+      if (path === 'shell/settings-panel.ts') {
+        const left = code
+          .replace("import { forgetLastSeen } from '../platform/last-seen-forget.ts';", '')
+          .replace(/\bforgetLastSeen\(globalThis\.indexedDB\)/g, '');
+        expect(left.match(LAST_SEEN_NAME), 'settings may only forget it').toBeNull();
+        return;
+      }
+      expect(code.match(LAST_SEEN_NAME), `${path} names last seen`).toBeNull();
     });
   }
 
-  it('finds a send-path module that reads it, and one that imports its values', () => {
-    const reads = 'if (this.lastSeen?.record.get()) send();';
-    expect(/lastSeen\??\.(record|primed)\b/.test(reads)).toBe(true);
-    const value = "import { parseRecord } from './last-seen.ts';";
-    const m = [
-      ...value.matchAll(
-        /\b(import|export)(\s+type)?\s[^'"`;]*?from\s*['"]([^'"]*last-seen[^'"]*)['"]/g,
-      ),
-    ];
-    expect(m[0]?.[2]).toBeUndefined();
+  it('finds an alias, a member read and a re-export', () => {
+    expect(entryUses('const x = shared.lastSeen; x.record.get();')).toHaveLength(1);
+    expect(entryUses('if (shared.lastSeen.record.get()) send();')).toHaveLength(1);
+    expect(entryUses('const { record } = lastSeen;')).toHaveLength(1);
+    expect(entryUses('await lastSeen.prepare(signal);')).toEqual([]);
+    expect(
+      'export { areaId as lastSeenLook } from "./look.ts"'.match(LAST_SEEN_NAME),
+    ).not.toBeNull();
+    expect(uncommented('// last-seen.ts\nconst a = 1;').match(LAST_SEEN_NAME)).toBeNull();
   });
 });
 

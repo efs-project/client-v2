@@ -9,8 +9,8 @@
 //
 // Last seen (last-seen-service.ts): the theme this browser last saw winning at the place shows from
 // the first paint, made from its remembered bytes by the same themeFromBytes a fresh read uses,
-// until the fresh read replaces it. The fresh answer always wins; only a fresh read of the same
-// theme that failed keeps it.
+// until the fresh read replaces it. The fresh answer always wins, on screen and in the store; a
+// fresh read that failed keeps it, labelled as last seen (wiki.ts says so in the vote line).
 
 import type { Lens } from '@efs/sdk';
 import type { OwnerScope } from '../../platform/scope.ts';
@@ -41,9 +41,12 @@ export type LookState =
       readonly dropped: number;
       /**
        * Not read yet on this visit: the theme last seen winning here (last-seen.ts), and when.
-       * `failed`: this visit's read of the same theme failed, so it stays.
+       * `failed`: this visit's read failed (the theme, its poll or the place's settings), so it
+       * stays, still labelled as last seen.
        */
       readonly lastSeen?: { readonly seenAt: number; readonly failed?: true };
+      /** A new winner is being read; this theme stays until it lands (no flash), not vouched for. */
+      readonly holding?: true;
     }
   | {
       readonly phase: 'plain';
@@ -94,6 +97,28 @@ export function lookKey(o: {
   return JSON.stringify([deployment, o.at, lens, o.target.toLowerCase(), o.reduce]);
 }
 
+/**
+ * What the Wiki's vote line says while the look on screen is not confirmed by this visit (wiki.ts):
+ * one last seen here ("As this browser last saw it…", in the Wiki's own words, `failed` once a
+ * read failed or the place's settings couldn't be read), or one being replaced by a new winner
+ * ("reading"). Undefined for a confirmed look, or in Plain view (which says so itself).
+ */
+export function unconfirmedLook(
+  view: LookState,
+  plain: boolean,
+  setting: 'none' | 'unknown' | 'poll' | 'reading' | undefined,
+):
+  | { readonly state: 'reading' }
+  | { readonly state: 'lastSeen' | 'lastSeenFailed'; readonly seenAt: number }
+  | undefined {
+  if (view.phase !== 'themed' || plain) return undefined;
+  if (view.lastSeen) {
+    const failed = view.lastSeen.failed || setting === 'unknown';
+    return { state: failed ? 'lastSeenFailed' : 'lastSeen', seenAt: view.lastSeen.seenAt };
+  }
+  return view.holding ? { state: 'reading' } : undefined;
+}
+
 /** A look still waiting for this visit's read (a failed one is done waiting). */
 const waitingLastSeen = (l: LookState): boolean =>
   l.phase === 'themed' && l.lastSeen !== undefined && !l.lastSeen.failed;
@@ -114,6 +139,8 @@ export function createLook(o: {
   });
   let key: string | undefined;
   let run: AbortController | undefined;
+  /** The place the read in flight is for: leaving it aborts the read. */
+  let runPlace: string | undefined;
   /** The place this visit's reads last decided a look for: last seen never overrides it there. */
   let decided: string | undefined;
 
@@ -149,6 +176,13 @@ export function createLook(o: {
     const efs = verifiedEfs(o.host.reader.get());
     const s = o.folderPage.get();
     const here = s ? parentKey(s.folder) : undefined;
+    // Left the place a theme is still being read for: that read stops, so it can never land (or be
+    // remembered) here, and the next place reads its own.
+    if (run && runPlace !== here) {
+      run.abort();
+      run = undefined;
+      key = undefined;
+    }
     const setting = here ? o.settings.settingFor(here, 'theme') : undefined;
     const outcome = setting?.status === 'poll' ? setting.outcome : undefined;
     // Still finding out (the folder's page, its setting or its poll's count being read): what is
@@ -170,6 +204,16 @@ export function createLook(o: {
         : undefined;
     const was = look.get();
     const lastSeenHere = waitingLastSeen(was) && was.phase === 'themed' && was.place === here;
+    // The place's settings or its poll couldn't be read just now: a look last seen here stays,
+    // labelled as such (the read failed, so it is no longer "checking").
+    if (lastSeenHere && (setting?.status === 'unknown' || outcome?.phase === 'failed')) {
+      queueMicrotask(() => {
+        const now = look.get();
+        if (now.phase === 'themed' && now.lastSeen && now.place === here)
+          look.set({ ...now, lastSeen: { seenAt: now.lastSeen.seenAt, failed: true } });
+      });
+      return;
+    }
     if (next === key && !lastSeenHere) {
       // Another place's last seen is never relabelled as this place's.
       const other = was.phase === 'themed' && was.lastSeen !== undefined;
@@ -182,21 +226,23 @@ export function createLook(o: {
     }
     key = next;
     run?.abort();
+    run = undefined;
     if (!next || !efs || !won || !here || setting?.status !== 'poll') {
-      // The place's settings couldn't be read just now: a look last seen here stays.
-      if (setting?.status === 'unknown' && lastSeenHere) return;
       decided = here;
       queueMicrotask(() => look.set({ phase: 'none' }));
-      // Nothing chooses a look here now: not remembered any more.
-      if (efs && setting?.status === 'none') {
-        o.lastSeen?.disown('look');
-        o.lastSeen?.remember(efs, s.folder, { kind: 'drop', part: 'look' });
-      }
+      // Nothing chooses a look here now (no poll, no votes, a tie that changes nothing): not
+      // remembered any more.
+      const unchosen =
+        setting?.status === 'none' ||
+        outcome?.phase === 'no-change' ||
+        outcome?.phase === 'unvoted';
+      if (efs && unchosen) forget(efs, s.folder);
       return;
     }
     decided = here;
     const mine = new AbortController();
     run = mine;
+    runPlace = here;
     const source = setting.source;
     const folder = s.folder;
     // A new winner for the same folder: its theme stays until the next one is read (no flash to
@@ -206,6 +252,12 @@ export function createLook(o: {
     // place (no frame where the area's id and its sheet disagree).
     const replacing = lastSeenHere && was.phase === 'themed' ? was : undefined;
     if (!hold) queueMicrotask(() => look.set({ phase: 'loading', place: here, label: won.label }));
+    // The theme on screen is the one being replaced: said to be (wiki.ts), never vouched for.
+    else if (!replacing)
+      queueMicrotask(() => {
+        const now = look.get();
+        if (now.phase === 'themed' && now.place === here) look.set({ ...now, holding: true });
+      });
     const id = replacing ? replacing.area.id : areaId();
     import('./theme-load.ts')
       .then(({ loadTheme }) =>
@@ -221,6 +273,7 @@ export function createLook(o: {
       )
       .then((t) => {
         if (mine.signal.aborted) return;
+        run = undefined;
         if (t.phase === 'plain') {
           // The same theme as last seen, unreadable just now: it stays, and the Wiki says so.
           if (
@@ -234,7 +287,9 @@ export function createLook(o: {
             });
             return;
           }
-          if (replacing) o.lastSeen?.disown('look');
+          // The winner can't be shown (unreadable, invalid, under the floor): what was remembered
+          // is not shown again either.
+          forget(efs, folder);
           look.set({
             phase: 'plain',
             place: here,
@@ -278,20 +333,35 @@ export function createLook(o: {
       })
       .catch((error: unknown) => {
         if (mine.signal.aborted) return;
+        run = undefined;
         console.error(error);
         look.set({ phase: 'plain', place: here, label: won.label, why: 'theme-unreadable' });
       });
   });
   o.scope.signal.addEventListener('abort', () => run?.abort());
 
+  /** The fresh answer is "no theme to show": taken off screen and out of the store. */
+  function forget(
+    efs: Parameters<LastSeen['remember']>[0],
+    folder: Parameters<LastSeen['remember']>[1],
+  ) {
+    o.lastSeen?.disown('look');
+    o.lastSeen?.remember(efs, folder, { kind: 'drop', part: 'look' });
+  }
+
   const area = computed<AppArea | undefined>(
     () => {
       const l = look.get();
       if (l.phase !== 'themed') return undefined;
       const s = o.folderPage.get();
-      // Last seen, before the folder's page is read: the route's own record (last-seen-service.ts
-      // keys it by the route), unless the person turned on Plain view for that place.
-      if (!s) return l.lastSeen && !o.host.plainViews.get().has(l.place) ? l.area : undefined;
+      // Last seen, before the folder's page is read: only the route's own record (last-seen-service
+      // keys it by the route) and never where the person turned on Plain view for the route's place.
+      if (!s) {
+        const route = o.lastSeen?.record.get()?.place;
+        return l.lastSeen && route === l.place && !o.host.plainViews.get().has(route)
+          ? l.area
+          : undefined;
+      }
       // Only where the same poll decides the theme (this folder's, or the one above it reads),
       // and never in Plain view for the folder on screen.
       const here = parentKey(s.folder);
