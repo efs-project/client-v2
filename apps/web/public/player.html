@@ -9,9 +9,10 @@
 </head>
 <body>
 <script>
-// The EFS game player (docs/design/game-player.md). The app frames this page from its configured
-// player origin, never its own, sandboxed (allow-scripts allow-pointer-lock, so this page's origin
-// is opaque), and hands it one game's VERIFIED HTML. This script never evaluates what it is given:
+// The EFS game player (docs/design/game-player.md). The app frames this page sandboxed
+// (allow-scripts allow-pointer-lock, so this page's origin is opaque), either from a separate
+// configured player origin or, where a site says so by name ("self", for a host that forbids
+// framing across names), from the site's own address, and hands it one game's VERIFIED HTML. This script never evaluates what it is given:
 // it only writes it into a nested sandboxed srcdoc frame, which inherits this page's policy above
 // (no network, no frames, no forms, no base URL; 'unsafe-eval' grants nothing inline script doesn't
 // already have in an opaque, network-less document, and some packed games need it). WebRTC is not
