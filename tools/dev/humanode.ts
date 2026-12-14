@@ -219,6 +219,11 @@ export async function seedHumanode(
   chain: Chain,
   uiRoute: (link: string) => string,
   countChain?: LocalCountChain,
+  /**
+   * The gallery's IPFS pictures: the gateways they are read back through (--ipfs-gateway), and
+   * where the launcher's lines go. None: they are skipped, saying so (ipfs-gateways.ts).
+   */
+  ipfs?: { readonly gateways: readonly string[]; readonly say: (line: string) => void },
 ): Promise<HumanodeLinks> {
   const ids = await seedPack(chain, HUMANODE_CONTENT, countChain, HUMANODE_NAMES);
   // Then the library-marks pack, on the files chain only: each curator shows /humanode/ and the
@@ -238,6 +243,7 @@ export async function seedHumanode(
     resolve(HUMANODE_CONTENT, '..', HUMANODE_GALLERY),
     undefined,
     HUMANODE_NAMES,
+    ipfs,
   );
   const [{ createEfs, link }, bio, { allowInTestGate }] = await Promise.all([
     import('@efs/sdk'),
