@@ -29,6 +29,14 @@
 //               (the SDK's planNewFolder: a folder mark, pinned, and the marks up the tree the plan
 //               walks). A mark the curator already has writes nothing: the planner answers UNCHANGED
 //               and the step is done. Its own small pack (library-marks), run after the library
+//     external { in: <folder or path step>, name, mediaType, file, locator: "ipfs://<cid>" }
+//               a picture whose bytes are on IPFS, not on the chain: the record holds the
+//               address, the bytes' sha256 and length (the SDK's external content). `file` is the
+//               local copy of those bytes: its sha256 and length come from it, and the pack is
+//               refused unless the CID is exactly those bytes (rawCidOf), checked here with no
+//               IPFS node and no network. The engine reads the address back through a gateway
+//               and compares again before it publishes (always: there is no way to skip it).
+//               Only PNG, JPEG and WebP, up to MAX_EXTERNAL bytes (see there for why)
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
@@ -63,11 +71,93 @@ export const TEXT_TYPES: readonly string[] = [
 export const BINARY_TYPES: readonly string[] = ['image/png', 'image/jpeg'];
 /** The bytes each binary type must start with (what the client's media sniffing reads). */
 const SIGNATURES: Readonly<
-  Record<string, { readonly bytes: readonly number[]; readonly name: string }>
+  Record<string, { readonly bytes: readonly (number | undefined)[]; readonly name: string }>
 > = {
   'image/png': { bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], name: 'PNG' },
   'image/jpeg': { bytes: [0xff, 0xd8, 0xff], name: 'JPEG' },
+  // RIFF, any four bytes of length, WEBP.
+  'image/webp': {
+    bytes: [
+      0x52,
+      0x49,
+      0x46,
+      0x46,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      0x57,
+      0x45,
+      0x42,
+      0x50,
+    ],
+    name: 'WebP',
+  },
 };
+
+/** The media types an external (IPFS) step may name. */
+export const EXTERNAL_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp'];
+
+/**
+ * The largest external file: 1 MiB, Kubo's largest chunk. Added with that chunker, raw leaves and
+ * CIDv1, any file up to it is one raw block, and a raw block's CID is its bytes' sha256 (rawCidOf).
+ * That is what lets the seed prove a pack's CID is these bytes with no IPFS node and no network.
+ * A larger file (a video) is a tree of blocks whose CID only a node computes: a later step.
+ */
+export const MAX_EXTERNAL = 1024 * 1024;
+
+/** How the launcher's local node adds a file so its CID is rawCidOf(sha256): one raw block. */
+export const IPFS_ADD_FLAGS: readonly string[] = [
+  '--cid-version=1',
+  '--raw-leaves',
+  `--chunker=size-${MAX_EXTERNAL}`,
+];
+
+const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
+
+/** RFC 4648 base32, lower case, no padding (multibase "b"). */
+function base32(bytes: Uint8Array): string {
+  let out = '';
+  let bits = 0;
+  let value = 0;
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+/**
+ * The CID of bytes stored as one raw IPFS block: CIDv1 (0x01), codec raw (0x55), multihash
+ * sha2-256 (0x12) of 32 bytes (0x20), then the digest, in base32 ("b…", so "bafkrei…").
+ */
+export function rawCidOf(sha256: Uint8Array): string {
+  return `b${base32(new Uint8Array([0x01, 0x55, 0x12, 0x20, ...sha256]))}`;
+}
+
+/**
+ * Why `locator` can't be the address of `bytes`, or undefined: it must be ipfs:// and a raw
+ * single-block CID (rawCidOf) of exactly these bytes, which must be at most MAX_EXTERNAL.
+ */
+export function externalProblem(locator: string, bytes: Uint8Array): string | undefined {
+  if (bytes.length > MAX_EXTERNAL)
+    return `${bytes.length} bytes, over ${MAX_EXTERNAL} (1 MiB): the seed proves a CID is the bytes only for a single raw block, and Kubo's largest block is 1 MiB; a larger file needs an IPFS node to compute its CID`;
+  const m = /^ipfs:\/\/([^/?#]+)$/.exec(locator);
+  if (!m) return 'expected ipfs://<cid>, with nothing after the CID';
+  const cid = m[1] as string;
+  if (!cid.startsWith('bafkrei'))
+    return cid.startsWith('Qm') || cid.startsWith('bafybei')
+      ? 'a dag-pb CID (one or more UnixFS blocks): only a raw single-block CID (bafkrei…) can be checked against the bytes with no IPFS node'
+      : 'not a raw single-block CIDv1 in lower-case base32 (bafkrei…)';
+  const want = rawCidOf(createHash('sha256').update(bytes).digest());
+  if (cid !== want) return `the CID is not these bytes (their raw CID is ${want})`;
+  return undefined;
+}
 
 /** The bytes a file or edit step publishes: UTF-8 text, or a binary type's base64 decoded. */
 export function contentBytes(step: {
@@ -171,6 +261,20 @@ export type Step =
       readonly by: CuratorKey;
       readonly do: 'mark';
       readonly words: readonly string[];
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
+      readonly do: 'external';
+      readonly in: string;
+      readonly name: string;
+      readonly mediaType: string;
+      /** The local copy, as seed.json names it (the bytes are in Seed.external). */
+      readonly file: string;
+      readonly locator: string;
+      /** The bytes' sha256 (0x…) and length, from the local copy. */
+      readonly sha256: string;
+      readonly length: number;
     };
 
 /**
@@ -186,6 +290,8 @@ export interface Seed {
   readonly steps: readonly Step[];
   /** sha256 of the rendered steps: a gas reference is valid only for the content it was measured on. */
   readonly digest: string;
+  /** Each external step's bytes, by step id (bound to the digest through the step's sha256). */
+  readonly external: ReadonlyMap<string, Uint8Array>;
 }
 
 /**
@@ -377,6 +483,7 @@ export function parseSeed(
   const owner = new Map<string, CuratorKey>();
   /** Each poll step's number of choices. */
   const polls = new Map<string, number>();
+  const external = new Map<string, Uint8Array>();
 
   const steps = d.steps.map((raw: unknown, i: number): Step => {
     const s = (raw ?? {}) as Record<string, unknown>;
@@ -513,10 +620,37 @@ export function parseSeed(
         step = { id, by, do: 'vote', poll, choice: s.choice as number };
         break;
       }
+      case 'external': {
+        const mediaType = s.mediaType;
+        if (typeof mediaType !== 'string' || !EXTERNAL_TYPES.includes(mediaType))
+          return fail(`${where}.mediaType`, `one of ${EXTERNAL_TYPES.join(', ')}`);
+        const file = str(s.file, `${where}.file`);
+        const bytes = new Uint8Array(Buffer.from(read(file, s, true), 'base64'));
+        const sig = SIGNATURES[mediaType];
+        if (!sig?.bytes.every((b, i) => b === undefined || bytes[i] === b))
+          fail(`${where} (${file})`, `not a ${sig?.name} (no ${sig?.name} signature)`);
+        const locator = str(s.locator, `${where}.locator`);
+        const bad = externalProblem(locator, bytes);
+        if (bad) fail(`${where} (${file})`, bad);
+        external.set(id, bytes);
+        step = {
+          id,
+          by,
+          do: 'external',
+          in: need(s.in, `${where}.in`, ['folder', 'path']),
+          name: str(s.name, `${where}.name`),
+          mediaType,
+          file,
+          locator,
+          sha256: `0x${createHash('sha256').update(bytes).digest('hex')}`,
+          length: bytes.length,
+        };
+        break;
+      }
       default:
         return fail(
           `${where}.do`,
-          'expected folder, path, file, link, tag, edit, adopt, poll, vote or mark',
+          'expected folder, path, file, link, tag, edit, adopt, poll, vote, mark or external',
         );
     }
     kinds.set(id, step.do);
@@ -549,7 +683,7 @@ export function parseSeed(
   });
 
   const digest = createHash('sha256').update(JSON.stringify({ names, steps })).digest('hex');
-  return { names, steps, digest };
+  return { names, steps, digest, external };
 }
 
 /** The file step a step's revision belongs to (a file step itself, or the file an edit revises). */

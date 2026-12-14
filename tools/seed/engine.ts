@@ -19,6 +19,15 @@
 //   - a read-only pass (RunOptions.readOnly) walks the steps the same way and sends nothing: the
 //     command line runs it before its funding check, so only the steps still to send are priced.
 //
+// An external step (an IPFS picture) is planCreateFile with the SDK's external content, always
+// with its read-back check (verify: true): the address is read through the run's IPFS gateways
+// and must serve exactly the step's length and sha256, or the step stops (LOCATION_UNVERIFIED) and
+// nothing is sent for it. There is no way to turn that off. Every external step in the pack is
+// also read back once before the run's first send (checkExternals), so a pack whose gateways are
+// missing or don't serve a picture sends nothing. A fresh plan is sent only when its review is
+// exactly the step (externalReviewProblem), and on a re-run a file already at the name is this
+// step's only at the same address, length, sha256 and media type (chainHas).
+//
 // A poll step publishes its poll file the same way (planCreateFile). A vote step is one plain call
 // outside the EFS write path (the SDK's planVote and sendVote, not journaled): it is exactly-once
 // because planVote reads the curator's vote first and answers UNCHANGED when it is already there.
@@ -145,6 +154,119 @@ export interface RunOptions {
    * pass records is what the command line prices from, and the real run proves it all again.
    */
   readonly readOnly?: boolean;
+  /**
+   * The IPFS gateways (origins only, https, e.g. https://gateway.example) an external step's
+   * address is read back through: before the run sends anything, and by the planner at its step.
+   * The seed names none of its own. A seed with an external step and none given is refused before
+   * anything is sent.
+   */
+  readonly ipfsGateways?: readonly string[];
+}
+
+type ExternalStep = Extract<Step, { do: 'external' }>;
+/** What checkExternals needs from the SDK's checkRetrieval: the status of one read-back. */
+export type ReadBack = (step: ExternalStep) => Promise<{ status: string; reason?: unknown }>;
+
+/**
+ * Each IPFS gateway as an origin, or why it can't be one: https, no path (the SDK adds /ipfs/),
+ * no credentials, query or fragment.
+ */
+export function gatewayOrigins(list: readonly string[]): string[] {
+  return list.map((g) => {
+    let u: URL;
+    try {
+      u = new URL(g);
+    } catch {
+      throw new SeedStop(`the IPFS gateway "${g}" is not a URL. Nothing was sent.`);
+    }
+    if (
+      u.protocol !== 'https:' ||
+      u.username ||
+      u.password ||
+      (u.pathname !== '/' && u.pathname !== '') ||
+      u.search ||
+      u.hash ||
+      /[?#]/.test(g)
+    )
+      throw new SeedStop(
+        `the IPFS gateway "${u.origin}" must be an https origin only (https://host, no path: the SDK adds /ipfs/<cid>). Nothing was sent.`,
+      );
+    return u.origin;
+  });
+}
+
+/** A ReadBack through the SDK's checkRetrieval, with the gateways `efs` was created with. */
+export const readBackThrough =
+  <E>(
+    checkRetrieval: (
+      efs: E,
+      input: { locator: string; length: bigint; sha256: `0x${string}` },
+    ) => Promise<{ status: string; reason?: unknown }>,
+    efs: E,
+  ): ReadBack =>
+  (step) =>
+    checkRetrieval(efs, {
+      locator: step.locator,
+      length: BigInt(step.length),
+      sha256: step.sha256 as `0x${string}`,
+    });
+
+/**
+ * Reads every external step's address back before the run's first send (the SDK's
+ * checkRetrieval, through the run's gateways). Throws SeedStop naming each step that isn't served
+ * exactly: no gateway at all, or a read that isn't VERIFIED. The planner checks each again at its
+ * step, and a failure there stops that step (LOCATION_UNVERIFIED).
+ */
+export async function checkExternals(
+  steps: readonly Step[],
+  gateways: readonly string[],
+  readBack: ReadBack,
+): Promise<void> {
+  const ext = steps.filter((s): s is ExternalStep => s.do === 'external');
+  if (ext.length === 0) return;
+  if (gateways.length === 0)
+    throw new SeedStop(
+      `${ext.length} external step(s) (${ext.map((s) => s.id).join(', ')}) are read back through an IPFS gateway before they are published, and this run has none (--ipfs-gateway). Nothing was sent.`,
+    );
+  const bad: string[] = [];
+  for (const step of ext) {
+    const r = await readBack(step);
+    if (r.status !== 'VERIFIED') bad.push(`${step.id}: ${r.status}${why(r.reason)}`);
+  }
+  if (bad.length)
+    throw new SeedStop(
+      `the IPFS gateways (${gateways.join(', ')}) do not serve exactly these bytes for ${bad.length} of ${ext.length} external step(s) (${bad.join('; ')}). Nothing was sent.`,
+    );
+}
+
+/**
+ * Why a fresh plan for an external step isn't exactly what the step asked for, or undefined:
+ * checked before it is sent. The author (the curator's writer), the folder and the name, an
+ * external layout at the canonical locator, the size, sha256 and media type, and one part.
+ */
+export function externalReviewProblem(
+  step: ExternalStep,
+  review: Record<string, unknown>,
+  parts: number,
+  want: { readonly author: string; readonly folder: unknown },
+): string | undefined {
+  const lower = (v: unknown) => String(v ?? '').toLowerCase();
+  const same = (a: unknown, b: unknown) =>
+    JSON.stringify(a, (_, v) => (typeof v === 'string' ? v.toLowerCase() : v)) ===
+    JSON.stringify(b, (_, v) => (typeof v === 'string' ? v.toLowerCase() : v));
+  const checks: [string, boolean][] = [
+    ['author', lower(review.author) === lower(want.author)],
+    ['folder', same(review.folder, want.folder)],
+    ['name', review.name === step.name],
+    ['layout', review.layout === 'external'],
+    ['locator', review.locator === step.locator],
+    ['size', review.size === BigInt(step.length)],
+    ['sha256', lower(review.sha256) === lower(step.sha256)],
+    ['mediaType', review.mediaType === step.mediaType],
+    ['parts', review.parts === 1 && parts === 1],
+  ];
+  const wrong = checks.filter(([, ok]) => !ok).map(([k]) => k);
+  return wrong.length ? `the plan differs from the step in: ${wrong.join(', ')}` : undefined;
 }
 
 /** A TEST-gate poll's scope: any 32 bytes; the TestGate lets accounts in per scope. */
@@ -271,7 +393,13 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   ]);
   type FileRef = import('@efs/sdk/files').FileRef;
   type ParentRef = import('@efs/sdk/files').ParentRef;
-  const efs = createEfs({ rpcs: [o.rpcUrl], deployment: o.deployment as never });
+  const ipfs = gatewayOrigins(o.ipfsGateways ?? []);
+  // Given gateways, ipfs:// is the one scheme the seed's reads may fetch, through those only.
+  const efs = createEfs({
+    rpcs: [o.rpcUrl],
+    deployment: o.deployment as never,
+    ...(ipfs.length ? { gateways: { ipfs, allowSchemes: ['ipfs'] } } : {}),
+  });
   const rpc = rpcTo(o.rpcUrl);
   // Where polls are counted and votes are sent: the files chain, or the count chain if given.
   const countRpc = o.countChain ? rpcTo(o.countChain.rpcUrl) : rpc;
@@ -304,6 +432,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     throw new SeedStop(
       `the pins given are for chain ${o.countPins.chainId}, not the count chain ${o.countChain.chainId}. ${nothingSent()}`,
     );
+  // Every external step in the pack is read back before the first send (Codex, 2026-12-14).
+  await checkExternals(o.seed.steps, ipfs, readBackThrough(files.checkRetrieval, efs));
   if (readOnlyCount) {
     const votes = o.seed.steps.filter((s) => s.do === 'vote').map((s) => s.id);
     if (votes.length)
@@ -445,6 +575,21 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           mediaType: step.mediaType,
           lens,
         }) as Promise<Planned>;
+      case 'external':
+        // verify: true, always (the SDK's default, said here so it's never left to one).
+        return files.planCreateFile(efs, w, {
+          folder: out(step.in, 'folder').ref as ParentRef,
+          name: step.name,
+          content: {
+            kind: 'external',
+            length: BigInt(step.length),
+            sha256: step.sha256 as `0x${string}`,
+            locator: step.locator,
+            verify: true,
+          },
+          mediaType: step.mediaType,
+          lens,
+        }) as Promise<Planned>;
       case 'link': {
         const from = account(stepOf.get(step.target)?.by ?? step.by);
         return files.planLinkEntries(efs, w, {
@@ -547,6 +692,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         return { kind: 'folder', ref: created };
       }
       case 'file':
+      case 'external':
       case 'poll': {
         const f = review.file as { subject: string };
         return { kind: 'file', subject: f.subject, revision: String(review.revision) };
@@ -983,6 +1129,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         return { kind: 'folder', ref: { kind: 'folder', directory: taken.directory, owner: mine } };
       }
       case 'file':
+      case 'external':
       case 'poll': {
         if (!taken) return undefined;
         if (taken.kind !== 'file' || !taken.subject)
@@ -996,7 +1143,22 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           );
         let want: string;
         if (step.do === 'file') want = sha256Of(contentBytes(step));
-        else {
+        else if (step.do === 'external') {
+          // The same address, length, sha256 and media type: an on-chain copy under the same
+          // name, or a file at another CID, is not this step.
+          const at = first.locations.map((l) => l.uri);
+          if (
+            first.layout !== 'external' ||
+            !at.includes(step.locator) ||
+            first.size !== BigInt(step.length) ||
+            first.mediaType !== step.mediaType
+          )
+            throw differs(
+              `file ${taken.subject}, first revision ${first.revision}: ${first.layout} ${first.size} bytes${at.length ? ` at ${at.join(', ')}` : ''}, ${first.mediaType ?? 'no media type'}`,
+              `${step.locator}, ${step.length} bytes, ${step.mediaType}`,
+            );
+          want = step.sha256.toLowerCase();
+        } else {
           const parsed = bio.parsePoll(await bytesOf(first));
           if (!parsed.ok)
             throw differs(
@@ -1268,6 +1430,25 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           `${label}: already on chain, moved past: this curator's version is a later one of the same file, which a later step of this seed adopts (nothing to send)`,
         );
         return;
+      }
+      if (planned.status === 'LOCATION_UNVERIFIED') {
+        // Never planned again without the check: the step stops, and nothing is sent for it.
+        const check = (planned as { check?: { status?: string; reason?: unknown } }).check;
+        throw new SeedStop(
+          `${label}: its address did not read back as these bytes (${check?.status ?? 'no check'}${why(check?.reason)}). Nothing was sent for it.`,
+        );
+      }
+      if (
+        step.do === 'external' &&
+        planned.status === 'PLANNED' &&
+        planned.parts &&
+        planned.review
+      ) {
+        const bad = externalReviewProblem(step, planned.review, planned.parts.length, {
+          author: writers[step.by].principal,
+          folder: out(step.in, 'folder').ref,
+        });
+        if (bad) throw new SeedStop(`${label}: ${bad}. Nothing was sent for it.`);
       }
       if (planned.status !== 'PLANNED' || !planned.parts || !planned.review) {
         const codes = (planned.refused ?? planned.refusals ?? []).map((r) => r.code);

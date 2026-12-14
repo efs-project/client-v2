@@ -1,8 +1,19 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PERSONAS } from '../dev/personas.ts';
-import { contentBytes, fileOfStep, loadSeed, parseSeed, svgProblem } from './content.ts';
+import {
+  contentBytes,
+  externalProblem,
+  fileOfStep,
+  IPFS_ADD_FLAGS,
+  loadSeed,
+  MAX_EXTERNAL,
+  parseSeed,
+  rawCidOf,
+  svgProblem,
+} from './content.ts';
 import { encodePicture, PICTURES } from './gallery-png.ts';
 
 const TEXTS: Record<string, string> = {
@@ -223,6 +234,88 @@ describe('media types', () => {
     );
     expect(svgProblem('<svg><foreignObject/></svg>')).toMatch(/foreignObject/);
     expect(svgProblem('<svg><style>@import "x.css";</style></svg>')).toMatch(/imports/);
+  });
+});
+
+describe('an external (IPFS) step: its CID is proven to be its bytes, offline', () => {
+  const jpeg = (n: number) => {
+    const b = new Uint8Array(n);
+    b.set([0xff, 0xd8, 0xff, 0xe0]);
+    for (let i = 4; i < n; i++) b[i] = (i * 31) & 0xff;
+    return b;
+  };
+  const cidOf = (b: Uint8Array) => rawCidOf(createHash('sha256').update(b).digest());
+  const small = jpeg(1000);
+  const ext = {
+    id: 'e',
+    by: 'a',
+    do: 'external',
+    in: 'f',
+    name: 'e.jpg',
+    mediaType: 'image/jpeg',
+    file: 'e.jpg',
+    locator: `ipfs://${cidOf(small)}`,
+  };
+  const reading = (bytes: Uint8Array) => (f: string) =>
+    f === 'e.jpg' ? Buffer.from(bytes).toString('base64') : read(f);
+
+  it("derives Kubo's CID for one raw block (checked against `ipfs add` 0.43.1 on a real file)", () => {
+    // The sha256 of a file Kubo 0.43.1 added with IPFS_ADD_FLAGS as bafkreid3zq3qexfv…
+    const sha = Buffer.from(
+      '7bcc37025cb55b637a4ca7ebf377ae1114c6bd4e26cd061a4550e1e90378d1b4',
+      'hex',
+    );
+    expect(rawCidOf(sha)).toBe('bafkreid3zq3qexfvlnrxutfh5pzxplqrctdl2trgzudburkq4huqg6grwq');
+    expect(IPFS_ADD_FLAGS).toEqual(['--cid-version=1', '--raw-leaves', '--chunker=size-1048576']);
+  });
+
+  it('keeps the address, sha256 and length, and the bytes beside the steps', () => {
+    const s = parseSeed(doc([folder, ext]), reading(small));
+    expect(s.steps[1]).toMatchObject({
+      do: 'external',
+      locator: ext.locator,
+      length: 1000,
+      sha256: `0x${createHash('sha256').update(small).digest('hex')}`,
+    });
+    expect([...(s.external.get('e') ?? [])]).toEqual([...small]);
+  });
+
+  it('takes a file of exactly 1 MiB and refuses one byte over, saying why', () => {
+    const max = jpeg(MAX_EXTERNAL);
+    expect(externalProblem(`ipfs://${cidOf(max)}`, max)).toBeUndefined();
+    const over = jpeg(MAX_EXTERNAL + 1);
+    expect(() =>
+      parseSeed(doc([folder, { ...ext, locator: `ipfs://${cidOf(over)}` }]), reading(over)),
+    ).toThrow(/1048577 bytes, over 1048576 \(1 MiB\).*a larger file needs an IPFS node/);
+  });
+
+  it("refuses a CID that isn't these bytes", () => {
+    expect(() =>
+      parseSeed(doc([folder, { ...ext, locator: `ipfs://${cidOf(jpeg(999))}` }]), reading(small)),
+    ).toThrow(/the CID is not these bytes \(their raw CID is bafkrei/);
+  });
+
+  it('refuses a dag-pb (multi-block) CID, a CIDv0 and anything not a raw CIDv1', () => {
+    for (const cid of [
+      'bafybeier6ud42ptljtfaxrdlknktw54b7ohfpg5h33mosxpxjndxs7xzvm',
+      'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
+    ])
+      expect(externalProblem(`ipfs://${cid}`, small)).toMatch(/a dag-pb CID/);
+    expect(externalProblem('ipfs://BAFKREID3ZQ3QEXFV', small)).toMatch(/not a raw single-block/);
+    expect(externalProblem(`https://x.example/ipfs/${cidOf(small)}`, small)).toMatch(/ipfs:\/\//);
+    expect(externalProblem(`ipfs://${cidOf(small)}/a.jpg`, small)).toMatch(/nothing after/);
+  });
+
+  it('takes PNG, JPEG and WebP only, each with its signature', () => {
+    expect(() =>
+      parseSeed(doc([folder, { ...ext, mediaType: 'image/svg+xml' }]), reading(small)),
+    ).toThrow(/mediaType: one of image\/png, image\/jpeg, image\/webp/);
+    expect(() =>
+      parseSeed(doc([folder, { ...ext, mediaType: 'image/png' }]), reading(small)),
+    ).toThrow(/not a PNG/);
+    const webp = new Uint8Array([...Buffer.from('RIFF'), 9, 9, 9, 9, ...Buffer.from('WEBPVP8 ')]);
+    const w = { ...ext, mediaType: 'image/webp', locator: `ipfs://${cidOf(webp)}` };
+    expect(parseSeed(doc([folder, w]), reading(webp)).steps[1]).toMatchObject({ length: 16 });
   });
 });
 
