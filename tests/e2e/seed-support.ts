@@ -46,6 +46,38 @@ const release = (...ports: number[]) => {
   for (const p of ports) taken.delete(p);
 };
 
+/**
+ * Start something on a port from the range, moving to the next port when another test worker took
+ * this one first. `taken` is one worker's memory, and the probe in seedTestPort and the bind are
+ * two steps, so two workers starting at once can both be handed the same port (CI, 2026-12-14:
+ * "PORT_BUSY: port 7691 is bound by a process outside the registry"). A port that turned out busy
+ * stays in `taken` while this call looks further, so it is not handed out twice, and is given back
+ * when the call ends: the other worker will free it. One try per port in the range at most: after
+ * that the range really is full, and the last error says so.
+ */
+async function onFreePort<T>(
+  start: (port: number) => Promise<T>,
+): Promise<{ port: number; value: T }> {
+  const [lo, hi] = range();
+  const busy: number[] = [];
+  let last: unknown;
+  try {
+    for (let tries = hi - lo + 1; tries > 0; tries--) {
+      const port = await seedTestPort();
+      try {
+        return { port, value: await start(port) };
+      } catch (e) {
+        if (!/PORT_BUSY|EADDRINUSE/.test(String((e as Error)?.message ?? e))) throw e;
+        busy.push(port);
+        last = e;
+      }
+    }
+    throw last;
+  } finally {
+    release(...busy);
+  }
+}
+
 /** Anvil's public dev keys #1 and #3 (local chains only: the seed refuses them anywhere else). */
 export async function curatorKeys(): Promise<{
   a: string;
@@ -81,17 +113,19 @@ export interface SeedChain {
 
 export async function startSeedChain(lies: Lies = {}): Promise<SeedChain> {
   const { startFixtureChain } = await import('@efs/fixture');
-  const port = await seedTestPort();
-  const chain = await startFixtureChain({
-    port,
-    ttlSeconds: 1800,
-    ...(process.env.ANVIL_PATH ? { anvilPath: process.env.ANVIL_PATH } : {}),
-  });
+  const { port, value: chain } = await onFreePort((port) =>
+    startFixtureChain({
+      port,
+      ttlSeconds: 1800,
+      ...(process.env.ANVIL_PATH ? { anvilPath: process.env.ANVIL_PATH } : {}),
+    }),
+  );
   const rpc = rpcTo(chain.rpcUrl);
   // Blocks keep coming, as on a real chain (finality needs blocks after a save's).
   await rpc('evm_setIntervalMining', [1]);
-  const dport = await seedTestPort();
-  const double = await startNodeDouble({ upstream: chain.rpcUrl, port: dport, lies });
+  const { port: dport, value: double } = await onFreePort((p) =>
+    startNodeDouble({ upstream: chain.rpcUrl, port: p, lies }),
+  );
   const state = mkdtempSync(join(tmpdir(), 'efs-seed-state-'));
   return {
     anvilUrl: chain.rpcUrl,
