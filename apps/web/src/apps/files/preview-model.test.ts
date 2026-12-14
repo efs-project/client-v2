@@ -4,10 +4,14 @@ import { dirname } from 'node:path';
 import { type Efs, fromJson } from '@efs/sdk';
 import type { ByteRangeResult, OpenResult } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
+import { TILE_DEFAULT_MAX_BYTES } from './gallery-model.ts';
+import { MEDIA_MAX_BYTES, SVG_MAX_BYTES } from './media.ts';
 import {
+  autoReadLimit,
   classifyContent,
   gateKey,
   isMarkdown,
+  PREVIEW_IMAGE_MAX_BYTES,
   PREVIEW_MAX_BYTES,
   PREVIEW_MAX_CHARS,
   type PreviewReads,
@@ -118,6 +122,43 @@ describe('runPreview against the SDK fixtures', () => {
     expect(r.readBytes).not.toHaveBeenCalled();
     expect((await run(r, true)).at(-1)).toMatchObject({ phase: 'read' });
     expect(r.readBytes).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 1.4 MB picture opens with no click (the tile ceiling); a 1.4 MB non-image still asks', async () => {
+    const open = fixture<Extract<OpenResult, { status: 'PRESENT' }>>('open-span');
+    const size = 1_400_000n;
+    const image = { ...open, file: { ...open.file, size, mediaType: 'image/jpeg' } };
+    const r = reads(image, fixture('bytes-inline-verified'));
+    expect((await run(r)).at(-1)).toMatchObject({ phase: 'read' });
+    expect((r.readBytes.mock.calls[0] as unknown[] | undefined)?.[2]).toMatchObject({
+      maxBytes: BigInt(PREVIEW_IMAGE_MAX_BYTES),
+    });
+    // Over the picture ceiling, the step names the ceiling that applied.
+    const huge = { ...open, file: { ...open.file, size: 11n * 2n ** 20n, mediaType: 'image/png' } };
+    expect((await run(reads(huge, fixture('bytes-inline-verified')))).at(-1)).toMatchObject({
+      phase: 'too-large',
+      limit: BigInt(PREVIEW_IMAGE_MAX_BYTES),
+    });
+    for (const mediaType of ['text/plain', 'application/pdf', undefined]) {
+      const other = {
+        ...open,
+        file: { ...open.file, size, ...(mediaType ? { mediaType } : {}) },
+      } as OpenResult;
+      const o = reads(other, fixture('bytes-inline-verified'));
+      expect((await run(o)).at(-1)).toMatchObject({ phase: 'too-large', limit: PREVIEW_MAX_BYTES });
+      expect(o.readBytes).not.toHaveBeenCalled();
+    }
+  });
+
+  it("the picture ceiling: the reader's setting, within the type's cap, never under 1 MiB", () => {
+    expect(PREVIEW_IMAGE_MAX_BYTES).toBe(TILE_DEFAULT_MAX_BYTES);
+    expect(autoReadLimit('image/png')).toBe(BigInt(PREVIEW_IMAGE_MAX_BYTES));
+    expect(autoReadLimit('image/png', 50 * 2 ** 20)).toBe(BigInt(MEDIA_MAX_BYTES.image));
+    expect(autoReadLimit('image/svg+xml', 50 * 2 ** 20)).toBe(BigInt(SVG_MAX_BYTES));
+    expect(autoReadLimit('image/png', 1000)).toBe(PREVIEW_MAX_BYTES);
+    expect(autoReadLimit('IMAGE/PNG; q=1')).toBe(BigInt(PREVIEW_IMAGE_MAX_BYTES));
+    expect(autoReadLimit('video/mp4')).toBe(PREVIEW_MAX_BYTES);
+    expect(autoReadLimit(undefined)).toBe(PREVIEW_MAX_BYTES);
   });
 
   it('stops quietly when the target or session changes mid-read', async () => {

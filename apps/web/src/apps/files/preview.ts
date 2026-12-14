@@ -497,12 +497,14 @@ export class EfsFilesPreview extends EfsElement {
         const gated =
           (this.nav?.gated.get().has(gateKey(link.target)) ?? false) ||
           (link.target.kind === 'file' && this.#first.get()?.gated === true);
+        const pictures = this.host.listingPictures?.get();
         return runPreview(reads, efs, link.target, run.signal, show, {
           force,
           ...(gated ? { gated } : {}),
           ...(opened ? { opened } : {}),
           ...(lens ? { lens } : {}),
           ...(allowOrigins ? { allowOrigins } : {}),
+          ...(pictures ? { imageMaxBytes: pictures.maxBytes } : {}),
         });
       })
       .catch((error: unknown) => {
@@ -1504,7 +1506,10 @@ export class EfsFilesPreview extends EfsElement {
       case 'too-large':
         return html`${this.#facts(s.open, t)}
           <div class="wa-stack wa-gap-xs">
-            <p>${t('files.preview.tooLarge', { size: Number(s.open.file.size) })}</p>
+            <p>${t('files.preview.tooLarge', {
+              size: Number(s.open.file.size),
+              limit: Number(s.limit),
+            })}</p>
             <div>
               <wa-button size="s" @click=${() => this.#reload(true)}
                 ><span slot="start">${appIcon('download')}</span>${t('files.preview.load')}</wa-button
