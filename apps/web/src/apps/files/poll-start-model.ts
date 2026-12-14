@@ -310,8 +310,15 @@ export function draftCount(gate: StartGate, scope?: string): PollFile['count'] {
   };
 }
 
-/** The poll file's entry name for a draft's name. */
-export const pollFileName = (name: string): string => `${name}${POLL_SUFFIX}`;
+/**
+ * A typed name without the suffix the form adds: a trailing `.poll.json`, or `.poll` alone (what
+ * would double its first part), in any case and however many times. "Lunch.poll.json" is
+ * "Lunch", never "Lunch.poll.json.poll.json". A name without them is as typed.
+ */
+export const pollStem = (name: string): string => name.replace(/(?:\.poll(?:\.json)?)+$/iu, '');
+
+/** The poll file's entry name for a draft's name: its stem (pollStem) and `.poll.json`. */
+export const pollFileName = (name: string): string => `${pollStem(name)}${POLL_SUFFIX}`;
 
 /** The entry name a draft saves as: the front-page poll's own, else `<name>.poll.json`. */
 export const draftFileName = (draft: Pick<PollDraft, 'decides' | 'name'>): string =>
@@ -332,8 +339,12 @@ export interface CheckInput {
   readonly pages?: ReadonlySet<string>;
 }
 
-/** What's wrong with a plain poll's name (without `.poll.json`), if anything. */
-function nameProblem(stem: string, checkName: (name: string) => NameCheck): MessageId | undefined {
+/**
+ * What's wrong with a plain poll's name, if anything: checked as it is saved, without a typed
+ * suffix (pollStem), so "view.poll.json" is the view poll's name and refused like "view".
+ */
+function nameProblem(name: string, checkName: (name: string) => NameCheck): MessageId | undefined {
+  const stem = pollStem(name);
   if (stem === '') return 'files.pollStart.name.required';
   // The view poll's name is the folder's look poll (themes.md), which this form doesn't start.
   if (pollFileName(stem) === VIEW_POLL) return 'files.pollStart.name.view';
