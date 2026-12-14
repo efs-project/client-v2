@@ -45,8 +45,11 @@ export const HUMANODE_CONTENT = resolve(
 export const HUMANODE_GALLERY = 'humanode-gallery';
 /** The starter shelf (shelf-import.ts): the root's front page and its shelves, seeded last. */
 export const STARTER_SHELF = 'starter-shelf';
-/** The starter games: seeded only with --starter-games. */
-export const STARTER_GAMES = 'starter-games';
+/**
+ * The starter games with /games/'s featured poll (TEST gate, no votes; it extends starter-games):
+ * seeded only with --starter-games. Games left out (no gateway) take the poll with them.
+ */
+export const STARTER_GAMES = 'starter-games-poll';
 export const STARTER_GAMES_FLAG = '--starter-games';
 
 /** Anvil's accounts: the deployer and the seed's curators (seedPack). */
