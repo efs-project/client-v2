@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
-import { CHAIN_MODE, testChain } from './chain.ts';
+import { type ActAs, CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
 import { selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
@@ -1469,26 +1469,30 @@ test('a tab whose own vote another tab read back and then changed is freed: it r
   }
 });
 
-/** /humanode/view.poll.json's bytes as Editor A published them (the look poll's selected entry). */
-async function lookPollBytes(chain: Awaited<ReturnType<typeof testChain>>): Promise<Uint8Array> {
-  let bytes: Uint8Array | undefined;
-  await chain.actAs?.(EDITOR_A_INDEX, async ({ efs, files, account }) => {
-    const lens = efs.lens.from([efs.lens.principalOf(account as never)]);
-    const found = await files.lookupEntry(
-      efs,
-      { folder: { kind: 'path', words: ['humanode'] }, name: 'view.poll.json' },
-      { lens },
-    );
-    if (found.status !== 'PRESENT' || found.selected.target?.kind !== 'file')
-      throw new Error(`view.poll.json: ${found.status}`);
-    const opened = await files.openFile(efs, found.selected.target, { lens });
-    if (opened.status !== 'PRESENT') throw new Error(`view.poll.json: ${opened.status}`);
-    const read = await files.readBytes(efs, opened.file);
-    if (read.grade !== 'VERIFIED' || !read.bytes) throw new Error(`view.poll.json: ${read.grade}`);
-    bytes = read.bytes;
-  });
-  if (!bytes) throw new Error('view.poll.json: not read');
-  return bytes;
+/**
+ * /humanode/view.poll.json's bytes as Editor A published them (the look poll's selected entry),
+ * read with the SDK an actor is handed. Called only inside an actAs callback: replay serves an
+ * actAs as its recorded mark and never runs the callback, so the read happens exactly where the
+ * bytes are used, live and while recording. They aren't on disk: the seeder writes the poll file
+ * from chain-derived theme revisions and counter addresses (tools/seed/engine.ts).
+ */
+async function editorAPollBytes({ efs, files }: ActAs): Promise<Uint8Array> {
+  const lens = efs.lens.from([efs.lens.principalOf(EDITOR_A as never)]);
+  const found = await files.lookupEntry(
+    efs,
+    { folder: { kind: 'path', words: ['humanode'] }, name: 'view.poll.json' },
+    { lens },
+  );
+  if (found.status !== 'PRESENT' || found.selected.target?.kind !== 'file')
+    throw new Error(`view.poll.json: ${found.status}`);
+  // The author is a principal: the address, left-padded to 32 bytes.
+  if (!String(found.selected.author).toLowerCase().endsWith(EDITOR_A.slice(2)))
+    throw new Error(`view.poll.json: by ${found.selected.author}, not Editor A`);
+  const opened = await files.openFile(efs, found.selected.target, { lens });
+  if (opened.status !== 'PRESENT') throw new Error(`view.poll.json: ${opened.status}`);
+  const read = await files.readBytes(efs, opened.file);
+  if (read.grade !== 'VERIFIED' || !read.bytes) throw new Error(`view.poll.json: ${read.grade}`);
+  return read.bytes;
 }
 
 test("a place's setting poll whose name another author takes, with identical bytes, after the review: nothing is sent, and it says review again", async ({
@@ -1507,7 +1511,6 @@ test("a place's setting poll whose name another author takes, with identical byt
     await chain.seedPack(HUMANODE_CONTENT);
     await chain.testPollGate();
     chain.step('The humanode library seeded; anvil #6 let into the TEST gate');
-    const bytes = await lookPollBytes(chain);
     await openLookPoll(page, chain);
     await connect(page);
     await settled(page);
@@ -1516,13 +1519,14 @@ test("a place's setting poll whose name another author takes, with identical byt
     await expect(review).toHaveAttribute('open', '');
     chain.step("Vote Solarpunk: the review of Editor A's look poll opens");
 
-    // #6 (the reader, first in the place's Lens) names the same bytes at the same name.
-    await chain.actAs?.(6, async ({ efs, files, writer, lens, save }) => {
+    // #6 (the reader, first in the place's Lens) names Editor A's very bytes at the same name.
+    await chain.actAs?.(6, async (actor) => {
+      const { efs, files, writer, lens, save } = actor;
       await save(
         await files.planCreateFile(efs, writer, {
           folder: { kind: 'path', words: ['humanode'] },
           name: 'view.poll.json',
-          content: bytes,
+          content: await editorAPollBytes(actor),
           mediaType: 'application/json',
           lens,
         }),
