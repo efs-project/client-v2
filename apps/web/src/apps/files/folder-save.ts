@@ -3574,15 +3574,16 @@ export class EfsFolderSave extends EfsElement {
         const ownFact = others
           ? html`<p class="efs-version-own">${t('files.version.ownFact')}</p>`
           : nothing;
-        const audience = others && owner
-          ? html`<p class="efs-version-audience">
+        const audience =
+          others && owner
+            ? html`<p class="efs-version-audience">
                 ${tRich(t, 'files.version.othersFile', {
                   author: labelParts(
                     authorLabel(this.efs, owner, undefined, this.host.names.get()),
                   ),
                 })}
               </p>`
-          : html`<p class="efs-version-audience">${t('review.appears')}</p>`;
+            : html`<p class="efs-version-audience">${t('review.appears')}</p>`;
         if (r.layout === 'external')
           return html`${this.#linkReview(r, ask)}${ownFact}${audience}${notVisible}`;
         return html`<div class="efs-with-help efs-review-line">
