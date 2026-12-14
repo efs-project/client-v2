@@ -535,6 +535,9 @@ test("Tiles fall back to the type's icon, quietly: a gateway that never answers,
     // A later visit tries again: to /away/ and back.
     await press(folderRow(page, 'away').locator('button.efs-entry-open'));
     await expect(entries(page).locator('p.efs-entries-notice')).toHaveText(/Nothing here/);
+    // Leave only once /away/ has finished its own reads: its settings lookups run on after the
+    // listing shows, and leaving mid-lookup records a different set of calls from run to run.
+    await chain.idle(500);
     await goTo(page, '#/');
     await expect(row(page, 'gone.png')).toBeVisible();
     await expect.poll(() => asks.get('gone')).toBe((before.get('gone') ?? 0) + 1);
