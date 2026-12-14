@@ -32,7 +32,7 @@ import type { AppHost } from '../../shell/apps.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { effect } from '../../state/effect.ts';
-import { type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
+import { computed, type ReadonlySignal, type Signal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
@@ -79,11 +79,13 @@ import {
   type SynonymsState,
   sections,
   shownPlaces,
+  type TaggedHere,
   TOPIC_KIND_FILTERS,
   TOPIC_VIEWS,
   type TopicKindFilter,
   type TopicListState,
   type TopicView,
+  taggedHere,
   topicKindOpts,
   topicLensOpts,
   topicReadOpts,
@@ -263,6 +265,15 @@ export class EfsFilesTopic extends EfsElement {
   /** The merge's lists' words (topicPath), by place id: what a row's "same as" names. */
   #viaWords = state<ReadonlyMap<string, readonly string[] | null>>(new Map());
   #state = state<TopicListState | undefined>(undefined);
+  /** The place whose list #state holds (its canonical link), once read. */
+  #stateAt = state<string | undefined>(undefined);
+  /**
+   * What is tagged here, as this list has read it (it reads whenever a place is set, shown or
+   * not): Files' empty line links to it. Nothing new is read for it.
+   */
+  readonly taggedHere: ReadonlySignal<TaggedHere | undefined> = computed(() =>
+    taggedHere(this.#state.get(), this.#stateAt.get(), this.place?.get()?.canonical),
+  );
   #count = state<CountState | undefined>(undefined);
   /** Each topic a roll-up row was filed under, by id: its words, or null if they couldn't be read. */
   #paths = state<ReadonlyMap<string, readonly string[] | null>>(new Map());
@@ -501,6 +512,7 @@ export class EfsFilesTopic extends EfsElement {
           : { status: 'unknown' },
       );
       this.#viaWords.set(new Map());
+      this.#stateAt.set(place.canonical);
       this.#state.set(first);
       // A tag's first rows (or an honest empty or unknown) are on screen: the budget's end point.
       if (place.status === 'topic') markOnce('efs:topic-listed');

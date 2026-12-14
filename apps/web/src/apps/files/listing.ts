@@ -125,6 +125,7 @@ import { createPlaceServicesHub, type PlaceServicesHub, servicesKey } from './pl
 import { hasFrontPoll, type PlaceSettings } from './place-settings.ts';
 import type { RestoreRemovedDetail } from './removed-list.ts';
 import { addressLinkLine, fileLink, followMove, linkState, waitsForName } from './target.ts';
+import type { TaggedHere } from './topic-model.ts';
 
 const loadReads = async (): Promise<FolderReads> => {
   const { listFolder } = await import('@efs/sdk/files');
@@ -227,6 +228,8 @@ export class EfsFilesListing extends EfsElement {
     folders: { attribute: false },
     folderNamed: { attribute: false },
     othersLeft: { attribute: false },
+    taggedHere: { attribute: false },
+    showTagged: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -253,6 +256,12 @@ export class EfsFilesListing extends EfsElement {
    * count line in the Files view.
    */
   declare othersLeft: readonly ReadonlySignal<LeftOut>[] | undefined;
+  /**
+   * What is tagged at this place, as the Tagged View has read it (topic.ts): an empty Files at a
+   * shared path links to it (the Tagged tab's own switch, `showTagged`).
+   */
+  declare taggedHere: ReadonlySignal<TaggedHere | undefined> | undefined;
+  declare showTagged: (() => void) | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -858,6 +867,25 @@ export class EfsFilesListing extends EfsElement {
     if (lens) this.nav.rememberLens(target.subject, lens);
     this.nav.rememberName(target.subject, row.name);
     this.host.openLink(fileLink(folder, row.name, target.subject));
+  }
+
+  /**
+   * Files at a shared path with nothing named there, and things tagged at it: a link to them ("4
+   * tagged things"), which opens the Tagged View as its tab does. From what that View already read.
+   */
+  #taggedLink(id: string, view: DataViewSpec, t: Translator['t']) {
+    const here = this.taggedHere?.get();
+    if (id !== 'files.path.empty' || view.id !== FILES_VIEW.id || !here || !this.showTagged)
+      return nothing;
+    const show = this.showTagged;
+    return html` <wa-button
+      size="s"
+      appearance="plain"
+      variant="brand"
+      class="efs-entries-tagged"
+      @click=${() => show()}
+      >${t(here.more ? 'files.path.taggedMore' : 'files.path.tagged', { count: here.count })}</wa-button
+    >`;
   }
 
   /** "yours", "0x12…ab's", or nothing for the folder owner's own rows. */
@@ -1555,7 +1583,7 @@ export class EfsFilesListing extends EfsElement {
           creating.length + unsaved.length > 0
         )
           ? html`<p class="efs-entries-notice" role="status">
-              ${t(shownLine.id, 'count' in shownLine ? { count: shownLine.count } : {})}
+              ${t(shownLine.id, 'count' in shownLine ? { count: shownLine.count } : {})}${this.#taggedLink(shownLine.id, view, t)}
             </p>`
           : nothing
       }
