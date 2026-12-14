@@ -82,6 +82,7 @@ import type {
 import { lensToggle } from './lens-toggle.ts';
 import { moveOf, pendingCreates, showsEffect, touchesListing } from './listing-sync.ts';
 import {
+  hasFlagSource,
   joinLeft,
   type LeftOut,
   type OutOfTheWay,
@@ -1693,7 +1694,17 @@ export class EfsFilesListing extends EfsElement {
           ? nothing
           : html`${this.#sorter()}${this.#view().picks === 'unhomed' ? this.#filter() : nothing}${
               this.#view().layout === 'rows' ? this.#layoutSwitch() : nothing
-            }${outOfTheWayMenu(t, showOf(this.host.folderView.get()), (change) => void this.host.setFolderView(change))}`
+            }${
+              // Only where something supplies flags (the local demo's simulated ones today): with
+              // no source the switches would change nothing.
+              hasFlagSource()
+                ? outOfTheWayMenu(
+                    t,
+                    showOf(this.host.folderView.get()),
+                    (change) => void this.host.setFolderView(change),
+                  )
+                : nothing
+            }`
       }
       ${
         folder && author

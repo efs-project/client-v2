@@ -7,6 +7,7 @@ import {
   type FlagSource,
   fixtureFlags,
   flagsAt,
+  hasFlagSource,
   leftWords,
   NO_FLAGS,
   NOT_READ,
@@ -94,6 +95,16 @@ const counting = () => {
   };
   return { loads, source };
 };
+
+describe('the view menu shows only where something supplies flags (client lead 2026-12-14)', () => {
+  it('has no source in a product build, one while the demo simulates, none after', () => {
+    expect(hasFlagSource()).toBe(false);
+    simulateFlags(fixtureFlags([]));
+    expect(hasFlagSource()).toBe(true);
+    simulateFlags(undefined);
+    expect(hasFlagSource()).toBe(false);
+  });
+});
 
 describe('the seam', () => {
   it('reads nothing in a product build: no flags, nothing hidden, nothing said incomplete', () => {
