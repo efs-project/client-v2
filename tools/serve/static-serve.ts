@@ -28,7 +28,22 @@ export interface StaticServeOptions {
    * ("efs.config.json"): an operator's config and deployment, without writing into the build.
    */
   readonly overlay?: ReadonlyMap<string, string>;
+  /** Headers sent on every response, besides the server's own (GATEWAY_HEADERS). */
+  readonly headers?: Readonly<Record<string, string>>;
 }
+
+/**
+ * What the public site's gateway (eth.limo) sends on every response, read by the PM on
+ * 2026-12-14: no page there can be framed from another name, so the e2e suite serves the build
+ * under the same (docs/design/game-player.md, "Which origin the player is framed from").
+ */
+export const GATEWAY_HEADERS: Readonly<Record<string, string>> = {
+  'x-frame-options': 'SAMEORIGIN',
+  'content-security-policy': "frame-ancestors 'self';",
+  'access-control-allow-origin': '*',
+  'cross-origin-resource-policy': 'cross-origin',
+  'x-content-type-options': 'nosniff',
+};
 
 /** Starts serving; resolves with the server and its URL once it listens. */
 export function serveStatic(
@@ -39,6 +54,7 @@ export function serveStatic(
   const server = createServer(async (req, res) => {
     const send = (status: number, body = '') => {
       res.writeHead(status, {
+        ...options.headers,
         'content-type': 'text/plain; charset=utf-8',
         'x-content-type-options': 'nosniff',
       });
@@ -58,6 +74,7 @@ export function serveStatic(
     if (overlaid !== undefined) {
       const body = Buffer.from(overlaid);
       res.writeHead(200, {
+        ...options.headers,
         'content-type': TYPES[extname(relative)] ?? 'application/octet-stream',
         'content-length': body.length,
         'cache-control': 'no-store',
@@ -71,6 +88,7 @@ export function serveStatic(
       if (!(await stat(file)).isFile()) return send(404, 'not found');
       const body = await readFile(file);
       res.writeHead(200, {
+        ...options.headers,
         'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
         'content-length': body.length,
         'cache-control': 'no-store',
@@ -98,9 +116,17 @@ if (import.meta.main) {
       prefix: { type: 'string', default: '/' },
       port: { type: 'string', default: '0' },
       host: { type: 'string', default: '127.0.0.1' },
+      // Serve as the public gateway does: GATEWAY_HEADERS on every response.
+      'gateway-headers': { type: 'boolean', default: false },
     },
   });
-  const { server, url } = await serveStatic({ ...values, port: Number(values.port) });
+  const { server, url } = await serveStatic({
+    dir: values.dir,
+    prefix: values.prefix,
+    host: values.host,
+    port: Number(values.port),
+    ...(values['gateway-headers'] ? { headers: GATEWAY_HEADERS } : {}),
+  });
   console.log(JSON.stringify({ event: 'listening', url }));
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
     process.on(signal, () => server.close(() => process.exit(0)));

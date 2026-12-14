@@ -59,6 +59,7 @@ it("pins both frames' sandbox exactly: the app's player frame and the player's g
 it('refuses to act unless sandboxed and framed, before anything else', () => {
   const script = PLAYER.slice(PLAYER.indexOf('<script>'));
   expect(script.indexOf(PLAYER_GUARD)).toBeGreaterThan(0);
-  expect(script.indexOf(PLAYER_GUARD)).toBeLessThan(script.indexOf('addEventListener('));
-  expect(script.indexOf(PLAYER_GUARD)).toBeLessThan(script.indexOf('postMessage('));
+  for (const later of ['let taken', 'function environment', 'addEventListener(', 'postMessage(']) {
+    expect(script.indexOf(PLAYER_GUARD), later).toBeLessThan(script.indexOf(later));
+  }
 });

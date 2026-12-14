@@ -18,6 +18,11 @@ describe('the game player in the page policy', () => {
     expect(after.length - before.length).toBe('http://localhost:41873'.length - "'none'".length);
   });
 
+  it('names \'self\' for the player origin "self"', () => {
+    const html = withPlayerFrameSrc(page(CSP), 'self');
+    expect(html).toContain("frame-src 'self'");
+    expect(html).not.toContain(FRAME_NONE);
+  });
   it('refuses a page it cannot change exactly, and an origin with a path', () => {
     expect(() => withPlayerFrameSrc('<html></html>', 'https://play.example')).toThrow(
       /single meta/,

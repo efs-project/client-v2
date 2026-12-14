@@ -184,9 +184,9 @@ function devConfig(
   /** --ipfs-gateway: the dev network's IPFS gateways, replacing the client's defaults. */
   ipfsGateways: readonly string[] = [],
   /**
-   * The HTML game player's origin: this same dev server under its other loopback name (the app is
-   * served as 127.0.0.1, the player as localhost), so a game never runs at the app's address
-   * (docs/design/game-player.md). No second server.
+   * The HTML player's origin (efs.config.json delivery.playerOrigin): "self", the page's own
+   * origin, sandboxed, as the public site has it; or another name for this same server (the app on
+   * 127.0.0.1, the player on localhost). docs/design/game-player.md.
    */
   playerOrigin?: string,
 ): { readonly config: unknown; readonly label: string } {
@@ -325,7 +325,9 @@ async function start(
     // count chain's "Humanode (Local)", so the two local chains are never confused.
     demo === 'humanode' ? HUMANODE_FILES_LABEL : undefined,
     ipfsGateways,
-    `http://localhost:${id.uiPort}`,
+    // The player from the page's own origin, as the public site has it (the gateway refuses
+    // framing from another name): docs/design/game-player.md.
+    'self',
   );
   const files = new Map<string, string>([
     [SIMULATED_FLAGS_MODULE, simulatedFlagsModule([])],

@@ -5,7 +5,10 @@
 // - Only VERIFIED bytes that are an HTML document, within GAME_MAX_BYTES, ever become a game.
 // - A game runs only in the player page framed from the configured player origin, which is never
 //   this page's own: game code never runs in a document at the app's address.
-// - The app takes exactly one kind of message from the player (ready), only from the frame it made.
+// - The app takes only the player's messages (ready, looped), only from the frame it made.
+// - "self" (delivery.playerOrigin) frames it from the page's own origin, sandboxed, by name only.
+
+import { PLAYER_SELF } from '../../platform/settings/model.ts';
 
 /**
  * The most bytes a game may have. Why this much: the Preview already reads up to 1 MiB by itself
@@ -47,17 +50,22 @@ export function playerPlace(
   page: { readonly origin: string; readonly baseUri: string; readonly policy?: string | undefined },
 ): PlayerPlace {
   if (configured === undefined) return { status: 'none' };
-  if (configured === page.origin) return { status: 'own-origin' };
+  // "self" is chosen by name; an origin that is the page's own is a mistake, refused.
+  const self = configured === PLAYER_SELF;
+  if (!self && configured === page.origin) return { status: 'own-origin' };
+  const source = self ? "'self'" : configured;
   if (page.policy !== undefined) {
     const frameSrc = page.policy
       .split(';')
       .map((d) => d.trim().split(/\s+/))
       .find(([name]) => name === 'frame-src');
-    if (!frameSrc?.slice(1).includes(configured))
-      return { status: 'not-allowed', origin: configured };
+    if (!frameSrc?.slice(1).includes(source)) return { status: 'not-allowed', origin: configured };
   }
-  const path = new URL(PLAYER_FILE, page.baseUri).pathname;
-  return { status: 'ready', origin: configured, url: `${configured}${path}` };
+  const url = new URL(PLAYER_FILE, page.baseUri);
+  // Self: by the page's own path, under whatever name or gateway path the site was opened on.
+  return self
+    ? { status: 'ready', origin: page.origin, url: url.href }
+    : { status: 'ready', origin: configured, url: `${configured}${url.pathname}` };
 }
 
 /** What verified bytes are as a game. */
@@ -102,13 +110,17 @@ export function gameOf(bytes: Uint8Array, declared?: string): GameRead {
   return { status: 'game', html: text };
 }
 
-/** The one message the app takes from the player: it is ready for its game. */
+const playerSays = (data: unknown, type: string): boolean =>
+  typeof data === 'object' && data !== null && (data as { type?: unknown }).type === type;
+
+/** The player is ready for its file. */
 export function isPlayerReady(data: unknown): boolean {
-  return (
-    typeof data === 'object' &&
-    data !== null &&
-    (data as { type?: unknown }).type === 'efs-player-ready'
-  );
+  return playerSays(data, 'efs-player-ready');
+}
+
+/** The player stopped a file that kept reloading itself (more than 3 times in 10 s). */
+export function isPlayerLooped(data: unknown): boolean {
+  return playerSays(data, 'efs-player-looped');
 }
 
 /** The one message the app sends the player: the game, and the name its frame is given. */

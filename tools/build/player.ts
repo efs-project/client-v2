@@ -47,11 +47,13 @@ export function checkPlayer(html: string): string[] {
   if (/<[^>]*\s(src|href|action|srcset|poster|data|background)\s*=/i.test(markup))
     errors.push('player.html: loads or links something (src, href, action…)');
   // It refuses to act unless sandboxed (an opaque origin) and framed, before it listens or speaks.
-  const guard = html.indexOf(PLAYER_GUARD);
-  const listens = html.indexOf("addEventListener('message'");
-  const speaks = html.indexOf('parent.postMessage(');
-  if (guard < 0 || listens < guard || speaks < guard)
-    errors.push('player.html: no self-check (opaque origin, framed) before it listens or posts');
+  // Its first statement: before any declaration, listener or message, comments aside.
+  const body = (html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '')
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!body.startsWith(`(() => { 'use strict'; ${PLAYER_GUARD}`))
+    errors.push("player.html: the self-check (opaque origin, framed) isn't its first statement");
   if (!html.includes(`frame.setAttribute('sandbox', '${PLAYER_SANDBOX}')`))
     errors.push("player.html: the game frame's sandbox is not PLAYER_SANDBOX");
   if (/allow-same-origin|allow-top-navigation|allow-popups|allow-forms|allow-modals/.test(html))

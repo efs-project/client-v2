@@ -143,7 +143,8 @@ export interface SiteOptions {
    * `stableOrigin`, the bare origin the app is meant to run from; `isolatedCopy`, a writable copy
    * on its own origin, which a read-only copy (a shared gateway) points to for saving;
    * `playerOrigin`, another name for this site that the HTML game player is framed from (the page's
-   * frame-src then names it: player-frame.ts). Each is written only when given; the client checks
+   * frame-src then names it: player-frame.ts), or `self`: the page's own origin, chosen by name,
+   * for a host that refuses framing from any other name (the public gateway). Each is written only when given; the client checks
    * all three.
    */
   readonly delivery?: {
@@ -246,7 +247,7 @@ export function siteFiles(
   if (delivery?.playerOrigin !== undefined && delivery.playerOrigin === delivery.stableOrigin)
     return {
       error:
-        "--player-origin is the site's own origin (--stable-origin): a game would run at the app's address. Give another name for the site.",
+        "--player-origin is the site's own origin (--stable-origin). Give another name for the site, or `self` where the host allows no framing from another name.",
     };
   const config = {
     schema: 'efs-config/1',
