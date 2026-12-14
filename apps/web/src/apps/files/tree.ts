@@ -290,7 +290,7 @@ export class EfsFilesTree extends EfsElement {
     }
   }
 
-  /** The opened shared paths and the marked path folders, each once: what the path nodes show. */
+  /** The marked path folders, then the opened shared paths, each once: what the path nodes show. */
   #pathsShown(): readonly PathRef[] {
     const seen = new Set<string>();
     const out: PathRef[] = [];
@@ -300,9 +300,9 @@ export class EfsFilesTree extends EfsElement {
       seen.add(key);
       out.push({ kind: 'path', words });
     };
-    for (const p of this.nav.paths.get()) add(p.words);
-    // Marked path folders, less the hidden and system ones (by child place id, the flags read for
-    // each parent's folders at once). An opened path is always shown: dimmed when it is one.
+    // Marked path folders first, in their listed order whatever is open (a row never moves when it
+    // is opened), less the hidden and system ones (by child place id, the flags read for each
+    // parent's folders at once). An opened path is always shown: dimmed when it is one.
     const opened = new Set(this.nav.paths.get().map((p) => p.words.join('/')));
     const onPath = (words: readonly string[]) => {
       const at = words.join('/');
@@ -319,6 +319,8 @@ export class EfsFilesTree extends EfsElement {
         add(row.words);
       }
     }
+    // Then an opened path no parent lists (reached by its link): after the listed ones.
+    for (const p of this.nav.paths.get()) add(p.words);
     // An opened path that is itself flagged (opened by its link) keeps its reasons, dimmed.
     for (const p of this.nav.paths.get()) {
       const key = p.words.join('/');
@@ -748,6 +750,8 @@ export class EfsFilesTree extends EfsElement {
     const before = at < 0 ? [] : drives.slice(0, at);
     const after = at < 0 ? drives.filter((d) => !d.inView) : drives.slice(at + 1);
     const rootName = drives[at]?.label ?? t('files.location.root');
+    // The root's path nodes, keyed: none means none below it (#item reads a leaf by their count).
+    const forest = pathForest(this.#pathsShown());
     return html`<wa-tree
       selection="single"
       class="efs-files-tree"
@@ -755,13 +759,22 @@ export class EfsFilesTree extends EfsElement {
       @wa-selection-change=${this.#onSelect}
     >
       ${before.map((d) => this.#driveItem(d))}
-      ${this.#item(ROOT, { folder: rootFolder(efs), path: [] }, rootName, current, 'hard-drive', [
-        repeat(
-          pathForest(this.#pathsShown()),
-          (node) => pathKey(node.path.words),
-          (node) => this.#pathItem(node, current),
-        ),
-      ])}
+      ${this.#item(
+        ROOT,
+        { folder: rootFolder(efs), path: [] },
+        rootName,
+        current,
+        'hard-drive',
+        forest.length === 0
+          ? []
+          : [
+              repeat(
+                forest,
+                (node) => pathKey(node.path.words),
+                (node) => this.#pathItem(node, current),
+              ),
+            ],
+      )}
       ${this.nav.homes
         .get()
         .map((home) =>
