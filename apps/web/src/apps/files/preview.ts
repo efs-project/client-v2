@@ -33,6 +33,7 @@ import { fileSize, fileSizeExact } from '../../ui/file-size.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
+import { person } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, labelText, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
@@ -43,6 +44,8 @@ import type { VersionShowDetail } from './file-versions.ts';
 import { type CopyState, fingerprintLine } from './fingerprint.ts';
 import { placeLens } from './folder-model.ts';
 import type { EfsFolderSave, FolderSavedDetail } from './folder-save.ts';
+import { type GameRead, gameOf, playerPlace } from './game-model.ts';
+import { GamePlayerView } from './game-view.ts';
 import { gatewayName, gatewayTries, waitingOn } from './gateway-words.ts';
 import { type Block, parseMarkdown } from './markdown.ts';
 import { resolveMarkdownLink } from './markdown-links.ts';
@@ -64,7 +67,7 @@ import {
 import { type LinkState, placeLink, readableLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
-import { authorLabel, chosenWords, shortId, whoMessage } from './who.ts';
+import { authorLabel, authorWho, chosenWords, shortId, whoMessage } from './who.ts';
 
 /** "This file is stored on …, and you have no gateway for it", per carrier (carriers.ts). */
 const STORED_ON = {
@@ -212,6 +215,10 @@ export class EfsFilesPreview extends EfsElement {
   #notInView = state<string | undefined>(undefined);
   /** The markdown file shown as its source rather than formatted (its subject), if any. */
   #source = state<string | undefined>(undefined);
+  /** An HTML game in the file shown: its chrome, frame and stops (game-view.ts). */
+  #game = new GamePlayerView();
+  /** The last verified bytes read as a game, so a re-render doesn't decode them again. */
+  #gameRead: { readonly bytes: Uint8Array; readonly read: GameRead } | undefined;
   /** The last markdown parsed, so a re-render doesn't parse the same text again. */
   #parsed: { readonly text: string; readonly blocks: readonly Block[] } | undefined;
   /** The person's own text, brought back by the banner's "Review changes". */
@@ -286,6 +293,7 @@ export class EfsFilesPreview extends EfsElement {
   start(scope: OwnerScope): void {
     this.#scope = scope;
     scope.signal.addEventListener('abort', () => this.#catchUp.reset());
+    this.#game.start(scope);
     // Focus can be handed to the pane itself (after a new file is sent, before it opens).
     if (!this.hasAttribute('tabindex')) this.tabIndex = -1;
     // The Wiki's "Edit README" (FolderNav.editOnOpen): the editor opens once the link's own
@@ -425,6 +433,8 @@ export class EfsFilesPreview extends EfsElement {
   ): void {
     this.#run?.dispose();
     this.#run = undefined;
+    // A game shown before starts by its own rule again (or is gone, for another file).
+    this.#game.reset();
     // Any new read replaces a wait for a catch-up. Only this pane's own re-read counts as the one
     // it may make by itself; anything else (Try again, a save's refresh, Show my version) starts over.
     this.#catchUp.reading();
@@ -943,8 +953,29 @@ export class EfsFilesPreview extends EfsElement {
    * Verified text: as written, or, for a markdown file (isMarkdown), formatted as the EFS Markdown
    * subset with its source one press away. Links follow the README's rules (markdown-links.ts).
    */
-  #textView(file: OpenedFile, content: Extract<Content, { kind: 'text' }>, t: Translator['t']) {
+  #textView(
+    file: OpenedFile,
+    content: Extract<Content, { kind: 'text' }>,
+    t: Translator['t'],
+    verified: Uint8Array,
+  ) {
     const plain = html`<pre class="efs-preview-text" translate="no">${content.text}</pre>`;
+    const game = this.#gameView(file, verified, t);
+    if (game !== undefined) {
+      // A game: its chrome first; its HTML one press away, as a markdown file's source is.
+      const source = this.#source.get() === file.file;
+      return html`${game}
+        <div class="wa-cluster wa-gap-xs">
+          <wa-button
+            size="s"
+            appearance="plain"
+            class="efs-preview-source"
+            @click=${() => this.#source.set(source ? undefined : file.file)}
+            >${t(source ? 'files.preview.hideSource' : 'files.preview.showSource')}</wa-button
+          >
+        </div>
+        ${source ? plain : nothing}`;
+    }
     if (!isMarkdown(file.mediaType, this.nav?.nameFor(file.file))) return plain;
     const source = this.#source.get() === file.file;
     if (this.#parsed?.text !== content.text) {
@@ -968,6 +999,44 @@ export class EfsFilesPreview extends EfsElement {
               </div>
             </section>`
       }`;
+  }
+
+  /**
+   * The game in verified bytes that are an HTML document, with its chrome; undefined for any other
+   * text. Never anywhere but here: not in a listing, a tile or the Wiki (game-player.md).
+   */
+  #gameView(file: OpenedFile, verified: Uint8Array, t: Translator['t']) {
+    if (this.#gameRead?.bytes !== verified) {
+      this.#gameRead = { bytes: verified, read: gameOf(verified, file.mediaType) };
+    }
+    const game = this.#gameRead.read;
+    if (game.status === 'not-html') return undefined;
+    const efs = verifiedEfs(this.host.reader.get());
+    const place = playerPlace(this.host.playerOrigin?.get(), {
+      origin: location.origin,
+      baseUri: document.baseURI,
+      policy:
+        document
+          .querySelector('meta[http-equiv="Content-Security-Policy"]')
+          ?.getAttribute('content') ?? undefined,
+    });
+    return this.#game.view(
+      {
+        key: `${this.#canonical()}|${file.revision}`,
+        game,
+        name: this.nav?.nameFor(file.file),
+        author:
+          file.author === null
+            ? undefined
+            : person({
+                ...authorWho(efs, file.author, undefined, this.host.names.get()),
+                size: 'inline',
+                translator: this.host.translator,
+              }),
+      },
+      place,
+      t,
+    );
   }
 
   /**
@@ -1448,7 +1517,7 @@ export class EfsFilesPreview extends EfsElement {
                   ></efs-file-editor>`
                 : html`${
                     content?.kind === 'text'
-                      ? html`${this.#textView(open.file, content, t)}
+                      ? html`${this.#textView(open.file, content, t, verified)}
                           ${content.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}`
                       : content?.kind === 'media'
                         ? this.#mediaView(content, verified.length, t)

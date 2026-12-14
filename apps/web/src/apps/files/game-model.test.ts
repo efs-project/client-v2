@@ -1,0 +1,130 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  GAME_MAX_BYTES,
+  gameMessage,
+  gameOf,
+  isHtmlDocument,
+  isPlayerReady,
+  PLAYER_SANDBOX,
+  playerPlace,
+  startsByItself,
+} from './game-model.ts';
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+const fixture = (name: string) =>
+  new Uint8Array(
+    readFileSync(new URL(`../../../../../tests/e2e/fixtures/games/${name}`, import.meta.url)),
+  );
+
+describe('what counts as an HTML game', () => {
+  it('a document: a doctype or an <html> tag after whitespace and comments', () => {
+    expect(isHtmlDocument('<!DOCTYPE html><html></html>')).toBe(true);
+    expect(isHtmlDocument('﻿<!doctype html><title>x</title>')).toBe(true);
+    expect(isHtmlDocument('  \n<!-- a --> <!--b--><HTML lang=en>')).toBe(true);
+    expect(isHtmlDocument('<html>')).toBe(true);
+    for (const text of [
+      '',
+      'hello <html>',
+      '<div>x</div>',
+      '<!doctype htmlx>',
+      '<htmlx>',
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      '<?xml version="1.0"?><html/>',
+      '<!-- never closed <html>',
+      '# A README\n\n<html>',
+    ]) {
+      expect(isHtmlDocument(text), text).toBe(false);
+    }
+  });
+
+  it('both catalog fixtures are games, decoded whole', () => {
+    for (const name of ['snake.html', 'sandbox-probe.html']) {
+      const read = gameOf(fixture(name), 'text/html');
+      expect(read.status, name).toBe('game');
+      if (read.status === 'game') expect(read.html.length).toBeGreaterThan(1000);
+    }
+  });
+
+  it('a declared type other than text/html stops a game but never makes one', () => {
+    const page = bytes('<!doctype html><p>hi</p>');
+    expect(gameOf(page).status).toBe('game');
+    expect(gameOf(page, 'text/html; charset=utf-8').status).toBe('game');
+    expect(gameOf(page, 'TEXT/HTML').status).toBe('game');
+    expect(gameOf(page, 'text/plain').status).toBe('not-html');
+    expect(gameOf(page, 'image/svg+xml').status).toBe('not-html');
+    expect(gameOf(bytes('just text'), 'text/html').status).toBe('not-html');
+  });
+
+  it('bytes that are not UTF-8 are not a game', () => {
+    expect(gameOf(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e, 0xff, 0xfe])).status).toBe(
+      'not-html',
+    );
+  });
+
+  it('over the ceiling: said with its size, never run', () => {
+    const big = new Uint8Array(GAME_MAX_BYTES + 1).fill(0x20);
+    big.set(bytes('<!doctype html>'), 0);
+    expect(gameOf(big)).toEqual({ status: 'too-large', size: GAME_MAX_BYTES + 1 });
+    const edge = new Uint8Array(GAME_MAX_BYTES).fill(0x20);
+    edge.set(bytes('<!doctype html>'), 0);
+    expect(gameOf(edge).status).toBe('game');
+  });
+});
+
+describe('where the player is', () => {
+  const page = {
+    origin: 'https://efs.example',
+    baseUri: 'https://efs.example/ipfs/bafy/deep/index.html',
+  };
+  it('none configured, or the page’s own origin: refused', () => {
+    expect(playerPlace(undefined, page)).toEqual({ status: 'none' });
+    expect(playerPlace('https://efs.example', page)).toEqual({ status: 'own-origin' });
+  });
+  it('another origin, with this page’s own path to the player', () => {
+    expect(playerPlace('https://play.efs.example', page)).toEqual({
+      status: 'ready',
+      origin: 'https://play.efs.example',
+      url: 'https://play.efs.example/ipfs/bafy/deep/player.html',
+    });
+  });
+  it('a page policy that does not name the origin in frame-src: refused, not a blank frame', () => {
+    const policy = (frameSrc: string) =>
+      `default-src 'self'; frame-src ${frameSrc}; object-src 'none'`;
+    expect(playerPlace('https://play.efs.example', { ...page, policy: policy("'none'") })).toEqual({
+      status: 'not-allowed',
+      origin: 'https://play.efs.example',
+    });
+    expect(
+      playerPlace('https://play.efs.example', { ...page, policy: "default-src 'self'" }).status,
+    ).toBe('not-allowed');
+    expect(
+      playerPlace('https://play.efs.example', {
+        ...page,
+        policy: policy('https://play.efs.example'),
+      }).status,
+    ).toBe('ready');
+  });
+});
+
+describe('the player messages and sandbox', () => {
+  it('takes only a ready message, and sends the game and its frame name', () => {
+    expect(isPlayerReady({ type: 'efs-player-ready' })).toBe(true);
+    for (const data of [null, undefined, 'efs-player-ready', {}, { type: 'efs-game' }]) {
+      expect(isPlayerReady(data)).toBe(false);
+    }
+    expect(gameMessage('<html>', 'Game')).toEqual({
+      type: 'efs-game',
+      html: '<html>',
+      title: 'Game',
+    });
+  });
+  it('grants scripts and pointer lock, nothing else', () => {
+    expect(PLAYER_SANDBOX.split(' ').sort()).toEqual(['allow-pointer-lock', 'allow-scripts']);
+  });
+  it('starts by itself unless reduced motion is asked for, or it was stopped', () => {
+    expect(startsByItself(false, false)).toBe(true);
+    expect(startsByItself(true, false)).toBe(false);
+    expect(startsByItself(false, true)).toBe(false);
+  });
+});

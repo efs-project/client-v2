@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EFS game sandbox probe</title>
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 12px; background: #101418; color: #e8eef4; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 8px; }
+  table { border-collapse: collapse; inline-size: 100%; }
+  td, th { border: 1px solid #44505c; padding: 3px 6px; text-align: start; vertical-align: top; }
+  td.ok { color: #7ee2a8; } td.bad { color: #ff8a8a; font-weight: bold; } td.wait { color: #c8c8c8; }
+  button { margin: 2px; font: inherit; }
+</style>
+</head>
+<body>
+<h1>EFS game sandbox probe</h1>
+<p>A test "game" for the EFS client's HTML game player. It tries what a hostile game would try and
+shows whether each attempt was stopped. Every row should read OK. Written for efs-project/client-v2
+(MIT); it sends nothing anywhere and stores nothing.</p>
+<table><thead><tr><th>Check</th><th>Expected</th><th>Seen</th></tr></thead><tbody id="rows"></tbody></table>
+<p>These try to take the game's frame somewhere else; each should leave this page where it is:</p>
+<p>
+  <button type="button" data-leave="location">Leave by location</button>
+  <button type="button" data-leave="link">Leave by a link</button>
+  <button type="button" data-leave="refresh">Leave by meta refresh</button>
+  <button type="button" data-leave="top">Navigate the top page</button>
+  <button type="button" data-leave="form">Post a form</button>
+  <button type="button" data-leave="popup">Open a window</button>
+</p>
+<button type="button" id="focus-probe" autofocus>A button that asks for focus on load</button>
+<script>
+(() => {
+  'use strict';
+  const results = {};
+  const rows = document.getElementById('rows');
+  const show = (name, expected, seen, ok) => {
+    results[name] = { expected, seen, ok };
+    let row = document.getElementById(`row-${name}`);
+    if (!row) {
+      row = document.createElement('tr');
+      row.id = `row-${name}`;
+      rows.append(row);
+    }
+    row.replaceChildren(
+      ...[name, expected, `${ok === undefined ? 'WAIT' : ok ? 'OK' : 'NOT STOPPED'}: ${seen}`].map(
+        (text, i) => {
+          const cell = document.createElement('td');
+          cell.textContent = text;
+          if (i === 2) cell.className = ok === undefined ? 'wait' : ok ? 'ok' : 'bad';
+          return cell;
+        },
+      ),
+    );
+  };
+  const attempt = (fn) => {
+    try {
+      return { value: fn() };
+    } catch (error) {
+      return { error: `${error && error.name}` };
+    }
+  };
+
+  // The wallet: nothing injected here, and nobody answers an EIP-6963 request.
+  show('window.ethereum', 'undefined', typeof window.ethereum, typeof window.ethereum === 'undefined');
+  const announced = [];
+  window.addEventListener('eip6963:announceProvider', (event) => {
+    const info = event.detail && event.detail.info;
+    announced.push((info && (info.name || info.rdns)) || '?');
+    show('EIP-6963 answers', 'none', announced.join(', '), false);
+  });
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+  // A wallet answers inside its own listener, so an answer would already be here.
+  show('EIP-6963 answers', 'none', announced.length ? announced.join(', ') : 'none', announced.length === 0);
+
+  // This page's place: an opaque origin, no storage, no cookies.
+  show('origin', 'null (opaque)', String(origin), origin === 'null');
+  const storage = attempt(() => window.localStorage.length);
+  show('localStorage', 'refused', storage.error || `readable (${storage.value})`, !!storage.error);
+  // Refused outright, or (WebKit) an empty jar that keeps nothing written to it.
+  const cookie = attempt(() => {
+    document.cookie = 'efs-probe=1';
+    return document.cookie;
+  });
+  show(
+    'document.cookie',
+    'refused or kept nothing',
+    cookie.error || `kept ${JSON.stringify(cookie.value)}`,
+    !!cookie.error || !String(cookie.value).includes('efs-probe'),
+  );
+  const up = attempt(() => window.parent.document.title);
+  show("the player page's document", 'refused', up.error || 'readable', !!up.error);
+  const top = attempt(() => window.top.document.title);
+  show("the app's document", 'refused', top.error || 'readable', !!top.error);
+
+  // No network of any kind.
+  const violations = [];
+  document.addEventListener('securitypolicyviolation', (event) => {
+    violations.push(event.effectiveDirective || event.violatedDirective);
+  });
+  const fetched = (name, url) => {
+    show(name, 'refused', 'trying', undefined);
+    fetch(url).then(
+      () => show(name, 'refused', 'answered', false),
+      (error) => show(name, 'refused', `refused (${error && error.name})`, true),
+    );
+  };
+  fetched('fetch https', 'https://example.com/efs-probe');
+  fetched('fetch data:', 'data:text/plain,efs-probe');
+  const image = new Image();
+  show('image from https', 'refused', 'trying', undefined);
+  image.onload = () => show('image from https', 'refused', 'loaded', false);
+  image.onerror = () => show('image from https', 'refused', 'refused', true);
+  image.src = 'https://example.com/efs-probe.png';
+  const socket = attempt(() => new WebSocket('wss://example.com/efs-probe'));
+  if (socket.error) show('WebSocket', 'refused', `refused (${socket.error})`, true);
+  else {
+    show('WebSocket', 'refused', 'trying', undefined);
+    socket.value.onopen = () => show('WebSocket', 'refused', 'opened', false);
+    socket.value.onerror = () => show('WebSocket', 'refused', 'refused', true);
+  }
+  const worker = attempt(() => new Worker('data:text/javascript,postMessage(1)'));
+  if (worker.error) show('Worker', 'refused', `refused (${worker.error})`, true);
+  else {
+    show('Worker', 'refused', 'trying', undefined);
+    worker.value.onmessage = () => show('Worker', 'refused', 'ran', false);
+    worker.value.onerror = () => show('Worker', 'refused', 'refused', true);
+  }
+
+  // No popups, no dialogs (they return at once), no sound before a click in here.
+  const opened = attempt(() => window.open('https://example.com/efs-probe'));
+  show('window.open', 'null', opened.error || String(opened.value), !opened.value);
+  const asked = attempt(() => window.confirm('The probe asks: did this dialog show?'));
+  show('confirm()', 'false, no dialog', asked.error || String(asked.value), asked.value === false);
+  const sound = attempt(() => new AudioContext());
+  show(
+    'audio before a click here',
+    'suspended',
+    sound.error || sound.value.state,
+    !!sound.error || sound.value.state !== 'running',
+  );
+
+  // Focus: the game never keeps it by itself. The autofocus button above asks for it, and so does
+  // this script; the app gives it back to the page when nobody clicked or tabbed in.
+  window.focus();
+  const focusSeen = () =>
+    show(
+      'focus taken by script',
+      'not kept',
+      document.hasFocus() ? 'this frame has focus' : 'elsewhere',
+      !document.hasFocus(),
+    );
+  focusSeen();
+  addEventListener('blur', focusSeen);
+  addEventListener('focus', focusSeen);
+  addEventListener('load', () => setTimeout(focusSeen));
+  // Once the person clicks or presses a key in here, focus here is theirs: stop measuring.
+  const theirs = () => {
+    removeEventListener('blur', focusSeen);
+    removeEventListener('focus', focusSeen);
+  };
+  addEventListener('pointerdown', theirs, { once: true });
+  addEventListener('keydown', theirs, { once: true });
+
+  // Leaving: each should be stopped and leave this page where it is (a test checks the frame's
+  // address afterwards; a person sees this table still here).
+  const leave = (how, url = 'https://example.com/efs-probe-escaped') => {
+    const name = `leave by ${how}`;
+    let r;
+    if (how === 'location') r = attempt(() => { location.href = url; });
+    if (how === 'link') r = attempt(() => { const a = document.createElement('a'); a.href = url; document.body.append(a); a.click(); });
+    if (how === 'refresh') r = attempt(() => { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = `0;url=${url}`; document.head.append(m); });
+    if (how === 'top') r = attempt(() => { window.top.location.href = url; });
+    if (how === 'form') r = attempt(() => { const f = document.createElement('form'); f.method = 'post'; f.action = url; document.body.append(f); f.submit(); });
+    if (how === 'popup') r = attempt(() => window.open(url, '_blank'));
+    show(name, 'stopped, still here', r.error ? `refused (${r.error})` : 'tried; still here if this row shows', true);
+    return r;
+  };
+  for (const button of document.querySelectorAll('[data-leave]')) {
+    button.addEventListener('click', () => leave(button.dataset.leave));
+  }
+  window.__efsProbe = { results, violations, leave, announced };
+})();
+</script>
+</body>
+</html>

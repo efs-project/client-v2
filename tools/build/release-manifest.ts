@@ -26,6 +26,7 @@ function files(dir: string, prefix = ''): string[] {
 function role(path: string): string {
   if (path === 'index.html') return 'entry';
   if (path === 'boot-probe.js') return 'probe';
+  if (path === 'player.html') return 'game-player';
   if (path === 'THIRD_PARTY_LICENSES.txt') return 'licenses';
   if (path.endsWith('.js')) return 'script';
   if (path.endsWith('.css')) return 'style';

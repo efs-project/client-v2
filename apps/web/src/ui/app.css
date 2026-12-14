@@ -1076,6 +1076,38 @@ audio.efs-preview-media {
   inline-size: 100%;
 }
 
+/*
+ * An HTML game (apps/files/game-view.ts): its line and Stop above the frame, outside it; the frame
+ * in the pane's flow with a visible edge, as wide as the pane and never taller than most of the
+ * window, so it never covers the app's own chrome.
+ */
+.efs-game-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-space-xs);
+}
+
+.efs-game-line {
+  margin: 0;
+  flex: 1 1 16rem;
+}
+
+.efs-game-frame {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  max-block-size: 75dvh;
+  border: var(--wa-border-width-m) solid var(--wa-color-text-quiet);
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-surface-lowered);
+}
+
+.efs-game-keys {
+  margin: 0;
+}
+
 /* The file editor: the same face as the preview, as wide as the pane. */
 .efs-edit-text {
   inline-size: 100%;

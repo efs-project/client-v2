@@ -522,6 +522,11 @@ export interface DeliveryConfig {
    * computer): another name for this same site, never the page's own origin (the Preview refuses
    * it). A game's code then never runs in a document at this app's address
    * (docs/design/game-player.md). The page's CSP must name it in frame-src; the bake does that.
+   *
+   * Use a name people do not use the app on. Any site can frame the player page from this name with
+   * no sandbox, and a meta policy can't stop it (frame-ancestors and sandbox don't work from meta);
+   * what protects a person who does use the app here is the player's self-check: it acts only
+   * with an opaque origin and a parent (player.html, tools/build/player.ts PLAYER_GUARD).
    */
   readonly playerOrigin?: string;
 }
