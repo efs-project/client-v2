@@ -1,6 +1,13 @@
 import type { FolderRow } from '@efs/sdk/files';
-import { describe, expect, it } from 'vitest';
-import { featuredFile, featuredRevision, featuredRow, withFeaturedFirst } from './featured.ts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  featuredFile,
+  featuredRevision,
+  featuredRow,
+  REVISION_TRIES,
+  RevisionFiles,
+  withFeaturedFirst,
+} from './featured.ts';
 import type { PlaceSetting } from './place-settings.ts';
 
 const file = (name: string, subject: string, head: string): FolderRow =>
@@ -102,5 +109,68 @@ describe('withFeaturedFirst: the "As listed" order', () => {
   it('nothing featured, or a row not among these: unchanged', () => {
     expect(withFeaturedFirst(rows, undefined, 'listed')).toBe(rows);
     expect(withFeaturedFirst(rows, file('other.md', '0xF8', '0xD0'), 'listed')).toBe(rows);
+  });
+});
+
+describe('RevisionFiles: which file a winning revision belongs to, read with a bound', () => {
+  const flush = async () => {
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
+  };
+  it('an answer is kept: read once, then known on every repaint', async () => {
+    const read = vi.fn(async () => '0xf2');
+    const files = new RevisionFiles(read);
+    const visit = {};
+    expect(files.fileOf(visit, '0xa2')).toBeUndefined();
+    await flush();
+    for (let i = 0; i < 5; i += 1) expect(files.fileOf(visit, '0xa2')).toBe('0xf2');
+    expect(files.fileOf({}, '0xa2')).toBe('0xf2');
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+  it('no file’s revision (null) is kept too: not asked again', async () => {
+    const read = vi.fn(async () => null);
+    const files = new RevisionFiles(read);
+    const visit = {};
+    files.fileOf(visit, '0xa2');
+    await flush();
+    expect(files.fileOf(visit, '0xa2')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+  it('unanswered: at most REVISION_TRIES reads per visit, however many repaints; a new visit tries again', async () => {
+    const read = vi.fn(async () => undefined);
+    const files = new RevisionFiles(read);
+    const visit = {};
+    for (let i = 0; i < 20; i += 1) {
+      expect(files.fileOf(visit, '0xa2')).toBeUndefined();
+      await flush();
+    }
+    expect(REVISION_TRIES).toBe(2);
+    expect(read).toHaveBeenCalledTimes(REVISION_TRIES);
+    const again = {};
+    for (let i = 0; i < 20; i += 1) {
+      files.fileOf(again, '0xa2');
+      await flush();
+    }
+    expect(read).toHaveBeenCalledTimes(2 * REVISION_TRIES);
+  });
+  it('a read that throws counts as unanswered, within the same bound', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const read = vi.fn(async (): Promise<string | undefined> => {
+      throw new Error('rpc down');
+    });
+    const files = new RevisionFiles(read);
+    const visit = {};
+    for (let i = 0; i < 10; i += 1) {
+      files.fileOf(visit, '0xa2');
+      await flush();
+    }
+    expect(read).toHaveBeenCalledTimes(REVISION_TRIES);
+    error.mockRestore();
+  });
+  it('one read out at a time: repaints while it is out ask nothing more', () => {
+    const read = vi.fn(() => new Promise<string | undefined>(() => {}));
+    const files = new RevisionFiles(read);
+    const visit = {};
+    for (let i = 0; i < 10; i += 1) files.fileOf(visit, '0xa2');
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

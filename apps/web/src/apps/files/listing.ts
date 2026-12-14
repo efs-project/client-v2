@@ -117,7 +117,13 @@ import { placeName, wikiWritable, writeWikiPage } from './wiki-write.ts';
 import { markOnce } from '../../platform/marks.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
 import { fileSize } from '../../ui/file-size.ts';
-import { featuredFile, featuredRevision, featuredRow, withFeaturedFirst } from './featured.ts';
+import {
+  featuredFile,
+  featuredRevision,
+  featuredRow,
+  RevisionFiles,
+  withFeaturedFirst,
+} from './featured.ts';
 import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
 import { readerNotice } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
@@ -274,12 +280,16 @@ export class EfsFilesListing extends EfsElement {
   /** The route link and its answer the trail last followed (see the arrival step). */
   #arrived: string | undefined;
   #efs: Efs | undefined;
-  /**
-   * Which file each featured poll's winning revision belongs to (featured.ts), as read: null, no
-   * file's (or not readable as one). A revision's file never changes, so a read is kept.
-   */
-  #revisionFiles = state<ReadonlyMap<string, string | null>>(new Map());
-  #readingRevisions = new Set<string>();
+  /** Which file each featured poll's winning revision belongs to (featured.ts), as read. */
+  #revisionFiles = new RevisionFiles(async (revision) => {
+    const efs = this.#efs;
+    if (!efs) return undefined;
+    const { openFile } = await import('@efs/sdk/files');
+    const opened = await openFile(efs, { kind: 'revision', recordId: revision as never });
+    // Read: the file, or no file's revision here (kept as none). Not answered: tried again.
+    if (opened.status === 'PRESENT') return opened.file.file;
+    return opened.status === 'UNKNOWN' ? undefined : null;
+  });
   /** The realm the listing is in (network, chain, deployment): a change starts at its root. */
   #realm: string | undefined;
   /** How far each save touching the folder on screen has been listed again for. */
@@ -874,36 +884,16 @@ export class EfsFilesListing extends EfsElement {
 
   /**
    * The row the place's featured poll puts first (featured.ts), among the rows shown: none until
-   * its winner's file is known (from a row showing that revision, else one read, kept).
+   * its winner's file is known (from a row showing that revision, else a read, bounded per visit:
+   * `visit` is the folder's read on screen).
    */
-  #featured(rows: readonly FolderRow[], folder: ParentRef): FolderRow | undefined {
+  #featured(rows: readonly FolderRow[], folder: ParentRef, visit: object): FolderRow | undefined {
     const revision = featuredRevision(this.settings?.settingFor(parentKey(folder), 'featured'));
     if (revision === undefined) return undefined;
-    const read = this.#revisionFiles.get();
-    const file = featuredFile(rows, revision, read.get(revision));
-    if (file === undefined && !read.has(revision)) this.#readRevisionFile(revision);
+    const byHead = featuredFile(rows, revision, undefined);
+    const file =
+      byHead ?? featuredFile(rows, revision, this.#revisionFiles.fileOf(visit, revision));
     return featuredRow(rows, file);
-  }
-
-  /** Reads which file a revision belongs to, once; a failure to answer is read again later. */
-  #readRevisionFile(revision: string): void {
-    const efs = this.#efs;
-    if (!efs || this.#readingRevisions.has(revision)) return;
-    this.#readingRevisions.add(revision);
-    const keep = (file: string | null) => {
-      const next = new Map(this.#revisionFiles.get());
-      next.set(revision, file);
-      this.#revisionFiles.set(next);
-    };
-    import('@efs/sdk/files')
-      .then(({ openFile }) => openFile(efs, { kind: 'revision', recordId: revision as never }))
-      .then((opened) => {
-        if (opened.status === 'PRESENT') keep(opened.file.file);
-        // Read, and no file's revision here: kept as none. Not answered (UNKNOWN): read again.
-        else if (opened.status !== 'UNKNOWN') keep(null);
-      })
-      .catch((error: unknown) => console.error(error))
-      .finally(() => this.#readingRevisions.delete(revision));
   }
 
   /** Selects a row: its link opens (in the Selected item pane), as its name's link does. */
@@ -1572,7 +1562,7 @@ export class EfsFilesListing extends EfsElement {
         flags,
       );
       const shownRows = out.shown.map((p) => p.row);
-      const featured = this.#featured(shownRows, folder);
+      const featured = this.#featured(shownRows, folder, s);
       this.#reasons = new WeakMap();
       for (const p of out.shown) if (p.reasons.length > 0) this.#reasons.set(p.row, p.reasons);
       const shownLine = withOutOfTheWay(line, shownRows.length, out.left);
