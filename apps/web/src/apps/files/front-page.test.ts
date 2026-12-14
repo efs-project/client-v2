@@ -6,6 +6,7 @@ import {
   holdLastPage,
   type PageRead,
   pageToRead,
+  placeUnread,
   placeWinner,
 } from './front-page.ts';
 import { nextOutcome, type PollWinner } from './poll-model.ts';
@@ -181,5 +182,22 @@ describe('a successful read, then a failing re-read: the winner stays, said (PM 
       why: 'plain',
     });
     expect(holdLastPage(reading, undefined)).toEqual({ show: 'waiting' });
+  });
+});
+
+describe('placeUnread: the Wiki says the place could not be read only after a failed read', () => {
+  const reason = { code: 'X' } as never;
+  it('says nothing while the place is still read (the false line seen on every cold load)', () => {
+    expect(placeUnread(undefined)).toBe(false);
+    expect(placeUnread({ phase: 'loading' })).toBe(false);
+  });
+  it('says nothing over a page', () => {
+    expect(placeUnread({ phase: 'page' } as never)).toBe(false);
+  });
+  it('says so once the read has failed', () => {
+    expect(placeUnread({ phase: 'unknown', reason })).toBe(true);
+    expect(placeUnread({ phase: 'invalid', reason })).toBe(true);
+    expect(placeUnread({ phase: 'absent', reason })).toBe(true);
+    expect(placeUnread({ phase: 'load-failed' })).toBe(true);
   });
 });
