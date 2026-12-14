@@ -33,14 +33,15 @@
 //               (the SDK's planNewFolder: a folder mark, pinned, and the marks up the tree the plan
 //               walks). A mark the curator already has writes nothing: the planner answers UNCHANGED
 //               and the step is done. Its own small pack (library-marks), run after the library
-//     external { in: <folder or path step>, name, mediaType, file, locator: "ipfs://<cid>" }
-//               a picture whose bytes are on IPFS, not on the chain: the record holds the
+//     external { in: <folder, path or root step>, name, mediaType, file, locator: "ipfs://<cid>" }
+//               a file whose bytes are on IPFS, not on the chain: the record holds the
 //               address, the bytes' sha256 and length (the SDK's external content). `file` is the
 //               local copy of those bytes: its sha256 and length come from it, and the pack is
 //               refused unless the CID is exactly those bytes (rawCidOf), checked here with no
 //               IPFS node and no network. The engine reads the address back through a gateway
 //               and compares again before it publishes (always: there is no way to skip it).
-//               Only PNG, JPEG and WebP, up to MAX_EXTERNAL bytes (see there for why)
+//               Only PNG, JPEG and WebP (each with its signature) and Markdown (exact UTF-8, no
+//               placeholder: externalTextProblem), up to MAX_EXTERNAL bytes (see there for why)
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
@@ -99,8 +100,42 @@ const SIGNATURES: Readonly<
   },
 };
 
-/** The media types an external (IPFS) step may name. */
-export const EXTERNAL_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp'];
+/**
+ * The media types an external (IPFS) step may name: pictures, checked by their signature, and
+ * Markdown, checked as exact UTF-8 text (externalTextProblem).
+ */
+export const EXTERNAL_TYPES: readonly string[] = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  MARKDOWN,
+];
+
+/** The external types that are text: checked by externalTextProblem, not by a signature. */
+const EXTERNAL_TEXT_TYPES: readonly string[] = [MARKDOWN];
+
+/**
+ * Why these bytes may not be an external text file, or undefined: they must be UTF-8 that decodes
+ * and encodes back to exactly these bytes (no byte-order mark, nothing the decoder drops or
+ * replaces), so the text a reader is shown is the file the CID names. A curator placeholder
+ * ({{a}}, {{b}}) is refused too: an on-chain Markdown step renders it, but an external file's
+ * bytes are fixed by its CID, so it would be published as written.
+ */
+export function externalTextProblem(bytes: Uint8Array): string | undefined {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return 'not UTF-8 text';
+  }
+  if (text.charCodeAt(0) === 0xfeff) return 'text with a byte-order mark';
+  const back = new TextEncoder().encode(text);
+  if (back.length !== bytes.length || back.some((b, i) => b !== bytes[i]))
+    return 'text that does not encode back to its bytes';
+  if (/\{\{(a|b)\}\}/.test(text))
+    return 'a curator placeholder ({{a}} or {{b}}) in external text: its bytes are fixed by its CID, so it is never rendered';
+  return undefined;
+}
 
 /**
  * The largest external file: 1 MiB, Kubo's largest chunk. Added with that chunker, raw leaves and
@@ -642,9 +677,14 @@ export function parseSeed(
           return fail(`${where}.mediaType`, `one of ${EXTERNAL_TYPES.join(', ')}`);
         const file = str(s.file, `${where}.file`);
         const bytes = new Uint8Array(Buffer.from(read(file, s, true), 'base64'));
-        const sig = SIGNATURES[mediaType];
-        if (!sig?.bytes.every((b, i) => b === undefined || bytes[i] === b))
-          fail(`${where} (${file})`, `not a ${sig?.name} (no ${sig?.name} signature)`);
+        if (EXTERNAL_TEXT_TYPES.includes(mediaType)) {
+          const text = externalTextProblem(bytes);
+          if (text) fail(`${where} (${file})`, text);
+        } else {
+          const sig = SIGNATURES[mediaType];
+          if (!sig?.bytes.every((b, i) => b === undefined || bytes[i] === b))
+            fail(`${where} (${file})`, `not a ${sig?.name} (no ${sig?.name} signature)`);
+        }
         const locator = str(s.locator, `${where}.locator`);
         const bad = externalProblem(locator, bytes);
         if (bad) fail(`${where} (${file})`, bad);

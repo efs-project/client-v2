@@ -347,6 +347,66 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
     const w = { ...ext, mediaType: 'image/webp', locator: `ipfs://${cidOf(webp)}` };
     expect(parseSeed(doc([folder, w]), reading(webp)).steps[1]).toMatchObject({ length: 16 });
   });
+
+  describe('Markdown on IPFS (Codex 2026-12-14): exact UTF-8, checked as text', () => {
+    const md = (bytes: Uint8Array) => ({
+      ...ext,
+      name: 'e.md',
+      mediaType: 'text/markdown',
+      locator: `ipfs://${cidOf(bytes)}`,
+    });
+    const utf8 = (s: string) => new TextEncoder().encode(s);
+
+    it('takes UTF-8 Markdown, any script, its CID proven like a picture', () => {
+      const bytes = utf8(
+        '# Héllo, 世界\n\nA [link](https://example.org/) and an emoji: \u{1F510}\n',
+      );
+      const s = parseSeed(doc([folder, md(bytes)]), reading(bytes));
+      expect(s.steps[1]).toMatchObject({
+        do: 'external',
+        mediaType: 'text/markdown',
+        length: bytes.length,
+      });
+      expect(s.external.get('e')).toEqual(bytes);
+    });
+
+    it('refuses bytes that are not UTF-8', () => {
+      for (const bad of [
+        new Uint8Array([0x23, 0x20, 0xff]),
+        new Uint8Array([0xc3]),
+        new Uint8Array([0xed, 0xa0, 0x80]),
+        new Uint8Array([0xc0, 0xaf]),
+      ])
+        expect(() => parseSeed(doc([folder, md(bad)]), reading(bad))).toThrow(/not UTF-8 text/);
+    });
+
+    it('refuses a byte-order mark (the decoder would drop it, so text and bytes differ)', () => {
+      const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8('# Title\n')]);
+      expect(() => parseSeed(doc([folder, md(bytes)]), reading(bytes))).toThrow(
+        /text with a byte-order mark/,
+      );
+    });
+
+    it('refuses a curator placeholder: an external file is never rendered', () => {
+      const bytes = utf8('by {{a}}\n');
+      expect(() => parseSeed(doc([folder, md(bytes)]), reading(bytes))).toThrow(
+        /curator placeholder/,
+      );
+    });
+
+    it('still proves the CID: a locator for other bytes is refused', () => {
+      const bytes = utf8('# One\n');
+      const other = { ...md(utf8('# Two\n')) };
+      expect(() => parseSeed(doc([folder, other]), reading(bytes))).toThrow(/ipfs|CID|bytes/i);
+    });
+
+    it('takes no other text type yet (HTML is its own step)', () => {
+      const bytes = utf8('<p>x</p>');
+      expect(() =>
+        parseSeed(doc([folder, { ...md(bytes), mediaType: 'text/html' }]), reading(bytes)),
+      ).toThrow(/mediaType: one of/);
+    });
+  });
 });
 
 describe("what `pnpm seed:network` publishes never speaks as v1's personas", () => {
