@@ -40,8 +40,8 @@
 //               refused unless the CID is exactly those bytes (rawCidOf), checked here with no
 //               IPFS node and no network. The engine reads the address back through a gateway
 //               and compares again before it publishes (always: there is no way to skip it).
-//               Only PNG, JPEG and WebP (each with its signature) and Markdown (exact UTF-8, no
-//               placeholder: externalTextProblem), up to MAX_EXTERNAL bytes (see there for why)
+//               Only PNG, JPEG and WebP (each with its signature) and Markdown and HTML (exact
+//               UTF-8, no placeholder: externalTextProblem), up to MAX_EXTERNAL bytes (see there)
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
@@ -64,6 +64,7 @@ export type CuratorKey = (typeof CURATORS)[number];
 const MAX_TEXT = 16 * 1024;
 
 const MARKDOWN = 'text/markdown';
+const HTML = 'text/html';
 /** The media types a step may name: text a reader shows safely (an SVG only as an image). */
 export const TEXT_TYPES: readonly string[] = [
   MARKDOWN,
@@ -102,17 +103,18 @@ const SIGNATURES: Readonly<
 
 /**
  * The media types an external (IPFS) step may name: pictures, checked by their signature, and
- * Markdown, checked as exact UTF-8 text (externalTextProblem).
+ * Markdown and HTML, checked as exact UTF-8 text (externalTextProblem).
  */
 export const EXTERNAL_TYPES: readonly string[] = [
   'image/png',
   'image/jpeg',
   'image/webp',
   MARKDOWN,
+  HTML,
 ];
 
 /** The external types that are text: checked by externalTextProblem, not by a signature. */
-const EXTERNAL_TEXT_TYPES: readonly string[] = [MARKDOWN];
+const EXTERNAL_TEXT_TYPES: readonly string[] = [MARKDOWN, HTML];
 
 /**
  * Why these bytes may not be an external text file, or undefined: they must be UTF-8 that decodes

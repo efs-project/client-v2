@@ -400,11 +400,29 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
       expect(() => parseSeed(doc([folder, other]), reading(bytes))).toThrow(/ipfs|CID|bytes/i);
     });
 
-    it('takes no other text type yet (HTML is its own step)', () => {
-      const bytes = utf8('<p>x</p>');
+    it('takes no other text type (plain text, CSS, JavaScript)', () => {
+      const bytes = utf8('x');
+      for (const mediaType of ['text/plain', 'text/css', 'text/javascript'])
+        expect(() => parseSeed(doc([folder, { ...md(bytes), mediaType }]), reading(bytes))).toThrow(
+          /mediaType: one of/,
+        );
+    });
+
+    it('takes HTML through the same exact UTF-8 check (Codex 2026-12-14)', () => {
+      const page = utf8('<!doctype html><title>Pong</title><canvas></canvas>\n');
+      const html = { ...md(page), name: 'e.html', mediaType: 'text/html' };
+      expect(parseSeed(doc([folder, html]), reading(page)).steps[1]).toMatchObject({
+        mediaType: 'text/html',
+        length: page.length,
+      });
+      const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...page]);
       expect(() =>
-        parseSeed(doc([folder, { ...md(bytes), mediaType: 'text/html' }]), reading(bytes)),
-      ).toThrow(/mediaType: one of/);
+        parseSeed(doc([folder, { ...html, locator: `ipfs://${cidOf(bom)}` }]), reading(bom)),
+      ).toThrow(/byte-order mark/);
+      const latin1 = new Uint8Array([...utf8('<p>caf'), 0xe9, ...utf8('</p>')]);
+      expect(() =>
+        parseSeed(doc([folder, { ...html, locator: `ipfs://${cidOf(latin1)}` }]), reading(latin1)),
+      ).toThrow(/not UTF-8 text/);
     });
   });
 });
