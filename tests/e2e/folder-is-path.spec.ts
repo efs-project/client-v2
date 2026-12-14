@@ -84,7 +84,10 @@ test('New folder at the root and inside it is the path: reviewed, one send each,
     await expect(dialog(page).locator('.efs-path-folder-registers')).toContainText(
       /are for everyone and for good: a place's record is permanent/,
     );
-    await expect(dialog(page).locator('.efs-path-folder-public')).toBeVisible();
+    // What becomes public: the shared line every new folder's review carries, before Send.
+    await expect(dialog(page).locator('p.efs-review-public')).toContainText(
+      "anyone can see this folder's name and your address",
+    );
     chain.step('New folder "james" at the root: planNewFolder, reviewed');
     await press(send(page));
     await expect(dialog(page)).not.toHaveAttribute('open');
@@ -137,6 +140,7 @@ test('New folder at the root and inside it is the path: reviewed, one send each,
     await expect(markDialog(page).locator('.efs-path-folder-cascade')).toContainText(
       'The folders above it keep showing',
     );
+    await expect(markDialog(page).locator('.efs-path-folder-public')).toBeVisible();
     chain.step('Stop showing notes here: planFolderMark unmark, reviewed; the levels above stay');
     await press(markDialog(page).locator('wa-button.efs-folder-send'));
     await expect(markDialog(page)).not.toHaveAttribute('open');

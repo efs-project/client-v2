@@ -176,15 +176,48 @@ export async function seededRandom(page: Page): Promise<void> {
   });
 }
 
-/** The realm root, as a guest: nothing connected. */
+/** Chains whose fixture files are named at the shared root already (fixtureAtRoot). */
+const rooted = new WeakSet<TestChain>();
+
+/**
+ * The fixture seed's files (readme.txt, big.bin, remote.txt, kite.txt) named at the realm's shared
+ * root by their author, anvil #0 (the default Lens's principal), in one send from Node: the same
+ * files (one subject each, linked), at `#/`. Since the root became the SDK's shared root (RootRef),
+ * the seed's own folder is the deployment's seeded Directory, an ordinary folder opened by its own
+ * link, so `#/` starts empty. Once per chain; marked in replay like any actAs.
+ */
+export async function fixtureAtRoot(chain: TestChain): Promise<void> {
+  if (rooted.has(chain)) return;
+  rooted.add(chain);
+  const seed = (
+    JSON.parse(chain.deployment) as { seed?: { files?: { name: string; subjectId: string }[] } }
+  ).seed;
+  await chain.actAs?.(0, async ({ files, root, lens, writer, efs, save: done }) => {
+    const seeded = seed?.files ?? [];
+    if (seeded.length === 0) throw new Error('fixtureAtRoot: the deployment names no seed files');
+    await done(
+      await files.planLinkEntries(efs, writer, {
+        entries: seeded.map((f) => ({
+          folder: root,
+          name: f.name,
+          target: { kind: 'file', subject: f.subjectId as never },
+        })),
+        lens,
+      }),
+    );
+  });
+  chain.step("anvil #0 names the fixture seed's files at the shared root (one send)");
+}
+
+/** The realm root (`#/`, the shared root) with the fixture's files named there, as a guest. */
 export async function openRootAsGuest(page: Page, chain: TestChain): Promise<void> {
+  await fixtureAtRoot(chain);
   await seededRandom(page);
   await chain.attach(page);
   await serveConfig(page);
   await serveDeployment(page, chain.deployment);
   await page.goto('./#/');
   await booted(page);
-  // The fixture seed's files sit at the Realm root (efs-fixture-seed/6; before it, in docs/).
   await expect(row(page, 'readme.txt')).toBeVisible();
 }
 
