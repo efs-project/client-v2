@@ -88,6 +88,15 @@ describe('where the player is', () => {
       url: 'https://play.efs.example/ipfs/bafy/deep/player.html',
     });
   });
+  it('"self", by name only: the page’s own origin and path, if its policy frames \'self\'', () => {
+    expect(playerPlace('self', page)).toEqual({
+      status: 'ready',
+      origin: 'https://efs.example',
+      url: 'https://efs.example/ipfs/bafy/deep/player.html',
+    });
+    expect(playerPlace('self', { ...page, policy: "frame-src 'self'" }).status).toBe('ready');
+    expect(playerPlace('self', { ...page, policy: "frame-src 'none'" }).status).toBe('not-allowed');
+  });
   it('a page policy that does not name the origin in frame-src: refused, not a blank frame', () => {
     const policy = (frameSrc: string) =>
       `default-src 'self'; frame-src ${frameSrc}; object-src 'none'`;

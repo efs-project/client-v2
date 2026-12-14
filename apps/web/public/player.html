@@ -14,7 +14,16 @@
 // is opaque), and hands it one game's VERIFIED HTML. This script never evaluates what it is given:
 // it only writes it into a nested sandboxed srcdoc frame, which inherits this page's policy above
 // (no network, no frames, no forms, no base URL; 'unsafe-eval' grants nothing inline script doesn't
-// already have in an opaque, network-less document, and some packed games need it).
+// already have in an opaque, network-less document, and some packed games need it). WebRTC is not
+// covered by any of it: see the design file.
+//
+// The nested frame's srcdoc is a small bootstrap, then the file: the bootstrap gives the document
+// what an opaque origin lacks so games don't throw (localStorage and sessionStorage in memory,
+// kept for this run only; alert does nothing, confirm says yes, prompt gives null), removes the
+// WebRTC constructors (a speed bump where the policy doesn't block it), and, once its own parse is
+// done, writes the file's text into a fresh document with document.open and document.write, so the
+// file's own doctype is honoured. The file's bytes are not changed. A file that reloads itself
+// gets the bootstrap and itself again; one that keeps reloading is stopped.
 (() => {
   'use strict';
   // Only ever sandboxed and framed. A page on any site could frame this one with no sandbox, from
@@ -24,6 +33,76 @@
   // same-origin permission) and a parent. Otherwise it does nothing: no hand-off, no ready, no writes.
   if (self.origin !== 'null' || window.parent === window) return;
   let taken = false;
+  // Runs in the nested frame, not here: written into its srcdoc with the file as its argument.
+  function environment(file) {
+    
+    const memory = () => {
+      const data = new Map();
+      const api = {
+        getItem: (k) => (data.has(String(k)) ? data.get(String(k)) : null),
+        setItem: (k, v) => void data.set(String(k), String(v)),
+        removeItem: (k) => void data.delete(String(k)),
+        clear: () => data.clear(),
+        key: (i) => [...data.keys()][i] ?? null,
+        get length() {
+          return data.size;
+        },
+      };
+      // Property access as a browser's Storage has it: localStorage.best = 5.
+      return new Proxy(api, {
+        get: (t, k) => (k in t ? Reflect.get(t, k) : typeof k === 'string' && data.has(k) ? data.get(k) : undefined),
+        set: (t, k, v) => {
+          if (typeof k === 'string' && !(k in t)) data.set(k, String(v));
+          return true;
+        },
+        deleteProperty: (t, k) => {
+          data.delete(String(k));
+          return true;
+        },
+        has: (t, k) => k in t || data.has(String(k)),
+        ownKeys: () => [...data.keys()],
+        getOwnPropertyDescriptor: (t, k) =>
+          data.has(String(k))
+            ? { value: data.get(String(k)), enumerable: true, configurable: true, writable: true }
+            : undefined,
+      });
+    };
+    const define = (name, value) =>
+      Object.defineProperty(window, name, { value, configurable: true, writable: true });
+    define('localStorage', memory());
+    define('sessionStorage', memory());
+    define('alert', () => undefined);
+    define('confirm', () => true);
+    define('prompt', () => null);
+    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) {
+      try {
+        define(name, undefined);
+      } catch {}
+    }
+    // After this parse: called during it, document.open would only append to it.
+    setTimeout(() => {
+      document.open();
+      document.write(file);
+      document.close();
+    });
+  }
+  // The file as a script literal that can't end the script: JSON, with every < escaped.
+  const literal = (text) => JSON.stringify(text).replace(/</g, '\\u003c');
+  const tag = (name) => `<${name}>`;
+  const bootstrap = (html) =>
+    `<!doctype html>${tag('script')}(${environment})(${literal(html)})${tag('/script')}`;
+  // A file that reloads itself loads again here; more than 3 loads in 10 s is a loop: stopped.
+  const loads = [];
+  const watch = (frame) =>
+    frame.addEventListener('load', () => {
+      const now = Date.now();
+      loads.push(now);
+      while (loads.length && now - loads[0] > 10000) loads.shift();
+      if (loads.length > 4) {
+        frame.remove();
+        parent.postMessage({ type: 'efs-player-looped' }, '*');
+      }
+    });
   addEventListener('message', (event) => {
     // Exactly one hand-off, and only from the page that framed this one: never from the game.
     if (taken || event.source !== parent) return;
@@ -40,7 +119,8 @@
     frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.title = data.title;
-    frame.srcdoc = data.html;
+    frame.srcdoc = bootstrap(data.html);
+    watch(frame);
     document.body.replaceChildren(frame);
   });
   parent.postMessage({ type: 'efs-player-ready' }, '*');

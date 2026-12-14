@@ -523,6 +523,8 @@ export interface DeliveryConfig {
    * it). A game's code then never runs in a document at this app's address
    * (docs/design/game-player.md). The page's CSP must name it in frame-src; the bake does that.
    *
+   * Or `"self"` (PLAYER_SELF), where the host allows no framing from another name.
+   *
    * Use a name people do not use the app on. Any site can frame the player page from this name with
    * no sandbox, and a meta policy can't stop it (frame-ancestors and sandbox don't work from meta);
    * what protects a person who does use the app here is the player's self-check: it acts only
@@ -530,6 +532,14 @@ export interface DeliveryConfig {
    */
   readonly playerOrigin?: string;
 }
+
+/**
+ * `delivery.playerOrigin: "self"`: the HTML player is framed from the page's own origin, by a path
+ * relative to the page, sandboxed. An explicit choice for hosts that refuse to be framed from any
+ * other name (the public gateway: docs/design/game-player.md); never inferred from an origin that
+ * happens to equal the page's, which stays refused.
+ */
+export const PLAYER_SELF = 'self';
 
 /** An https URL, or http on this computer only (as for endpoints). */
 function webUrl(value: unknown): URL | undefined {
@@ -702,7 +712,8 @@ function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | u
     if (url) delivery.isolatedCopy = url.href;
     else issues.push({ at: ['delivery', 'isolatedCopy'], kind: 'invalidValue' });
   }
-  if (raw.playerOrigin !== undefined) {
+  if (raw.playerOrigin === PLAYER_SELF) delivery.playerOrigin = PLAYER_SELF;
+  else if (raw.playerOrigin !== undefined) {
     const url = webUrl(raw.playerOrigin);
     // An origin exactly, which CSP can name in frame-src: no IPv6 literal (isLoopbackHost).
     if (

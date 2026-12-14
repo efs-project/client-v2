@@ -13,7 +13,9 @@
 //   (any serve:network option: --rpc, --label, --chain-id, --currency, --id, --core, --count-network, …)
 //   --stable-origin https://efs.example     the bare origin this copy is meant to run from
 //   --isolated-copy https://write.example/  a writable copy a read-only one points to for saving
-//   --player-origin http://localhost:8080   another name for this site, the HTML game player's
+//   --player-origin http://localhost:8080   another name for this site, the HTML game player's;
+//   --player-origin self                    or the site's own origin, where the host refuses
+//                                           framing from any other name (the public gateway)
 //   (each writes efs.config.json's `delivery` only when given, checked by the client's reader;
 //   with --player-origin, index.html's meta policy names that origin in frame-src, its one
 //   change to the build's bytes: player-frame.ts)

@@ -19,6 +19,7 @@ import {
   GAME_MAX_BYTES,
   type GameRead,
   gameMessage,
+  isPlayerLooped,
   isPlayerReady,
   PLAYER_SANDBOX,
   type PlayerPlace,
@@ -40,6 +41,8 @@ export class GamePlayerView {
   /** Stopped (by the person, a dialog or a hidden frame) or played, for one game; else its default. */
   #choice = state<{ readonly key: string; readonly run: boolean } | undefined>(undefined);
   #reduceMotion = state(false);
+  /** The file the player stopped for reloading itself over and over, until it is played again. */
+  #looped = state<string | undefined>(undefined);
   /** The game each frame this view made is to be handed, by frame. */
   #payloads = new WeakMap<HTMLIFrameElement, { readonly html: string; readonly title: string }>();
   /** Player windows already handed their game: exactly one hand-off each. */
@@ -146,13 +149,23 @@ export class GamePlayerView {
     if (key !== undefined) this.#choice.set({ key, run: false });
   }
 
-  /** The player says it is ready: hand it its game, once, if it is a frame this view made. */
+  /**
+   * From a player this view framed, and nothing else: it is ready (hand it its file, once), or it
+   * stopped a file that kept reloading itself (stop it here too, saying so).
+   */
   #onMessage(event: MessageEvent): void {
     // A sandboxed player has an opaque origin; anything else is not ours.
-    if (event.origin !== 'null' || !isPlayerReady(event.data) || !event.source) return;
+    if (event.origin !== 'null' || !event.source) return;
+    const looped = isPlayerLooped(event.data);
+    if (!looped && !isPlayerReady(event.data)) return;
     for (const frame of this.#frames.keys()) {
       const win = frame.contentWindow;
       if (!win || win !== event.source) continue;
+      if (looped) {
+        this.#looped.set(this.#running);
+        this.#stopRunning();
+        return;
+      }
       const payload = this.#payloads.get(frame);
       if (!payload || this.#handed.has(win)) return;
       this.#handed.add(win);
@@ -237,13 +250,15 @@ export class GamePlayerView {
         : named
           ? 'files.game.runningNamedAnon'
           : 'files.game.runningAnon'
-      : reduce && choice?.key !== key
-        ? named
-          ? 'files.game.waitsNamed'
-          : 'files.game.waits'
-        : named
-          ? 'files.game.stoppedNamed'
-          : 'files.game.stopped';
+      : this.#looped.get() === key
+        ? 'files.game.looped'
+        : reduce && choice?.key !== key
+          ? named
+            ? 'files.game.waitsNamed'
+            : 'files.game.waits'
+          : named
+            ? 'files.game.stoppedNamed'
+            : 'files.game.stopped';
     return html`<section class="efs-game wa-stack wa-gap-xs" aria-label=${t('files.game.label')}>
       <div class="efs-game-bar">
         <p class="efs-game-line">${messageParts(t, line, {}, parts)}</p>
@@ -251,7 +266,10 @@ export class GamePlayerView {
           size="s"
           class="efs-game-toggle"
           variant=${running ? 'neutral' : 'brand'}
-          @click=${() => this.#choice.set({ key, run: !running })}
+          @click=${() => {
+            this.#looped.set(undefined);
+            this.#choice.set({ key, run: !running });
+          }}
           ><span slot="start">${appIcon(running ? 'stop' : 'play')}</span>${t(
             running ? 'files.game.stop' : 'files.game.play',
           )}</wa-button

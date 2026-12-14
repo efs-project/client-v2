@@ -13,7 +13,9 @@ export const SWARM_PREFIX =
   '/bzz/b09360f92e680471745d7e399f514c590b07609d741203f78ac021f03b4cdc9a/';
 
 const serve = (port: number, prefix: string) => ({
-  command: `node tools/serve/static-serve.ts --dir ${DIST} --port ${port} --prefix ${prefix}`,
+  // With the public gateway's headers (static-serve.ts GATEWAY_HEADERS): nothing may frame the app
+  // from another name, and the HTML player is framed from the page's own origin.
+  command: `node tools/serve/static-serve.ts --dir ${DIST} --port ${port} --prefix ${prefix} --gateway-headers`,
   url: `http://127.0.0.1:${port}${prefix}index.html`,
   reuseExistingServer: false,
 });
