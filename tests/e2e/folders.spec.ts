@@ -622,7 +622,7 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     await press(layout.locator('wa-radio[value="icons"]'));
     await expect(list).toHaveAttribute('data-layout', 'icons');
     const tile = row(page, 'todo.txt');
-    const icon = await tile.locator('.efs-entry-open > wa-icon').boundingBox();
+    const icon = await tile.locator('.efs-entry-open > .efs-gallery-box').boundingBox();
     const name = await tile.locator('.efs-entry-name').boundingBox();
     expect(icon && name && icon.y + icon.height <= name.y + 1, 'the icon above the name').toBe(
       true,
