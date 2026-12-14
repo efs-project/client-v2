@@ -23,12 +23,14 @@ import {
   mayStillVote,
   nextOutcome,
   onHumanodeMainnet,
+  pinnedCount,
   pollFacts,
   pollNotice,
   readerConfigs,
   reflectsVote,
   reviewWhat,
   rulesLine,
+  sameBasis,
   sameOutcome,
   sendOutcome,
   sendsWherePlanned,
@@ -975,17 +977,26 @@ describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', 
 
   describe('mayStillVote: the fresh read must still offer this account a vote', () => {
     const gated = (gate: object) => ({ ...(ballot() as object), gate }) as never;
-    const at = (eligibility: string, gate: object = { label: 'TEST' }) =>
+    // The count block the open pinned, and the tally read at it (Codex 13:28).
+    const PIN = { chainId: 31337, blockNumber: 40n, blockHash: '0xB40' };
+    const at = (
+      eligibility: string,
+      gate: object = { label: 'TEST' },
+      pin: { count?: object; result?: object } = { count: PIN, result: PIN },
+    ) =>
       ({
         phase: 'shown',
         poll: gated(gate),
         result: {
           ...(present as object),
+          basis: pin.result,
           voter: { account: '0xab', eligibility, vote: { voted: false } },
         },
+        pinned: { file: { chainId: 1, blockNumber: 9n, blockHash: '0xf9' }, count: pin.count },
       }) as never;
     const base = {
       ballot: ballotOf(ballot()),
+      gate: 'TEST' as const,
       plan: { account: '0xAB', action: 'vote' } as const,
       previous: null,
       stale: false,
@@ -997,6 +1008,7 @@ describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', 
       expect(
         mayStillVote({
           ...base,
+          gate: 'VERIFIED_HUMANS',
           view: at('NOT_ELIGIBLE', { label: 'VERIFIED_HUMANS', currentGeneration: true }),
         }),
       ).toBe('not-eligible');
@@ -1012,6 +1024,70 @@ describe('a vote is never sent for a stale ballot (iteration plan 2026-12-13)', 
     });
     it('not current for the ballot comes first: changed', () => {
       expect(mayStillVote({ ...base, stale: true, view: at('NOT_ELIGIBLE') })).toBe('changed');
+    });
+    it("Codex 13:28 (a): the gate's code read failed at the fresh open, eligibility ELIGIBLE: no send", () => {
+      // The tally still reached eligible(), so eligibility alone says yes; the label doesn't.
+      expect(mayStillVote({ ...base, view: at('ELIGIBLE', { label: 'UNKNOWN' }) })).toBe(
+        'gate-unknown',
+      );
+      // A known label, but not the one the review showed: no send either.
+      expect(mayStillVote({ ...base, view: at('ELIGIBLE', { label: 'CUSTOM' }) })).toBe(
+        'gate-unknown',
+      );
+      expect(
+        mayStillVote({
+          ...base,
+          gate: 'UNKNOWN',
+          view: at('ELIGIBLE', { label: 'UNKNOWN' }),
+        }),
+      ).toBe('gate-unknown');
+      // A take-back never reads the gate.
+      const retract = { ...base, plan: { account: '0xAB', action: 'retract' } as const };
+      expect(mayStillVote({ ...retract, view: at('ELIGIBLE', { label: 'UNKNOWN' }) })).toBe('send');
+    });
+    it('Codex 13:28 (b): the external head unavailable at the fresh open (no pinned count block): no send, a vote or a take-back', () => {
+      const unpinned = at('ELIGIBLE', { label: 'TEST' }, { result: PIN });
+      expect(mayStillVote({ ...base, view: unpinned })).toBe('unpinned');
+      const retract = { ...base, plan: { account: '0xAB', action: 'retract' } as const };
+      expect(mayStillVote({ ...retract, view: unpinned })).toBe('unpinned');
+      // A tally read at another block than the pinned one (height, hash or chain): no send.
+      for (const result of [
+        { ...PIN, blockNumber: 41n },
+        { ...PIN, blockHash: '0xB41' },
+        { ...PIN, chainId: 5234 },
+      ]) {
+        expect(
+          mayStillVote({ ...base, view: at('ELIGIBLE', undefined, { count: PIN, result }) }),
+        ).toBe('unpinned');
+        expect(
+          mayStillVote({ ...retract, view: at('ELIGIBLE', undefined, { count: PIN, result }) }),
+        ).toBe('unpinned');
+      }
+      // The same block, the hash in another case: pinned.
+      expect(
+        mayStillVote({
+          ...base,
+          view: at('ELIGIBLE', undefined, { count: PIN, result: { ...PIN, blockHash: '0xb40' } }),
+        }),
+      ).toBe('send');
+    });
+  });
+
+  describe('pinnedCount and sameBasis: chain, height and hash', () => {
+    const B = { chainId: 7, blockNumber: 3n, blockHash: '0xAa' as `0x${string}` };
+    it('sameBasis needs all three; hash case does not matter', () => {
+      expect(sameBasis(B, { ...B, blockHash: '0xaA' as const })).toBe(true);
+      expect(sameBasis(B, { ...B, chainId: 8 })).toBe(false);
+      expect(sameBasis(B, { ...B, blockNumber: 4n })).toBe(false);
+      expect(sameBasis(B, { ...B, blockHash: '0xab' as const })).toBe(false);
+    });
+    it('pinnedCount: no pin, an unknown tally or a view not shown is never pinned', () => {
+      const shown = (count: object | undefined, result: object) =>
+        ({ phase: 'shown', poll: ballot(), result, pinned: { file: B, count } }) as never;
+      expect(pinnedCount(shown(B, { ...(present as object), basis: B }))).toBe(true);
+      expect(pinnedCount(shown(undefined, { ...(present as object), basis: B }))).toBe(false);
+      expect(pinnedCount(shown(B, unknown as object))).toBe(false);
+      expect(pinnedCount({ phase: 'unavailable', status: 'UNKNOWN' })).toBe(false);
     });
   });
 

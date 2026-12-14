@@ -10,11 +10,15 @@ import {
   createPlaceSettings,
   type LookupEntry,
   lookUpWith,
+  type PlaceCheck,
+  placeAndOpen,
   placeStillSelects,
   placesUp,
+  placeToCheck,
   type SettingLookup,
   type SettingsLookUp,
 } from './place-settings.ts';
+import type { Basis } from './poll-model.ts';
 import { WIKI_POLL } from './polls.ts';
 import { VIEW_POLL } from './view-model.ts';
 
@@ -48,9 +52,11 @@ function entries(
         author: a.author,
         target: { kind: 'file', subject: `0x${entry.name}` },
       },
+      basis: LOOKUP_BASIS,
     };
   }) as unknown as LookupEntry;
 }
+const LOOKUP_BASIS = { chainId: 31337, blockNumber: 7n, blockHash: '0xb7' };
 
 describe('a place’s settings, looked up by name (never from a listing)', () => {
   it('one lookup per setting poll, by its exact name, in the place Lens', async () => {
@@ -429,25 +435,28 @@ describe('placeStillSelects: before a vote on a place setting, the place read ag
   it('the same author and file at the name: same; read in the place Lens with the reader', async () => {
     const calls: unknown[][] = [];
     const [r] = await ask(entries({ 'view.poll.json': { author: '0xA' } }, calls), '0xa', calls);
-    expect(r).toBe('same');
+    // With the lookup's files-chain block, for the open to be compared against (placeAndOpen).
+    expect(r).toEqual({ place: 'same', basis: LOOKUP_BASIS });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.[0]).toBe('view.poll.json');
   });
   it("another author's entry selected now (identical bytes or not): changed", async () => {
     const [r] = await ask(entries({ 'view.poll.json': { author: '0xB' } }));
-    expect(r).toBe('changed');
+    expect(r).toEqual({ place: 'changed' });
   });
   it('the name masked or gone while the old file stays readable: changed', async () => {
-    expect((await ask(entries({ 'view.poll.json': 'MASKED' })))[0]).toBe('changed');
-    expect((await ask(entries({ 'view.poll.json': 'ABSENT_PROVEN' })))[0]).toBe('changed');
+    expect((await ask(entries({ 'view.poll.json': 'MASKED' })))[0]).toEqual({ place: 'changed' });
+    expect((await ask(entries({ 'view.poll.json': 'ABSENT_PROVEN' })))[0]).toEqual({
+      place: 'changed',
+    });
   });
   it("the read can't answer: unknown (never same)", async () => {
-    expect((await ask(entries({ 'view.poll.json': 'UNKNOWN' })))[0]).toBe('unknown');
+    expect((await ask(entries({ 'view.poll.json': 'UNKNOWN' })))[0]).toEqual({ place: 'unknown' });
     const throws = (async () => {
       throw new Error('rpc down');
     }) as unknown as LookupEntry;
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect((await ask(throws))[0]).toBe('unknown');
+    expect((await ask(throws))[0]).toEqual({ place: 'unknown' });
     err.mockRestore();
   });
   it('another file at the name, by the same author: changed', async () => {
@@ -462,6 +471,124 @@ describe('placeStillSelects: before a vote on a place setting, the place read ag
         target: { kind: 'file', subject: '0xother' },
       },
     })) as unknown as LookupEntry;
-    expect((await ask(other))[0]).toBe('changed');
+    expect((await ask(other))[0]).toEqual({ place: 'changed' });
+  });
+});
+
+describe('placeAndOpen: the place lookup and the fresh open tied to one files-chain block (Codex 13:50)', () => {
+  // Codex's control (shots/core-cut-1213.IiDCzlxA/place-turn-3xya6N/facts.json): A's File F was
+  // reviewed; at 84 the name still selected A's F (a new revision), at 85 B's G, at 86 still B's G
+  // while A put the reviewed revision back on F. A lookup at 84 and an open at 86 each look fine.
+  const at = (n: number, hash: string) =>
+    ({ chainId: 14853, blockNumber: BigInt(n), blockHash: hash }) as unknown as Basis;
+  const B84 = at(84, '0x9b5e3647e7834268ea5ddfa0f55e71d24f03e70f46e7f16781595bb3a4587973');
+  const B86 = at(86, '0xef0e76db70d19763ac6a10952e69ffe77faa8b1d6e344d1cde0bb951f3191e58');
+  type Open = { readonly phase: 'shown'; readonly file: typeof B84 } | { readonly phase: 'gone' };
+  const fileOf = (v: Open) => (v.phase === 'shown' ? v.file : undefined);
+  const reads = (places: PlaceCheck[], opens: Open[]) => {
+    const calls = { place: 0, open: 0 };
+    return {
+      calls,
+      read: {
+        place: async () => places[calls.place++] as PlaceCheck,
+        open: async () => opens[calls.open++] as Open,
+      },
+    };
+  };
+  it("Codex's sequence: lookup same at 84, open at 86: both read once more; the name selects B's G at 86: changed", async () => {
+    const { calls, read } = reads(
+      [{ place: 'same', basis: B84 }, { place: 'changed' }],
+      [
+        { phase: 'shown', file: B86 },
+        { phase: 'shown', file: B86 },
+      ],
+    );
+    expect((await placeAndOpen(read, fileOf)).place).toBe('changed');
+    expect(calls).toEqual({ place: 2, open: 2 });
+  });
+  it('the two reads at one block (chain, height and hash): same, read once', async () => {
+    const { calls, read } = reads([{ place: 'same', basis: B86 }], [{ phase: 'shown', file: B86 }]);
+    const r = await placeAndOpen(read, fileOf);
+    expect(r).toEqual({ place: 'same', fresh: { phase: 'shown', file: B86 } });
+    expect(calls).toEqual({ place: 1, open: 1 });
+  });
+  it('apart, then together on the second round: same', async () => {
+    const { read } = reads(
+      [
+        { place: 'same', basis: B84 },
+        { place: 'same', basis: B86 },
+      ],
+      [
+        { phase: 'shown', file: B86 },
+        { phase: 'shown', file: B86 },
+      ],
+    );
+    expect((await placeAndOpen(read, fileOf)).place).toBe('same');
+  });
+  it('apart twice: changed (never a third read); the same height with another hash is apart', async () => {
+    const reorg = { ...B86, blockHash: '0x01' } as Basis;
+    const { calls, read } = reads(
+      [
+        { place: 'same', basis: reorg },
+        { place: 'same', basis: reorg },
+      ],
+      [
+        { phase: 'shown', file: B86 },
+        { phase: 'shown', file: B86 },
+        { phase: 'shown', file: B86 },
+      ],
+    );
+    expect((await placeAndOpen(read, fileOf)).place).toBe('changed');
+    expect(calls).toEqual({ place: 2, open: 2 });
+  });
+  it('a lookup that is not same is final; an open with no files-chain block is unknown', async () => {
+    expect(
+      (
+        await placeAndOpen(
+          reads([{ place: 'unknown' }], [{ phase: 'shown', file: B86 }]).read,
+          fileOf,
+        )
+      ).place,
+    ).toBe('unknown');
+    expect(
+      (await placeAndOpen(reads([{ place: 'same', basis: B86 }], [{ phase: 'gone' }]).read, fileOf))
+        .place,
+    ).toBe('unknown');
+  });
+});
+
+describe('placeToCheck: a poll said to decide a place is never sent without its place known', () => {
+  const FILE = { kind: 'file', subject: '0xpoll' } as never;
+  const full = {
+    decides: 'look',
+    file: FILE,
+    folder: PATH,
+    name: 'view.poll.json',
+    shownBy: '0xA',
+  };
+  it('no decides: exact (voted on as opened)', () => {
+    expect(placeToCheck({ ...full, decides: undefined })).toBe('exact');
+    expect(
+      placeToCheck({
+        decides: undefined,
+        file: FILE,
+        folder: undefined,
+        name: undefined,
+        shownBy: undefined,
+      }),
+    ).toBe('exact');
+  });
+  it('decides, with folder, name, entry author or file missing: unknown (no send)', () => {
+    for (const key of ['file', 'folder', 'name', 'shownBy'] as const)
+      expect(placeToCheck({ ...full, [key]: undefined })).toBe('unknown');
+    expect(placeToCheck({ ...full, name: '' })).toBe('unknown');
+  });
+  it('decides with all four: the place to read again, by that entry author', () => {
+    expect(placeToCheck(full)).toEqual({
+      file: FILE,
+      folder: PATH,
+      name: 'view.poll.json',
+      author: '0xA',
+    });
   });
 });

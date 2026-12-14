@@ -39,6 +39,7 @@ import type { Efs, Lens } from '@efs/sdk';
 import type { FileRef, ParentRef } from '@efs/sdk/files';
 import type {
   CountReader,
+  GateLabel,
   OpenedPoll,
   VotePlan,
   VotePlanResult,
@@ -60,7 +61,7 @@ import { HumanMarks, humanSourceOf, sdkHumanCheck } from './human-mark.ts';
 import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { onPageReturn } from './page-return.ts';
-import { placeStillSelects } from './place-settings.ts';
+import { placeAndOpen, placeStillSelects, placeToCheck } from './place-settings.ts';
 import { choicesView } from './poll-choices.ts';
 import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import {
@@ -138,6 +139,8 @@ interface Planned {
   readonly subject: string;
   /** The ballot the person reviewed: checked again against a fresh read before the wallet. */
   readonly ballot: Ballot;
+  /** The gate label the review showed: a vote goes only on that same, known label (mayStillVote). */
+  readonly gate: GateLabel['label'];
   readonly elsewhere: Elsewhere | undefined;
 }
 
@@ -188,6 +191,7 @@ const MAY_SAID: Record<
   'not-eligible': 'files.poll.notEligibleNow',
   'gate-unknown': 'files.poll.gateUnknownNow',
   'place-changed': 'files.poll.placeChanged',
+  unpinned: 'files.poll.refreshToVote',
 };
 
 /** What a take that didn't succeed says (nothing was sent). */
@@ -576,7 +580,14 @@ export class EfsFilesPoll extends EfsElement {
       ...(voter ? { voter: voter as never } : {}),
       ...(elsewhere ? { count: elsewhere.reader } : {}),
     });
-    return { phase: 'shown', poll: open.poll, result, ...(elsewhere ? { elsewhere } : {}) };
+    // The blocks the open pinned ride along unshown: a send rests on them (pinnedCount, placeAndOpen).
+    return {
+      phase: 'shown',
+      poll: open.poll,
+      result,
+      ...(elsewhere ? { elsewhere } : {}),
+      pinned: { file: open.basis, ...(basis ? { count: basis } : {}) },
+    };
   }
 
   /**
@@ -845,8 +856,10 @@ export class EfsFilesPoll extends EfsElement {
         case 'PLANNED': {
           // The review opens only for the ballot still shown, as the plan read it.
           const ballot = ballotOf(poll);
+          const gate = poll.gate.label;
           const may = mayStillVote({
             ballot,
+            gate,
             plan: r.plan,
             previous: r.review.previous,
             view: this.#view.get(),
@@ -859,7 +872,7 @@ export class EfsFilesPoll extends EfsElement {
           }
           this.#setAction(
             reviewWhat(r)
-              ? { phase: 'review', planned: { result: r, subject, ballot, elsewhere } }
+              ? { phase: 'review', planned: { result: r, subject, ballot, gate, elsewhere } }
               : { phase: 'said', message: 'files.poll.planUnknown', variant: 'neutral' },
           );
           return;
@@ -1002,42 +1015,58 @@ export class EfsFilesPoll extends EfsElement {
     let fresh: PollView;
     // A poll offered as deciding this place's setting: the place must still select it, under the
     // same reader and its full listed Lens, by the same entry author, naming the same file
-    // (placeStillSelects). The file stays readable after its name moves on, so the fresh read below
-    // can't see that. An exactly opened ballot (no `decides`) is voted on as it is.
+    // (placeStillSelects), at the very files-chain block the fresh open below was made at
+    // (placeAndOpen: on a mismatch both reads once more). The file stays readable after its name
+    // moves on, so the open alone can't see that. A poll said to decide a place whose place isn't
+    // all known here (folder, name, entry author or file missing) is `unknown`: never sent. An
+    // exactly opened ballot (no `decides`) is voted on as it is.
     let place: 'same' | 'changed' | 'unknown' = 'same';
     try {
-      const file = this.file;
-      const { folder, name, shownBy } = this;
-      if (this.decides !== undefined && file && folder && name && shownBy) {
+      const { file, folder, name, shownBy, decides } = this;
+      const open = (): Promise<PollView> =>
+        file
+          ? this.#fetch(efs, file, check.signal)
+          : Promise.resolve({ phase: 'unavailable', status: 'UNKNOWN' });
+      const at = placeToCheck({ decides, file, folder, name, shownBy });
+      if (at === 'exact') fresh = await open();
+      else if (at === 'unknown') {
+        place = 'unknown';
+        fresh = await open();
+      } else {
         const files = await import('@efs/sdk/files');
-        place = await placeStillSelects(efs, files.lookupEntry, {
-          folder,
-          name,
-          author: shownBy,
-          file,
-          reader: this.host.saving.readingAccount.get(),
-          signal: check.signal,
-        });
+        const reader = this.host.saving.readingAccount.get();
+        const both = await placeAndOpen(
+          {
+            place: () =>
+              placeStillSelects(efs, files.lookupEntry, {
+                ...at,
+                reader,
+                signal: check.signal,
+              }),
+            open,
+          },
+          (v) => (v.phase === 'shown' ? v.pinned?.file : undefined),
+        );
+        place = both.place;
+        fresh = both.fresh;
       }
-      fresh = file
-        ? await this.#fetch(efs, file, check.signal)
-        : { phase: 'unavailable', status: 'UNKNOWN' };
     } catch (error) {
       if (!check.signal.aborted) console.error(error);
       fresh = { phase: 'unavailable', status: 'UNKNOWN' };
     }
     if (this.#sending === check) this.#sending = undefined;
     if (check.signal.aborted || !still() || this.#action.get() !== checking) return;
-    // The fresh read decides, and only it: a count basis (a PRESENT result: currentForVote), the
-    // reviewed ballot and vote unchanged, and a gate this read could answer. A vote (never a
-    // take-back) by an account the gate refuses, or whose eligibility couldn't be read, is not paid
-    // for (mayStillVote). The same read's count basis is what the take below rests on.
+    // The fresh read decides, and only it: its tally at the count block its open pinned (a vote and
+    // a take-back alike: pinnedCount), the reviewed ballot and vote unchanged, and, for a vote, the
+    // gate label the review showed, known, and an eligibility this read could answer and that lets
+    // the account vote (mayStillVote). That pinned count block is what the take below rests on.
     const may = pending.has(key)
       ? 'changed'
       : place !== 'same'
         ? 'place-changed'
         : mayStillVote({
             ballot: planned.ballot,
+            gate: planned.gate,
             plan,
             previous: result.review.previous,
             view: fresh,
@@ -1088,9 +1117,10 @@ export class EfsFilesPoll extends EfsElement {
     // The take rests on the fresh read just judged: its COUNT-chain basis (never the files chain's,
     // never a head fetched apart). A vote this browser saw counted above it refuses the take
     // (`behind`): the person's node hasn't caught up with it. The two checks meet here: mayStillVote
-    // above sends only on a PRESENT read (currentForVote) whose gate it could answer, so the read the
-    // take rests on always has a count basis; the missing-basis branch (refused whenever a counted
-    // record is there: vote-claim.ts mayTake) is only a guard against a read on another count chain.
+    // above sends only on a tally read at the count block its open pinned (pinnedCount), so the read
+    // the take rests on always has a count basis, the pinned one; the missing-basis branch (refused
+    // whenever a counted record is there: vote-claim.ts mayTake) is only a guard against a read on
+    // another count chain.
     const countBasis =
       fresh.phase === 'shown' &&
       fresh.result.status === 'PRESENT' &&

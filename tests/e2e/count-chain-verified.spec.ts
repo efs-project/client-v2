@@ -105,6 +105,10 @@ async function mockCount(
     hold?: { until?: Promise<void> | undefined };
     /** While true, every request fails (a count RPC that has gone away). */
     fail?: { value: boolean };
+    /** While true, reading the gate's code fails (and only that: its eligible() still answers). */
+    gateCode?: { fail: boolean };
+    /** While above zero, each read of the latest block fails and counts it down (a head that fails). */
+    latest?: { fail: number };
   } = {},
 ): Promise<string[]> {
   const head = o.head ?? GENERATION;
@@ -121,9 +125,19 @@ async function mockCount(
       case 'eth_blockNumber':
         return BLOCK.number;
       case 'eth_getBlockByNumber':
+        if (p[0] === 'latest' && o.latest && o.latest.fail > 0) {
+          o.latest.fail -= 1;
+          seen.push('latest.failed');
+          throw new Error('the mocked count RPC fails the latest block (this case)');
+        }
+        return { ...BLOCK, transactions: [] };
       case 'eth_getBlockByHash':
         return { ...BLOCK, transactions: [] };
       case 'eth_getCode':
+        if (o.gateCode?.fail && String(p[0]).toLowerCase() === pins.gate) {
+          seen.push('gate.code.failed');
+          throw new Error("the mocked count RPC fails the gate's code (this case)");
+        }
         return code[String(p[0]).toLowerCase()] ?? '0x';
       // Pricing a vote for its review (never sent: this node takes no transaction).
       case 'eth_estimateGas':
@@ -1022,6 +1036,100 @@ test('eligible when the review opens, the gate unreadable by the read just befor
     chain.step(
       "Send: the gate can't be read; no transaction asked for, said plainly; Vote still shown",
     );
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("the gate's code unreadable by the open just before the wallet, its eligible() still answering yes: nothing is sent (Codex 13:28)", async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' &&
+      !existsSync('tests/e2e/transcripts/client-count-gate-code-before-send.json'),
+    'not recorded yet: live only',
+  );
+  const chain = await testChain(
+    'client-count-gate-code-before-send',
+    "The verified poll on the mocked 5234; the review opens on a TEST-labelled gate; just before the wallet the open can't read the gate's code (label UNKNOWN) while the tally's eligible() still says yes: no transaction is asked for, and it says the gate couldn't be read.",
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const gateCode = { fail: false };
+    const seen = await mockCount(page, pins, allPins(pins), {
+      eligible: { value: true },
+      gateCode,
+    });
+    await open(page, chain);
+    await connect(page);
+    await walletOnHumanode(page, chain);
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    chain.step('The gate lets #6 in: Vote About, the review opens');
+
+    // Only the gate's code read fails now: the fresh open's label is UNKNOWN, eligibility ELIGIBLE.
+    gateCode.fail = true;
+    const eligibleBefore = seen.filter((m) => m === 'gate.eligible').length;
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-outcome')).toContainText(
+      "Nothing was sent. Whether this poll's gate lets your account vote couldn't be read just now",
+    );
+    expect(seen).toContain('gate.code.failed');
+    // The tally still asked eligible() and was answered: eligibility alone would have said yes.
+    expect(seen.filter((m) => m === 'gate.eligible').length).toBeGreaterThan(eligibleBefore);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    await chain.idle(500);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    chain.step("Send: the gate's code couldn't be read; no transaction asked for, said plainly");
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("the count chain's head unreadable by the open just before the wallet, the tally then read at latest: nothing is sent (Codex 13:28)", async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' &&
+      !existsSync('tests/e2e/transcripts/client-count-head-before-send.json'),
+    'not recorded yet: live only',
+  );
+  const chain = await testChain(
+    'client-count-head-before-send',
+    "The verified poll on the mocked 5234; the review opens; just before the wallet the open's read of the count chain's head fails once (no count block pinned), and the tally, read at latest, succeeds: no transaction is asked for, and it says to refresh.",
+  );
+  try {
+    const pins = await pinsOf();
+    await withCountedPoll(chain, pins);
+    const latest = { fail: 0 };
+    const seen = await mockCount(page, pins, allPins(pins), { eligible: { value: true }, latest });
+    await open(page, chain);
+    await connect(page);
+    await walletOnHumanode(page, chain);
+    await press(poll(page).locator('.efs-poll-choice[data-index="1"] wa-button.efs-poll-vote'));
+    const review = page.locator('wa-dialog.efs-poll-review');
+    await expect(review).toHaveAttribute('open', '');
+    chain.step('The gate lets #6 in: Vote About, the review opens');
+
+    // The next read of the count chain's latest block fails: the fresh open's. The tally after it
+    // reads latest itself, and succeeds.
+    latest.fail = 1;
+    const tallies = seen.filter((m) => m === 'gate.eligible').length;
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(review).toHaveCount(0);
+    await expect(poll(page).locator('.efs-poll-outcome')).toContainText(
+      'This poll may have changed since you saw it, or it couldn',
+    );
+    expect(latest.fail).toBe(0);
+    expect(seen).toContain('latest.failed');
+    expect(seen.filter((m) => m === 'gate.eligible').length).toBeGreaterThan(tallies);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    await chain.idle(500);
+    expect(chain.walletCalls.filter((m) => m === 'eth_sendTransaction')).toEqual([]);
+    chain.step('Send: no count block pinned by the open; no transaction asked for; refresh');
   } finally {
     await chain.finish();
   }

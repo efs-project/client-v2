@@ -22,6 +22,7 @@ import { pollIdentity, settingSinks } from './governance.ts';
 import { parentKey } from './navigation.ts';
 import { readerOf } from './object-kind.ts';
 import type { SettingOutcome } from './poll-model.ts';
+import { type Basis, sameBasis } from './poll-model.ts';
 import { type PollDecides, SETTING_POLLS } from './polls.ts';
 
 /** A setting a place can have. */
@@ -117,7 +118,8 @@ export const lookUpSettings: SettingsLookUp = async (efs, folder, reader, signal
  * `changed` (another author's entry selected now, another file, a masked or removed name, not a
  * file), or `unknown` (the read couldn't answer). Only `same` may send: the poll file itself stays
  * readable after its name moves on, so reopening the file alone can't tell (the SDK owner,
- * 2026-12-13 07:22, 12:54). An exactly opened ballot (no place) never asks this.
+ * 2026-12-13 07:22, 12:54). An exactly opened ballot (no place) never asks this. `same` carries the
+ * lookup's files-chain block: the open a send rests on must be at that very block (placeAndOpen).
  */
 export async function placeStillSelects(
   efs: Efs,
@@ -130,7 +132,7 @@ export async function placeStillSelects(
     readonly reader: string | undefined;
     readonly signal: AbortSignal;
   },
-): Promise<'same' | 'changed' | 'unknown'> {
+): Promise<PlaceCheck> {
   let found: Awaited<ReturnType<LookupEntry>>;
   try {
     found = await lookupEntry(
@@ -141,16 +143,72 @@ export async function placeStillSelects(
   } catch (error) {
     if (o.signal.aborted) throw error;
     console.error(error);
-    return 'unknown';
+    return UNKNOWN;
   }
-  if (found.status === 'ABSENT_PROVEN' || found.status === 'MASKED') return 'changed';
-  if (found.status !== 'PRESENT') return 'unknown';
+  if (found.status === 'ABSENT_PROVEN' || found.status === 'MASKED') return CHANGED;
+  if (found.status !== 'PRESENT') return UNKNOWN;
   const row = found.selected;
-  if (row.kind !== 'file' || row.target?.kind !== 'file') return 'changed';
+  if (row.kind !== 'file' || row.target?.kind !== 'file') return CHANGED;
   return String(row.author).toLowerCase() === o.author.toLowerCase() &&
     row.target.subject.toLowerCase() === o.file.subject.toLowerCase()
-    ? 'same'
-    : 'changed';
+    ? { place: 'same', basis: found.basis }
+    : CHANGED;
+}
+
+/**
+ * Which place check a send needs: `exact` (no `decides`: an exactly opened ballot, voted on as it
+ * is), the place to read again, or `unknown` when the poll is said to decide a place but the folder,
+ * name, entry author or file isn't known here: never sent, review again (PM 2026-12-13).
+ */
+export function placeToCheck(o: {
+  readonly decides: unknown;
+  readonly file: FileRef | undefined;
+  readonly folder: ParentRef | undefined;
+  readonly name: string | undefined;
+  readonly shownBy: string | undefined;
+}):
+  | 'exact'
+  | 'unknown'
+  | {
+      readonly file: FileRef;
+      readonly folder: ParentRef;
+      readonly name: string;
+      readonly author: string;
+    } {
+  if (o.decides === undefined) return 'exact';
+  if (!o.file || !o.folder || !o.name || !o.shownBy) return 'unknown';
+  return { file: o.file, folder: o.folder, name: o.name, author: o.shownBy };
+}
+
+/** What placeStillSelects found: `same` at a files-chain block, or not. */
+export type PlaceCheck =
+  | { readonly place: 'same'; readonly basis: Basis }
+  | { readonly place: 'changed' | 'unknown' };
+const CHANGED: PlaceCheck = { place: 'changed' };
+const UNKNOWN: PlaceCheck = { place: 'unknown' };
+
+/**
+ * The two reads a vote on a place's setting rests on, tied together (Codex 2026-12-13 13:50, "One
+ * named ballot at a time"): the place lookup (placeStillSelects) and the poll's fresh open are two
+ * reads, and each may be honest at its own block while the name selected another poll in between.
+ * `same` only when the lookup said same AND the open was made at that very files-chain block
+ * (chain, height and hash; never a count-chain block: `fileBasis` is the open's own basis). On a
+ * mismatch both reads are made once more; still apart: `changed`. An open with no files-chain block
+ * (not opened) is `unknown`. Nothing is claimed or sent here: a caller sends only on `same`.
+ */
+export async function placeAndOpen<V>(
+  read: { readonly place: () => Promise<PlaceCheck>; readonly open: () => Promise<V> },
+  fileBasis: (fresh: V) => Basis | undefined,
+): Promise<{ readonly place: 'same' | 'changed' | 'unknown'; readonly fresh: V }> {
+  for (let round = 0; ; round += 1) {
+    const place = await read.place();
+    const fresh = await read.open();
+    if (place.place !== 'same') return { place: place.place, fresh };
+    const at = fileBasis(fresh);
+    if (at === undefined) return { place: 'unknown', fresh };
+    if (sameBasis(place.basis, at)) return { place: 'same', fresh };
+    if (round >= 1) return { place: 'changed', fresh };
+  }
 }
 
 /**

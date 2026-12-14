@@ -188,6 +188,12 @@ export type PollView =
       readonly result: PollResult;
       /** Counted on another network than the one in view: read and voted on there. */
       readonly elsewhere?: Elsewhere;
+      /**
+       * The blocks the open pinned (not shown; a send rests on them): the files chain's (`file`, the
+       * open's basis) and the count chain's (`count`, basisForCount: absent when the open couldn't
+       * pin one, so the tally read latest). See pinnedCount and samePlaceBasis.
+       */
+      readonly pinned?: { readonly file: Basis; readonly count?: Basis };
     }
   /** The entry is there but isn't a poll the SDK counts. */
   | { readonly phase: 'invalid' }
@@ -618,6 +624,33 @@ export function reviewWhat(
     : { id: 'files.poll.review.vote', values: { label: review.choice.label } };
 }
 
+/** A block a read was made at: its chain, height and hash. */
+export type Basis = Extract<PollOpenResult, { status: 'PRESENT' }>['basis'];
+
+/** Whether two reads were made at the same block: chain, height and hash. */
+export function sameBasis(
+  a: Pick<Basis, 'chainId' | 'blockNumber' | 'blockHash'>,
+  b: Pick<Basis, 'chainId' | 'blockNumber' | 'blockHash'>,
+): boolean {
+  return (
+    a.chainId === b.chainId &&
+    a.blockNumber === b.blockNumber &&
+    a.blockHash.toLowerCase() === b.blockHash.toLowerCase()
+  );
+}
+
+/**
+ * Whether a read's tally rests on the count block its open pinned: the open had one (it read the
+ * gate and counter at it), and the result was read at that same block. An open that couldn't pin
+ * one lets the tally read latest, which may be shown but is never sent on (Codex 2026-12-13 13:28:
+ * "useful for display, not for paid consent").
+ */
+export function pinnedCount(view: PollView): boolean {
+  if (view.phase !== 'shown' || view.result.status !== 'PRESENT') return false;
+  const pin = view.pinned?.count;
+  return pin !== undefined && sameBasis(pin, view.result.basis);
+}
+
 /** A failed external lookup has no count block. Leave it out so the SDK can retry on that chain. */
 export function basisForCount(
   open: Pick<Extract<PollOpenResult, { status: 'PRESENT' }>, 'basis' | 'countBasis'>,
@@ -733,21 +766,34 @@ export function currentForVote(o: {
  * ballot: currentForVote; refresh, send nothing), `not-eligible` (a vote, not a take-back, by an
  * account the gate now refuses: voterOffer of that same read; a paid vote would revert, so nothing
  * is sent), `gate-unknown` (a vote, not a take-back, whose eligibility this read couldn't answer:
- * Vote stays shown, per the published policy, but no fee is spent on it), else `send`. A take-back
- * never depends on eligibility.
+ * Vote stays shown, per the published policy, but no fee is spent on it; also a gate label this read
+ * couldn't read, or not the one the review showed), `unpinned` (a vote or a take-back whose tally
+ * isn't at the count block its open pinned: pinnedCount), else `send`. A take-back never depends on
+ * eligibility or the gate.
  */
 export function mayStillVote(o: {
   readonly ballot: Ballot;
+  /**
+   * The gate label the review showed (kept beside the ballot, not in it: a label that flickers to
+   * UNKNOWN must not reset the review, only stop the send).
+   */
+  readonly gate: GateLabel['label'];
   readonly plan: Pick<VotePlan, 'account' | 'action'>;
   readonly previous: { readonly index: number } | null;
   readonly view: PollView;
   readonly stale: boolean;
   readonly voter: string | undefined;
-}): 'send' | 'changed' | 'not-eligible' | 'gate-unknown' {
-  if (!currentForVote(o)) return 'changed';
-  if (o.plan.action === 'retract' || o.view.phase !== 'shown') return 'send';
+}): 'send' | 'changed' | 'not-eligible' | 'gate-unknown' | 'unpinned' {
+  if (!currentForVote(o) || o.view.phase !== 'shown') return 'changed';
+  // A vote and a take-back alike rest on the count block the open pinned (Codex 13:28).
+  if (!pinnedCount(o.view)) return 'unpinned';
+  if (o.plan.action === 'retract') return 'send';
   const mine = voterFor(o.view.result, o.voter);
   if (!mine) return 'changed';
+  // Eligible is not the same as a known gate (Codex 13:28): the gate's code read can fail while the
+  // tally still reaches eligible(). A vote goes only on a known label, the one the review showed.
+  const label = o.view.poll.gate.label;
+  if (label === 'UNKNOWN' || label !== o.gate) return 'gate-unknown';
   // Display and sending differ for an eligibility that couldn't be read: the page still shows Vote
   // (voterOffer, the published UNKNOWN policy: a failed read is never "no"), but nothing is paid
   // for on a gate this read couldn't answer (the SDK owner, 2026-12-13 12:54, 13:28).
