@@ -29,6 +29,7 @@ import { commentThread, loadThreadNaming } from '../../apps/web/src/apps/files/t
 import { loadSeed, type Step } from '../seed/content.ts';
 import { type LocalCountChain, seedPack } from './arcade.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
+import { seedKeepingUp } from './keep-up.ts';
 import { PERSONAS, type Persona } from './personas.ts';
 
 /** The pack: the library, its three themes, and the view poll with both editors' votes. */
@@ -317,24 +318,38 @@ export async function seedHumanode(
   // /cypherpunk/, /history/ and /media/ shelves, all on IPFS (shelf-import.ts). With no gateway
   // its Markdown of up to 16 KiB goes on the ledger instead, saying what it skipped. The games,
   // only when asked for. This launcher only: no e2e test seeds them.
-  await seedPack(
-    chain,
-    resolve(HUMANODE_CONTENT, '..', STARTER_SHELF),
-    undefined,
-    HUMANODE_NAMES,
-    ipfs,
-    { markdownOnLedger: true },
+  // Either pack refused (a gateway that stops serving mid-run): said, and the library goes on.
+  const say = ipfs?.say ?? ((line: string) => console.log(line));
+  await seedKeepingUp(
+    'The starter shelf',
+    () =>
+      seedPack(
+        chain,
+        resolve(HUMANODE_CONTENT, '..', STARTER_SHELF),
+        undefined,
+        HUMANODE_NAMES,
+        ipfs,
+        {
+          markdownOnLedger: true,
+        },
+      ),
+    say,
   );
   if (starterGames)
-    await seedPack(
-      chain,
-      resolve(HUMANODE_CONTENT, '..', STARTER_GAMES),
-      undefined,
-      HUMANODE_NAMES,
-      ipfs,
-      {
-        markdownOnLedger: true,
-      },
+    await seedKeepingUp(
+      'The starter games',
+      () =>
+        seedPack(
+          chain,
+          resolve(HUMANODE_CONTENT, '..', STARTER_GAMES),
+          undefined,
+          HUMANODE_NAMES,
+          ipfs,
+          {
+            markdownOnLedger: true,
+          },
+        ),
+      say,
     );
   const [{ createEfs, link }, bio, { allowInTestGate }] = await Promise.all([
     import('@efs/sdk'),
