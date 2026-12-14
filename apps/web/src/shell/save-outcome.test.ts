@@ -258,6 +258,12 @@ describe('saveOutcome', () => {
     ).toEqual({ kind: 'too-large', committed: 1, total: 3 });
   });
 
+  it('"not sent" names the code that stopped it, so a screenshot says why', () => {
+    const o = { kind: 'not-sent', code: 'RPC_ERROR', canRetry: true } as const;
+    expect(saveMessage(o)).toBe('save.notSent');
+    expect(saveValues(o, String, String, 'en')).toEqual({ code: 'RPC_ERROR' });
+  });
+
   it('a part too large for one transaction says how many it needs, never "failed"', () => {
     const none = saveOutcome(p({ total: 2, reason: reason(R.overCapSplit) }));
     expect(none).toEqual({ kind: 'too-large', committed: 0, total: 2, parts: 3 });

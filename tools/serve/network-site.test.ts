@@ -79,12 +79,10 @@ describe('network site', () => {
       faucet: {
         url: 'https://t.me/HumanodeTestnet5FaucetBot',
         label: 'Humanode Testnet 5 faucet (Telegram)',
-        swap: {
-          url: 'https://evm-playground.testnet5.stages.humanode.io/swap/native-to-evm',
-          label: 'Humanode EVM playground: swap HMND to eHMND',
-        },
       },
     });
+    // The bot pays an EVM address directly: no swap step is offered.
+    expect(read.config.networks[0]?.faucet).not.toHaveProperty('swap');
     expect(read.config.networks[0]).not.toHaveProperty('finalityMinutes');
     expect(read.config.networks[0]?.rpcs.map((r) => r.url)).toEqual([
       'https://explorer-rpc-http.testnet5.stages.humanode.io/',

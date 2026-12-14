@@ -679,6 +679,9 @@ export function saveValues(
       return feeScheduleCopy(o, locale).values;
     case 'stalled':
       return o.minutes === undefined ? {} : { minutes: o.minutes };
+    case 'not-sent':
+      // The SDK's own code for what stopped it: the one thing a screenshot can carry back to us.
+      return { code: o.code };
     case 'resplit':
       return {
         committed: o.committed,

@@ -151,7 +151,11 @@ type RowNotice =
   /** "Review changes" would replace a different unsaved edit of the same file. */
   | { readonly kind: 'confirm-replace' }
   | { readonly kind: 'other-account' }
-  | { readonly kind: 'message'; readonly id: MessageId };
+  | {
+      readonly kind: 'message';
+      readonly id: MessageId;
+      readonly values?: Readonly<Record<string, string | number>>;
+    };
 
 const PRIMARY: Partial<Record<SaveAction, MessageId>> = {
   continue: 'saves.continue',
@@ -483,7 +487,12 @@ export class EfsSavesBanner extends EfsElement {
       // it: said as it is (not sent, nothing new sent, the guard's reason), never "couldn't
       // confirm". The row stays, with its action.
       if (thrown.kind === 'again') {
-        this.#notice(p.sequenceId, { kind: 'message', id: saveMessage(thrown.outcome) });
+        this.#notice(p.sequenceId, {
+          kind: 'message',
+          id: saveMessage(thrown.outcome),
+          // None of these outcomes names an account or a chain; "not sent" names the SDK's code.
+          values: saveValues(thrown.outcome, String, String, this.translator.locale),
+        });
         void this.saves.refresh();
         return undefined;
       }
@@ -823,7 +832,7 @@ export class EfsSavesBanner extends EfsElement {
                 ${t('saves.otherAccount', { account: shortAccount(p.account) })}
               </p>`
               : notice?.kind === 'message'
-                ? html`<p role="alert">${t(notice.id)}</p>`
+                ? html`<p role="alert">${t(notice.id, notice.values)}</p>`
                 : nothing
       }
     </wa-toast-item>`;

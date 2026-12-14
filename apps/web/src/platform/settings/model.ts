@@ -59,7 +59,7 @@ export interface WebLink {
 
 /**
  * A test network's faucet: an https page and the operator's name for it, and, when the faucet
- * pays into the network's native accounts first (Humanode's pays native HMND), where to move the
+ * pays into the network's native accounts first, where to move the
  * coins to the wallet's account.
  */
 export interface Faucet extends WebLink {

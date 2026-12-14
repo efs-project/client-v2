@@ -42,13 +42,12 @@ export const PRESETS = {
   },
   // Humanode Testnet 5 "Israfel" (chainid.network entry 14853, read 2026-12-06): Humanode's own
   // public endpoint (CORS *), the chain list's currency name, so a wallet adding the chain shows no
-  // mismatch, and its faucet, a Telegram bot. The faucet and swap links are Humanode's own, never a
-  // list's (an impostor faucet bot is a known phishing pattern), both read 2026-12-06:
-  //   - the bot: Humanode's docs, https://gitbook.humanode.io/docs/chains ("Testnet 5"), and the
-  //     launch post, https://blog.humanode.io/humanode-evm-testnet-israfel-public-testnet-is-now-live/
-  //     ("Testnet Israfel Faucet");
-  //   - the swap: the same post ("Swap between HMND and eHMND"); the faucet pays native HMND, which
-  //     is swapped to eHMND for an EVM wallet.
+  // mismatch, and its faucet, a Telegram bot. The faucet link is Humanode's own, never a list's (an
+  // impostor faucet bot is a known phishing pattern), read 2026-12-06: Humanode's docs,
+  // https://gitbook.humanode.io/docs/chains ("Testnet 5"), and the launch post,
+  // https://blog.humanode.io/humanode-evm-testnet-israfel-public-testnet-is-now-live/ ("Testnet
+  // Israfel Faucet"). No swap link: the bot pays an EVM address directly (the Humanode team,
+  // 2026-12-14).
   // Its base fee is fixed at 715,000 gwei a gas (the
   // deployment document records it; the SDK signs with it). Blocks every ~6 s, finalized ~3 blocks
   // behind: under the 2-minute floor of finalityMinutes, so a save says only "confirming".
@@ -61,10 +60,6 @@ export const PRESETS = {
     faucet: {
       url: 'https://t.me/HumanodeTestnet5FaucetBot',
       label: 'Humanode Testnet 5 faucet (Telegram)',
-      swap: {
-        url: 'https://evm-playground.testnet5.stages.humanode.io/swap/native-to-evm',
-        label: 'Humanode EVM playground: swap HMND to eHMND',
-      },
     },
   },
 } as const satisfies Record<string, Preset>;
