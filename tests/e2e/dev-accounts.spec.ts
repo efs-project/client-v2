@@ -69,22 +69,22 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     await press(walletButton);
     const devSection = page.locator('wa-dialog.efs-wallet-dialog section.efs-wallet-dev');
     await expect(devSection.getByRole('heading', { name: 'EFS dev accounts' })).toBeVisible();
-    await expect(devSection).toContainText('Dev account: local test chain only');
+    await expect(devSection).toContainText('Local test chain only');
     // The dev wallet is never a wallet option of its own (no second step).
     await expect(
       page.locator('wa-dialog.efs-wallet-dialog wa-button.efs-wallet-option', {
         hasText: 'EFS dev accounts',
       }),
     ).toHaveCount(0);
-    // The whole card picks (James, 2026-12-10): a click on its note, not its name, picks Satoshi.
-    // The name stays a button of its own, for the keyboard (the switch below presses it).
+    // The whole card picks (James, 2026-12-10): a click on its address line, not its name, picks
+    // Satoshi. The name stays a button of its own, for the keyboard (the switch below presses it).
     await expect(
       devSection.locator('li.efs-dev-account', { hasText: SATOSHI.name }).getByRole('button'),
     ).toHaveAccessibleName(SATOSHI.name);
     await devSection
       .locator('li.efs-dev-account', { hasText: SATOSHI.name })
-      .locator('.efs-dev-deployer')
-      .click(); // press-raw: a paragraph in the card, not a button: the card takes the click
+      .locator('.efs-entry-meta')
+      .click(); // press-raw: a line in the card, not a button: the card takes the click
     await expect(walletButton).toContainText(SATOSHI.name);
     await expect(page.locator('wa-dialog.efs-dev-accounts')).toHaveCount(0);
     // Picked: that's the job done (James, 2026-12-13). The wallet dialog closes by itself, focus
@@ -107,7 +107,7 @@ test('EFS dev accounts: pick a persona, save as it, switch persona (an identity 
     // Switch persona from the wallet panel: the chooser again, then Adam.
     await press(walletButton);
     const panel = page.locator('wa-dialog.efs-wallet-dialog');
-    await expect(panel).toContainText('Dev account: local test chain only');
+    await expect(panel).toContainText('Local test chain only');
     await expect(panel.locator('.efs-wallet-persona-name')).toHaveText(SATOSHI.name);
     await press(panel.locator('wa-button.efs-wallet-switch-persona'));
     await press(persona(ADAM.name));
@@ -165,14 +165,10 @@ test('whose names, synonyms and hidden tags apply: the default curator for a gue
     await press(walletButton);
     const devSection = page.locator('wa-dialog.efs-wallet-dialog section.efs-wallet-dev');
     await expect(devSection.locator('li.efs-dev-account', { hasText: SATOSHI.name })).toContainText(
-      "This chain's default curator: everyone sees what they name, join or hide.",
+      'default curator',
     );
     await expect(devSection.locator('.efs-dev-curator')).toHaveCount(1);
-    // The deployer says what it did, never that it owns anything.
-    await expect(devSection.locator('li.efs-dev-account', { hasText: SATOSHI.name })).toContainText(
-      'Deployed this test chain and wrote its sample files.',
-    );
-    await expect(devSection.locator('.efs-dev-deployer')).toHaveCount(1);
+    // No account is said to own anything.
     await expect(devSection).not.toContainText(/owns the root/i);
     await press(devSection.locator('button.efs-entry-open', { hasText: SATOSHI.name }));
     await expect(walletButton).toContainText(SATOSHI.name);
