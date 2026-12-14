@@ -70,13 +70,17 @@ test('edit, review, one approval: Saved · confirming, and Show my version reads
     );
     // "Saved as" is named by what it shows (a short account), not a hidden padded principal.
     await expect(review.locator('.efs-facts [title]')).toHaveCount(0);
-    // Before the wallet is asked: one line, inside the review's named region, says the file and
-    // the address are public and permanent (no tooltip, nothing promised about deletion).
+    // Before the wallet is asked: one line, inside the review's named region, says it is public
+    // and permanent; the full sentence (the file and the address, nothing promised about deletion)
+    // is behind that line's help.
     const disclosure = review.locator('[role="region"] p.efs-review-public');
     await expect(disclosure).toHaveText(
       /^Public and permanent: anyone can read this file and see your address, and others can keep copies after a removal or a testnet reset\.$/,
     );
-    await expect(disclosure).toBeInViewport();
+    await expect(review.locator('[role="region"] .efs-review-public-short')).toHaveText(
+      'Public and permanent.',
+    );
+    await expect(review.locator('[role="region"] .efs-review-public-short')).toBeInViewport();
     expect(sends(chain)).toHaveLength(0);
     await press(review.locator('wa-button.efs-review-send'));
     chain.step('Send: runSequence (one part, one eth_sendTransaction)');
