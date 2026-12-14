@@ -16,7 +16,7 @@ import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { visible, wordParts } from '../../ui/visible-text.ts';
-import { placeLens, rootFolder } from './folder-model.ts';
+import { type FoldersShown, placeLens, rootFolder } from './folder-model.ts';
 import type { EfsFolderSave } from './folder-save.ts';
 import { readerOf } from './object-kind.ts';
 import { placeLink } from './target.ts';
@@ -52,6 +52,13 @@ export function fromSubfoldersPage(
   };
 }
 
+/** What a read state shows, as the listing beside it needs it (folder-model.ts withFolders). */
+export function foldersShown(state: SubfoldersState): FoldersShown {
+  if (state.phase === 'loading') return 'pending';
+  if (state.phase === 'unknown') return 'unknown';
+  return state.rows.length > 0 || state.next ? 'some' : 'none';
+}
+
 /** The parent as the listing reads it: a shared path, or the realm's root folder for the root. */
 export function parentOf(efs: Efs, words: readonly string[]): ParentRef {
   return words.length > 0 ? { kind: 'path', words } : rootFolder(efs);
@@ -67,6 +74,18 @@ export class EfsFilesSubfolders extends EfsElement {
   declare parent: ReadonlySignal<readonly string[] | undefined>;
 
   #state = state<SubfoldersState | undefined>(undefined);
+  #shown = state<FoldersShown>('pending');
+  /**
+   * The place #shown answers for: a re-read of the same place keeps its last answer. null before
+   * the first start, so "no place" (undefined) is an answer too.
+   */
+  #shownFor: string | undefined | null = null;
+  /**
+   * What this group shows, for the listing beside it (its empty line): pending until the first
+   * read of a place ends, then kept through re-reads of the same place (a save landing), so the
+   * line beside it never blinks.
+   */
+  readonly folders: ReadonlySignal<FoldersShown> = this.#shown;
   #scope: OwnerScope | undefined;
   #run: OwnerScope | undefined;
   #loaded: string | undefined;
@@ -106,6 +125,12 @@ export class EfsFilesSubfolders extends EfsElement {
     this.#run?.dispose();
     this.#run = undefined;
     this.#state.set(undefined);
+    const place = efs && words ? words.join('/') : undefined;
+    if (place !== this.#shownFor) {
+      this.#shownFor = place;
+      // No place here (not the root or a shared path): no group, nothing to wait for.
+      this.#shown.set(place === undefined ? 'none' : 'pending');
+    }
     if (!efs || !words || !this.#scope || this.#scope.signal.aborted) return;
     const run = this.#scope.child();
     this.#run = run;
@@ -129,15 +154,19 @@ export class EfsFilesSubfolders extends EfsElement {
         signal,
       });
       if (signal.aborted) return;
-      this.#state.set(
-        fromSubfoldersPage(page, before?.phase === 'page' && cursor ? before : undefined),
+      const next = fromSubfoldersPage(
+        page,
+        before?.phase === 'page' && cursor ? before : undefined,
       );
+      this.#state.set(next);
+      this.#shown.set(foldersShown(next));
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
-      this.#state.set(
-        before?.phase === 'page' && cursor ? { ...before, more: 'failed' } : { phase: 'unknown' },
-      );
+      const next: SubfoldersState =
+        before?.phase === 'page' && cursor ? { ...before, more: 'failed' } : { phase: 'unknown' };
+      this.#state.set(next);
+      this.#shown.set(foldersShown(next));
     }
   }
 

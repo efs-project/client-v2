@@ -10,6 +10,7 @@ import {
   startListing,
   WIKI_PAGE,
   wikiRow,
+  withFolders,
 } from './folder-model.ts';
 
 const efs = {} as Efs;
@@ -281,5 +282,43 @@ describe('newFolderPath: the folder is the path', () => {
     expect(
       newFolderPath({ kind: 'home', address: `0x${'aa'.repeat(20)}` as never }),
     ).toBeUndefined();
+  });
+});
+
+describe('withFolders: the empty line beside the Folders group', () => {
+  const empty = { id: 'files.list.empty' } as const;
+  const path = { id: 'files.path.empty' } as const;
+
+  it('says "empty" only when no folders are shown either', () => {
+    expect(withFolders(empty, 'none')).toEqual(empty);
+    expect(withFolders(path, 'none')).toEqual(path);
+  });
+
+  it('says there are no files when folders are shown, or may be (their read failed)', () => {
+    expect(withFolders(empty, 'some')).toEqual({ id: 'files.list.noFiles' });
+    expect(withFolders(path, 'some')).toEqual({ id: 'files.list.noFiles' });
+    expect(withFolders(empty, 'unknown')).toEqual({ id: 'files.list.noFiles' });
+  });
+
+  it('says nothing while the folders are still read, so the wording never changes after', () => {
+    expect(withFolders(empty, 'pending')).toBeUndefined();
+    expect(withFolders(path, 'pending')).toBeUndefined();
+  });
+
+  it('leaves every other line as it is, folders or not', () => {
+    const others = [
+      undefined,
+      { id: 'files.home.empty' },
+      { id: 'files.path.new' },
+      { id: 'files.list.nothingShown' },
+      { id: 'files.list.noneFound' },
+      { id: 'files.list.coverageUnknown' },
+      { id: 'files.list.partialEmpty', count: 2 },
+    ] as const;
+    for (const line of others) {
+      for (const f of ['pending', 'none', 'some', 'unknown'] as const) {
+        expect(withFolders(line, f)).toBe(line);
+      }
+    }
   });
 });

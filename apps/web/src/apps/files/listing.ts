@@ -61,6 +61,7 @@ import {
 import {
   continueListing,
   type FolderReads,
+  type FoldersShown,
   listingNotice,
   newFolderPath,
   placeLens,
@@ -69,6 +70,7 @@ import {
   type ShownListing,
   startListing,
   wikiRow,
+  withFolders,
 } from './folder-model.ts';
 import type {
   ComposeDetail,
@@ -201,6 +203,7 @@ export class EfsFilesListing extends EfsElement {
     dataView: { attribute: false },
     settings: { attribute: false },
     services: { attribute: false },
+    folders: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -218,6 +221,8 @@ export class EfsFilesListing extends EfsElement {
   declare settings: PlaceSettings | undefined;
   /** The places' shared services (place-services.ts): the Selected item reads through them too. */
   declare services: PlaceServicesHub | undefined;
+  /** What the Folders group beside this listing shows (subfolders.ts); none when unset. */
+  declare folders: ReadonlySignal<FoldersShown> | undefined;
 
   #state = state<PaneState | undefined>(undefined);
   #kind = state<KindFilter>('all');
@@ -1378,7 +1383,8 @@ export class EfsFilesListing extends EfsElement {
         @efs-retry=${retry}
       ></efs-outcome>`;
     } else {
-      const line = listingNotice(s);
+      const notice = listingNotice(s);
+      const line = withFolders(notice, this.folders?.get() ?? 'none');
       const folder = s.folder;
       const pending = this.#pending();
       const placeLens = this.#efs ? this.#lens(this.#efs, folder) : undefined;
@@ -1429,11 +1435,12 @@ export class EfsFilesListing extends EfsElement {
             </p>`
           : nothing
       }
-      ${line?.id === 'files.path.new' || line?.id === 'files.path.empty' ? this.#notNamedLine(folder, t) : nothing}
+      ${notice?.id === 'files.path.new' || notice?.id === 'files.path.empty' ? this.#notNamedLine(folder, t) : nothing}
       ${
         line &&
         !(
           (line.id === 'files.list.empty' ||
+            line.id === 'files.list.noFiles' ||
             line.id === 'files.path.empty' ||
             line.id === 'files.path.new') &&
           creating.length + unsaved.length > 0

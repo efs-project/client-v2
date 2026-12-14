@@ -1,6 +1,6 @@
 import type { SubfoldersPage } from '@efs/sdk/tags';
 import { describe, expect, it } from 'vitest';
-import { fromSubfoldersPage } from './subfolders.ts';
+import { foldersShown, fromSubfoldersPage } from './subfolders.ts';
 
 const P = `0x${'11'.repeat(32)}`;
 const row = (word: string, group: 'marked' | 'hidden' | 'unmarked' = 'marked') =>
@@ -33,5 +33,15 @@ describe('fromSubfoldersPage: the marked folders of a place', () => {
     expect(fromSubfoldersPage(unknown)).toEqual({ phase: 'unknown' });
     const before = { phase: 'page' as const, rows: [row('a')], next: { v: 1 } as never };
     expect(fromSubfoldersPage(unknown, before)).toEqual({ ...before, more: 'failed' });
+  });
+});
+
+describe('foldersShown: what the group tells the listing beside it', () => {
+  it('pending while reading; some when a row or a next page is there; none only when read empty', () => {
+    expect(foldersShown({ phase: 'loading' })).toBe('pending');
+    expect(foldersShown({ phase: 'unknown' })).toBe('unknown');
+    expect(foldersShown({ phase: 'page', rows: [] })).toBe('none');
+    expect(foldersShown({ phase: 'page', rows: [row('a')] })).toBe('some');
+    expect(foldersShown({ phase: 'page', rows: [], next: { v: 1 } as never })).toBe('some');
   });
 });

@@ -123,6 +123,7 @@
   "files.list.nothingOpen": "\u202ENothing is open yet. Browse this network's shared folder to start.\u202C",
   "files.list.browse": "\u202EBrowse the shared folder\u202C",
   "files.list.empty": "\u202EThis folder is empty.\u202C",
+  "files.list.noFiles": "\u202ENo files here yet.\u202C",
   "files.home.empty": "\u202ENothing is placed at this address yet, in your view.\u202C",
   "files.home.attachNotice": "\u202EYour entry appears at \u202C{$address}\u202E for you, for anyone whose view includes you, and for everyone with public on. Where \u202C{$address}\u202E has its own entry with this name, people viewing the address see theirs first, unless it's you.\u202C",
   "files.hide.title": "\u202EBlock this name here\u202C",

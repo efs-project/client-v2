@@ -332,6 +332,8 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
     const location = host.location.get();
     return location.kind === 'realm' && location.link === '' ? [] : undefined;
   });
+  // The listing's empty line knows whether folders are shown beside it (folder-model withFolders).
+  list.folders = subfolders.folders;
   const topic = document.createElement('efs-files-topic') as EfsFilesTopic;
   topic.host = host;
   topic.nav = shared.nav;

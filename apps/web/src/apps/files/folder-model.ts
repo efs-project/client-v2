@@ -259,6 +259,31 @@ export type ListingNotice =
   | { readonly id: 'files.list.indexPartial' }
   | { readonly id: 'files.list.coverageUnknown' };
 
+/**
+ * What the place's Folders group (subfolders.ts) knows, beside the listing: still reading, no
+ * group shown, folders shown, or couldn't be read (its own line says so).
+ */
+export type FoldersShown = 'pending' | 'none' | 'some' | 'unknown';
+
+/** The listing's line, once the Folders group beside it is taken into account. */
+export type ListingLine = ListingNotice | { readonly id: 'files.list.noFiles' };
+
+/**
+ * The empty line beside the Folders group (PM 2026-12-14): a place with no files but folders
+ * shown says there are no files, never "This folder is empty." above its folders. Empty is said
+ * only once the group is known to show nothing; while it is still reading, nothing is said, so the
+ * line never changes from one wording to the other. A group that couldn't be read may hold
+ * folders: no files is all that is known.
+ */
+export function withFolders(
+  line: ListingNotice | undefined,
+  folders: FoldersShown,
+): ListingLine | undefined {
+  if (line?.id !== 'files.list.empty' && line?.id !== 'files.path.empty') return line;
+  if (folders === 'pending') return undefined;
+  return folders === 'none' ? line : { id: 'files.list.noFiles' };
+}
+
 export function listingNotice(state: ListingState): ListingNotice | undefined {
   if (state.phase !== 'page') return undefined;
   if (state.unregistered && state.rows.length === 0) return { id: 'files.path.new' };

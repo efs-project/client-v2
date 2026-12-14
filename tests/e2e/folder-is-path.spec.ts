@@ -20,6 +20,8 @@ test.skip(
   'the live chain runs in Chromium only',
 );
 
+// The listing's line about its own entries (beside the Folders group).
+const notice = (page: Page) => page.locator('efs-files-listing p.efs-entries-notice');
 const folders = (page: Page) => page.locator('efs-files-subfolders section.efs-subfolders');
 const folderRow = (page: Page, word: string) =>
   folders(page).locator(`li.efs-subfolder[data-name="${word}"]`);
@@ -125,6 +127,8 @@ test('New folder at the root and inside it is the path: reviewed, one send each,
     await expect(dialog(page)).not.toHaveAttribute('open');
     expect(sendRequests(chain)).toHaveLength(2);
     await expect(folderRow(page, 'notes')).toBeVisible();
+    // A folder shown, no files: never "empty" above its own Folders group (PM 2026-12-14).
+    await expect(notice(page)).toHaveText('No files here yet.');
     chain.step('New folder "notes" at /james/: one send; listed under Folders there');
 
     // The author's Lens, and another account's Lens that includes the author: both shown.
@@ -147,6 +151,8 @@ test('New folder at the root and inside it is the path: reviewed, one send each,
     await press(markDialog(page).locator('wa-button.efs-folder-send'));
     await expect(markDialog(page)).not.toHaveAttribute('open');
     await expect(folderRow(page, 'notes')).toHaveCount(0);
+    // No folder shown any more: the shared path's own empty line again.
+    await expect(notice(page)).toHaveText(/Nothing here from the people in your view\./);
     expect(sendRequests(chain)).toHaveLength(3);
     await expectReadBack(chain, () => [me], { root: ['james'], james: [] });
     chain.step('Send: one approval; notes no longer listed; james still is');
