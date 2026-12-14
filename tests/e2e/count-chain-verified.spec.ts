@@ -416,6 +416,23 @@ test('a poll counted on 5234 with all three pins holding says "Verified unique h
     await open(page, chain);
     await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode\W*$/);
     await expect(poll(page)).toContainText('Verified unique humans (Humanode Biomapper)');
+    // Short on the page: a check and "Verified"; the whole meaning is the mark's name, and one press
+    // beside the title shows what it means.
+    const mark = poll(page).locator('.efs-poll-title-row .efs-poll-mark-result');
+    await expect(mark).toHaveAttribute('data-check', 'true');
+    await expect(mark.locator('span[aria-hidden="true"]')).toHaveText('Verified');
+    await expect(mark.locator('wa-icon[name="circle-check"]')).toHaveCount(1);
+    const about = poll(page).getByRole('button', {
+      name: 'Verified unique humans (Humanode Biomapper)',
+      exact: true,
+    });
+    await expect(about).toHaveCount(1);
+    await press(about);
+    await expect(poll(page).locator('.efs-poll-mark-about')).toBeVisible();
+    await expect(poll(page).locator('.efs-poll-mark-about')).toContainText(
+      "verified as one unique human in Biomapper's current generation",
+    );
+    await page.keyboard.press('Escape');
     // No test wording on the poll's own mark and lines (its gate, the reason, where it is counted).
     const own = poll(page).locator(
       '.efs-poll-mark, .efs-poll-who, .efs-poll-gate, .efs-poll-gate-reason, .efs-poll-counted',

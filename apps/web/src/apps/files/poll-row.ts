@@ -19,6 +19,7 @@ import { tRich } from '../../ui/rich.ts';
 import { freeParts, labelParts, visible } from '../../ui/visible-text.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
 import { type PollCounts, type RowAsk, type RowRead, rowKey } from './poll-counts.ts';
+import { markContent, markFace } from './poll-mark.ts';
 import { gateCopy, voterFor } from './poll-model.ts';
 import { type PollDecides, pollWords, setsNothingYet } from './polls.ts';
 
@@ -133,6 +134,7 @@ export class EfsFilesPollRow extends EfsElement {
     const mine = result && voterFor(result, this.#want?.voter);
     const vote = mine?.vote.voted ? mine.vote : undefined;
     const copy = poll ? gateCopy(poll.gate) : undefined;
+    const rowFace = copy ? markFace(copy) : undefined;
     const icon = this.decides ? SETS_ICON[this.decides] : 'check-to-slot';
     return html`<button
       type="button"
@@ -173,7 +175,14 @@ export class EfsFilesPollRow extends EfsElement {
                   class="efs-trusted efs-poll-mark efs-poll-row-gate"
                   data-variant=${copy.variant}
                   data-label=${poll.gate.label}
-                  >${t(WHO[poll.gate.label] ?? 'files.poll.row.who.unknown')}</span
+                  data-check=${rowFace?.check ? 'true' : nothing}
+                  >${
+                    // The verified mark as everywhere (poll-mark.ts): a check and "Verified",
+                    // its whole meaning as hidden text. The others in the row's own words.
+                    rowFace?.check
+                      ? markContent(rowFace, t)
+                      : t(WHO[poll.gate.label] ?? 'files.poll.row.who.unknown')
+                  }</span
                 >`
               : nothing
           }${

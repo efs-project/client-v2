@@ -80,6 +80,8 @@ test('a poll counted on another chain is read there, says where by its one name,
     await expect(poll(page).locator('.efs-poll-counted')).toHaveText(/^\W*Humanode \(Local\)\W*$/);
     await expect(poll(page).locator('.efs-poll-mark-result')).toHaveText('Test');
     await expect(poll(page)).not.toContainText(/Verified unique humans/);
+    // A test poll never gets the check (poll-mark.ts): its mark is the word Test, nothing more.
+    await expect(poll(page).locator('.efs-poll-mark[data-check]')).toHaveCount(0);
     // No votes yet: the look's poll sets nothing, so the folder keeps the app's look (James
     // 2026-12-13).
     await expect(poll(page).locator('.efs-poll-decided')).toHaveText(

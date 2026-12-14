@@ -52,7 +52,7 @@ import type { AppHost } from '../../shell/apps.ts';
 import type { CallWallet } from '../../shell/writer-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
-import { help } from '../../ui/help.ts';
+import { help, helpFace } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { person } from '../../ui/person-element.ts';
 import { shownValues, tRich } from '../../ui/rich.ts';
@@ -65,6 +65,7 @@ import { onPageReturn } from './page-return.ts';
 import { placeAndOpen, placeStillSelects, placeToCheck } from './place-settings.ts';
 import { choicesView } from './poll-choices.ts';
 import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
+import { markContent, markFace } from './poll-mark.ts';
 import {
   askedBy,
   type Ballot,
@@ -1304,12 +1305,34 @@ export class EfsFilesPoll extends EfsElement {
   #mark(copy: ReturnType<typeof gateCopy>, t: Translator['t'], where: string, alone = false) {
     // The leading space keeps the mark a word of its own in a button's accessible name. Alone on
     // its own line, the mark takes its noun ("Test poll"): a bare "Test" reads as the network's.
-    const mark = alone ? (copy.alone ?? copy.mark) : copy.mark;
-    return mark
-      ? html` <span class="efs-poll-mark ${where}" data-variant=${copy.variant}
-          >${t(mark)}</span
+    // Drawn by poll-mark.ts: the verified mark short, with a check, its whole meaning kept as
+    // hidden text.
+    const face = markFace(copy, alone);
+    return face
+      ? html` <span
+          class="efs-poll-mark ${where}"
+          data-variant=${copy.variant}
+          data-check=${face.check ? 'true' : nothing}
+          >${markContent(face, t)}</span
         >`
       : nothing;
+  }
+
+  /**
+   * The mark beside the title and in the review: for Test and Verified, the mark itself is the
+   * help, its press showing what it means (the gate's sentence). A custom gate's is drawn plain.
+   */
+  #markHelp(
+    copy: ReturnType<typeof gateCopy>,
+    t: Translator['t'],
+    where: string,
+    id: string,
+    about: unknown,
+    alone = false,
+  ) {
+    const face = markFace(copy, alone);
+    if (!face?.explained) return this.#mark(copy, t, where, alone);
+    return helpFace(id, this.#mark(copy, t, where, alone), about, 'bottom-start');
   }
 
   /**
@@ -1424,7 +1447,13 @@ export class EfsFilesPoll extends EfsElement {
           <h3 class="efs-poll-title" id=${this.#titleId} tabindex="-1">
             <span translate="no" dir="auto">${visible(freeParts(poll.poll.question), t)}</span>
           </h3>
-          ${this.#mark(copy, t, 'efs-poll-mark-result efs-trusted')}
+          ${this.#markHelp(
+            copy,
+            t,
+            'efs-poll-mark-result efs-trusted',
+            `${this.#titleId}-mark`,
+            html`<p class="efs-poll-mark-about">${t(copy.line)}</p>`,
+          )}
         </div>
         ${
           canVote && result.status === 'PRESENT' && rulesLine(poll.gate)
@@ -2448,19 +2477,26 @@ export class EfsFilesPoll extends EfsElement {
           })}</dd>
         </dl>
         ${
-          // Whose votes count: a mark (Test, Verified) stays on the page and its sentence goes
-          // behind the help; a gate with no mark keeps its sentence visible.
-          copy.mark
-            ? html`<div class="efs-with-help efs-review-line efs-poll-review-gate-line">
-                ${this.#mark(copy, t, 'efs-poll-mark-review', true)}
-                ${help(
+          // Whose votes count: a Test or Verified mark stays on the page, and a press on it shows
+          // its sentence; a custom gate's mark keeps its sentence visible, as a gate with none.
+          markFace(copy)?.explained
+            ? html`<div class="efs-review-line efs-poll-review-gate-line">
+                ${this.#markHelp(
+                  copy,
                   t,
+                  'efs-poll-mark-review',
                   `${this.#titleId}-review-gate`,
-                  t('files.poll.rulesAbout'),
                   html`<p class="efs-poll-review-gate">${t(copy.line)}</p>`,
+                  true,
                 )}
               </div>`
-            : html`<p class="efs-poll-review-gate">${t(copy.line)}</p>`
+            : html`${
+                copy.mark
+                  ? html`<div class="efs-review-line efs-poll-review-gate-line">
+                      ${this.#mark(copy, t, 'efs-poll-mark-review', true)}
+                    </div>`
+                  : nothing
+              }<p class="efs-poll-review-gate">${t(copy.line)}</p>`
         }
         <p class="efs-poll-review-public">${publicLine}</p>
         <p class="efs-poll-cost">${this.#mod && onHumanodeMainnet(this.#mod.BIOMAPPER_CHAINS, planned.result.plan.chainId) ? html`<strong>${t('files.poll.review.humanode')}</strong> ` : nothing}${costLine}</p>

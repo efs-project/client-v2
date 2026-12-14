@@ -2339,6 +2339,31 @@ button.efs-link-button:focus-visible {
   color: var(--wa-color-success-on-quiet);
 }
 
+/* The verified mark (poll-mark.ts): a check and "Verified" on a filled ground, so it differs from
+   the outlined Test mark in shape and icon as well as colour. On a button it takes the button's
+   own colours (the green on a dark button was unreadable). */
+.efs-poll-mark[data-check] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-3xs);
+  background: var(--wa-color-success-fill-quiet);
+}
+
+.efs-poll-mark.efs-poll-mark-button {
+  border-color: currentColor;
+  color: inherit;
+  background: transparent;
+}
+
+/* A mark that is itself the help (beside a poll's title, in the review): the chip is the target. */
+.efs-help-face::part(base) {
+  padding: 0;
+}
+
+.efs-help-face .efs-poll-mark {
+  margin-inline-start: 0;
+}
+
 /* A poll's row in the Data pane (poll-row.ts): one press selects it. The icon spans the lines;
    each line has its height from the first frame, so the counts arriving move nothing. */
 .efs-entry.efs-poll-entry {
