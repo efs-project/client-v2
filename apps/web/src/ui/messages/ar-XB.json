@@ -1049,6 +1049,7 @@
   "files.poll.ambiguousTx": "\u202EWe don't know yet whether your vote went through. Check this transaction, or Check again, before you vote again.\u202C",
   "files.poll.checkAgain": "\u202ECheck again\u202C",
   "files.poll.review.title": "\u202EReview your vote\u202C",
+  "files.poll.review.account": "\u202EVotes as\u202C",
   "files.poll.review.humanode": "\u202EHumanode mainnet (5234) charges real funds, not Testnet 5 tokens.\u202C",
   "files.poll.review.vote": "\u202EVote for \u202C{$label}\u202E.\u202C",
   "files.poll.review.change": "\u202EChange your vote from \u202C{$from}\u202E to \u202C{$label}\u202E.\u202C",

@@ -1049,6 +1049,7 @@
   "files.poll.ambiguousTx": "We don't know yet whether your vote went through. Check this transaction, or Check again, before you vote again.",
   "files.poll.checkAgain": "Check again",
   "files.poll.review.title": "Review your vote",
+  "files.poll.review.account": "Votes as",
   "files.poll.review.humanode": "Humanode mainnet (5234) charges real funds, not Testnet 5 tokens.",
   "files.poll.review.vote": "Vote for {$label}.",
   "files.poll.review.change": "Change your vote from {$from} to {$label}.",

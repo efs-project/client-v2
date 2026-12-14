@@ -2435,6 +2435,16 @@ export class EfsFilesPoll extends EfsElement {
     >
       <div class="wa-stack wa-gap-s">
         ${what ? html`<p class="efs-poll-review-what">${tRich(t, what.id, shownValues(what.values, freeParts))}</p>` : nothing}
+        <!-- The account the vote is sent as, as a person (PM, 2026-12-14: the account stays visible). -->
+        <dl class="efs-facts efs-poll-review-account">
+          <dt>${t('files.poll.review.account')}</dt>
+          <dd>${person({
+            address: planned.result.plan.account,
+            name: this.host.names.get().of(planned.result.plan.account).name,
+            size: 'inline',
+            translator: this.host.translator,
+          })}</dd>
+        </dl>
         ${
           // Whose votes count: a mark (Test, Verified) stays on the page and its sentence goes
           // behind the help; a gate with no mark keeps its sentence visible.
