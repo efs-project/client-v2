@@ -60,6 +60,7 @@ import { EfsElement, html, live, nothing } from '../../ui/element.ts';
 import { fileSizeExact } from '../../ui/file-size.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
+import { person } from '../../ui/person-element.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
 import { tRich } from '../../ui/rich.ts';
 import { txHashLine } from '../../ui/tx-hash.ts';
@@ -77,7 +78,7 @@ import { pathShown } from './navigation.ts';
 import { isMarkdown } from './preview-model.ts';
 import { publicLine, reviewDetails } from './public-line.ts';
 import { guardNote, guardReason, saveRefused } from './save-guard-note.ts';
-import { authorLabel } from './who.ts';
+import { authorLabel, authorWho } from './who.ts';
 
 type EditPlanned = Extract<EditPlanResult, { status: 'PLANNED' }>;
 type CreatePlanned = Extract<FolderPlanResult<CreateFileReview>, { status: 'PLANNED' }>;
@@ -831,15 +832,6 @@ export class EfsFileEditor extends EfsElement {
     );
   }
 
-  /** The connected account when the SDK says it is the author (it always is for a plan). */
-  #authorLabel(author: string): string {
-    const you = this.host.saving.readingAccount.get();
-    return you !== undefined &&
-      this.efs.lens.principalOf(you as never).toLowerCase() === author.toLowerCase()
-      ? shortAccount(you)
-      : authorLabel(this.efs, author, undefined, this.host.names.get());
-  }
-
   #chainName(id: number, t: Translator['t']): string {
     const n = this.host.network.get();
     return 'network' in n && n.network.definition.chainId === id
@@ -1013,8 +1005,12 @@ export class EfsFileEditor extends EfsElement {
           <dt>${t('review.network')}</dt>
           <dd translate="no" class="efs-review-network">${this.#networkLabel()}</dd>
           <dt>${t('review.author')}</dt>
-          <!-- No title: it would make the padded principal this value's name, not what shows. -->
-          <dd><code translate="no" dir="ltr" class="efs-hash">${this.#authorLabel(r.author)}</code></dd>
+          <!-- The account as a person, the app's one way (name, picture, short address). -->
+          <dd class="efs-review-author">${person({
+            ...authorWho(this.efs, r.author, undefined, this.host.names.get()),
+            size: 'inline',
+            translator: this.host.translator,
+          })}</dd>
           <dt>${t('review.size')}</dt>
           <dd>${fileSizeExact(r.size, t)}</dd>
         </dl>
