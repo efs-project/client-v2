@@ -218,6 +218,14 @@ export async function seedHumanode(
   countChain?: LocalCountChain,
 ): Promise<HumanodeLinks> {
   const ids = await seedPack(chain, HUMANODE_CONTENT, countChain, HUMANODE_NAMES);
+  // Then the library-marks pack, on the files chain only: each curator shows /humanode/ and the
+  // library folders it has files in, so the shared root (`#/`) lists them (the folder is the path).
+  await seedPack(
+    chain,
+    resolve(HUMANODE_CONTENT, '..', 'humanode-library-marks'),
+    undefined,
+    HUMANODE_NAMES,
+  );
   const [{ createEfs, link }, bio, { allowInTestGate }] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/integrations/biomapper'),
