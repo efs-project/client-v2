@@ -31,7 +31,7 @@ import type {
 import type { DevTestPoll } from '../../platform/settings/model.ts';
 import type { MessageId } from '../../ui/i18n.ts';
 import { nameRuleMessage } from './folder-requests.ts';
-import { POLL_SUFFIX, WIKI_POLL } from './polls.ts';
+import { FEATURED_POLL, POLL_SUFFIX, WIKI_POLL } from './polls.ts';
 import { isMarkdown } from './preview-model.ts';
 import { VIEW_POLL } from './view-model.ts';
 
@@ -339,6 +339,8 @@ function nameProblem(stem: string, checkName: (name: string) => NameCheck): Mess
   if (pollFileName(stem) === VIEW_POLL) return 'files.pollStart.name.view';
   // The wiki poll's is its front-page poll: started by choosing that, with pages for choices.
   if (pollFileName(stem) === WIKI_POLL) return 'files.pollStart.name.wiki';
+  // The featured poll's is a setting poll too (its choices the folder's files): not started here.
+  if (pollFileName(stem) === FEATURED_POLL) return 'files.pollStart.name.featured';
   // The SDK's own rule on the file's name (files-name/3 admits spaces at either end since
   // sdk-v2 fcf5779, so the typed part needs no check of its own).
   const check = checkName(pollFileName(stem));

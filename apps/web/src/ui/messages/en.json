@@ -1500,6 +1500,7 @@
   "files.pollStart.name.hint": "Saved here as {$file}.",
   "files.pollStart.name.required": "Give the poll a name.",
   "files.pollStart.name.view": "This name is kept for a folder's look poll. Choose another.",
+  "files.pollStart.name.featured": "This name is kept for a folder's featured poll. Choose another.",
   "files.pollStart.name.wiki": "This name is kept for a folder's front-page poll: choose \"This folder's front page\" under What it decides, or another name.",
   "files.pollStart.name.front": "Saved here as {$file}, the name a folder's front-page poll has.",
   "files.pollStart.question.label": "Question",

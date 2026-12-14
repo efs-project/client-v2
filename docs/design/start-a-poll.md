@@ -76,6 +76,8 @@ What it decides (only where there is something to decide), Name, Standing poll a
   start; `wiki` is refused because `wiki.poll.json` is the front-page poll, which is started by
   choosing "This folder's front page" (with pages for choices). Before this, a plain poll named
   `wiki` would have become the folder's front-page poll without saying so.
+  `featured` is refused too: `featured.poll.json` is the featured poll (`featured.ts`), a setting
+  poll whose choices are the folder's files, which this form doesn't start.
 - **Standing poll**: a fact, in plain words, since there's no field: the leading choice is the
   result now (the most votes; with no votes the first listed, except a look poll, which sets
   nothing until someone votes (themes.md); a tie, the earliest listed of those tied, as `polls.ts`
