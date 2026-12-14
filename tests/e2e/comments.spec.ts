@@ -58,9 +58,12 @@ const CONFIG = {
 
 const poll = (page: Page) =>
   page
-    .locator('efs-files-poll')
+    .locator('efs-pane-host .efs-selected-drawn efs-files-poll')
     .filter({ hasText: 'Which project should the library feature first?' });
-/** Every poll on the page (/humanode/ has three: the view, featured and wiki polls). */
+/**
+ * Every poll on the page: on /humanode/ the three setting polls Governance keeps (view, featured
+ * and wiki) and the Selected item's (featured).
+ */
 const polls = (page: Page) => page.locator('efs-files-poll');
 const thread = (page: Page) => poll(page).locator('efs-files-thread');
 const notice = (page: Page) => thread(page).locator('.efs-thread-notice');
@@ -277,13 +280,13 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     await booted(page);
     // The comment is still confirming, so the banner lists it again.
     await expect(page.locator('efs-saves-banner .efs-save').first()).toBeVisible();
-    // All three polls finish the reads the reload started before Connect is pressed. Connecting
+    // All four polls finish the reads the reload started before Connect is pressed. Connecting
     // reads each poll again for this account; were Connect pressed while a poll's first read was
     // still in flight, the SDK would read its file's revision cold twice, and once it had landed,
     // warm (from the record cache, which keeps no first admission, so recordHeader too): a call
     // set that depends on timing (replay missed wiki.poll.json's recordHeader, Codex 09:41). The
     // banner-fill click this step once made is start-poll.spec's (pressAcrossBannerFill).
-    await expect(polls(page)).toHaveCount(3);
+    await expect(polls(page)).toHaveCount(4);
     await pollsSettled(page);
     await press(page.locator('efs-wallet wa-button.efs-wallet-button'));
     await expect(wallet).toContainText(/Your wallet is on .*Humanode Testnet \(Local\)/);
@@ -299,7 +302,9 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     expect(new Set(accounts)).toEqual(new Set([MINE, OTHER]));
     // "Add to my view" beside a comment's author (lens-editor.md), as beside a file row's.
     await expect(
-      page.locator(`li.efs-comment[data-account="${OTHER}"] wa-button.efs-lens-toggle`),
+      comments(page)
+        .and(page.locator(`[data-account="${OTHER}"]`))
+        .locator('wa-button.efs-lens-toggle'),
     ).toHaveAttribute('data-in-view', 'no');
     await expect(notice(page)).toContainText(/^\s*.?2.? comments\.\s*$/);
     await shot(page, 'thread-two-authors-1440');
@@ -321,8 +326,8 @@ test('a poll’s thread: none yet, a comment posted and shown, the same again re
     }
     // Connected, every poll reads this account's vote and gate: each says it (its yours line),
     // and none is still reading when the test types and ends.
-    await expect(polls(page)).toHaveCount(3);
-    await expect(polls(page).filter({ has: page.locator('.efs-poll-yours-line') })).toHaveCount(3);
+    await expect(polls(page)).toHaveCount(4);
+    await expect(polls(page).filter({ has: page.locator('.efs-poll-yours-line') })).toHaveCount(4);
     await pollsSettled(page);
     await type(page, 'x'.repeat(256));
     await expect(thread(page).locator('.efs-comment-too-long')).toHaveText(
