@@ -1875,11 +1875,15 @@ efs-files-gallery-thumb.efs-gallery-box {
   block-size: 100%;
 }
 
+/* A drawn picture sits on a mid-grey palette tone in both schemes, as OS file browsers back their
+   thumbnails: a transparent mark drawn in black and one drawn in white both stay visible (the
+   theme's own surfaces are near-black in dark and near-white in light, hiding one or the other). */
 .efs-gallery-image {
   display: block;
   inline-size: 100%;
   block-size: 100%;
   object-fit: contain;
+  background: var(--wa-color-neutral-60);
 }
 
 .efs-gallery-icon {
