@@ -1,6 +1,6 @@
 import type { TemplateResult } from 'lit';
 import { describe, expect, it } from 'vitest';
-import { help } from './help.ts';
+import { help, helpNamed } from './help.ts';
 import type { MessageId } from './i18n.ts';
 
 const t = (id: MessageId, values?: Record<string, unknown>) =>
@@ -29,5 +29,13 @@ describe('help()', () => {
     expect(out).toMatch(/<wa-button id=efs-help-x/);
     expect(out).toMatch(/<wa-popover for=efs-help-x/);
     expect(out).toContain('Why it is so.');
+  });
+});
+
+describe('helpNamed()', () => {
+  it('uses the name as given, for a caller whose catalog already holds it', () => {
+    const out = markup(helpNamed('efs-help-y', 'About running files', 'Keys go to the file.'));
+    expect(out).toMatch(/<span class="wa-visually-hidden">About running files<\/span/);
+    expect(out).toMatch(/<wa-popover for=efs-help-y/);
   });
 });
