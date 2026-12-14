@@ -75,7 +75,7 @@ import { resolveMarkdownLink } from './markdown-links.ts';
 import { renderMarkdown } from './markdown-view.ts';
 import { pathShown } from './navigation.ts';
 import { isMarkdown } from './preview-model.ts';
-import { publicLine } from './public-line.ts';
+import { publicLine, reviewDetails } from './public-line.ts';
 import { guardNote, guardReason, saveRefused } from './save-guard-note.ts';
 import { authorLabel } from './who.ts';
 
@@ -848,6 +848,12 @@ export class EfsFileEditor extends EfsElement {
   }
 
   /** Whether the network in view is marked as a testnet (its reset is said in the review). */
+  /** The network in view's name, for the review (where the save is sent). */
+  #networkLabel(): string {
+    const n = this.host.network.get();
+    return 'network' in n ? n.network.definition.label : '';
+  }
+
   #onTestnet(): boolean {
     const n = this.host.network.get();
     return 'network' in n && n.network.definition.testnet === true;
@@ -977,7 +983,16 @@ export class EfsFileEditor extends EfsElement {
         aria-label=${t('review.details')}
         tabindex="0"
       >
-        ${publicLine(t, 'file', this.#onTestnet())}
+        ${
+          r.kind === 'efs.createFileReview'
+            ? html`<p class="efs-new-review">
+                ${tRich(t, 'files.new.review', {
+                  name: labelParts(r.name),
+                  folder: labelParts(this.create?.folderName ?? ''),
+                })}
+              </p>`
+            : nothing
+        }
         ${
           r.visibleInLens
             ? nothing
@@ -992,61 +1007,66 @@ export class EfsFileEditor extends EfsElement {
                 </p>
               </wa-callout>`
         }
-        ${
-          r.kind === 'efs.createFileReview'
-            ? html`<p class="efs-new-review">
-                ${tRich(t, 'files.new.review', {
-                  name: labelParts(r.name),
-                  folder: labelParts(this.create?.folderName ?? ''),
-                })}
-                ${
-                  this.create?.newPath
-                    ? html`<span class="efs-review-new-path">
-                        ${tRich(t, 'files.path.registers', {
-                          path: labelParts(pathShown(this.create.folder) ?? this.create.folderName),
-                        })}
-                      </span>`
-                    : nothing
-                }
-              </p>`
-            : nothing
-        }
-        <p>${t('review.appears')}</p>
-        ${this.create ? attachNotice(t, this.create.folder, s.writer.principal) : nothing}
+        <!-- What a person needs to approve, as facts (James, 2026-12-14): the network, the account,
+          the size; what is public, with the why behind its help; how many approvals. -->
+        <dl class="efs-facts">
+          <dt>${t('review.network')}</dt>
+          <dd translate="no" class="efs-review-network">${this.#networkLabel()}</dd>
+          <dt>${t('review.author')}</dt>
+          <!-- No title: it would make the padded principal this value's name, not what shows. -->
+          <dd><code translate="no" dir="ltr" class="efs-hash">${this.#authorLabel(r.author)}</code></dd>
+          <dt>${t('review.size')}</dt>
+          <dd>${fileSizeExact(r.size, t)}</dd>
+        </dl>
+        ${publicLine(
+          t,
+          'file',
+          this.#onTestnet(),
+          'efs-help-edit-public',
+          html`<p>${t('review.appears')}</p>
+            ${
+              this.create?.newPath
+                ? html`<p class="efs-review-new-path">
+                    ${tRich(t, 'files.path.registers', {
+                      path: labelParts(pathShown(this.create.folder) ?? this.create.folderName),
+                    })}
+                  </p>`
+                : nothing
+            }
+            ${this.create ? attachNotice(t, this.create.folder, s.writer.principal) : nothing}`,
+        )}
         <p class="efs-review-prompts">
           ${approvalsLine(t, r.prompts)}
         </p>
         ${gasLines(gas, t)}
-        <dl class="efs-facts">
-          <dt>${t('review.size')}</dt>
-          <dd>${fileSizeExact(r.size, t)}</dd>
-          <dt>${t('review.sha256')}</dt>
-          <dd><code translate="no" dir="ltr" class="efs-hash">${r.sha256}</code></dd>
-          <dt>${t('review.layout')}</dt>
-          <dd><code translate="no">${r.layout}</code></dd>
-          <dt>${t('review.author')}</dt>
-          <!-- No title: it would make the padded principal this value's name, not what shows. -->
-          <dd><code translate="no" dir="ltr" class="efs-hash">${this.#authorLabel(r.author)}</code></dd>
-          <dt>${t('review.parts')}</dt>
-          <dd>${r.parts}</dd>
-          <dt>${t('review.revision')}</dt>
-          <dd><code translate="no" dir="ltr" class="efs-hash">${r.revision}</code></dd>
-          ${
-            'guard' in r
-              ? html`<dt>${t('review.protection')}</dt>
-                  <dd>${t(
-                    // Your own version is always checked when this lands. Another author's is
-                    // checked by the chain only with the read-set guard (chainChecked, sdk-v2
-                    // 9a44046); without it, only now.
-                    r.guard === 'own-head'
-                      ? 'review.guardOwn'
-                      : r.chainChecked
-                        ? 'review.guardLens'
-                        : 'review.guardLensUnchecked',
-                  )}</dd>`
-              : nothing
-          }
-        </dl>
+        ${reviewDetails(
+          t,
+          html`<dl class="efs-facts">
+            <dt>${t('review.sha256')}</dt>
+            <dd><code translate="no" dir="ltr" class="efs-hash">${r.sha256}</code></dd>
+            <dt>${t('review.layout')}</dt>
+            <dd><code translate="no">${r.layout}</code></dd>
+            <dt>${t('review.parts')}</dt>
+            <dd>${r.parts}</dd>
+            <dt>${t('review.revision')}</dt>
+            <dd><code translate="no" dir="ltr" class="efs-hash">${r.revision}</code></dd>
+            ${
+              'guard' in r
+                ? html`<dt>${t('review.protection')}</dt>
+                    <dd>${t(
+                      // Your own version is always checked when this lands. Another author's is
+                      // checked by the chain only with the read-set guard (chainChecked, sdk-v2
+                      // 9a44046); without it, only now.
+                      r.guard === 'own-head'
+                        ? 'review.guardOwn'
+                        : r.chainChecked
+                          ? 'review.guardLens'
+                          : 'review.guardLensUnchecked',
+                    )}</dd>`
+                : nothing
+            }
+          </dl>`,
+        )}
         ${
           s.phase === 'sending'
             ? html`<p class="wa-cluster wa-gap-xs" role="status"><wa-spinner></wa-spinner>${

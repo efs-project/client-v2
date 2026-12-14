@@ -66,6 +66,7 @@ import { shortAccount } from '../../shell/wallet-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, live, nothing } from '../../ui/element.ts';
 import { fileSizeExact } from '../../ui/file-size.ts';
+import { help } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { pressedOnce } from '../../ui/press-once.ts';
@@ -118,7 +119,12 @@ import { type OutOfTheWay, showOf } from './out-of-the-way.ts';
 import { alreadyHereNote } from './out-of-the-way-view.ts';
 import { placementLines } from './placement-review.ts';
 import type { PollShown } from './poll-start-model.ts';
-import { type PublicWhat, publicLine } from './public-line.ts';
+import {
+  networkLine,
+  type PublicWhat,
+  reviewDetails,
+  publicLine as sharedPublicLine,
+} from './public-line.ts';
 import { guardNote, guardReason, saveRefused } from './save-guard-note.ts';
 import {
   batchId,
@@ -1188,6 +1194,12 @@ export class EfsFolderSave extends EfsElement {
       }}
       >${t('files.edit.checkAgain')}</wa-button
     >`;
+  }
+
+  /** The network in view's name, for the review (where the save is sent). */
+  #networkLabel(): string | undefined {
+    const n = this.host.network.get();
+    return 'network' in n ? n.network.definition.label : undefined;
   }
 
   /** This computer's test chain (every enabled RPC local): waits there are said in minutes. */
@@ -3367,11 +3379,13 @@ export class EfsFolderSave extends EfsElement {
    * move. Saves that publish nothing new, and those whose review already says it (tags, names,
    * comments, removals), get nothing here.
    */
-  #publicLine(plan: Planned, request: FolderRequest) {
+  #publicLine(plan: Planned, request: FolderRequest, more?: unknown) {
     const t = this.host.translator.t.bind(this.host.translator);
     const r = plan.review;
     const n = this.host.network.get();
     const testnet = 'network' in n && n.network.definition.testnet === true;
+    const publicLine = (t: Translator['t'], what: PublicWhat, testnet: boolean) =>
+      sharedPublicLine(t, what, testnet, 'efs-help-folder-public', more);
     const linked = (locator: string): PublicWhat => {
       const carrier = carrierOfLocator(locator);
       return carrier === 'swarm' || carrier === 'ipfs' ? carrier : 'link';
@@ -3393,12 +3407,40 @@ export class EfsFolderSave extends EfsElement {
         return publicLine(t, 'folder', testnet);
       // A new path folder: the same line as any new folder. A mark change says its own (below).
       case 'efs.folderReview':
-        return r.act === 'newFolder' ? publicLine(t, 'folder', testnet) : nothing;
+        return r.act === 'newFolder' ? publicLine(t, 'folder', testnet) : (more ?? nothing);
       case 'efs.moveReview':
         return publicLine(t, 'change', testnet);
+      // No public line: the review says it in its own words; any notes stay on the page.
       default:
-        return nothing;
+        return more ?? nothing;
     }
+  }
+
+  /**
+   * What a path folder's save writes at each level (the folder's own mark, then the marks above it
+   * the plan reports): facts few people need, in the review's closed Details.
+   */
+  #pathFolderWrites(review: unknown) {
+    const r = review as PathFolderReview;
+    if (r.kind !== 'efs.folderReview' || r.marks.length === 0) return nothing;
+    const t = this.host.translator.t.bind(this.host.translator);
+    const level = (m: PathFolderReview['marks'][number]) =>
+      tRich(
+        t,
+        m.after === null
+          ? 'files.pathFolder.mark.release'
+          : m.after < 0
+            ? 'files.pathFolder.mark.hide'
+            : 'files.pathFolder.mark.show',
+        { folder: pathParts(m.child.words), parent: pathParts(m.parent.words) },
+      );
+    return reviewDetails(
+      t,
+      html`<p>${t('files.pathFolder.writes', { count: r.marks.length })}</p>
+        <ul class="efs-folder-items efs-path-folder-marks">
+          ${r.marks.map((m) => html`<li>${level(m)}</li>`)}
+        </ul>`,
+    );
   }
 
   /**
@@ -3433,35 +3475,26 @@ export class EfsFolderSave extends EfsElement {
     } else {
       says = tRich(t, 'files.pathFolder.review.unhide', { folder, parent });
     }
-    const level = (m: PathFolderReview['marks'][number]) =>
-      tRich(
-        t,
-        m.after === null
-          ? 'files.pathFolder.mark.release'
-          : m.after < 0
-            ? 'files.pathFolder.mark.hide'
-            : 'files.pathFolder.mark.show',
-        { folder: pathParts(m.child.words), parent: pathParts(m.parent.words) },
-      );
-    return html`<p class="efs-path-folder-says">${says}</p>
-      ${
-        r.newTopics.length > 0
-          ? html`<p class="efs-path-folder-registers">
-              ${tRich(t, 'files.pathFolder.registers', {
-                count: r.newTopics.length,
-                paths: pathParts(r.newTopics.at(-1)?.words ?? r.folder.words),
-              })}
-            </p>`
-          : nothing
-      }
-      ${
-        r.marks.length > 0
-          ? html`<p>${t('files.pathFolder.writes', { count: r.marks.length })}</p>
-              <ul class="efs-folder-items efs-path-folder-marks">
-                ${r.marks.map((m) => html`<li>${level(m)}</li>`)}
-              </ul>`
-          : nothing
-      }
+    // What the save says it does stays on the page; why a new path is everyone's, for good, is
+    // behind its help; what it writes at each level is in Details (James, 2026-12-14).
+    const registers =
+      r.newTopics.length > 0
+        ? html`<p class="efs-path-folder-registers">
+            ${tRich(t, 'files.pathFolder.registers', {
+              count: r.newTopics.length,
+              paths: pathParts(r.newTopics.at(-1)?.words ?? r.folder.words),
+            })}
+          </p>`
+        : undefined;
+    return html`${
+      registers
+        ? html`<div class="efs-with-help efs-review-line">
+            <p class="efs-path-folder-says">${says}</p>
+            ${help(t, 'efs-help-path-folder', t('files.pathFolder.registersAbout'), registers)}
+          </div>`
+        : html`<p class="efs-path-folder-says">${says}</p>`
+    }
+
       ${
         r.hiddenAbove.length > 0
           ? html`<p class="efs-path-folder-hidden-above">
@@ -3547,12 +3580,14 @@ export class EfsFolderSave extends EfsElement {
             : html`<p class="efs-version-audience">${t('review.appears')}</p>`;
         if (r.layout === 'external')
           return html`${this.#linkReview(r, ask)}${audience}${notVisible}`;
-        return html`<p class="efs-version-review">
-            ${tRich(t, 'files.version.review', {
-              name: labelParts(ask.kind === 'version' ? ask.listed : ''),
-            })}
-          </p>
-          ${audience}
+        return html`<div class="efs-with-help efs-review-line">
+            <p class="efs-version-review">
+              ${tRich(t, 'files.version.review', {
+                name: labelParts(ask.kind === 'version' ? ask.listed : ''),
+              })}
+            </p>
+            ${help(t, 'efs-help-version-audience', t('files.version.audienceAbout'), audience)}
+          </div>
           ${notVisible}
           <p class="efs-upload-type">
             ${
@@ -3595,21 +3630,28 @@ export class EfsFolderSave extends EfsElement {
       case 'efs.createFileReview':
         if (ask.kind === 'poll') return this.#pollReview(r, ask, instead(r, r.name));
         if (r.layout === 'external') return this.#linkReview(r, ask);
-        return html`<p>
-            ${tRich(t, 'files.upload.review', {
-              name: labelParts(r.name),
-              folder: labelParts(ask.kind === 'upload' ? ask.folderName : ''),
-            })}
-          </p>
-          ${
-            ask.kind === 'upload' && ask.newPath
-              ? html`<p class="efs-review-new-path">
-                  ${tRich(t, 'files.path.registers', {
-                    path: labelParts(pathShown(ask.folder) ?? ask.folderName),
-                  })}
-                </p>`
-              : nothing
-          }
+        return html`<div class="efs-with-help efs-review-line">
+            <p>
+              ${tRich(t, 'files.upload.review', {
+                name: labelParts(r.name),
+                folder: labelParts(ask.kind === 'upload' ? ask.folderName : ''),
+              })}
+            </p>
+            ${
+              ask.kind === 'upload' && ask.newPath
+                ? help(
+                    t,
+                    'efs-help-upload-path',
+                    t('files.pathFolder.registersAbout'),
+                    html`<p class="efs-review-new-path">
+                      ${tRich(t, 'files.path.registers', {
+                        path: labelParts(pathShown(ask.folder) ?? ask.folderName),
+                      })}
+                    </p>`,
+                  )
+                : nothing
+            }
+          </div>
           <p class="efs-upload-type">
             ${
               r.mediaType
@@ -3656,8 +3698,13 @@ export class EfsFolderSave extends EfsElement {
                   </p>
                   ${instead(m, m.to.name)} ${after(m.shownAfter, m.from.name)}`
           }
-            <p>${tRich(t, 'files.move.review', { folder })}</p>
-            ${folders ? html`<p class="efs-quiet">${t('files.move.checkedUnderLens')}</p>` : nothing}`;
+            ${help(
+              t,
+              'efs-help-move',
+              t('files.move.about'),
+              html`<p>${tRich(t, 'files.move.review', { folder })}</p>
+                ${folders ? html`<p>${t('files.move.checkedUnderLens')}</p>` : nothing}`,
+            )}`;
         }
         return html`<p>
             ${tRich(t, 'files.rename.review', {
@@ -3692,23 +3739,30 @@ export class EfsFolderSave extends EfsElement {
                 <li>${after(e.shownAfter, e.entry.name)}</li>`;
         const many = r.entries.length > 1;
         return html`<ul class="efs-folder-clauses">
-          ${items}
-          ${
-            ask.hide
-              ? html`<li class="efs-folder-block-detail">
+            ${items}
+            ${
+              ask.hide
+                ? html`<li class="efs-folder-block-detail">
                     ${
                       many
                         ? t('files.remove.blockDetailMany')
                         : tRich(t, 'files.remove.blockDetail', { name: labelParts(e.entry.name) })
                     }
-                  </li>
-                  <li class="efs-folder-block-rule">${t('files.remove.blockAppRule')}</li>`
-              : nothing
-          }
-          <li>${t('files.remove.stays')}</li>
-          ${folders ? html`<li>${t('files.remove.folder')}</li>` : nothing}
-          <li>${t(ask.hide ? 'files.remove.publicBlocked' : 'files.remove.public')}</li>
-        </ul>`;
+                  </li>`
+                : nothing
+            }
+          </ul>
+          <div class="efs-with-help efs-review-line">
+            <p>${t(ask.hide ? 'files.remove.publicBlocked' : 'files.remove.public')}</p>
+            ${help(
+              t,
+              'efs-help-remove',
+              t('files.remove.about'),
+              html`<p>${t('files.remove.stays')}</p>
+                ${folders ? html`<p>${t('files.remove.folder')}</p>` : nothing}
+                ${ask.hide ? html`<p class="efs-folder-block-rule">${t('files.remove.blockAppRule')}</p>` : nothing}`,
+            )}
+          </div>`;
       }
       case 'efs.restoreReview': {
         // alsoPlaced: live placements of this target now, by anyone. Null when the index can't
@@ -3758,7 +3812,12 @@ export class EfsFolderSave extends EfsElement {
             </li>`,
           )}
         </ul>
-        <p class="efs-quiet efs-hide-reach">${t('files.hide.reach')}</p>`;
+        ${help(
+          t,
+          'efs-help-hide',
+          t('files.hide.title'),
+          html`<p class="efs-hide-reach">${t('files.hide.reach')}</p>`,
+        )}`;
       }
       case 'efs.topicStatementReview': {
         if (ask.kind === 'join') {
@@ -4127,14 +4186,18 @@ export class EfsFolderSave extends EfsElement {
               aria-label=${t('review.details')}
               tabindex="0"
             >
-              ${this.#publicLine(s.plan, s.request)}
               ${this.#reviewLines(ask, s.plan)}
-              ${placementLines(t, s.plan.review)}
-              ${this.#attachNotice(s.request, s.writer)}
+              ${this.#publicLine(
+                s.plan,
+                s.request,
+                html`${placementLines(t, s.plan.review)}${this.#attachNotice(s.request, s.writer)}`,
+              )}
+              ${networkLine(t, this.#networkLabel())}
               <p class="efs-review-prompts">
                 ${approvalsLine(t, prompts)}
               </p>
               ${gasLines(gas, t)}
+              ${this.#pathFolderWrites(s.plan.review)}
               ${
                 sending
                   ? html`<p class="wa-cluster wa-gap-xs" role="status">

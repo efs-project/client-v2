@@ -2005,6 +2005,33 @@ wa-breadcrumb-item.efs-crumb-text::part(label) {
   outline-offset: var(--wa-focus-ring-offset);
 }
 
+/* A review line with its help button beside it (public-line.ts, folder-save.ts): the words wrap,
+   the button stays at the line's end. */
+.efs-review-line,
+.efs-review-public-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wa-space-2xs);
+}
+
+.efs-review-line > p,
+.efs-review-public-line > span {
+  margin: 0;
+  align-self: center;
+}
+
+.efs-review-public-short {
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.efs-review-network {
+  margin: 0;
+}
+
+.efs-review-more::part(header) {
+  padding-block: var(--wa-space-xs);
+}
+
 /* A value to copy for one's own records (a Swarm address and its fingerprint, after an upload is
    read back): a labelled read-only field, so a keyboard can reach it and select it. No clipboard
    API: selecting is enough to copy. */
