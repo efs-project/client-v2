@@ -29,6 +29,7 @@ let rows = 0;
 export const SETS_ICON: Readonly<Record<PollDecides, AppIcon>> = {
   theme: 'palette',
   'front-page': 'house',
+  featured: 'arrow-up',
 };
 
 /** "Who can vote", in a word or two, by the SDK's label (gateCopy says it in full). */

@@ -719,6 +719,8 @@ export const entry: AppEntry = {
     const reveal = state<RevealRequest | undefined>(undefined);
     let revealSeq = 0;
     for (const { decides } of SETTING_POLLS) {
+      // The featured file shows in the list, not the Wiki: its vote moves no tab.
+      if (decides === 'featured') continue;
       let lastWinner: { readonly place: string; readonly target: string } | undefined;
       effect(scope, () => {
         const w = shared.settings[decides].get();
