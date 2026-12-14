@@ -11,6 +11,7 @@
 import type { OwnerScope } from '../../platform/scope.ts';
 import { state } from '../../state/signals.ts';
 import { html, keyed, nothing, ref } from '../../ui/element.ts';
+import { helpNamed } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { messageParts } from '../../ui/message-parts.ts';
@@ -58,6 +59,8 @@ export class GamePlayerView {
   #running: string | undefined;
   /** The person pressed Tab and focus hasn't moved since: focus entering a game is theirs. */
   #tabbing = false;
+  /** The help button's id, one per player (wa-popover anchors by id). */
+  readonly #helpId = `efs-game-help-${++helpIds}`;
   /** What had focus on the page before it last moved: where a taken focus goes back to. */
   #lastFocus: HTMLElement | undefined;
 
@@ -312,17 +315,19 @@ export class GamePlayerView {
    * progress, the keys. wa-button drops aria-label, so its name is hidden text inside.
    */
   #help(t: Translator['t']) {
-    const id = `efs-game-help-${++helpIds}`;
-    return html`<wa-button id=${id} size="s" appearance="plain" class="efs-game-help"
-        >${appIcon('circle-question')}<span class="wa-visually-hidden">${t('files.game.help')}</span></wa-button
-      ><wa-popover for=${id} placement="bottom-end" class="efs-game-help-popover">
-        <ul class="efs-game-help-list">
-          <li>${t('files.game.helpApart')}</li>
-          <li>${t('files.game.helpTyping')}</li>
-          <li>${t('files.game.helpNetwork')}</li>
-          <li>${t('files.game.helpProgress')}</li>
-          <li>${t('files.game.helpKeys')}</li>
-        </ul>
-      </wa-popover>`;
+    // The app's one help (ui/help.ts), with an id kept for this player's life: a new id each
+    // render would re-anchor the popover.
+    return helpNamed(
+      this.#helpId,
+      t('files.game.help'),
+      html`<ul class="efs-game-help-list">
+        <li>${t('files.game.helpApart')}</li>
+        <li>${t('files.game.helpTyping')}</li>
+        <li>${t('files.game.helpNetwork')}</li>
+        <li>${t('files.game.helpProgress')}</li>
+        <li>${t('files.game.helpKeys')}</li>
+      </ul>`,
+      'bottom-end',
+    );
   }
 }
