@@ -32,6 +32,16 @@ export function featuredRevision(setting: PlaceSetting | undefined): string | un
 }
 
 /**
+ * Whether to say the place's featured poll is still being read (PM 2026-12-14: the list never waits
+ * for a vote; a cue instead): only once the lookup has found a featured poll here, while its
+ * outcome is not read yet. Nothing while the lookup runs (it may find none), and nothing for a
+ * place with no featured poll. Read from the setting alone, so it adds no read.
+ */
+export function featuredReading(setting: PlaceSetting | undefined): boolean {
+  return setting?.status === 'poll' && setting.outcome === undefined;
+}
+
+/**
  * Which file a revision belongs to: known from a listed row whose HEAD is that revision, else
  * from a read (`read`: the file subject; null when it is no file's revision, or couldn't be read;
  * undefined while unread).

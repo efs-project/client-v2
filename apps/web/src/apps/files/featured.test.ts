@@ -2,6 +2,7 @@ import type { FolderRow } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
 import {
   featuredFile,
+  featuredReading,
   featuredRevision,
   featuredRow,
   REVISION_TRIES,
@@ -172,5 +173,34 @@ describe('RevisionFiles: which file a winning revision belongs to, read with a b
     const visit = {};
     for (let i = 0; i < 10; i += 1) files.fileOf(visit, '0xa2');
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('featuredReading: the cue while the featured poll is read (PM 2026-12-14)', () => {
+  it('no featured poll here, or the lookup not answered yet: nothing', () => {
+    expect(featuredReading(undefined)).toBe(false);
+    for (const status of ['reading', 'none', 'unknown'] as const)
+      expect(featuredReading({ status } as PlaceSetting)).toBe(false);
+  });
+  it('a featured poll found, its outcome not read yet: the line', () => {
+    expect(
+      featuredReading({
+        status: 'poll',
+        source: {},
+        outcome: undefined,
+      } as unknown as PlaceSetting),
+    ).toBe(true);
+  });
+  it('its outcome read, whatever it says: gone', () => {
+    expect(featuredReading(won('0xb0'))).toBe(false);
+    expect(featuredReading(won('0xb0', 'no-votes'))).toBe(false);
+    for (const phase of ['failed', 'unvoted', 'no-change'])
+      expect(
+        featuredReading({
+          status: 'poll',
+          source: {},
+          outcome: { phase },
+        } as unknown as PlaceSetting),
+      ).toBe(false);
   });
 });
