@@ -1,0 +1,278 @@
+// The HTML game player in the Preview (docs/design/game-player.md): its chrome, its frame, and
+// the few events that stop it. The rules are game-model.ts's; this renders and follows them.
+//
+// - A game starts when its Preview shows it (James, 2026-12-14), except under reduced motion, where
+//   it waits for Play. Stop is always outside the frame, and the same control plays it again.
+// - Stopped: by Stop, before any dialog or drawer opens (the wallet's and every review's among
+//   them), when its frame is hidden (another pane tab in front), and by leaving the file.
+// - The frame is the player page on the configured player origin, sandboxed; the app hands it the
+//   verified HTML once, when the frame it made says it is ready, and takes nothing else from it.
+
+import type { OwnerScope } from '../../platform/scope.ts';
+import { state } from '../../state/signals.ts';
+import { html, keyed, nothing, ref } from '../../ui/element.ts';
+import type { MessageId, Translator } from '../../ui/i18n.ts';
+import { appIcon } from '../../ui/icons.ts';
+import { messageParts } from '../../ui/message-parts.ts';
+import { labelParts, visible } from '../../ui/visible-text.ts';
+import {
+  GAME_MAX_BYTES,
+  type GameRead,
+  gameMessage,
+  isPlayerReady,
+  PLAYER_SANDBOX,
+  type PlayerPlace,
+  startsByItself,
+} from './game-model.ts';
+
+/** What the Preview shows an HTML file for: its version, and its name and author when known. */
+export interface GameSubject {
+  /** Which file this is (its link and revision): a new one starts afresh. */
+  readonly key: string;
+  readonly game: GameRead;
+  /** The name it was listed under in this tab; none when opened by its link. */
+  readonly name?: string | undefined;
+  /** Its author, rendered as the app shows a person (ui/person-element.ts); none when unknown. */
+  readonly author?: unknown;
+}
+
+export class GamePlayerView {
+  /** Stopped (by the person, a dialog or a hidden frame) or played, for one game; else its default. */
+  #choice = state<{ readonly key: string; readonly run: boolean } | undefined>(undefined);
+  #reduceMotion = state(false);
+  /** The game each frame this view made is to be handed, by frame. */
+  #payloads = new WeakMap<HTMLIFrameElement, { readonly html: string; readonly title: string }>();
+  /** Player windows already handed their game: exactly one hand-off each. */
+  #handed = new WeakSet<object>();
+  /** The frames on screen now, with what watches their size. */
+  #frames = new Map<HTMLIFrameElement, ResizeObserver>();
+  /** The game running at the last render, if any. Not a signal: read only by event handlers. */
+  #running: string | undefined;
+  /** The person pressed Tab and focus hasn't moved since: focus entering a game is theirs. */
+  #tabbing = false;
+  /** What had focus on the page before it last moved: where a taken focus goes back to. */
+  #lastFocus: HTMLElement | undefined;
+
+  /** Follows reduced motion, the player's messages and dialogs opening, until `scope` ends. */
+  start(scope: OwnerScope): void {
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    this.#reduceMotion.set(motion.matches);
+    motion.addEventListener('change', () => this.#reduceMotion.set(motion.matches), {
+      signal: scope.signal,
+    });
+    addEventListener('message', (event) => this.#onMessage(event), { signal: scope.signal });
+    // A game never takes focus by itself: only the person's Tab or click moves it in (see
+    // #frameFocus). Chromium lets a cross-origin frame's own window.focus() take it.
+    const keys = { capture: true, signal: scope.signal } as const;
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        this.#tabbing = event.key === 'Tab';
+      },
+      keys,
+    );
+    document.addEventListener(
+      'pointerdown',
+      () => {
+        this.#tabbing = false;
+      },
+      keys,
+    );
+    // Focus moving into a frame blurs this window (no focus event reaches the frame's element in
+    // every engine): then the frame is the page's active element.
+    const entered = () => {
+      const theirs = this.#tabbing;
+      this.#tabbing = false;
+      // Read once focus has landed: Firefox moves the active element after these events.
+      setTimeout(() => {
+        const into = document.activeElement;
+        if (into instanceof HTMLIFrameElement && this.#frames.has(into)) {
+          this.#frameFocus(into, theirs);
+        }
+      });
+    };
+    addEventListener('blur', entered, { signal: scope.signal });
+    document.addEventListener(
+      'focusin',
+      (event) => {
+        if (event.target instanceof HTMLIFrameElement) entered();
+      },
+      keys,
+    );
+    document.addEventListener(
+      'focusout',
+      (event) => {
+        const left = event.target;
+        if (left instanceof HTMLElement && !(left instanceof HTMLIFrameElement)) {
+          this.#lastFocus = left;
+        }
+      },
+      keys,
+    );
+    // Before any dialog or drawer opens (its own wa-show, at capture, ahead of the dialog), and as
+    // a backstop any rendered already open: nothing a game draws sits beside a dialog.
+    document.addEventListener(
+      'wa-show',
+      (event) => {
+        const name = (event.composedPath()[0] as Element | undefined)?.localName;
+        if (name === 'wa-dialog' || name === 'wa-drawer') this.#stopRunning();
+      },
+      { capture: true, signal: scope.signal },
+    );
+    const opened = new MutationObserver(() => {
+      if (this.#running === undefined) return;
+      if (document.querySelector('wa-dialog[open], wa-drawer[open]')) this.#stopRunning();
+    });
+    opened.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['open'],
+    });
+    scope.defer(() => {
+      opened.disconnect();
+      for (const watch of this.#frames.values()) watch.disconnect();
+      this.#frames.clear();
+    });
+  }
+
+  /** Another file, or the same one read again: its game starts by its own rule again. */
+  reset(): void {
+    this.#choice.set(undefined);
+  }
+
+  #stopRunning(): void {
+    const key = this.#running;
+    if (key !== undefined) this.#choice.set({ key, run: false });
+  }
+
+  /** The player says it is ready: hand it its game, once, if it is a frame this view made. */
+  #onMessage(event: MessageEvent): void {
+    // A sandboxed player has an opaque origin; anything else is not ours.
+    if (event.origin !== 'null' || !isPlayerReady(event.data) || !event.source) return;
+    for (const frame of this.#frames.keys()) {
+      const win = frame.contentWindow;
+      if (!win || win !== event.source) continue;
+      const payload = this.#payloads.get(frame);
+      if (!payload || this.#handed.has(win)) return;
+      this.#handed.add(win);
+      // An opaque origin can only be posted to with '*'; the window is the frame this view made.
+      win.postMessage(gameMessage(payload.html, payload.title), '*');
+      return;
+    }
+  }
+
+  /** Called with the frame once rendered, and with undefined when it goes. */
+  #frameRef(frame: Element | undefined, key: string, payload: { html: string; title: string }) {
+    for (const [known, watch] of this.#frames) {
+      if (known.isConnected) continue;
+      watch.disconnect();
+      this.#frames.delete(known);
+    }
+    if (!(frame instanceof HTMLIFrameElement) || this.#frames.has(frame)) return;
+    this.#payloads.set(frame, payload);
+    // Hidden (another pane tab in front, the pane closed): stopped, never playing unseen.
+    const watch = new ResizeObserver(([entry]) => {
+      const box = entry?.contentRect;
+      if (box && box.width === 0 && box.height === 0 && this.#running === key) {
+        this.#choice.set({ key, run: false });
+      }
+    });
+    watch.observe(frame);
+    this.#frames.set(frame, watch);
+  }
+
+  /**
+   * Focus entered a game's frame. The person's when they pressed Tab, or when the pointer is over
+   * the frame (a click or tap into it); otherwise the game's own script took it, and it goes back
+   * to where it was (or to the page), so the game never takes the keyboard by itself.
+   */
+  #frameFocus(frame: HTMLIFrameElement, tabbed: boolean): void {
+    if (tabbed || frame.matches(':hover')) return;
+    // Back where it was; with nothing focused before, back to the page itself.
+    if (this.#lastFocus?.isConnected) this.#lastFocus.focus({ preventScroll: true });
+    else frame.blur();
+  }
+
+  /** The game's chrome and, while it runs, its frame. */
+  view(subject: GameSubject, place: PlayerPlace, t: Translator['t']) {
+    const { key, game } = subject;
+    if (game.status === 'not-html') return nothing;
+    if (game.status === 'too-large') {
+      this.#running = undefined;
+      return html`<p class="efs-game-refused">
+        ${t('files.game.tooLarge', { size: game.size, max: GAME_MAX_BYTES })}
+      </p>`;
+    }
+    if (place.status !== 'ready') {
+      this.#running = undefined;
+      return html`<p class="efs-game-refused">
+        ${t(
+          place.status === 'none'
+            ? 'files.game.noPlayer'
+            : place.status === 'own-origin'
+              ? 'files.game.ownOrigin'
+              : 'files.game.notAllowed',
+        )}
+      </p>`;
+    }
+    const choice = this.#choice.get();
+    const reduce = this.#reduceMotion.get();
+    const running = choice?.key === key ? choice.run : startsByItself(reduce, false);
+    this.#running = running ? key : undefined;
+    const payload = { html: game.html, title: t('files.game.frameTitle') };
+    // Someone else's text: the name in an isolate with its hidden code points shown, the author as
+    // the app's person element.
+    const parts: Record<string, unknown> = {};
+    if (subject.name !== undefined) {
+      parts.name = html`<bdi translate="no">${visible(labelParts(subject.name), t)}</bdi>`;
+    }
+    if (subject.author !== undefined) parts.author = subject.author;
+    const named = subject.name !== undefined;
+    const line: MessageId = running
+      ? subject.author !== undefined
+        ? named
+          ? 'files.game.runningNamed'
+          : 'files.game.running'
+        : named
+          ? 'files.game.runningNamedAnon'
+          : 'files.game.runningAnon'
+      : reduce && choice?.key !== key
+        ? named
+          ? 'files.game.waitsNamed'
+          : 'files.game.waits'
+        : named
+          ? 'files.game.stoppedNamed'
+          : 'files.game.stopped';
+    return html`<section class="efs-game wa-stack wa-gap-xs" aria-label=${t('files.game.label')}>
+      <div class="efs-game-bar">
+        <p class="efs-game-line">${messageParts(t, line, {}, parts)}</p>
+        <wa-button
+          size="s"
+          class="efs-game-toggle"
+          variant=${running ? 'neutral' : 'brand'}
+          @click=${() => this.#choice.set({ key, run: !running })}
+          ><span slot="start">${appIcon(running ? 'stop' : 'play')}</span>${t(
+            running ? 'files.game.stop' : 'files.game.play',
+          )}</wa-button
+        >
+      </div>
+      ${
+        running
+          ? keyed(
+              key,
+              html`<iframe
+                class="efs-game-frame"
+                sandbox=${PLAYER_SANDBOX}
+                src=${place.url}
+                title=${payload.title}
+                referrerpolicy="no-referrer"
+                ${ref((el) => this.#frameRef(el, key, payload))}
+              ></iframe>`,
+            )
+          : nothing
+      }
+      <p class="efs-quiet efs-game-keys">${t('files.game.keys')}</p>
+    </section>`;
+  }
+}

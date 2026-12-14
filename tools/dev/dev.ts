@@ -38,6 +38,7 @@ import {
 } from './arcade.ts';
 import { localCountChainId, startLocalCountChain } from './count-chain.ts';
 import { type DemoLinks, seedDemo } from './demo.ts';
+import { type GameLinks, gamesText, seedGames } from './games.ts';
 import {
   type HumanodeLinks,
   humanodeNetwork,
@@ -188,12 +189,19 @@ function devConfig(
   label = `Local dev chain ${chainId}`,
   /** --ipfs-gateway: the dev network's IPFS gateways, replacing the client's defaults. */
   ipfsGateways: readonly string[] = [],
+  /**
+   * The HTML game player's origin: this same dev server under its other loopback name (the app is
+   * served as 127.0.0.1, the player as localhost), so a game never runs at the app's address
+   * (docs/design/game-player.md). No second server.
+   */
+  playerOrigin?: string,
 ): { readonly config: unknown; readonly label: string } {
   return {
     label,
     config: {
       schema: 'efs-config/1',
       defaultNetwork: NETWORK_ID,
+      ...(playerOrigin ? { delivery: { playerOrigin } } : {}),
       // --count-chain: where the poll is counted, a second local chain standing in for Humanode
       // mainnet. Its id is a dev one (count-chain.ts), never 5234: a browser wallet asked to switch
       // to 5234 would go to the real Humanode. Its name comes from this label.
@@ -239,6 +247,8 @@ async function start(
   demo: 'none' | 'demo' | 'arcade' | 'humanode' = 'none',
   names: ArcadeNames = DEFAULT_NAMES,
   twoChains = false,
+  /** --games: two HTML games in /Games/ for the game player (games.ts). */
+  games = false,
 ): Promise<void> {
   // Checked before anything starts: a bad --ipfs-gateway starts nothing.
   const ipfsGateways = ipfsGatewaysFrom(process.argv.slice(2), process.env);
@@ -321,6 +331,7 @@ async function start(
     // count chain's "Humanode (Local)", so the two local chains are never confused.
     demo === 'humanode' ? HUMANODE_FILES_LABEL : undefined,
     ipfsGateways,
+    `http://localhost:${id.uiPort}`,
   );
   const files = new Map<string, string>([
     [SIMULATED_FLAGS_MODULE, simulatedFlagsModule([])],
@@ -406,6 +417,7 @@ async function start(
 
   let links: DemoLinks | undefined;
   let arcade: ArcadeLinks | undefined;
+  let gameLinks: GameLinks | undefined;
   let humanode: HumanodeLinks | undefined;
   if (demo === 'humanode') {
     console.log(
@@ -493,6 +505,20 @@ async function start(
     }
   }
 
+  if (games) {
+    console.log('Seeding two HTML games: Snake and the sandbox probe…');
+    try {
+      gameLinks = await seedGames(chain, (l) => `${uiUrl}#${id.chainId}/${l}`);
+    } catch (error) {
+      console.error(
+        'The games could not be seeded:',
+        error instanceof Error ? error.message : error,
+      );
+      process.exitCode = 1;
+      await shutdown();
+    }
+  }
+
   const readme = chain.seed.files.find((f) => f.name === 'readme.txt');
   const fileLink = readme
     ? `${uiUrl}#${id.chainId}/${link({ kind: 'object', subject: readme.subjectId })}`
@@ -532,6 +558,7 @@ clear it for this network (MetaMask: Settings > Advanced > Clear activity tab da
 pnpm dev:status | pnpm dev:stop | pnpm dev:reset    Ctrl-C stops both.`);
   if (links) console.log(demoText(uiUrl, links));
   if (arcade) console.log(arcadeText(arcade, names));
+  if (gameLinks) console.log(gamesText(gameLinks));
   if (humanode) console.log(humanodeText(humanode, uiUrl));
   if (humanode && countChain)
     console.log(`
@@ -646,6 +673,7 @@ const commands: Record<string, () => Promise<unknown>> = {
             : 'none',
       arcadeNames(),
       process.argv.includes('--count-chain'),
+      process.argv.includes('--games'),
     ),
   status,
   stop,

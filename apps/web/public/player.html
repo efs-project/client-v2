@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>EFS game player</title>
+<style>html,body{margin:0;block-size:100%;overflow:hidden;background:#000}iframe{display:block;border:0;inline-size:100%;block-size:100%}</style>
+</head>
+<body>
+<script>
+// The EFS game player (docs/design/game-player.md). The app frames this page from its configured
+// player origin, never its own, sandboxed (allow-scripts allow-pointer-lock, so this page's origin
+// is opaque), and hands it one game's VERIFIED HTML. This script never evaluates what it is given:
+// it only writes it into a nested sandboxed srcdoc frame, which inherits this page's policy above
+// (no network, no frames, no forms, no base URL; 'unsafe-eval' grants nothing inline script doesn't
+// already have in an opaque, network-less document, and some packed games need it).
+(() => {
+  'use strict';
+  // Only ever sandboxed and framed. A page on any site could frame this one with no sandbox, from
+  // the player's own address, and hand it HTML that would then run as that address, with its
+  // storage and any wallet permission given to it. A meta policy can't carry frame-ancestors or
+  // sandbox, so this page checks for itself: an opaque origin (sandboxed, with no
+  // same-origin permission) and a parent. Otherwise it does nothing: no hand-off, no ready, no writes.
+  if (self.origin !== 'null' || window.parent === window) return;
+  let taken = false;
+  addEventListener('message', (event) => {
+    // Exactly one hand-off, and only from the page that framed this one: never from the game.
+    if (taken || event.source !== parent) return;
+    const data = event.data;
+    if (
+      !data ||
+      data.type !== 'efs-game' ||
+      typeof data.html !== 'string' ||
+      typeof data.title !== 'string'
+    )
+      return;
+    taken = true;
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.title = data.title;
+    frame.srcdoc = data.html;
+    document.body.replaceChildren(frame);
+  });
+  parent.postMessage({ type: 'efs-player-ready' }, '*');
+})();
+</script>
+</body>
+</html>

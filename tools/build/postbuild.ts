@@ -4,6 +4,7 @@ import { checkBootProbe } from './boot-probe.ts';
 import { checkGraph, crossCheckSourceMaps } from './check-graph.ts';
 import { writeLicenses } from './licenses.ts';
 import { DIST, EVIDENCE } from './paths.ts';
+import { checkPlayer } from './player.ts';
 import { writeReleaseManifest } from './release-manifest.ts';
 import { scanLeaks } from './scan-leaks.ts';
 import { moveSourceMaps } from './source-maps.ts';
@@ -16,6 +17,7 @@ function fail(step: string, errors: string[]): void {
 
 fail('source-map cross-check', crossCheckSourceMaps());
 fail('classic boot probe', checkBootProbe(readFileSync(`${DIST}boot-probe.js`, 'utf8')));
+fail('game player page', checkPlayer(readFileSync(`${DIST}player.html`, 'utf8')));
 
 // Source maps are release evidence, not deployed files.
 moveSourceMaps(DIST, EVIDENCE);

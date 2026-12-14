@@ -1,0 +1,129 @@
+// The HTML game player's rules, free of Lit and the DOM so they run in unit tests
+// (docs/design/game-player.md). The Preview renders what these decide.
+//
+// The rules this file keeps:
+// - Only VERIFIED bytes that are an HTML document, within GAME_MAX_BYTES, ever become a game.
+// - A game runs only in the player page framed from the configured player origin, which is never
+//   this page's own: game code never runs in a document at the app's address.
+// - The app takes exactly one kind of message from the player (ready), only from the frame it made.
+
+/**
+ * The most bytes a game may have. Why this much: the Preview already reads up to 1 MiB by itself
+ * (PREVIEW_MAX_BYTES; a larger file waits for "Load it" and then plays), the largest catalog game
+ * is 199,630 bytes, and starting one costs the document about three times over (the verified bytes,
+ * the decoded text, and the copy handed to the player and parsed there) all at once. Raisable: a
+ * larger game needs only this number changed.
+ */
+export const GAME_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The sandbox of both frames: the player's (from the app) and the game's (from the player, which
+ * cannot loosen it). Scripts, and pointer lock for mouse-look games (Dante). Never same-origin,
+ * top navigation, popups, forms, modals or downloads.
+ */
+export const PLAYER_SANDBOX = 'allow-scripts allow-pointer-lock';
+
+/** The player page, beside index.html in the build (apps/web/public/player.html). */
+export const PLAYER_FILE = 'player.html';
+
+/** Where the player is framed from, or why it can't be. */
+export type PlayerPlace =
+  | { readonly status: 'ready'; readonly origin: string; readonly url: string }
+  /** No `delivery.playerOrigin` in efs.config.json. */
+  | { readonly status: 'none' }
+  /** The configured origin is this page's own: a game would run at the app's address. */
+  | { readonly status: 'own-origin' }
+  /** This page's own policy (its meta CSP) doesn't name the origin in frame-src. */
+  | { readonly status: 'not-allowed'; readonly origin: string };
+
+/**
+ * Where the player is: the configured origin with this page's own path (the same build, served
+ * under another name), never this page's origin. `policy` is the page's meta CSP, when it has one:
+ * a policy that doesn't name the origin in frame-src would block the frame, so that is said
+ * instead of a blank frame.
+ */
+export function playerPlace(
+  configured: string | undefined,
+  page: { readonly origin: string; readonly baseUri: string; readonly policy?: string | undefined },
+): PlayerPlace {
+  if (configured === undefined) return { status: 'none' };
+  if (configured === page.origin) return { status: 'own-origin' };
+  if (page.policy !== undefined) {
+    const frameSrc = page.policy
+      .split(';')
+      .map((d) => d.trim().split(/\s+/))
+      .find(([name]) => name === 'frame-src');
+    if (!frameSrc?.slice(1).includes(configured))
+      return { status: 'not-allowed', origin: configured };
+  }
+  const path = new URL(PLAYER_FILE, page.baseUri).pathname;
+  return { status: 'ready', origin: configured, url: `${configured}${path}` };
+}
+
+/** What verified bytes are as a game. */
+export type GameRead =
+  | { readonly status: 'game'; readonly html: string }
+  /** Not an HTML document (or declared as something else): shown as text, never run. */
+  | { readonly status: 'not-html' }
+  | { readonly status: 'too-large'; readonly size: number };
+
+/**
+ * Whether `text` is an HTML document: after any whitespace and comments, a doctype for html or an
+ * <html> tag. A fragment, text that merely contains markup, or XML/SVG is not.
+ */
+export function isHtmlDocument(text: string): boolean {
+  let rest = text.replace(/^﻿/, '');
+  for (;;) {
+    rest = rest.trimStart();
+    if (!rest.startsWith('<!--')) break;
+    const end = rest.indexOf('-->', 4);
+    if (end < 0) return false;
+    rest = rest.slice(end + 3);
+  }
+  return /^<!doctype\s+html(\s|>)/i.test(rest) || /^<html(\s|>|\/)/i.test(rest);
+}
+
+/**
+ * The game in a file's bytes. Only VERIFIED bytes come here (the caller passes nothing else). The
+ * file's declared type, a hint, can stop a game (anything but text/html) but never make one: the
+ * bytes themselves must be an HTML document, in UTF-8.
+ */
+export function gameOf(bytes: Uint8Array, declared?: string): GameRead {
+  const type = declared?.split(';')[0]?.trim().toLowerCase();
+  if (type !== undefined && type !== '' && type !== 'text/html') return { status: 'not-html' };
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return { status: 'not-html' };
+  }
+  if (!isHtmlDocument(text)) return { status: 'not-html' };
+  if (bytes.length > GAME_MAX_BYTES) return { status: 'too-large', size: bytes.length };
+  return { status: 'game', html: text };
+}
+
+/** The one message the app takes from the player: it is ready for its game. */
+export function isPlayerReady(data: unknown): boolean {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    (data as { type?: unknown }).type === 'efs-player-ready'
+  );
+}
+
+/** The one message the app sends the player: the game, and the name its frame is given. */
+export function gameMessage(
+  html: string,
+  title: string,
+): { type: 'efs-game'; html: string; title: string } {
+  return { type: 'efs-game', html, title };
+}
+
+/**
+ * Whether a game starts by itself when its Preview opens (James, 2026-12-14: "Should just run when
+ * you open Preview"). Not when the system asks for reduced motion: no catalog game honours that
+ * setting itself, so it waits for Play. A Stop (the person's, or before a dialog) holds until Play.
+ */
+export function startsByItself(reduceMotion: boolean, stopped: boolean): boolean {
+  return !reduceMotion && !stopped;
+}

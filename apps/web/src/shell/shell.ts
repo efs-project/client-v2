@@ -896,6 +896,10 @@ export class EfsShell extends EfsElement {
         return config.status === 'OK' ? config.config.home : undefined;
       }),
       countNetworks: this.#countNetworks,
+      playerOrigin: computed(() => {
+        const config = this.os.config.get();
+        return config.status === 'OK' ? config.config.delivery?.playerOrigin : undefined;
+      }),
       navigate: (rest, options) => this.#go(formatRoute(app.id, rest), options?.replace),
       openLink: (link, options) => {
         const realm = this.#realm.get();

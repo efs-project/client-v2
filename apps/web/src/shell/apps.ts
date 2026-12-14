@@ -331,6 +331,12 @@ export interface AppHost {
    * `countNetworks`), each with the person's RPC list in effect (Settings).
    */
   readonly countNetworks?: ReadonlySignal<readonly EffectiveCountNetwork[]>;
+  /**
+   * The origin the HTML game player is framed from (efs.config.json `delivery.playerOrigin`), as
+   * configured; undefined when none is. The Preview checks it is not this page's own
+   * (apps/files/game-model.ts playerPlace).
+   */
+  readonly playerOrigin?: ReadonlySignal<string | undefined>;
   /** Goes to an app route `#/<app>/<rest>`. */
   navigate(rest: string, options?: { readonly replace?: boolean }): void;
   /** Goes to a link (from the SDK's link()) in the current realm, or the default realm. */

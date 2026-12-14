@@ -13,6 +13,7 @@
       "!apps/web/src/ui/wa/icon-ids.ts",
       "!apps/web/public/icons",
       "!tests/e2e/transcripts",
+      "!tests/e2e/fixtures/games",
       "!tools/seed/content/humanode-gallery/third-party",
       "!tools/seed/content/starter-shelf",
       "!tools/seed/content/starter-games",

@@ -20,6 +20,7 @@
     "dev": "node tools/dev/dev.ts start",
     "demo": "node tools/dev/dev.ts start --demo",
     "demo:arcade": "node tools/dev/dev.ts start --arcade",
+    "demo:games": "node tools/dev/dev.ts start --demo --games",
     "demo:humanode": "node tools/dev/dev.ts start --humanode",
     "demo:humanode:two-chains": "node tools/dev/dev.ts start --humanode --count-chain",
     "seed:network": "node tools/seed/seed.ts",
