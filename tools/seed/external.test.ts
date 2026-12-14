@@ -87,6 +87,13 @@ describe('an external step is read back before anything is sent (no way to skip 
     await expect(run).rejects.toThrow(/pic: UNAVAILABLE/);
   });
 
+  it("says what each location answered (the SDK's attempts): a 429 is named, not just UNAVAILABLE", async () => {
+    const { readBack } = through(() => new Response('slow down', { status: 429 }));
+    await expect(checkExternals(seed.steps, [GATEWAY], readBack)).rejects.toThrow(
+      new RegExp(`pic: UNAVAILABLE.*\\[${GATEWAY}: FAILED \\(HTTP 429\\)\\]`),
+    );
+  });
+
   it('stops before reading anything when the run has no gateway', async () => {
     const readBack = vi.fn();
     await expect(checkExternals(seed.steps, [], readBack)).rejects.toThrow(
