@@ -211,12 +211,15 @@ export class GamePlayerView {
     // The person pressed Play: once the player has loaded, the keyboard goes to the file (the
     // player passes focus on to it), as on any page they opened. Never for the start on open.
     if (this.#played === key) {
-      this.#played = undefined;
-      this.#playFocus.allow(frame);
+      // Taken by the first frame for this file that loads while the Play still stands: a frame
+      // rendered and replaced before loading doesn't use it up.
       frame.addEventListener(
         'load',
         () => {
-          if (this.#playFocus.allows(frame)) frame.focus();
+          if (this.#played !== key || !frame.isConnected) return;
+          this.#played = undefined;
+          this.#playFocus.allow(frame);
+          frame.focus();
         },
         { once: true },
       );
