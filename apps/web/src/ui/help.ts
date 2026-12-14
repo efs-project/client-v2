@@ -33,6 +33,23 @@ export function help(
 }
 
 /**
+ * A help whose button is a thing on the page itself (a poll's gate mark): `face` is the button's
+ * content, and carries its accessible name (visible words, or hidden text beside them).
+ */
+export function helpFace(
+  id: string,
+  face: unknown,
+  content: unknown,
+  placement?: HelpPlacement,
+): TemplateResult {
+  return html`<wa-button id=${id} size="s" appearance="plain" class="efs-help efs-help-face"
+      >${face}</wa-button
+    ><wa-popover for=${id} placement=${placement ?? nothing} class="efs-help-popover"
+      ><div class="efs-help-body">${content}</div></wa-popover
+    >`;
+}
+
+/**
  * The same help, for a caller whose button already has its whole name in the catalog (the HTML
  * file player's "About running files"): `name` is the button's accessible name as given.
  */
