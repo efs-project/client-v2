@@ -210,6 +210,7 @@
   "files.version.intro": "{$picked} becomes the new version of {$name}: the same name and place, with new content.",
   "files.version.review": "Saves a new version of {$name}.",
   "files.version.audienceAbout": "who sees it",
+  "files.version.ownFact": "Saves as your own version; theirs stays as it is.",
   "files.version.othersFile": "This is {$author}'s file. Your new version is your own: it appears to anyone whose lens includes you, and {$author}'s version stays as it is.",
   "files.version.linkReview": "Links a new version of {$name} to the copy stored at:",
   "files.version.notVisible": "Your new version will be saved, but this view shows another version of this file first.",
