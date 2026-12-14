@@ -38,9 +38,8 @@ function setup({ sharedGateway = false, locks = true } = {}) {
     resume: async () => sent.push('resume'),
   }));
   const journals: { crossContext: boolean }[] = [];
-  const session = createWriterSession(reader, wallet, net, {
-    loadActions: async () => ({ createWriter }) as never,
-    loadJournal: async () =>
+  const loadJournal = vi.fn(
+    async () =>
       ({
         indexedDbJournal: () => {
           const j = { name: 'journal', crossContext: locks, close: () => {} };
@@ -48,20 +47,36 @@ function setup({ sharedGateway = false, locks = true } = {}) {
           return j;
         },
       }) as never,
+  );
+  const session = createWriterSession(reader, wallet, net, {
+    loadActions: async () => ({ createWriter }) as never,
+    loadJournal,
     sharedGateway,
   });
-  return { reader, wallet, net, session, createWriter, sent, journals };
+  return { reader, wallet, net, session, createWriter, sent, journals, loadJournal };
 }
 
 describe('createWriterSession', () => {
-  it("says the journal's crossContext as soon as its module loads, never on a shared gateway", async () => {
-    const shared = setup();
-    const none = setup({ locks: false });
+  it("knows crossContext only from the first writer's own journal: none before, none on a shared gateway", async () => {
+    for (const locks of [true, false]) {
+      const one = setup({ locks });
+      // Boot, a verified session, a connected wallet: no journal is made, nothing is known.
+      one.reader.set(verified);
+      one.wallet.set(connected(31337));
+      await Promise.resolve();
+      expect(one.loadJournal).not.toHaveBeenCalled();
+      expect(one.session.crossContext.get()).toBeUndefined();
+      // The first writer (a save prepared) makes the journal, and the session says what it says.
+      await one.session.writer();
+      expect(one.journals).toHaveLength(1);
+      expect(one.session.crossContext.get()).toBe(locks);
+    }
     const gateway = setup({ sharedGateway: true });
-    await vi.waitFor(() => expect(shared.session.crossContext.get()).toBe(true));
-    await vi.waitFor(() => expect(none.session.crossContext.get()).toBe(false));
+    gateway.reader.set(verified);
+    gateway.wallet.set(connected(31337));
+    expect(await gateway.session.writer()).toBeUndefined();
+    expect(gateway.loadJournal).not.toHaveBeenCalled();
     expect(gateway.session.crossContext.get()).toBeUndefined();
-    expect(gateway.journals).toEqual([]);
   });
 
   it('every writer it hands out refuses to send unless its own journal is crossContext', async () => {
