@@ -16,6 +16,7 @@ import { authorLabel, authorWho } from '../apps/files/who.ts';
 import type { AccountNames } from '../platform/account-names.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../ui/element.ts';
+import { help } from '../ui/help.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { person } from '../ui/person-element.ts';
@@ -414,15 +415,25 @@ export class EfsLensControl extends EfsElement {
               })}</span
             >
             <strong class="efs-lens-you-mark">${t('lens.control.you')}</strong>
-            <p class="efs-quiet efs-lens-fixed-hint">
-              ${t('lens.editor.youFirst')}${also ? html` ${t('lens.editor.youAlsoSaved')}` : nothing}
-            </p>
+            ${help(
+              t,
+              'efs-help-lens-you',
+              t('lens.editor.youAbout'),
+              html`<p class="efs-lens-fixed-hint">
+                ${t('lens.editor.youFirst')}${also ? html` ${t('lens.editor.youAlsoSaved')}` : nothing}
+              </p>`,
+            )}
           </li>`
         : nothing
     }<li class="efs-lens-fixed efs-lens-owner-row">
         <span class="efs-lens-fixed-icon" aria-hidden="true">${appIcon('folder')}</span>
         <span class="efs-lens-fixed-what">${t('lens.editor.ownerRow')}</span>
-        <p class="efs-quiet efs-lens-fixed-hint">${t('lens.editor.ownerHint')}</p>
+        ${help(
+          t,
+          'efs-help-lens-owner',
+          t('lens.editor.ownerRow'),
+          html`<p class="efs-lens-fixed-hint">${t('lens.editor.ownerHint')}</p>`,
+        )}
       </li>`;
   }
 
@@ -546,21 +557,30 @@ export class EfsLensControl extends EfsElement {
             </wa-callout>`
           : nothing
       }
-      <p class="efs-lens-rule"><strong>${t('lens.editor.rule')}</strong> ${t('lens.editor.intro')}</p>
-      <div class="wa-stack wa-gap-3xs efs-lens-order">
-        <p id="efs-lens-order-title">${t('lens.editor.order.title')}</p>
-        <ol aria-labelledby="efs-lens-order-title">
-          <li class="efs-lens-you">
-            ${
-              you !== undefined
-                ? tRich(t, 'lens.editor.order.you', { name: labelParts(this.#name(you)) })
-                : t('lens.editor.order.youOff')
-            }
-          </li>
-          <li>${t('lens.editor.order.owner')}</li>
-          <li>${t(draft.list.length === 0 ? 'lens.editor.order.listEmpty' : 'lens.editor.order.list')}</li>
-          <li>${t('lens.editor.order.everyone')}</li>
-        </ol>
+      <!-- The list below is the UI; how it is read is behind the rule's help (James, 2026-12-14). -->
+      <div class="efs-with-help efs-review-line">
+        <p class="efs-lens-rule"><strong>${t('lens.editor.rule')}</strong></p>
+        ${help(
+          t,
+          'efs-help-lens-order',
+          t('lens.editor.orderAbout'),
+          html`<p>${t('lens.editor.intro')}</p>
+            <div class="wa-stack wa-gap-3xs efs-lens-order">
+              <p id="efs-lens-order-title">${t('lens.editor.order.title')}</p>
+              <ol aria-labelledby="efs-lens-order-title">
+                <li class="efs-lens-you">
+                  ${
+                    you !== undefined
+                      ? tRich(t, 'lens.editor.order.you', { name: labelParts(this.#name(you)) })
+                      : t('lens.editor.order.youOff')
+                  }
+                </li>
+                <li>${t('lens.editor.order.owner')}</li>
+                <li>${t(draft.list.length === 0 ? 'lens.editor.order.listEmpty' : 'lens.editor.order.list')}</li>
+                <li>${t('lens.editor.order.everyone')}</li>
+              </ol>
+            </div>`,
+        )}
       </div>
       <p class="efs-quiet efs-lens-source">${t(sourceLine)}${
         this.model.tabOnly() ? html` ${t('lens.editor.tabOnly')}` : nothing

@@ -1453,6 +1453,8 @@
   "lens.editor.title": "Whose view you see",
   "lens.editor.rule": "First in the list wins when two accounts disagree.",
   "lens.editor.intro": "Names, joins, hides and files come from these accounts, in this order.",
+  "lens.editor.orderAbout": "who is read, in order",
+  "lens.editor.youAbout": "why you come first",
   "lens.editor.order.title": "Who is read, in this order:",
   "lens.editor.order.you": "You ({$name}), while you're connected.",
   "lens.editor.order.youOff": "You, once you connect a wallet.",
