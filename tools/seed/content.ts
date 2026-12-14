@@ -32,11 +32,11 @@
 //   extends   optional: another content folder beside this one (its name only); its curators and
 //             steps come first, its text files read from its own folder. One level only.
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
-// (default text/markdown; also text/plain, image/svg+xml, application/json, text/css, and one
-// binary type, image/png). Only Markdown may say {{a}} or {{b}} for a curator's name; any other
-// type is published byte for byte, an SVG with a script, an event handler or a reference outside
-// itself is refused, and a PNG must start with the PNG signature. A PNG step's `text` holds its
-// bytes in base64 (contentBytes gives the bytes back).
+// (default text/markdown; also text/plain, image/svg+xml, application/json, text/css, and two
+// binary types, image/png and image/jpeg). Only Markdown may say {{a}} or {{b}} for a curator's
+// name; any other type is published byte for byte, an SVG with a script, an event handler or a
+// reference outside itself is refused, and a PNG or JPEG must start with its format's signature.
+// A binary step's `text` holds its bytes in base64 (contentBytes gives the bytes back).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, normalize, sep } from 'node:path';
@@ -60,8 +60,14 @@ export const TEXT_TYPES: readonly string[] = [
   'text/css',
 ];
 /** The binary media types a step may name (read as bytes, carried as base64 in the step). */
-export const BINARY_TYPES: readonly string[] = ['image/png'];
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+export const BINARY_TYPES: readonly string[] = ['image/png', 'image/jpeg'];
+/** The bytes each binary type must start with (what the client's media sniffing reads). */
+const SIGNATURES: Readonly<
+  Record<string, { readonly bytes: readonly number[]; readonly name: string }>
+> = {
+  'image/png': { bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], name: 'PNG' },
+  'image/jpeg': { bytes: [0xff, 0xd8, 0xff], name: 'JPEG' },
+};
 
 /** The bytes a file or edit step publishes: UTF-8 text, or a binary type's base64 decoded. */
 export function contentBytes(step: {
@@ -326,8 +332,9 @@ export function parseSeed(
       const raw = read(file, step, true);
       const bytes = contentBytes({ text: raw, mediaType });
       if (bytes.length > MAX_TEXT) fail(`${where} (${file})`, `over ${MAX_TEXT} bytes`);
-      if (!PNG_SIGNATURE.every((b, i) => bytes[i] === b))
-        fail(`${where} (${file})`, 'not a PNG (no PNG signature)');
+      const sig = SIGNATURES[mediaType];
+      if (!sig || !sig.bytes.every((b, i) => bytes[i] === b))
+        fail(`${where} (${file})`, `not a ${sig?.name} (no ${sig?.name} signature)`);
       return raw;
     }
     const raw = read(file, step);

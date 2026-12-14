@@ -15,6 +15,7 @@ const TEXTS: Record<string, string> = {
     'base64',
   ),
   'fake.png': Buffer.from('not a png').toString('base64'),
+  'p.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]).toString('base64'),
   'big.png': Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     Buffer.alloc(16 * 1024),
@@ -194,6 +195,20 @@ describe('media types', () => {
     expect([...contentBytes({ text: 'é', mediaType: 'text/plain' })]).toEqual([0xc3, 0xa9]);
     expect(() => parseSeed(doc([folder, { ...png, text: 'fake.png' }]), read)).toThrow(/not a PNG/);
     expect(() => parseSeed(doc([folder, { ...png, text: 'big.png' }]), read)).toThrow(/over 16384/);
+  });
+
+  it('publishes a JPEG byte for byte, and refuses one without the JPEG signature (a PNG included)', () => {
+    const jpg = { ...file, id: 'j', name: 'j.jpg', text: 'p.jpg', mediaType: 'image/jpeg' };
+    const s = parseSeed(doc([folder, jpg]), read);
+    const step = s.steps[1] as { text: string; mediaType: string };
+    expect([...contentBytes(step)]).toEqual([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
+    expect(() => parseSeed(doc([folder, { ...jpg, text: 'fake.png' }]), read)).toThrow(
+      /not a JPEG/,
+    );
+    expect(() => parseSeed(doc([folder, { ...jpg, text: 'p.png' }]), read)).toThrow(/not a JPEG/);
+    // And a JPEG declared as a PNG is refused the other way.
+    const png = { ...jpg, id: 'p', name: 'p.png', mediaType: 'image/png' };
+    expect(() => parseSeed(doc([folder, png]), read)).toThrow(/not a PNG/);
   });
 
   it('refuses an SVG that could run or load anything', () => {
