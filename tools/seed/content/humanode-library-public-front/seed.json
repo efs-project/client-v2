@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "LOCAL DEMO ONLY (tools/dev/dev.ts --public-front-pages). The rehearsal pack (../humanode-library-rehearsal) step for step, except its front-page poll: the three front pages the public library offers (explore-humanode.md, a-more-human-internet.md, build-this-with-us.md, the PM's text, byte for byte) at /humanode/front-pages/ in place of the rehearsal's two, and wiki.poll.json choosing between them, Editor B voting for build-this-with-us.md (the page standing on the public chain). The choices' labels and order live only in the wiki-poll step; vote-wiki-b's choice is an index into them. The rehearsal pack, which the recorded e2e transcripts read, is unchanged; a unit test keeps the two packs equal everywhere else.",
+  "about": "LOCAL DEMO ONLY (tools/dev/dev.ts --public-front-pages). The rehearsal pack (../humanode-library-rehearsal) step for step, except its front-page poll: the three front pages the public library offers (explore-humanode.md, a-more-human-internet.md, build-this-with-us.md, the PM's text, byte for byte) in /humanode/ itself beside the cards (the rehearsal's two stay out; its empty front-pages path step stays, for the demo's simulated system flags), and wiki.poll.json choosing between them, Editor B voting for build-this-with-us.md (the page standing on the public chain). The choices' labels and order live only in the wiki-poll step; vote-wiki-b's choice is an index into them. The rehearsal pack, which the recorded e2e transcripts read, is unchanged; a unit test keeps the two packs equal everywhere else.",
   "extends": "humanode-library",
   "steps": [
     {
@@ -80,7 +80,7 @@
       "id": "front-explore-humanode",
       "by": "a",
       "do": "file",
-      "in": "front-pages",
+      "in": "projects",
       "name": "explore-humanode.md",
       "text": "explore-humanode.md"
     },
@@ -88,7 +88,7 @@
       "id": "front-a-more-human-internet",
       "by": "a",
       "do": "file",
-      "in": "front-pages",
+      "in": "projects",
       "name": "a-more-human-internet.md",
       "text": "a-more-human-internet.md"
     },
@@ -96,7 +96,7 @@
       "id": "front-build-this-with-us",
       "by": "a",
       "do": "file",
-      "in": "front-pages",
+      "in": "projects",
       "name": "build-this-with-us.md",
       "text": "build-this-with-us.md"
     },
@@ -106,18 +106,18 @@
       "do": "poll",
       "in": "projects",
       "name": "wiki.poll.json",
-      "question": "Which page should greet visitors to the library?",
+      "question": "What should people see when visiting our community?",
       "choices": [
         {
-          "label": "Explore Humanode",
+          "label": "Explore Humanode — Discover the ecosystem, its projects and its people.",
           "target": "front-explore-humanode"
         },
         {
-          "label": "A more human internet",
+          "label": "A More Human Internet — Share the vision of an internet governed by people.",
           "target": "front-a-more-human-internet"
         },
         {
-          "label": "Build this with us",
+          "label": "Build This With Us — Invite visitors to become contributors.",
           "target": "front-build-this-with-us"
         }
       ],
