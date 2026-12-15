@@ -312,3 +312,49 @@ test('bundling steps into one approval is on by default; turning it off is saved
   await openSettings(page);
   await expect(page.locator('wa-switch.efs-bundle-steps')).not.toHaveAttribute('checked');
 });
+
+test('a click on the page closes Settings without reaching the page; Escape closes it too; focus returns to the Settings button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('./');
+  await booted(page);
+  const drawer = page.locator('wa-drawer.efs-settings');
+  const button = page.getByRole('button', { name: 'Settings', exact: true });
+  // Every click the document sees, by whether the drawer (or something in it) was its target.
+  await page.evaluate(() => {
+    const seen: boolean[] = [];
+    (window as unknown as { __efsClicks: boolean[] }).__efsClicks = seen;
+    document.addEventListener(
+      'click',
+      (event) =>
+        seen.push(
+          event.target instanceof Element &&
+            event.target.closest('wa-drawer.efs-settings') !== null,
+        ),
+      true,
+    );
+  });
+  const at = page.url();
+
+  await openSettings(page);
+  await expect(drawer).toHaveJSProperty('open', true);
+  // Far from the drawer (it is at the inline end): the page's own content is under the pointer.
+  await page.mouse.click(120, 400);
+  await expect(drawer).toHaveJSProperty('open', false);
+  await expect(button).toBeFocused();
+  expect(page.url()).toBe(at);
+  const clicks = await page.evaluate(
+    () => (window as unknown as { __efsClicks: boolean[] }).__efsClicks,
+  );
+  // The opening click on the Settings button is the one click outside the drawer; the click on
+  // the page landed on the drawer's own backdrop, never on what was under the pointer.
+  expect(clicks.filter((inDrawer) => !inDrawer)).toHaveLength(1);
+  expect(clicks.filter((inDrawer) => inDrawer).length).toBeGreaterThan(0);
+
+  await openSettings(page);
+  await expect(drawer).toHaveJSProperty('open', true);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveJSProperty('open', false);
+  await expect(button).toBeFocused();
+});
