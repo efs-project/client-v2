@@ -745,6 +745,7 @@
   "files.preview.carrier.web": "⟦Ŵéƀ·⟧",
   "files.preview.carrier.other": "⟦Éļšéŵĥéŕé···⟧",
   "files.preview.facts": "⟦Áƀóúţ ţĥéšé ƀýţéš······⟧",
+  "files.preview.outside": "⟦Ɓý šóɱéóñé óúţšíðé ýóúŕ ṽíéŵ·········⟧",
   "files.preview.fingerprint": "⟦Ƒíñĝéŕþŕíñţ (ŠĤÁ-256)·······⟧",
   "files.preview.fingerprintShortened": "{$start}⟦ ţó ··⟧{$end}⟦, šĥóŕţéñéð. Çóþý çóþíéš áļļ óƒ íţ.···········⟧",
   "files.preview.fingerprintCopy": "⟦Çóþý ţĥé ŵĥóļé ƒíñĝéŕþŕíñţ········⟧",

@@ -745,6 +745,7 @@
   "files.preview.carrier.web": "\u202EWeb\u202C",
   "files.preview.carrier.other": "\u202EElsewhere\u202C",
   "files.preview.facts": "\u202EAbout these bytes\u202C",
+  "files.preview.outside": "\u202EBy someone outside your view\u202C",
   "files.preview.fingerprint": "\u202EFingerprint (SHA-256)\u202C",
   "files.preview.fingerprintShortened": "{$start}\u202E to \u202C{$end}\u202E, shortened. Copy copies all of it.\u202C",
   "files.preview.fingerprintCopy": "\u202ECopy the whole fingerprint\u202C",

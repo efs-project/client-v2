@@ -6,12 +6,38 @@
 // keeps its own words and colour (efs-outcome), never a bare icon and never the check.
 
 import type { MessageId } from '../../ui/i18n.ts';
+import { authorOutsideView } from './game-model.ts';
 
 export type BytesMark = 'check' | 'words';
 
 /** The check for VERIFIED alone; words for every other grade, known or not. */
 export function bytesMark(grade: string): BytesMark {
   return grade === 'VERIFIED' ? 'check' : 'words';
+}
+
+/**
+ * What the row names the file by (PM, 2026-12-14): its name, or when none is known (a file opened
+ * by its object link) its kind, "HTML file" or "File", so the check always sits beside what it
+ * vouches for. Never a bare check.
+ */
+export function rowTitle(
+  name: string | undefined,
+  html: boolean,
+): { readonly name: string } | { readonly label: MessageId } {
+  if (name !== undefined && name !== '') return { name };
+  return { label: html ? 'files.game.lineUnnamedAnon' : 'files.kind.file' };
+}
+
+/**
+ * Whether the row says "By someone outside your view" (PM, 2026-12-14): the author is known and is
+ * neither the reader nor in the view the file was read with, for any kind of file.
+ */
+export function outsideChip(
+  author: string | null | undefined,
+  view: readonly string[] | undefined,
+  me: string | undefined,
+): boolean {
+  return author !== null && author !== undefined && authorOutsideView(author, view, me);
 }
 
 /**
