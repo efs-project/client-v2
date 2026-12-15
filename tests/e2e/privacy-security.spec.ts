@@ -202,6 +202,7 @@ test('only the expected custom elements are registered', async ({ page }) => {
     'efs-files-folder-picker',
     'efs-files-folder-save',
     'efs-files-folder-view',
+    'efs-files-gallery-thumb',
     'efs-files-governance',
     'efs-files-listing',
     'efs-files-overview',
