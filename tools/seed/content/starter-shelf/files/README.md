@@ -13,7 +13,7 @@ A shared library that anyone can read and anyone can add to.
 ## Or start with one file
 
 - **cypherpunks-manifesto.md**: a five-minute read from 1993 that still sets the agenda.
-- **snake.html**: you know what to do.
+- **tiny-yurts.html**: a cosy puzzle game. Draw paths from the yurts to the farms.
 - **pale-blue-dot.png**: Earth, photographed by Voyager 1 from six billion kilometres away.
 
 EFS is open source: [github.com/efs-project](https://github.com/efs-project)

@@ -17,7 +17,7 @@ such a file changed.
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
-| files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286 | 1216 | `d000d281c2214648330aa2c2e82adf66b6d844c0ba37cb79e80c5c4e3a243ae6` | `bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
+| files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286; published as wiki.md | 1216 | `d000d281c2214648330aa2c2e82adf66b6d844c0ba37cb79e80c5c4e3a243ae6` | `bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
 | files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
 | files/games/tetris.html | CC0-1.0 | straker | https://gist.github.com/straker/3c98304f8a6a9174efd8292800891ea1 | verbatim | 7526 | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` | `bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle` | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` |
 | files/games/breakout.html | CC0-1.0 | straker | https://gist.github.com/straker/98a2aed6a7686d26c04810f08bfaf66b | verbatim | 6322 | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` | `bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4` | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` |
@@ -33,7 +33,6 @@ such a file changed.
 | files/games/tiny-yurts.html | MIT | burntcustard | https://github.com/burntcustard/tiny-yurts | MIT notice added: licences/tiny-yurts.LICENSE, read from https://raw.githubusercontent.com/burntcustard/tiny-yurts/HEAD/LICENSE (git blob db5c1d69101ac51b124ace4994da999b07ee5c5d) | 19338 | `4c7c0d8db5ce452c83e68d0c71db423cf76b8de3c0870d988cf8f297c3fed9be` | `bafkreicmpqgy3nooiuwihzunbry5wqr465vy3y6aq4gzrdhy6kl4h7wzxy` | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` |
 | files/games/infernal-throne.html | MIT | Ariel Wexler | https://github.com/arikwex/infernal-sigil | MIT notice added: licences/infernal-throne.LICENSE, read from https://raw.githubusercontent.com/arikwex/infernal-sigil/HEAD/LICENSE (git blob 0f9c75256868fca34fba9ba086801ca15e3531ae) | 200707 | `2d703d894396d8b779655d3512d21cc7c9fbb76cb1742db17467e74f24f0f4e4` | `bafkreibnoa6ysq4w3c3xszk5gujnehghzh53o3froqw3c5dh45hsj4hu4q` | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` |
 | files/games/dante.html | MIT | Salvatore Previti | https://github.com/SalvatorePreviti/js13k-2022 | MIT notice added: licences/dante.LICENSE, read from https://raw.githubusercontent.com/SalvatorePreviti/js13k-2022/HEAD/LICENSE (git blob 1761a8701143989f2fbdee40b8c9c15abcd3047e) | 38465 | `fe8f9df64b467d8e485f79c9a674020e804a84b34bcf0216b78b055714a465ca` | `bafkreih6r6o7ms2gpwheqx3zzgthiaqoqbfijm2lz4bbnn4lavlrjjdfzi` | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` |
-| files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim; shown at the root as snake.html | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
 
 ## Notes
 
@@ -41,10 +40,13 @@ files/games/README.md (written for the v2 pack) says a game opens in the Preview
 in a sealed frame. That is true once the client's HTML document player is on main; without it
 a seeded game shows as a file. The launcher seeds this pack only with --starter-games.
 
-Publishing it is staged: first starter-games-stage-1 (the /games/ path, README.md, snake.html
-and the mark), then this whole pack. On the second run the engine finds README.md and
-snake.html already published by the same editor with the same bytes and sends nothing for them
-(the chain is the record, engine.ts); only the other 14 games are sent.
+Publishing it is staged: first starter-games-stage-1 (the /games/ path, its front page,
+tiny-yurts.html, the root link to it and the mark), then this whole pack. On the second run the
+engine finds those already published by the same editor with the same bytes and sends nothing
+for them (the chain is the record, engine.ts); only the other 14 games are sent.
+
+Links (no bytes of their own):
+- `tiny-yurts.html` at the root: a link to files/games/tiny-yurts.html (step `g-tiny-yurts-html`), the same file.
 
 ## Left out
 

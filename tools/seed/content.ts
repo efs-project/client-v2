@@ -16,7 +16,7 @@
 //               links, polls and external steps `in` it are named at the top level. Not an empty
 //               path and not a curator's home
 //     file    { in: <folder, path or root step>, name, text } a Markdown file in that folder
-//     link    { in: <folder step>, name, target: <file step> }   another curator's file, linked in
+//     link    { in: <folder step>, name, target: <file or external step> }   a file (any curator's), linked in
 //     tag     { topic: [segments], targets: [<file step>…] }
 //     edit    { file: <file step>, text }      a new revision of the curator's own file
 //     adopt   { revision: <file or edit step> } use that revision as the curator's version
@@ -604,7 +604,9 @@ export function parseSeed(
           do: 'link',
           in: need(s.in, `${where}.in`, ['folder', 'path', 'root']),
           name: str(s.name, `${where}.name`),
-          target: need(s.target, `${where}.target`, ['file']),
+          // A file kept on IPFS is a file too (PM 2026-12-14): the engine's output for an
+          // external step is a file, so the link names it like any other.
+          target: need(s.target, `${where}.target`, ['file', 'external']),
         };
         break;
       case 'tag': {

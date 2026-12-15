@@ -134,9 +134,15 @@ interface Shelf {
 const TEXT_TYPES = new Set(['text/markdown', 'text/html']);
 const PICTURE_TYPES = new Set(['image/png', 'image/jpeg']);
 /**
- * Sample pictures at the shared root, beside its README (PM 2026-12-14: the root README names
- * them): a catalog file, byte for byte, on IPFS. The root's other samples are copies of files on
- * the shelves (the `rootCopies` option: the same bytes at the same address, a second entry).
+ * The name every front page in these packs is published under, the root's and each shelf's
+ * (James 2026-12-14: wiki.md everywhere, not README.md; the Wiki tab takes wiki.md first). The
+ * file in the pack keeps its README.md path, and its step id stays.
+ */
+export const FRONT_PAGE = 'wiki.md';
+/**
+ * Sample pictures at the shared root, beside its front page (PM 2026-12-14: the root page names
+ * them): a catalog file, byte for byte, on IPFS. The root's other samples are files on the
+ * shelves, linked at the root (the `rootLinks` option: the same file, a second name).
  */
 const ROOT_SAMPLES: readonly { readonly dataset: string; readonly path: string }[] = [
   { dataset: 'media', path: 'pale-blue-dot.png' },
@@ -278,15 +284,8 @@ function buildPack(
     readonly overrides?: string;
     /** The pack whose files/README.md is the root's front page (a cut of it); default its own. */
     readonly rootFrom?: string;
-    /**
-     * The root front page's name; default README.md. The public cut names it wiki.md (PM
-     * 2026-12-14): the public root already holds a wiki.md from an account later in the site's
-     * view list, and the Wiki tab takes wiki.md before README.md, so a README.md there would never
-     * be the root's front page. Same bytes, same address, same publisher.
-     */
-    readonly rootName?: string;
-    /** Shelf files shown at the root too, under these names (by their step ids). */
-    readonly rootCopies?: readonly { readonly name: string; readonly step: string }[];
+    /** Shelf files linked at the root too, under these names (by their step ids). */
+    readonly rootLinks?: readonly { readonly name: string; readonly step: string }[];
   } = {},
 ): { rows: Row[]; left: Left[] } {
   const catalog = JSON.parse(readFileSync(join(content, 'catalog.json'), 'utf8')) as Catalog;
@@ -314,7 +313,7 @@ function buildPack(
       by: 'a',
       do: 'external',
       in: 'root',
-      name: opts.rootName ?? 'README.md',
+      name: FRONT_PAGE,
       mediaType: 'text/markdown',
       file: 'files/README.md',
       locator: `ipfs://${cidOf(keep)}`,
@@ -329,9 +328,7 @@ function buildPack(
       license: "the repository's licence (MIT)",
       author: 'EFS contributors',
       source: '',
-      change: opts.rootName
-        ? `written for the v2 pack; at the root as ${opts.rootName}`
-        : 'written for the v2 pack',
+      change: `written for the v2 pack; published as ${FRONT_PAGE}`,
     });
     // The root's sample pictures (ROOT_SAMPLES): catalog files shown at the root too, verbatim.
     for (const sample of ROOT_SAMPLES) {
@@ -377,6 +374,7 @@ function buildPack(
   }
 
   const marks: Record<string, unknown>[] = [];
+  const links: string[] = [];
   for (const shelf of shelves) {
     const ds = catalog.datasets.find((d) => d.id === shelf.dataset);
     if (!ds) throw new Error(`catalog: no dataset ${shelf.dataset}`);
@@ -432,6 +430,9 @@ function buildPack(
       const type = f.contentType ?? m.defaults?.contentType ?? '';
       const raw = new Uint8Array(readFileSync(join(base, f.path)));
       const name = f.name ?? f.path;
+      // A shelf's front page is published as wiki.md (FRONT_PAGE); its file in the pack keeps the
+      // catalog's name, and its step id too.
+      const published = name === 'README.md' ? FRONT_PAGE : name;
       // The whole name, its extension too: a picture and its about-card share a stem.
       const id = `${shelf.prefix}${name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
       if (id.length > 64) throw new Error(`${from}: step id ${id} is over 64 characters`);
@@ -504,7 +505,15 @@ function buildPack(
       const license = f.license ?? m.defaults?.license ?? 'NOASSERTION';
       if (type === 'image/svg+xml' && bytes.length <= LEDGER_SVG_MAX) {
         write(rel, bytes);
-        steps.push({ id, by: 'a', do: 'file', in: pathStep, name, text: rel, mediaType: type });
+        steps.push({
+          id,
+          by: 'a',
+          do: 'file',
+          in: pathStep,
+          name: published,
+          text: rel,
+          mediaType: type,
+        });
       } else if (TEXT_TYPES.has(type) || PICTURE_TYPES.has(type)) {
         if (bytes.length > MAX_EXTERNAL) {
           leave(f, from, `${bytes.length} bytes: over one raw IPFS block (${MAX_EXTERNAL})`);
@@ -516,7 +525,7 @@ function buildPack(
           by: 'a',
           do: 'external',
           in: pathStep,
-          name,
+          name: published,
           mediaType: type,
           file: rel,
           locator: `ipfs://${cidOf(bytes)}`,
@@ -540,23 +549,23 @@ function buildPack(
         license,
         author: existsSync(override) ? 'EFS contributors' : (f.author ?? ''),
         source: f.source ?? '',
-        change,
+        change: published === name ? change : `${change}; published as ${published}`,
       });
     }
     marks.push({ id: `${shelf.prefix}mark`, by: 'a', do: 'mark', words: [...shelf.words] });
   }
-  // A shelf file shown at the root too (PM 2026-12-14, the root README's samples): the same bytes
-  // and address under another name, as an external step of its own. A seed's link step cannot
-  // name a file of another pack, nor an external one.
-  for (const copy of opts.rootCopies ?? []) {
-    const of = steps.find((s) => s.id === copy.step);
-    if (of?.do !== 'external') throw new Error(`root copy ${copy.name}: no step ${copy.step}`);
+  // A shelf file shown at the root too (James 2026-12-14, the root page's samples): a link to
+  // the shelf's file, the same file (one subject) under a second name, by the same editor. The
+  // target is a step of this pack: a seed's link cannot name another pack's file.
+  for (const link of opts.rootLinks ?? []) {
+    const of = steps.find((s) => s.id === link.step);
+    if (of?.do !== 'external') throw new Error(`root link ${link.name}: no step ${link.step}`);
     if (!steps.some((s) => s.id === 'root')) steps.push({ id: 'root', by: 'a', do: 'root' });
-    const id = `root-${copy.name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
-    steps.push({ ...of, id, in: 'root', name: copy.name });
-    const row = rows.find((r) => r.step === copy.step);
-    if (row)
-      rows.push({ ...row, step: id, change: `${row.change}; shown at the root as ${copy.name}` });
+    const id = `root-${link.name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
+    steps.push({ id, by: 'a', do: 'link', in: 'root', name: link.name, target: link.step });
+    links.push(
+      `- \`${link.name}\` at the root: a link to ${String(of.file)} (step \`${link.step}\`), the same file.`,
+    );
   }
   steps.push(...marks);
 
@@ -568,7 +577,13 @@ function buildPack(
   };
   writeFileSync(join(out, 'seed.json'), `${JSON.stringify(seed, null, 2)}\n`);
   const packName = out.split(/[\\/]/).at(-1) ?? '';
-  writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left, NOTES[packName] ?? []));
+  const notes = [
+    ...(NOTES[packName] ?? []),
+    ...(links.length
+      ? [...(NOTES[packName] ? [''] : []), 'Links (no bytes of their own):', ...links]
+      : []),
+  ];
+  writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left, notes));
   writeFileSync(join(out, 'NOTICE'), notice(out, commit));
   return { rows, left };
 }
@@ -606,22 +621,23 @@ const NOTES: Record<string, readonly string[]> = {
     "in a sealed frame. That is true once the client's HTML document player is on main; without it",
     'a seeded game shows as a file. The launcher seeds this pack only with --starter-games.',
     '',
-    'Publishing it is staged: first starter-games-stage-1 (the /games/ path, README.md, snake.html',
-    'and the mark), then this whole pack. On the second run the engine finds README.md and',
-    'snake.html already published by the same editor with the same bytes and sends nothing for them',
-    '(the chain is the record, engine.ts); only the other 14 games are sent.',
+    'Publishing it is staged: first starter-games-stage-1 (the /games/ path, its front page,',
+    'tiny-yurts.html, the root link to it and the mark), then this whole pack. On the second run the',
+    'engine finds those already published by the same editor with the same bytes and sends nothing',
+    'for them (the chain is the record, engine.ts); only the other 14 games are sent.',
   ],
   'starter-shelf-public': [
-    "The public cut of the starter shelf: the shared root's README.md and /cypherpunk/, the 11",
-    'files pinned on public IPFS (pin list 3), byte for byte and step for step the ones in',
+    "The public cut of the starter shelf: the shared root's front page and /cypherpunk/, the",
+    'files pinned on public IPFS (pin list 6), byte for byte and step for step the ones in',
     'starter-shelf, from the same catalog commit and the same overrides. /history/ and /media/ stay',
     'in starter-shelf only (the local demo). A run of starter-shelf after this one sends nothing for',
     'these files.',
   ],
   'starter-games-stage-1': [
-    'Stage 1 of publishing the games: the /games/ path, README.md, snake.html and the mark, from the',
-    'same catalog commit and the same README override as starter-games (its stage 2). Each file is',
-    'byte for byte the one in starter-games, so stage 2 sends nothing for them.',
+    'Stage 1 of publishing the games: the /games/ path, its front page, tiny-yurts.html, the root',
+    'link to it and the mark, from the same catalog commit and the same README override as',
+    'starter-games (its stage 2). Each step is the one in starter-games, so stage 2 sends nothing',
+    'for them.',
   ],
 };
 
@@ -673,13 +689,13 @@ export const SHELF_PACK = 'starter-shelf';
 /** The public cut of the shelf: the root and /cypherpunk/ only (the 11 pinned files). */
 export const SHELF_PUBLIC_PACK = 'starter-shelf-public';
 export const GAMES_PACK = 'starter-games';
-/** Stage 1 of publishing the games: README.md and snake.html (stage 2 is GAMES_PACK). */
+/** Stage 1 of publishing the games: its front page and tiny-yurts.html (stage 2 is GAMES_PACK). */
 export const GAMES_STAGE_1_PACK = 'starter-games-stage-1';
-/** The root README's samples that are shelf files (PM 2026-12-14): shown at the root too. */
+/** The root page's samples that are shelf files (James 2026-12-14): linked at the root too. */
 const ROOT_MANIFESTO = [
   { name: 'cypherpunks-manifesto.md', step: 'cp-cypherpunks-manifesto-full-md' },
 ] as const;
-const ROOT_SNAKE = [{ name: 'snake.html', step: 'g-snake-html' }] as const;
+const ROOT_YURTS = [{ name: 'tiny-yurts.html', step: 'g-tiny-yurts-html' }] as const;
 
 function main(): void {
   const { values } = parseArgs({
@@ -701,22 +717,21 @@ function main(): void {
       { dataset: 'history', words: ['history'], prefix: 'h-' },
       { dataset: 'media', words: ['media'], prefix: 'm-' },
     ],
-    `The starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md (written for this pack) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.`,
+    `The starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (files/README.md, written for this pack, published as wiki.md) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths; each shelf's front page is published as wiki.md, and the root links cypherpunks-manifesto.md (the cypherpunk shelf's file) and shows pale-blue-dot.png. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.`,
     true,
-    { rootCopies: ROOT_MANIFESTO },
+    { rootLinks: ROOT_MANIFESTO },
   );
   const publicCut = buildPack(
     content,
     commit,
     join(packs, SHELF_PUBLIC_PACK),
     [{ dataset: 'cypherpunk-canon', words: ['cypherpunk'], prefix: 'cp-' }],
-    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (starter-shelf's README.md, named wiki.md here: the public root's Wiki tab takes wiki.md before README.md, and an account later in the site's view list already has one there) and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/, and shows two samples at the root (pale-blue-dot.png and cypherpunks-manifesto.md, the same bytes as their shelf files): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
+    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (starter-shelf's, published as wiki.md) and the catalog's deployable /cypherpunk/ files (its front page published as wiki.md) at those shared paths, all on IPFS, and marks /cypherpunk/; at the root it shows pale-blue-dot.png and links cypherpunks-manifesto.md (the shelf's file): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
     true,
     {
       overrides: join(packs, SHELF_PACK),
       rootFrom: join(packs, SHELF_PACK),
-      rootName: 'wiki.md',
-      rootCopies: ROOT_MANIFESTO,
+      rootLinks: ROOT_MANIFESTO,
     },
   );
   const games = buildPack(
@@ -724,21 +739,21 @@ function main(): void {
     commit,
     join(packs, GAMES_PACK),
     [{ dataset: 'web-games', words: ['games'], prefix: 'g-' }],
-    `The starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their README.md at /games/ on IPFS and marks it. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.`,
+    `The starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their front page (README.md, published as wiki.md) at /games/ on IPFS, links tiny-yurts.html at the shared root, and marks /games/. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.`,
     false,
-    { rootCopies: ROOT_SNAKE },
+    { rootLinks: ROOT_YURTS },
   );
   const stage1 = buildPack(
     content,
     commit,
     join(packs, GAMES_STAGE_1_PACK),
     [{ dataset: 'web-games', words: ['games'], prefix: 'g-' }],
-    `Stage 1 of publishing the starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the games README.md and snake.html at /games/ on IPFS, snake.html at the shared root too (the same bytes), and marks /games/. Stage 2 is the starter-games pack: run after this one, it sends nothing for these two files and publishes the other 14 games.`,
+    `Stage 1 of publishing the starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the games front page (README.md, published as wiki.md) and tiny-yurts.html at /games/ on IPFS, links tiny-yurts.html at the shared root, and marks /games/. Stage 2 is the starter-games pack: run after this one, it sends nothing for these steps and publishes the other 14 games.`,
     false,
     {
-      pick: new Set(['README.md', 'snake.html']),
+      pick: new Set(['README.md', 'tiny-yurts.html']),
       overrides: join(packs, GAMES_PACK),
-      rootCopies: ROOT_SNAKE,
+      rootLinks: ROOT_YURTS,
     },
   );
   for (const [name, r] of [

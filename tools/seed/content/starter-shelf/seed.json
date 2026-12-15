@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "The starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md (written for this pack) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.",
+  "about": "The starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (files/README.md, written for this pack, published as wiki.md) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths; each shelf's front page is published as wiki.md, and the root links cypherpunks-manifesto.md (the cypherpunk shelf's file) and shows pale-blue-dot.png. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -20,10 +20,10 @@
       "by": "a",
       "do": "external",
       "in": "root",
-      "name": "README.md",
+      "name": "wiki.md",
       "mediaType": "text/markdown",
       "file": "files/README.md",
-      "locator": "ipfs://bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu"
+      "locator": "ipfs://bafkreih6y4p4oydq66jb3evmnm6hrd7a37fd4rpwalt2ofv7p6k2kzhfdy"
     },
     {
       "id": "root-pale-blue-dot-png",
@@ -48,7 +48,7 @@
       "by": "a",
       "do": "external",
       "in": "cp-shelf",
-      "name": "README.md",
+      "name": "wiki.md",
       "mediaType": "text/markdown",
       "file": "files/cypherpunk/README.md",
       "locator": "ipfs://bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci"
@@ -156,7 +156,7 @@
       "by": "a",
       "do": "external",
       "in": "h-shelf",
-      "name": "README.md",
+      "name": "wiki.md",
       "mediaType": "text/markdown",
       "file": "files/history/README.md",
       "locator": "ipfs://bafkreihgqdelscqy47erswfipbrzaogtak532orddbr2pvnvdeazj754hi"
@@ -284,7 +284,7 @@
       "by": "a",
       "do": "external",
       "in": "m-shelf",
-      "name": "README.md",
+      "name": "wiki.md",
       "mediaType": "text/markdown",
       "file": "files/media/README.md",
       "locator": "ipfs://bafkreierrbxbum2ps2epvjw7fwc4kp53fpr36oa6wnofqq2uccjno3aemu"
@@ -351,12 +351,10 @@
     {
       "id": "root-cypherpunks-manifesto-md",
       "by": "a",
-      "do": "external",
+      "do": "link",
       "in": "root",
       "name": "cypherpunks-manifesto.md",
-      "mediaType": "text/markdown",
-      "file": "files/cypherpunk/cypherpunks-manifesto-full.md",
-      "locator": "ipfs://bafkreibyjib7iu57p5vr6de5lgxtjzhgc6ocrrced3lqkn46vnubmtny7y"
+      "target": "cp-cypherpunks-manifesto-full-md"
     },
     {
       "id": "cp-mark",

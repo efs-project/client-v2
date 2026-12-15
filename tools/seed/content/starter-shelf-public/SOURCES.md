@@ -13,9 +13,9 @@ else in such a file changed. `source sha256` is the catalog file's;
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
-| files/README.md | the repository's licence (MIT) | EFS contributors |  | written for the v2 pack; at the root as wiki.md | 740 | `6a95ba23a4b72f2e267e0643904e2a1ada4d00be482f13dc28a0fa4a383f9f0d` | `bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu` |  |
+| files/README.md | the repository's licence (MIT) | EFS contributors |  | written for the v2 pack; published as wiki.md | 784 | `fec71fc76070f7921d92ac6b3c788fe0dfca3e45f602e7a716bf7f95a564e51e` | `bafkreih6y4p4oydq66jb3evmnm6hrd7a37fd4rpwalt2ofv7p6k2kzhfdy` |  |
 | files/pale-blue-dot.png | LicenseRef-PublicDomain | NASA/JPL (Voyager 1) | https://commons.wikimedia.org/wiki/File:Pale_Blue_Dot.png | verbatim | 538822 | `68d0f037a448dc099e893b8cbf4d303ffa4b4289903c764f737101d6ad7555dd` | `bafkreidi2dydpjci3qez5cj3rs7u2mb77jfufcmqhr3e643rahlk25kv3u` | `68d0f037a448dc099e893b8cbf4d303ffa4b4289903c764f737101d6ad7555dd` |
-| files/cypherpunk/README.md | CC0-1.0 | EFS contributors | https://github.com/efs-project/content/tree/main/datasets/cypherpunk-canon | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286 | 1505 | `3f5e3ecd879c750576a80550e9339afb36d9383a1854c3de38c8d169dc5ae612` | `bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci` | `58b688648971e7101d03b3f9f8bb0ff63ef0e9ad3063680a48b905e812cc66c6` |
+| files/cypherpunk/README.md | CC0-1.0 | EFS contributors | https://github.com/efs-project/content/tree/main/datasets/cypherpunk-canon | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286; published as wiki.md | 1505 | `3f5e3ecd879c750576a80550e9339afb36d9383a1854c3de38c8d169dc5ae612` | `bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci` | `58b688648971e7101d03b3f9f8bb0ff63ef0e9ad3063680a48b905e812cc66c6` |
 | files/cypherpunk/cypherpunks-manifesto-full.md | NOASSERTION | Eric Hughes | https://www.activism.net/cypherpunk/manifesto.html | formatted for reading; words unchanged | 5272 | `384a03f453bf7f6b1f0c9d59af34e4e6179c28c4441ed705379eab68164db8fe` | `bafkreibyjib7iu57p5vr6de5lgxtjzhgc6ocrrced3lqkn46vnubmtny7y` | `a89e2be1ed25e1ce87cb72dd3957d7da3767282e40fcacc865ec499d3abccad5` |
 | files/cypherpunk/crypto-anarchist-manifesto-full.md | NOASSERTION | Timothy C. May | https://www.activism.net/cypherpunk/crypto-anarchy.html | formatted for reading; words unchanged | 4454 | `180e9fb196a0323b9d24925c48f6929b332cde905aeff5e5e31de265ae407b48` | `bafkreiayb2p3dfvagi5z2jeslrepneu3gmwn5ec25726lyy54js24qd3ja` | `660064e7f9b2145b49cd090874d089d1c169f36a6532f5e037b210132474de01` |
 | files/cypherpunk/b-money.md | NOASSERTION | Wei Dai | https://www.weidai.com/bmoney.txt | formatted for reading; words unchanged | 8408 | `9b9f55a15de78513bb5ddecf05b430f7f967c3ba850f099d461aaff9460506fd` | `bafkreie3t5k2cxphquj3wxo6z4c3imhx7ft4houfb4ez2rq2v74umbig7u` | `6395cc912b7d4f56172b78d729b0ee4cdb86746d29cee8e01d241ab71bf77e6b` |
@@ -25,15 +25,17 @@ else in such a file changed. `source sha256` is the catalog file's;
 | files/cypherpunk/the-conscience-of-a-hacker.md | NOASSERTION | Loyd Blankenship (The Mentor) | https://phrack.org/issues/7/hackers-manifesto.html | formatted for reading; words unchanged | 3346 | `cc8140790220025ac69732e1c58047452d0ce9b3731ad4ffe9e5fdd39cf53ad7` | `bafkreigmqfahsaraajnmnfzs4hcyar2ffugotm3tdlkp72pf7xjzz5j224` | `6c5c314774ff1609047e1aec04cbe6e06f5c2f3e300e4ab9f4947e308fcb4e83` |
 | files/cypherpunk/the-beauty-of-ecash.md | NOASSERTION | Hal Finney | https://web.archive.org/web/20140421063207/http://www.finney.org/~hal/beauty_ecash.html | formatted for reading; words unchanged | 4899 | `282f5b127670a6ac239259c501d9195075a2b0a0f57768607181203cb27272ca` | `bafkreibif5nre5tqu2wcheszyua5sgkqowrlbihvo5uga4mbea6le4tszi` | `e19812d965e018e0cbf63f5250ca619ab90dee838de0c967ddc7ecf561df1505` |
 | files/cypherpunk/libertaria-in-cyberspace.md | NOASSERTION | Timothy C. May | https://mailing-list-archive.cryptoanarchy.wiki/archive/1993/08/afd51441bdcebe887e3841a08dc769cd76f81c8291dc56525bec4c2d2368c56b | formatted for reading; words unchanged | 8679 | `c9d68b1bd3350f194013c29143067d96446f0e26e5bfabe2d7655f88cb82e2e7` | `bafkreigj22frxuzvb4muae6csfbqm7mwirxq4jxfx6v6fv3fl6emxaxc44` | `5560fb8fe3e19dedca7e03f7848b110ffed1f0ad50ffca7b58968d6f3ad82c87` |
-| files/cypherpunk/cypherpunks-manifesto-full.md | NOASSERTION | Eric Hughes | https://www.activism.net/cypherpunk/manifesto.html | formatted for reading; words unchanged; shown at the root as cypherpunks-manifesto.md | 5272 | `384a03f453bf7f6b1f0c9d59af34e4e6179c28c4441ed705379eab68164db8fe` | `bafkreibyjib7iu57p5vr6de5lgxtjzhgc6ocrrced3lqkn46vnubmtny7y` | `a89e2be1ed25e1ce87cb72dd3957d7da3767282e40fcacc865ec499d3abccad5` |
 
 ## Notes
 
-The public cut of the starter shelf: the shared root's README.md and /cypherpunk/, the 11
-files pinned on public IPFS (pin list 3), byte for byte and step for step the ones in
+The public cut of the starter shelf: the shared root's front page and /cypherpunk/, the
+files pinned on public IPFS (pin list 6), byte for byte and step for step the ones in
 starter-shelf, from the same catalog commit and the same overrides. /history/ and /media/ stay
 in starter-shelf only (the local demo). A run of starter-shelf after this one sends nothing for
 these files.
+
+Links (no bytes of their own):
+- `cypherpunks-manifesto.md` at the root: a link to files/cypherpunk/cypherpunks-manifesto-full.md (step `cp-cypherpunks-manifesto-full-md`), the same file.
 
 ## Left out
 

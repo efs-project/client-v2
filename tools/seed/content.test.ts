@@ -289,6 +289,34 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
   const reading = (bytes: Uint8Array) => (f: string) =>
     f === 'e.jpg' ? Buffer.from(bytes).toString('base64') : read(f);
 
+  it('can be a link target, like a file step (PM 2026-12-14: the root links shelf files)', () => {
+    const top = { id: 'top', by: 'a', do: 'root' };
+    const link = { id: 'l', by: 'a', do: 'link', in: 'top', name: 'again.jpg', target: 'e' };
+    const s = parseSeed(doc([folder, ext, top, link]), reading(small));
+    expect(s.steps[3]).toEqual(link);
+  });
+
+  it('is still refused as a link target from another pack: only an earlier step of this seed', () => {
+    // A pack names only its own steps (and, with `extends`, its base's): a step id of a separate
+    // pack is not one of them, whatever its kind.
+    const top = { id: 'top', by: 'a', do: 'root' };
+    const link = {
+      id: 'l',
+      by: 'a',
+      do: 'link',
+      in: 'top',
+      name: 'snake.html',
+      target: 'g-snake-html',
+    };
+    expect(() => parseSeed(doc([folder, ext, top, link]), reading(small))).toThrow(
+      /step l\.target: "g-snake-html" is not an earlier step/,
+    );
+    // Nor any other kind of step: a link names a file.
+    expect(() =>
+      parseSeed(doc([folder, ext, top, { ...link, target: 'top' }]), reading(small)),
+    ).toThrow(/"top" is a root step; expected file or external/);
+  });
+
   it('can be a poll choice: its revision is the file the poll names (the games poll)', () => {
     const other = { ...ext, id: 'e2', name: 'e2.jpg' };
     const poll = {

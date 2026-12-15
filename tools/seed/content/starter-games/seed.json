@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "The starter games, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their README.md at /games/ on IPFS and marks it. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.",
+  "about": "The starter games, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their front page (README.md, published as wiki.md) at /games/ on IPFS, links tiny-yurts.html at the shared root, and marks /games/. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -23,7 +23,7 @@
       "by": "a",
       "do": "external",
       "in": "g-shelf",
-      "name": "README.md",
+      "name": "wiki.md",
       "mediaType": "text/markdown",
       "file": "files/games/README.md",
       "locator": "ipfs://bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y"
@@ -184,14 +184,12 @@
       "do": "root"
     },
     {
-      "id": "root-snake-html",
+      "id": "root-tiny-yurts-html",
       "by": "a",
-      "do": "external",
+      "do": "link",
       "in": "root",
-      "name": "snake.html",
-      "mediaType": "text/html",
-      "file": "files/games/snake.html",
-      "locator": "ipfs://bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy"
+      "name": "tiny-yurts.html",
+      "target": "g-tiny-yurts-html"
     },
     {
       "id": "g-mark",

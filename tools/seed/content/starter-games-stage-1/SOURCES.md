@@ -10,18 +10,25 @@ that file ("(genesis-block.md in this folder)"). "N sentences corrected for v2" 
 sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing
 else in such a file changed. `source sha256` is the catalog file's;
 `sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).
+"MIT notice added" means the catalog file, which holds no notice, with its upstream
+LICENSE (kept in licences/, as read from the URL given) as one HTML comment after the
+doctype, or at the start where there is none (NOTICES in the importer). Nothing else in
+such a file changed.
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
-| files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286 | 1216 | `d000d281c2214648330aa2c2e82adf66b6d844c0ba37cb79e80c5c4e3a243ae6` | `bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
-| files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
-| files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim; shown at the root as snake.html | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
+| files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286; published as wiki.md | 1216 | `d000d281c2214648330aa2c2e82adf66b6d844c0ba37cb79e80c5c4e3a243ae6` | `bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
+| files/games/tiny-yurts.html | MIT | burntcustard | https://github.com/burntcustard/tiny-yurts | MIT notice added: licences/tiny-yurts.LICENSE, read from https://raw.githubusercontent.com/burntcustard/tiny-yurts/HEAD/LICENSE (git blob db5c1d69101ac51b124ace4994da999b07ee5c5d) | 19338 | `4c7c0d8db5ce452c83e68d0c71db423cf76b8de3c0870d988cf8f297c3fed9be` | `bafkreicmpqgy3nooiuwihzunbry5wqr465vy3y6aq4gzrdhy6kl4h7wzxy` | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` |
 
 ## Notes
 
-Stage 1 of publishing the games: the /games/ path, README.md, snake.html and the mark, from the
-same catalog commit and the same README override as starter-games (its stage 2). Each file is
-byte for byte the one in starter-games, so stage 2 sends nothing for them.
+Stage 1 of publishing the games: the /games/ path, its front page, tiny-yurts.html, the root
+link to it and the mark, from the same catalog commit and the same README override as
+starter-games (its stage 2). Each step is the one in starter-games, so stage 2 sends nothing
+for them.
+
+Links (no bytes of their own):
+- `tiny-yurts.html` at the root: a link to files/games/tiny-yurts.html (step `g-tiny-yurts-html`), the same file.
 
 ## Left out
 

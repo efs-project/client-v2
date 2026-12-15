@@ -83,14 +83,38 @@ for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PAC
 
 describe('the starter shelf (Codex, PM 2026-12-14)', () => {
   const seed = loadSeed(resolve(PACKS, SHELF_PACK));
-  it('puts its README and the two samples at the shared root, and only there', () => {
+  it('puts its front page (wiki.md) and the two samples at the shared root, and only there', () => {
     expect(seed.steps[0]).toMatchObject({ do: 'root' });
     const atRoot = seed.steps.filter((s) => 'in' in s && s.in === seed.steps[0]?.id);
-    expect(atRoot.map((s) => ('name' in s ? s.name : ''))).toEqual([
-      'README.md',
-      'pale-blue-dot.png',
-      'cypherpunks-manifesto.md',
+    expect(atRoot.map((s) => [s.do, 'name' in s ? s.name : ''])).toEqual([
+      ['external', 'wiki.md'],
+      ['external', 'pale-blue-dot.png'],
+      ['link', 'cypherpunks-manifesto.md'],
     ]);
+    // The manifesto at the root is a link to the shelf's file (James 2026-12-14), not a copy.
+    expect(atRoot.at(-1)).toMatchObject({ target: 'cp-cypherpunks-manifesto-full-md' });
+  });
+  it('publishes every front page as wiki.md (James 2026-12-14); its file keeps README.md', () => {
+    for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PACK]) {
+      const steps = loadSeed(resolve(PACKS, pack)).steps;
+      const named = (n: string) => steps.filter((s) => 'name' in s && s.name === n);
+      expect(named('README.md'), pack).toEqual([]);
+      for (const s of named('wiki.md'))
+        expect(s.do === 'external' ? s.file : '', pack).toMatch(/(^|\/)README\.md$/);
+      expect(named('wiki.md').length, pack).toBeGreaterThan(0);
+    }
+  });
+  it('carries the root page James approved, byte for byte (784 bytes, the one new pin)', () => {
+    const page = seed.external.get('root-readme') as Uint8Array;
+    expect(page.length).toBe(784);
+    expect(createHash('sha256').update(page).digest('hex')).toBe(
+      'fec71fc76070f7921d92ac6b3c788fe0dfca3e45f602e7a716bf7f95a564e51e',
+    );
+    expect(seed.steps.find((s) => s.id === 'root-readme')).toMatchObject({
+      locator: 'ipfs://bafkreih6y4p4oydq66jb3evmnm6hrd7a37fd4rpwalt2ofv7p6k2kzhfdy',
+    });
+    expect(new TextDecoder().decode(page)).toContain('tiny-yurts.html');
+    expect(new TextDecoder().decode(page)).not.toContain('snake');
   });
   it('leaves out /standards, /whitepapers, collection.md and every link-only record', () => {
     const names = seed.steps.map((s) => ('file' in s ? s.file : 'text' in s ? s.text : ''));
@@ -171,13 +195,13 @@ describe('the local shelves say only what is true in v2 (client lead 2026-12-14)
 describe('the games, published in two stages (client lead 2026-12-14)', () => {
   const full = loadSeed(resolve(PACKS, GAMES_PACK));
   const stage1 = loadSeed(resolve(PACKS, GAMES_STAGE_1_PACK));
-  it("stage 1 is the path, README.md, snake.html (at the root too) and the mark, byte for byte stage 2's", () => {
+  it("stage 1 is the path, the front page, tiny-yurts.html (linked at the root) and the mark, byte for byte stage 2's", () => {
     expect(stage1.steps.map((s) => s.id)).toEqual([
       'g-shelf',
       'g-readme-md',
-      'g-snake-html',
+      'g-tiny-yurts-html',
       'root',
-      'root-snake-html',
+      'root-tiny-yurts-html',
       'g-mark',
     ]);
     for (const s of stage1.steps) {
@@ -186,14 +210,23 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
       if (s.do === 'external') expect(full.external.get(s.id)).toEqual(stage1.external.get(s.id));
     }
   });
-  it('stage 2 is all 15 games and the README, every one on IPFS (and Snake at the root too)', () => {
+  it('stage 2 is all 15 games and the front page, every one on IPFS (and Tiny Yurts linked at the root)', () => {
     type External = Extract<(typeof full.steps)[number], { do: 'external' }>;
-    const all = full.steps.filter((s): s is External => s.do === 'external');
-    const ext = all.filter((s) => s.in !== 'root');
+    const ext = full.steps.filter((s): s is External => s.do === 'external');
     expect(ext).toHaveLength(16);
-    expect(all.filter((s) => s.in === 'root').map((s) => [s.name, s.locator])).toEqual([
-      ['snake.html', all.find((s) => s.id === 'g-snake-html')?.locator],
+    expect(ext.some((s) => s.in === 'root')).toBe(false);
+    expect(full.steps.filter((s) => s.do === 'link')).toEqual([
+      {
+        id: 'root-tiny-yurts-html',
+        by: 'a',
+        do: 'link',
+        in: 'root',
+        name: 'tiny-yurts.html',
+        target: 'g-tiny-yurts-html',
+      },
     ]);
+    // Snake stays on the shelf, not at the root and not in stage 1.
+    expect(ext.find((s) => s.id === 'g-snake-html')).toMatchObject({ in: 'g-shelf' });
     expect(full.steps.filter((s) => s.do === 'file')).toEqual([]);
     expect(ext.filter((s) => s.mediaType === 'text/html')).toHaveLength(15);
   });
@@ -281,7 +314,8 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
   // bytes change only with a new pin list.
   const PIN_LIST_3 = [
     'bafkreidi2dydpjci3qez5cj3rs7u2mb77jfufcmqhr3e643rahlk25kv3u',
-    'bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu',
+    // The root page with Tiny Yurts (James 2026-12-14), in place of pin list 6's.
+    'bafkreih6y4p4oydq66jb3evmnm6hrd7a37fd4rpwalt2ofv7p6k2kzhfdy',
     'bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci',
     'bafkreie3t5k2cxphquj3wxo6z4c3imhx7ft4houfb4ez2rq2v74umbig7u',
     'bafkreiayb2p3dfvagi5z2jeslrepneu3gmwn5ec25726lyy54js24qd3ja',
@@ -293,27 +327,20 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
     'bafkreigmqfahsaraajnmnfzs4hcyar2ffugotm3tdlkp72pf7xjzz5j224',
     'bafkreihaogk7maqyitupclnykv3fh2gafxhzrsa5hjmdhprd45spvavuoa',
   ];
-  it('is the root and /cypherpunk/ only: exactly the 12 pinned files (one at two names), nothing else', () => {
+  it('is the root and /cypherpunk/ only: exactly the 12 pinned files, and the root link', () => {
     const ext = cut.steps.filter((s) => s.do === 'external');
-    // The manifesto at the root is its shelf file's address again (no pin of its own).
-    expect([...new Set(ext.map((s) => s.locator.replace('ipfs://', '')))].sort()).toEqual(
-      [...PIN_LIST_3].sort(),
-    );
-    expect(ext).toHaveLength(13);
+    expect(ext.map((s) => s.locator.replace('ipfs://', '')).sort()).toEqual([...PIN_LIST_3].sort());
+    expect(cut.steps.filter((s) => s.do === 'link').map((s) => s.id)).toEqual([
+      'root-cypherpunks-manifesto-md',
+    ]);
     expect(cut.steps.filter((s) => s.do === 'file')).toEqual([]);
     expect(cut.steps.filter((s) => s.do === 'path').map((s) => s.words)).toEqual([['cypherpunk']]);
     expect(cut.steps.filter((s) => s.do === 'mark').map((s) => s.words)).toEqual([['cypherpunk']]);
   });
-  it("is step for step and byte for byte starter-shelf's, but for the root front page's name", () => {
+  it("is step for step and byte for byte starter-shelf's, so a full run after it sends nothing for them", () => {
     for (const s of cut.steps) {
       const twin = full.steps.find((x) => x.id === s.id);
-      // The public root's front page is wiki.md (PM 2026-12-14, read on Testnet 5): the Wiki tab
-      // takes wiki.md before README.md, and an account later in the site's view list already has a
-      // wiki.md there. Same bytes, same address, same publisher as starter-shelf's README.md.
-      if (s.id === 'root-readme') {
-        expect(s).toMatchObject({ name: 'wiki.md' });
-        expect(twin).toEqual({ ...s, name: 'README.md' });
-      } else expect(twin, s.id).toEqual(s);
+      expect(twin, s.id).toEqual(s);
       if (s.do === 'external')
         expect(full.external.get(s.id), s.id).toEqual(cut.external.get(s.id));
     }
