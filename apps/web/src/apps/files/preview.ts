@@ -30,12 +30,14 @@ import { effect } from '../../state/effect.ts';
 import { type ReadonlySignal, state } from '../../state/signals.ts';
 import { EfsElement, html, keyed, nothing } from '../../ui/element.ts';
 import { fileSize, fileSizeExact } from '../../ui/file-size.ts';
+import { helpFace } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
 import { person } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, labelText, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
+import { bytesMark, carrierLabel } from './bytes-mark.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
 import { editAskStep } from './edit-ask.ts';
 import type { EditDoneDetail } from './editor.ts';
@@ -68,6 +70,9 @@ import { type LinkState, placeLink, readableLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel, authorWho, chosenWords, shortId, whoMessage } from './who.ts';
+
+/** Each Preview's help ids (the verified mark's popover anchors by id). */
+let previewIds = 0;
 
 /** "This file is stored on …, and you have no gateway for it", per carrier (carriers.ts). */
 const STORED_ON = {
@@ -960,7 +965,7 @@ export class EfsFilesPreview extends EfsElement {
     verified: Uint8Array,
   ) {
     const plain = html`<pre class="efs-preview-text" translate="no">${content.text}</pre>`;
-    const game = this.#gameView(file, verified, t);
+    const game = this.#gameView(file, verified, t, 'body');
     if (game !== undefined) {
       // A game: its chrome first; its HTML one press away, as a markdown file's source is.
       const source = this.#source.get() === file.file;
@@ -1005,7 +1010,7 @@ export class EfsFilesPreview extends EfsElement {
    * The game in verified bytes that are an HTML document, with its chrome; undefined for any other
    * text. Never anywhere but here: not in a listing, a tile or the Wiki (game-player.md).
    */
-  #gameView(file: OpenedFile, verified: Uint8Array, t: Translator['t']) {
+  #gameView(file: OpenedFile, verified: Uint8Array, t: Translator['t'], part: 'bar' | 'body') {
     if (this.#gameRead?.bytes !== verified) {
       this.#gameRead = { bytes: verified, read: gameOf(verified, file.mediaType) };
     }
@@ -1045,6 +1050,7 @@ export class EfsFilesPreview extends EfsElement {
       },
       place,
       t,
+      part,
     );
   }
 
@@ -1109,6 +1115,21 @@ export class EfsFilesPreview extends EfsElement {
                     : nothing
                 }
               </dd>`
+          : nothing
+      }
+      ${
+        file.author !== null && verifiedEfs(this.host.reader.get())
+          ? html`<dt>${t('files.preview.meta.author')}</dt>
+              <dd class="efs-preview-author">${person({
+                ...authorWho(
+                  verifiedEfs(this.host.reader.get()) as Efs,
+                  file.author,
+                  undefined,
+                  this.host.names.get(),
+                ),
+                size: 'inline',
+                translator: this.host.translator,
+              })}</dd>`
           : nothing
       }
       ${this.#chosenFact(file, t)}
@@ -1631,30 +1652,41 @@ export class EfsFilesPreview extends EfsElement {
     const { bytes, open } = s;
     const file = open.status === 'PRESENT' ? open.file : undefined;
     const name = file ? this.nav?.nameFor(file.file) : undefined;
-    return html`<div class="wa-stack wa-gap-2xs efs-preview-head">
-      ${
-        name && !this.headed?.get()
-          ? html`<h3 class="efs-preview-title" translate="no" dir="auto">
-              ${visible(labelParts(name), t)}
-            </h3>`
-          : nothing
-      }
-      ${
-        // Hidden or system (out-of-the-way.ts): said here, read-only; its link opens it anyway.
-        file && open.status === 'PRESENT' ? this.#outOfTheWay(file.file, open.basis, t) : nothing
-      }
-      <div class="wa-cluster wa-gap-xs efs-preview-badges">
-        <efs-outcome
-          compact
-          no-codes
-          .kind=${'bytes'}
-          .code=${bytes.grade}
-          .reason=${'reason' in bytes ? bytes.reason?.code : undefined}
-          .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
-          .translator=${this.host.translator}
-          retryable
-          @efs-retry=${() => this.#reload()}
-        ></efs-outcome>
+    const verified = bytes.grade === 'VERIFIED' && bytes.bytes ? bytes.bytes : undefined;
+    // One row (James, 2026-12-14): the name, the check right beside it (only for verified bytes:
+    // every other grade keeps its words, bytes-mark.ts), a game's Play or Stop, and at the end
+    // small quiet chips: the declared type, the size and where the record says the bytes live.
+    const checked = bytesMark(bytes.grade) === 'check';
+    const mark = checked
+      ? helpFace(
+          `efs-preview-verified-${this.#helpId}`,
+          html`<span class="efs-preview-verified"
+              >${appIcon('circle-check')}<span class="wa-visually-hidden"
+                >${t('outcome.bytes.verified')}</span
+              ></span
+            >`,
+          html`<p>${t('outcome.bytes.verified')}</p>`,
+        )
+      : nothing;
+    // Any other read: its own words, colour and retry, on their own line under the row (never in
+    // the Selected item's heading: they belong to this read).
+    const words = checked
+      ? nothing
+      : html`<efs-outcome
+            compact
+            no-codes
+            .kind=${'bytes'}
+            .code=${bytes.grade}
+            .reason=${'reason' in bytes ? bytes.reason?.code : undefined}
+            .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
+            .translator=${this.host.translator}
+            retryable
+            @efs-retry=${() => this.#reload()}
+          ></efs-outcome>`;
+    const carrier = carrierLabel(verified ? bytes.location?.scheme : file?.locations[0]?.scheme);
+    const game = file && verified ? this.#gameView(file, verified, t, 'bar') : undefined;
+    const row = html`${mark}${game ?? nothing}
+      <span class="efs-preview-chips" role="group" aria-label=${t('files.preview.facts')}>
         ${
           file?.mediaType
             ? html`<span class="efs-preview-badge efs-preview-type" translate="no" dir="ltr"
@@ -1669,8 +1701,34 @@ export class EfsFilesPreview extends EfsElement {
               >`
             : nothing
         }
-      </div>
-    </div>`;
+        ${
+          carrier
+            ? html`<span class="efs-preview-badge efs-preview-carrier">${t(carrier)}</span>`
+            : nothing
+        }
+      </span>`;
+    const headed = this.headed?.get() === true;
+    // Headed by the Selected item (entry.ts): the row joins its name there; else the name is here.
+    if (headed) this.#row = row;
+    return html`${
+      headed
+        ? nothing
+        : html`<div class="efs-preview-head efs-head-row">
+            ${
+              name
+                ? html`<h3 class="efs-preview-title" translate="no" dir="auto">
+                    ${visible(labelParts(name), t)}
+                  </h3>`
+                : nothing
+            }
+            ${row}
+          </div>`
+    }
+    ${words}
+    ${
+      // Hidden or system (out-of-the-way.ts): said here, read-only; its link opens it anyway.
+      file && open.status === 'PRESENT' ? this.#outOfTheWay(file.file, open.basis, t) : nothing
+    }`;
   }
 
   /**
@@ -1866,7 +1924,19 @@ export class EfsFilesPreview extends EfsElement {
     });
   }
 
+  /** The header row for the Selected item's heading (entry.ts), when it names the file. */
+  readonly marks = state<unknown>(nothing);
+  #row: unknown = nothing;
+  readonly #helpId = ++previewIds;
+
   override render() {
+    this.#row = nothing;
+    const out = this.#render();
+    this.marks.set(this.#row);
+    return out;
+  }
+
+  #render() {
     const t = this.host.translator.t.bind(this.host.translator);
     const link = this.target.get();
     const composing = this.composer?.current.get();

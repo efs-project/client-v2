@@ -634,14 +634,24 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     expect(grid.violations).toEqual([]);
     chain.step("Icons: the folder's entries as tiles, each its icon over its name");
 
-    // The Preview: the name and small badges, then the file; the rest in a closed Show details
-    // (feedback 2). The badge says it in words; its codes are under Show details.
+    // The Preview: one row, the name with the verified check beside it (the check is its help:
+    // a press says what it means, and its name says it whole) and small chips; then the file;
+    // the rest in a closed Show details (feedback 2; James, 2026-12-14). Codes only in details.
     await press(tile.getByRole('link'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('buy milk\n');
     await expect(itemName(page)).toHaveText('todo.txt');
-    const badge = preview(page).locator('.efs-preview-head efs-outcome');
+    const headRow = page.locator('.efs-selected-head:not([hidden]) .efs-head-row');
+    const badge = headRow.locator('wa-button.efs-help-face');
     await expect(badge).toContainText('Contents verified against the published fingerprint.');
-    await expect(badge.locator('code')).toHaveCount(0);
+    await expect(badge.locator('wa-icon')).toBeVisible();
+    await expect(headRow.locator('code')).toHaveCount(0);
+    await expect(headRow.locator('.efs-preview-carrier')).toHaveText('On chain');
+    await press(badge);
+    await expect(headRow.locator('wa-popover.efs-help-popover')).toContainText(
+      'Contents verified against the published fingerprint.',
+    );
+    await page.keyboard.press('Escape');
+    await expect(badge).toBeFocused();
     const details = preview(page).locator('wa-details.efs-preview-more');
     await expect(details).not.toHaveAttribute('open');
     for (const hidden of [
@@ -655,6 +665,8 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     await press(details.locator(':scope > [slot="summary"]'));
     await expect(preview(page).locator('.efs-fingerprint')).toBeVisible();
     await expect(preview(page).locator('dl.efs-preview-facts')).toContainText('SHA-256');
+    // Who added it: in the details, as a person (not in the row).
+    await expect(preview(page).locator('.efs-preview-author efs-person')).toHaveCount(1);
     await expect(preview(page).locator('.efs-preview-result .efs-outcome-code')).toHaveText(
       'VERIFIED',
     );

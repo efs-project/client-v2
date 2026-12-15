@@ -473,13 +473,21 @@ function preview(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
             // A type that draws its own Selected item (a poll) titles itself there: one title.
             selected.entry.type.ownSelected
               ? nothing
-              : title?.status === 'ready'
-                ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
-                    ${visible(titleParts(title), t)}
-                  </h3>`
-                : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
-                    <span class="wa-visually-hidden" translate="no" dir="auto">${visible(labelParts(selected.entry.row.name), t)}</span>
-                  </h3>`
+              : html`<div class="efs-head-row">
+                  ${
+                    title?.status === 'ready'
+                      ? html`<h3 class="efs-selected-name" translate="no" dir="auto">
+                          ${visible(titleParts(title), t)}
+                        </h3>`
+                      : html`<h3 class="efs-selected-name efs-title-pending" aria-busy="true">
+                          <span class="wa-visually-hidden" translate="no" dir="auto">${visible(labelParts(selected.entry.row.name), t)}</span>
+                        </h3>`
+                  }
+                  ${
+                    // The Preview's row for the file: its verified mark, Play and its chips.
+                    element.marks.get()
+                  }
+                </div>`
           }`
         : nothing,
       heading,

@@ -1250,17 +1250,50 @@ audio.efs-preview-media {
   padding: var(--wa-space-m);
 }
 
-/* A file's head (feedback 2): its name, then small badges (whether its bytes checked out, its
-   type, its size), then the file itself. */
+/* A file's head: one row (James, 2026-12-14: "clean and minimal, let the content take up the
+   space"). The name, the verified check right beside it (a press says what it means) or, for any
+   other read, its words; a game's Play or Stop and its help; at the row's end small quiet chips
+   (type, size, where the bytes live). It wraps on a narrow pane, the chips last. */
 .efs-preview-title {
   margin: 0;
   font-size: var(--wa-font-size-l);
   overflow-wrap: anywhere;
 }
 
-.efs-preview-badges {
+.efs-head-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--wa-space-2xs) var(--wa-space-xs);
   font-size: var(--wa-font-size-s);
+}
+
+.efs-head-row > :is(h3, .efs-selected-name) {
+  min-inline-size: 0;
+}
+
+.efs-head-row efs-outcome {
+  flex: 1 1 16rem;
+}
+
+.efs-preview-verified {
+  display: inline-flex;
+  color: var(--wa-color-success-on-quiet);
+  font-size: var(--wa-font-size-m);
+}
+
+.efs-head-row .efs-game-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+}
+
+.efs-preview-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--wa-space-2xs);
+  margin-inline-start: auto;
+  font-size: var(--wa-font-size-xs);
 }
 
 .efs-preview-badge {
