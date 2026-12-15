@@ -314,6 +314,21 @@ describe('the EFS Markdown subset: 200,000 characters of any marker parse in one
       'nesting past the bound around a long body',
       `${'_*['.repeat(300)}${fill('**a *b* `c` [d](e) ').slice(0, N - 4000)}${'](x)*_'.repeat(300)}`,
     ],
+    // A delimiter run with no text between its delimiters: every delimiter is an opener, and
+    // each closer scan counted the rest of the run (PM, 2026-12-14: 27 s at 200,000).
+    ['a run of "**" each side of one letter', `${'**'.repeat(N / 4)}a${'**'.repeat(N / 4)}`],
+    ['a run of "**" before one letter', `${'**'.repeat(N / 2 - 1)}a`],
+    ['one letter before a run of "**"', `a${'**'.repeat(N / 2 - 1)}`],
+    ['a run of "__" before one letter', `${'__'.repeat(N / 2 - 1)}a`],
+    ['a run of "*" before one letter', `${'*'.repeat(N - 1)}a`],
+    [
+      'a run of "***" each side of one letter',
+      `${'***'.repeat(N / 6 - 1)}a${'***'.repeat(N / 6 - 1)}`,
+    ],
+    [
+      'a run of "**" each side of one letter, quoted',
+      `> ${'**'.repeat(N / 4 - 1)}a${'**'.repeat(N / 4 - 1)}`,
+    ],
   );
   for (const [name, input] of shapes) {
     it(name, () => {
