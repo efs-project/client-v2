@@ -647,9 +647,12 @@ test("Entries as a list or as icons, the Preview simple with its details folded 
     await expect(headRow.locator('code')).toHaveCount(0);
     await expect(headRow.locator('.efs-preview-carrier')).toHaveText('On chain');
     await press(badge);
-    await expect(headRow.locator('wa-popover.efs-help-popover')).toContainText(
-      'Contents verified against the published fingerprint.',
-    );
+    const help = headRow.locator('wa-popover.efs-help-popover');
+    await expect(help).toContainText('Contents verified against the published fingerprint.');
+    // Escape once it is open and holds focus: one pressed while it still opens reaches the
+    // button, or closes it mid-show with focus nowhere (2 in 6 Chromium replays, 2026-12-14).
+    await expect(help).toHaveAttribute('open');
+    await expect(help).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(badge).toBeFocused();
     const details = preview(page).locator('wa-details.efs-preview-more');
