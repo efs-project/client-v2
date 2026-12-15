@@ -1929,6 +1929,46 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   inset-inline-start: var(--wa-space-xs);
 }
 
+/* A card with some life (James, 2026-12-14: at rest it read too plain). Tokens only, so every
+   theme and both appearances colour it: a raised surface with rounder corners; the icon in the
+   kind's colour (a folder warm, a file in the brand's), never on a dimmed out-of-the-way row,
+   whose own rule keeps it; and under the pointer or the focus the brand's border and a shadow,
+   with a small lift only where motion is allowed. */
+.efs-entries[data-layout="icons"] > .efs-entry {
+  border-radius: var(--wa-border-radius-l);
+  background-color: var(--wa-color-surface-raised);
+}
+
+.efs-entries[data-layout="icons"] > .efs-entry:hover,
+.efs-entries[data-layout="icons"] > .efs-entry:focus-within {
+  border-color: var(--wa-color-brand-border-loud);
+  box-shadow: var(--wa-shadow-m);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .efs-entries[data-layout="icons"] > .efs-entry {
+    transition:
+      transform var(--wa-transition-fast) var(--wa-transition-easing),
+      border-color var(--wa-transition-fast) var(--wa-transition-easing),
+      box-shadow var(--wa-transition-fast) var(--wa-transition-easing);
+  }
+
+  .efs-entries[data-layout="icons"] > .efs-entry:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.efs-entries
+  > .efs-entry[data-kind="folder"]:not([data-out-of-the-way])
+  > .efs-entry-open
+  > wa-icon {
+  color: var(--wa-color-warning-on-quiet, currentColor);
+}
+
+.efs-entries > .efs-entry[data-kind="file"]:not([data-out-of-the-way]) > .efs-entry-open > wa-icon {
+  color: var(--wa-color-brand-on-quiet, currentColor);
+}
+
 /* The select boxes (James, 2026-12-14). Only the person's own entries have one, so at rest one
    box on one row read as a fault. A box shows when its row is pointed at or holds the focus, and
    every box shows once one is ticked, so the others are easy to add; where nothing can hover
