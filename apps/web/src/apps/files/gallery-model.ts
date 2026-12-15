@@ -149,6 +149,9 @@ export function galleryTile(entry: DataEntry, ctx: ThumbnailContext = {}): Thumb
 /** A listed file row's own request: its selected HEAD, if the policy and listed size allow. */
 function rowRequest(row: FolderRow, policy: TilePolicy): TileRequest | undefined {
   if (row.kind !== 'file' || row.target?.kind !== 'file' || !row.head) return undefined;
+  // Only from the reader's own view: a row or a version from the everyone tier (an author outside
+  // the reader's Lens) keeps its icon; it still opens in the Preview, where the person asks for it.
+  if (row.fromEveryone || row.head.fromEveryone) return undefined;
   const file = row.target.subject;
   const revision = row.head.record;
   if (!policy.on || policy.gated(lower(file)) || policy.gated(lower(revision))) return undefined;
