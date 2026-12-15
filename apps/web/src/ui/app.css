@@ -1963,23 +1963,19 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   font-size: var(--wa-font-size-s);
 }
 
-/* A card at rest is its picture, its name and its quiet line (James, 2026-12-14): the menu and
-   the corner picture show when the card is pointed at, holds the focus, or has its menu open.
-   Both stay in place, focusable and named while unseen (opacity, never display), so the keyboard
-   and a screen reader reach them as before. Where nothing can hover (touch), the menu stays
-   shown, since it is the only way to the card's actions, and who added it is the menu's first
-   line. */
-.efs-entries[data-layout="icons"] .efs-card-more,
-.efs-entries[data-layout="icons"] .efs-card-author {
+/* A card at rest is its picture, its name and its quiet line (James, 2026-12-14). The menu shows
+   when the card is pointed at, holds the focus, or has its menu open; it keeps its place, its
+   focus and its name while unseen (opacity, never display), so the keyboard and a screen reader
+   reach it as before. Where nothing can hover (touch) it stays shown: it is the only way to the
+   card's actions. Who added the entry is the menu's first line; the corner picture is not drawn
+   on a card (it sat over the quiet line), and its words stay for a screen reader. */
+.efs-entries[data-layout="icons"] .efs-card-more {
   opacity: 0;
 }
 
 .efs-entries[data-layout="icons"] > .efs-entry:hover .efs-card-more,
-.efs-entries[data-layout="icons"] > .efs-entry:hover .efs-card-author,
 .efs-entries[data-layout="icons"] > .efs-entry:focus-within .efs-card-more,
-.efs-entries[data-layout="icons"] > .efs-entry:focus-within .efs-card-author,
-.efs-entries[data-layout="icons"] > .efs-entry:has(.efs-card-menu[open]) .efs-card-more,
-.efs-entries[data-layout="icons"] > .efs-entry:has(.efs-card-menu[open]) .efs-card-author {
+.efs-entries[data-layout="icons"] > .efs-entry:has(.efs-card-menu[open]) .efs-card-more {
   opacity: 1;
 }
 
@@ -1987,6 +1983,14 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   .efs-entries[data-layout="icons"] .efs-card-more {
     opacity: 1;
   }
+}
+
+.efs-entries[data-layout="icons"] .efs-card-author {
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* The Media View's gallery (James, 2026-12-14; data-views.ts loadsPictures, the only View with
