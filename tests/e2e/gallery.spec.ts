@@ -163,10 +163,13 @@ test('The Media View is a gallery: image entries show their picture (PNG from bl
     await expect(list(page)).toHaveAttribute('data-gallery', '');
     await expect(row(page, 'readme.txt')).toHaveCount(0);
     await expect(row(page, 'card.md')).toHaveCount(0);
-    // A raster image from a blob: URL, alt text its name; SVG from a data: URL in an <img>, never
-    // inline.
+    // A raster image from a blob: URL; SVG from a data: URL in an <img>, never inline. Empty alt:
+    // the name beside it in the same link names the tile, said once.
     await expect(picture(page, 'dot.png')).toHaveAttribute('src', /^blob:/);
-    await expect(picture(page, 'dot.png')).toHaveAttribute('alt', 'dot.png');
+    await expect(picture(page, 'dot.png')).toHaveAttribute('alt', '');
+    await expect(picture(page, 'mark.svg')).toHaveAttribute('alt', '');
+    await expect(row(page, 'dot.png').getByRole('link')).toHaveAccessibleName('dot.png');
+    await expect(row(page, 'mark.svg').getByRole('link')).toHaveAccessibleName('mark.svg');
     await expect(picture(page, 'mark.svg')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
     await expect(row(page, 'mark.svg').locator('svg circle')).toHaveCount(0);
     await expect(list(page).locator('iframe, object, embed')).toHaveCount(0);

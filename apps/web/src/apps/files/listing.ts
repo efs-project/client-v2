@@ -1164,13 +1164,12 @@ export class EfsFilesListing extends EfsElement {
    * A Media View tile's picture box: an image entry's own picture (read when the tile nears the
    * viewport, while the Media View shows) or, for any other entry, its type icon in the same box.
    */
-  #galleryBox(request: TileRequest | undefined, name: string, icon: AppIcon) {
+  #galleryBox(request: TileRequest | undefined, icon: AppIcon) {
     return html`<efs-files-gallery-thumb
       class="efs-gallery-box"
       .efs=${this.#efs}
       .request=${request}
       .tiles=${this.#tiles}
-      .name=${name}
       .icon=${icon}
     ></efs-files-gallery-thumb>`;
   }
@@ -1193,7 +1192,7 @@ export class EfsFilesListing extends EfsElement {
         { row, type: typeOf(row) },
         { services: this.#servicesFor(folder) },
       );
-      return this.#galleryBox(tileRequest(thumbnail, row, this.#tilePolicy), row.name, icon);
+      return this.#galleryBox(tileRequest(thumbnail, row, this.#tilePolicy), icon);
     };
     const saves = pending.get(placeKey(this.#keyOf(folder), row.name) ?? '');
     const saving = saves !== undefined;

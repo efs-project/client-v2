@@ -39,7 +39,6 @@ export class EfsFilesGalleryThumb extends EfsElement {
     efs: { attribute: false },
     request: { attribute: false },
     tiles: { attribute: false },
-    name: { attribute: false },
     icon: { attribute: false },
     picture: { state: true },
   };
@@ -47,8 +46,6 @@ export class EfsFilesGalleryThumb extends EfsElement {
   /** The exact version to show (gallery-model tileRequest); none: the icon only. */
   declare request: TileRequest | undefined;
   declare tiles: TileReads | undefined;
-  /** The picture's alt text: the image file's name. */
-  declare name: string;
   declare icon: AppIcon;
   declare picture: Picture;
 
@@ -62,7 +59,6 @@ export class EfsFilesGalleryThumb extends EfsElement {
   constructor() {
     super();
     this.picture = { phase: 'waiting' };
-    this.name = '';
     this.icon = 'file';
   }
 
@@ -161,12 +157,12 @@ export class EfsFilesGalleryThumb extends EfsElement {
   override render() {
     const p = this.picture;
     if (p.phase === 'shown') {
-      // <img> even for SVG: no script runs and nothing external loads there.
+      // <img> even for SVG: no script runs and nothing external loads there. Empty alt: every tile
+      // shows the file's name beside it in the same link, so the name is said once, by the link.
       return html`<img
         class="efs-gallery-image"
         src=${p.url}
-        alt=${this.name}
-        translate="no"
+        alt=""
         decoding="async"
         @error=${() => {
           if (this.#blob) URL.revokeObjectURL(this.#blob);
