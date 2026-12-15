@@ -583,6 +583,15 @@ test('a file open by its name, renamed then moved by the person: the address fol
       !existsSync('tests/e2e/transcripts/client-rename-follows-address.json'),
     'not recorded yet: EFS_CHAIN=live runs it; the lead records its transcript',
   );
+  // QUARANTINE 2026-12-14: in replay (James: drop timing-flaky tests) after its last step the page
+  // makes one timing-dependent read of the moved file's place some runs (WebKit 4 of 8, Firefox and
+  // Chromium too once the featured lookup is in), so its recording cannot be exact; sealing the step
+  // with chain.idle made it worse (9 of 24). All ten steps pass every run. It runs live in Chromium
+  // on every CI run, which is the real check.
+  test.fixme(
+    CHAIN_MODE === 'replay',
+    'QUARANTINE 2026-12-14: in replay, a timing-dependent read after the last step',
+  );
   const chain = await testChain(
     'client-rename-follows-address',
     'pm-pass.md and moving.md by anvil #6 at the shared path notes/, and archive/ by anvil #6 at the root.',
