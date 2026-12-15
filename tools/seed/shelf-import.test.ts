@@ -104,14 +104,14 @@ describe('the starter shelf (Codex, PM 2026-12-14)', () => {
       expect(named('wiki.md').length, pack).toBeGreaterThan(0);
     }
   });
-  it('carries the root page James approved, byte for byte (784 bytes, the one new pin)', () => {
+  it('carries the root page James approved, byte for byte (769 bytes: no counts of games or texts)', () => {
     const page = seed.external.get('root-readme') as Uint8Array;
-    expect(page.length).toBe(784);
+    expect(page.length).toBe(769);
     expect(createHash('sha256').update(page).digest('hex')).toBe(
-      'fec71fc76070f7921d92ac6b3c788fe0dfca3e45f602e7a716bf7f95a564e51e',
+      '0ae680b945bdb803392fd04e62e3f11f334ece5046689be06a00c305ad13581b',
     );
     expect(seed.steps.find((s) => s.id === 'root-readme')).toMatchObject({
-      locator: 'ipfs://bafkreih6y4p4oydq66jb3evmnm6hrd7a37fd4rpwalt2ofv7p6k2kzhfdy',
+      locator: 'ipfs://bafkreiak42alsrn5xabtsl6qjzroh4i7gnhm4ucgncn6a2qaymc22e2ydm',
     });
     expect(new TextDecoder().decode(page)).toContain('tiny-yurts.html');
     expect(new TextDecoder().decode(page)).not.toContain('snake');
@@ -314,8 +314,8 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
   // bytes change only with a new pin list.
   const PIN_LIST_3 = [
     'bafkreidi2dydpjci3qez5cj3rs7u2mb77jfufcmqhr3e643rahlk25kv3u',
-    // The root page with Tiny Yurts (James 2026-12-14), in place of pin list 6's.
-    'bafkreih6y4p4oydq66jb3evmnm6hrd7a37fd4rpwalt2ofv7p6k2kzhfdy',
+    // The root page with Tiny Yurts and no counts (James 2026-12-14; PM 2026-12-15).
+    'bafkreiak42alsrn5xabtsl6qjzroh4i7gnhm4ucgncn6a2qaymc22e2ydm',
     'bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci',
     'bafkreie3t5k2cxphquj3wxo6z4c3imhx7ft4houfb4ez2rq2v74umbig7u',
     'bafkreiayb2p3dfvagi5z2jeslrepneu3gmwn5ec25726lyy54js24qd3ja',

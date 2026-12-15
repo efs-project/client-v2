@@ -6,9 +6,8 @@ A shared library that anyone can read and anyone can add to.
 
 - **humanode**: the Humanode community library. Project cards, guides for getting started, and
   polls where verified humans decide how the place looks.
-- **cypherpunk**: nine classic texts on privacy and digital cash, by the people who saw it
-  coming.
-- **games**: fifteen small games that play right in the page.
+- **cypherpunk**: classic texts on privacy and digital cash, by the people who saw it coming.
+- **games**: small games that play right in the page.
 
 ## Or start with one file
 
