@@ -11,7 +11,7 @@
 //   read before settle(). They are read after it now, on a first send and on a rerun's settle.
 // - A step that would publish a name its curator once held in that folder and has since moved or
 //   removed stops UNSENT (the SDK's listRemoved, every page, read once per folder and curator in a
-//   run), unless a later move step of the pack explains it.
+//   run). No exception: a file a later move step has moved is proven at its later place first.
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseSeed, type Seed } from './content.ts';
@@ -541,20 +541,51 @@ describe('a name the curator moved or removed (engine.ts, refuseRemovedName)', (
     expect(fake.runCalls).toBe(0);
   });
 
-  it('a later move step of the pack explains it: the step goes on as before, unread', async () => {
+  it('a file the pack moves later, not moved yet: one read, nothing removed, and it sends', async () => {
     const seed = pack([MOVE]);
     const progress = memoryProgress();
     // The move is not made yet: README.md and wiki.md both plan, so nothing is proven.
     fake.create = created;
     fake.run = landed;
-    fake.removed = [{ status: 'PRESENT', rows: [row('README.md', 'RELEASED')] }];
     fake.move = refused(absent, taken(SUBJECT));
     fake.versions = ['0xr1'];
     const { result } = await run(seed, progress);
     await result;
     expect(fake.runCalls).toBe(1);
     expect(progress.get('f')).toMatchObject({ state: 'done' });
-    expect(fake.removedCalls).toEqual([]);
+    expect(fake.removedCalls).toEqual([
+      { folder: { kind: 'path', words: ['demo'] }, author: principal(A) },
+    ]);
+  });
+
+  it('stops UNSENT: a file the pack moves to a folder whose step comes after it, its old name released', async () => {
+    // The move's folder has no output yet when the file step runs, so its later place can't be
+    // proven: with README.md released, a send would make a second file.
+    const seed = pack([
+      { id: 'q', by: 'a', do: 'path', words: ['demo', 'wiki'] },
+      { ...MOVE, to: 'q' },
+    ]);
+    const progress = memoryProgress();
+    const [p] = seed.steps;
+    if (!p) throw new Error('pack');
+    progress.put('p', {
+      state: 'done',
+      digest: progress.stepDigest(p),
+      out: { kind: 'folder', ref: { kind: 'path', words: ['demo'] } },
+      parts: 0,
+      txs: [],
+      measured: true,
+    });
+    fake.create = created;
+    fake.run = landed;
+    fake.removed = [{ status: 'PRESENT', rows: [row('README.md', 'RELEASED')] }];
+    const { result } = await run(seed, progress);
+    await expect(result).rejects.toThrow(
+      /f \(file, curator a\): curator a once had README\.md in this folder and has since moved or removed it \(RELEASED\)\..*Nothing was sent for it\./,
+    );
+    expect(fake.runCalls + fake.resumeCalls).toBe(0);
+    expect(fake.createCalls).toEqual([{ name: 'README.md', verify: undefined }]);
+    expect(progress.get('f')).toBeUndefined();
   });
 
   it("reads once per folder and curator in a run, and a hide of only another's entry is not a stop", async () => {

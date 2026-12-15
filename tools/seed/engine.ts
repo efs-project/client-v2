@@ -19,7 +19,8 @@
 //   - before a file, external, poll or link step sends, the curator's removed names in its folder
 //     are read (files.listRemoved, once per folder and curator per run): a name the curator once
 //     held there and has since moved or removed stops the step, unsent, for a person to decide
-//     (refuseRemovedName). A later move step of the same pack explains it, and is the exception.
+//     (refuseRemovedName). One rule, no exception: a file a later move step of the pack has
+//     already moved is proven at its later place first, and never reaches the read.
 //   - a read-only pass (RunOptions.readOnly) walks the steps the same way and sends nothing: the
 //     command line runs it before its funding check, so only the steps still to send are priced.
 //
@@ -586,13 +587,14 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   /**
    * A step that publishes a name stops, unsent, when its curator once held that name in that folder
    * and has since moved or removed it (a rename made by a later pack, a removal by hand): publishing
-   * it again would undo that, and a person decides. A move step later in this pack explains it
-   * (laterPlace: the file's later place is read and proven first), so such a step goes on as before.
+   * it again would undo that, and a person decides. No exception: a file this pack moves later is
+   * proven at its later place before this (laterPlace) and never gets here; one that isn't proven
+   * there (its destination folder step comes after it, only its first move is done, or its entry
+   * was removed by hand) would be a second file, so it stops too.
    */
   const refuseRemovedName = async (step: Step, label: string): Promise<void> => {
     if (step.do !== 'file' && step.do !== 'external' && step.do !== 'poll' && step.do !== 'link')
       return;
-    if (step.do === 'file' && laterPlace(step.id)) return;
     const state = (await removedNames(step.by, step.in, label)).get(step.name);
     if (state)
       throw new SeedStop(

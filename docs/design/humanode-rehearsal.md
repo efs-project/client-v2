@@ -22,7 +22,8 @@ What `main` carries:
   rename and find `README.md` free for each curator. The seed tool stops them there, unsent: a
   file, external, poll or link step whose name its curator once held in that folder and has since
   moved or removed (the SDK's removed-entries read, `listRemoved`) is refused, and a person
-  decides. A later `move` step of the same pack is the one exception: it explains the free name.
+  decides. There is no exception: this pack's own file steps are proven at the place its `move`
+  steps put them (wiki.md) before that read, so they send nothing and are never refused.
 - `tools/seed/content/humanode-library-rehearsal/`: extends the library with the view poll
   (`view.poll.json` at `/humanode/`, the three themes as its choices) counted through the TEST
   gate, Editor A voting for Humanode and Editor B for Solarpunk: a tie, so Humanode (listed
