@@ -1,27 +1,30 @@
 # Cypherpunk Canon
 
-The writing behind ideas that Bitcoin and Ethereum inherited: private communication, digital cash,
-pseudonymous identity, and cryptography as a check on power. Nine classic texts, in full, from a
-1986 hacker zine to the late 1990s.
+Nine short works by the people who imagined private communication, digital cash and
+pseudonymous identity years before Bitcoin and Ethereum existed. Each is here in full.
 
 ## Start here
 
-- **A Cypherpunk's Manifesto**, Eric Hughes (1993): the movement's founding statement.
-- **The Crypto Anarchist Manifesto**, Timothy C. May (1988).
-- **b-money**, Wei Dai (1998): money and contracts among untraceable pseudonyms, cited as reference [1] in the [Bitcoin whitepaper](https://bitcoin.org/bitcoin.pdf).
-- **Protecting Privacy with Electronic Cash**, Hal Finney (1993): public-key cryptography, anonymous remailers and digital cash, explained for a general reader.
-- **A Declaration of the Independence of Cyberspace**, John Perry Barlow (1996).
+- **A Cypherpunk's Manifesto**, Eric Hughes, 1993. The movement's founding statement: "Privacy
+  is necessary for an open society in the electronic age."
+- **The Crypto Anarchist Manifesto**, Timothy C. May, 1988. One page on the world that
+  cryptography would make.
+- **b-money**, Wei Dai, 1998. Money and contracts among untraceable pseudonyms. It is the first
+  reference in the [Bitcoin whitepaper](https://bitcoin.org/bitcoin.pdf).
+- **Protecting Privacy with Electronic Cash**, Hal Finney, 1993. Public keys, anonymous
+  remailers and digital cash, explained for everyone.
+- **A Declaration of the Independence of Cyberspace**, John Perry Barlow, 1996. "Governments of
+  the Industrial World, you weary giants of flesh and steel…"
 
-## What's in this folder
+## Also on the shelf
 
-Nine texts in full, as Markdown: the two manifestos, *b-money*, *The Conscience of a Hacker*,
-*Why I Wrote PGP*, *Libertaria in Cyberspace*, *Protecting Privacy with Electronic Cash*,
-*The Beauty of ECash* and *A Declaration of the Independence of Cyberspace*. Each ends with the
-address of the copy it was taken from.
+- **The Conscience of a Hacker**, The Mentor, 1986. The hacker manifesto, written just after
+  his arrest.
+- **Why I Wrote PGP**, Philip Zimmermann, 1991. The case for putting strong encryption in
+  everyone's hands.
+- **Libertaria in Cyberspace**, Timothy C. May, 1992. Why liberty might find a better home
+  online than on land.
+- **The Beauty of ECash**, Hal Finney, 1994. Digital cash as something worth collecting.
 
-Each text is stored on IPFS. Its record on the chain holds the IPFS address, the length and the
-SHA-256 hash, and this app checks what it fetched against that record before showing it.
-
-The selection follows the collection assembled by
-[The Cypherpunk Library](https://www.cypherpunkbooks.com/collection), with *b-money* added. The
-texts belong to their authors; EFS stores copies and does not relicense them.
+The selection follows [The Cypherpunk Library](https://www.cypherpunkbooks.com/collection), with
+*b-money* added.

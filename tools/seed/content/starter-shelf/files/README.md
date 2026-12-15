@@ -1,23 +1,19 @@
 # Ethereum File System
 
-This is the top folder of the Ethereum File System on this network. Nobody owns it: anyone can
-put a file or folder here. Which ones you see depends on whose files you have chosen to read.
+A shared library that anyone can read and anyone can add to.
 
-## Where to start
+## Explore
 
-- **humanode**: the Humanode library. Project cards and polls where verified humans vote on how
-  the folder looks.
-- **cypherpunk**: the Cypherpunk Canon. Nine classic texts in full, from the writing behind
-  private communication and digital cash.
+- **humanode**: the Humanode community library. Project cards, guides for getting started, and
+  polls where verified humans decide how the place looks.
+- **cypherpunk**: nine classic texts on privacy and digital cash, by the people who saw it
+  coming.
+- **games**: fifteen small games that play right in the page.
 
-Open a folder from the list beside this page. Each folder's README is its front page.
+## Or start with one file
 
-## How these files are kept
+- **cypherpunks-manifesto.md**: a five-minute read from 1993 that still sets the agenda.
+- **snake.html**: you know what to do.
+- **pale-blue-dot.png**: Earth, photographed by Voyager 1 from six billion kilometres away.
 
-Every file has a record on the chain. Small files are stored on the chain itself. Larger texts
-and pictures are stored on IPFS: the record holds the file's IPFS address, length and SHA-256
-hash, and this app checks what it fetched against that record before showing it.
-
-The texts belong to their authors. EFS stores copies and does not relicense them.
-
-EFS is open source: https://github.com/efs-project
+EFS is open source: [github.com/efs-project](https://github.com/efs-project)
