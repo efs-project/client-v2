@@ -10,6 +10,7 @@ import {
   rewriteLinks,
   SHELF_PACK,
   SHELF_PUBLIC_PACK,
+  withNotice,
 } from './shelf-import.ts';
 
 const PACKS = resolve(import.meta.dirname, 'content');
@@ -198,6 +199,65 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
     expect(CLEARANCE).toBe(
       'Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.',
     );
+  });
+});
+
+describe('the MIT games carry their notice (client lead 2026-12-14)', () => {
+  const full = loadSeed(resolve(PACKS, GAMES_PACK));
+  const bytes = (name: string) =>
+    full.external.get(`g-${name.toLowerCase().replace(/\./g, '-')}`) as Uint8Array;
+  // Pinned: the README and 12 games are the bytes already on IPFS; the three MIT games whose
+  // build dropped the notice moved once, to these.
+  const PINNED = [
+    ['README.md', 'bafkreibnwsupgosxdcndhmotqcwjn2xv3mq47ikqepmaoef5ly4fkcotku'],
+    ['snake.html', 'bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy'],
+    ['tetris.html', 'bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle'],
+    ['breakout.html', 'bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4'],
+    ['block-dude.html', 'bafkreieabx2hkdogmm73uq2rtkvuard6e25pvwacnt3qqeirtllk3a7mbu'],
+    ['helicopter.html', 'bafkreiglo4pei5pjyj6zg7epzyitlljbmp4wj4e4utpoeejjzktbrrmzuy'],
+    ['puzzle-bobble.html', 'bafkreibx2ggfua4zupuhrbj4ydkrp4vifockjio76mu6n4ujqxd6xiusky'],
+    ['doodle-jump.html', 'bafkreifz5rdmbcs5y7k2xpgzltnx277iax4dkdqonm4o4ara77xy5qiwjy'],
+    ['sokoban.html', 'bafkreicyb6hsdc4wyx5rcuab7n4bggqz7a63i5gtnb2glc6w6rylwn6txq'],
+    ['missile-command.html', 'bafkreicvdeaoi2wsafm46tyvgbacm7cnmqijhgt7bx5t2de5m5palgsec4'],
+    ['frogger.html', 'bafkreier26qj2wjc7x2mzfallzuzh27vkvg7eosol76yqrqcdkyejuyqt4'],
+    ['bomberman.html', 'bafkreidlhyhx4b6sfh323dcxlcjwoztkkrxr4ryqoooitxi22zjzycitlm'],
+    ['pong.html', 'bafkreiamnpme3zouvgbemjeccoyfaniypxzfzt746kfqrx3hat7mfaruh4'],
+    ['tiny-yurts.html', 'bafkreicmpqgy3nooiuwihzunbry5wqr465vy3y6aq4gzrdhy6kl4h7wzxy'],
+    ['infernal-throne.html', 'bafkreibnoa6ysq4w3c3xszk5gujnehghzh53o3froqw3c5dh45hsj4hu4q'],
+    ['dante.html', 'bafkreih6r6o7ms2gpwheqx3zzgthiaqoqbfijm2lz4bbnn4lavlrjjdfzi'],
+  ] as const;
+  it('every file is the pinned content address (the README and 12 games never move)', () => {
+    for (const [name, cid] of PINNED) {
+      const b = bytes(name);
+      expect(rawCidOf(createHash('sha256').update(b).digest()), name).toBe(cid);
+    }
+  });
+  it('all four MIT games hold their upstream LICENSE text, verbatim', () => {
+    const licence = (f: string) =>
+      readFileSync(resolve(PACKS, GAMES_PACK, 'licences', f), 'utf8').replace(/\s+$/, '');
+    const pong = readFileSync(resolve(PACKS, GAMES_PACK, 'files/games/pong.html'), 'utf8');
+    expect(pong).toMatch(/Copyright \(c\) [^\n]*Jake Gordon[\s\S]*Permission is hereby granted/);
+    for (const [name, f] of [
+      ['tiny-yurts.html', 'tiny-yurts.LICENSE'],
+      ['infernal-throne.html', 'infernal-throne.LICENSE'],
+      ['dante.html', 'dante.LICENSE'],
+    ] as const) {
+      const text = new TextDecoder().decode(bytes(name));
+      expect(text, name).toContain(`<!--\n${licence(f)}\n-->`);
+      expect(text, name).toMatch(/copyright[\s\S]*permission is hereby granted/i);
+    }
+  });
+  it('puts the notice after the doctype (never before it: quirks mode), a BOM first', () => {
+    const e = (s: string) => new TextEncoder().encode(s);
+    const d = (b: Uint8Array) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(b);
+    expect(d(withNotice(e('<!DOCTYPE html><html>x'), 'L\n'))).toBe(
+      '<!DOCTYPE html><!--\nL\n--><html>x',
+    );
+    expect(d(withNotice(e('\uFEFF<!doctype html><p>'), 'L'))).toBe(
+      '\uFEFF<!doctype html><!--\nL\n--><p>',
+    );
+    expect(d(withNotice(e('<html><head>'), 'L'))).toBe('<!--\nL\n--><html><head>');
+    expect(() => withNotice(e('<p>'), 'a -- b')).toThrow();
   });
 });
 

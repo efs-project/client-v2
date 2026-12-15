@@ -10,6 +10,10 @@ that file ("(genesis-block.md in this folder)"). "N sentences corrected for v2" 
 sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing
 else in such a file changed. `source sha256` is the catalog file's;
 `sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).
+"MIT notice added" means the catalog file, which holds no notice, with its upstream
+LICENSE (kept in licences/, as read from the URL given) as one HTML comment after the
+doctype, or at the start where there is none (NOTICES in the importer). Nothing else in
+such a file changed.
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
@@ -26,9 +30,9 @@ else in such a file changed. `source sha256` is the catalog file's;
 | files/games/frogger.html | CC0-1.0 | straker | https://gist.github.com/straker/82a4368849cbd441b05bd6a044f2b2d3 | verbatim | 8843 | `91d7a09d5922fdf4cc940b5e6993ebf5554df23a4e5ffd8846021ab044d3109f` | `bafkreier26qj2wjc7x2mzfallzuzh27vkvg7eosol76yqrqcdkyejuyqt4` | `91d7a09d5922fdf4cc940b5e6993ebf5554df23a4e5ffd8846021ab044d3109f` |
 | files/games/bomberman.html | CC0-1.0 | straker | https://gist.github.com/straker/769fb461e066147ea16ac2cb9463beae | verbatim | 10520 | `6b3e0f7e07d229f7ad8c57589367666a546f1e4710739c89dd1ad6539c09135b` | `bafkreidlhyhx4b6sfh323dcxlcjwoztkkrxr4ryqoooitxi22zjzycitlm` | `6b3e0f7e07d229f7ad8c57589367666a546f1e4710739c89dd1ad6539c09135b` |
 | files/games/pong.html | MIT | Jake Gordon | https://github.com/jakesgordon/javascript-pong/tree/ca3240536e4f79ab7144388e56ed19de715b6662 | verbatim | 69443 | `0c6bd84de5d4a98246248213b05035187df25ccffcf28b08df6704fec282343f` | `bafkreiamnpme3zouvgbemjeccoyfaniypxzfzt746kfqrx3hat7mfaruh4` | `0c6bd84de5d4a98246248213b05035187df25ccffcf28b08df6704fec282343f` |
-| files/games/tiny-yurts.html | MIT | burntcustard | https://github.com/burntcustard/tiny-yurts | verbatim | 18269 | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` | `bafkreid3xv426xe3zcctuz6jtsmzmgcmcabfsrjgxzke7ymd75lagzmy6u` | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` |
-| files/games/infernal-throne.html | MIT | Ariel Wexler | https://github.com/arikwex/infernal-sigil | verbatim | 199630 | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` | `bafkreidwxwj4hc6dvaxtui2abguspjokzjx2kcaccfvzospganptehj6h4` | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` |
-| files/games/dante.html | MIT | Salvatore Previti | https://github.com/SalvatorePreviti/js13k-2022 | verbatim | 37383 | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` | `bafkreigxptkeyhiuypyogjfsbyad65d4jxfanxta53ucv5j4uowppsn7zq` | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` |
+| files/games/tiny-yurts.html | MIT | burntcustard | https://github.com/burntcustard/tiny-yurts | MIT notice added: licences/tiny-yurts.LICENSE, read from https://raw.githubusercontent.com/burntcustard/tiny-yurts/HEAD/LICENSE (git blob db5c1d69101ac51b124ace4994da999b07ee5c5d) | 19338 | `4c7c0d8db5ce452c83e68d0c71db423cf76b8de3c0870d988cf8f297c3fed9be` | `bafkreicmpqgy3nooiuwihzunbry5wqr465vy3y6aq4gzrdhy6kl4h7wzxy` | `7bbd79af5c9bc8853a67c99c9996184c1002594526be544fe183ff56036598f5` |
+| files/games/infernal-throne.html | MIT | Ariel Wexler | https://github.com/arikwex/infernal-sigil | MIT notice added: licences/infernal-throne.LICENSE, read from https://raw.githubusercontent.com/arikwex/infernal-sigil/HEAD/LICENSE (git blob 0f9c75256868fca34fba9ba086801ca15e3531ae) | 200707 | `2d703d894396d8b779655d3512d21cc7c9fbb76cb1742db17467e74f24f0f4e4` | `bafkreibnoa6ysq4w3c3xszk5gujnehghzh53o3froqw3c5dh45hsj4hu4q` | `76bd93c38bc3a82f3a234009a927a5caca6fa50802116b9749e6035f321d3e3f` |
+| files/games/dante.html | MIT | Salvatore Previti | https://github.com/SalvatorePreviti/js13k-2022 | MIT notice added: licences/dante.LICENSE, read from https://raw.githubusercontent.com/SalvatorePreviti/js13k-2022/HEAD/LICENSE (git blob 1761a8701143989f2fbdee40b8c9c15abcd3047e) | 38465 | `fe8f9df64b467d8e485f79c9a674020e804a84b34bcf0216b78b055714a465ca` | `bafkreih6r6o7ms2gpwheqx3zzgthiaqoqbfijm2lz4bbnn4lavlrjjdfzi` | `d77cd44c1d14c3f0e324b20e003f747c4dca06de60eee82af53ca3acf7c9bfcc` |
 
 ## Notes
 

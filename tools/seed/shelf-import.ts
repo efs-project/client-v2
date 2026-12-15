@@ -182,6 +182,56 @@ const PATCHES: Record<string, readonly (readonly [string, string])[]> = {
   ],
 };
 
+/**
+ * Games whose catalog file lost its MIT notice in the author's build (minified): the importer puts
+ * the upstream LICENSE back in, verbatim, as one HTML comment (withNotice). The LICENSE files are
+ * kept in the pack (licences/<file>), each as read from its repository: the URL and that file's git
+ * blob are in SOURCES.md. The catalog should carry the notice itself; until it does, this step
+ * survives a regenerate. Pong keeps its own notice in its file (nothing added).
+ */
+const NOTICES: Record<
+  string,
+  { readonly file: string; readonly url: string; readonly blob: string }
+> = {
+  'datasets/web-games/tiny-yurts.html': {
+    file: 'tiny-yurts.LICENSE',
+    url: 'https://raw.githubusercontent.com/burntcustard/tiny-yurts/HEAD/LICENSE',
+    blob: 'db5c1d69101ac51b124ace4994da999b07ee5c5d',
+  },
+  'datasets/web-games/infernal-throne.html': {
+    file: 'infernal-throne.LICENSE',
+    url: 'https://raw.githubusercontent.com/arikwex/infernal-sigil/HEAD/LICENSE',
+    blob: '0f9c75256868fca34fba9ba086801ca15e3531ae',
+  },
+  'datasets/web-games/dante.html': {
+    file: 'dante.LICENSE',
+    url: 'https://raw.githubusercontent.com/SalvatorePreviti/js13k-2022/HEAD/LICENSE',
+    blob: '1761a8701143989f2fbdee40b8c9c15abcd3047e',
+  },
+};
+
+/**
+ * An HTML file with `licence` as one comment where it can't change how the page is parsed: right
+ * after the doctype when there is one (a comment before it would put the page in quirks mode), else
+ * at the very start (a page with no doctype is in quirks mode already). A byte-order mark stays
+ * first. Nothing else changes.
+ */
+export function withNotice(html: Uint8Array, licence: string): Uint8Array<ArrayBuffer> {
+  const body = licence.replace(/\s+$/, '');
+  if (body.includes('--')) throw new Error('a licence notice may not hold "--" (an HTML comment)');
+  const comment = new TextEncoder().encode(`<!--\n${body}\n-->`);
+  // Spliced into the bytes as they are (never decoded and encoded again).
+  const bom = html[0] === 0xef && html[1] === 0xbb && html[2] === 0xbf ? 3 : 0;
+  const head = new TextDecoder('latin1').decode(html.subarray(bom, bom + 256));
+  const doctype = /^<!doctype[^>]*>/i.exec(head);
+  const at = bom + (doctype ? doctype[0].length : 0);
+  const out = new Uint8Array(html.length + comment.length);
+  out.set(html.subarray(0, at), 0);
+  out.set(comment, at);
+  out.set(html.subarray(at), at + comment.length);
+  return out;
+}
+
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const hex = (b: Uint8Array) => sha(b).toString('hex');
 const cidOf = (b: Uint8Array) => rawCidOf(sha(b));
@@ -361,11 +411,23 @@ function buildPack(
         if (changes.length) change = changes.join('; ');
       } else if (type === 'text/html') {
         // A game is published byte for byte (its notices stay as they are): one that fails the
-        // exact-text check is left out, never edited.
+        // exact-text check is left out, never edited. The one addition: an MIT notice its build
+        // dropped, from its upstream LICENSE (NOTICES).
         const problem = externalTextProblem(raw, 'allow');
         if (problem) {
           leave(f, from, `${problem}: games are published unedited`);
           continue;
+        }
+        const notice = NOTICES[from];
+        if (notice) {
+          const licence = readFileSync(
+            join(opts.overrides ?? out, 'licences', notice.file),
+            'utf8',
+          );
+          bytes = withNotice(raw, licence);
+          const added = externalTextProblem(bytes, 'allow');
+          if (added) throw new Error(`${from}: with its notice, ${added}`);
+          change = `MIT notice added: licences/${notice.file}, read from ${notice.url} (git blob ${notice.blob})`;
         }
       }
       const license = f.license ?? m.defaults?.license ?? 'NOASSERTION';
@@ -498,6 +560,14 @@ function sources(
     'sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing',
     "else in such a file changed. `source sha256` is the catalog file's;",
     '`sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).',
+    ...(rows.some((r) => r.change.startsWith('MIT notice added'))
+      ? [
+          '"MIT notice added" means the catalog file, which holds no notice, with its upstream',
+          'LICENSE (kept in licences/, as read from the URL given) as one HTML comment after the',
+          'doctype, or at the start where there is none (NOTICES in the importer). Nothing else in',
+          'such a file changed.',
+        ]
+      : []),
     '',
     '| file | licence | author | source | change | bytes | sha256 | CID | source sha256 |',
     '|---|---|---|---|---|---:|---|---|---|',
