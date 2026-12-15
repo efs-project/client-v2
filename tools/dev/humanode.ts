@@ -57,6 +57,14 @@ export const shelfPack = (gateways: readonly string[]): string =>
 /** The starter games: seeded only with --starter-games. */
 export const STARTER_GAMES = 'starter-games';
 export const STARTER_GAMES_FLAG = '--starter-games';
+/**
+ * The library cleanup (PM 2026-12-14): new versions of the library's cards and guides, by the same
+ * curators, and B's adopts of the three it links. Seeded only with --library-cleanup, right after
+ * the library and its marks, the way it will run on a chain that already has the library: every
+ * library step is proven from the chain and sends nothing. No e2e test seeds it.
+ */
+export const LIBRARY_CLEANUP = 'humanode-library-cleanup';
+export const LIBRARY_CLEANUP_FLAG = '--library-cleanup';
 
 /** Anvil's accounts: the deployer and the seed's curators (seedPack). */
 export const DEPLOYER = 0;
@@ -302,6 +310,8 @@ export async function seedHumanode(
   ipfs?: { readonly gateways: readonly string[]; readonly say: (line: string) => void },
   /** Seed the starter games too (--starter-games; off by default). */
   starterGames = false,
+  /** Seed the library cleanup over the library (--library-cleanup; off by default). */
+  libraryCleanup = false,
 ): Promise<HumanodeLinks> {
   const ids = await seedPack(chain, HUMANODE_CONTENT, countChain, HUMANODE_NAMES);
   // Then the library-marks pack, on the files chain only: each curator shows /humanode/ and the
@@ -312,6 +322,14 @@ export async function seedHumanode(
     undefined,
     HUMANODE_NAMES,
   );
+  // Then, when asked for, the library cleanup, on the files chain only (LIBRARY_CLEANUP).
+  if (libraryCleanup)
+    await seedPack(
+      chain,
+      resolve(HUMANODE_CONTENT, '..', LIBRARY_CLEANUP),
+      undefined,
+      HUMANODE_NAMES,
+    );
   // Then the gallery pack, on the files chain only: Humanode's art and the projects' marks
   // (third-party, local demo only: the pack's NOTICE and SOURCES.md) and pieces made for it at
   // /humanode/gallery/, marked by Editor A, and a tile beside each project card. This launcher
