@@ -247,6 +247,7 @@ export class EfsFilesPreview extends EfsElement {
    */
   /** The last Copy of a fingerprint: which one, and whether the clipboard took it. */
   #copied = state<{ readonly sha256: string; readonly state: CopyState } | undefined>(undefined);
+  #revisionCopy = state<{ url: string; outcome: 'copied' | 'failed' } | undefined>(undefined);
 
   /** "Show details" opened or closed by the person: a setting on this device. Only its own
    * wa-show and wa-hide count (the sections inside it are Web Awesome details too, and theirs
@@ -350,6 +351,7 @@ export class EfsFilesPreview extends EfsElement {
       const key = link.status === 'target' ? `${link.canonical}|${kind ?? ''}` : undefined;
       if (efs === this.#loaded?.efs && key === this.#loaded?.key) return;
       this.#loaded = efs && key ? { efs, key } : undefined;
+      this.#revisionCopy.set(undefined);
       // Another file (or session): drop this file's view choices. The editor stays open only if
       // the person left an unsaved edit of the new file here earlier: it comes back as they left it.
       const draft = this.#draftKey();
@@ -851,11 +853,60 @@ export class EfsFilesPreview extends EfsElement {
     return efs.lens.principalOf(reader as never).toLowerCase() !== file.author.toLowerCase();
   }
 
-  /**
-   * Choose a revision of `file` as the person's own version (gap 1), reviewed in the save dialog:
-   * the one shown ("Use this version"), or an earlier one of their own ("Go back to this version").
-   */
-  #adopt(file: OpenedFile['file'], revision: string, back: boolean): void {
+  /** A pinned read has no selecting author. Use its verified file and revision, never a name
+   * lookup or the publisher's current version. The planner checks the writer's own HEAD. */
+  #revisionActions(file: OpenedFile, t: Translator['t']) {
+    const target = this.target.get();
+    const here = this.host.location.get();
+    if (
+      target.status !== 'target' ||
+      target.target.kind !== 'revision' ||
+      target.target.recordId.toLowerCase() !== file.revision.toLowerCase() ||
+      here.kind !== 'realm'
+    )
+      return undefined;
+    const pinned = link({ kind: 'revision', recordId: file.revision });
+    const url = new URL(formatSharedRoute(here.realm, pinned), window.location.href).href;
+    const copy = this.#revisionCopy.get();
+    const outcome = copy?.url === url ? copy.outcome : undefined;
+    const writable = !this.host.saving.hosting.shared && verifiedEfs(this.host.reader.get());
+    const connected = readerOf(this.host);
+    const buttons = html`<wa-copy-button
+        value=${url}
+        tooltip="none"
+        @wa-copy=${() => this.#revisionCopy.set({ url, outcome: 'copied' })}
+        @wa-error=${() => this.#revisionCopy.set({ url, outcome: 'failed' })}
+      >
+        <wa-button size="s">
+          <span slot="start">${appIcon('link')}</span>${t('files.preview.copyRevision')}
+        </wa-button>
+      </wa-copy-button>
+      ${
+        writable && connected
+          ? html`<wa-button size="s" class="efs-adopt-use"
+            @click=${() => this.#adopt(file.file, file.revision, 'revision')}
+            ><span slot="start">${appIcon('circle-check')}</span>${t('files.adopt.revision')}</wa-button
+          >`
+          : nothing
+      }`;
+    const notice = html`<span role="status" class=${outcome ? 'efs-quiet' : 'wa-visually-hidden'}>
+        ${
+          outcome === 'copied'
+            ? t('files.location.linkCopied')
+            : outcome === 'failed'
+              ? html`${t('files.location.linkCopyFailed')} <code class="efs-hash" translate="no" dir="ltr">${url}</code>`
+              : nothing
+        }
+      </span>
+      ${writable && !connected ? html`<span class="efs-quiet">${t('files.adopt.connect')}</span>` : nothing}`;
+    return { buttons, notice };
+  }
+
+  #adopt(
+    file: OpenedFile['file'],
+    revision: string,
+    source: 'version' | 'history' | 'revision',
+  ): void {
     const lens = this.#currentLens();
     this.querySelector<EfsFolderSave>('efs-files-folder-save.efs-preview-tag-dialog')?.open({
       kind: 'adopt',
@@ -863,7 +914,7 @@ export class EfsFilesPreview extends EfsElement {
       revision: revision as OpenedFile['revision'],
       ...(lens ? { lens } : {}),
       listed: this.nav?.nameFor(file) ?? shortId(file),
-      back,
+      source,
     });
   }
 
@@ -1519,6 +1570,7 @@ export class EfsFilesPreview extends EfsElement {
       case 'read': {
         const { bytes, content, open } = s;
         const verified = bytes.grade === 'VERIFIED' && bytes.bytes ? bytes.bytes : undefined;
+        const revision = verified ? this.#revisionActions(open.file, t) : undefined;
         // Simple first (James, feedback 2): the name and small badges, then the file itself and
         // only its critical actions. The rest waits under "Show details" (#details).
         return html`${this.#head(s, t)}
@@ -1577,12 +1629,13 @@ export class EfsFilesPreview extends EfsElement {
                           >`
                         : nothing
                     }
+                    ${revision?.buttons}
                     ${
                       this.#adoptable(open.file)
                         ? html`<wa-button
                             size="s"
                             class="efs-adopt-use"
-                            @click=${() => this.#adopt(open.file.file, open.file.revision, false)}
+                            @click=${() => this.#adopt(open.file.file, open.file.revision, 'version')}
                             ><span slot="start">${appIcon('circle-check')}</span>${t('files.adopt.button')}</wa-button
                           >`
                         : nothing
@@ -1594,6 +1647,7 @@ export class EfsFilesPreview extends EfsElement {
                     >
                     ${this.#sourceToggle(open.file, content, t)}
                   </div>
+                  ${revision?.notice}
                   ${
                     this.#editable(content) && this.host.saving.hosting.shared
                       ? sharedGatewayNotice(this.host.saving.hosting, t)
@@ -1855,7 +1909,7 @@ export class EfsFilesPreview extends EfsElement {
                 .stamp=${String(this.#fileSaves.get())}
                 @efs-adopt=${(event: Event) => {
                   const { file, revision } = (event as CustomEvent<AdoptDetail>).detail;
-                  this.#adopt(file, revision, true);
+                  this.#adopt(file, revision, 'history');
                 }}
               ></efs-files-file-history>
               <efs-files-file-locations

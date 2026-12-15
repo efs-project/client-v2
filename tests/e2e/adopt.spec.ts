@@ -7,11 +7,12 @@
 // as anvil #6, outside it. Opened by its link (not from a folder), the file is named by its short id.
 
 import { type Page, test } from '@playwright/test';
-import { type TestChain, testChain } from './chain.ts';
+import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import {
   editConnected,
   editor,
   expect,
+  openFile,
   preview,
   SEEDED,
   save,
@@ -181,7 +182,7 @@ test('Go back to this version: on an earlier revision of your own only; one bind
     await expect(
       mine.locator('wa-button.efs-history-back').getByRole('button'),
     ).toHaveAccessibleName(/^Go back to revision\W+0x\S+$/);
-    // Someone else's earlier revision offers nothing (for now).
+    // Someone else's earlier revision has no Go back shortcut. Open it to choose it.
     await expect(historyRows(page).nth(1).locator('wa-button.efs-history-back')).toHaveCount(0);
     // 320 px (rule 7): a row with Open and Go back still fits, with no sideways scroll.
     await page.setViewportSize({ width: 320, height: 800 });
@@ -209,6 +210,43 @@ test('Go back to this version: on an earlier revision of your own only; one bind
     await expect(preview(page).locator('.efs-preview-text')).toHaveText('Mine one.\n');
     await expect(chosen(page)).toHaveCount(0);
     chain.step('Send: one send; once Saved, "Mine one." with no "chosen by"');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('Use this revision chooses an older revision without moving its publisher’s version', async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE !== 'live', 'Check both authors against a fresh local ledger');
+  const chain = await testChain(
+    'client-pinned-adopt',
+    'Choose an older revision by another author.',
+  );
+  try {
+    await chain.editAs?.(0, 'Newer text.\n');
+    await start(page, chain, 'Newer text.\n');
+    await connect(page, chain);
+    await showDetails(page);
+    await press(history(page).locator('[slot="summary"]'));
+    await press(historyRows(page).locator('wa-button.efs-history-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
+    const pinned = page.url();
+    await press(preview(page).getByRole('button', { name: 'Use this revision' }));
+    await expect(dialog(page).locator('.efs-adopt-review')).toContainText('This choice is public.');
+    await expect(send(page)).toHaveText('Use this revision');
+    await expect(send(page)).toHaveJSProperty('disabled', false);
+    expect(sendRequests(chain)).toHaveLength(0);
+    await press(send(page));
+    await expect(save(page, 'confirming')).toHaveCount(1);
+    expect(sendRequests(chain)).toHaveLength(1);
+    await expect(page).toHaveURL(pinned);
+    await openFile(page, chain);
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
+    await showDetails(page);
+    await expect(chosen(page)).toContainText('chosen by you');
+    await openFile(page, chain, true);
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText('Newer text.\n');
   } finally {
     await chain.finish();
   }

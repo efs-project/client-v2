@@ -71,6 +71,28 @@ test('Earlier revisions: the revisions this version was edited from, newest firs
 
     await press(rows(page).nth(1).locator('wa-button.efs-history-open'));
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(SEEDED);
+    const pinned = new URL(page.url());
+    expect(pinned.hash).toMatch(/^#\/~efs\/v\/0x[0-9a-f]{64}$/);
+    pinned.hash = pinned.hash.replace('#/', '#31337/');
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (text: string) => Object.assign(window, { copied: text }) },
+      });
+    });
+    await press(preview(page).getByRole('button', { name: 'Copy revision link' }));
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copied'))).toBe(pinned.href);
+    await expect(preview(page).getByRole('button', { name: 'Save a copy' })).toBeVisible();
+    await expect(preview(page).getByRole('button', { name: 'Use this revision' })).toHaveCount(0);
+    // The copy control ignores another press while showing success feedback.
+    await expect(preview(page).locator('wa-copy-button:state(success)')).toHaveCount(0);
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => {
+        throw new Error('Copy denied');
+      };
+    });
+    await press(preview(page).getByRole('button', { name: 'Copy revision link' }));
+    await expect(preview(page).locator('[role="status"] code')).toHaveText(pinned.href);
+    await expect.poll(() => sideways(page, '.efs-preview')).toEqual({ scroll: 0, past: [] });
     chain.step('Open the seeded revision: its text, by its revision link');
   } finally {
     await chain.finish();

@@ -200,7 +200,7 @@ export class EfsFileHistory extends EfsElement {
 
   /**
    * Whether the connected writer may go back to `row` (gap 1): a revision they published, never on
-   * a shared gateway. Other people's earlier revisions offer nothing for now (PM, 2026-12-06).
+   * a shared gateway. Open any row to choose the exact revision from its preview.
    */
   #ownRevision(row: OpenedFile): boolean {
     if (this.host.saving.hosting.shared || !this.efs) return false;

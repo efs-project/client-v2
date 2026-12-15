@@ -141,7 +141,7 @@ import type { TagPick } from './tag-picker.ts';
 import { loadThreadSource, type ThreadSource } from './thread-source.ts';
 import { pathParts } from './topic-model.ts';
 import { walletAsk } from './wallet-ask.ts';
-import { authorLabel } from './who.ts';
+import { authorLabel, shortId } from './who.ts';
 import {
   type CharRefusal,
   charRefusalLine,
@@ -348,8 +348,8 @@ export type FolderAsk =
       readonly lens?: Lens;
       /** The file as it was listed (else its short id): for words only. */
       readonly listed: string;
-      /** True: an earlier revision of the person's own ("Go back"); else someone else's. */
-      readonly back: boolean;
+      /** Labels only. The SDK review identifies the actual publisher and writer. */
+      readonly source: 'version' | 'history' | 'revision';
     }
   /** Named here, then written in the editor (no plan in this dialog). */
   | {
@@ -3618,11 +3618,18 @@ export class EfsFolderSave extends EfsElement {
         // version it is, who will see it, and that it stays put when its writer edits again.
         const name = labelParts(ask.kind === 'adopt' ? ask.listed : '');
         const back = r.revisionPublisher.toLowerCase() === r.author.toLowerCase();
+        const pinned = ask.kind === 'adopt' && ask.source === 'revision';
         return html`<p class="efs-adopt-review">
             ${
-              back
-                ? tRich(t, 'files.adopt.reviewBack', { name })
-                : tRich(t, 'files.adopt.review', { author: who(r.revisionPublisher), name })
+              pinned
+                ? tRich(t, 'files.adopt.reviewRevision', {
+                    author: who(r.revisionPublisher),
+                    name,
+                    revision: labelParts(shortId(r.revision)),
+                  })
+                : back
+                  ? tRich(t, 'files.adopt.reviewBack', { name })
+                  : tRich(t, 'files.adopt.review', { author: who(r.revisionPublisher), name })
             }
           </p>
           ${
@@ -3906,9 +3913,11 @@ export class EfsFolderSave extends EfsElement {
               : ask?.kind === 'location'
                 ? 'files.location.title'
                 : ask?.kind === 'adopt'
-                  ? ask.back
-                    ? 'files.adopt.backTitle'
-                    : 'files.adopt.title'
+                  ? ask.source === 'revision'
+                    ? 'files.adopt.revision'
+                    : ask.source === 'history'
+                      ? 'files.adopt.backTitle'
+                      : 'files.adopt.title'
                   : ask?.kind === 'poll'
                     ? 'files.pollStart.title'
                     : ask?.kind === 'rename'
@@ -4342,9 +4351,11 @@ export class EfsFolderSave extends EfsElement {
                                           : ask.kind === 'comment'
                                             ? 'files.thread.post'
                                             : ask.kind === 'adopt'
-                                              ? ask.back
-                                                ? 'files.adopt.backYes'
-                                                : 'files.adopt.yes'
+                                              ? ask.source === 'revision'
+                                                ? 'files.adopt.revision'
+                                                : ask.source === 'history'
+                                                  ? 'files.adopt.backYes'
+                                                  : 'files.adopt.yes'
                                               : 'review.send',
                       )}${guardReason(refused, t)}</wa-button
                     >`
