@@ -135,8 +135,8 @@ const TEXT_TYPES = new Set(['text/markdown', 'text/html']);
 const PICTURE_TYPES = new Set(['image/png', 'image/jpeg']);
 /**
  * Sample pictures at the shared root, beside its README (PM 2026-12-14: the root README names
- * them): a catalog file, byte for byte, on IPFS. The root's other samples are links to files on
- * the shelves, which a seed step cannot make across packs yet.
+ * them): a catalog file, byte for byte, on IPFS. The root's other samples are copies of files on
+ * the shelves (the `rootCopies` option: the same bytes at the same address, a second entry).
  */
 const ROOT_SAMPLES: readonly { readonly dataset: string; readonly path: string }[] = [
   { dataset: 'media', path: 'pale-blue-dot.png' },
