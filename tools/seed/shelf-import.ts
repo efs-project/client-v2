@@ -430,6 +430,7 @@ function buildPack(
       // An override (overrides/<path>/<name>, kept in the pack) replaces a catalog page whose text
       // is wrong for this pack: written for the v2 pack, adapted from the catalog's page.
       const override = join(opts.overrides ?? out, 'overrides', shelf.words[0], name);
+      const formatted = join(opts.overrides ?? out, 'formatted', shelf.words[0], name);
       if (existsSync(override)) {
         bytes = new Uint8Array(readFileSync(override));
         const problem = externalTextProblem(bytes);
@@ -437,6 +438,16 @@ function buildPack(
         if (rewriteLinks(new TextDecoder().decode(bytes), override).unlinked.length)
           throw new Error(`${override}: an override holds only https links`);
         change = `written for the v2 pack, adapted from the catalog's ${name} at ${commit}`;
+      } else if (existsSync(formatted)) {
+        // A catalog text formatted for reading (PM 2026-12-14): the author's words unchanged,
+        // only its Markdown, kept in the pack (formatted/<path>/<name>). Its catalog hash stays
+        // the source hash; the PATCHES for it are moot.
+        bytes = new Uint8Array(readFileSync(formatted));
+        const problem = externalTextProblem(bytes);
+        if (problem) throw new Error(`${formatted}: ${problem}`);
+        if (rewriteLinks(new TextDecoder().decode(bytes), formatted).unlinked.length)
+          throw new Error(`${formatted}: a formatted text holds only https links`);
+        change = 'formatted for reading; words unchanged';
       } else if (type === 'text/markdown') {
         const problem = externalTextProblem(raw);
         if (problem) throw new Error(`${from}: ${problem}`);

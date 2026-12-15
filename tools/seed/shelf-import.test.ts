@@ -267,22 +267,23 @@ describe('the MIT games carry their notice (client lead 2026-12-14)', () => {
 describe('the public cut of the shelf (client lead 2026-12-14)', () => {
   const full = loadSeed(resolve(PACKS, SHELF_PACK));
   const cut = loadSeed(resolve(PACKS, SHELF_PUBLIC_PACK));
-  // Pin list 3: the 11 files pinned on public IPFS. Their bytes must never change, but for pin
-  // list 6 (PM 2026-12-14, before a public chain had them): the root and /cypherpunk/ READMEs.
+  // The files to pin on public IPFS: pin list 3's 11 as pin list 6 replaced them (PM 2026-12-14,
+  // before a public chain had them: the two READMEs rewritten, the nine texts formatted for
+  // reading), and the root's sample picture (the same bytes as /media/pale-blue-dot.png). Their
+  // bytes change only with a new pin list.
   const PIN_LIST_3 = [
-    // Pin list 6 added the root's sample picture (the same bytes as /media/pale-blue-dot.png).
     'bafkreidi2dydpjci3qez5cj3rs7u2mb77jfufcmqhr3e643rahlk25kv3u',
     'bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu',
     'bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci',
-    'bafkreifityv6d3jf4hhips3s3u4vpv62g5tsqlsa7swmqzpmjgotvpgk2u',
-    'bafkreidgabsop6nscrnuttijbb2nbcoryfu7g2tfgl26an5scajsi5g6ae',
-    'bafkreidmlqyuo5h7cyeqi7q25qcmxzxan5oc6prqbzflt5eupyyi7s2oqm',
-    'bafkreiczelwod46rbzul7vbhulchacpdc4ducperkwxcax7qb4bx5n35oe',
-    'bafkreihbtajnszpaddqmx5r7kjimuym2xeg65a4n4dewpxoh5t2wdxyvau',
-    'bafkreiddsxgjck35j5lbok3y24u3b3sm3odhi3jjz3uoahjedk3rx536nm',
-    'bafkreicvmd5y7y7btxw4u7qd66ciweip73i7blkq77fhwwewrvxtvwbmq4',
-    'bafkreiexnt2qchzwfwv26h2d3wlgyrkdpboilygmtjnhds326byzbjiag4',
-    'bafkreie5vpci342wq6do2yvrvqz4pgimmatbkgvikbchcjyfnuzsofqm4m',
+    'bafkreie3t5k2cxphquj3wxo6z4c3imhx7ft4houfb4ez2rq2v74umbig7u',
+    'bafkreiayb2p3dfvagi5z2jeslrepneu3gmwn5ec25726lyy54js24qd3ja',
+    'bafkreibyjib7iu57p5vr6de5lgxtjzhgc6ocrrced3lqkn46vnubmtny7y',
+    'bafkreih4zigwijpfvatdf4ddoio62pyaznaxvswyczmoydin3bo6tyecwu',
+    'bafkreigj22frxuzvb4muae6csfbqm7mwirxq4jxfx6v6fv3fl6emxaxc44',
+    'bafkreidss53l6pw5d4k6s2mzwtylsgrqaexmbjwto4ytfpe3mbwhzu7xni',
+    'bafkreibif5nre5tqu2wcheszyua5sgkqowrlbihvo5uga4mbea6le4tszi',
+    'bafkreigmqfahsaraajnmnfzs4hcyar2ffugotm3tdlkp72pf7xjzz5j224',
+    'bafkreihaogk7maqyitupclnykv3fh2gafxhzrsa5hjmdhprd45spvavuoa',
   ];
   it('is the root and /cypherpunk/ only: exactly the 12 pinned files, nothing else', () => {
     const ext = cut.steps.filter((s) => s.do === 'external');

@@ -1,6 +1,6 @@
 # Protecting Privacy with Electronic Cash
 
-*Hal Finney, 1993*
+*Hal Finney, 1993. Published in Extropy #10, Winter/Spring 1993.*
 
 How can we defend our privacy in an era of increased computerization? Today, our lives are subject to monitoring in a host of different ways. Every credit card transaction goes into a database. Our phone calls are logged by the phone company and used for its own marketing purposes. Our checks are photocopied and archived by the banks. And new “matching” techniques combine information from multiple databases, revealing even more detail about our lives. As computer databases grow, as more transactions take place electronically, over phone systems and computer networks, the possible forms of monitoring will grow with them¹.
 
@@ -172,4 +172,4 @@ An email discussion group exists which is devoted to the topics of encryption, r
 
 ---
 
-*Source: Extropy #10 (vol. 4, no. 2), Winter/Spring 1993, pp. 8–14. Transcribed from the scan of the printed article at https://cdn.nakamotoinstitute.org/docs/protecting-privacy-with-electronic-cash.pdf. Figures 1–4 are diagrams in the original and are not reproduced here.*
+*Source: [Nakamoto Institute](https://cdn.nakamotoinstitute.org/docs/protecting-privacy-with-electronic-cash.pdf). Transcribed from a scan of the printed article; its four figures are not reproduced.*

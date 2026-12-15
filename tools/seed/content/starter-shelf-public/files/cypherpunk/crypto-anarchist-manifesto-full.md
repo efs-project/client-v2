@@ -1,13 +1,17 @@
 # The Crypto Anarchist Manifesto
 
-*Timothy C. May*
+*Timothy C. May, 1988. Posted to the Cypherpunks list, 22 November 1992.*
 
-> **Distribution note (posted to the Cypherpunks list, 22 Nov 1992):**
 > Cypherpunks of the World,
-> Several of you at the "physical Cypherpunks" gathering yesterday in Silicon Valley requested that more of the material passed out in meetings be available electronically to the entire readership of the Cypherpunks list, spooks, eavesdroppers, and all. <Gulp>
+>
+> Several of you at the "physical Cypherpunks" gathering yesterday in Silicon Valley requested that more of the material passed out in meetings be available electronically to the entire readership of the Cypherpunks list, spooks, eavesdroppers, and all. \<Gulp\>
+>
 > Here's the "Crypto Anarchist Manifesto" I read at the September 1992 founding meeting. It dates back to mid-1988 and was distributed to some like-minded techno-anarchists at the "Crypto '88" conference and then again at the "Hackers Conference" that year. I later gave talks at Hackers on this in 1989 and 1990.
+>
 > There are a few things I'd change, but for historical reasons I'll just leave it as is. Some of the terms may be unfamiliar to you...I hope the Crypto Glossary I just distributed will help.
+>
 > (This should explain all those cryptic terms in my .signature!)
+>
 > --Tim May
 
 ---
@@ -26,4 +30,4 @@ Arise, you have nothing to lose but your barbed wire fences!
 
 ---
 
-*Source: https://www.activism.net/cypherpunk/crypto-anarchy.html — freely distributable with attribution to Timothy C. May.*
+*Source: [activism.net](https://www.activism.net/cypherpunk/crypto-anarchy.html). Freely distributable with attribution to Timothy C. May.*
