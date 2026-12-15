@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { type Block, type Inline, MAX_NESTING, parseInline, parseMarkdown } from './markdown.ts';
 import { renderMarkdown } from './markdown-view.ts';
 
+// The wall bound of the timed cases. A linear parse of these 200,000-character shapes takes
+// 0.02 to 0.2 s; the quadratic forms they guard against took 27 s and more. 5 s separates the two
+// with room for a loaded CI runner, where a 1 s bound went red with no defect behind it.
+const TIMED_MS = 5000;
+
 const text = (v: string): Inline => ({ t: 'text', v });
 const p = (...c: Inline[]): Block => ({ t: 'p', c });
 
@@ -201,7 +206,7 @@ it('a bare address with a 200,000-character tail parses in one pass (no timeout 
       c: [{ t: 'text', v: tail === '(' ? `https://a.example/${run}` : 'https://a.example/' }],
     });
     if (tail !== '(') expect(second).toEqual({ t: 'text', v: run });
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(TIMED_MS);
   }
 });
 
@@ -334,7 +339,7 @@ describe('the EFS Markdown subset: 200,000 characters of any marker parse in one
     it(name, () => {
       const started = performance.now();
       parseMarkdown(input);
-      expect(performance.now() - started).toBeLessThan(1000);
+      expect(performance.now() - started).toBeLessThan(TIMED_MS);
     });
   }
 });
