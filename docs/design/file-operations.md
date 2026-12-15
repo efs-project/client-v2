@@ -211,7 +211,9 @@ by itself, so it reads less, and only what it can check:
 - **Which bytes.** The listed entry's own version: the tile carries the HEAD revision the listing's
   Lens selected for that row and opens that revision, never the file's mutable HEAD again. The
   open must name the row's own file and that revision, so a later save or another author's head
-  can't put other bytes in the tile. A new revision is a new tile read.
+  can't put other bytes in the tile. A new revision is a new tile read. Only from the reader's own
+  view: a row or a version from the everyone tier (an author outside the reader's Lens) keeps its
+  icon, and opens in the Preview as before.
 - **Whether.** Settings first: "Show pictures in listings" (this device, on by default; off,
   icons and no tile fetches) and the most one tile fetches by itself. Then the reader's media
   policy (the Preview's media gate) and the listed size, all before a read is queued; then the
