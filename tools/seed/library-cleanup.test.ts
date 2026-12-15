@@ -56,12 +56,12 @@ const HANDOFF: readonly { file: string; text: string; sha256: string }[] = [
   {
     file: 'start-readme',
     text: 'readme-b.md',
-    sha256: 'af73bde38f89f64aa0f191805853e2d2a3afbe09002911b7bde13a289fc77caa',
+    sha256: '9c5873b0700c3eac6e22bb0d0ee77c4db8327d135e06dae1e5c5e4dfdb005873',
   },
   {
     file: 'what-this-library-is',
     text: 'what-this-library-is.md',
-    sha256: '67a96b606386945c92449cd15dcff65354f8bdb4d96a6479a073bdddf7198b29',
+    sha256: 'e50496eb11e1b763639c165ea5fe62ce41b4918a54aea38f5dec881fecb5b505',
   },
   {
     file: 'get-test-hmnd',
