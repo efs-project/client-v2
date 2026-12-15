@@ -83,12 +83,13 @@ for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PAC
 
 describe('the starter shelf (Codex, PM 2026-12-14)', () => {
   const seed = loadSeed(resolve(PACKS, SHELF_PACK));
-  it('puts its README and the sample picture at the shared root, and only there', () => {
+  it('puts its README and the two samples at the shared root, and only there', () => {
     expect(seed.steps[0]).toMatchObject({ do: 'root' });
     const atRoot = seed.steps.filter((s) => 'in' in s && s.in === seed.steps[0]?.id);
     expect(atRoot.map((s) => ('name' in s ? s.name : ''))).toEqual([
       'README.md',
       'pale-blue-dot.png',
+      'cypherpunks-manifesto.md',
     ]);
   });
   it('leaves out /standards, /whitepapers, collection.md and every link-only record', () => {
@@ -170,11 +171,13 @@ describe('the local shelves say only what is true in v2 (client lead 2026-12-14)
 describe('the games, published in two stages (client lead 2026-12-14)', () => {
   const full = loadSeed(resolve(PACKS, GAMES_PACK));
   const stage1 = loadSeed(resolve(PACKS, GAMES_STAGE_1_PACK));
-  it("stage 1 is the path, README.md, snake.html and the mark, byte for byte stage 2's", () => {
+  it("stage 1 is the path, README.md, snake.html (at the root too) and the mark, byte for byte stage 2's", () => {
     expect(stage1.steps.map((s) => s.id)).toEqual([
       'g-shelf',
       'g-readme-md',
       'g-snake-html',
+      'root',
+      'root-snake-html',
       'g-mark',
     ]);
     for (const s of stage1.steps) {
@@ -183,9 +186,14 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
       if (s.do === 'external') expect(full.external.get(s.id)).toEqual(stage1.external.get(s.id));
     }
   });
-  it('stage 2 is all 15 games and the README, every one on IPFS', () => {
-    const ext = full.steps.filter((s) => s.do === 'external');
+  it('stage 2 is all 15 games and the README, every one on IPFS (and Snake at the root too)', () => {
+    type External = Extract<(typeof full.steps)[number], { do: 'external' }>;
+    const all = full.steps.filter((s): s is External => s.do === 'external');
+    const ext = all.filter((s) => s.in !== 'root');
     expect(ext).toHaveLength(16);
+    expect(all.filter((s) => s.in === 'root').map((s) => [s.name, s.locator])).toEqual([
+      ['snake.html', all.find((s) => s.id === 'g-snake-html')?.locator],
+    ]);
     expect(full.steps.filter((s) => s.do === 'file')).toEqual([]);
     expect(ext.filter((s) => s.mediaType === 'text/html')).toHaveLength(15);
   });
@@ -285,9 +293,13 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
     'bafkreigmqfahsaraajnmnfzs4hcyar2ffugotm3tdlkp72pf7xjzz5j224',
     'bafkreihaogk7maqyitupclnykv3fh2gafxhzrsa5hjmdhprd45spvavuoa',
   ];
-  it('is the root and /cypherpunk/ only: exactly the 12 pinned files, nothing else', () => {
+  it('is the root and /cypherpunk/ only: exactly the 12 pinned files (one at two names), nothing else', () => {
     const ext = cut.steps.filter((s) => s.do === 'external');
-    expect(ext.map((s) => s.locator.replace('ipfs://', '')).sort()).toEqual([...PIN_LIST_3].sort());
+    // The manifesto at the root is its shelf file's address again (no pin of its own).
+    expect([...new Set(ext.map((s) => s.locator.replace('ipfs://', '')))].sort()).toEqual(
+      [...PIN_LIST_3].sort(),
+    );
+    expect(ext).toHaveLength(13);
     expect(cut.steps.filter((s) => s.do === 'file')).toEqual([]);
     expect(cut.steps.filter((s) => s.do === 'path').map((s) => s.words)).toEqual([['cypherpunk']]);
     expect(cut.steps.filter((s) => s.do === 'mark').map((s) => s.words)).toEqual([['cypherpunk']]);

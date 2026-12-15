@@ -179,6 +179,21 @@
       "locator": "ipfs://bafkreih6r6o7ms2gpwheqx3zzgthiaqoqbfijm2lz4bbnn4lavlrjjdfzi"
     },
     {
+      "id": "root",
+      "by": "a",
+      "do": "root"
+    },
+    {
+      "id": "root-snake-html",
+      "by": "a",
+      "do": "external",
+      "in": "root",
+      "name": "snake.html",
+      "mediaType": "text/html",
+      "file": "files/games/snake.html",
+      "locator": "ipfs://bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy"
+    },
+    {
       "id": "g-mark",
       "by": "a",
       "do": "mark",

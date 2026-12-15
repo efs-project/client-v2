@@ -278,6 +278,8 @@ function buildPack(
     readonly overrides?: string;
     /** The pack whose files/README.md is the root's front page (a cut of it); default its own. */
     readonly rootFrom?: string;
+    /** Shelf files shown at the root too, under these names (by their step ids). */
+    readonly rootCopies?: readonly { readonly name: string; readonly step: string }[];
   } = {},
 ): { rows: Row[]; left: Left[] } {
   const catalog = JSON.parse(readFileSync(join(content, 'catalog.json'), 'utf8')) as Catalog;
@@ -534,6 +536,19 @@ function buildPack(
     }
     marks.push({ id: `${shelf.prefix}mark`, by: 'a', do: 'mark', words: [...shelf.words] });
   }
+  // A shelf file shown at the root too (PM 2026-12-14, the root README's samples): the same bytes
+  // and address under another name, as an external step of its own. A seed's link step cannot
+  // name a file of another pack, nor an external one.
+  for (const copy of opts.rootCopies ?? []) {
+    const of = steps.find((s) => s.id === copy.step);
+    if (of?.do !== 'external') throw new Error(`root copy ${copy.name}: no step ${copy.step}`);
+    if (!steps.some((s) => s.id === 'root')) steps.push({ id: 'root', by: 'a', do: 'root' });
+    const id = `root-${copy.name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
+    steps.push({ ...of, id, in: 'root', name: copy.name });
+    const row = rows.find((r) => r.step === copy.step);
+    if (row)
+      rows.push({ ...row, step: id, change: `${row.change}; shown at the root as ${copy.name}` });
+  }
   steps.push(...marks);
 
   const seed = {
@@ -651,6 +666,11 @@ export const SHELF_PUBLIC_PACK = 'starter-shelf-public';
 export const GAMES_PACK = 'starter-games';
 /** Stage 1 of publishing the games: README.md and snake.html (stage 2 is GAMES_PACK). */
 export const GAMES_STAGE_1_PACK = 'starter-games-stage-1';
+/** The root README's samples that are shelf files (PM 2026-12-14): shown at the root too. */
+const ROOT_MANIFESTO = [
+  { name: 'cypherpunks-manifesto.md', step: 'cp-cypherpunks-manifesto-full-md' },
+] as const;
+const ROOT_SNAKE = [{ name: 'snake.html', step: 'g-snake-html' }] as const;
 
 function main(): void {
   const { values } = parseArgs({
@@ -674,15 +694,20 @@ function main(): void {
     ],
     `The starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md (written for this pack) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.`,
     true,
+    { rootCopies: ROOT_MANIFESTO },
   );
   const publicCut = buildPack(
     content,
     commit,
     join(packs, SHELF_PUBLIC_PACK),
     [{ dataset: 'cypherpunk-canon', words: ['cypherpunk'], prefix: 'cp-' }],
-    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/: the 11 files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
+    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/, and shows two samples at the root (pale-blue-dot.png and cypherpunks-manifesto.md, the same bytes as their shelf files): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
     true,
-    { overrides: join(packs, SHELF_PACK), rootFrom: join(packs, SHELF_PACK) },
+    {
+      overrides: join(packs, SHELF_PACK),
+      rootFrom: join(packs, SHELF_PACK),
+      rootCopies: ROOT_MANIFESTO,
+    },
   );
   const games = buildPack(
     content,
@@ -691,15 +716,20 @@ function main(): void {
     [{ dataset: 'web-games', words: ['games'], prefix: 'g-' }],
     `The starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the catalog's single-file HTML games and their README.md at /games/ on IPFS and marks it. Each game is one self-contained HTML file that loads nothing from the network. Not seeded by default (the launcher's --starter-games). SOURCES.md gives each file's licence; the MIT games keep their notices in the file.`,
     false,
+    { rootCopies: ROOT_SNAKE },
   );
   const stage1 = buildPack(
     content,
     commit,
     join(packs, GAMES_STAGE_1_PACK),
     [{ dataset: 'web-games', words: ['games'], prefix: 'g-' }],
-    `Stage 1 of publishing the starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the games README.md and snake.html at /games/ on IPFS and marks it. Stage 2 is the starter-games pack: run after this one, it sends nothing for these two files and publishes the other 14 games.`,
+    `Stage 1 of publishing the starter games, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the games README.md and snake.html at /games/ on IPFS, snake.html at the shared root too (the same bytes), and marks /games/. Stage 2 is the starter-games pack: run after this one, it sends nothing for these two files and publishes the other 14 games.`,
     false,
-    { pick: new Set(['README.md', 'snake.html']), overrides: join(packs, GAMES_PACK) },
+    {
+      pick: new Set(['README.md', 'snake.html']),
+      overrides: join(packs, GAMES_PACK),
+      rootCopies: ROOT_SNAKE,
+    },
   );
   for (const [name, r] of [
     [SHELF_PACK, shelf],
