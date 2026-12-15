@@ -200,9 +200,21 @@ It's named a kind filter until topic views bring a filter by Type id (SDK dev, 2
 
 ## Tile pictures (2026-12-14)
 
-Where the listing draws its rows as tiles (the Files View's icons layout, the Media View's grid),
-an image entry's tile shows the image itself in place of its type icon. Audio and video keep their
-icons. No new view, link form, address slot or stored state: the layouts and Views are as before.
+**The Media View is the gallery (James, 2026-12-14: "The Media view should actually download the
+images and display them in a gallery like view … unless someone clicks it then we don't download
+the files").** In the Media View's grid alone, an image entry's tile shows the image itself in
+place of its type icon: square tiles, the picture covering its box (an SVG shown whole), the name
+quietly under it. Audio and video keep their icons. The Files View, as a list or as icons, draws
+its plain type icons and reads no picture. One predicate decides it: `loadsPictures(view)` in
+`apps/files/data-views.ts` (the View's `pictures` flag, set on the Media View only, on a grid
+layout); the listing draws a picture box (`efs-files-gallery-thumb`, the only thing that reads a
+picture) only where it is true. No new link form, address slot or stored state.
+
+**Only while the Media View is showing (PM, 2026-12-14).** Leaving it (another View, another
+folder, the listing or its pane hidden) drops every picture read that has not started: the
+limiter checks `#picturesShowing` (listing.ts) before each start and empties its queue when it
+is false. A read already in flight finishes or is stopped with its tile; it starts no further
+one. A dropped read is not a miss: back in the Media View, its tile asks again.
 Code: `apps/files/gallery-model.ts` (the rules), `gallery-thumb.ts` (one tile).
 
 **A tile is not a click.** Opening a file in the Preview is the person asking for it; a tile reads
@@ -250,7 +262,7 @@ by itself, so it reads less, and only what it can check:
   rate-limited and shared with everything else the page reads). While a vote is being planned,
   reviewed or sent, no new tile read starts (`AppHost.holdTiles`), so the vote's reads never wait
   behind tiles; reads already started run on, bounded by the SDK's own RPC (10 s) and gateway
-  (15 s) timeouts, one attempt per visit. Navigation or a policy change cancels what no tile still waits for. Reads are shared: one read per revision across both Views, kept in the tab's
+  (15 s) timeouts, one attempt per visit. Navigation or a policy change cancels what no tile still waits for. Reads are shared: one read per revision across the pane, kept in the tab's
   memory for the listing's life (nothing stored), and a read no tile still waits for is stopped.
 
 Any miss keeps the generic type icon, quietly, as file browsers do (James, 2026-12-14): no
@@ -274,8 +286,8 @@ browser decodes it off the DOM (`createImageBitmap`, released at once) and the d
 equal the header's: a header that lies keeps the icon. That costs one extra decode per drawn
 tile, bounded by the pixel budget.
 
-**What stands for a row** is decided in one place, `rowPicture` (gallery-model.ts): today a demo
-card's sibling image, else the row's own selected revision when it is an image. The direction
+**What stands for a row** is decided in one place, `tileRequest` (gallery-model.ts): today the
+row's own selected revision when it is an image. The direction
 (James, 2026-12-14) is a stored thumbnail first: the row's `thumbnail` property naming a small
 image revision, falling back to the file itself, so a folder view stops pulling every full file;
 the Preview keeps showing the real file. A tile needs only "the thumbnail's revision and how to
@@ -283,23 +295,6 @@ open it" (`TileRequest`), so the thumbnail may be content with no folder entry, 
 file. Trust: read under the same lens as the entry, and by default only the entry's own author's
 thumbnail stands in. Not built yet. Until then, only tiles on or near the screen read, and a
 folder of large pictures costs their full bytes.
-
-### The demo's project cards (a reading convention, not a Files rule)
-
-In the Files View at a folder, as icons, a Markdown card `x.md` shows the image `x.<ext>` from the
-same folder as its picture (`botkiller.md` with `botkiller.svg` in `/humanode/`). Only from the
-rows already listed, at the same basis; the exact stem, no extension hunt; exactly one image with
-that stem (two is ambiguous: the icon); both rows placed by the same named author, neither row nor
-its HEAD from `everyone`, no different HEAD author named; and once opened, the image revision's
-publisher must be that author (never inferred from a HEAD author the listing leaves out). Masked,
-uncertain, ambiguous, another author's or unavailable: the card's own icon. The image keeps its
-own row, and neither file changes meaning. The card's name opens the Markdown; the picture is the
-image's own link and opens the image. This is a restriction on the sample, not a ban on credited
-artwork by someone else.
-
-The lasting form is not a filename rule: it is the card author's own `thumbnail` property on the
-card's file subject, naming an exact image revision (SDK `tags/keyform.ts`, `THUMBNAIL_KEY`),
-resolved in Lens order and verified like any read. Target only; not built.
 
 ## Create a file
 

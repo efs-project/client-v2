@@ -355,7 +355,7 @@ export interface UserSettings {
      */
     readonly publisherLocations: boolean;
     /**
-     * Pictures in listings: an image's tile (the icons layout, the Media View) fetches and shows
+     * Pictures in listings: an image's tile (in the Media View only) fetches and shows
      * the picture by itself, through the same RPC and gateways as any file. On by default; off,
      * tiles show icons and fetch nothing for them.
      */

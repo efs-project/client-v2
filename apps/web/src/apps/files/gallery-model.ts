@@ -1,6 +1,7 @@
 // Tile pictures, free of Lit and of the SDK's runtime (types only), so they are tested against
-// recorded results. Wherever the listing draws its rows as tiles (the Files View's icons layout,
-// the Media View's grid), an image entry's tile shows its picture, any other its type icon.
+// recorded results. In the Media View's grid alone (data-views.ts loadsPictures; the Files View,
+// list or icons, reads no picture), an image entry's tile shows its picture, any other its type
+// icon.
 //
 // A tile is not a click. Opening a file in the Preview is the person asking for it; a tile reads
 // by itself, so it reads less, and only what it can check:
@@ -19,9 +20,6 @@
 //   agrees with the declared type), images only, SVG only from a data: URL in an <img>, and only
 //   within a bound on decoded pixels; anything uncertain is skipped.
 // Any miss leaves the icon, with the name and the row's link as they were.
-//
-// The demo's project cards (cardPicture) are a reading convention for the sample content only:
-// see docs/design/file-operations.md, "Tile pictures".
 
 import type { Efs } from '@efs/sdk';
 import type { FolderRow, OpenedFile } from '@efs/sdk/files';
@@ -95,7 +93,7 @@ export interface TileRequest {
   readonly file: string;
   /** The size the listing gave, where it gave one. */
   readonly size?: bigint;
-  /** A demo card's picture only: who must have published the image revision. */
+  /** Optional: who must have published the image revision (no caller names one today). */
   readonly publisher?: string;
   /** The most this tile fetches by itself (the reader's setting). */
   readonly maxBytes: number;
@@ -105,7 +103,7 @@ export interface TileRequest {
   readonly maxPixels: number;
 }
 
-/** A tile's picture, with who published the revision it came from (a card's check). */
+/** A tile's picture, with who published the revision it came from (checked against a named publisher). */
 export type TilePicture = MediaSource & { readonly publisher: string };
 
 /** The reader's settings and media policy, as a tile asks them. */
@@ -126,7 +124,7 @@ const lower = (s: string) => s.toLowerCase();
 const same = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && lower(a) === lower(b);
 
-/** A request's identity: one revision of one file (and, for a card, the publisher it needs). */
+/** A request's identity: one revision of one file (and, if named, the publisher it needs). */
 export const tileKey = (r: TileRequest): string =>
   `${lower(r.revision)}|${lower(r.file)}|${r.maxBytes}|${r.maxSvgBytes}|${r.maxPixels}|${r.publisher ? lower(r.publisher) : ''}`;
 
@@ -180,87 +178,6 @@ export function tileRequest(
   if (tile.kind !== 'image' || row.target?.kind !== 'file') return undefined;
   if (!same(tile.file.subject, row.target.subject)) return undefined;
   return rowRequest(row, policy);
-}
-
-const IMAGE_NAME = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
-const CARD_NAME = /^(.+)\.md$/;
-
-/** A row an author explicitly placed and whose version that same author chose. */
-function ownPlacement(row: FolderRow): boolean {
-  if (row.fromEveryone || row.head?.fromEveryone) return false;
-  // The listing may omit the HEAD's author (it then is the placement's); never inferred beyond.
-  return row.head?.author === undefined || same(row.head.author, row.author);
-}
-
-/**
- * The demo's project-card picture: a Markdown card `x.md` shows the image `x.<ext>` beside it in
- * the same listing (the same folder, read at the same basis), when exactly one such image exists
- * (two images with the card's stem: ambiguous, so none), both rows were placed by the same named
- * author with that author's own version (no `everyone` row or HEAD, no different HEAD author),
- * and, once opened, the image revision was published by that author (`publisher`). Never hides
- * the image's own row or changes what either file is. A reading convention for the sample
- * content, not a rule of Files: the lasting form is a `thumbnail` property on the card's file.
- */
-export function cardPicture(
-  card: FolderRow,
-  rows: readonly FolderRow[],
-  policy: TilePolicy,
-): TileRequest | undefined {
-  const stem = CARD_NAME.exec(card.name)?.[1];
-  if (stem === undefined || card.kind !== 'file' || card.target?.kind !== 'file') return undefined;
-  const images = rows.filter(
-    (r) =>
-      r.name.startsWith(`${stem}.`) &&
-      IMAGE_NAME.test(r.name) &&
-      !r.name.slice(stem.length + 1).includes('.'),
-  );
-  if (images.length !== 1) return undefined;
-  const image = images[0] as FolderRow;
-  if (!ownPlacement(card) || !ownPlacement(image) || !same(card.author, image.author)) {
-    return undefined;
-  }
-  const request = rowRequest(image, policy);
-  return request ? { ...request, publisher: card.author } : undefined;
-}
-
-/** The bytes that stand for a row in its tile, and (for a card) the other row they belong to. */
-export interface RowPicture {
-  readonly request: TileRequest;
-  /** Set when the picture is another row's file (a demo card's image): its link opens that file. */
-  readonly image?: FolderRow;
-}
-
-/** Where a row's tile is drawn: the listing's own rows, and whether demo cards apply there. */
-export interface PictureContext {
-  /** The rows of the same listing, read at the same basis. */
-  readonly rows: readonly FolderRow[];
-  /** The Files View at a folder, as icons: the demo's card convention applies. */
-  readonly cards: boolean;
-  /** The row's own thumbnail rule (galleryTile). */
-  readonly thumbnail: Thumbnail;
-}
-
-/**
- * What bytes stand for this row in a tile: the one place that decides it. Today, in order: a demo
- * card's sibling image (cardPicture, where cards apply), else the row's own selected revision when
- * it is an image (tileRequest). Next, ahead of both: the row's `thumbnail` property's exact image
- * revision (a small stored rendition, so a folder view never pulls every full file), falling back
- * to these. No property is read yet.
- */
-export function rowPicture(
-  row: FolderRow,
-  ctx: PictureContext,
-  policy: TilePolicy,
-): RowPicture | undefined {
-  if (ctx.cards) {
-    const request = cardPicture(row, ctx.rows, policy);
-    const image =
-      request &&
-      ctx.rows.find((r) => r.target?.kind === 'file' && same(r.target.subject, request.file));
-    if (request && image) return { request, image };
-  }
-  const own = tileRequest(ctx.thumbnail, row, policy);
-  return own ? { request: own } : undefined;
 }
 
 const u32be = (b: Uint8Array, at: number) =>
@@ -522,15 +439,22 @@ export interface Limiter {
 export function createLimiter(
   limit: number | (() => number),
   held: () => boolean = () => false,
+  gone: () => boolean = () => false,
 ): Limiter {
   const max = () => {
     const n = Math.floor(typeof limit === 'number' ? limit : limit());
     return Number.isFinite(n) && n >= 1 ? n : 1;
   };
   let active = 0;
-  const queue: (() => void)[] = [];
+  const queue: { start(): void; drop(): void }[] = [];
   const next = () => {
-    while (!held() && active < max() && queue.length > 0) queue.shift()?.();
+    // Gone (the Media View no longer showing): the queue is dropped, nothing waiting starts. Work
+    // already started runs on; it starts no further one.
+    if (gone()) {
+      for (const w of queue.splice(0)) w.drop();
+      return;
+    }
+    while (!held() && active < max() && queue.length > 0) queue.shift()?.start();
   };
   return {
     get active() {
@@ -542,22 +466,28 @@ export function createLimiter(
     wake: next,
     run<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T | undefined> {
       return new Promise<T | undefined>((resolve, reject) => {
-        const start = () => {
-          signal.removeEventListener('abort', drop);
-          if (signal.aborted) {
+        const item = {
+          start: () => {
+            signal.removeEventListener('abort', abort);
+            if (signal.aborted) {
+              resolve(undefined);
+              return;
+            }
+            active++;
+            work()
+              .then(resolve, reject)
+              .finally(() => {
+                active--;
+                next();
+              });
+          },
+          drop: () => {
+            signal.removeEventListener('abort', abort);
             resolve(undefined);
-            return;
-          }
-          active++;
-          work()
-            .then(resolve, reject)
-            .finally(() => {
-              active--;
-              next();
-            });
+          },
         };
-        const drop = () => {
-          const at = queue.indexOf(start);
+        const abort = () => {
+          const at = queue.indexOf(item);
           if (at >= 0) queue.splice(at, 1);
           resolve(undefined);
         };
@@ -565,22 +495,32 @@ export function createLimiter(
           resolve(undefined);
           return;
         }
-        signal.addEventListener('abort', drop, { once: true });
-        queue.push(start);
+        signal.addEventListener('abort', abort, { once: true });
+        queue.push(item);
         next();
       });
     },
   };
 }
 
-/** Tile reads shared by every tile of one listing (the Files View's icons and the Media View). */
+/** A tile read dropped before it started (the Media View no longer showing): not a miss. */
+const TILE_DROPPED = 'dropped' as const;
+
+/** Tile reads shared by every tile of one listing (the Media View's grid). */
 export interface TileReads {
   /**
    * The picture for `request` under `efs` (one deployment and reader): a read already made or in
    * flight for the same revision is shared, never repeated. Resolves to undefined when `signal`
-   * aborts; the read itself stops once no tile waits for it.
+   * aborts; the read itself stops once no tile waits for it. `dropped` is called (and this resolves
+   * to undefined) when the read never started because the Media View stopped showing (the
+   * limiter's `gone`): not a miss, so the tile may ask again once it is showing.
    */
-  read(efs: Efs, request: TileRequest, signal: AbortSignal): Promise<TilePicture | undefined>;
+  read(
+    efs: Efs,
+    request: TileRequest,
+    signal: AbortSignal,
+    dropped?: () => void,
+  ): Promise<TilePicture | undefined>;
   /**
    * A new visit (the listing moved to another folder): a picture that could not be had is tried
    * again when next asked for. Within one visit a miss is never retried, so a dead or slow gateway
@@ -591,7 +531,7 @@ export interface TileReads {
 
 interface Shared {
   readonly controller: AbortController;
-  result: Promise<TilePicture | undefined>;
+  result: Promise<TilePicture | undefined | typeof TILE_DROPPED>;
   waiters: number;
   settled: boolean;
   /** Settled with no picture (the icon stays). */
@@ -602,8 +542,8 @@ interface Shared {
 
 /**
  * Shared, deduplicated tile reads, in this tab's memory only (nothing stored): per Efs instance
- * (a new reader or deployment starts empty), by revision: an image's own tile and a card showing
- * it share one read, the card's publisher checked on the shared result. A revision's bytes never
+ * (a new reader or deployment starts empty), by revision: tiles showing the same revision
+ * share one read, a named publisher checked on the shared result. A revision's bytes never
  * change, so a result is kept for the listing's life, a miss included: no automatic retry.
  */
 export function createTileReads(
@@ -617,7 +557,7 @@ export function createTileReads(
     newVisit() {
       visit++;
     },
-    read(efs, request, signal) {
+    read(efs, request, signal, dropped) {
       if (signal.aborted) return Promise.resolve(undefined);
       let map = byEfs.get(efs);
       if (!map) {
@@ -625,7 +565,7 @@ export function createTileReads(
         byEfs.set(efs, map);
       }
       const reads = map;
-      // The read itself: the revision and its file only (a card's publisher is checked below).
+      // The read itself: the revision and its file only (a named publisher is checked below).
       const own: TileRequest = {
         revision: request.revision,
         file: request.file,
@@ -635,10 +575,15 @@ export function createTileReads(
         ...(request.size !== undefined ? { size: request.size } : {}),
       };
       const key = tileKey(own);
-      const wanted = (v: TilePicture | undefined) =>
-        v && (request.publisher === undefined || same(v.publisher, request.publisher))
+      const wanted = (v: TilePicture | undefined | typeof TILE_DROPPED) => {
+        if (v === TILE_DROPPED) {
+          dropped?.();
+          return undefined;
+        }
+        return v && (request.publisher === undefined || same(v.publisher, request.publisher))
           ? v
           : undefined;
+      };
       let shared = reads.get(key);
       // A miss from an earlier visit is tried again; within this visit it stands.
       if (shared?.settled && shared.miss && shared.visit !== visit) shared = undefined;
@@ -652,12 +597,19 @@ export function createTileReads(
           visit,
           result: Promise.resolve(undefined),
         };
+        let started = false;
         entry.result = limiter
-          .run(controller.signal, async () =>
-            readTile(await load(), efs, own, controller.signal, decode),
-          )
+          .run(controller.signal, async () => {
+            started = true;
+            return readTile(await load(), efs, own, controller.signal, decode);
+          })
           .catch(() => undefined)
           .then((v) => {
+            if (!started && !controller.signal.aborted) {
+              // Dropped from the queue, never started: forgotten, not a miss.
+              if (reads.get(key) === entry) reads.delete(key);
+              return TILE_DROPPED;
+            }
             entry.settled = true;
             const out = controller.signal.aborted ? undefined : v;
             entry.miss = out === undefined;

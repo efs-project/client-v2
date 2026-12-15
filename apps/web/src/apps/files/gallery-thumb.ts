@@ -2,23 +2,23 @@
 // read, the picture once it is, the icon again if it never is. The box has its size from the first
 // frame (app.css), so nothing moves when a picture arrives.
 //
-// - Reads nothing until the tile nears the viewport (IntersectionObserver), then once, through
-//   the listing's shared tile reads (one read per revision across the Files View's icons and the
-//   Media View, at most content.listingPictureReadsAtOnce at a time (Settings), and none starting
+// - Drawn only in the Media View (data-views.ts loadsPictures). Reads nothing until the tile
+//   nears the viewport (IntersectionObserver), then once, through the listing's shared tile reads
+//   (one read per revision, at most content.listingPictureReadsAtOnce at a time (Settings), and none starting
 //   while a vote is being planned, reviewed or sent).
 // - What it reads is the exact revision the listing selected (`request`): a new revision, another
 //   reader or deployment (`efs`), or no request (the media gate, a size over the ceiling) starts
 //   over, and a result that arrives for a request no longer current is dropped.
 // - A picture is shown from a blob: URL revoked when the tile goes away or its request changes;
 //   SVG from a data: URL in an <img>, never blob: and never inline (media.ts), as the Preview.
-// - A miss says nothing: the icon stays. With `href` (a card's picture), the shown picture is a
-//   link to the image itself.
+// - A miss says nothing: the icon stays. A read dropped before it started (the Media View stopped
+//   showing: TILE_DROPPED) is not a miss: the tile goes back to waiting for the viewport.
 
 import type { Efs } from '@efs/sdk';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
 import { appIcon } from '../../ui/icons.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
-import { type TileReads, type TileRequest, tileKey } from './gallery-model.ts';
+import { type TilePicture, type TileReads, type TileRequest, tileKey } from './gallery-model.ts';
 import { dataUrl } from './media.ts';
 
 /**
@@ -31,7 +31,7 @@ const NEAR_VIEWPORT = '50% 0px';
 type Picture =
   | { readonly phase: 'waiting' }
   | { readonly phase: 'reading' }
-  | { readonly phase: 'shown'; readonly url: string }
+  | { readonly phase: 'shown'; readonly url: string; readonly svg: boolean }
   | { readonly phase: 'none' };
 
 export class EfsFilesGalleryThumb extends EfsElement {
@@ -41,20 +41,15 @@ export class EfsFilesGalleryThumb extends EfsElement {
     tiles: { attribute: false },
     name: { attribute: false },
     icon: { attribute: false },
-    href: { attribute: false },
-    opener: { attribute: false },
     picture: { state: true },
   };
   declare efs: Efs | undefined;
-  /** The exact version to show (gallery-model tileRequest or cardPicture); none: the icon only. */
+  /** The exact version to show (gallery-model tileRequest); none: the icon only. */
   declare request: TileRequest | undefined;
   declare tiles: TileReads | undefined;
   /** The picture's alt text: the image file's name. */
   declare name: string;
   declare icon: AppIcon;
-  /** A card's picture: the image's own link, and what following it in the app does. */
-  declare href: string | undefined;
-  declare opener: ((event: MouseEvent) => void) | undefined;
   declare picture: Picture;
 
   #observer: IntersectionObserver | undefined;
@@ -127,9 +122,26 @@ export class EfsFilesGalleryThumb extends EfsElement {
     const run = new AbortController();
     this.#run = run;
     this.picture = { phase: 'reading' };
-    void tiles.read(efs, request, run.signal).then((source) => {
+    let dropped = false;
+    void tiles
+      .read(efs, request, run.signal, () => {
+        dropped = true;
+      })
+      .then((source) => this.#shown(run, source, dropped));
+  }
+
+  #shown(run: AbortController, source: TilePicture | undefined, dropped: boolean): void {
+    {
       // Dropped if the tile moved on (another revision, reader or Lens's listing) meanwhile.
       if (run.signal.aborted || this.#run !== run) return;
+      if (dropped) {
+        // Never started (the Media View stopped showing): not a miss. Wait for the viewport
+        // again; the observer fires once the tile is showing.
+        this.#run = undefined;
+        this.picture = { phase: 'waiting' };
+        if (this.isConnected) this.#watch();
+        return;
+      }
       if (!source) {
         this.picture = { phase: 'none' };
         return;
@@ -142,15 +154,15 @@ export class EfsFilesGalleryThumb extends EfsElement {
         );
         this.#blob = url;
       }
-      this.picture = { phase: 'shown', url };
-    });
+      this.picture = { phase: 'shown', url, svg: source.url === 'data' };
+    }
   }
 
   override render() {
     const p = this.picture;
     if (p.phase === 'shown') {
       // <img> even for SVG: no script runs and nothing external loads there.
-      const img = html`<img
+      return html`<img
         class="efs-gallery-image"
         src=${p.url}
         alt=${this.name}
@@ -161,12 +173,8 @@ export class EfsFilesGalleryThumb extends EfsElement {
           this.#blob = undefined;
           this.picture = { phase: 'none' };
         }}
+        data-svg=${p.svg ? '' : nothing}
       />`;
-      return this.href
-        ? html`<a class="efs-gallery-link" href=${this.href} @click=${this.opener ?? nothing}
-            >${img}</a
-          >`
-        : img;
     }
     return html`<span
       class="efs-gallery-icon"
