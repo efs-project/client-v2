@@ -43,6 +43,21 @@ describe('the public front pages pack (local demo only)', () => {
     if (vote?.do !== 'vote') throw new Error('no vote-wiki-b');
     const voted = files[vote.choice];
     expect(voted?.do === 'file' ? voted.name : '').toBe('build-this-with-us.md');
+    // The public poll as the PM read it (2026-12-14): in /humanode/ beside the cards, this question,
+    // these labels (an em dash, U+2014, with one space each side), and that one vote only.
+    const library = front.steps.find((s) => s.id === poll.in);
+    expect(library).toMatchObject({ do: 'path', words: ['humanode'] });
+    expect(poll.name).toBe('wiki.poll.json');
+    for (const f of files) expect(f?.do === 'file' ? f.in : '').toBe(poll.in);
+    expect(poll.question).toBe('What should people see when visiting our community?');
+    expect(poll.choices.map((c) => c.label)).toEqual([
+      'Explore Humanode \u2014 Discover the ecosystem, its projects and its people.',
+      'A More Human Internet \u2014 Share the vision of an internet governed by people.',
+      'Build This With Us \u2014 Invite visitors to become contributors.',
+    ]);
+    expect(
+      front.steps.filter((s) => s.do === 'vote' && s.poll === 'wiki-poll').map((s) => s.id),
+    ).toEqual(['vote-wiki-b']);
   });
 
   it('leaves the rehearsal pack as its gas reference records it', () => {
