@@ -500,7 +500,7 @@ async function gridCardsHold(page: Page): Promise<void> {
       const actions = [...li.querySelectorAll('wa-button.efs-card-more')].map((b) =>
         b.getBoundingClientRect(),
       );
-      const icon = box('.efs-entry-open > .efs-gallery-box');
+      const icon = box('.efs-entry-open > wa-icon');
       const select = box('.efs-entry-select');
       const name = box('.efs-entry-name');
       const meta = box('.efs-entry-meta');
