@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytesMark, carrierLabel } from './bytes-mark.ts';
+import { bytesMark, carrierLabel, outsideChip, rowTitle } from './bytes-mark.ts';
 
 describe('bytesMark', () => {
   it('gives the check to VERIFIED alone: every other grade, known or not, keeps its words', () => {
@@ -20,6 +20,31 @@ describe('bytesMark', () => {
     ]) {
       expect(bytesMark(grade), grade).toBe('words');
     }
+  });
+});
+
+describe('rowTitle', () => {
+  it('names the file, or its kind when no name is known: never a bare check', () => {
+    expect(rowTitle('tetris.html', true)).toEqual({ name: 'tetris.html' });
+    expect(rowTitle(undefined, true)).toEqual({ label: 'files.game.lineUnnamedAnon' });
+    expect(rowTitle(undefined, false)).toEqual({ label: 'files.kind.file' });
+    expect(rowTitle('', false)).toEqual({ label: 'files.kind.file' });
+  });
+});
+
+describe('outsideChip', () => {
+  const view = ['0xaa', '0xbb'];
+  it('says so for an author neither the reader nor in the view, for any file', () => {
+    expect(outsideChip('0xcc', view, '0xdd')).toBe(true);
+    expect(outsideChip('0xCC', view, undefined)).toBe(true);
+  });
+  it('stays quiet for the reader, someone in the view, no author or no view', () => {
+    expect(outsideChip('0xaa', view, '0xdd')).toBe(false);
+    expect(outsideChip('0xBB', view, '0xdd')).toBe(false);
+    expect(outsideChip('0xdd', view, '0xDD')).toBe(false);
+    expect(outsideChip(null, view, '0xdd')).toBe(false);
+    expect(outsideChip(undefined, view, '0xdd')).toBe(false);
+    expect(outsideChip('0xcc', undefined, '0xdd')).toBe(false);
   });
 });
 
