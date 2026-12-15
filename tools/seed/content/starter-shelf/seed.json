@@ -26,6 +26,16 @@
       "locator": "ipfs://bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu"
     },
     {
+      "id": "root-pale-blue-dot-png",
+      "by": "a",
+      "do": "external",
+      "in": "root",
+      "name": "pale-blue-dot.png",
+      "mediaType": "image/png",
+      "file": "files/pale-blue-dot.png",
+      "locator": "ipfs://bafkreidi2dydpjci3qez5cj3rs7u2mb77jfufcmqhr3e643rahlk25kv3u"
+    },
+    {
       "id": "cp-shelf",
       "by": "a",
       "do": "path",
