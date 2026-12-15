@@ -19,7 +19,10 @@ What `main` carries:
   it kept). The local launcher seeds it with `--library-cleanup`, so a local chain gets the same
   steps as the public one. Once a chain has the rename, run only this pack, or one that extends
   it, with a fresh state folder there: the library, rehearsal and cleanup packs don't know the
-  rename, find `README.md` free for each curator, and would publish a second file there.
+  rename and find `README.md` free for each curator. The seed tool stops them there, unsent: a
+  file, external, poll or link step whose name its curator once held in that folder and has since
+  moved or removed (the SDK's removed-entries read, `listRemoved`) is refused, and a person
+  decides. A later `move` step of the same pack is the one exception: it explains the free name.
 - `tools/seed/content/humanode-library-rehearsal/`: extends the library with the view poll
   (`view.poll.json` at `/humanode/`, the three themes as its choices) counted through the TEST
   gate, Editor A voting for Humanode and Editor B for Solarpunk: a tie, so Humanode (listed

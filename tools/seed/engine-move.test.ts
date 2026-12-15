@@ -9,6 +9,9 @@
 // - The journal bug (fixed here): a save that answered NOT_STARTED (PIN_NOT_HELD) and landed on its
 //   resume inside settle() was recorded and logged as 0 tx, 0 gas, because the step's sends were
 //   read before settle(). They are read after it now, on a first send and on a rerun's settle.
+// - A step that would publish a name its curator once held in that folder and has since moved or
+//   removed stops UNSENT (the SDK's listRemoved, every page, read once per folder and curator in a
+//   run), unless a later move step of the pack explains it.
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseSeed, type Seed } from './content.ts';
@@ -48,6 +51,9 @@ const fake = vi.hoisted(() => ({
   listeners: [] as ((tx: { hash: string; gasLimit: bigint }) => void)[],
   receipt: true,
   urls: new Set<string>(),
+  /** listRemoved's pages, by call (a page with no rows when none is left). */
+  removed: [] as unknown[],
+  removedCalls: [] as { folder: unknown; author: string; cursor?: unknown }[],
 }));
 
 vi.mock('@efs/sdk', async (orig) => ({
@@ -95,6 +101,20 @@ vi.mock('@efs/sdk/files', async (orig) => ({
     return fake.createAt[input.name] ?? fake.create;
   },
   planMoveEntries: async () => fake.move,
+  planLinkEntries: async () => ({
+    status: 'PLANNED',
+    parts: [{}],
+    review: { parts: 1 },
+    basis: BASIS,
+  }),
+  listRemoved: async (
+    _efs: unknown,
+    input: { folder: unknown; author: string },
+    o: { cursor?: unknown },
+  ) => {
+    fake.removedCalls.push({ ...input, ...(o.cursor ? { cursor: o.cursor } : {}) });
+    return fake.removed.shift() ?? { status: 'PRESENT', rows: [] };
+  },
   listFolderAll: async () => ({ status: 'PRESENT', rows: fake.rows.shift() ?? [] }),
   openFile: async (_efs: unknown, target: { kind: string; recordId?: string }) => {
     const at = target.kind === 'file' ? 0 : fake.versions.indexOf(target.recordId as string);
@@ -199,6 +219,8 @@ beforeEach(() => {
     listeners: [],
     receipt: true,
     urls: new Set<string>(),
+    removed: [],
+    removedCalls: [],
   });
   vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
     fake.urls.add(url);
@@ -350,6 +372,8 @@ describe('the engine moves an entry (fake SDK)', () => {
       /f \(file, curator a\): already on chain at wiki\.md, where step m moves it, proven this step's/,
     );
     expect(lines.join('\n')).toMatch(/m \(move, curator a\): already renamed, nothing to send/);
+    // Proven at its later place before any send: the removed names are never read.
+    expect(fake.removedCalls).toEqual([]);
   });
 
   it('stops after the send when it does not read back as a rename', async () => {
@@ -458,5 +482,127 @@ describe('the journal records what a resumed save sent (engine.ts, saveStep)', (
     expect(done.txs).toHaveLength(1);
     expect(done.txs[0]).toMatchObject({ hash: HASH, gasUsed: '21000' });
     expect(lines.join('\n')).toMatch(/saved \(settled; sent on resuming: 1 tx, 21,000 gas\)/);
+  });
+});
+
+describe('a name the curator moved or removed (engine.ts, refuseRemovedName)', () => {
+  const created = {
+    status: 'PLANNED',
+    parts: [{}],
+    review: { file: { subject: SUBJECT }, revision: '0xr1', parts: 1 },
+    basis: BASIS,
+  };
+  const landed = { sequenceId: SEQ, state: 'COMPLETE', committed: 1, total: 1, final: true };
+  const row = (name: string, state: 'RELEASED' | 'MASKED', last = 'KNOWN') => ({
+    name,
+    position: `0x${'9'.repeat(64)}`,
+    state,
+    revision: 2n,
+    removedAt: 3n,
+    last,
+    ...(last === 'KNOWN' ? { target: { kind: 'file', subject: SUBJECT } } : {}),
+  });
+  const CURSOR = { v: 1, query: `0x${'c'.repeat(64)}`, from: '50', after: '50' };
+
+  it('stops UNSENT when the curator released that name there, found on a later page', async () => {
+    const seed = pack();
+    const progress = memoryProgress();
+    fake.create = created;
+    fake.run = landed;
+    fake.removed = [
+      { status: 'PRESENT', rows: [row('other.md', 'RELEASED')], next: CURSOR },
+      { status: 'PRESENT', rows: [row('README.md', 'RELEASED')] },
+    ];
+    const { result } = await run(seed, progress);
+    await expect(result).rejects.toThrow(SeedStop);
+    await expect(result).rejects.toThrow(
+      /f \(file, curator a\): curator a once had README\.md in this folder and has since moved or removed it \(RELEASED\)\. .*a person decides\. Nothing was sent for it\./,
+    );
+    expect(fake.runCalls + fake.resumeCalls).toBe(0);
+    expect(progress.get('f')).toBeUndefined();
+    // Both pages, the second from the first's cursor, as this curator.
+    expect(fake.removedCalls).toEqual([
+      { folder: { kind: 'path', words: ['demo'] }, author: principal(A) },
+      { folder: { kind: 'path', words: ['demo'] }, author: principal(A), cursor: CURSOR },
+    ]);
+  });
+
+  it('stops UNSENT on a name it hid there too (MASKED), and when the read cannot decide', async () => {
+    const seed = pack();
+    fake.create = created;
+    fake.removed = [{ status: 'PRESENT', rows: [row('README.md', 'MASKED')] }];
+    await expect((await run(seed, memoryProgress())).result).rejects.toThrow(
+      /moved or removed it \(MASKED: removed with hide\)\..*Nothing was sent for it\./,
+    );
+    fake.removed = [{ status: 'UNKNOWN', reason: { code: 'NOT_YET_DECIDABLE' } }];
+    await expect((await run(seed, memoryProgress())).result).rejects.toThrow(
+      /couldn't read whether curator a removed an entry from this folder \(UNKNOWN.*Nothing was sent for it\./,
+    );
+    expect(fake.runCalls).toBe(0);
+  });
+
+  it('a later move step of the pack explains it: the step goes on as before, unread', async () => {
+    const seed = pack([MOVE]);
+    const progress = memoryProgress();
+    // The move is not made yet: README.md and wiki.md both plan, so nothing is proven.
+    fake.create = created;
+    fake.run = landed;
+    fake.removed = [{ status: 'PRESENT', rows: [row('README.md', 'RELEASED')] }];
+    fake.move = refused(absent, taken(SUBJECT));
+    fake.versions = ['0xr1'];
+    const { result } = await run(seed, progress);
+    await result;
+    expect(fake.runCalls).toBe(1);
+    expect(progress.get('f')).toMatchObject({ state: 'done' });
+    expect(fake.removedCalls).toEqual([]);
+  });
+
+  it("reads once per folder and curator in a run, and a hide of only another's entry is not a stop", async () => {
+    const seed = parseSeed(
+      {
+        schema: 'efs-seed/1',
+        curators: { a: { name: 'One' }, b: { name: 'Two' } },
+        steps: [
+          { id: 'p', by: 'a', do: 'path', words: ['demo'] },
+          { id: 'q', by: 'a', do: 'path', words: ['demo', 'more'] },
+          { id: 'f', by: 'a', do: 'file', in: 'p', name: 'README.md', text: 'r.md' },
+          { id: 'g', by: 'a', do: 'file', in: 'p', name: 'other.md', text: 'r.md' },
+          { id: 'h', by: 'b', do: 'file', in: 'p', name: 'b.md', text: 'r.md' },
+          { id: 'i', by: 'a', do: 'file', in: 'q', name: 'q.md', text: 'r.md' },
+          { id: 'j', by: 'a', do: 'link', in: 'p', name: 'link.md', target: 'h' },
+        ],
+      },
+      (f) => TEXTS[f] as string,
+    );
+    const progress = memoryProgress();
+    for (const [id, words] of [
+      ['p', ['demo']],
+      ['q', ['demo', 'more']],
+    ] as const) {
+      const step = seed.steps.find((x) => x.id === id);
+      if (!step) throw new Error('pack');
+      progress.put(id, {
+        state: 'done',
+        digest: progress.stepDigest(step),
+        out: { kind: 'folder', ref: { kind: 'path', words: [...words] } },
+        parts: 0,
+        txs: [],
+        measured: true,
+      });
+    }
+    fake.create = created;
+    fake.run = landed;
+    // Curator a once hid someone else's other.md there (no bind of its own before): not its name.
+    fake.removed = [{ status: 'PRESENT', rows: [row('other.md', 'MASKED', 'NEVER_BOUND')] }];
+    const { result } = await run(seed, progress);
+    await result;
+    // Five sends (four files and the link), three reads: the link's folder was read for a already.
+    expect(fake.runCalls).toBe(5);
+    const reads = fake.removedCalls.map((c) => `${c.author.slice(-1)} ${JSON.stringify(c.folder)}`);
+    expect(reads).toEqual([
+      `1 {"kind":"path","words":["demo"]}`,
+      `2 {"kind":"path","words":["demo"]}`,
+      `1 {"kind":"path","words":["demo","more"]}`,
+    ]);
   });
 });

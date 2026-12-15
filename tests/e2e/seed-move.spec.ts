@@ -8,6 +8,9 @@
 //     lists for A (B's still does), wiki.md is the SAME file object, its versions and its tag are
 //     as they were;
 //   - that pack again, from its record and from a fresh state folder: 0 tx, said plainly;
+//   - the base pack, which doesn't know the rename (as humanode-library-cleanup doesn't know
+//     humanode-library-wiki's), from a fresh state folder: it stops at A's README.md, which A
+//     moved away, with 0 tx from either curator (the SDK's removed-entries read, engine.ts);
 //   - nothing printed is a curator's key.
 //
 // Live only (the chains are not recorded), Chromium's run only (no page: once is enough).
@@ -75,7 +78,7 @@ function packs(): { readonly at: (name: string) => string; readonly root: string
   return { root, at: (name) => join(root, name) };
 }
 
-test('the move step: refused unsent onto another file, renames and reads back, then sends nothing again', async () => {
+test('the move step: refused unsent onto another file, renames and reads back, then sends nothing again, and a pack that does not know the rename stops', async () => {
   test.setTimeout(900_000);
   const c = await startSeedChain();
   const p = packs();
@@ -219,6 +222,20 @@ test('the move step: refused unsent onto another file, renames and reads back, t
     );
     noKeys(again.out + fresh.out);
     expect(await sendsOf(c)).toEqual(afterRename);
+
+    // The pack before the rename, from a fresh state folder: README.md is free for A again, but A
+    // moved its entry away, so the step stops unsent and a person decides.
+    const unaware = await runSeedCli(c, { content: p.at('base'), extra: state('unaware') });
+    expect(unaware.code, unaware.out).not.toBe(0);
+    expect(unaware.out).toMatch(
+      /readme \(file, curator a\): curator a once had README\.md in this folder and has since moved or removed it \(RELEASED\)\. Publishing it there again would undo that: a person decides\. Nothing was sent for it\./,
+    );
+    noKeys(unaware.out);
+    expect(await sendsOf(c)).toEqual(afterRename);
+    expect(await rowsOfA()).toEqual({
+      'wiki.md': readme.subject.toLowerCase(),
+      'taken.md': clash.subject.toLowerCase(),
+    });
   } finally {
     await c.stop();
     rmSync(p.root, { recursive: true, force: true });

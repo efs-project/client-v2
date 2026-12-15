@@ -16,6 +16,10 @@
 //     `chainHas`), records the chain's ids and goes on. With no proof it stops with the chain's
 //     fact and the step's side by side, and sends nothing: never a second identical revision. This
 //     holds with progress.json and the journals gone.
+//   - before a file, external, poll or link step sends, the curator's removed names in its folder
+//     are read (files.listRemoved, once per folder and curator per run): a name the curator once
+//     held there and has since moved or removed stops the step, unsent, for a person to decide
+//     (refuseRemovedName). A later move step of the same pack explains it, and is the exception.
 //   - a read-only pass (RunOptions.readOnly) walks the steps the same way and sends nothing: the
 //     command line runs it before its funding check, so only the steps still to send are priced.
 //
@@ -539,6 +543,61 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       from: { folder: out(from.in, 'folder').ref as ParentRef, name: from.name },
       to: { folder: out(step.to ?? from.in, 'folder').ref as ParentRef, name: step.name },
     };
+  };
+
+  /**
+   * A name the curator once held in a folder and has since removed (RELEASED) or hidden (MASKED):
+   * the SDK's removed-entries read (files.listRemoved), every page of it. Read once per folder and
+   * curator in this run, and kept only for the run: a later run reads the chain again.
+   */
+  const removedReads = new Map<string, Promise<Map<string, 'RELEASED' | 'MASKED'>>>();
+  const removedNames = (by: CuratorKey, folderId: string, label: string) => {
+    const folder = out(folderId, 'folder').ref as ParentRef;
+    const key = `${by}\n${JSON.stringify(folder)}`;
+    let read = removedReads.get(key);
+    if (!read) {
+      read = (async () => {
+        const names = new Map<string, 'RELEASED' | 'MASKED'>();
+        let cursor: import('@efs/sdk/files').RemovedCursor | undefined;
+        // Every page, until the listing has no next one (the SDK's page size; no cap here).
+        for (;;) {
+          const page = await files.listRemoved(
+            efs,
+            { folder, author: writers[by].principal as never },
+            cursor ? { cursor } : {},
+          );
+          // No such folder: nothing was ever removed from it.
+          if (page.status === 'ABSENT_PROVEN') return names;
+          if (page.status !== 'PRESENT')
+            throw new SeedStop(
+              `${label}: couldn't read whether curator ${by} removed an entry from this folder (${page.status}${why(page.reason)}). Nothing was sent for it.`,
+            );
+          // A hide with no earlier bind of its own hid someone else's entry: never this curator's name.
+          for (const row of page.rows)
+            if (row.last !== 'NEVER_BOUND') names.set(row.name, row.state);
+          if (!page.next) return names;
+          cursor = page.next;
+        }
+      })();
+      removedReads.set(key, read);
+    }
+    return read;
+  };
+  /**
+   * A step that publishes a name stops, unsent, when its curator once held that name in that folder
+   * and has since moved or removed it (a rename made by a later pack, a removal by hand): publishing
+   * it again would undo that, and a person decides. A move step later in this pack explains it
+   * (laterPlace: the file's later place is read and proven first), so such a step goes on as before.
+   */
+  const refuseRemovedName = async (step: Step, label: string): Promise<void> => {
+    if (step.do !== 'file' && step.do !== 'external' && step.do !== 'poll' && step.do !== 'link')
+      return;
+    if (step.do === 'file' && laterPlace(step.id)) return;
+    const state = (await removedNames(step.by, step.in, label)).get(step.name);
+    if (state)
+      throw new SeedStop(
+        `${label}: curator ${step.by} once had ${step.name} in this folder and has since moved or removed it (${state === 'MASKED' ? 'MASKED: removed with hide' : 'RELEASED'}). Publishing it there again would undo that: a person decides. Nothing was sent for it.`,
+      );
   };
 
   /**
@@ -1696,6 +1755,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           `${label}: could not be planned (${planned.status}${codes.length ? `: ${codes.join(', ')}` : ''}${planned.reason ? `: ${JSON.stringify(planned.reason)}` : ''}). Nothing was sent for it.`,
         );
       }
+      // Only a plan that would send reads the curator's removed names (a proven step reads none).
+      await refuseRemovedName(step, label);
       if (o.readOnly) throw new WouldSend();
       const v = outOf(step, planned.review);
       const parts = Number(planned.review.parts ?? planned.parts.length);
