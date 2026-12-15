@@ -74,11 +74,13 @@ async function showRows(page: Page, lines: number): Promise<void> {
   }, lines);
   if (lines > 0) await expect(page.locator('#efs-test-saves section.efs-saves')).toBeVisible();
   // Their slide-in done (where motion is allowed), then two frames: the observer's measure and
-  // anything it changed are drawn.
+  // anything it changed are drawn. A cancelled animation is done too: its `finished` rejects with
+  // an AbortError (the rows turning into one line at 320 px cancels the slide-in now and then),
+  // which failed about one run in ten with nothing wrong on the page.
   await page.evaluate(() =>
     Promise.all(
-      (document.getElementById('efs-test-saves')?.getAnimations({ subtree: true }) ?? []).map(
-        (a) => a.finished,
+      (document.getElementById('efs-test-saves')?.getAnimations({ subtree: true }) ?? []).map((a) =>
+        a.finished.catch(() => undefined),
       ),
     ),
   );
