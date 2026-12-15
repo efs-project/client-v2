@@ -968,42 +968,42 @@ export class EfsFilesPreview extends EfsElement {
     const game = this.#gameView(file, verified, t, 'body');
     if (game !== undefined) {
       // A game: its chrome first; its HTML one press away, as a markdown file's source is.
-      const source = this.#source.get() === file.file;
-      return html`${game}
-        <div class="wa-cluster wa-gap-xs">
-          <wa-button
-            size="s"
-            appearance="plain"
-            class="efs-preview-source"
-            @click=${() => this.#source.set(source ? undefined : file.file)}
-            >${t(source ? 'files.preview.hideSource' : 'files.preview.showSource')}</wa-button
-          >
-        </div>
-        ${source ? plain : nothing}`;
+      return html`${game} ${this.#source.get() === file.file ? plain : nothing}`;
     }
     if (!isMarkdown(file.mediaType, this.nav?.nameFor(file.file))) return plain;
     const source = this.#source.get() === file.file;
     if (this.#parsed?.text !== content.text) {
       this.#parsed = { text: content.text, blocks: parseMarkdown(content.text) };
     }
-    return html`<div class="wa-cluster wa-gap-xs">
-        <wa-button
-          size="s"
-          appearance="plain"
-          class="efs-preview-source"
-          @click=${() => this.#source.set(source ? undefined : file.file)}
-          >${t(source ? 'files.preview.showFormatted' : 'files.preview.showSource')}</wa-button
-        >
-      </div>
-      ${
-        source
-          ? plain
-          : html`<section aria-label=${t('files.preview.formattedLabel')}>
+    return html`${
+      source
+        ? plain
+        : html`<section aria-label=${t('files.preview.formattedLabel')}>
               <div class="efs-readme-body efs-preview-markdown" translate="no" dir="auto">
                 ${/* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
               </div>
             </section>`
-      }`;
+    }`;
+  }
+
+  /**
+   * "Show source" for a markdown file or a game: an expert's press, so it sits last in the row of
+   * the file's actions under the content, not above it (James, 2026-12-14). Read after #textView
+   * in the same render, which is what settles whether the bytes are a game.
+   */
+  #sourceToggle(file: OpenedFile, content: Content | undefined, t: Translator['t']) {
+    if (content?.kind !== 'text') return nothing;
+    const game = this.#gameRead !== undefined && this.#gameRead.read.status !== 'not-html';
+    if (!game && !isMarkdown(file.mediaType, this.nav?.nameFor(file.file))) return nothing;
+    const source = this.#source.get() === file.file;
+    const shown = game ? 'files.preview.hideSource' : 'files.preview.showFormatted';
+    return html`<wa-button
+      size="s"
+      appearance="plain"
+      class="efs-preview-source"
+      @click=${() => this.#source.set(source ? undefined : file.file)}
+      >${t(source ? shown : 'files.preview.showSource')}</wa-button
+    >`;
   }
 
   /**
@@ -1588,6 +1588,7 @@ export class EfsFilesPreview extends EfsElement {
                       @click=${() => this.#save(verified, open.file, content)}
                       ><span slot="start">${appIcon('download')}</span>${t('files.preview.save')}</wa-button
                     >
+                    ${this.#sourceToggle(open.file, content, t)}
                   </div>
                   ${
                     this.#editable(content) && this.host.saving.hosting.shared

@@ -2902,7 +2902,20 @@ a.efs-poll-label:hover {
   display: flex;
   flex-direction: column;
   gap: var(--wa-space-3xs);
-  margin-block-end: var(--wa-space-m);
+  margin-block-end: var(--wa-space-s);
+}
+
+/* Under its head the content starts at once (James, 2026-12-14: "still managed to waste a lot of
+   space"): no second top padding, no gap for the closed tag dialog's empty host, no top margin on
+   the page's first heading. */
+.efs-selected-head + efs-files-preview > .efs-preview {
+  padding-block-start: 0;
+}
+.efs-preview > .efs-preview-tag-dialog {
+  display: contents;
+}
+.efs-preview-markdown > :first-child {
+  margin-block-start: 0;
 }
 .efs-selected-kind {
   margin: 0;
