@@ -1,11 +1,9 @@
 # Why I Wrote PGP
 
-*Philip Zimmermann, June 1991 (updated 1999)*
+*Philip Zimmermann, June 1991, updated 1999. From the original PGP User's Guide.*
 
-*Part of the Original 1991 PGP User's Guide (updated in 1999)*
-
-*"Whatever you do will be insignificant, but it is very important that you do it."  
--Mahatma Gandhi*
+> "Whatever you do will be insignificant, but it is very important that you do it."  
+> -Mahatma Gandhi
 
 It's personal. It's private. And it's no one's business but yours. You may be planning a political campaign, discussing your taxes, or having an illicit affair. Or you may be communicating with a political dissident in a repressive country. Whatever it is, you don't want your private electronic mail (email) or confidential documents read by anyone else. There's nothing wrong with asserting your privacy. Privacy is as apple-pie as the Constitution.
 
@@ -41,10 +39,10 @@ It appears that the deployment of PGP must have worked, along with years of stea
 
 PGP empowers people to take their privacy into their own hands. There has been a growing social need for it. That's why I wrote it.
 
-**Philip R. Zimmermann**  
+Philip R. Zimmermann  
 Boulder, Colorado  
 June 1991 (updated 1999)
 
 ---
 
-*Source: https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html*
+*Source: [philzimmermann.com](https://www.philzimmermann.com/EN/essays/WhyIWrotePGP.html)*

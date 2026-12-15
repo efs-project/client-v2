@@ -39,4 +39,4 @@ February 8, 1996
 
 ---
 
-*Source: https://www.eff.org/cyberspace-independence*
+*Source: [Electronic Frontier Foundation](https://www.eff.org/cyberspace-independence)*
