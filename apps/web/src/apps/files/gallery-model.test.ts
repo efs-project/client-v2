@@ -195,6 +195,14 @@ describe("tileRequest: a tile reads the listed entry's own version, if the polic
     } as const;
     expect(tileRequest(other, row('a.png'), never)).toBeUndefined();
   });
+
+  it("nothing from outside the reader's view: a row or a HEAD from the everyone tier keeps its icon", () => {
+    expect(of(row('a.png', { fromEveryone: true }))).toBeUndefined();
+    expect(
+      of(row('a.png', { head: { record, revision: 1n, fromEveryone: true } })),
+    ).toBeUndefined();
+    expect(of(row('a.png'))).toBeDefined();
+  });
 });
 
 describe('readTile: the exact revision, checked before bytes, ledger only, by the Preview rule', () => {
