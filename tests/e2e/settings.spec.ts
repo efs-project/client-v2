@@ -340,7 +340,7 @@ test('a click on the page closes Settings without reaching the page; Escape clos
   await openSettings(page);
   await expect(drawer).toHaveJSProperty('open', true);
   // Far from the drawer (it is at the inline end): the page's own content is under the pointer.
-  await page.mouse.click(120, 400);
+  await page.mouse.click(120, 400); // press-raw: a click on the page at a point, not on a control
   await expect(drawer).toHaveJSProperty('open', false);
   await expect(button).toBeFocused();
   expect(page.url()).toBe(at);
