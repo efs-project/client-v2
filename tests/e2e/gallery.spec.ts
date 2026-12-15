@@ -393,6 +393,7 @@ test("Tiles through gateways: a Files visit (list or icons) asks the gateway for
     gateway.length = 0;
     await page.reload();
     await booted(page);
+    await chooseView(page, 'media');
     await expect(row(page, 'p00.png').locator('.efs-gallery-icon')).toBeVisible();
     await settled(page, chain);
     expect(gateway).toEqual([]);
@@ -528,8 +529,11 @@ test("Media tiles fall back to the type's icon, quietly: a gateway that never an
     await expect(list(page)).not.toHaveAttribute('data-gallery', /.*/);
     await chooseView(page, 'media');
     await expect(list(page)).toHaveAttribute('data-gallery', '');
+    await expect.poll(() => asks.get('hang')).toBe((before.get('hang') ?? 0) + 1);
     await chain.idle(500);
-    expect(asks).toEqual(before);
+    // Each answered failure stands for the visit. hang.png's read was still open: leaving the
+    // Media View stopped it (no tile waited), so it is not a miss and is asked once more.
+    expect(asks).toEqual(new Map([...before, ['hang', (before.get('hang') ?? 0) + 1]]));
     chain.step('Files and back to Media: no new gateway request for any failed picture');
 
     // A later visit tries again: to /away/ (through Files, where its folder is listed) and back.
