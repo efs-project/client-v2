@@ -194,7 +194,7 @@
   "files.selected.label": "\u202ESelected item: \u202C{$name}",
   "files.selected.title": "\u202ESelected item\u202C",
   "files.whose.yours": "\u202Eyours\u202C",
-  "files.whose.author": "{$author}\u202E's\u202C",
+  "files.whose.author": "{$author}",
   "files.card.addedBy": "\u202EAdded by \u202C{$author}",
   "files.card.more": "\u202EMore for \u202C{$name}",
   "files.card.tag": "\u202ETag\u202C",

@@ -194,7 +194,7 @@
   "files.selected.label": "⟦Šéļéçţéð íţéɱ: ·····⟧{$name}",
   "files.selected.title": "⟦Šéļéçţéð íţéɱ····⟧",
   "files.whose.yours": "⟦ýóúŕš··⟧",
-  "files.whose.author": "{$author}⟦'š·⟧",
+  "files.whose.author": "{$author}",
   "files.card.addedBy": "⟦Áððéð ƀý ···⟧{$author}",
   "files.card.more": "⟦Ṁóŕé ƒóŕ ···⟧{$name}",
   "files.card.tag": "⟦Ţáĝ·⟧",

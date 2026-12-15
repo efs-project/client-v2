@@ -194,7 +194,7 @@
   "files.selected.label": "Selected item: {$name}",
   "files.selected.title": "Selected item",
   "files.whose.yours": "yours",
-  "files.whose.author": "{$author}'s",
+  "files.whose.author": "{$author}",
   "files.card.addedBy": "Added by {$author}",
   "files.card.more": "More for {$name}",
   "files.card.tag": "Tag",
