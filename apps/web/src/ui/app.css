@@ -440,12 +440,54 @@ main.efs-main {
   white-space: nowrap;
 }
 
-/* On the narrowest phones the network indicator keeps only its icon; the text stays as the
-   button's accessible name. */
+/* Phones never scroll sideways (WCAG 1.4.10), and the header stays small (James, 2026-12-14:
+   "huge for no reason"). Below 34rem the wallet button is the account's picture (its wallet
+   icon only while not connected, or as a wrong network's warning); a verified network is its
+   status icon and the Test network tag; the app's name (the page's h1) is said, not shown. What
+   leaves the view stays in the control's accessible name and one press away (the wallet dialog,
+   the network settings). The Test network tag shows at every width, and a network that is not
+   verified (warning or danger) keeps its words, wrapped (PM gate). Wider, nothing changes: the
+   indicator keeps one width in every state there, so Connect never moves (header-stable.spec). */
+@container efs-header (max-width: 34rem) {
+  .efs-app-title,
+  .efs-wallet-button .efs-person-text,
+  .efs-network-indicator[variant="neutral"] .efs-network-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .efs-wallet-button[data-status="CONNECTED"]:not([variant="warning"]) > [slot="start"] {
+    display: none;
+  }
+
+  .efs-network-indicator:not([variant="neutral"]) {
+    max-inline-size: 100%;
+  }
+
+  .efs-network-indicator:not([variant="neutral"])::part(base) {
+    block-size: auto;
+    min-block-size: var(--wa-form-control-height);
+  }
+
+  .efs-network-indicator:not([variant="neutral"])::part(label),
+  .efs-network-indicator:not([variant="neutral"]) .efs-network-text {
+    white-space: normal;
+  }
+
+  .efs-network-indicator:not([variant="neutral"]) .efs-network-rest {
+    display: inline;
+    inline-size: auto;
+    white-space: normal;
+  }
+}
+
+/* The narrowest phones: Connect is its wallet icon, the word its accessible name. */
 @container efs-header (max-width: 22rem) {
-  .efs-wallet-text,
-  .efs-network-text,
-  .efs-testnet-tag {
+  .efs-wallet-text {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
