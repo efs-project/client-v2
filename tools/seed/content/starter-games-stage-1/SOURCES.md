@@ -15,6 +15,7 @@ else in such a file changed. `source sha256` is the catalog file's;
 |---|---|---|---|---|---:|---|---|---|
 | files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286 | 1216 | `d000d281c2214648330aa2c2e82adf66b6d844c0ba37cb79e80c5c4e3a243ae6` | `bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
 | files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
+| files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim; shown at the root as snake.html | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
 
 ## Notes
 

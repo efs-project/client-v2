@@ -44,6 +44,7 @@ else in such a file changed. `source sha256` is the catalog file's;
 | files/media/pale-blue-dot.md | CC0-1.0 | EFS contributors | https://commons.wikimedia.org/wiki/File:Pale_Blue_Dot.png | verbatim | 1115 | `3c2e33e863e1c73c2a36f9753356cbef014a0bd758d4edabec16622d1fee551a` | `bafkreib4fyz6qy7by46cunxzouzvns7paffaxv2y2tw2x3awmiwr73svdi` | `3c2e33e863e1c73c2a36f9753356cbef014a0bd758d4edabec16622d1fee551a` |
 | files/media/ethereum-icon-purple.svg | LicenseRef-PublicDomain | GitR0n1n (Wikimedia Commons) | https://commons.wikimedia.org/wiki/File:Ethereum-icon-purple.svg | verbatim | 820 | `034b7725aec5e0f338957ca2f1ed23da840e830c96839575b0bc92d83b3fd9fd` | on the ledger | `034b7725aec5e0f338957ca2f1ed23da840e830c96839575b0bc92d83b3fd9fd` |
 | files/media/ethereum-icon-purple.md | CC0-1.0 | EFS contributors | https://commons.wikimedia.org/wiki/File:Ethereum-icon-purple.svg | verbatim | 1016 | `5593e939683029cf1c1ebc952c3c046646b32fe586c6ffaa61bc00351c8ff0d2` | `bafkreicvsputs2bqfhhryhv4suwdybdgi2zs7zmgy372uyn4aa2rzd7q2i` | `5593e939683029cf1c1ebc952c3c046646b32fe586c6ffaa61bc00351c8ff0d2` |
+| files/cypherpunk/cypherpunks-manifesto-full.md | NOASSERTION | Eric Hughes | https://www.activism.net/cypherpunk/manifesto.html | formatted for reading; words unchanged; shown at the root as cypherpunks-manifesto.md | 5272 | `384a03f453bf7f6b1f0c9d59af34e4e6179c28c4441ed705379eab68164db8fe` | `bafkreibyjib7iu57p5vr6de5lgxtjzhgc6ocrrced3lqkn46vnubmtny7y` | `a89e2be1ed25e1ce87cb72dd3957d7da3767282e40fcacc865ec499d3abccad5` |
 
 ## Left out
 

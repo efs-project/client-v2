@@ -349,6 +349,16 @@
       "locator": "ipfs://bafkreicvsputs2bqfhhryhv4suwdybdgi2zs7zmgy372uyn4aa2rzd7q2i"
     },
     {
+      "id": "root-cypherpunks-manifesto-md",
+      "by": "a",
+      "do": "external",
+      "in": "root",
+      "name": "cypherpunks-manifesto.md",
+      "mediaType": "text/markdown",
+      "file": "files/cypherpunk/cypherpunks-manifesto-full.md",
+      "locator": "ipfs://bafkreibyjib7iu57p5vr6de5lgxtjzhgc6ocrrced3lqkn46vnubmtny7y"
+    },
+    {
       "id": "cp-mark",
       "by": "a",
       "do": "mark",
