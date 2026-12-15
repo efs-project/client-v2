@@ -230,9 +230,14 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
     expect(full.steps.filter((s) => s.do === 'file')).toEqual([]);
     expect(ext.filter((s) => s.mediaType === 'text/html')).toHaveLength(15);
   });
-  it('the README is about the games (the UI explains EFS, PM 2026-12-14): credits, https links only, no v1 paths', () => {
+  it('the README is about the games (the UI explains EFS, PM 2026-12-14): true with one game or fifteen, https links only, no v1 paths', () => {
     const readme = new TextDecoder().decode(full.external.get('g-readme-md'));
-    expect(readme).toContain('## Credits');
+    // PM 2026-12-15: a public chain may hold Tiny Yurts alone, so the page gives no count and
+    // names only that game, with its author. The MIT games carry their own notice (below).
+    expect(readme).toContain('Tiny Yurts');
+    expect(readme).toContain('burntcustard');
+    expect(readme).not.toMatch(/fifteen|snake|tetris|pong|dante/i);
+    expect(new TextDecoder().decode(stage1.external.get('g-readme-md'))).toBe(readme);
     expect(readme).not.toMatch(/IPFS|SHA-256|on the chain|Preview/);
     expect(readme).not.toMatch(/app\.efs|explorer|sandboxed|right here/);
     expect(rewriteLinks(readme, 'README').unlinked).toEqual([]);
@@ -253,7 +258,7 @@ describe('the MIT games carry their notice (client lead 2026-12-14)', () => {
   // Pinned: the README and 12 games are the bytes already on IPFS; the three MIT games whose
   // build dropped the notice moved once, to these; the README moved with pin list 6 (PM 2026-12-14).
   const PINNED = [
-    ['README.md', 'bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y'],
+    ['README.md', 'bafkreibv2jeycl72ewe2ndl6pd6fcxgtyhin5llkvlh3dm673u7te74kxy'],
     ['snake.html', 'bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy'],
     ['tetris.html', 'bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle'],
     ['breakout.html', 'bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4'],

@@ -17,7 +17,7 @@ such a file changed.
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
-| files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286; published as wiki.md | 1216 | `d000d281c2214648330aa2c2e82adf66b6d844c0ba37cb79e80c5c4e3a243ae6` | `bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
+| files/games/README.md | CC0-1.0 | EFS contributors |  | written for the v2 pack, adapted from the catalog's README.md at 081792211b613a985442ca8584db1060c9baf286; published as wiki.md | 298 | `35d249812ffa2589a68d7e78fc515cd3c1d0dead6aaacfb1b3dfdd3f327f8abe` | `bafkreibv2jeycl72ewe2ndl6pd6fcxgtyhin5llkvlh3dm673u7te74kxy` | `fb61f29df0d0c5b7a80346eaa9ea15a3e0deb478bdceb9ee194601d1f4738d98` |
 | files/games/snake.html | CC0-1.0 | straker | https://gist.github.com/straker/ff00b4b49669ad3dec890306d348adc4 | verbatim | 4123 | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` | `bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy` | `808a2772e668cd9fc5d837317417c4da0c0bc67a303b664c14a2959d2ffa7746` |
 | files/games/tetris.html | CC0-1.0 | straker | https://gist.github.com/straker/3c98304f8a6a9174efd8292800891ea1 | verbatim | 7526 | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` | `bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle` | `e0f6f3de8df120f86f6a370658a703fc913f103e73604dab115d8aee7303ea59` |
 | files/games/breakout.html | CC0-1.0 | straker | https://gist.github.com/straker/98a2aed6a7686d26c04810f08bfaf66b | verbatim | 6322 | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` | `bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4` | `e38b230ee0e979102bca5870587711babd2ad3bc83081eaa0cbeefaf91fa814f` |
@@ -36,8 +36,8 @@ such a file changed.
 
 ## Notes
 
-files/games/README.md (written for the v2 pack) says a game opens in the Preview and runs there
-in a sealed frame. That is true once the client's HTML document player is on main; without it
+files/games/README.md (written for the v2 pack) says a game plays in the page: it opens in the
+Preview and runs there in a sealed frame. That is true once the client's HTML document player is on main; without it
 a seeded game shows as a file. The launcher seeds this pack only with --starter-games.
 
 Publishing it is staged: first starter-games-stage-1 (the /games/ path, its front page,
