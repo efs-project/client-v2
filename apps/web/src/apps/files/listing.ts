@@ -38,7 +38,7 @@ import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { messageParts } from '../../ui/message-parts.ts';
 import { NO_RECORD } from '../../ui/outcome.ts';
-import { person } from '../../ui/person-element.ts';
+import { person, personAvatar } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, labelText, plainVisible, visible } from '../../ui/visible-text.ts';
 import { tooltip, tooltipId } from '../../ui/wa/tooltip.ts';
@@ -106,7 +106,7 @@ import type { EfsFilesPollStart } from './poll-start.ts';
 import { choiceFiles } from './poll-start-model.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
-import { authorWho } from './who.ts';
+import { authorLabel, authorWho } from './who.ts';
 import { placeName, wikiWritable, writeWikiPage } from './wiki-write.ts';
 
 /**
@@ -870,6 +870,7 @@ export class EfsFilesListing extends EfsElement {
     // A list row leaves out the place's own owner (the location names them). A card names them
     // too when it isn't you: its "Add to my view" needs a subject beside it (James, 2026-12-13:
     // in the grid the author wasn't shown at all).
+    if (card) return nothing;
     if (owner && author === owner.toLowerCase() && (!card || mine)) return nothing;
     return html`<span class="efs-entry-whose"
       >${
@@ -889,6 +890,126 @@ export class EfsFilesListing extends EfsElement {
             )
       }</span
     >`;
+  }
+
+  /**
+   * A card's one "more" menu (James, 2026-12-14: "the file cards aren't great"): who added it
+   * (its name; its picture is the card's corner), then what the row's buttons do in the list, each
+   * calling the same handler: Tag, Rename, Move and Remove on one's own entry; Block for the
+   * place's owner; adding or removing the author from one's view. The author's picture sits in
+   * the card's corner, its name in its accessible name and tooltip.
+   */
+  #cardMenu(
+    row: FolderRow,
+    entry: EntryRef,
+    can: {
+      readonly tag: FolderRow['target'] | undefined;
+      readonly own: boolean;
+      readonly block: boolean;
+      readonly saving: boolean;
+    },
+  ) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const efs = this.#efs;
+    const reader = this.#reader();
+    const author = row.author.toLowerCase();
+    const mine =
+      reader !== undefined && efs?.lens.principalOf(reader as never).toLowerCase() === author;
+    const name = efs ? authorLabel(efs, row.author, undefined, this.host.names.get()) : undefined;
+    const who = mine
+      ? t('files.whose.yours')
+      : name
+        ? t('files.card.addedBy', { author: labelText(name) })
+        : undefined;
+    const list = this.host.lens.list.get();
+    const inView = list?.includes(author) ?? false;
+    const lens = efs && list && !mine && name !== undefined;
+    const avatarId = tooltipId('efs-card-author', row.name);
+    const disabled = can.saving || this.host.saving.hosting.shared;
+    return html`<span class="efs-entry-actions efs-card-actions">
+      ${
+        who
+          ? html`<span class="efs-card-author" id=${avatarId}
+              >${personAvatar(authorWho(efs, row.author, undefined, this.host.names.get()).address)}<span
+                class="wa-visually-hidden"
+                >${who}</span
+              ></span
+            >${tooltip(avatarId, who)}`
+          : nothing
+      }
+      <wa-dropdown
+        class="efs-card-menu"
+        @wa-select=${(event: CustomEvent<{ item: HTMLElement & { value?: string } }>) => {
+          const value = event.detail.item.value;
+          if (value === 'tag' && can.tag && (can.tag.kind === 'file' || can.tag.kind === 'folder'))
+            this.#ask({ kind: 'tag', targets: [can.tag], names: [row.name] });
+          else if (value === 'rename') this.#ask({ kind: 'rename', from: entry });
+          else if (value === 'move')
+            this.#ask({
+              kind: 'move',
+              entries: [
+                row.kind === 'folder' && row.target?.kind === 'folder'
+                  ? { entry, moving: row.target }
+                  : { entry },
+              ],
+              start: this.nav.path.get(),
+            });
+          else if (value === 'remove')
+            this.#ask({
+              kind: 'remove',
+              entries: [{ entry, isFolder: row.kind === 'folder' }],
+              folderName: this.#folderName(),
+              hide: false,
+            });
+          else if (value === 'block')
+            this.#ask({ kind: 'hide', entries: [entry], folderName: this.#folderName() });
+          else if (value === 'lens' && name !== undefined)
+            void (inView ? this.host.lens.remove(author, name) : this.host.lens.add(author, name));
+        }}
+      >
+        <wa-button slot="trigger" size="s" appearance="plain" class="efs-card-more"
+          >${appIcon('ellipsis')}<span class="wa-visually-hidden"
+            >${t('files.card.more', { name: labelText(row.name) })}</span
+          ></wa-button
+        >
+        ${who ? html`<div class="efs-card-menu-who" translate="no">${who}</div>` : nothing}
+        ${
+          can.tag
+            ? html`<wa-dropdown-item value="tag" class="efs-card-tag" ?disabled=${disabled}
+                ><span slot="icon">${appIcon('tag')}</span>${t('files.card.tag')}</wa-dropdown-item
+              >`
+            : nothing
+        }
+        ${
+          can.own
+            ? html`<wa-dropdown-item value="rename" class="efs-card-rename" ?disabled=${can.saving}
+                  ><span slot="icon">${appIcon('pen-to-square')}</span>${t('files.card.rename')}</wa-dropdown-item
+                ><wa-dropdown-item value="move" class="efs-card-move" ?disabled=${can.saving}
+                  ><span slot="icon">${appIcon('file-export')}</span>${t('files.card.move')}</wa-dropdown-item
+                ><wa-dropdown-item value="remove" class="efs-card-remove" ?disabled=${can.saving}
+                  ><span slot="icon">${appIcon('trash')}</span>${t('files.card.remove')}</wa-dropdown-item
+                >`
+            : nothing
+        }
+        ${
+          can.block
+            ? html`<wa-dropdown-item value="block" class="efs-card-block" ?disabled=${can.saving}
+                ><span slot="icon">${appIcon('ban')}</span>${t('files.card.block')}</wa-dropdown-item
+              >`
+            : nothing
+        }
+        ${
+          lens
+            ? html`<wa-dropdown-item value="lens" class="efs-card-lens"
+                ><span slot="icon">${appIcon(inView ? 'user-minus' : 'user-plus')}</span>${t(
+                  inView ? 'lens.remove' : 'lens.add',
+                  { name: labelText(name) },
+                )}</wa-dropdown-item
+              >`
+            : nothing
+        }
+      </wa-dropdown>
+    </span>`;
   }
 
   #row(row: FolderRow, folder: ParentRef, pending: Pending, lens: Lens | undefined, card = false) {
@@ -948,8 +1069,15 @@ export class EfsFilesListing extends EfsElement {
             >${appIcon('ban', t('files.hide.button', { name: labelText(row.name) }))}</wa-button
           >${tooltip(tooltipId('efs-entry-block', row.name), tRich(t, 'files.hide.button', { name: labelParts(row.name) }))}`
         : nothing;
-    const actions =
-      writable && this.#isMine(row.author) && row.kind !== 'invalid'
+    const actions = card
+      ? this.#cardMenu(row, entry, {
+          tag: tagTarget,
+          own: writable && this.#isMine(row.author) && row.kind !== 'invalid',
+          block:
+            writable && owner !== undefined && this.#isMine(owner) && !this.#isMine(row.author),
+          saving,
+        })
+      : writable && this.#isMine(row.author) && row.kind !== 'invalid'
         ? html`<span class="efs-entry-actions wa-cluster wa-gap-0">
             ${tag}
             <wa-button

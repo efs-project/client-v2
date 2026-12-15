@@ -313,11 +313,21 @@ test('"Add to my view" on a file row changes what Files lists; first in the list
     await expect(tip).toHaveAttribute('open', '');
     await expect(tip).toContainText(/Add\W+Adam Back\W+0x976E…0aa9\W+to my view/);
     await page.mouse.move(0, 0);
-    // On a card the toggle has its subject beside it: whose entry it is, though #6 owns mine/.
+    // On a card whose entry it is is its corner picture, by name, and the toggle is in its one
+    // menu under that name (James, 2026-12-14), though #6 owns mine/.
     await press(page.locator('wa-radio.efs-entries-layout-icons'));
     await expect(page.locator('efs-files-listing .efs-entries[data-layout="icons"]')).toBeVisible();
-    await expect(row(page, 'a.txt').locator('.efs-entry-whose')).toContainText('Adam Back');
-    await expect(row(page, 'a.txt').locator('wa-button.efs-lens-toggle')).toBeVisible();
+    await expect(row(page, 'a.txt').locator('.efs-card-author')).toContainText(
+      /Added by\W+Adam Back/,
+    );
+    await press(row(page, 'a.txt').locator('wa-button.efs-card-more'));
+    const cardMenu = row(page, 'a.txt').locator('wa-dropdown.efs-card-menu');
+    await expect(cardMenu.locator('.efs-card-menu-who')).toContainText('Adam Back');
+    await expect(cardMenu.locator('wa-dropdown-item.efs-card-lens')).toContainText(
+      /Add\W+Adam Back\W+0x976E…0aa9\W+to my view/,
+    );
+    await page.keyboard.press('Escape');
+    await expect(cardMenu).not.toHaveAttribute('open');
     await press(page.locator('wa-radio.efs-entries-layout-list'));
     await expect(page.locator('efs-files-listing .efs-entries[data-layout="list"]')).toBeVisible();
     await expect(row(page, 'a.txt').locator('.efs-entry-whose')).toHaveCount(0);

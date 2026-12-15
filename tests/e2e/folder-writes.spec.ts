@@ -496,7 +496,8 @@ async function gridCardsHold(page: Page): Promise<void> {
     ].map((li) => {
       const card = li.getBoundingClientRect();
       const box = (sel: string) => li.querySelector(sel)?.getBoundingClientRect();
-      const actions = [...li.querySelectorAll('.efs-entry-actions > wa-button')].map((b) =>
+      // One "more" menu per card (James, 2026-12-14), in its top corner.
+      const actions = [...li.querySelectorAll('wa-button.efs-card-more')].map((b) =>
         b.getBoundingClientRect(),
       );
       const icon = box('.efs-entry-open > wa-icon');
@@ -513,12 +514,26 @@ async function gridCardsHold(page: Page): Promise<void> {
       };
     }),
   );
-  const shape = { actions: 4, inside: true, centred: true, corner: true, apart: true };
+  const shape = { actions: 1, inside: true, centred: true, corner: true, apart: true };
   expect(cards).toEqual([
     { kind: 'file', ...shape },
     { kind: 'folder', ...shape },
   ]);
-  await actionsHaveTooltips(page);
+  // The menu holds what the list row's buttons do, by keyboard: Tab to it, Enter opens it,
+  // Escape gives focus back to it. At least 24 px each way (WCAG 2.5.8).
+  const more = row(page, 'note.txt').locator('wa-button.efs-card-more');
+  // Its name is hidden text inside (a wa-button host carries no name of its own).
+  await expect(more).toContainText(/More for\W+note\.txt/);
+  const target = await more.boundingBox();
+  expect(target && target.width >= 24 && target.height >= 24).toBe(true);
+  await more.focus();
+  await page.keyboard.press('Enter');
+  const menu = row(page, 'note.txt').locator('wa-dropdown.efs-card-menu');
+  await expect(menu.locator('wa-dropdown-item')).toHaveText(['Tag', 'Rename', 'Move', 'Remove']);
+  await expect(menu.locator('.efs-card-menu-who')).toHaveText('yours');
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open');
+  await expect(more).toBeFocused();
   await press(page.locator('wa-radio.efs-entries-layout-list'));
   await expect(page.locator('efs-files-listing .efs-entries[data-layout="list"]')).toBeVisible();
 }

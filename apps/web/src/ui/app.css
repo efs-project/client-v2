@@ -1929,6 +1929,45 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   inset-inline-start: var(--wa-space-xs);
 }
 
+/* A card (James, 2026-12-14): its picture or icon, its name, one quiet line (kind · size). Who
+   added it is a small picture in the bottom corner (its name in the accessible name and the
+   tooltip), and everything else is in one "more" menu at the top corner (listing.ts #cardMenu). */
+.efs-entries[data-layout="icons"] .efs-card-actions {
+  display: contents;
+}
+
+.efs-card-author {
+  position: absolute;
+  inset-block-end: var(--wa-space-xs);
+  inset-inline-end: var(--wa-space-xs);
+  display: inline-flex;
+  --size: 1.25rem;
+}
+
+.efs-card-author wa-avatar {
+  --size: 1.25rem;
+}
+
+/* wa-dropdown's host draws no box of its own: its trigger takes the corner. */
+.efs-card-more {
+  position: absolute;
+  inset-block-start: var(--wa-space-3xs);
+  inset-inline-end: var(--wa-space-3xs);
+  min-block-size: 24px;
+  min-inline-size: 24px;
+}
+
+.efs-card-menu-who {
+  padding: var(--wa-space-2xs) var(--wa-space-s);
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+}
+
+/* Room for the corner picture under the quiet line (the menu sits beside the icon, above it). */
+.efs-entries[data-layout="icons"] > .efs-entry:has(.efs-card-actions) {
+  padding-block-end: calc(var(--wa-space-s) + 1.25rem);
+}
+
 /* Each control at least 24 px tall (WCAG 2.5.8, rule 7), not only by its spacing: the small size
    alone draws them shorter, and at 320 px a scrolled pane can tuck one under the sticky header. */
 .efs-entries-layout wa-radio,
