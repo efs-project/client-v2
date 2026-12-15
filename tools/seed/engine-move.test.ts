@@ -9,6 +9,7 @@
 // - The journal bug (fixed here): a save that answered NOT_STARTED (PIN_NOT_HELD) and landed on its
 //   resume inside settle() was recorded and logged as 0 tx, 0 gas, because the step's sends were
 //   read before settle(). They are read after it now, on a first send and on a rerun's settle.
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseSeed, type Seed } from './content.ts';
 import { type CuratorSetup, runSeed, SeedStop } from './engine.ts';
@@ -28,6 +29,9 @@ const HASH = `0x${'8'.repeat(64)}`;
 const fake = vi.hoisted(() => ({
   move: undefined as unknown,
   create: undefined as unknown,
+  /** planCreateFile's answer at a name other than the step's own (a later move's place). */
+  createAt: {} as Record<string, unknown>,
+  createCalls: [] as { name: string; verify?: boolean | undefined }[],
   /** runSequence's answer. */
   run: undefined as unknown,
   /** reconcileSequence's answer. */
@@ -82,7 +86,14 @@ vi.mock('@efs/sdk/actions', async (orig) => ({
 
 vi.mock('@efs/sdk/files', async (orig) => ({
   ...(await orig<typeof import('@efs/sdk/files')>()),
-  planCreateFile: async () => fake.create,
+  planCreateFile: async (
+    _efs: unknown,
+    _w: unknown,
+    input: { name: string; content: { verify?: boolean } },
+  ) => {
+    fake.createCalls.push({ name: input.name, verify: input.content.verify });
+    return fake.createAt[input.name] ?? fake.create;
+  },
   planMoveEntries: async () => fake.move,
   listFolderAll: async () => ({ status: 'PRESENT', rows: fake.rows.shift() ?? [] }),
   openFile: async (_efs: unknown, target: { kind: string; recordId?: string }) => {
@@ -92,7 +103,14 @@ vi.mock('@efs/sdk/files', async (orig) => ({
     return {
       status: 'PRESENT',
       basis: BASIS,
-      file: { revision, ...(parent ? { parent } : {}) },
+      file: {
+        revision,
+        ...(parent ? { parent } : {}),
+        revisionPublisher: principal(A),
+        sha256: `0x${createHash('sha256')
+          .update(TEXTS['r.md'] as string)
+          .digest('hex')}`,
+      },
     };
   },
 }));
@@ -169,6 +187,8 @@ beforeEach(() => {
   Object.assign(fake, {
     move: undefined,
     create: undefined,
+    createAt: {},
+    createCalls: [],
     run: undefined,
     reconcile: undefined,
     resume: undefined,
@@ -216,7 +236,7 @@ describe('a move step in a pack', () => {
     () =>
       pack([...extra, step]);
 
-  it('takes the curator own file or external step, a new name, and optionally a folder', () => {
+  it("takes the curator's own file step, a new name, and optionally a folder", () => {
     expect(pack([MOVE]).steps[2]).toEqual(MOVE);
     const to = { ...MOVE, to: 'q' };
     expect(pack([{ id: 'q', by: 'a', do: 'path', words: ['demo', 'x'] }, to]).steps[3]).toEqual(to);
@@ -225,7 +245,7 @@ describe('a move step in a pack', () => {
   it("refuses another curator's file, the same place, a non-file, and a name the pack fills", () => {
     expect(bad({ ...MOVE, by: 'b' })).toThrow(/another curator's file/);
     expect(bad({ ...MOVE, name: 'README.md' })).toThrow(/a move needs a new name or a new folder/);
-    expect(bad({ ...MOVE, file: 'p' })).toThrow(/is a path step; expected file or external/);
+    expect(bad({ ...MOVE, file: 'p' })).toThrow(/is a path step; expected file$/);
     expect(bad({ ...MOVE, to: 'f' })).toThrow(/is a file step; expected folder or path or root/);
     expect(
       bad(MOVE, [{ id: 'g', by: 'a', do: 'file', in: 'p', name: 'wiki.md', text: 'r.md' }]),
@@ -299,6 +319,37 @@ describe('the engine moves an entry (fake SDK)', () => {
     expect(lines.join('\n')).toMatch(/m \(move, curator a\): saved \(1 tx, 21,000 gas\)/);
     // Its reads and sends went to the run's RPC only.
     expect([...fake.urls]).toEqual([RPC]);
+  });
+
+  it('a rerun with no record: a file the pack moves later is proven at its later name, never made again', async () => {
+    const seed = pack([MOVE]);
+    const progress = memoryProgress();
+    // README.md is free for this curator (the move is done), so a create there would plan.
+    fake.create = {
+      status: 'PLANNED',
+      parts: [{}],
+      review: { file: { subject: OTHER }, revision: '0xnew', parts: 1 },
+      basis: BASIS,
+    };
+    fake.createAt = { 'wiki.md': refused(taken(SUBJECT)) };
+    fake.move = refused(absent, taken(SUBJECT));
+    fake.versions = ['0xr1'];
+    const { result, lines } = await run(seed, progress);
+    await result;
+    expect(fake.runCalls).toBe(0);
+    expect(fake.createCalls).toEqual([
+      { name: 'README.md', verify: undefined },
+      { name: 'wiki.md', verify: undefined },
+    ]);
+    expect(progress.get('f')).toMatchObject({
+      state: 'done',
+      out: { kind: 'file', subject: SUBJECT, revision: '0xr1' },
+      txs: [],
+    });
+    expect(lines.join('\n')).toMatch(
+      /f \(file, curator a\): already on chain at wiki\.md, where step m moves it, proven this step's/,
+    );
+    expect(lines.join('\n')).toMatch(/m \(move, curator a\): already renamed, nothing to send/);
   });
 
   it('stops after the send when it does not read back as a rename', async () => {

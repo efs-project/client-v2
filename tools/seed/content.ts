@@ -42,7 +42,7 @@
 //               and compares again before it publishes (always: there is no way to skip it).
 //               Only PNG, JPEG and WebP (each with its signature) and Markdown and HTML (exact
 //               UTF-8, no placeholder: externalTextProblem), up to MAX_EXTERNAL bytes (see there)
-//     move    { file: <file or external step>, name, to?: <folder, path or root step> }
+//     move    { file: <file step>, name, to?: <folder, path or root step> }
 //               the curator's own entry for that file, renamed to `name` (and, with `to`, moved
 //               to that folder): the SDK's planMoveEntries, one RELEASE of the old name and one
 //               BIND of the new, in one publication. The file object is the same (its subject,
@@ -50,7 +50,9 @@
 //               curator. Only the curator's own file: planMoveEntries moves only the writer's
 //               own entries (NOT_YOURS). A poll is not moved: its comment thread is named after
 //               its file name (thread-source.ts commentThread), so a rename would leave its
-//               comments behind. The engine stops, sending nothing, when the new name already
+//               comments behind. Nor an external step: a rerun proves a moved file at its later
+//               name by planning it there, and an external step's plan always reads its address
+//               back through a gateway (verify: true), which that proof would add. The engine stops, sending nothing, when the new name already
 //               holds another file of this curator's, and a step already done on chain sends
 //               nothing (the old name is not this curator's, the new one holds this file)
 //   extends   optional: another content folder beside this one (its name only); its curators and
@@ -333,7 +335,7 @@ export type Step =
       readonly id: string;
       readonly by: CuratorKey;
       readonly do: 'move';
-      /** The file (or external) step whose entry moves: the curator's own. */
+      /** The file step whose entry moves: the curator's own. */
       readonly file: string;
       /** The new name. */
       readonly name: string;
@@ -570,7 +572,7 @@ export function parseSeed(
   /** Each poll step's number of choices. */
   const polls = new Map<string, number>();
   const external = new Map<string, Uint8Array>();
-  /** Where each file or external step's entry is now: its folder step and name (a move changes it). */
+  /** Where each file step's entry is now: its folder step and name (a move changes it). */
   const place = new Map<string, { in: string; name: string }>();
 
   const steps = d.steps.map((raw: unknown, i: number): Step => {
@@ -749,7 +751,7 @@ export function parseSeed(
         break;
       }
       case 'move': {
-        const file = need(s.file, `${where}.file`, ['file', 'external']);
+        const file = need(s.file, `${where}.file`, ['file']);
         if (owner.get(file) !== by)
           fail(
             `${where}.file`,
@@ -782,8 +784,7 @@ export function parseSeed(
           'expected folder, path, root, file, link, tag, edit, adopt, poll, vote, mark, external or move',
         );
     }
-    if (step.do === 'file' || step.do === 'external')
-      place.set(id, { in: step.in, name: step.name });
+    if (step.do === 'file') place.set(id, { in: step.in, name: step.name });
     kinds.set(id, step.do);
     owner.set(id, by);
     return step;

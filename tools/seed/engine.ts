@@ -513,14 +513,24 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
    */
   const placeBefore = (step: MoveStep): { in: string; name: string } => {
     const file = stepOf.get(step.file);
-    if (file?.do !== 'file' && file?.do !== 'external')
-      throw new Error(`seed: step ${step.file} is not a file`);
+    if (file?.do !== 'file') throw new Error(`seed: step ${step.file} is not a file`);
     let at = { in: file.in, name: file.name };
     for (const s of o.seed.steps) {
       if (s === step) break;
       if (s.do === 'move' && s.file === step.file) at = { in: s.to ?? at.in, name: s.name };
     }
     return at;
+  };
+  /**
+   * Where the pack's move steps leave a file step's entry, when any moves it: its last
+   * move's folder and name. Undefined when no step moves it.
+   */
+  const laterPlace = (id: string): { in: string; name: string; by: string } | undefined => {
+    const moves = o.seed.steps.filter((s): s is MoveStep => s.do === 'move' && s.file === id);
+    const last = moves[moves.length - 1];
+    return last
+      ? { ...placeBefore(last), ...(last.to ? { in: last.to } : {}), name: last.name, by: last.id }
+      : undefined;
   };
   /** A move step's entry: where it is before the step, and where the step puts it. */
   const movePlaces = (step: MoveStep) => {
@@ -602,7 +612,11 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     return { ...planned, pollDigest: sha256Of(bytes) } as Planned;
   };
 
-  const plan = async (step: Step): Promise<Planned> => {
+  /**
+   * `at`: plan a file step at another place, the one a later move step of the pack puts it
+   * (laterPlace), only to prove it from the chain: such a plan is never sent.
+   */
+  const plan = async (step: Step, at?: { in: string; name: string }): Promise<Planned> => {
     const w = writers[step.by];
     const me = account(step.by);
     const lens = efs.lens.mineFirst(me as never);
@@ -617,8 +631,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         }) as Promise<Planned>;
       case 'file':
         return files.planCreateFile(efs, w, {
-          folder: out(step.in, 'folder').ref as ParentRef,
-          name: step.name,
+          folder: out(at?.in ?? step.in, 'folder').ref as ParentRef,
+          name: at?.name ?? step.name,
           content: contentBytes(step),
           mediaType: step.mediaType,
           lens,
@@ -1554,6 +1568,35 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         // A read-only pass can't deploy a local chain's poll contracts: that step would send.
         if (o.readOnly && !(e instanceof SeedStop)) throw new WouldSend();
         throw e;
+      }
+      // A file a later step of the pack moves (THE CHAIN IS THE RECORD, FIX 7): once that move is
+      // done, the file's own name is free for this curator, and planning it there would make a
+      // second file. So, before any send, its later place is read: this curator's file there,
+      // proven this step's (first published by this curator, with these bytes), is this step's.
+      const later =
+        step.do === 'file' && rec?.state !== 'started' ? laterPlace(step.id) : undefined;
+      if (later && planned.status === 'PLANNED') {
+        const there = await plan(step, later);
+        if (there.status === 'REFUSED') {
+          const proofs: ProofBlock[] = [];
+          const proven = await chainHas(step, there, label, proofs);
+          if (proven) {
+            for (const at of proofs.reverse()) await finalAt(label, at);
+            await finalAt(label, there.basis);
+            const base: StartedRecord = {
+              state: 'started',
+              digest,
+              out: proven,
+              parts: 0,
+              txs: [],
+            };
+            finish(step, digest, proven, base, [], false);
+            log(
+              `${label}: already on chain at ${later.name}, where step ${later.by} moves it, proven this step's (${describeOut(proven)}): saved, nothing sent`,
+            );
+            return;
+          }
+        }
       }
       if (planned.status === 'UNCHANGED' && step.do === 'adopt') {
         await finalAt(label, planned.basis);
