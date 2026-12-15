@@ -6,13 +6,11 @@ import type { ByteRangeResult, FolderRow, OpenResult } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
 import { typeOf } from './data-types.ts';
 import {
-  cardPicture,
   createLimiter,
   createTileReads,
   galleryTile,
   imagePixels,
   readTile,
-  rowPicture,
   TILE_DEFAULT_MAX_BYTES,
   TILE_DEFAULT_MAX_PIXELS,
   TILE_DEFAULT_READS_AT_ONCE,
@@ -435,90 +433,6 @@ describe('readTile: the exact revision, checked before bytes, ledger only, by th
   });
 });
 
-describe('cardPicture: the demo convention (x.md shows x.<image>), same author only', () => {
-  const card = row('botkiller.md', { target: { kind: 'file', subject: `0x${'55'.repeat(32)}` } });
-  const art = row('botkiller.svg', { size: 300n });
-
-  it('a row the hidden or system filter leaves out asks for no tile of its own; its card still shows it', () => {
-    // The listing's order: the filter first (out-of-the-way.ts sortOut), then tiles for what is
-    // drawn; a card's context is the whole read (its picture may be a system item behind it).
-    const hiddenArt: PageFlags = {
-      read: 'complete',
-      flagsOf: (ref) =>
-        ref.id === subject
-          ? { hidden: { state: 'on', by: ALICE as never }, system: OFF }
-          : NO_FLAGS,
-    };
-    const drawn = (show: { hidden: boolean; system: boolean }) => {
-      const shown = sortOut([card, art], rowRef, show, hiddenArt).shown.map((p) => p.row);
-      return shown.map((r) => ({
-        name: r.name,
-        picture: rowPicture(
-          r,
-          { rows: [card, art], cards: true, thumbnail: galleryTile({ row: r, type: typeOf(r) }) },
-          never,
-        ),
-      }));
-    };
-    const hidden = drawn(SHOW_NONE);
-    expect(hidden.map((d) => d.name)).toEqual(['botkiller.md']);
-    expect(hidden[0]?.picture?.image).toBe(art);
-    // Revealed (the Show menu): drawn, dimmed by its row, and its picture asked for again.
-    const shown = drawn({ hidden: true, system: false });
-    expect(shown.map((d) => d.name)).toEqual(['botkiller.md', 'botkiller.svg']);
-    expect(shown.every((d) => d.picture !== undefined)).toBe(true);
-  });
-
-  it('the exact stem, one image, same named author: the image revision, published by that author', () => {
-    expect(cardPicture(card, [card, art, row('README.md')], never)).toEqual({
-      revision: record,
-      file: subject,
-      size: 300n,
-      ...LIMITS,
-      publisher: ALICE,
-    });
-    // The seam (rowPicture): where cards apply, the card shows its image; elsewhere its icon.
-    const ctx = (cards: boolean, r: FolderRow) => ({
-      rows: [card, art],
-      cards,
-      thumbnail: galleryTile({ row: r, type: typeOf(r) }),
-    });
-    expect(rowPicture(card, ctx(true, card), never)?.image).toBe(art);
-    expect(rowPicture(card, ctx(false, card), never)).toBeUndefined();
-    expect(rowPicture(art, ctx(true, art), never)).toEqual({
-      request: { revision: record, file: subject, size: 300n, ...LIMITS },
-    });
-  });
-
-  it('a sibling by a different author, or from everyone, shows the icon', () => {
-    expect(cardPicture(card, [card, row('botkiller.svg', { author: BOB })], never)).toBeUndefined();
-    expect(
-      cardPicture(card, [card, row('botkiller.svg', { fromEveryone: true })], never),
-    ).toBeUndefined();
-    const everyoneHead = row('botkiller.svg', {
-      head: { record, revision: 1n, fromEveryone: true },
-    });
-    expect(cardPicture(card, [card, everyoneHead], never)).toBeUndefined();
-    const otherHead = row('botkiller.svg', { head: { record, revision: 1n, author: BOB } });
-    expect(cardPicture(card, [card, otherHead], never)).toBeUndefined();
-    expect(
-      cardPicture({ ...card, fromEveryone: true } as FolderRow, [card, art], never),
-    ).toBeUndefined();
-  });
-
-  it('ambiguous (two images), an extension hunt, another stem, gated or oversized: none', () => {
-    expect(cardPicture(card, [card, art, row('botkiller.png')], never)).toBeUndefined();
-    expect(cardPicture(card, [card, row('botkiller.old.svg')], never)).toBeUndefined();
-    expect(cardPicture(card, [card, row('botkillers.svg')], never)).toBeUndefined();
-    expect(cardPicture(card, [card, row('botkiller.txt')], never)).toBeUndefined();
-    expect(cardPicture(card, [card, art], { ...never, gated: () => true })).toBeUndefined();
-    expect(cardPicture(card, [card, art], { ...never, on: false })).toBeUndefined();
-    const big = row('botkiller.svg', { size: BigInt(TILE_DEFAULT_MAX_BYTES + 1) });
-    expect(cardPicture(card, [card, big], never)).toBeUndefined();
-    expect(cardPicture(row('notes.txt'), [art], never)).toBeUndefined();
-  });
-});
-
 describe('createTileReads: one read per revision, shared; stops when no tile waits', () => {
   it('two tiles of the same revision share one read; a new revision reads again', async () => {
     const r = reads(opened(), verified(PNG));
@@ -587,6 +501,60 @@ describe('createTileReads: one read per revision, shared; stops when no tile wai
     expect(await first).toBeUndefined();
     release();
     expect((await tiles.read(efs, ask, signal()))?.bytes).toBe(PNG);
+    expect(r.openFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('leaving the Media View: waiting reads are dropped, none starts, not a miss', () => {
+  it('gone: the queue is dropped; work already started runs on and starts no further one', async () => {
+    let showing = true;
+    const limiter = createLimiter(1, undefined, () => !showing);
+    let release: () => void = () => {};
+    const started: number[] = [];
+    const first = limiter.run(signal(), async () => {
+      started.push(1);
+      await new Promise<void>((done) => {
+        release = done;
+      });
+      return 1;
+    });
+    const second = limiter.run(signal(), async () => {
+      started.push(2);
+      return 2;
+    });
+    const third = limiter.run(signal(), async () => {
+      started.push(3);
+      return 3;
+    });
+    expect(limiter.active).toBe(1);
+    expect(limiter.waiting).toBe(2);
+    showing = false;
+    limiter.wake();
+    expect(limiter.waiting).toBe(0);
+    expect(await second).toBeUndefined();
+    expect(await third).toBeUndefined();
+    release();
+    expect(await first).toBe(1);
+    expect(started).toEqual([1]);
+    // Nothing new starts while gone either.
+    expect(await limiter.run(signal(), async () => 4)).toBeUndefined();
+    expect(started).toEqual([1]);
+  });
+
+  it('a dropped tile read is told so, reads nothing, and reads again once showing', async () => {
+    let showing = false;
+    const r = reads(opened(), verified(PNG));
+    const tiles = createTileReads(
+      async () => r,
+      createLimiter(2, undefined, () => !showing),
+    );
+    let dropped = 0;
+    expect(await tiles.read(efs, ask, signal(), () => dropped++)).toBeUndefined();
+    expect(dropped).toBe(1);
+    expect(r.openFile).not.toHaveBeenCalled();
+    showing = true;
+    expect((await tiles.read(efs, ask, signal(), () => dropped++))?.bytes).toBe(PNG);
+    expect(dropped).toBe(1);
     expect(r.openFile).toHaveBeenCalledTimes(1);
   });
 });

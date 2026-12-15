@@ -7,6 +7,7 @@ import {
   FILES_VIEW,
   GOVERNANCE_VIEW,
   homedElsewhere,
+  loadsPictures,
   MEDIA_VIEW,
   TAGGED_VIEW,
   viewFromAddress,
@@ -118,5 +119,18 @@ describe('data views', () => {
       'media',
       'tagged',
     ]);
+  });
+});
+
+describe('loadsPictures: the Media View alone reads pictures (James, 2026-12-14)', () => {
+  it('true for Media; false for Files (list or icons), Governance and Tagged', () => {
+    expect(loadsPictures(MEDIA_VIEW)).toBe(true);
+    expect(DATA_VIEWS.filter(loadsPictures)).toEqual([MEDIA_VIEW]);
+    expect(loadsPictures(FILES_VIEW)).toBe(false);
+    expect(loadsPictures(GOVERNANCE_VIEW)).toBe(false);
+    expect(loadsPictures(TAGGED_VIEW)).toBe(false);
+    // The flag alone is not enough: only a grid of tiles draws pictures.
+    expect(loadsPictures({ ...MEDIA_VIEW, layout: 'rows' })).toBe(false);
+    expect(loadsPictures({ ...FILES_VIEW, layout: 'grid' })).toBe(false);
   });
 });

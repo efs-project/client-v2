@@ -46,6 +46,20 @@ export interface DataViewSpec {
    * none: every create of the types it picks.
    */
   readonly creates?: readonly string[];
+  /**
+   * Its tiles show the pictures themselves, read by themselves only while it is showing (James,
+   * 2026-12-14: "unless someone clicks it then we don't download the files"). The Media View
+   * alone; every other View draws plain type icons and reads no picture.
+   */
+  readonly pictures?: true;
+}
+
+/**
+ * Whether a View's tiles read and show pictures: the one place that decides it. True for the
+ * Media View's grid only; the Files View (list or icons) and every other View read no picture.
+ */
+export function loadsPictures(view: Pick<DataViewSpec, 'pictures' | 'layout'>): boolean {
+  return view.pictures === true && view.layout === 'grid';
 }
 
 /** Files: the place's folders and files (every type without another home). The default. */
@@ -78,6 +92,7 @@ export const MEDIA_VIEW: DataViewSpec = {
   layout: 'grid',
   empty: 'files.views.media.empty',
   creates: ['upload'],
+  pictures: true,
 };
 
 /** Tagged: what people have tagged at a shared path (its tag list, as it was below Files). */
