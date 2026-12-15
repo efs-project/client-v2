@@ -37,7 +37,7 @@ import { NO_RECORD } from '../../ui/outcome.ts';
 import { person } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, labelText, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
-import { bytesMark, carrierLabel } from './bytes-mark.ts';
+import { bytesMark, carrierLabel, outsideChip, rowTitle } from './bytes-mark.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
 import { editAskStep } from './edit-ask.ts';
 import type { EditDoneDetail } from './editor.ts';
@@ -1685,8 +1685,26 @@ export class EfsFilesPreview extends EfsElement {
           ></efs-outcome>`;
     const carrier = carrierLabel(verified ? bytes.location?.scheme : file?.locations[0]?.scheme);
     const game = file && verified ? this.#gameView(file, verified, t, 'bar') : undefined;
+    // By someone outside the reader's view: one quiet chip in words, for any kind (the player's
+    // own predicate, on what the page has read).
+    const efs = verifiedEfs(this.host.reader.get());
+    const outside =
+      file !== undefined &&
+      efs !== undefined &&
+      outsideChip(
+        file.author,
+        this.host.lens.list.get(),
+        readerOf(this.host) && efs.lens.principalOf(readerOf(this.host) as never),
+      );
     const row = html`${mark}${game ?? nothing}
       <span class="efs-preview-chips" role="group" aria-label=${t('files.preview.facts')}>
+        ${
+          outside
+            ? html`<span class="efs-preview-badge efs-preview-outside"
+                >${t('files.preview.outside')}</span
+              >`
+            : nothing
+        }
         ${
           file?.mediaType
             ? html`<span class="efs-preview-badge efs-preview-type" translate="no" dir="ltr"
@@ -1714,13 +1732,15 @@ export class EfsFilesPreview extends EfsElement {
       headed
         ? nothing
         : html`<div class="efs-preview-head efs-head-row">
-            ${
-              name
+            ${(() => {
+              // Its name, or its kind when none is known (opened by its object link).
+              const title = rowTitle(name, game !== undefined);
+              return 'name' in title
                 ? html`<h3 class="efs-preview-title" translate="no" dir="auto">
-                    ${visible(labelParts(name), t)}
+                    ${visible(labelParts(title.name), t)}
                   </h3>`
-                : nothing
-            }
+                : html`<h3 class="efs-preview-title efs-preview-kind">${t(title.label)}</h3>`;
+            })()}
             ${row}
           </div>`
     }
