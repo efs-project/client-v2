@@ -1969,24 +1969,6 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   color: var(--wa-color-brand-on-quiet, currentColor);
 }
 
-/* On a card the icon sits on a soft tile of its colour's quiet fill (on-quiet over fill-quiet is
-   the pair the palette is built for, in any theme). */
-.efs-entries[data-layout="icons"]
-  > .efs-entry:not([data-out-of-the-way])
-  > .efs-entry-open
-  > wa-icon {
-  padding: var(--wa-space-s);
-  border-radius: var(--wa-border-radius-l);
-  background-color: var(--wa-color-brand-fill-quiet);
-}
-
-.efs-entries[data-layout="icons"]
-  > .efs-entry[data-kind="folder"]:not([data-out-of-the-way])
-  > .efs-entry-open
-  > wa-icon {
-  background-color: var(--wa-color-warning-fill-quiet);
-}
-
 /* The select boxes (James, 2026-12-14). Only the person's own entries have one, so at rest one
    box on one row read as a fault. A box shows when its row is pointed at or holds the focus, and
    every box shows once one is ticked, so the others are easy to add; where nothing can hover
