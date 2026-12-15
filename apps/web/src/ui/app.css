@@ -1973,11 +1973,17 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
    box has its size from the first frame, so a picture arriving moves nothing. The Files View's
    icons keep the rules above unchanged. At 320 px a tile is the pane's width (min(…, 100%)). */
 .efs-entries[data-gallery] {
-  grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
+  /* 10rem tiles, and never fewer than two across a narrow pane (a phone shows two at a time). */
+  grid-template-columns: repeat(auto-fill, minmax(min(10rem, calc(50% - var(--wa-space-s))), 1fr));
 }
 
 .efs-entries[data-gallery] > .efs-entry {
   padding: var(--wa-space-2xs);
+}
+
+/* The corner menu sits on the picture: a surface behind it keeps it visible on any image. */
+.efs-entries[data-gallery] .efs-card-more::part(button) {
+  background: color-mix(in oklab, var(--wa-color-surface-default) 70%, transparent);
 }
 
 .efs-entries[data-gallery] .efs-entry-open {
