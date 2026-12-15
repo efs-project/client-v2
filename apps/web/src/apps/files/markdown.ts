@@ -240,6 +240,10 @@ interface Source {
   close?: Int32Array;
   /** The starts of the backtick runs, ascending, by run length. */
   ticks?: Map<number, number[]>;
+  /** Per position, where the run of its character ends (0: not yet known); see runFrom. */
+  ends?: Int32Array;
+  /** The inline lists unlinked() already made link-free; see unlinked. */
+  linkFree?: WeakSet<readonly Inline[]>;
 }
 
 /** One parseInline call: its slice of the shared text, its depth, and its own closer memo. */
@@ -275,6 +279,35 @@ function runOf(src: string, at: number, ch: string): number {
   let n = 0;
   while (src[at + n] === ch) n++;
   return n;
+}
+
+/**
+ * The length of the run of `src[at]` from `at` in `src` (the span's slice), as runOf counts it.
+ * Where each run ends is remembered in the text's `ends`: closer() asks from every delimiter of a
+ * long run of "*" or "_" (every one of them is an opener), and counting to the run's end each
+ * time was the square of the run. A run's end in the whole text, cut at the slice's end, is its
+ * end in the slice (a slice starts after a character that ends any run before it).
+ */
+function runFrom(src: string, span: Span, at: number): number {
+  const source = span.source;
+  const all = source.src;
+  source.ends ??= new Int32Array(all.length);
+  const ends = source.ends;
+  const start = span.off + at;
+  const ch = all[start];
+  let e = start;
+  while (e < all.length && all[e] === ch) {
+    const known = ends[e] as number;
+    if (known !== 0) {
+      e = known;
+      break;
+    }
+    e++;
+  }
+  // Every run end is after its position, so 0 means "not yet known"; the known part of a run
+  // is always its tail, so filling stops at the first known position.
+  for (let p = start; p < e && ends[p] === 0; p++) ends[p] = e;
+  return Math.min(e, span.off + src.length) - start;
 }
 
 /**
@@ -401,7 +434,7 @@ function closer(src: string, span: Span, from: number, len: number, ch: string):
         continue;
       }
       if (c === '`') {
-        const r = runOf(src, j, '`');
+        const r = runFrom(src, span, j);
         const k = tickRun(src, span, r, j + r);
         f.j = k >= 0 ? k + r : j + r;
         continue;
@@ -410,7 +443,7 @@ function closer(src: string, span: Span, from: number, len: number, ch: string):
         f.j = j + 1;
         continue;
       }
-      const n = runOf(src, j, ch);
+      const n = runFrom(src, span, j);
       if (n === f.len) {
         const before = src[j - 1];
         if (before !== undefined && !/\s/.test(before) && (ch === '*' || !word(src[j + n]))) {
@@ -474,15 +507,22 @@ function bareAddress(src: string, at: number): string | undefined {
   return end > 'https://'.length ? v.slice(0, end) : undefined;
 }
 
-/** A link's own text never holds a link (a bare address inside `[…](…)` stays its words). */
-function unlinked(nodes: readonly Inline[]): Inline[] {
-  return nodes.flatMap((n): Inline[] =>
+/**
+ * A link's own text never holds a link (a bare address inside `[…](…)` stays its words).
+ * `linkFree` holds the lists already unlinked (each link's own text is one), which are returned
+ * as they are: re-walking them at every link around them cost the depth times the length.
+ */
+function unlinked(nodes: readonly Inline[], linkFree: WeakSet<readonly Inline[]>): Inline[] {
+  if (linkFree.has(nodes)) return nodes as Inline[];
+  const out = nodes.flatMap((n): Inline[] =>
     n.t === 'link'
-      ? unlinked(n.c)
+      ? unlinked(n.c, linkFree)
       : n.t === 'em' || n.t === 'strong'
-        ? [{ t: n.t, c: unlinked(n.c) }]
+        ? [linkFree.has(n.c) ? n : { t: n.t, c: unlinked(n.c, linkFree) }]
         : [n],
   );
+  linkFree.add(out);
+  return out;
 }
 
 export function parseInline(src: string): Inline[] {
@@ -559,7 +599,12 @@ function inline(src: string, span: Span): Inline[] {
       const l = linkAt(src, span, i);
       if (l) {
         flush();
-        out.push({ t: 'link', href: l.href, c: unlinked(nested(l.from, l.to)) });
+        span.source.linkFree ??= new WeakSet();
+        out.push({
+          t: 'link',
+          href: l.href,
+          c: unlinked(nested(l.from, l.to), span.source.linkFree),
+        });
         i = l.end;
         continue;
       }
