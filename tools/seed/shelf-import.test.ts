@@ -83,10 +83,13 @@ for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PAC
 
 describe('the starter shelf (Codex, PM 2026-12-14)', () => {
   const seed = loadSeed(resolve(PACKS, SHELF_PACK));
-  it('puts its README at the shared root, and only there', () => {
+  it('puts its README and the sample picture at the shared root, and only there', () => {
     expect(seed.steps[0]).toMatchObject({ do: 'root' });
     const atRoot = seed.steps.filter((s) => 'in' in s && s.in === seed.steps[0]?.id);
-    expect(atRoot.map((s) => ('name' in s ? s.name : ''))).toEqual(['README.md']);
+    expect(atRoot.map((s) => ('name' in s ? s.name : ''))).toEqual([
+      'README.md',
+      'pale-blue-dot.png',
+    ]);
   });
   it('leaves out /standards, /whitepapers, collection.md and every link-only record', () => {
     const names = seed.steps.map((s) => ('file' in s ? s.file : 'text' in s ? s.text : ''));
@@ -267,6 +270,8 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
   // Pin list 3: the 11 files pinned on public IPFS. Their bytes must never change, but for pin
   // list 6 (PM 2026-12-14, before a public chain had them): the root and /cypherpunk/ READMEs.
   const PIN_LIST_3 = [
+    // Pin list 6 added the root's sample picture (the same bytes as /media/pale-blue-dot.png).
+    'bafkreidi2dydpjci3qez5cj3rs7u2mb77jfufcmqhr3e643rahlk25kv3u',
     'bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu',
     'bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci',
     'bafkreifityv6d3jf4hhips3s3u4vpv62g5tsqlsa7swmqzpmjgotvpgk2u',
@@ -279,7 +284,7 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
     'bafkreiexnt2qchzwfwv26h2d3wlgyrkdpboilygmtjnhds326byzbjiag4',
     'bafkreie5vpci342wq6do2yvrvqz4pgimmatbkgvikbchcjyfnuzsofqm4m',
   ];
-  it('is the root and /cypherpunk/ only: exactly the 11 pinned files, nothing else', () => {
+  it('is the root and /cypherpunk/ only: exactly the 12 pinned files, nothing else', () => {
     const ext = cut.steps.filter((s) => s.do === 'external');
     expect(ext.map((s) => s.locator.replace('ipfs://', '')).sort()).toEqual([...PIN_LIST_3].sort());
     expect(cut.steps.filter((s) => s.do === 'file')).toEqual([]);

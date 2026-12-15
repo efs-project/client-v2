@@ -133,6 +133,14 @@ interface Shelf {
 
 const TEXT_TYPES = new Set(['text/markdown', 'text/html']);
 const PICTURE_TYPES = new Set(['image/png', 'image/jpeg']);
+/**
+ * Sample pictures at the shared root, beside its README (PM 2026-12-14: the root README names
+ * them): a catalog file, byte for byte, on IPFS. The root's other samples are links to files on
+ * the shelves, which a seed step cannot make across packs yet.
+ */
+const ROOT_SAMPLES: readonly { readonly dataset: string; readonly path: string }[] = [
+  { dataset: 'media', path: 'pale-blue-dot.png' },
+];
 /** A small SVG goes on the ledger as a file step: external SVG is not in content.ts on main. */
 const LEDGER_SVG_MAX = 16 * 1024;
 
@@ -314,6 +322,47 @@ function buildPack(
       source: '',
       change: 'written for the v2 pack',
     });
+    // The root's sample pictures (ROOT_SAMPLES): catalog files shown at the root too, verbatim.
+    for (const sample of ROOT_SAMPLES) {
+      const ds = catalog.datasets.find((d) => d.id === sample.dataset);
+      if (!ds) throw new Error(`catalog: no dataset ${sample.dataset}`);
+      const base = join(content, ds.path);
+      const m = JSON.parse(readFileSync(join(base, 'manifest.json'), 'utf8')) as Manifest;
+      const f = m.files.find((x) => x.path === sample.path);
+      const from = `${ds.path}/${sample.path}`;
+      const type = f?.contentType ?? m.defaults?.contentType ?? '';
+      if (!f || (f.redistributionStatus ?? ds.status) !== 'deployable' || !PICTURE_TYPES.has(type))
+        throw new Error(`${from}: a root sample must be a deployable PNG or JPEG in the catalog`);
+      const bytes = new Uint8Array(readFileSync(join(base, f.path)));
+      if (bytes.length > MAX_EXTERNAL) throw new Error(`${from}: over one raw IPFS block`);
+      const name = f.name ?? f.path;
+      const id = `root-${name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
+      const rel = `files/${name}`;
+      write(rel, bytes);
+      steps.push({
+        id,
+        by: 'a',
+        do: 'external',
+        in: 'root',
+        name,
+        mediaType: type,
+        file: rel,
+        locator: `ipfs://${cidOf(bytes)}`,
+      });
+      rows.push({
+        repoPath: rel,
+        step: id,
+        bytes: bytes.length,
+        sha256: hex(bytes),
+        cid: cidOf(bytes),
+        from,
+        sourceSha256: hex(bytes),
+        license: f.license ?? m.defaults?.license ?? 'NOASSERTION',
+        author: f.author ?? '',
+        source: f.source ?? '',
+        change: 'verbatim',
+      });
+    }
   }
 
   const marks: Record<string, unknown>[] = [];
