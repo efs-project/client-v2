@@ -1,0 +1,21 @@
+{
+  "schema": "efs-seed/1",
+  "about": "The Humanode library's front pages renamed from README.md to wiki.md (owner, 2026-12-15): Editor A's at /humanode/ and Editor B's at /humanode/getting-started/, each by the curator who wrote it. A rename (the SDK's planMoveEntries), not a new file: the same file object, with its versions and the links to it. Extends the cleanup, so it runs on a chain that already has the library and its cleanup: every step before these two is proven from the chain and sends nothing, and only these two send.",
+  "extends": "humanode-library-cleanup",
+  "steps": [
+    {
+      "id": "wiki-projects-readme",
+      "by": "a",
+      "do": "move",
+      "file": "projects-readme",
+      "name": "wiki.md"
+    },
+    {
+      "id": "wiki-start-readme",
+      "by": "b",
+      "do": "move",
+      "file": "start-readme",
+      "name": "wiki.md"
+    }
+  ]
+}

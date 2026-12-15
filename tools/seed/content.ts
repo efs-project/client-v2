@@ -42,8 +42,20 @@
 //               and compares again before it publishes (always: there is no way to skip it).
 //               Only PNG, JPEG and WebP (each with its signature) and Markdown and HTML (exact
 //               UTF-8, no placeholder: externalTextProblem), up to MAX_EXTERNAL bytes (see there)
+//     move    { file: <file or external step>, name, to?: <folder, path or root step> }
+//               the curator's own entry for that file, renamed to `name` (and, with `to`, moved
+//               to that folder): the SDK's planMoveEntries, one RELEASE of the old name and one
+//               BIND of the new, in one publication. The file object is the same (its subject,
+//               versions and the links to it keep); the old name no longer lists for this
+//               curator. Only the curator's own file: planMoveEntries moves only the writer's
+//               own entries (NOT_YOURS). A poll is not moved: its comment thread is named after
+//               its file name (thread-source.ts commentThread), so a rename would leave its
+//               comments behind. The engine stops, sending nothing, when the new name already
+//               holds another file of this curator's, and a step already done on chain sends
+//               nothing (the old name is not this curator's, the new one holds this file)
 //   extends   optional: another content folder beside this one (its name only); its curators and
-//             steps come first, its text files read from its own folder. One level only.
+//             steps come first, its text files read from its own folder. That pack may extend
+//             another in turn (a pack named twice in the chain is refused as a cycle).
 // Text files are UTF-8 and inside the content folder. A file or edit step may name a `mediaType`
 // (default text/markdown; also text/plain, image/svg+xml, application/json, text/css, and two
 // binary types, image/png and image/jpeg). Only Markdown may say {{a}} or {{b}} for a curator's
@@ -320,6 +332,17 @@ export type Step =
   | {
       readonly id: string;
       readonly by: CuratorKey;
+      readonly do: 'move';
+      /** The file (or external) step whose entry moves: the curator's own. */
+      readonly file: string;
+      /** The new name. */
+      readonly name: string;
+      /** The folder, path or root step it moves to; absent, it stays where it is (a rename). */
+      readonly to?: string;
+    }
+  | {
+      readonly id: string;
+      readonly by: CuratorKey;
       readonly do: 'external';
       readonly in: string;
       readonly name: string;
@@ -385,7 +408,7 @@ export function baseFolderOf(dir: string): string | undefined {
   return typeof base === 'string' ? join(dir, '..', base) : undefined;
 }
 
-/** Where a step's text files are read from: its own content folder, or the one it extends. */
+/** Where a step's text files are read from: the content folder of the pack that names the step. */
 const ORIGIN = Symbol('origin');
 
 /**
@@ -415,28 +438,36 @@ export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>
   const doc = readDoc(dir);
   if (doc.extends === undefined)
     return parseSeed(doc, (file, _step, binary) => readText(dir, file, binary), names);
-  const base = doc.extends;
-  if (typeof base !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(base))
-    return fail('extends', 'the name of a content folder beside this one');
-  const baseDir = join(dir, '..', base);
-  const parent = readDoc(baseDir);
-  if (parent.extends !== undefined)
-    return fail('extends', `${base} extends another: one level only`);
-  if (parent.schema !== doc.schema) return fail('extends', `${base} has another schema`);
-  if (!Array.isArray(parent.steps) || !Array.isArray(doc.steps))
-    return fail('steps', 'expected a list');
-  const tagged = (steps: unknown[], origin: 'base' | 'own') =>
-    steps.map((s) =>
-      typeof s === 'object' && s !== null ? Object.assign({}, s, { [ORIGIN]: origin }) : s,
+  // The packs this one stands on, nearest first: each `extends` a content folder beside it, and
+  // that one may extend another (the library wiki pack extends the cleanup, which extends the
+  // library). No depth limit is needed: a folder named twice is a cycle, and is refused.
+  const chain: { readonly dir: string; readonly doc: Record<string, unknown> }[] = [{ dir, doc }];
+  for (let at = chain[0]; at?.doc.extends !== undefined; at = chain[chain.length - 1]) {
+    const base = at.doc.extends;
+    if (typeof base !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(base))
+      return fail('extends', 'the name of a content folder beside this one');
+    const baseDir = join(at.dir, '..', base);
+    if (chain.some((c) => normalize(c.dir) === normalize(baseDir)))
+      return fail('extends', `${base} is already in this pack's chain: a cycle`);
+    const parent = readDoc(baseDir);
+    if (parent.schema !== doc.schema) return fail('extends', `${base} has another schema`);
+    chain.push({ dir: baseDir, doc: parent });
+  }
+  if (chain.some((c) => !Array.isArray(c.doc.steps))) return fail('steps', 'expected a list');
+  const tagged = (c: (typeof chain)[number]) =>
+    (c.doc.steps as unknown[]).map((s) =>
+      typeof s === 'object' && s !== null ? Object.assign({}, s, { [ORIGIN]: c.dir }) : s,
     );
   const merged = {
     schema: doc.schema,
-    curators: doc.curators ?? parent.curators,
-    steps: [...tagged(parent.steps, 'base'), ...tagged(doc.steps, 'own')],
+    curators: chain.find((c) => c.doc.curators !== undefined)?.doc.curators,
+    // The farthest base's steps first, then each pack's own, this one's last.
+    steps: [...chain].reverse().flatMap(tagged),
   };
   return parseSeed(
     merged,
-    (file, step, binary) => readText(step?.[ORIGIN] === 'base' ? baseDir : dir, file, binary),
+    (file, step, binary) =>
+      readText(typeof step?.[ORIGIN] === 'string' ? step[ORIGIN] : dir, file, binary),
     names,
   );
 }
@@ -539,6 +570,8 @@ export function parseSeed(
   /** Each poll step's number of choices. */
   const polls = new Map<string, number>();
   const external = new Map<string, Uint8Array>();
+  /** Where each file or external step's entry is now: its folder step and name (a move changes it). */
+  const place = new Map<string, { in: string; name: string }>();
 
   const steps = d.steps.map((raw: unknown, i: number): Step => {
     const s = (raw ?? {}) as Record<string, unknown>;
@@ -715,12 +748,42 @@ export function parseSeed(
         };
         break;
       }
+      case 'move': {
+        const file = need(s.file, `${where}.file`, ['file', 'external']);
+        if (owner.get(file) !== by)
+          fail(
+            `${where}.file`,
+            `"${file}" is another curator's file: a curator moves only its own`,
+          );
+        const name = str(s.name, `${where}.name`);
+        const to =
+          s.to === undefined ? undefined : need(s.to, `${where}.to`, ['folder', 'path', 'root']);
+        const from = place.get(file) as { in: string; name: string };
+        const next = { in: to ?? from.in, name };
+        if (next.in === from.in && next.name === from.name)
+          fail(
+            `${where}`,
+            `"${file}" is already ${name} there: a move needs a new name or a new folder`,
+          );
+        // The pack itself must not put two of this curator's files at one name.
+        for (const [other, at] of place)
+          if (other !== file && owner.get(other) === by && at.in === next.in && at.name === name)
+            fail(
+              `${where}.name`,
+              `step "${other}" already puts this curator's file at ${name} there`,
+            );
+        place.set(file, next);
+        step = { id, by, do: 'move', file, name, ...(to === undefined ? {} : { to }) };
+        break;
+      }
       default:
         return fail(
           `${where}.do`,
-          'expected folder, path, root, file, link, tag, edit, adopt, poll, vote, mark or external',
+          'expected folder, path, root, file, link, tag, edit, adopt, poll, vote, mark, external or move',
         );
     }
+    if (step.do === 'file' || step.do === 'external')
+      place.set(id, { in: step.in, name: step.name });
     kinds.set(id, step.do);
     owner.set(id, by);
     return step;

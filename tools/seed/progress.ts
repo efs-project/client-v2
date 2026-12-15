@@ -31,7 +31,7 @@ export type StepOut =
     }
   | { readonly kind: 'file'; readonly subject: string; readonly revision: string }
   | { readonly kind: 'edit'; readonly subject: string; readonly revision: string }
-  | { readonly kind: 'link' | 'tag' | 'adopt' | 'vote' | 'mark' };
+  | { readonly kind: 'link' | 'tag' | 'adopt' | 'vote' | 'mark' | 'move' };
 
 /** One transaction a step sent; gas figures as decimal strings once its receipt was read. */
 export interface TxRecord {

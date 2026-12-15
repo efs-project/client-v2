@@ -1,7 +1,7 @@
 // Runs a seed (content.ts) through the SDK's own planners, one step at a time, exactly once.
 //
 // Nothing here builds an action or computes an id: planCreateFolder, planCreateFile,
-// planLinkEntries, planTag, planEditFile and planAdoptRevision plan every save, and the writer's
+// planLinkEntries, planTag, planEditFile, planAdoptRevision and planMoveEntries plan every save, and the writer's
 // runSequence sends it through a durable journal. On top of that, a progress record (progress.ts)
 // says which steps are done, so a re-run after any failure:
 //   - skips a step that is done (its outputs, such as a new folder's id, come from the record);
@@ -505,6 +505,31 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
     if (v?.kind === 'file' || v?.kind === 'edit') return { file: v.subject, revision: v.revision };
     throw new Error(`seed: step ${id} has no revision`);
   };
+  type MoveStep = Extract<Step, { do: 'move' }>;
+  /**
+   * Where a move step's entry is before it: the file step's folder and name, then each earlier
+   * move of the same file in the pack (content.ts checks the pack never puts two of a curator's
+   * files at one name).
+   */
+  const placeBefore = (step: MoveStep): { in: string; name: string } => {
+    const file = stepOf.get(step.file);
+    if (file?.do !== 'file' && file?.do !== 'external')
+      throw new Error(`seed: step ${step.file} is not a file`);
+    let at = { in: file.in, name: file.name };
+    for (const s of o.seed.steps) {
+      if (s === step) break;
+      if (s.do === 'move' && s.file === step.file) at = { in: s.to ?? at.in, name: s.name };
+    }
+    return at;
+  };
+  /** A move step's entry: where it is before the step, and where the step puts it. */
+  const movePlaces = (step: MoveStep) => {
+    const from = placeBefore(step);
+    return {
+      from: { folder: out(from.in, 'folder').ref as ParentRef, name: from.name },
+      to: { folder: out(step.to ?? from.in, 'folder').ref as ParentRef, name: step.name },
+    };
+  };
 
   /**
    * A Biomapper poll counted on a read-only count chain (PM 2026-12-09): the SDK's pins for that
@@ -701,6 +726,18 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       }
       case 'mark':
         return tags.planNewFolder(efs, w, { path: [...step.words] }) as Promise<Planned>;
+      case 'move': {
+        const { from, to } = movePlaces(step);
+        return files.planMoveEntries(efs, w, {
+          moves: [
+            {
+              from,
+              to: { ...(step.to === undefined ? {} : { folder: to.folder }), name: to.name },
+            },
+          ],
+          lens,
+        }) as Promise<Planned>;
+      }
       case 'vote':
       case 'path':
       case 'root':
@@ -1266,9 +1303,92 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           );
         return { kind: 'edit', subject, revision: child.revision };
       }
+      case 'move': {
+        // Done on chain: the planner refuses the move because this curator's entry is no longer at
+        // the old name (ENTRY_ABSENT, or NOT_YOURS: another author's shows there now) and the new
+        // name already holds this curator's entry for this very file. Nothing else proves it.
+        if (!taken) return undefined;
+        const subject = fileRef(step.file).subject;
+        const { from, to } = movePlaces(step);
+        if (taken.kind !== 'file' || taken.subject !== subject)
+          throw differs(
+            `${to.name} holds this curator's ${taken.kind} ${taken.subject ?? taken.directory}`,
+            `${to.name} for file ${subject} (step ${step.file}), moved from ${from.name}`,
+          );
+        const codes = refusals.map((r) => r.code);
+        const gone = codes.some((c) => c === 'ENTRY_ABSENT' || c === 'NOT_YOURS');
+        if (!gone)
+          throw new SeedStop(
+            `${label}: both ${from.name} and ${to.name} hold this curator's file ${subject}, so it is not renamed: the old name still lists it. ${nothingSent()} A person decides (remove the entry at ${from.name}).`,
+          );
+        if (codes.some((c) => !['NAME_TAKEN_MINE', 'ENTRY_ABSENT', 'NOT_YOURS'].includes(c)))
+          return undefined;
+        return { kind: 'move' };
+      }
       default:
         return undefined;
     }
+  };
+
+  /**
+   * After a move's save lands: reads the chain back, under this curator's Lens alone, and stops
+   * unless the old name no longer lists for this curator, the new name lists the same file object
+   * (its subject), and the file's versions are what they were before the send (its HEAD for this
+   * curator and every revision below it, by parents). A thread of comments belongs to a poll and
+   * is named after its file name; a move step takes no poll (content.ts), so a file's comments
+   * are not in play. Reads only through the SDK, at the run's own RPC.
+   */
+  const versionsOf = async (step: MoveStep): Promise<string[]> => {
+    const lens = efs.lens.from([account(step.by) as never]);
+    const subject = fileRef(step.file).subject;
+    const chain: string[] = [];
+    let target: unknown = { kind: 'file', subject };
+    for (;;) {
+      const r = await files.openFile(efs, target as never, { lens });
+      if (r.status !== 'PRESENT') return [...chain, `(${r.status})`];
+      chain.push(String(r.file.revision));
+      if (!r.file.parent) return chain;
+      target = { kind: 'revision', recordId: r.file.parent, file: subject };
+    }
+  };
+  const readBackMove = async (step: MoveStep, label: string, before?: readonly string[]) => {
+    const lens = efs.lens.from([account(step.by) as never]);
+    const subject = fileRef(step.file).subject;
+    const { from, to } = movePlaces(step);
+    const rowsAt = async (folder: ParentRef) => {
+      const all = await files.listFolderAll(efs, folder as never, { lens });
+      if (all.status !== 'PRESENT')
+        throw new SeedStop(
+          `${label}: its save landed, but the folder could not be read back (${all.status}). Nothing more was sent. Run again: it proves the move from the chain.`,
+        );
+      // This curator's rows only: the Lens is this curator alone, and the author says so again.
+      const mine = writers[step.by].principal.toLowerCase();
+      return (
+        all.rows as readonly {
+          name: string;
+          author: string;
+          target: { kind: string; subject?: string; directory?: string } | null;
+        }[]
+      ).filter((r) => r.author.toLowerCase() === mine);
+    };
+    const problems: string[] = [];
+    const old = (await rowsAt(from.folder)).find((r) => r.name === from.name);
+    if (old) problems.push(`${from.name} still lists for this curator`);
+    const now = (await rowsAt(to.folder)).find((r) => r.name === to.name);
+    if (now?.target?.kind !== 'file' || now.target.subject !== subject)
+      problems.push(
+        `${to.name} lists ${now ? `${now.target?.kind} ${now.target?.subject}` : 'nothing'}, not file ${subject}`,
+      );
+    const after = await versionsOf(step);
+    if (before && after.join(' <- ') !== before.join(' <- '))
+      problems.push(`its versions were ${before.join(' <- ')} and are now ${after.join(' <- ')}`);
+    if (problems.length)
+      throw new SeedStop(
+        `${label}: its save landed, but it does not read back as a rename: ${problems.join('; ')}. Nothing more was sent; a person looks at it.`,
+      );
+    log(
+      `${label}: read back: ${from.name} no longer lists for this curator, ${to.name} is file ${subject}, ${after.length} version${after.length === 1 ? '' : 's'}${before ? ' as before' : ''}`,
+    );
   };
 
   /**
@@ -1327,6 +1447,16 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           : tx;
       }),
     );
+
+  /**
+   * A step's transactions in its log line: how many, the gas they used, and, plainly, how many have
+   * no receipt yet (their gas is unknown, never counted as 0).
+   */
+  const gasLine = (txs: readonly TxRecord[]): string => {
+    const used = txs.reduce((n, t) => n + BigInt(t.gasUsed ?? 0), 0n);
+    const unknown = txs.filter((t) => t.gasUsed === undefined).length;
+    return `${txs.length} tx, ${used.toLocaleString('en-US')} gas${unknown ? `, gas unknown for ${unknown} (no receipt read)` : ''}`;
+  };
 
   /** Marks a step done with what it made. */
   const finish = (
@@ -1394,10 +1524,18 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
           log(`${label}: settling the save started earlier`);
           rec = { ...rec, sequenceId };
           put(step.id, rec);
+          // Settling may resume the save and send its parts now: those are this step's too.
+          capture[step.by].length = 0;
           const end = await settle(step, rec, sequenceId, label);
           if (end.kind === 'landed') {
-            finish(step, digest, outputsOf(rec, end.p, label), rec, rec.txs ?? [], false);
-            log(`${label}: saved (settled)`);
+            const resumed = [...capture[step.by]];
+            const made = outputsOf(rec, end.p, label);
+            if (step.do === 'move') await readBackMove(step, label);
+            const txs = [...(rec.txs ?? []), ...(await measure(resumed))];
+            finish(step, digest, made, rec, txs, false);
+            log(
+              `${label}: saved (settled${resumed.length ? `; sent on resuming: ${gasLine(txs.slice(txs.length - resumed.length))}` : ''})`,
+            );
             return;
           }
           log(
@@ -1499,9 +1637,15 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
               ? withoutSave(rec)
               : { state: 'started', digest, out: proven, parts: 0, txs: [] };
           finish(step, digest, proven, base, base.txs ?? [], false);
-          log(
-            `${label}: already on chain (${codes.join(', ') || planned.status}), proven this step's (${describeOut(proven)}): saved`,
-          );
+          if (step.do === 'move') {
+            const { from, to } = movePlaces(step);
+            log(
+              `${label}: already renamed, nothing to send: ${from.name} is no longer this curator's, and ${to.name} is this file (${codes.join(', ')})`,
+            );
+          } else
+            log(
+              `${label}: already on chain (${codes.join(', ') || planned.status}), proven this step's (${describeOut(proven)}): saved`,
+            );
           return;
         }
         throw new SeedStop(
@@ -1524,6 +1668,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       };
       rec = started;
       put(step.id, started);
+      // A move's file versions before it is sent, to read back after (readBackMove).
+      const before = step.do === 'move' ? await versionsOf(step) : undefined;
       const earlier = started.txs ?? [];
       capture[step.by].length = 0;
       log(`${label}: sending ${parts} part${parts === 1 ? '' : 's'}`);
@@ -1543,11 +1689,18 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       progressOf(result);
       if (result.state !== 'COMPLETE')
         log(`  the save answered ${result.state}${why(result.reason)}`);
-      const txs = [...earlier, ...capture[step.by]];
-      const sent: StartedRecord = { ...started, sequenceId: result.sequenceId, txs };
+      const sent: StartedRecord = {
+        ...started,
+        sequenceId: result.sequenceId,
+        txs: [...earlier, ...capture[step.by]],
+      };
       rec = sent;
       put(step.id, sent);
       const end = await settle(step, sent, result.sequenceId, label, result);
+      // Read the sends AFTER settling: a save that answered NOT_STARTED (PIN_NOT_HELD, say) or
+      // PARTIAL is resumed inside settle(), and what the resume sends is this step's too. Taken
+      // before settle(), a step that landed on its resume was recorded and logged as 0 tx, 0 gas.
+      const txs = [...earlier, ...capture[step.by]];
       if (end.kind === 'refused') {
         refusals++;
         if (refusals > MAX_REFUSALS)
@@ -1562,10 +1715,17 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
         continue;
       }
       const made = outputsOf(sent, end.p, label);
+      if (step.do === 'move') await readBackMove(step, label, before);
       const measured = await measure(txs);
-      finish(step, digest, made, sent, measured, earlier.length === 0);
-      const used = measured.reduce((n, t) => n + BigInt(t.gasUsed ?? 0), 0n);
-      log(`${label}: saved (${measured.length} tx, ${used.toLocaleString('en-US')} gas)`);
+      finish(
+        step,
+        digest,
+        made,
+        { ...sent, txs },
+        measured,
+        earlier.length === 0 && measured.every((t) => t.gasUsed !== undefined),
+      );
+      log(`${label}: saved (${gasLine(measured)})`);
       return;
     }
   };

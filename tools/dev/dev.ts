@@ -17,7 +17,8 @@
 //   gallery's IPFS pictures are read back before they are seeded. None: the config is as before,
 //   and those pictures are skipped, saying so (ipfs-gateways.ts). dev:status shows the list.
 //   --library-cleanup (with --humanode): the library cleanup's new versions of the cards and
-//   guides, seeded over the library (tools/seed/content/humanode-library-cleanup/).
+//   guides, seeded over the library (tools/seed/content/humanode-library-cleanup/), then its two
+//   front pages renamed README.md to wiki.md (tools/seed/content/humanode-library-wiki/).
 //   --public-front-pages (with --humanode): the front-page poll offers the public library's three
 //   front pages instead of the rehearsal's two (tools/seed/content/humanode-library-public-front/).
 //

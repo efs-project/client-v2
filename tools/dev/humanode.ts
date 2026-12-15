@@ -59,11 +59,16 @@ export const STARTER_GAMES = 'starter-games';
 export const STARTER_GAMES_FLAG = '--starter-games';
 /**
  * The library cleanup (PM 2026-12-14): new versions of the library's cards and guides, by the same
- * curators, and B's adopts of the three it links. Seeded only with --library-cleanup, right after
- * the library and its marks, the way it will run on a chain that already has the library: every
- * library step is proven from the chain and sends nothing. No e2e test seeds it.
+ * curators, and B's adopts of the three it links. Then its front pages renamed README.md to wiki.md
+ * (owner, 2026-12-15: LIBRARY_WIKI, which extends the cleanup). Seeded only with --library-cleanup,
+ * right after the library and its marks, the way they will run on a chain that already has the
+ * library: the public chain gets the cleanup, then the rename, and this runs the same steps in the
+ * same order (the rename pack is the cleanup's steps and then the two moves). Every library step
+ * is proven from the chain and sends nothing. No e2e test seeds either, so the e2e chains keep the
+ * library's README.md pages.
  */
 export const LIBRARY_CLEANUP = 'humanode-library-cleanup';
+export const LIBRARY_WIKI = 'humanode-library-wiki';
 export const LIBRARY_CLEANUP_FLAG = '--library-cleanup';
 /**
  * The public library's three front pages in the front-page poll, in place of the rehearsal's two
@@ -317,7 +322,10 @@ export async function seedHumanode(
   ipfs?: { readonly gateways: readonly string[]; readonly say: (line: string) => void },
   /** Seed the starter games too (--starter-games; off by default). */
   starterGames = false,
-  /** Seed the library cleanup over the library (--library-cleanup; off by default). */
+  /**
+   * Seed the library cleanup over the library, then rename its front pages to wiki.md
+   * (--library-cleanup; off by default).
+   */
   libraryCleanup = false,
   /** Seed the public front pages' copy of the rehearsal pack (--public-front-pages). */
   publicFront = false,
@@ -332,14 +340,10 @@ export async function seedHumanode(
     undefined,
     HUMANODE_NAMES,
   );
-  // Then, when asked for, the library cleanup, on the files chain only (LIBRARY_CLEANUP).
+  // Then, when asked for, the library cleanup and the wiki.md rename, on the files chain only: the
+  // rename pack extends the cleanup, so one run sends the cleanup's steps, then the two moves.
   if (libraryCleanup)
-    await seedPack(
-      chain,
-      resolve(HUMANODE_CONTENT, '..', LIBRARY_CLEANUP),
-      undefined,
-      HUMANODE_NAMES,
-    );
+    await seedPack(chain, resolve(HUMANODE_CONTENT, '..', LIBRARY_WIKI), undefined, HUMANODE_NAMES);
   // Then the gallery pack, on the files chain only: Humanode's art and the projects' marks
   // (third-party, local demo only: the pack's NOTICE and SOURCES.md) and pieces made for it at
   // /humanode/gallery/, marked by Editor A, and a tile beside each project card. This launcher
