@@ -56,7 +56,8 @@ const focused = (page: Page) =>
   });
 
 const frame = (page: Page) => preview(page).locator('iframe.efs-game-frame');
-const toggle = (page: Page) => preview(page).locator('wa-button.efs-game-toggle');
+/** Play or Stop: in the Selected item's header row, beside the file's name (preview.ts #head). */
+const toggle = (page: Page) => page.locator('wa-button.efs-game-toggle');
 
 /**
  * The app as the public site runs it: the player framed from the page's own address. The config
