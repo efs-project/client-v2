@@ -186,10 +186,10 @@ describe('the games, published in two stages (client lead 2026-12-14)', () => {
     expect(full.steps.filter((s) => s.do === 'file')).toEqual([]);
     expect(ext.filter((s) => s.mediaType === 'text/html')).toHaveLength(15);
   });
-  it('the README is written for v2: the Preview, no saves, https links only, no v1 paths', () => {
+  it('the README is about the games (the UI explains EFS, PM 2026-12-14): credits, https links only, no v1 paths', () => {
     const readme = new TextDecoder().decode(full.external.get('g-readme-md'));
-    expect(readme).toContain('opens\nin the Preview');
-    expect(readme).toContain('Your progress is not kept');
+    expect(readme).toContain('## Credits');
+    expect(readme).not.toMatch(/IPFS|SHA-256|on the chain|Preview/);
     expect(readme).not.toMatch(/app\.efs|explorer|sandboxed|right here/);
     expect(rewriteLinks(readme, 'README').unlinked).toEqual([]);
   });
@@ -207,9 +207,9 @@ describe('the MIT games carry their notice (client lead 2026-12-14)', () => {
   const bytes = (name: string) =>
     full.external.get(`g-${name.toLowerCase().replace(/\./g, '-')}`) as Uint8Array;
   // Pinned: the README and 12 games are the bytes already on IPFS; the three MIT games whose
-  // build dropped the notice moved once, to these.
+  // build dropped the notice moved once, to these; the README moved with pin list 6 (PM 2026-12-14).
   const PINNED = [
-    ['README.md', 'bafkreibnwsupgosxdcndhmotqcwjn2xv3mq47ikqepmaoef5ly4fkcotku'],
+    ['README.md', 'bafkreigqadjidqrbizedgcvcylucvx3gw3mejqf2g7fxt2amlrhdujb24y'],
     ['snake.html', 'bafkreiearitxfztizwp4lwbxgf2bprg2bqf4m6rqhnteyffcswos76txiy'],
     ['tetris.html', 'bafkreiha63z55dpred4g62rxazmkoa74se7rapttmbg2wek5rlxhga7kle'],
     ['breakout.html', 'bafkreihdrmrq5yhjpeicxssyobmhoen2xuvnhpedbapkudf656xzd6ubj4'],
@@ -226,7 +226,7 @@ describe('the MIT games carry their notice (client lead 2026-12-14)', () => {
     ['infernal-throne.html', 'bafkreibnoa6ysq4w3c3xszk5gujnehghzh53o3froqw3c5dh45hsj4hu4q'],
     ['dante.html', 'bafkreih6r6o7ms2gpwheqx3zzgthiaqoqbfijm2lz4bbnn4lavlrjjdfzi'],
   ] as const;
-  it('every file is the pinned content address (the README and 12 games never move)', () => {
+  it('every file is the pinned content address (each moves only with a new pin list)', () => {
     for (const [name, cid] of PINNED) {
       const b = bytes(name);
       expect(rawCidOf(createHash('sha256').update(b).digest()), name).toBe(cid);
@@ -264,10 +264,11 @@ describe('the MIT games carry their notice (client lead 2026-12-14)', () => {
 describe('the public cut of the shelf (client lead 2026-12-14)', () => {
   const full = loadSeed(resolve(PACKS, SHELF_PACK));
   const cut = loadSeed(resolve(PACKS, SHELF_PUBLIC_PACK));
-  // Pin list 3: the 11 files pinned on public IPFS. Their bytes must never change.
+  // Pin list 3: the 11 files pinned on public IPFS. Their bytes must never change, but for pin
+  // list 6 (PM 2026-12-14, before a public chain had them): the root and /cypherpunk/ READMEs.
   const PIN_LIST_3 = [
-    'bafkreiazc6bn23pin5sotodkskxdkzaw2qun4nkrrzpgnch5xriw4qdziu',
-    'bafkreiaoswbp3t334flvgicxoq6cstzcqnymtyp57dpzecr3tqjmf3ogpi',
+    'bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu',
+    'bafkreib7ly7m3b44oucxnkafkduthgx3g3mtqoqyktb54ogi2fu5ywxgci',
     'bafkreifityv6d3jf4hhips3s3u4vpv62g5tsqlsa7swmqzpmjgotvpgk2u',
     'bafkreidgabsop6nscrnuttijbb2nbcoryfu7g2tfgl26an5scajsi5g6ae',
     'bafkreidmlqyuo5h7cyeqi7q25qcmxzxan5oc6prqbzflt5eupyyi7s2oqm',
