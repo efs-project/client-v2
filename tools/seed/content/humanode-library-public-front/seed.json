@@ -1,0 +1,134 @@
+{
+  "schema": "efs-seed/1",
+  "about": "LOCAL DEMO ONLY (tools/dev/dev.ts --public-front-pages). The rehearsal pack (../humanode-library-rehearsal) step for step, except its front-page poll: the three front pages the public library offers (explore-humanode.md, a-more-human-internet.md, build-this-with-us.md, the PM's text, byte for byte) at /humanode/front-pages/ in place of the rehearsal's two, and wiki.poll.json choosing between them, Editor B voting for the first. The rehearsal pack, which the recorded e2e transcripts read, is unchanged; a unit test keeps the two packs equal everywhere else.",
+  "extends": "humanode-library",
+  "steps": [
+    {
+      "id": "view-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "projects",
+      "name": "view.poll.json",
+      "question": "Which theme should the Humanode library use?",
+      "choices": [
+        {
+          "label": "Cypherpunk",
+          "target": "theme-cypherpunk"
+        },
+        {
+          "label": "Humanode",
+          "target": "theme-humanode"
+        },
+        {
+          "label": "Solarpunk",
+          "target": "theme-solarpunk"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-a",
+      "by": "a",
+      "do": "vote",
+      "poll": "view-poll",
+      "choice": 1
+    },
+    {
+      "id": "vote-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "view-poll",
+      "choice": 2
+    },
+    {
+      "id": "featured-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "projects",
+      "name": "featured.poll.json",
+      "question": "Which project should the library feature first?",
+      "choices": [
+        {
+          "label": "Botkiller",
+          "target": "botkiller"
+        },
+        {
+          "label": "Biomapper",
+          "target": "biomapper"
+        },
+        {
+          "label": "Vortex",
+          "target": "vortex"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-featured-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "featured-poll",
+      "choice": 2
+    },
+    {
+      "id": "front-pages",
+      "by": "a",
+      "do": "path",
+      "words": ["humanode", "front-pages"]
+    },
+    {
+      "id": "front-explore-humanode",
+      "by": "a",
+      "do": "file",
+      "in": "front-pages",
+      "name": "explore-humanode.md",
+      "text": "explore-humanode.md"
+    },
+    {
+      "id": "front-a-more-human-internet",
+      "by": "a",
+      "do": "file",
+      "in": "front-pages",
+      "name": "a-more-human-internet.md",
+      "text": "a-more-human-internet.md"
+    },
+    {
+      "id": "front-build-this-with-us",
+      "by": "a",
+      "do": "file",
+      "in": "front-pages",
+      "name": "build-this-with-us.md",
+      "text": "build-this-with-us.md"
+    },
+    {
+      "id": "wiki-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "projects",
+      "name": "wiki.poll.json",
+      "question": "Which page should greet visitors to the library?",
+      "choices": [
+        {
+          "label": "Explore Humanode",
+          "target": "front-explore-humanode"
+        },
+        {
+          "label": "A more human internet",
+          "target": "front-a-more-human-internet"
+        },
+        {
+          "label": "Build this with us",
+          "target": "front-build-this-with-us"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-wiki-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "wiki-poll",
+      "choice": 0
+    }
+  ]
+}

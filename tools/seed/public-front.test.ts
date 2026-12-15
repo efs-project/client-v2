@@ -1,0 +1,49 @@
+// The local demo's public front pages (--public-front-pages, PM 2026-12-14): a copy of the
+// rehearsal pack that differs only in its front pages and the front-page poll. The rehearsal pack
+// itself is what the recorded e2e transcripts read, so it is never changed for this.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { loadSeed } from './content.ts';
+
+const dir = (name: string) => resolve(import.meta.dirname, 'content', name);
+const PAGES = [
+  ['explore-humanode.md', 938],
+  ['a-more-human-internet.md', 1019],
+  ['build-this-with-us.md', 1086],
+] as const;
+
+describe('the public front pages pack (local demo only)', () => {
+  const rehearsal = loadSeed(dir('humanode-library-rehearsal'));
+  const front = loadSeed(dir('humanode-library-public-front'));
+  const swapped = (id: string) => id.startsWith('front-') && id !== 'front-pages';
+  const changed = new Set(['wiki-poll', 'vote-wiki-b']);
+
+  it('is the rehearsal pack step for step, but for the front pages and their poll', () => {
+    const same = (steps: typeof front.steps) =>
+      steps.filter((s) => !swapped(s.id) && !changed.has(s.id));
+    expect(same(front.steps)).toEqual(same(rehearsal.steps));
+    expect(front.names).toEqual(rehearsal.names);
+  });
+
+  it("offers the PM's three pages, byte for byte, and Editor B votes for the first", () => {
+    const poll = front.steps.find((s) => s.id === 'wiki-poll');
+    if (poll?.do !== 'poll') throw new Error('no wiki-poll');
+    const files = poll.choices.map((c) => front.steps.find((s) => s.id === c.target));
+    expect(files.map((f) => (f?.do === 'file' ? f.name : ''))).toEqual(PAGES.map((p) => p[0]));
+    for (const [name, bytes] of PAGES) {
+      const onDisk = readFileSync(resolve(dir('humanode-library-public-front'), name));
+      expect(onDisk.length, name).toBe(bytes);
+      const step = files.find((f) => f?.do === 'file' && f.name === name);
+      expect(step?.do === 'file' ? step.text : '', name).toBe(onDisk.toString('utf8'));
+    }
+    expect(front.steps.find((s) => s.id === 'vote-wiki-b')).toMatchObject({ choice: 0 });
+  });
+
+  it('leaves the rehearsal pack as its gas reference records it', () => {
+    const ref = JSON.parse(
+      readFileSync(resolve(dir('humanode-library-rehearsal'), 'gas-reference.json'), 'utf8'),
+    ) as { content: string };
+    expect(rehearsal.digest).toBe(ref.content);
+  });
+});
