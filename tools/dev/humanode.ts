@@ -65,6 +65,13 @@ export const STARTER_GAMES_FLAG = '--starter-games';
  */
 export const LIBRARY_CLEANUP = 'humanode-library-cleanup';
 export const LIBRARY_CLEANUP_FLAG = '--library-cleanup';
+/**
+ * The public library's three front pages in the front-page poll, in place of the rehearsal's two
+ * (PM 2026-12-14): with --public-front-pages the library is seeded from this copy of the
+ * rehearsal pack, equal to it but for those steps. HUMANODE_CONTENT, which e2e tests seed, stays.
+ */
+export const PUBLIC_FRONT = 'humanode-library-public-front';
+export const PUBLIC_FRONT_FLAG = '--public-front-pages';
 
 /** Anvil's accounts: the deployer and the seed's curators (seedPack). */
 export const DEPLOYER = 0;
@@ -312,8 +319,11 @@ export async function seedHumanode(
   starterGames = false,
   /** Seed the library cleanup over the library (--library-cleanup; off by default). */
   libraryCleanup = false,
+  /** Seed the public front pages' copy of the rehearsal pack (--public-front-pages). */
+  publicFront = false,
 ): Promise<HumanodeLinks> {
-  const ids = await seedPack(chain, HUMANODE_CONTENT, countChain, HUMANODE_NAMES);
+  const library = publicFront ? resolve(HUMANODE_CONTENT, '..', PUBLIC_FRONT) : HUMANODE_CONTENT;
+  const ids = await seedPack(chain, library, countChain, HUMANODE_NAMES);
   // Then the library-marks pack, on the files chain only: each curator shows /humanode/ and the
   // library folders it has files in, so the shared root (`#/`) lists them (the folder is the path).
   await seedPack(

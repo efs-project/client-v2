@@ -18,6 +18,8 @@
 //   and those pictures are skipped, saying so (ipfs-gateways.ts). dev:status shows the list.
 //   --library-cleanup (with --humanode): the library cleanup's new versions of the cards and
 //   guides, seeded over the library (tools/seed/content/humanode-library-cleanup/).
+//   --public-front-pages (with --humanode): the front-page poll offers the public library's three
+//   front pages instead of the rehearsal's two (tools/seed/content/humanode-library-public-front/).
 //
 // Ownership: everything is recorded in this worktree's `.efs-dev/state.json` (gitignored).
 // status/stop/reset read only that file, and stop signals only the process it records, after
@@ -46,6 +48,7 @@ import {
   humanodeNetwork,
   humanodePersonas,
   LIBRARY_CLEANUP_FLAG,
+  PUBLIC_FRONT_FLAG,
   STARTER_GAMES_FLAG,
   seedHumanode,
 } from './humanode.ts';
@@ -445,6 +448,7 @@ async function start(
         { gateways: ipfsGateways, say: (line) => console.log(line) },
         process.argv.includes(STARTER_GAMES_FLAG),
         process.argv.includes(LIBRARY_CLEANUP_FLAG),
+        process.argv.includes(PUBLIC_FRONT_FLAG),
       );
       files.set(SIMULATED_FLAGS_MODULE, simulatedFlagsModule(humanode.simulatedFlags));
       // The app opens on /humanode/ (efs.config.json home), read through the site's lens list
