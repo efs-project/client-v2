@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "The public cut of the starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/, and shows two samples at the root (pale-blue-dot.png and cypherpunks-manifesto.md, the same bytes as their shelf files): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).",
+  "about": "The public cut of the starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (starter-shelf's README.md, named wiki.md here: the public root's Wiki tab takes wiki.md before README.md, and an account later in the site's view list already has one there) and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/, and shows two samples at the root (pale-blue-dot.png and cypherpunks-manifesto.md, the same bytes as their shelf files): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -20,7 +20,7 @@
       "by": "a",
       "do": "external",
       "in": "root",
-      "name": "README.md",
+      "name": "wiki.md",
       "mediaType": "text/markdown",
       "file": "files/README.md",
       "locator": "ipfs://bafkreidksw5chjfxf4xcm7qgioie4kq23jgqbpsif4j5ykfa7jfdqp47bu"

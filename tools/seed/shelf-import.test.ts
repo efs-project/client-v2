@@ -304,10 +304,16 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
     expect(cut.steps.filter((s) => s.do === 'path').map((s) => s.words)).toEqual([['cypherpunk']]);
     expect(cut.steps.filter((s) => s.do === 'mark').map((s) => s.words)).toEqual([['cypherpunk']]);
   });
-  it("is step for step and byte for byte starter-shelf's, so a full run after it sends nothing for them", () => {
+  it("is step for step and byte for byte starter-shelf's, but for the root front page's name", () => {
     for (const s of cut.steps) {
       const twin = full.steps.find((x) => x.id === s.id);
-      expect(twin, s.id).toEqual(s);
+      // The public root's front page is wiki.md (PM 2026-12-14, read on Testnet 5): the Wiki tab
+      // takes wiki.md before README.md, and an account later in the site's view list already has a
+      // wiki.md there. Same bytes, same address, same publisher as starter-shelf's README.md.
+      if (s.id === 'root-readme') {
+        expect(s).toMatchObject({ name: 'wiki.md' });
+        expect(twin).toEqual({ ...s, name: 'README.md' });
+      } else expect(twin, s.id).toEqual(s);
       if (s.do === 'external')
         expect(full.external.get(s.id), s.id).toEqual(cut.external.get(s.id));
     }

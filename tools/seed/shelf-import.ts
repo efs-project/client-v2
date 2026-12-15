@@ -278,6 +278,13 @@ function buildPack(
     readonly overrides?: string;
     /** The pack whose files/README.md is the root's front page (a cut of it); default its own. */
     readonly rootFrom?: string;
+    /**
+     * The root front page's name; default README.md. The public cut names it wiki.md (PM
+     * 2026-12-14): the public root already holds a wiki.md from an account later in the site's
+     * view list, and the Wiki tab takes wiki.md before README.md, so a README.md there would never
+     * be the root's front page. Same bytes, same address, same publisher.
+     */
+    readonly rootName?: string;
     /** Shelf files shown at the root too, under these names (by their step ids). */
     readonly rootCopies?: readonly { readonly name: string; readonly step: string }[];
   } = {},
@@ -307,7 +314,7 @@ function buildPack(
       by: 'a',
       do: 'external',
       in: 'root',
-      name: 'README.md',
+      name: opts.rootName ?? 'README.md',
       mediaType: 'text/markdown',
       file: 'files/README.md',
       locator: `ipfs://${cidOf(keep)}`,
@@ -322,7 +329,9 @@ function buildPack(
       license: "the repository's licence (MIT)",
       author: 'EFS contributors',
       source: '',
-      change: 'written for the v2 pack',
+      change: opts.rootName
+        ? `written for the v2 pack; at the root as ${opts.rootName}`
+        : 'written for the v2 pack',
     });
     // The root's sample pictures (ROOT_SAMPLES): catalog files shown at the root too, verbatim.
     for (const sample of ROOT_SAMPLES) {
@@ -701,11 +710,12 @@ function main(): void {
     commit,
     join(packs, SHELF_PUBLIC_PACK),
     [{ dataset: 'cypherpunk-canon', words: ['cypherpunk'], prefix: 'cp-' }],
-    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's README.md and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/, and shows two samples at the root (pale-blue-dot.png and cypherpunks-manifesto.md, the same bytes as their shelf files): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
+    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (starter-shelf's README.md, named wiki.md here: the public root's Wiki tab takes wiki.md before README.md, and an account later in the site's view list already has one there) and the catalog's deployable /cypherpunk/ files at those shared paths, all on IPFS, and marks /cypherpunk/, and shows two samples at the root (pale-blue-dot.png and cypherpunks-manifesto.md, the same bytes as their shelf files): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
     true,
     {
       overrides: join(packs, SHELF_PACK),
       rootFrom: join(packs, SHELF_PACK),
+      rootName: 'wiki.md',
       rootCopies: ROOT_MANIFESTO,
     },
   );
