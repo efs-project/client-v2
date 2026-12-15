@@ -131,7 +131,8 @@ for (const width of [320, 1280] as const) {
     await booted(page);
     const preview = page.locator('efs-files-preview');
     await expect(preview.locator('.efs-preview-text')).toHaveText('Meeting at 10:00.\n');
-    const badge = preview.locator('efs-outcome').first();
+    // The row: the name, the verified check and the chips (opened by its link: the Preview's own).
+    const badge = preview.locator('.efs-preview-head');
     const facts = preview.locator('dl.efs-preview-facts');
     const details = preview.locator('wa-details.efs-preview-more');
     if (width === 320) {

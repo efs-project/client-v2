@@ -299,9 +299,15 @@ export class GamePlayerView {
   }
 
   /** The game's chrome and, while it runs, its frame. */
-  view(subject: GameSubject, place: PlayerPlace, t: Translator['t']) {
+  /**
+   * The player in two parts (James, 2026-12-14: one header row): `bar` is Play or Stop and the
+   * help, drawn in the Preview's header row beside the file's name; `body` is what the player says
+   * (only when the file isn't running: a running file's name is the row's own) and the frame.
+   */
+  view(subject: GameSubject, place: PlayerPlace, t: Translator['t'], part: 'bar' | 'body') {
     const { key, game } = subject;
     if (game.status === 'not-html') return nothing;
+    if (part === 'bar' && (game.status === 'too-large' || place.status !== 'ready')) return nothing;
     if (game.status === 'too-large') {
       this.#running = undefined;
       return html`<p class="efs-game-refused">
@@ -355,9 +361,8 @@ export class GamePlayerView {
           : named
             ? 'files.game.stoppedNamed'
             : 'files.game.stopped';
-    return html`<section class="efs-game wa-stack wa-gap-xs" aria-label=${t('files.game.label')}>
-      <div class="efs-game-bar">
-        <p class="efs-game-line">${messageParts(t, line, {}, parts)}</p>
+    if (part === 'bar') {
+      return html`<div class="efs-game-bar" role="group" aria-label=${t('files.game.label')}>
         <wa-button
           size="s"
           class="efs-game-toggle"
@@ -376,7 +381,10 @@ export class GamePlayerView {
           )}</wa-button
         >
         ${this.#help(t)}
-      </div>
+      </div>`;
+    }
+    return html`<section class="efs-game wa-stack wa-gap-xs" aria-label=${t('files.game.label')}>
+      ${running ? nothing : html`<p class="efs-game-line">${messageParts(t, line, {}, parts)}</p>`}
       ${
         running && subject.outside
           ? html`<p class="efs-game-outside">
