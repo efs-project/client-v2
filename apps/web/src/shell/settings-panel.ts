@@ -770,7 +770,7 @@ export class EfsSettingsPanel extends EfsElement {
   override render() {
     const t = this.translator.t.bind(this.translator);
     const notice = this.#notice.get();
-    return html`<wa-drawer label=${t('settings.title')} placement="end" class="efs-settings">
+    return html`<wa-drawer label=${t('settings.title')} placement="end" light-dismiss class="efs-settings">
       <div class="wa-stack wa-gap-xl">
         <p class="wa-visually-hidden" role="status" aria-live="polite">${notice ? t(notice) : ''}</p>
         ${
