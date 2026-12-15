@@ -245,6 +245,29 @@ function closer(src: string, from: number, len: number, ch: string): number {
   return -1;
 }
 
+/** The bare https: address at the start of `src`, or undefined when nothing follows the scheme. */
+function bareAddress(src: string): string | undefined {
+  let v = (/^https:\/\/[^\s<>]*/.exec(src) as RegExpExecArray)[0];
+  for (;;) {
+    const last = v.at(-1) as string;
+    if (/[.,;:!?'"*_~]/.test(last)) v = v.slice(0, -1);
+    else if (last === ')' && v.split(')').length > v.split('(').length) v = v.slice(0, -1);
+    else break;
+  }
+  return v.length > 'https://'.length ? v : undefined;
+}
+
+/** A link's own text never holds a link (a bare address inside `[…](…)` stays its words). */
+function unlinked(nodes: readonly Inline[]): Inline[] {
+  return nodes.flatMap((n): Inline[] =>
+    n.t === 'link'
+      ? unlinked(n.c)
+      : n.t === 'em' || n.t === 'strong'
+        ? [{ t: n.t, c: unlinked(n.c) }]
+        : [n],
+  );
+}
+
 export function parseInline(src: string): Inline[] {
   const out: Inline[] = [];
   let buf = '';
@@ -315,8 +338,20 @@ export function parseInline(src: string): Inline[] {
       const l = linkAt(src, i);
       if (l) {
         flush();
-        out.push({ t: 'link', href: l.href, c: parseInline(l.text) });
+        out.push({ t: 'link', href: l.href, c: unlinked(parseInline(l.text)) });
         i = l.end;
+        continue;
+      }
+    }
+    // A bare https: address is a link too (James, 2026-12-14: an address in a card should open),
+    // as in GFM: it starts at a word boundary and ends before trailing punctuation or an
+    // unmatched closing bracket. https only: the one outside scheme the view links.
+    if (ch === 'h' && !word(src[i - 1]) && src.startsWith('https://', i)) {
+      const href = bareAddress(src.slice(i));
+      if (href !== undefined) {
+        flush();
+        out.push({ t: 'link', href, c: [{ t: 'text', v: href }] });
+        i += href.length;
         continue;
       }
     }

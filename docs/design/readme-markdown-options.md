@@ -4,7 +4,7 @@
 
 **The EFS Markdown subset, as built:**
 - **Blocks:** ATX headings (rendered from `h3`, below the pane's own heading), paragraphs with soft and hard breaks (two spaces or a backslash), fenced code (``` or ~~~; an unclosed fence runs to the end), lists (`-`, `*`, `+`, `1.`/`1)`; nested by indentation; an ordered list interrupts a paragraph only from 1), blockquotes, thematic breaks.
-- **Inline:** emphasis and strong (`*`/`_`, with `_` never inside a word), code spans (any backtick run length; they take precedence over emphasis), links and `<https://…>` autolinks, backslash escapes.
+- **Inline:** emphasis and strong (`*`/`_`, with `_` never inside a word), code spans (any backtick run length; they take precedence over emphasis), links, `<https://…>` autolinks and bare `https://…` addresses (at a word boundary, without their trailing punctuation), backslash escapes.
 - **Links:** only `https:` (opened apart, `rel="noopener noreferrer"`) and EFS object and revision links (parsed by the SDK, opened in the app). Anything else, `javascript:` and plain words the link grammar would read as topic paths included, stays text.
 - **Different from CommonMark on purpose:** raw HTML is text, images show their alt text, no tables, no setext headings, no lazy continuation lines, no reference links, and emphasis uses simple delimiter matching rather than the full flanking rules.
 - **Only VERIFIED text is formatted** (read like the Preview, in the listing's place Lens); otherwise the pane says why and shows the folder's summary.
