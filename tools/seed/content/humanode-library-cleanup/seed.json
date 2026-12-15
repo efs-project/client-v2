@@ -1,0 +1,123 @@
+{
+  "schema": "efs-seed/1",
+  "about": "The Humanode library's cleanup (PM, 2026-12-14): a new version of every card and guide in ../humanode-library, by the same curator as the original (Editor A's eight project files at /humanode/, Editor B's six guides at /humanode/getting-started/), with no by-lines or hedges, then Editor B adopting the new BotKiller, Biomapper and Vortex so B's links in getting-started show them. Edits, not new files: the earlier versions stay readable. Runs on a chain that already has the library: every library step is proven from the chain and sends nothing, and only these seventeen steps send.",
+  "extends": "humanode-library",
+  "steps": [
+    {
+      "id": "cleanup-projects-readme",
+      "by": "a",
+      "do": "edit",
+      "file": "projects-readme",
+      "text": "readme-a.md"
+    },
+    {
+      "id": "cleanup-botkiller",
+      "by": "a",
+      "do": "edit",
+      "file": "botkiller",
+      "text": "botkiller.md"
+    },
+    {
+      "id": "cleanup-biomapper",
+      "by": "a",
+      "do": "edit",
+      "file": "biomapper",
+      "text": "biomapper.md"
+    },
+    {
+      "id": "cleanup-botbasher",
+      "by": "a",
+      "do": "edit",
+      "file": "botbasher",
+      "text": "botbasher.md"
+    },
+    {
+      "id": "cleanup-vortex",
+      "by": "a",
+      "do": "edit",
+      "file": "vortex",
+      "text": "vortex.md"
+    },
+    {
+      "id": "cleanup-catacomb-crawlers",
+      "by": "a",
+      "do": "edit",
+      "file": "catacomb-crawlers",
+      "text": "catacomb-crawlers.md"
+    },
+    {
+      "id": "cleanup-launcher",
+      "by": "a",
+      "do": "edit",
+      "file": "launcher",
+      "text": "launcher.md"
+    },
+    {
+      "id": "cleanup-safe",
+      "by": "a",
+      "do": "edit",
+      "file": "safe",
+      "text": "safe.md"
+    },
+    {
+      "id": "cleanup-start-readme",
+      "by": "b",
+      "do": "edit",
+      "file": "start-readme",
+      "text": "readme-b.md"
+    },
+    {
+      "id": "cleanup-what-this-library-is",
+      "by": "b",
+      "do": "edit",
+      "file": "what-this-library-is",
+      "text": "what-this-library-is.md"
+    },
+    {
+      "id": "cleanup-get-test-hmnd",
+      "by": "b",
+      "do": "edit",
+      "file": "get-test-hmnd",
+      "text": "get-test-hmnd.md"
+    },
+    {
+      "id": "cleanup-what-biomapper-proves",
+      "by": "b",
+      "do": "edit",
+      "file": "what-biomapper-proves",
+      "text": "what-biomapper-proves.md"
+    },
+    {
+      "id": "cleanup-verify-on-testnet5",
+      "by": "b",
+      "do": "edit",
+      "file": "verify-on-testnet5",
+      "text": "verify-on-testnet5.md"
+    },
+    {
+      "id": "cleanup-governance",
+      "by": "b",
+      "do": "edit",
+      "file": "governance",
+      "text": "governance.md"
+    },
+    {
+      "id": "cleanup-adopt-botkiller",
+      "by": "b",
+      "do": "adopt",
+      "revision": "cleanup-botkiller"
+    },
+    {
+      "id": "cleanup-adopt-biomapper",
+      "by": "b",
+      "do": "adopt",
+      "revision": "cleanup-biomapper"
+    },
+    {
+      "id": "cleanup-adopt-vortex",
+      "by": "b",
+      "do": "adopt",
+      "revision": "cleanup-vortex"
+    }
+  ]
+}
