@@ -1929,6 +1929,26 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   inset-inline-start: var(--wa-space-xs);
 }
 
+/* The select boxes (James, 2026-12-14). Only the person's own entries have one, so at rest one
+   box on one row read as a fault. A box shows when its row is pointed at or holds the focus, and
+   every box shows once one is ticked, so the others are easy to add; where nothing can hover
+   (touch) they stay shown. Unseen, a box keeps its place, its focus and its name. Both layouts. */
+.efs-entries .efs-entry-select {
+  opacity: 0;
+}
+
+.efs-entries > .efs-entry:hover .efs-entry-select,
+.efs-entries > .efs-entry:focus-within .efs-entry-select,
+.efs-entries:has(.efs-entry-select:checked) .efs-entry-select {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .efs-entries .efs-entry-select {
+    opacity: 1;
+  }
+}
+
 /* A card (James, 2026-12-14): its picture or icon, its name, one quiet line (kind · size). Who
    added it is a small picture in the bottom corner (its name in the accessible name and the
    tooltip), and everything else is in one "more" menu at the top corner (listing.ts #cardMenu). */
