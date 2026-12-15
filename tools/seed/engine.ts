@@ -1575,7 +1575,8 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
       // proven this step's (first published by this curator, with these bytes), is this step's.
       const later =
         step.do === 'file' && rec?.state !== 'started' ? laterPlace(step.id) : undefined;
-      if (later && planned.status === 'PLANNED') {
+      // A destination folder step after this file step has no output yet: nothing to read there.
+      if (later && outputs.has(later.in) && planned.status === 'PLANNED') {
         const there = await plan(step, later);
         if (there.status === 'REFUSED') {
           const proofs: ProofBlock[] = [];

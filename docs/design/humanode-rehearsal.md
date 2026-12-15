@@ -12,6 +12,14 @@ What `main` carries:
   files (Cypherpunk, Humanode, Solarpunk, `efs-theme/1`, with Humanode's starfield image;
   `docs/design/themes.md`) at `/humanode/themes/`. Each `path`
   step sends nothing: the first entry named at a path registers its words. Its gas reference too.
+- `tools/seed/content/humanode-library-wiki/`: extends `humanode-library-cleanup` (new versions of
+  every card and guide) with two `move` steps (owner, 2026-12-15): Editor A's
+  `/humanode/README.md` and Editor B's `/humanode/getting-started/README.md` renamed to `wiki.md`,
+  each by its curator (the SDK's `planMoveEntries`: the same file, its versions and the links to
+  it kept). The local launcher seeds it with `--library-cleanup`, so a local chain gets the same
+  steps as the public one. Once a chain has the rename, run only this pack, or one that extends
+  it, with a fresh state folder there: the library, rehearsal and cleanup packs don't know the
+  rename, find `README.md` free for each curator, and would publish a second file there.
 - `tools/seed/content/humanode-library-rehearsal/`: extends the library with the view poll
   (`view.poll.json` at `/humanode/`, the three themes as its choices) counted through the TEST
   gate, Editor A voting for Humanode and Editor B for Solarpunk: a tie, so Humanode (listed
