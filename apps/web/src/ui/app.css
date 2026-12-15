@@ -1963,9 +1963,30 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   font-size: var(--wa-font-size-s);
 }
 
-/* Room for the corner picture under the quiet line (the menu sits beside the icon, above it). */
-.efs-entries[data-layout="icons"] > .efs-entry:has(.efs-card-actions) {
-  padding-block-end: calc(var(--wa-space-s) + 1.25rem);
+/* A card at rest is its picture, its name and its quiet line (James, 2026-12-14): the menu and
+   the corner picture show when the card is pointed at, holds the focus, or has its menu open.
+   Both stay in place, focusable and named while unseen (opacity, never display), so the keyboard
+   and a screen reader reach them as before. Where nothing can hover (touch), the menu stays
+   shown, since it is the only way to the card's actions, and who added it is the menu's first
+   line. */
+.efs-entries[data-layout="icons"] .efs-card-more,
+.efs-entries[data-layout="icons"] .efs-card-author {
+  opacity: 0;
+}
+
+.efs-entries[data-layout="icons"] > .efs-entry:hover .efs-card-more,
+.efs-entries[data-layout="icons"] > .efs-entry:hover .efs-card-author,
+.efs-entries[data-layout="icons"] > .efs-entry:focus-within .efs-card-more,
+.efs-entries[data-layout="icons"] > .efs-entry:focus-within .efs-card-author,
+.efs-entries[data-layout="icons"] > .efs-entry:has(.efs-card-menu[open]) .efs-card-more,
+.efs-entries[data-layout="icons"] > .efs-entry:has(.efs-card-menu[open]) .efs-card-author {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .efs-entries[data-layout="icons"] .efs-card-more {
+    opacity: 1;
+  }
 }
 
 /* The Media View's gallery (James, 2026-12-14; data-views.ts loadsPictures, the only View with
