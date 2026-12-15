@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type Block, type Inline, parseInline, parseMarkdown } from './markdown.ts';
+import { type Block, type Inline, MAX_NESTING, parseInline, parseMarkdown } from './markdown.ts';
+import { renderMarkdown } from './markdown-view.ts';
 
 const text = (v: string): Inline => ({ t: 'text', v });
 const p = (...c: Inline[]): Block => ({ t: 'p', c });
@@ -202,4 +203,171 @@ it('a bare address with a 200,000-character tail parses in one pass (no timeout 
     if (tail !== '(') expect(second).toEqual({ t: 'text', v: run });
     expect(performance.now() - started).toBeLessThan(1000);
   }
+});
+
+// Any author in view can write a 200,000-character file (the Preview's cap) of one marker. Each
+// shape took from 10 s to over a minute (a scan to the end per marker), or overflowed the stack
+// (nesting by recursion), before the parser was made linear; each now takes tens of milliseconds.
+describe('the EFS Markdown subset: 200,000 characters of any marker parse in one pass', () => {
+  const N = 200_000;
+  const fill = (unit: string) => unit.repeat(Math.ceil(N / unit.length)).slice(0, N);
+  const markers = [
+    '[',
+    '![',
+    '**a ',
+    '> ',
+    '\\',
+    'a*',
+    '[a](',
+    '` ',
+    '- ',
+    '#',
+    '<https://a ',
+    'https://a ',
+    '`a``',
+    '`',
+    '*',
+    '_',
+    '](',
+    '<',
+    '**',
+    '__',
+    '_a ',
+    '*a ',
+    '**a',
+    '*a',
+    ']',
+    '(',
+    '[a]',
+    '[]',
+    '![a](',
+    '***',
+    'a_',
+    '_a',
+    '__a ',
+    '*_',
+    '_*',
+    '* ** ',
+    '** * ',
+    '*a **b ',
+    '**a *b ',
+    '_a __b ',
+    '[*',
+    '*[',
+    '[`',
+    '`[',
+    '[a](b',
+    '[a](<',
+    '[a](b "',
+    '- * ',
+    '1. ',
+    '+ ',
+    '1) ',
+    '> - ',
+    '- > ',
+    '> 1. ',
+    '\\\n',
+    '  \n',
+    '~~~',
+    '```',
+    'https://a)',
+    'https://a.',
+    '<a',
+    '![a]',
+    '!',
+    '[![',
+    '*`',
+    '`*',
+    '**`',
+    '[\\',
+    'a ',
+    '\t',
+    '    ',
+    '- a',
+    '> a',
+  ];
+  const shapes: [string, string][] = [];
+  for (const m of markers) {
+    shapes.push([`one line of ${JSON.stringify(m)}`, fill(m)]);
+    if (!m.includes('\n')) shapes.push([`${JSON.stringify(m)} on every line`, fill(`${m}\n`)]);
+  }
+  const spaces = ' '.repeat(N - 4);
+  const k = N / 8;
+  let byIndent = '';
+  for (let d = 0; byIndent.length < N; d++) byIndent += `${' '.repeat(2 * d)}- a\n`;
+  let rising = '';
+  for (let d = 1; rising.length < N; d++) rising += `${'> '.repeat(d)}a\n`;
+  shapes.push(
+    ['a list nested by indentation', byIndent.slice(0, N)],
+    ['quotes one deeper per line', rising.slice(0, N)],
+    ['a heading of spaces', `# a${spaces.slice(1)}b`],
+    ['a heading of " #"', `# a${fill(' #').slice(4)}b`],
+    ['a line of spaces before a soft break', `a${spaces}b\nc`],
+    ['a list item of spaces before U+2028', `-${spaces}a\u2028`],
+    ['a fence of backticks before U+2028', `${'`'.repeat(N - 2)}\u2028`],
+    ['a heading of spaces before U+2028', `#${spaces}a\u2028`],
+    ['a thematic break of spaced dashes that is not one', `${fill('-   ').slice(0, N - 1)}x`],
+    ['links nested in links', `${'['.repeat(k)}a${'](b)'.repeat(k)}`],
+    ['images nested in images', `${'!['.repeat(k)}a${'](b)'.repeat(k)}`],
+    ['emphasis nested in strong', `${'*a **b '.repeat(k / 7)}x${' c** d*'.repeat(k / 7)}`],
+    [
+      'nesting past the bound around a long body',
+      `${'_*['.repeat(300)}${fill('**a *b* `c` [d](e) ').slice(0, N - 4000)}${'](x)*_'.repeat(300)}`,
+    ],
+  );
+  for (const [name, input] of shapes) {
+    it(name, () => {
+      const started = performance.now();
+      parseMarkdown(input);
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+  }
+});
+
+describe('the EFS Markdown subset: nesting is bounded at MAX_NESTING, deeper markers stay text', () => {
+  const descend = (blocks: readonly Block[], t: 'quote' | 'ol'): [number, readonly Block[]] => {
+    let depth = 0;
+    let at = blocks;
+    for (;;) {
+      const only = at.length === 1 ? at[0] : undefined;
+      if (only?.t === 'quote' && t === 'quote') at = only.c;
+      else if (only?.t === 'ol' && t === 'ol') at = only.items[0] as readonly Block[];
+      else return [depth, at];
+      depth++;
+    }
+  };
+  it('quotes', () => {
+    const [depth, inner] = descend(parseMarkdown(`${'> '.repeat(MAX_NESTING + 44)}a`), 'quote');
+    expect(depth).toBe(MAX_NESTING);
+    expect(inner).toEqual([p(text(`${'> '.repeat(44)}a`))]);
+  });
+  it('lists', () => {
+    const [depth, inner] = descend(parseMarkdown(`${'1. '.repeat(MAX_NESTING + 44)}a`), 'ol');
+    expect(depth).toBe(MAX_NESTING);
+    expect(inner).toEqual([p(text(`${'1. '.repeat(44)}a`))]);
+  });
+  it('emphasis', () => {
+    let at = parseInline(`${'*a **b '.repeat(150)}x${' c** d*'.repeat(150)}`);
+    let depth = 0;
+    for (;;) {
+      const span = at.find((n) => n.t === 'em' || n.t === 'strong');
+      if (span?.t !== 'em' && span?.t !== 'strong') break;
+      at = [...span.c];
+      depth++;
+    }
+    expect(depth).toBe(MAX_NESTING);
+    const left = 150 - MAX_NESTING / 2;
+    expect(at).toEqual([text(`b ${'*a **b '.repeat(left)}x${' c** d*'.repeat(left)} c`)]);
+  });
+  it('links (a link in a link is its text)', () => {
+    expect(
+      parseInline(`${'['.repeat(MAX_NESTING + 44)}a${'](b)'.repeat(MAX_NESTING + 44)}`),
+    ).toEqual([{ t: 'link', href: 'b', c: [text(`${'['.repeat(44)}a${'](b)'.repeat(44)}`)] }]);
+  });
+  it('the view renders the deepest tree without overflowing the stack', () => {
+    const deepest = parseMarkdown(
+      `${'> '.repeat(MAX_NESTING / 2)}${'1. '.repeat(MAX_NESTING / 2)}${'*a **b '.repeat(150)}x`,
+    );
+    expect(() => renderMarkdown(deepest, () => undefined)).not.toThrow();
+  });
 });
