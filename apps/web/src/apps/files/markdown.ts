@@ -245,16 +245,36 @@ function closer(src: string, from: number, len: number, ch: string): number {
   return -1;
 }
 
-/** The bare https: address at the start of `src`, or undefined when nothing follows the scheme. */
-function bareAddress(src: string): string | undefined {
-  let v = (/^https:\/\/[^\s<>]*/.exec(src) as RegExpExecArray)[0];
-  for (;;) {
-    const last = v.at(-1) as string;
-    if (/[.,;:!?'"*_~]/.test(last)) v = v.slice(0, -1);
-    else if (last === ')' && v.split(')').length > v.split('(').length) v = v.slice(0, -1);
-    else break;
+const BARE = /https:\/\/[^\s<>]*/y;
+
+/**
+ * The bare https: address at `at` in `src`, or undefined when nothing follows the scheme. One pass
+ * (PM, 2026-12-14): the brackets are counted once and the tail is trimmed by index, so a long run
+ * of closing brackets or dots after an address costs its length, not its square (any author in
+ * view can write a 200,000-character line).
+ */
+function bareAddress(src: string, at: number): string | undefined {
+  BARE.lastIndex = at;
+  const v = (BARE.exec(src) as RegExpExecArray)[0];
+  let opens = 0;
+  let closes = 0;
+  for (let k = 0; k < v.length; k++) {
+    if (v[k] === '(') opens++;
+    else if (v[k] === ')') closes++;
   }
-  return v.length > 'https://'.length ? v : undefined;
+  let end = v.length;
+  while (end > 0) {
+    const last = v[end - 1] as string;
+    if (last === ')') {
+      if (closes <= opens) break;
+      closes--;
+    } else if (last === '(') {
+      // An opening bracket ends the trim: it is part of the address.
+      break;
+    } else if (!/[.,;:!?'"*_~]/.test(last)) break;
+    end--;
+  }
+  return end > 'https://'.length ? v.slice(0, end) : undefined;
 }
 
 /** A link's own text never holds a link (a bare address inside `[…](…)` stays its words). */
@@ -347,7 +367,7 @@ export function parseInline(src: string): Inline[] {
     // as in GFM: it starts at a word boundary and ends before trailing punctuation or an
     // unmatched closing bracket. https only: the one outside scheme the view links.
     if (ch === 'h' && !word(src[i - 1]) && src.startsWith('https://', i)) {
-      const href = bareAddress(src.slice(i));
+      const href = bareAddress(src, i);
       if (href !== undefined) {
         flush();
         out.push({ t: 'link', href, c: [{ t: 'text', v: href }] });

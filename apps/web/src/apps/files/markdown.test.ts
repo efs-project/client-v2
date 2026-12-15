@@ -188,3 +188,18 @@ describe('the EFS Markdown subset: edges', () => {
     expect(parseMarkdown('#\r\ntext')).toEqual([{ t: 'h', level: 1, c: [] }, p(text('text'))]);
   });
 });
+
+it('a bare address with a 200,000-character tail parses in one pass (no timeout raised)', () => {
+  for (const tail of [')', '.', '(', ').']) {
+    const run = tail.repeat(200_000 / tail.length);
+    const started = performance.now();
+    const [first, second] = parseInline(`https://a.example/${run}`);
+    expect(first).toEqual({
+      t: 'link',
+      href: tail === '(' ? `https://a.example/${run}` : 'https://a.example/',
+      c: [{ t: 'text', v: tail === '(' ? `https://a.example/${run}` : 'https://a.example/' }],
+    });
+    if (tail !== '(') expect(second).toEqual({ t: 'text', v: run });
+    expect(performance.now() - started).toBeLessThan(1000);
+  }
+});
