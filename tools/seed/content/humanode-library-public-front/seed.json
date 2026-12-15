@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "LOCAL DEMO ONLY (tools/dev/dev.ts --public-front-pages). The rehearsal pack (../humanode-library-rehearsal) step for step, except its front-page poll: the three front pages the public library offers (explore-humanode.md, a-more-human-internet.md, build-this-with-us.md, the PM's text, byte for byte) at /humanode/front-pages/ in place of the rehearsal's two, and wiki.poll.json choosing between them, Editor B voting for the first. The rehearsal pack, which the recorded e2e transcripts read, is unchanged; a unit test keeps the two packs equal everywhere else.",
+  "about": "LOCAL DEMO ONLY (tools/dev/dev.ts --public-front-pages). The rehearsal pack (../humanode-library-rehearsal) step for step, except its front-page poll: the three front pages the public library offers (explore-humanode.md, a-more-human-internet.md, build-this-with-us.md, the PM's text, byte for byte) at /humanode/front-pages/ in place of the rehearsal's two, and wiki.poll.json choosing between them, Editor B voting for build-this-with-us.md (the page standing on the public chain). The choices' labels and order live only in the wiki-poll step; vote-wiki-b's choice is an index into them. The rehearsal pack, which the recorded e2e transcripts read, is unchanged; a unit test keeps the two packs equal everywhere else.",
   "extends": "humanode-library",
   "steps": [
     {
@@ -128,7 +128,7 @@
       "by": "b",
       "do": "vote",
       "poll": "wiki-poll",
-      "choice": 0
+      "choice": 2
     }
   ]
 }

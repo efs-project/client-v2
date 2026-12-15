@@ -26,7 +26,7 @@ describe('the public front pages pack (local demo only)', () => {
     expect(front.names).toEqual(rehearsal.names);
   });
 
-  it("offers the PM's three pages, byte for byte, and Editor B votes for the first", () => {
+  it("offers the PM's three pages, byte for byte, and Editor B votes for build-this-with-us.md", () => {
     const poll = front.steps.find((s) => s.id === 'wiki-poll');
     if (poll?.do !== 'poll') throw new Error('no wiki-poll');
     const files = poll.choices.map((c) => front.steps.find((s) => s.id === c.target));
@@ -37,7 +37,12 @@ describe('the public front pages pack (local demo only)', () => {
       const step = files.find((f) => f?.do === 'file' && f.name === name);
       expect(step?.do === 'file' ? step.text : '', name).toBe(onDisk.toString('utf8'));
     }
-    expect(front.steps.find((s) => s.id === 'vote-wiki-b')).toMatchObject({ choice: 0 });
+    // The page standing on the public chain (client lead 2026-12-14), by name, so a reorder of the
+    // choices cannot move the vote unnoticed.
+    const vote = front.steps.find((s) => s.id === 'vote-wiki-b');
+    if (vote?.do !== 'vote') throw new Error('no vote-wiki-b');
+    const voted = files[vote.choice];
+    expect(voted?.do === 'file' ? voted.name : '').toBe('build-this-with-us.md');
   });
 
   it('leaves the rehearsal pack as its gas reference records it', () => {
