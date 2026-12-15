@@ -56,7 +56,9 @@ floor (4.5:1 text, 3:1 indicators) against every surface, in both sets.
 - **Storacha** (directory lists it under "OAuth 2"): the link to Humanode was not verified.
 - Faucet: **how much it gives, and whether it pays a native or an EVM address, is not stated**
   in the docs, so the guide covers both cases.
-- Testnet 5 currency symbol: sources disagree (eHMND vs HMND), so the guide gives no symbol.
+- Testnet 5 currency symbol: the guides (as revised by humanode-library-cleanup) say test HMND,
+  called eHMND on the EVM side, as the native-to-EVM swap page cited above says (HMND becomes
+  eHMND on the EVM side). An earlier version gave no symbol because sources seemed to disagree.
 - Biomapper's "under $1" fee, accuracy rates and bounty figure (about page): price and
   marketing claims, not used.
 - Testnet 5 biomapping cost: on-chain reads on 2026-12-08 (`BIOMAPPER-VOTE.md`, outside the
