@@ -1,7 +1,8 @@
 // A verified PDF drawn by pdf.js in a sealed page: the rules, free of Lit and the DOM so they run
 // in unit tests (docs/design/untrusted-previews.md, "PDF in the sealed viewer"). Today it serves
-// browsers with no PDF viewer of its own (most phones); which viewer a PDF gets is chosen in one
-// place, preview.ts pdfViewer(), and nothing here depends on that choice. The Preview renders what
+// browsers with no PDF viewer of their own, and every touch screen (phones and tablets, whatever
+// navigator.pdfViewerEnabled says); which viewer a PDF gets is chosen in one place, preview.ts
+// pdfViewer(), and nothing here depends on that choice. The Preview renders what
 // these decide (pdf-view.ts); the sealed page is apps/web/public/pdf.html, checked by
 // tools/build/pdf-frame.ts.
 //

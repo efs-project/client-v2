@@ -40,7 +40,7 @@ describe('where the PDF page is framed from', () => {
     // That policy no longer names 'self': the page's own address can't be framed there.
     expect(pdfPlace(undefined, { ...page, policy }).status).toBe('not-allowed');
   });
-  it('a policy that names neither: not-allowed (the no-viewer line), never a blank frame', () => {
+  it('a policy that names neither: not-allowed (the could-not-show line), never a blank frame', () => {
     expect(pdfPlace(undefined, { ...page, policy: 'frame-src blob:' }).status).toBe('not-allowed');
     expect(pdfPlace(undefined, { ...page, policy: "frame-src 'none'" }).status).toBe('not-allowed');
     // The page's own origin written out is refused, as for the player.

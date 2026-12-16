@@ -119,13 +119,20 @@ const extensionOf = (content: Content | undefined): string =>
 /**
  * Which viewer a verified PDF gets, chosen here and nowhere else: the browser's own ('native',
  * an unsandboxed frame of a blob: URL) where it shows a PDF inside a page
- * (`navigator.pdfViewerEnabled`, HTML), else the sealed pdf.js page ('sealed', pdf-view.ts): most
- * phones, a viewer turned off in settings, headless test browsers. A browser without a viewer
- * would download a blob: frame's PDF instead of showing it. The sealed viewer itself doesn't
- * depend on this choice, so it can serve desktops too later (with text and links of its own).
+ * (`navigator.pdfViewerEnabled`, HTML) and the main pointer is not coarse; else the sealed pdf.js
+ * page ('sealed', pdf-view.ts). A browser without a viewer would download a blob: frame's PDF
+ * instead of showing it. `pdfViewerEnabled` false was recorded for Chrome on Android only (also a
+ * viewer turned off in settings, headless test browsers); Safari on iOS likely reports true,
+ * since its PDF viewer serves a top-level page only, so a frame there would show no real viewer.
+ * So a touch screen (`(pointer: coarse)`, Media Queries 4) always gets the sealed page, whatever
+ * `pdfViewerEnabled` says; no user-agent check. The sealed viewer itself doesn't depend on this
+ * choice, so it can serve desktops too later (with text and links of its own).
  */
 export type PdfViewer = 'native' | 'sealed';
-const pdfViewer = (): PdfViewer => (navigator.pdfViewerEnabled === true ? 'native' : 'sealed');
+const pdfViewer = (): PdfViewer =>
+  navigator.pdfViewerEnabled === true && !matchMedia('(pointer: coarse)').matches
+    ? 'native'
+    : 'sealed';
 
 /** This page's own meta policy, which decides what it may frame (game-model.ts framedPlace). */
 const pagePolicy = (): string | undefined =>
@@ -572,7 +579,8 @@ export class EfsFilesPreview extends EfsElement {
    * (#mediaUrlFor). Not sandboxed: browsers turn their PDF viewers off in sandboxed frames, so the
    * viewer is the boundary, as when the saved copy is opened (docs/design/untrusted-previews.md).
    * The page's frame-src keeps the frame on blob: and the build's sealed pages. Otherwise the
-   * sealed pdf.js page (pdf-view.ts), which falls back to the no-viewer line when it can't draw.
+   * sealed pdf.js page (pdf-view.ts), which falls back to the could-not-show line when it can't
+   * draw.
    * "Save a copy" stays below either way.
    */
   #pdfView(verified: Uint8Array, file: OpenedFile, t: Translator['t']) {
@@ -585,7 +593,7 @@ export class EfsFilesPreview extends EfsElement {
       return this.#pdf.view(`${this.#canonical()}|${file.revision}`, verified, place, t);
     }
     const url = this.#mediaUrl.get();
-    if (!url) return html`<p class="efs-preview-pdf-none">${t('files.preview.pdfNoViewer')}</p>`;
+    if (!url) return html`<p class="efs-preview-pdf-none">${t('files.preview.mediaFailed')}</p>`;
     // "#view=FitH" (PDF open parameters): the page fills the frame's width, so its text is
     // readable in a narrow pane. Only the frame's address carries it: #mediaUrl stays the plain
     // blob: URL, which is the one revoked. A viewer that doesn't know the ending ignores it.

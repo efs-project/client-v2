@@ -8,7 +8,7 @@
 //   frame it made says it is ready, and takes back only the page count and "failed".
 // - pdf.js is fetched (pdf-sources.ts, imported here lazily) only when a frame asks for it.
 // - Anything that keeps it from drawing (no place in the page policy, pdf.js not loaded, a file
-//   pdf.js can't parse, a frame that never says ready) shows the Preview's no-viewer line instead;
+//   pdf.js can't parse, a frame that never says ready) shows the Preview's could-not-show line instead;
 //   "Save a copy" stays below either way.
 
 import type { OwnerScope } from '../../platform/scope.ts';
@@ -34,7 +34,7 @@ import {
 const READY_GRACE_MS = 2000;
 
 export class PdfFrameView {
-  /** The file (its link and revision) the frame couldn't draw: the no-viewer line instead. */
+  /** The file (its link and revision) the frame couldn't draw: the could-not-show line instead. */
   #failed = state<string | undefined>(undefined);
   /** The page count the frame read, for the file shown. */
   #count = state<{ readonly key: string; readonly count: number } | undefined>(undefined);
@@ -88,7 +88,7 @@ export class PdfFrameView {
     }
   }
 
-  /** pdf.js and the bytes, to the frame that said ready; failing that, the no-viewer line. */
+  /** pdf.js and the bytes, to the frame that said ready; failing that, the could-not-show line. */
   async #hand(
     frame: HTMLIFrameElement,
     win: Window,
@@ -127,12 +127,14 @@ export class PdfFrameView {
   }
 
   /**
-   * The sealed viewer for one file's verified bytes (`key`: its link and revision), or the
-   * Preview's no-viewer line when it can't draw them here.
+   * The sealed viewer for one file's verified bytes (`key`: its link and revision), or, when it
+   * can't draw them here, the Preview's line that this file couldn't be shown (pdf.js not loading,
+   * a damaged file, a password and a refused frame look alike from here; none means the browser
+   * has no viewer).
    */
   view(key: string, bytes: Uint8Array, place: PlayerPlace, t: Translator['t']) {
     if (place.status !== 'ready' || this.#failed.get() === key) {
-      return html`<p class="efs-preview-pdf-none">${t('files.preview.pdfNoViewer')}</p>`;
+      return html`<p class="efs-preview-pdf-none">${t('files.preview.mediaFailed')}</p>`;
     }
     const count = this.#count.get();
     const payload = { key, bytes, label: t('files.preview.pdfPages') };

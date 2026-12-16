@@ -5,7 +5,12 @@
 
 const LATIN1 = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
 
-export function makePdf(pages: number, link = 'https://elsewhere.example/from-pdf'): Uint8Array {
+export function makePdf(
+  pages: number,
+  link = 'https://elsewhere.example/from-pdf',
+  /** Extra small filled squares per page, so a page takes a while to draw. */
+  squares = 0,
+): Uint8Array {
   const objects: string[] = [];
   const add = (body: string) => {
     objects.push(body);
@@ -19,7 +24,9 @@ export function makePdf(pages: number, link = 'https://elsewhere.example/from-pd
   );
   const kids: number[] = [];
   for (let n = 1; n <= pages; n++) {
-    const text = `0 0 0 rg 20 60 160 120 re f BT /F1 18 Tf 20 30 Td (Page ${n}) Tj ET`;
+    let extra = '';
+    for (let i = 0; i < squares; i++) extra += ` ${(i * 7) % 190} ${(i * 13) % 190} 1 1 re f`;
+    const text = `0 0 0 rg 20 60 160 120 re f${extra} BT /F1 18 Tf 20 30 Td (Page ${n}) Tj ET`;
     const content = add(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
     kids.push(
       add(

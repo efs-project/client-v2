@@ -5,9 +5,9 @@
 // Preview moves on, nothing is framed for bytes that aren't a PDF or a file that declares another
 // type, and a PDF over the picture default waits for "Load it". The viewer is said to be there by
 // an init script (navigator.pdfViewerEnabled true) unless a case turns it off. A browser without
-// one gets the sealed pdf.js page (pdf-view.ts), which IS drawn headless: a sandboxed frame of
-// pdf.html, the page count, a drawn page; with pdf.js blocked, the no-viewer line and "Save a
-// copy". The sealed page's own rules (pixels, no network, lazy pages): pdf-frame.spec.ts.
+// one, or a touch screen whatever it reports, gets the sealed pdf.js page (pdf-view.ts), which IS
+// drawn headless: a sandboxed frame of pdf.html, the page count, a drawn page; with pdf.js
+// blocked, the could-not-show line and "Save a copy". The sealed page's own rules (pixels, no network, lazy pages): pdf-frame.spec.ts.
 //
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
@@ -40,7 +40,8 @@ const saveCopy = (page: Page) => preview(page).locator('wa-button', { hasText: '
 
 /**
  * Before the app loads: navigator.pdfViewerEnabled is true unless this tab's sessionStorage says
- * otherwise, and every blob: URL the page makes or revokes is recorded with its Blob's type.
+ * otherwise, `(pointer: coarse)` matches when it says so (a phone's touch screen), and every
+ * blob: URL the page makes or revokes is recorded with its Blob's type.
  */
 async function instrument(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -48,6 +49,12 @@ async function instrument(page: Page): Promise<void> {
       configurable: true,
       get: () => sessionStorage.getItem('efs-test-no-pdf-viewer') === null,
     });
+    const match = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) =>
+      sessionStorage.getItem('efs-test-coarse-pointer') !== null &&
+      query.replace(/\s/g, '') === '(pointer:coarse)'
+        ? match('all')
+        : match(query);
     const made: { url: string; type: string }[] = [];
     const revoked: string[] = [];
     // The Blobs themselves, by URL: the page's connect-src has no blob:, so a test can't fetch one.
@@ -147,8 +154,8 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
     await expect.poll(async () => (await blobs(page)).revoked).toContain(src);
     chain.step('Leave for the folder: the frame is gone and its URL revoked');
 
-    // A browser without an inline viewer, with pdf.js blocked: the no-viewer line and Save a copy,
-    // no frame of the browser's viewer and no PDF Blob.
+    // A browser without an inline viewer, with pdf.js blocked: the could-not-show line and Save a
+    // copy, no frame of the browser's viewer and no PDF Blob.
     const before = (await pdfBlobs(page)).length;
     const pdfjs: string[] = [];
     await page.route(/\/assets\/pdf\.(worker\.)?min-[\w-]+\.mjs$/, (route) => {
@@ -162,8 +169,10 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
       },
       `#/${objectLink(chain.ids.file as string)}`,
     );
+    // The sealed viewer's failure says only that the file couldn't be shown (pdf.js not loading,
+    // a damaged file and a password look alike from here), not that the browser has no viewer.
     await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveText(
-      "This browser doesn't show PDFs inside a page. Save a copy to open it.",
+      "This browser couldn't show or play this file. Save a copy to open it.",
     );
     await expect(frame(page)).toHaveCount(0);
     await expect(sealed(page)).toHaveCount(0);
@@ -211,6 +220,27 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
     await expect(saveCopy(page)).toBeVisible();
     expect((await pdfBlobs(page)).length).toBe(before);
     chain.step('Leave and open it again with pdf.js loading: the sealed viewer draws it');
+
+    // A touch screen whose browser says it has a viewer (as Safari on iOS likely does, for a
+    // top-level page only): still the sealed viewer, never a frame of a PDF Blob.
+    await page.evaluate(() => {
+      location.hash = '#/~efs/app/files/';
+    });
+    await expect(sealed(page)).toHaveCount(0);
+    await page.evaluate(
+      (link) => {
+        sessionStorage.removeItem('efs-test-no-pdf-viewer');
+        sessionStorage.setItem('efs-test-coarse-pointer', '1');
+        location.hash = link;
+      },
+      `#/${objectLink(chain.ids.file as string)}`,
+    );
+    expect(await page.evaluate(() => navigator.pdfViewerEnabled)).toBe(true);
+    await expect(sealed(page)).toHaveCount(1);
+    await expect(preview(page).locator('.efs-preview-pdf-count')).toHaveText(/^\s*1\W*page\s*$/);
+    await expect(frame(page)).toHaveCount(0);
+    expect((await pdfBlobs(page)).length).toBe(before);
+    chain.step('A touch screen that reports a viewer: the sealed viewer, no PDF Blob');
 
     // A phone's width: nothing scrolls sideways, the app or the frame. The narrow layout moves the
     // Preview (pane-host.ts), which loads its frame afresh: it is handed the file again and draws.

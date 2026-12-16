@@ -27,22 +27,49 @@ const LIB = asset(/^pdf\.min-[\w-]+\.mjs$/);
 const WORKER = asset(/^pdf\.worker\.min-[\w-]+\.mjs$/);
 const PAGES = 30;
 const PDF = makePdf(PAGES);
+/** The same, each page drawing 4,000 small squares besides: a draw spans many tasks. */
+const HEAVY = makePdf(PAGES, undefined, 4_000);
 
 /**
  * In the built app's page (its own policy): frames pdf.html with `sandbox` (null: none at all) and
  * hands it pdf.js and `bytes` when it says ready, as pdf-view.ts does. Messages back are kept in
  * window.__pdfSaid.
  */
-async function frame(page: Page, bytes: Uint8Array, sandbox: string | null = 'allow-scripts') {
+async function frame(
+  page: Page,
+  bytes: Uint8Array,
+  sandbox: string | null = 'allow-scripts',
+  instrument = false,
+) {
   await page.goto('./#/~efs/app/files/');
   await booted(page);
   await page.evaluate(
-    async ({ lib, worker, bytes, sandbox }) => {
+    async ({ lib, worker, bytes, sandbox, instrument }) => {
       const said: unknown[] = [];
       Object.defineProperty(window, '__pdfSaid', { value: said });
       const blob = async (url: string) =>
         new Blob([await (await fetch(url)).arrayBuffer()], { type: 'text/javascript' });
-      const sources = { lib: await blob(lib), worker: await blob(worker) };
+      // Instrumented (a test's own copy of pdf.js, never the app's): getPage for pages after the
+      // first waits for globalThis.__efsGate (a promise) when one is set, and each page's
+      // cleanup() is counted in globalThis.__efsCleanups, by page number.
+      const instrumented = async (url: string) => {
+        const text = await (await fetch(url)).text();
+        const at = text.lastIndexOf(',getDocument,');
+        if (at < 0) throw new Error('pdf.js export not found');
+        const wrapper =
+          '\nfunction __efsGetDocument(src){const task=getDocument(src);return{promise:task.promise.then(doc=>{' +
+          'const get=doc.getPage.bind(doc);doc.getPage=async n=>{const g=globalThis.__efsGate;' +
+          'const r=(globalThis.__efsGets??={});r[n]=(r[n]||0)+1;if(g&&n>1)await g;const p=await get(n);if(!p.__efs){p.__efs=1;' +
+          'const c=p.cleanup.bind(p);p.cleanup=(...a)=>{const k=(globalThis.__efsCleanups??={});' +
+          'k[n]=(k[n]||0)+1;return c(...a);};const d=p.render.bind(p);p.render=(...a)=>{' +
+          'const k=(globalThis.__efsRenders??={});k[n]=(k[n]||0)+1;return d(...a);};}return p;};return doc;})};}\n';
+        const code = `${text.slice(0, at)},__efsGetDocument as getDocument,${text.slice(at + 13)}${wrapper}`;
+        return new Blob([code], { type: 'text/javascript' });
+      };
+      const sources = {
+        lib: instrument ? await instrumented(lib) : await blob(lib),
+        worker: await blob(worker),
+      };
       const el = document.createElement('iframe');
       el.id = 'pdf';
       if (sandbox !== null) el.setAttribute('sandbox', sandbox);
@@ -64,7 +91,7 @@ async function frame(page: Page, bytes: Uint8Array, sandbox: string | null = 'al
       el.src = new URL('pdf.html', document.baseURI).href;
       document.body.prepend(el);
     },
-    { lib: LIB, worker: WORKER, bytes: [...bytes], sandbox },
+    { lib: LIB, worker: WORKER, bytes: [...bytes], sandbox, instrument },
   );
 }
 
@@ -233,4 +260,111 @@ test('opened as a top-level page, it takes no hand-off', async ({ page }) => {
   expect(
     await page.evaluate(() => document.getElementById('pages')?.getAttribute('aria-label')),
   ).toBeNull();
+});
+
+/** In the frame: page `n`'s top within the scrolling list, and a scroll there. */
+const scrollTo = (f: Frame, n: number | 'top') =>
+  f.evaluate(async (n) => {
+    const list = document.getElementById('pages') as HTMLElement;
+    const canvas = document.querySelector(`canvas[data-page="${n}"]`) as HTMLElement | null;
+    list.scrollTop = n === 'top' || !canvas ? 0 : canvas.offsetTop - list.offsetTop;
+    // Two frames: the observer has seen the move.
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) => setTimeout(r, 50));
+  }, n);
+
+const placeAtLeast = async (f: Frame, count: number) => {
+  for (let i = 0; i < 40; i++) {
+    const placed = await f.evaluate(() => document.querySelectorAll('canvas').length);
+    if (placed >= count) return;
+    await f.evaluate(() => {
+      const list = document.getElementById('pages') as HTMLElement;
+      list.scrollTop = list.scrollHeight;
+    });
+    await f.waitForTimeout(100);
+  }
+  throw new Error(`fewer than ${count} pages placed`);
+};
+
+const stateOf = (f: Frame, n: number) =>
+  f.evaluate(
+    (n) =>
+      (document.querySelector(`canvas[data-page="${n}"]`) as HTMLCanvasElement | null)?.dataset
+        .state ?? 'none',
+    n,
+  );
+
+test('a page that leaves and comes back while its first read is pending is drawn once, not failed', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  // Heavy pages: a draw takes long enough that a second one on the same canvas overlaps it.
+  await frame(page, HEAVY, 'allow-scripts', true);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  await placeAtLeast(f, 14);
+  await scrollTo(f, 'top');
+  await expect.poll(() => stateOf(f, 12)).toBe('none');
+  // Every read of a page after the first now waits at a gate: page 12 comes into view, leaves
+  // and comes back, all while its first read is pending; then both reads answer at once.
+  await f.evaluate(() => {
+    const g = globalThis as unknown as {
+      __efsGate: Promise<void>;
+      __efsOpen: () => void;
+      __efsGets: Record<string, number>;
+      __efsRenders: Record<string, number>;
+    };
+    g.__efsGets = {};
+    g.__efsRenders = {};
+    g.__efsGate = new Promise((open) => {
+      g.__efsOpen = open;
+    });
+  });
+  await scrollTo(f, 12);
+  await scrollTo(f, 'top');
+  await scrollTo(f, 12);
+  // Two reads of page 12 were in flight at the gate.
+  expect(
+    await f.evaluate(
+      () => (globalThis as unknown as { __efsGets: Record<string, number> }).__efsGets['12'],
+    ),
+  ).toBe(2);
+  await f.evaluate(() => (globalThis as unknown as { __efsOpen: () => void }).__efsOpen());
+  await expect.poll(() => stateOf(f, 12), { timeout: 10_000 }).toBe('drawn');
+  // And it stays drawn: no second draw lands on the same canvas afterwards.
+  await f.waitForTimeout(1500);
+  expect(await stateOf(f, 12)).toBe('drawn');
+  expect(
+    await f.evaluate(
+      () => (document.querySelector('canvas[data-page="12"]') as HTMLCanvasElement).width,
+    ),
+  ).toBeGreaterThan(0);
+  // One draw, by the read that is still current; the stale one stops.
+  expect(
+    await f.evaluate(
+      () => (globalThis as unknown as { __efsRenders: Record<string, number> }).__efsRenders['12'],
+    ),
+  ).toBe(1);
+});
+
+test('a page far from the view is cleared and its pdf.js page cleaned up (memory follows the view)', async ({
+  page,
+}) => {
+  await frame(page, PDF, 'allow-scripts', true);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  await expect.poll(() => stateOf(f, 1)).toBe('drawn');
+  await placeAtLeast(f, 14);
+  await scrollTo(f, 14);
+  await expect.poll(() => stateOf(f, 1)).toBe('none');
+  await expect
+    .poll(() =>
+      f.evaluate(
+        () =>
+          (globalThis as unknown as { __efsCleanups?: Record<string, number> }).__efsCleanups?.[
+            '1'
+          ] ?? 0,
+      ),
+    )
+    .toBeGreaterThan(0);
 });

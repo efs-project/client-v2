@@ -1434,7 +1434,6 @@
   "files.preview.mediaTooLarge": "This file is too large to preview here ({$size :number} bytes). Save a copy to open it.",
   "files.preview.mediaFailed": "This browser couldn't show or play this file. Save a copy to open it.",
   "files.preview.pdfFrame": "PDF viewer",
-  "files.preview.pdfNoViewer": "This browser doesn't show PDFs inside a page. Save a copy to open it.",
   "files.preview.pdfPages": "PDF pages",
   "files.preview.pdfPageCount": ".input {$count :number}\n.match $count\none {{{$count} page}}\n* {{{$count} pages}}",
   "files.link.privateHost": "That web address is on a private or local network: this app won't read it, and other readers couldn't either. Use a public address.",
