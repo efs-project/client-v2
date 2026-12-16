@@ -104,7 +104,8 @@ export function checkGraph(): GraphReport {
   const html = readFileSync(`${DIST}index.html`, 'utf8');
   const refs = htmlReferences(html);
 
-  // Every emitted script must be accounted for by provenance (or be the classic probe).
+  // Every emitted script must be accounted for by provenance (or be the classic probe). `.mjs`
+  // files are pdf.js's, which never run in this page: frame-scripts.ts accounts for each.
   for (const file of listFiles(DIST).filter((f) => f.endsWith('.js'))) {
     if (!chunks.has(file) && file !== 'boot-probe.js') errors.push(`unaccounted script ${file}`);
   }

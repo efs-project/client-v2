@@ -13,3 +13,8 @@ minimumReleaseAge: 1440
 # state adapter must share it, or Lit's watchers and ours see different graphs.
 overrides:
   signal-polyfill: 0.2.3
+
+# pdfjs-dist (the Preview's pdf.js frame, docs/design/untrusted-previews.md) lists @napi-rs/canvas
+# as optional, for drawing in Node. The browser frame never uses it: it is not installed.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

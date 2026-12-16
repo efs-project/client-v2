@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ebOOGeqOueiz3EX1CmngnO+lDf8/1DbuVXCCZ3xpl5k=' blob:; style-src 'sha256-3FxqiEZIEDNQ+qNHCOtal8btk3t9tKkROdbWP8zAwcc='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="referrer" content="no-referrer">
+<title>EFS PDF pages</title>
+<style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}canvas{display:block;flex:none;inline-size:100%;max-inline-size:1000px;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.end{flex:none;block-size:1px;inline-size:1px}</style>
+</head>
+<body>
+<main id="pages"></main>
+<script>
+// The EFS PDF page (docs/design/untrusted-previews.md, "PDF in the sealed viewer"). Where the browser has no
+// PDF viewer of its own, the app frames this page sandboxed with scripts alone (an opaque origin:
+// none of the app's storage, cookies or wallet permission) and hands it, once, pdf.js and one
+// file's VERIFIED bytes. pdf.js parses them here and draws each page onto a canvas: pixels only,
+// with no text or link layer, so nothing in the PDF is ever a live link. The policy above allows
+// this one script (by its hash) and modules from this page's own blob: URLs, and nothing else: no
+// network of any kind, no frames, no workers, no forms, no eval, no Trusted Types policy.
+//
+// pdf.js runs its parser on this page's thread (globalThis.pdfjsWorker, its "fake worker"): a
+// worker would need worker-src blob: here, and Chromium starts none from a blob: URL in an opaque
+// origin. Pages are drawn as they come near the view and cleared again once far from it, and are
+// placed a few at a time as the reader nears the end, so memory follows what is on screen, not how
+// many pages the file claims. The app shows every word around this frame; this page shows none.
+(() => {
+  'use strict';
+  // Only ever sandboxed and framed: an opaque origin and a parent. A meta policy can carry neither
+  // frame-ancestors nor sandbox, so this page checks for itself (as player.html does); opened any
+  // other way it does nothing at all: no listener, no ready, no pdf.js.
+  if (self.origin !== 'null' || window.parent === window) return;
+  // The largest canvas every engine draws, in pixels: iOS Safari's (4096 x 4096). A bigger canvas
+  // draws nothing there, without an error. A page is drawn at most this sharp, and pdf.js skips
+  // any one image larger than this (maxImageSize) rather than decode what no canvas could show: a
+  // PDF's sizes are its author's to choose. Not a limit on pages or on the file.
+  const MAX_PIXELS = 4096 * 4096;
+  // Pages placed per step as the end comes near: a step, not a cap. A file claims its own page
+  // count, so none is laid out ahead of the reader.
+  const STEP = 4;
+  const pages = document.getElementById('pages');
+  const say = (data) => parent.postMessage(data, '*');
+  let taken = false;
+  addEventListener('message', async (event) => {
+    // Exactly one hand-off, and only from the page that framed this one.
+    if (taken || event.source !== parent) return;
+    const data = event.data;
+    if (
+      data?.type !== 'efs-pdf' ||
+      !(data.lib instanceof Blob) ||
+      !(data.worker instanceof Blob) ||
+      !(data.bytes instanceof ArrayBuffer) ||
+      typeof data.label !== 'string'
+    )
+      return;
+    taken = true;
+    // The page list scrolls, so it takes focus: its keys scroll it (WCAG 2.1.1).
+    pages.setAttribute('aria-label', data.label);
+    pages.tabIndex = 0;
+    const load = async (blob) => {
+      const url = URL.createObjectURL(blob);
+      try {
+        return await import(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    let doc;
+    let first;
+    try {
+      const pdfjs = await load(data.lib);
+      globalThis.pdfjsWorker = await load(data.worker);
+      doc = await pdfjs.getDocument({
+        data: new Uint8Array(data.bytes),
+        // Nothing is fetched: no wasm decoders, standard-font files, CMaps or colour profiles.
+        useWasm: false,
+        useWorkerFetch: false,
+        enableXfa: false,
+        maxImageSize: MAX_PIXELS,
+        verbosity: 0,
+      }).promise;
+      first = (await doc.getPage(1)).getViewport({ scale: 1 });
+      if (!(first.width > 0 && first.height > 0)) throw new Error('empty page');
+    } catch {
+      say({ type: 'efs-pdf-failed' });
+      return;
+    }
+    say({ type: 'efs-pdf-pages', count: doc.numPages });
+    const shape = (v) => `${v.width} / ${v.height}`;
+    const tasks = new Map();
+    let drawn = false;
+    const show = async (canvas) => {
+      if (canvas.dataset.state) return;
+      canvas.dataset.state = 'drawing';
+      try {
+        const page = await doc.getPage(Number(canvas.dataset.page));
+        // Scrolled far away meanwhile.
+        if (canvas.dataset.state !== 'drawing') return;
+        const base = page.getViewport({ scale: 1 });
+        if (!(base.width > 0 && base.height > 0)) throw new Error('empty page');
+        const fit = ((canvas.clientWidth || pages.clientWidth || 800) * (devicePixelRatio || 1)) / base.width;
+        const viewport = page.getViewport({
+          scale: Math.min(fit, Math.sqrt(MAX_PIXELS / (base.width * base.height))),
+        });
+        canvas.style.aspectRatio = shape(base);
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const task = page.render({ canvas, viewport });
+        tasks.set(canvas, task);
+        await task.promise;
+        canvas.dataset.state = 'drawn';
+        if (!drawn) {
+          drawn = true;
+          say({ type: 'efs-pdf-drawn' });
+        }
+      } catch (error) {
+        if (error && error.name === 'RenderingCancelledException') return;
+        canvas.dataset.state = 'failed';
+        // The first page can't be drawn: the app says it can't show this PDF here.
+        if (canvas.dataset.page === '1' && !drawn) say({ type: 'efs-pdf-failed' });
+      } finally {
+        tasks.delete(canvas);
+      }
+    };
+    const hide = (canvas) => {
+      if (canvas.dataset.state === 'failed') return;
+      tasks.get(canvas)?.cancel();
+      delete canvas.dataset.state;
+      // Frees the bitmap; the aspect ratio keeps its place in the layout.
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+    const end = document.createElement('div');
+    end.className = 'end';
+    pages.append(end);
+    let placed = 0;
+    // The scroller as the root: in a cross-origin frame the margin is ignored for the implicit one.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.target === end) {
+            if (entry.isIntersecting) place();
+          } else if (entry.isIntersecting) show(entry.target);
+          else hide(entry.target);
+        }
+      },
+      { root: pages, rootMargin: '200% 0px' },
+    );
+    const place = () => {
+      const upTo = Math.min(doc.numPages, placed + STEP);
+      while (placed < upTo) {
+        placed += 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = 0;
+        canvas.height = 0;
+        canvas.dataset.page = String(placed);
+        canvas.style.aspectRatio = shape(first);
+        end.before(canvas);
+        observer.observe(canvas);
+      }
+      observer.unobserve(end);
+      if (placed >= doc.numPages) end.remove();
+      // Observed afresh, so an end still near the view after this step places the next one.
+      else observer.observe(end);
+    };
+    observer.observe(end);
+  });
+  say({ type: 'efs-pdf-ready' });
+})();
+</script>
+</body>
+</html>

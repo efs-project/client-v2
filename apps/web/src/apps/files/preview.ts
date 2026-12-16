@@ -58,6 +58,8 @@ import { readerNotice } from './notice.ts';
 import { type ObjectKind, type ObjectKindState, readerOf, readLens } from './object-kind.ts';
 import { flagsAt, scopeOf } from './out-of-the-way.ts';
 import { reasonState } from './out-of-the-way-view.ts';
+import { pdfPlace } from './pdf-model.ts';
+import { PdfFrameView } from './pdf-view.ts';
 import {
   type Content,
   gateKey,
@@ -115,11 +117,20 @@ const extensionOf = (content: Content | undefined): string =>
         : 'bin';
 
 /**
- * Whether this browser shows a PDF inside a page (`navigator.pdfViewerEnabled`, HTML): false on
- * most phones, where a viewer is turned off in settings, and in headless test browsers. Where it
- * is false no frame is made, since such a browser would download the PDF instead of showing it.
+ * Which viewer a verified PDF gets, chosen here and nowhere else: the browser's own ('native',
+ * an unsandboxed frame of a blob: URL) where it shows a PDF inside a page
+ * (`navigator.pdfViewerEnabled`, HTML), else the sealed pdf.js page ('sealed', pdf-view.ts): most
+ * phones, a viewer turned off in settings, headless test browsers. A browser without a viewer
+ * would download a blob: frame's PDF instead of showing it. The sealed viewer itself doesn't
+ * depend on this choice, so it can serve desktops too later (with text and links of its own).
  */
-const pdfInline = (): boolean => navigator.pdfViewerEnabled === true;
+export type PdfViewer = 'native' | 'sealed';
+const pdfViewer = (): PdfViewer => (navigator.pdfViewerEnabled === true ? 'native' : 'sealed');
+
+/** This page's own meta policy, which decides what it may frame (game-model.ts framedPlace). */
+const pagePolicy = (): string | undefined =>
+  document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ??
+  undefined;
 
 /** "files.example.org" from "https://files.example.org": what the person recognizes. */
 const hostOf = (origin: string): string => {
@@ -234,6 +245,8 @@ export class EfsFilesPreview extends EfsElement {
   #source = state<string | undefined>(undefined);
   /** An HTML game in the file shown: its chrome, frame and stops (game-view.ts). */
   #game = new GamePlayerView();
+  /** A verified PDF drawn by pdf.js, where the browser has no viewer of its own (pdf-view.ts). */
+  #pdf = new PdfFrameView();
   /** The last verified bytes read as a game, so a re-render doesn't decode them again. */
   #gameRead: { readonly bytes: Uint8Array; readonly read: GameRead } | undefined;
   /** The last markdown parsed, so a re-render doesn't parse the same text again. */
@@ -311,6 +324,7 @@ export class EfsFilesPreview extends EfsElement {
     this.#scope = scope;
     scope.signal.addEventListener('abort', () => this.#catchUp.reset());
     this.#game.start(scope);
+    this.#pdf.start(scope);
     // Focus can be handed to the pane itself (after a new file is sent, before it opens).
     if (!this.hasAttribute('tabindex')) this.tabIndex = -1;
     // The Wiki's "Edit README" (FolderNav.editOnOpen): the editor opens once the link's own
@@ -452,6 +466,7 @@ export class EfsFilesPreview extends EfsElement {
     this.#run = undefined;
     // A game shown before starts by its own rule again (or is gone, for another file).
     this.#game.reset();
+    this.#pdf.reset();
     // Any new read replaces a wait for a catch-up. Only this pane's own re-read counts as the one
     // it may make by itself; anything else (Try again, a save's refresh, Show my version) starts over.
     this.#catchUp.reading();
@@ -534,9 +549,9 @@ export class EfsFilesPreview extends EfsElement {
     const pdf = pdfSource(s);
     if (pdf) {
       // A Blob of the verified bytes typed application/pdf by us, whatever the file declared, so
-      // the frame can only ever hand them to the PDF viewer, never parse them as HTML. Only where
-      // the browser has a viewer (pdfInline).
-      if (!pdfInline()) return undefined;
+      // the frame can only ever hand them to the PDF viewer, never parse them as HTML. Only for
+      // the browser's own viewer (pdfViewer).
+      if (pdfViewer() !== 'native') return undefined;
       const url = URL.createObjectURL(new Blob([pdf as BlobPart], { type: PDF_MIME }));
       run.defer(() => URL.revokeObjectURL(url));
       return url;
@@ -553,13 +568,22 @@ export class EfsFilesPreview extends EfsElement {
   }
 
   /**
-   * A verified PDF in the browser's own viewer: a frame of its blob: URL (#mediaUrlFor). Not
-   * sandboxed: browsers turn their PDF viewers off in sandboxed frames, so the viewer is the
-   * boundary, as when the saved copy is opened (docs/design/untrusted-previews.md). The page's
-   * frame-src keeps the frame on blob: (and a configured game player's origin). Where the browser
-   * shows no PDF inside a page, it says so; "Save a copy" stays below either way.
+   * A verified PDF, in the viewer pdfViewer() chose. The browser's own: a frame of its blob: URL
+   * (#mediaUrlFor). Not sandboxed: browsers turn their PDF viewers off in sandboxed frames, so the
+   * viewer is the boundary, as when the saved copy is opened (docs/design/untrusted-previews.md).
+   * The page's frame-src keeps the frame on blob: and the build's sealed pages. Otherwise the
+   * sealed pdf.js page (pdf-view.ts), which falls back to the no-viewer line when it can't draw.
+   * "Save a copy" stays below either way.
    */
-  #pdfView(t: Translator['t']) {
+  #pdfView(verified: Uint8Array, file: OpenedFile, t: Translator['t']) {
+    if (pdfViewer() === 'sealed') {
+      const place = pdfPlace(this.host.playerOrigin?.get(), {
+        origin: location.origin,
+        baseUri: document.baseURI,
+        policy: pagePolicy(),
+      });
+      return this.#pdf.view(`${this.#canonical()}|${file.revision}`, verified, place, t);
+    }
     const url = this.#mediaUrl.get();
     if (!url) return html`<p class="efs-preview-pdf-none">${t('files.preview.pdfNoViewer')}</p>`;
     // "#view=FitH" (PDF open parameters): the page fills the frame's width, so its text is
@@ -1063,10 +1087,7 @@ export class EfsFilesPreview extends EfsElement {
     const place = playerPlace(this.host.playerOrigin?.get(), {
       origin: location.origin,
       baseUri: document.baseURI,
-      policy:
-        document
-          .querySelector('meta[http-equiv="Content-Security-Policy"]')
-          ?.getAttribute('content') ?? undefined,
+      policy: pagePolicy(),
     });
     return this.#game.view(
       {
@@ -1598,7 +1619,7 @@ export class EfsFilesPreview extends EfsElement {
                       : content?.kind === 'media'
                         ? this.#mediaView(content, verified.length, t)
                         : content?.kind === 'pdf'
-                          ? this.#pdfView(t)
+                          ? this.#pdfView(verified, open.file, t)
                           : content?.kind === 'mismatch'
                             ? html`<p class="efs-preview-mismatch">
                                 ${tRich(t, 'files.preview.mismatch', { declared: labelParts(content.declared) })}

@@ -48,11 +48,13 @@ app page (its origin, CSP frame-src 'self' blob: or <player origin> blob:)
 With none set, or a page policy whose frame-src doesn't allow it, the Preview says why and nothing
 runs.
 
-**The bake changes `index.html`'s bytes.** The shipped app has `frame-src blob:` (for a verified
-PDF: `untrusted-previews.md`); `pnpm site:bake` and `serve:network` rewrite exactly that directive
-to `frame-src 'self' blob:` or `frame-src <origin> blob:` (`tools/serve/player-frame.ts`). The baked `index.html` therefore differs from the build's: a check
-of the published bytes against the build must expect that one file, and that one directive, to
-differ.
+**The bake may change `index.html`'s bytes.** The shipped app has `frame-src 'self' blob:` (its
+sealed PDF page at its own address, and a verified PDF's `blob:` URL: `untrusted-previews.md`),
+which is already what a `"self"` player needs: that bake leaves the page as built. For a player on
+another origin, `pnpm site:bake` and `serve:network` rewrite exactly that directive to
+`frame-src <origin> blob:` (`tools/serve/player-frame.ts`), and the PDF page is framed from that
+origin too. That baked `index.html` therefore differs from the build's: a check of the published
+bytes against the build must expect that one file, and that one directive, to differ.
 
 **The player page's own policy** (meta):
 `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline';

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { DIST, EVIDENCE, packageDirOf, packageOf, ROOT } from './paths.ts';
+import { DIST, EVIDENCE, packageDirOf, packageOf, ROOT, WEB } from './paths.ts';
 import type { Provenance } from './provenance.ts';
 
 const ALLOWED = new Set([
@@ -25,6 +25,14 @@ const ASSET_PACKAGES = [
     name: '@fortawesome/fontawesome-free',
     license: '(CC-BY-4.0 AND OFL-1.1 AND MIT)',
     ships: 'icon SVGs in icons/efs-icons.svg (tools/build/icons.ts), under CC BY 4.0',
+    from: 'tools',
+  },
+  {
+    name: 'pdfjs-dist',
+    license: 'Apache-2.0',
+    ships:
+      'build/pdf.min.mjs and build/pdf.worker.min.mjs, unchanged, as assets/*.mjs, run only in the sealed PDF page (tools/build/frame-scripts.ts)',
+    from: 'web',
   },
 ] as const;
 
@@ -85,6 +93,7 @@ function checkFirstPartyAssets(): string[] {
 }
 
 const fromTools = createRequire(`${ROOT}tools/package.json`);
+const fromWeb = createRequire(`${WEB}package.json`);
 
 export function writeLicenses(): string[] {
   const errors: string[] = checkFirstPartyAssets();
@@ -128,7 +137,7 @@ export function writeLicenses(): string[] {
     );
   }
   for (const asset of ASSET_PACKAGES) {
-    const dir = `${dirname(fromTools.resolve(`${asset.name}/package.json`))}/`;
+    const dir = `${dirname((asset.from === 'web' ? fromWeb : fromTools).resolve(`${asset.name}/package.json`))}/`;
     const meta = JSON.parse(readFileSync(`${dir}package.json`, 'utf8')) as {
       version: string;
       license?: string;

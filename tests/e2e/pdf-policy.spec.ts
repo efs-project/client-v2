@@ -1,7 +1,8 @@
 // The page policy's frames (docs/design/untrusted-previews.md, docs/design/game-player.md): the
-// build frames only blob: (a verified PDF in the browser's own viewer); a site with a game player
-// adds that one origin in front of blob: (tools/serve/player-frame.ts, what site:bake and
-// serve:network write). No chain: the frames are made in the page itself, so these need no
+// build frames its own sealed pages ('self': pdf.html, always sandboxed with an opaque origin) and
+// blob: (a verified PDF in the browser's own viewer); a site whose game player is "self" keeps
+// exactly that; a site whose player is another origin names it in place of 'self'
+// (tools/serve/player-frame.ts, what site:bake and serve:network write). No chain: the frames are made in the page itself, so these need no
 // transcripts and run in every browser.
 //
 // Checked in each of the three cases: which frame sources load and which the policy blocks, and
@@ -93,24 +94,26 @@ async function framed(page: Page, kinds: readonly string[]): Promise<Record<stri
 
 const KINDS = ['blob', 'self', 'player', 'elsewhere', 'data'] as const;
 
-test("the build: frame-src blob: only, object-src 'none'; a frame loads blob: and nothing else", async ({
+test("the build: frame-src 'self' blob:, object-src 'none'; a frame loads its own address and blob:, nothing else", async ({
   page,
 }) => {
   await open(page);
   const d = await directives(page);
-  expect(d.get('frame-src')).toBe('blob:');
+  expect(d.get('frame-src')).toBe("'self' blob:");
   expect(d.get('object-src')).toBe("'none'");
   expect(d.has('child-src')).toBe(false);
   expect(await framed(page, KINDS)).toEqual({
     blob: true,
-    self: false,
+    self: true,
     player: false,
     elsewhere: false,
     data: false,
   });
 });
 
-test("a site whose player is its own address: frame-src 'self' blob:", async ({ page }) => {
+test("a site whose player is its own address: frame-src 'self' blob:, the build's own", async ({
+  page,
+}) => {
   await open(page, 'self');
   const d = await directives(page);
   expect(d.get('frame-src')).toBe("'self' blob:");
@@ -124,7 +127,9 @@ test("a site whose player is its own address: frame-src 'self' blob:", async ({ 
   });
 });
 
-test('a site whose player is another origin: frame-src <that origin> blob:', async ({ page }) => {
+test("a site whose player is another origin: frame-src <that origin> blob:, in place of 'self'", async ({
+  page,
+}) => {
   await open(page, PLAYER);
   const d = await directives(page);
   expect(d.get('frame-src')).toBe(`${PLAYER} blob:`);

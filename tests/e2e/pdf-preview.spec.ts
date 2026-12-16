@@ -1,11 +1,13 @@
-// A verified PDF in the Preview, in the browser's own viewer (docs/design/untrusted-previews.md).
-// Headless Chromium and Firefox have no PDF viewer (navigator.pdfViewerEnabled is false) and
+// A verified PDF in the Preview (docs/design/untrusted-previews.md). In the browser's own viewer:
+// headless Chromium and Firefox have no PDF viewer (navigator.pdfViewerEnabled is false) and
 // headless WebKit draws nothing, so these pin the RULES, not the drawing: the frame gets a blob:
 // URL of a Blob typed application/pdf holding exactly the verified bytes, it is revoked when the
 // Preview moves on, nothing is framed for bytes that aren't a PDF or a file that declares another
-// type, a PDF over the picture default waits for "Load it", and a browser without a viewer gets a
-// line and "Save a copy" instead of a frame. The viewer is said to be there by an init script
-// (navigator.pdfViewerEnabled true) unless a case turns it off.
+// type, and a PDF over the picture default waits for "Load it". The viewer is said to be there by
+// an init script (navigator.pdfViewerEnabled true) unless a case turns it off. A browser without
+// one gets the sealed pdf.js page (pdf-view.ts), which IS drawn headless: a sandboxed frame of
+// pdf.html, the page count, a drawn page; with pdf.js blocked, the no-viewer line and "Save a
+// copy". The sealed page's own rules (pixels, no network, lazy pages): pdf-frame.spec.ts.
 //
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
@@ -29,7 +31,11 @@ const PDF = utf8(
   '%PDF-1.4\n%âãÏÓ\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
 );
 
-const frame = (page: Page) => preview(page).locator('iframe.efs-preview-pdf');
+/** The browser's own viewer: a frame of a blob: URL. */
+const frame = (page: Page) =>
+  preview(page).locator('iframe.efs-preview-pdf:not(.efs-preview-pdf-sealed)');
+/** The sealed pdf.js viewer: a frame of pdf.html. */
+const sealed = (page: Page) => preview(page).locator('iframe.efs-preview-pdf-sealed');
 const saveCopy = (page: Page) => preview(page).locator('wa-button', { hasText: 'Save a copy' });
 
 /**
@@ -106,7 +112,7 @@ async function openWith(
   chain.step('Open the readme by object link: pin, openFile, readBytes');
 }
 
-test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly its bytes, revoked when the Preview moves on; no viewer, no frame', async ({
+test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly its bytes, revoked when the Preview moves on; no viewer: the sealed pdf.js viewer, or the line when pdf.js is blocked', async ({
   page,
 }) => {
   const chain = await testChain(
@@ -141,8 +147,14 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
     await expect.poll(async () => (await blobs(page)).revoked).toContain(src);
     chain.step('Leave for the folder: the frame is gone and its URL revoked');
 
-    // A browser without an inline viewer: a line and Save a copy, no frame and no PDF Blob.
+    // A browser without an inline viewer, with pdf.js blocked: the no-viewer line and Save a copy,
+    // no frame of the browser's viewer and no PDF Blob.
     const before = (await pdfBlobs(page)).length;
+    const pdfjs: string[] = [];
+    await page.route(/\/assets\/pdf\.(worker\.)?min-[\w-]+\.mjs$/, (route) => {
+      pdfjs.push(route.request().url());
+      return route.abort();
+    });
     await page.evaluate(
       (link) => {
         sessionStorage.setItem('efs-test-no-pdf-viewer', '1');
@@ -154,9 +166,78 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
       "This browser doesn't show PDFs inside a page. Save a copy to open it.",
     );
     await expect(frame(page)).toHaveCount(0);
+    await expect(sealed(page)).toHaveCount(0);
+    await expect(saveCopy(page)).toBeVisible();
+    expect(pdfjs.length).toBeGreaterThan(0);
+    expect((await pdfBlobs(page)).length).toBe(before);
+    chain.step(
+      'Open it again in a browser with no PDF viewer, pdf.js blocked: the line, Save a copy',
+    );
+
+    // pdf.js loads again: the sealed viewer, a frame of pdf.html sandboxed with scripts alone,
+    // draws it; still no PDF Blob or frame of the browser's viewer.
+    await page.unroute(/\/assets\/pdf\.(worker\.)?min-[\w-]+\.mjs$/);
+    await page.evaluate(() => {
+      location.hash = '#/~efs/app/files/';
+    });
+    await expect(sealed(page)).toHaveCount(0);
+    await page.evaluate(
+      (link) => {
+        location.hash = link;
+      },
+      `#/${objectLink(chain.ids.file as string)}`,
+    );
+    await expect(sealed(page)).toHaveCount(1);
+    await expect(sealed(page)).toHaveAttribute('sandbox', 'allow-scripts');
+    await expect(sealed(page)).toHaveAttribute('title', 'PDF viewer');
+    await expect(sealed(page)).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(await sealed(page).getAttribute('src')).toMatch(
+      /^http:\/\/127\.0\.0\.1:\d+\/.*pdf\.html$/,
+    );
+    await expect(preview(page).locator('.efs-preview-pdf-count')).toHaveText(/^\s*1\W*page\s*$/);
+    const inside = page.frames().find((f) => f.url().endsWith('/pdf.html'));
+    expect(await inside?.evaluate(() => self.origin)).toBe('null');
+    await expect
+      .poll(() =>
+        inside?.evaluate(
+          () =>
+            (document.querySelector('canvas[data-page="1"]') as HTMLCanvasElement | null)?.width ??
+            0,
+        ),
+      )
+      .toBeGreaterThan(0);
+    await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveCount(0);
+    await expect(frame(page)).toHaveCount(0);
     await expect(saveCopy(page)).toBeVisible();
     expect((await pdfBlobs(page)).length).toBe(before);
-    chain.step('Open it again in a browser with no PDF viewer: no frame, Save a copy');
+    chain.step('Leave and open it again with pdf.js loading: the sealed viewer draws it');
+
+    // A phone's width: nothing scrolls sideways, the app or the frame. The narrow layout moves the
+    // Preview (pane-host.ts), which loads its frame afresh: it is handed the file again and draws.
+    await page.setViewportSize({ width: 375, height: 740 });
+    await expect(sealed(page)).toBeVisible();
+    const drawnWidth = async () => {
+      const f = page.frames().find((x) => x.url().endsWith('/pdf.html'));
+      try {
+        return (
+          (await f?.evaluate(() => {
+            const list = document.getElementById('pages') as HTMLElement;
+            const first = document.querySelector(
+              'canvas[data-page="1"]',
+            ) as HTMLCanvasElement | null;
+            return (first?.width ?? 0) > 0 ? list.scrollWidth - list.clientWidth : -1;
+          })) ?? -1
+        );
+      } catch {
+        return -1; // detached while the layout moved it
+      }
+    };
+    await expect.poll(drawnWidth).toBe(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
   } finally {
     await chain.finish();
   }

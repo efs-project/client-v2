@@ -143,7 +143,7 @@ export interface SiteOptions {
    * `stableOrigin`, the bare origin the app is meant to run from; `isolatedCopy`, a writable copy
    * on its own origin, which a read-only copy (a shared gateway) points to for saving;
    * `playerOrigin`, another name for this site that the HTML game player is framed from (the page's
-   * frame-src then names it: player-frame.ts), or `self`: the page's own origin, chosen by name,
+   * frame-src then names it in place of 'self': player-frame.ts), or `self`: the page's own origin, chosen by name,
    * for a host that refuses framing from any other name (the public gateway). Each is written only when given; the client checks
    * all three.
    */
@@ -483,7 +483,7 @@ async function main(): Promise<void> {
     prefix: values.prefix,
     port: Number(values.port),
     host: values.host,
-    // With a player origin, the build's index.html with that origin in frame-src.
+    // With a player on another origin, the build's index.html with that origin in frame-src.
     overlay: playerOverlay(readFileSync(join(values.dir, 'index.html'), 'utf8'), files),
   });
   console.log(JSON.stringify({ event: 'listening', url, network: label, chainId }));

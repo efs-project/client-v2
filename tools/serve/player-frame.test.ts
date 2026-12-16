@@ -6,9 +6,9 @@ const page = (policy: string) =>
   `<!doctype html><head><meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="${policy}" /></head>`;
 
 describe('the game player in the page policy', () => {
-  it("the build's policy frames only blob: (a verified PDF), and says so once", () => {
+  it("the build's policy frames only its own sealed pages ('self') and blob: (a verified PDF), and says so once", () => {
     const directives = CSP.split(';').map((d) => d.trim());
-    expect(FRAME_BASE).toBe('frame-src blob:');
+    expect(FRAME_BASE).toBe("frame-src 'self' blob:");
     expect(directives.filter((d) => d.startsWith('frame-src'))).toEqual([FRAME_BASE]);
     // The PDF frame needs no other directive loosened.
     expect(directives).toContain("object-src 'none'");
@@ -18,25 +18,25 @@ describe('the game player in the page policy', () => {
     ]);
   });
 
-  it('names the player origin in front of blob:, and changes nothing else', () => {
+  it("names the player origin in place of 'self', and changes nothing else", () => {
     const before = page(CSP);
     const after = withPlayerFrameSrc(before, 'http://localhost:41873');
     expect(after).toBe(page(CSP.replace(FRAME_BASE, 'frame-src http://localhost:41873 blob:')));
-    expect(after.length - before.length).toBe('http://localhost:41873 '.length);
+    expect(after).not.toContain("frame-src 'self'");
+    expect(after.length - before.length).toBe('http://localhost:41873'.length - "'self'".length);
   });
 
-  it('names \'self\' for the player origin "self", keeping blob:', () => {
+  it('leaves the page unchanged for the player origin "self": the build already names \'self\'', () => {
     const before = page(CSP);
-    const html = withPlayerFrameSrc(before, 'self');
-    expect(html).toBe(page(CSP.replace(FRAME_BASE, "frame-src 'self' blob:")));
-    expect(html).not.toContain(`${FRAME_BASE};`);
+    expect(withPlayerFrameSrc(before, 'self')).toBe(before);
+    expect(before).toContain("frame-src 'self' blob:;");
   });
   it('refuses a page it cannot change exactly, and an origin with a path', () => {
     expect(() => withPlayerFrameSrc('<html></html>', 'https://play.example')).toThrow(
       /single meta/,
     );
     expect(() => withPlayerFrameSrc(page("default-src 'self'"), 'https://play.example')).toThrow(
-      /frame-src blob:/,
+      /frame-src 'self' blob:/,
     );
     expect(() =>
       withPlayerFrameSrc(page(`${FRAME_BASE}; frame-src 'self'`), 'https://play.example'),

@@ -1,0 +1,31 @@
+// pdf.js's two files, fetched from this build's own address only when a PDF is drawn by pdf.js
+// (pdf-view.ts imports this module lazily, so nothing here is in the startup set and a browser
+// with its own PDF viewer never fetches them). Shipped unchanged from the pinned pdfjs-dist as
+// hashed assets (tools/build/frame-scripts.ts checks every byte against the package); they never
+// run here: pdf.html, sealed and opaque, imports them from Blobs it is handed
+// (docs/design/untrusted-previews.md).
+
+import libUrl from 'pdfjs-dist/build/pdf.min.mjs?url';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { PdfjsSources } from './pdf-model.ts';
+
+let loading: Promise<PdfjsSources> | undefined;
+
+const script = async (url: string): Promise<Blob> => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`pdf.js not loaded (${response.status})`);
+  // Typed as a script by us, whatever the host said: pdf.html imports it as a module.
+  return new Blob([await response.arrayBuffer()], { type: 'text/javascript' });
+};
+
+/** pdf.js as Blobs, fetched once per page; a failure is forgotten so the next PDF tries again. */
+export function pdfjsSources(): Promise<PdfjsSources> {
+  loading ??= Promise.all([script(libUrl), script(workerUrl)]).then(
+    ([lib, worker]) => ({ lib, worker }),
+    (error: unknown) => {
+      loading = undefined;
+      throw error;
+    },
+  );
+  return loading;
+}

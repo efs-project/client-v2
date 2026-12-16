@@ -1,17 +1,24 @@
-// The one change a site makes to the built page's security policy: with an HTML game player
-// configured (efs.config.json delivery.playerOrigin), the meta policy's `frame-src blob:` becomes
-// `frame-src <that origin> blob:`, so the page may frame the player from there and no other origin
-// (blob: stays, for the Preview's PDF frame: docs/design/untrusted-previews.md).
+// The one change a site makes to the built page's security policy: with an HTML game player on
+// another origin (efs.config.json delivery.playerOrigin), the meta policy's
+// `frame-src 'self' blob:` becomes `frame-src <that origin> blob:`, so the page may frame the
+// build's sealed pages (the player, and the PDF page: apps/files/pdf-model.ts) from there and from
+// no other origin, its own included. With "self" the build's directive already says so, and the
+// page is unchanged. blob: stays, for the Preview's PDF in the browser's own viewer
+// (docs/design/untrusted-previews.md).
 // site:bake writes the changed index.html into its folder; serve:network serves it from memory.
 // Every other byte of the build is unchanged (docs/design/game-player.md).
 
 import { PLAYER_SELF, readConfig } from '../../apps/web/src/platform/settings/model.ts';
 
-/** The directive the build ships (apps/web/vite.config.ts CSP): a verified PDF's blob: URL only. */
-export const FRAME_BASE = 'frame-src blob:';
+/**
+ * The directive the build ships (apps/web/vite.config.ts CSP): the sealed pages at the page's own
+ * address ('self': pdf.html, and player.html where "self" is configured), always sandboxed with an
+ * opaque origin; and a verified PDF's blob: URL.
+ */
+export const FRAME_BASE = "frame-src 'self' blob:";
 
 /**
- * `html` with its meta policy's `frame-src blob:` naming `origin` too, in front of blob: (`'self'` for "self"). Throws unless the page
+ * `html` with its meta policy's `frame-src 'self' blob:` naming `origin` in place of 'self' (for "self", unchanged). Throws unless the page
  * has exactly one meta policy holding that directive exactly once, and `origin` is a bare origin.
  */
 export function withPlayerFrameSrc(html: string, origin: string): string {
@@ -26,6 +33,7 @@ export function withPlayerFrameSrc(html: string, origin: string): string {
     throw new Error(`index.html's policy has no single ${FRAME_BASE} to name the player in`);
   if (directives.filter((d) => d.startsWith('frame-src')).length !== 1)
     throw new Error("index.html's policy has more than one frame-src");
+  if (source === "'self'") return html;
   const next = policy.replace(FRAME_BASE, () => `frame-src ${source} blob:`);
   return html.replace(policy, () => next);
 }

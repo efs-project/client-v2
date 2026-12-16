@@ -49,6 +49,19 @@ export function playerPlace(
   configured: string | undefined,
   page: { readonly origin: string; readonly baseUri: string; readonly policy?: string | undefined },
 ): PlayerPlace {
+  return framedPlace(configured, page, PLAYER_FILE);
+}
+
+/**
+ * Where one of the build's sealed pages (`file`, beside index.html: the player, or the PDF page)
+ * is framed from: the configured origin with this page's own path, or for "self" this page's own
+ * address. The rules are playerPlace's; only the file differs.
+ */
+export function framedPlace(
+  configured: string | undefined,
+  page: { readonly origin: string; readonly baseUri: string; readonly policy?: string | undefined },
+  file: string,
+): PlayerPlace {
   if (configured === undefined) return { status: 'none' };
   // "self" is chosen by name; an origin that is the page's own is a mistake, refused.
   const self = configured === PLAYER_SELF;
@@ -61,7 +74,7 @@ export function playerPlace(
       .find(([name]) => name === 'frame-src');
     if (!frameSrc?.slice(1).includes(source)) return { status: 'not-allowed', origin: configured };
   }
-  const url = new URL(PLAYER_FILE, page.baseUri);
+  const url = new URL(file, page.baseUri);
   // Self: by the page's own path, under whatever name or gateway path the site was opened on.
   return self
     ? { status: 'ready', origin: page.origin, url: url.href }

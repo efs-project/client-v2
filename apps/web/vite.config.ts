@@ -48,13 +48,16 @@ export const CSP = [
   "font-src 'self'",
   `connect-src ${CONNECT_SRC.join(' ')}`,
   "worker-src 'self'",
-  // blob: only for a verified PDF in the browser's own viewer: the Preview frames a blob: URL of
-  // a Blob typed application/pdf that it builds from VERIFIED bytes, and revokes it when the read
-  // is replaced (docs/design/untrusted-previews.md). A site with an HTML game player
-  // (efs.config.json delivery.playerOrigin) names that one origin in front of blob: too:
-  // site:bake and serve:network rewrite this exact directive (tools/serve/player-frame.ts;
-  // docs/design/game-player.md).
-  'frame-src blob:',
+  // 'self' only for the build's sealed pages, always framed sandboxed without allow-same-origin
+  // (an opaque origin, never this one's): pdf.html, where the browser has no PDF viewer of its
+  // own (apps/files/pdf-model.ts), and player.html on a site whose player is "self". blob: only
+  // for a verified PDF in the browser's own viewer: the Preview frames a blob: URL of a Blob typed
+  // application/pdf that it builds from VERIFIED bytes, and revokes it when the read is replaced
+  // (docs/design/untrusted-previews.md). A site whose HTML game player is on another origin
+  // (efs.config.json delivery.playerOrigin) names that one origin in place of 'self', and the
+  // sealed pages are framed from there: site:bake and serve:network rewrite this exact directive
+  // (tools/serve/player-frame.ts; docs/design/game-player.md).
+  "frame-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

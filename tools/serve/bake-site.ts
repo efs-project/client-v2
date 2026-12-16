@@ -5,8 +5,8 @@
 // stored on IPFS, Arweave or Swarm is opened, the client's default public gateways (listed by name
 // in Settings, where a reader can change or remove them). Its shipped bytes
 // are the reproducible build's, unchanged, less the local dev wallet's lazy chunk (DEV_ONLY); only
-// the two data files are added, and, when a game player origin is given, index.html's frame-src
-// names it.
+// the two data files are added, and, when a game player origin other than "self" is given,
+// index.html's frame-src names it in place of 'self' (the PDF page is framed from there too).
 //
 //   pnpm build
 //   pnpm site:bake --network humanode-testnet5 --deployment path/to/efs-deployment.json --out DIR
@@ -17,8 +17,9 @@
 //   --player-origin self                    or the site's own origin, where the host refuses
 //                                           framing from any other name (the public gateway)
 //   (each writes efs.config.json's `delivery` only when given, checked by the client's reader;
-//   with --player-origin, index.html's meta policy names that origin in frame-src, its one
-//   change to the build's bytes: player-frame.ts)
+//   with --player-origin <origin>, index.html's meta policy names that origin in frame-src in
+//   place of 'self', its one change to the build's bytes; with self it is unchanged:
+//   player-frame.ts)
 import {
   cpSync,
   existsSync,
