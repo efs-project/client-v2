@@ -3,12 +3,14 @@ import { link } from '@efs/sdk';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
-import { fixtureAtRoot } from './folder-support.ts';
+import { fixtureAtRoot, seededRandom } from './folder-support.ts';
 import { press } from './press.ts';
 import {
   booted,
+  DEPLOYMENT,
   distText,
   replayRpc,
+  rpcDown,
   serveConfig,
   serveDeployment,
   TEST_CONFIG,
@@ -339,10 +341,7 @@ test('phone: an open PDF starts in the top half of the screen, under a one-row h
   await chain.editAs?.(0, SMALL_PDF, { mediaType: 'application/pdf' });
   await page.setViewportSize({ width: 390, height: 664 });
   await chain.attach(page);
-  await serveConfig(page, {
-    ...TEST_CONFIG,
-    networks: TEST_CONFIG.networks.map((n) => ({ ...n, testnet: true as const })),
-  });
+  await serveConfig(page, TESTNET_CONFIG);
   await serveDeployment(page, chain.deployment);
   await page.goto(`./#/${link({ kind: 'object', subject: chain.ids.file as `0x${string}` })}`);
   await booted(page);
@@ -396,6 +395,239 @@ test('phone: an open PDF starts in the top half of the screen, under a one-row h
       ),
       `${width} px: no sideways scroll`,
     ).toBeLessThanOrEqual(0);
+  }
+});
+
+/** Phone sizes: an iPhone 14's screen under Safari's bars, and the narrowest reflow width. */
+const PHONES = [
+  [390, 664],
+  [320, 568],
+] as const;
+
+/**
+ * Where `target` is drawn: whole inside the viewport (and inside `within`'s box, if named), its
+ * words whole inside its own box (a button's base clips them), its size, and whether a press at
+ * its middle reaches it (nothing drawn over it there).
+ */
+const drawn = (target: Locator, within?: string) =>
+  target.evaluate((el, within) => {
+    const box = el.getBoundingClientRect();
+    const [hostSelector, part] = within?.split(' ') ?? [];
+    const host = hostSelector ? el.closest(hostSelector) : null;
+    const bounds = host
+      ? ((part && host.shadowRoot?.querySelector(part)) || host).getBoundingClientRect()
+      : new DOMRect(0, 0, document.documentElement.clientWidth, innerHeight);
+    const own = (el.shadowRoot?.querySelector('[part~="base"]') ?? el).getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const inside = (b: DOMRect, a: DOMRect) =>
+      b.left >= a.left - 0.5 &&
+      b.top >= a.top - 0.5 &&
+      b.right <= Math.min(a.right, document.documentElement.clientWidth) + 0.5 &&
+      b.bottom <= Math.min(a.bottom, innerHeight) + 0.5;
+    // Every line box of its shown words, too: a line can stick out of a box that fits, or be
+    // clipped by it. Words only said (visually hidden, in a 1 px box) are not drawn.
+    const lines: DOMRect[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      let said = false;
+      for (let up = node.parentElement; up && up !== el.parentElement; up = up.parentElement) {
+        const b = up.getBoundingClientRect();
+        if (b.width <= 1 && b.height <= 1) said = true;
+      }
+      if (said) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      lines.push(...[...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0));
+    }
+    return {
+      whole: inside(box, bounds) && lines.every((r) => inside(r, bounds) && inside(r, own)),
+      onTop: hit !== null && (hit === el || el.contains(hit)),
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+    };
+  }, within);
+
+/** The header's controls, each drawn whole, at least 24 px a side, a press away; no sideways scroll. */
+async function headerWhole(page: Page, width: number): Promise<void> {
+  for (const selector of ['efs-wallet wa-button.efs-wallet-button', '.efs-settings-button']) {
+    const at = await drawn(page.locator(selector));
+    expect({ whole: at.whole, onTop: at.onTop }, `${width} px: ${selector}`).toEqual({
+      whole: true,
+      onTop: true,
+    });
+    expect(
+      Math.min(at.width, at.height),
+      `${width} px: ${selector}, 24 px a side`,
+    ).toBeGreaterThanOrEqual(24);
+  }
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+    `${width} px: no sideways scroll`,
+  ).toBeLessThanOrEqual(0);
+}
+
+/** TEST_CONFIG's network, marked a public test network: the header's widest verified state. */
+const TESTNET_CONFIG = {
+  ...TEST_CONFIG,
+  networks: TEST_CONFIG.networks.map((n) => ({ ...n, testnet: true as const })),
+};
+
+/**
+ * A wallet on another chain than the page's network: anything sent would go to the wrong chain,
+ * so its warning must be seen whole at phone width (the header got tighter for issue 128). The
+ * wallet button turns warning (its triangle stays when the account's name is hidden), and the
+ * wallet dialog says which chain each is on, with the switch a press away.
+ */
+test('phone: a wallet on another network shows its warning whole in the header and the wallet dialog; nothing scrolls sideways', async ({
+  page,
+}, info) => {
+  // client-folder-create's opening, borrowed (replay only, as BOOTS above: finishing would check
+  // that whole case): the realm root, connected as anvil #6. The wallet then says it is on
+  // Sepolia (chainChanged), which the page takes as said, with no read.
+  const chain = await testChain('client-folder-create', 'The realm root, then a new folder.');
+  opened.push(chain);
+  await fixtureAtRoot(chain);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await seededRandom(page);
+  await chain.attach(page);
+  await serveConfig(page, TESTNET_CONFIG);
+  await serveDeployment(page, chain.deployment);
+  await page.goto('./#/');
+  await booted(page);
+  const button = page.locator('efs-wallet wa-button.efs-wallet-button');
+  const dialog = page.locator('wa-dialog.efs-wallet-dialog');
+  await press(button);
+  await expect(dialog).toContainText(/Your wallet is on .*Testnet/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toHaveAttribute('open');
+  await expect(button).toBeFocused();
+  chain.walletChainId('0xaa36a7');
+  await chain.walletEmits(page, 'chainChanged', '0xaa36a7');
+  await expect(button).toHaveAttribute('variant', 'warning');
+
+  const callout = dialog.locator('wa-callout[variant="warning"]');
+  const words = callout.locator('p').first();
+  const sw = callout.locator('wa-button');
+  for (const [width, height] of PHONES) {
+    await page.setViewportSize({ width, height });
+    await frames(page);
+    // The header: the warning button, its triangle drawn, its words said; Settings beside it.
+    await expect(button).toHaveAttribute('variant', 'warning');
+    await expect(
+      button.locator('[slot="start"] wa-icon[name="triangle-exclamation"]'),
+    ).toBeVisible();
+    await expect(button).toContainText('Wallet on a different network');
+    await expect(page.locator('efs-network-indicator .efs-testnet-tag')).toBeVisible();
+    await headerWhole(page, width);
+    await page.screenshot({ path: info.outputPath(`wrong-network-${width}-header.png`) });
+
+    // The dialog: which chain each is on, and the switch, each line whole inside both the
+    // callout (it clips what overflows it) and the dialog's body.
+    await press(button);
+    await expect(callout).toBeVisible();
+    await expect(words).toHaveText(
+      /^\s*This page uses \W*Testnet\W* \(chain \W*31337\W*\), but your wallet is on chain \W*11155111\W*\. Saving needs the same network\.\s*$/,
+    );
+    await expect(sw).toContainText(/Switch wallet to \W*Testnet/);
+    const BODY = 'wa-dialog [part~="body"]';
+    const CALLOUT = 'wa-callout [part~="message"]';
+    await words.scrollIntoViewIfNeeded();
+    expect((await drawn(words, BODY)).whole, `${width} px: the callout's words`).toBe(true);
+    expect((await drawn(words, CALLOUT)).whole, `${width} px: the callout's words`).toBe(true);
+    await sw.scrollIntoViewIfNeeded();
+    expect((await drawn(sw, CALLOUT)).whole, `${width} px: Switch, its words whole`).toBe(true);
+    const at = await drawn(sw, BODY);
+    expect({ whole: at.whole, onTop: at.onTop }, `${width} px: Switch, a press away`).toEqual({
+      whole: true,
+      onTop: true,
+    });
+    expect(
+      Math.min(at.width, at.height),
+      `${width} px: Switch, 24 px a side`,
+    ).toBeGreaterThanOrEqual(24);
+    await page.screenshot({ path: info.outputPath(`wrong-network-${width}-dialog.png`) });
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toHaveAttribute('open');
+  }
+});
+
+/**
+ * A network that is not verified (a deployment that isn't here, or for another chain, or
+ * unexpected, or an endpoint down) keeps its words at phone width, wrapped (app.css, the header's
+ * container query): each line drawn whole, with Connect and Settings still whole beside it.
+ */
+const NOT_VERIFIED: Record<string, { says: RegExp; serve: (page: Page) => Promise<void> }> = {
+  noDeployment: {
+    says: /^\W*Testnet\W* · no EFS deployment$/,
+    async serve(page) {
+      // The fixture chain's recording (folders.spec.ts, header-stable.spec.ts): no code at
+      // LedgerReads. Only its first pin is used, so no finish().
+      const chain = await testChain('client-pin-no-code', 'No code at LedgerReads.');
+      const doc = JSON.parse(chain.deployment) as { readers: { ledgerReads: string } };
+      doc.readers.ledgerReads = '0x000000000000000000000000000000000000dEaD';
+      await chain.attach(page);
+      await serveConfig(page, TESTNET_CONFIG);
+      await serveDeployment(page, JSON.stringify(doc));
+    },
+  },
+  deploymentProblem: {
+    says: /^\W*Testnet\W* · setup problem$/,
+    async serve(page) {
+      // A deployment document for another chain: refused before any RPC.
+      await serveConfig(page, {
+        ...TESTNET_CONFIG,
+        networks: TESTNET_CONFIG.networks.map((n) => ({ ...n, chainId: 11155111 })),
+      });
+      await serveDeployment(page);
+      await rpcDown(page);
+    },
+  },
+  mismatch: {
+    says: /^\W*Testnet\W* · unexpected deployment$/,
+    async serve(page) {
+      const forged = JSON.parse(DEPLOYMENT) as Record<string, unknown>;
+      forged.layoutId = `0x${'11'.repeat(32)}`;
+      await serveConfig(page, TESTNET_CONFIG);
+      await serveDeployment(page, JSON.stringify(forged));
+      await replayRpc(page, ['pin-verified']);
+    },
+  },
+  unreachable: {
+    says: /^\W*Testnet\W* · unreachable$/,
+    async serve(page) {
+      await serveConfig(page, TESTNET_CONFIG);
+      await serveDeployment(page);
+      await rpcDown(page);
+    },
+  },
+};
+
+test('phone: a network that is not verified keeps its words whole in the header, wrapped; nothing scrolls sideways', async ({
+  page,
+}, info) => {
+  const words = page.locator('efs-network-indicator .efs-network-text');
+  for (const [state, { says, serve }] of Object.entries(NOT_VERIFIED)) {
+    await page.goto('about:blank');
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.setViewportSize({ width: 390, height: 664 });
+    await serve(page);
+    await page.goto('./#/~efs/app/files/');
+    await booted(page);
+    await expect(words, state).toHaveText(says);
+    for (const [width, height] of PHONES) {
+      await page.setViewportSize({ width, height });
+      await frames(page);
+      await expect(words).toBeVisible();
+      // The button and each line of its words, inside the header and inside the button's base.
+      const at = await drawn(page.locator('efs-network-indicator wa-button'), '.efs-header');
+      expect(at.whole, `${state}, ${width} px: the network's words whole`).toBe(true);
+      await expect(page.locator('efs-network-indicator .efs-testnet-tag')).toBeVisible();
+      await headerWhole(page, width);
+      await page.screenshot({ path: info.outputPath(`not-verified-${state}-${width}.png`) });
+    }
   }
 });
 

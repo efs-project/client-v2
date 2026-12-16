@@ -2459,6 +2459,19 @@ wa-dialog.efs-folder-save wa-button::part(base) {
   text-align: center;
 }
 
+/* So do the wallet dialog's wrong-network buttons (Switch, Add): at 320 px "Switch wallet to
+   Testnet" was wider than the callout, which clipped it mid-word (WCAG 1.4.10). */
+wa-dialog.efs-wallet-dialog wa-callout wa-button {
+  max-inline-size: 100%;
+}
+wa-dialog.efs-wallet-dialog wa-callout wa-button::part(base) {
+  white-space: normal;
+  block-size: auto;
+  min-block-size: var(--wa-form-control-height);
+  padding-block: var(--wa-space-3xs);
+  text-align: center;
+}
+
 /* A file's locations in its facts: one per line, no bullets. */
 .efs-preview-locations {
   margin: 0;
