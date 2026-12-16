@@ -101,6 +101,18 @@ describe('where the player is', () => {
     });
     expect(playerPlace('self', { ...page, policy: "frame-src 'self'" }).status).toBe('ready');
     expect(playerPlace('self', { ...page, policy: "frame-src 'none'" }).status).toBe('not-allowed');
+    // The build's policy (blob: only, for a PDF) frames no player; the bake's frames it, blob: kept.
+    expect(playerPlace('self', { ...page, policy: 'frame-src blob:' }).status).toBe('not-allowed');
+    expect(playerPlace('self', { ...page, policy: "frame-src 'self' blob:" }).status).toBe('ready');
+    expect(
+      playerPlace('https://play.efs.example', {
+        ...page,
+        policy: 'frame-src https://play.efs.example blob:',
+      }).status,
+    ).toBe('ready');
+    expect(
+      playerPlace('https://play.efs.example', { ...page, policy: 'frame-src blob:' }).status,
+    ).toBe('not-allowed');
   });
   it('a page policy that does not name the origin in frame-src: refused, not a blank frame', () => {
     const policy = (frameSrc: string) =>

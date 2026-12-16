@@ -48,10 +48,13 @@ export const CSP = [
   "font-src 'self'",
   `connect-src ${CONNECT_SRC.join(' ')}`,
   "worker-src 'self'",
-  // The app frames nothing of its own. A site with an HTML game player (efs.config.json
-  // delivery.playerOrigin) names that one origin here instead: site:bake and serve:network
-  // rewrite this exact directive (tools/serve/player-frame.ts; docs/design/game-player.md).
-  "frame-src 'none'",
+  // blob: only for a verified PDF in the browser's own viewer: the Preview frames a blob: URL of
+  // a Blob typed application/pdf that it builds from VERIFIED bytes, and revokes it when the read
+  // is replaced (docs/design/untrusted-previews.md). A site with an HTML game player
+  // (efs.config.json delivery.playerOrigin) names that one origin in front of blob: too:
+  // site:bake and serve:network rewrite this exact directive (tools/serve/player-frame.ts;
+  // docs/design/game-player.md).
+  'frame-src blob:',
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

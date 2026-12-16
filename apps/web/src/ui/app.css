@@ -1118,6 +1118,17 @@ audio.efs-preview-media {
   inline-size: 100%;
 }
 
+/* A verified PDF in the browser's own viewer (preview.ts #pdfView): as wide as the pane and most
+   of the window's height, so a page reads without scrolling the app; the viewer scrolls inside. */
+.efs-preview-pdf {
+  display: block;
+  inline-size: 100%;
+  block-size: 75dvh;
+  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-surface-lowered);
+}
+
 /*
  * An HTML game (apps/files/game-view.ts): its line and Stop above the frame, outside it; the frame
  * in the pane's flow with a visible edge, as wide as the pane and never taller than most of the

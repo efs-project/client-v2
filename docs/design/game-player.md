@@ -9,7 +9,7 @@ build).
 ## Shape
 
 ```
-app page (its origin, CSP frame-src 'self' or <player origin>)
+app page (its origin, CSP frame-src 'self' blob: or <player origin> blob:)
 └─ iframe src=player.html (own origin) or <player origin><same path>player.html
    │  sandbox="allow-scripts allow-pointer-lock"
    │  player page: opaque origin, meta policy below, one static inline script
@@ -33,7 +33,7 @@ app page (its origin, CSP frame-src 'self' or <player origin>)
 `delivery.playerOrigin` in `efs.config.json` names it, two ways:
 
 - **`"self"`**: the player is framed from the page's own address (`player.html` beside
-  `index.html`), and the page's policy says `frame-src 'self'`. The sandbox without
+  `index.html`), and the page's policy says `frame-src 'self' blob:`. The sandbox without
   `allow-same-origin` still gives the player and the file opaque origins: they share nothing with
   the page's origin (no storage, no cookies, no wallet permission, no reach into the page). This is
   what the public site uses, because its gateway decides: it sends `X-Frame-Options: SAMEORIGIN`
@@ -48,9 +48,9 @@ app page (its origin, CSP frame-src 'self' or <player origin>)
 With none set, or a page policy whose frame-src doesn't allow it, the Preview says why and nothing
 runs.
 
-**The bake changes `index.html`'s bytes.** The shipped app has `frame-src 'none'`; `pnpm site:bake`
-and `serve:network` rewrite exactly that directive to `frame-src 'self'` or `frame-src <origin>`
-(`tools/serve/player-frame.ts`). The baked `index.html` therefore differs from the build's: a check
+**The bake changes `index.html`'s bytes.** The shipped app has `frame-src blob:` (for a verified
+PDF: `untrusted-previews.md`); `pnpm site:bake` and `serve:network` rewrite exactly that directive
+to `frame-src 'self' blob:` or `frame-src <origin> blob:` (`tools/serve/player-frame.ts`). The baked `index.html` therefore differs from the build's: a check
 of the published bytes against the build must expect that one file, and that one directive, to
 differ.
 

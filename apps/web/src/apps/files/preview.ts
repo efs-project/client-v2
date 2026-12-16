@@ -63,8 +63,10 @@ import {
   gateKey,
   isMarkdown,
   mediaSource,
+  PDF_MIME,
   type PreviewReads,
   type PreviewState,
+  pdfSource,
   runPreview,
 } from './preview-model.ts';
 import { type LinkState, placeLink, readableLink } from './target.ts';
@@ -108,7 +110,16 @@ const extensionOf = (content: Content | undefined): string =>
     ? 'txt'
     : content?.kind === 'media'
       ? (EXTENSIONS[content.media.mime] ?? 'bin')
-      : 'bin';
+      : content?.kind === 'pdf'
+        ? 'pdf'
+        : 'bin';
+
+/**
+ * Whether this browser shows a PDF inside a page (`navigator.pdfViewerEnabled`, HTML): false on
+ * most phones, where a viewer is turned off in settings, and in headless test browsers. Where it
+ * is false no frame is made, since such a browser would download the PDF instead of showing it.
+ */
+const pdfInline = (): boolean => navigator.pdfViewerEnabled === true;
 
 /** "files.example.org" from "https://files.example.org": what the person recognizes. */
 const hostOf = (origin: string): string => {
@@ -234,8 +245,8 @@ export class EfsFilesPreview extends EfsElement {
   /** The editor is open because the person came back to an unsaved edit of this file. */
   #resumed = false;
   /**
-   * The URL of the VERIFIED bytes being shown as media: blob: (revoked when the read is
-   * replaced), or data: for SVG.
+   * The URL of the VERIFIED bytes being shown as media or a PDF: blob: (revoked when the read is
+   * replaced or the pane goes away), or data: for SVG.
    */
   #mediaUrl = state<string | undefined>(undefined);
   /** The browser couldn't decode the media it was given (unsupported codec or a broken file). */
@@ -520,6 +531,16 @@ export class EfsFilesPreview extends EfsElement {
    * there are none in `content`.
    */
   #mediaUrlFor(s: PreviewState, run: OwnerScope): string | undefined {
+    const pdf = pdfSource(s);
+    if (pdf) {
+      // A Blob of the verified bytes typed application/pdf by us, whatever the file declared, so
+      // the frame can only ever hand them to the PDF viewer, never parse them as HTML. Only where
+      // the browser has a viewer (pdfInline).
+      if (!pdfInline()) return undefined;
+      const url = URL.createObjectURL(new Blob([pdf as BlobPart], { type: PDF_MIME }));
+      run.defer(() => URL.revokeObjectURL(url));
+      return url;
+    }
     const source = mediaSource(s);
     if (!source) return undefined;
     // SVG: a data: URL only (see media.ts), never blob:.
@@ -529,6 +550,24 @@ export class EfsFilesPreview extends EfsElement {
     );
     run.defer(() => URL.revokeObjectURL(url));
     return url;
+  }
+
+  /**
+   * A verified PDF in the browser's own viewer: a frame of its blob: URL (#mediaUrlFor). Not
+   * sandboxed: browsers turn their PDF viewers off in sandboxed frames, so the viewer is the
+   * boundary, as when the saved copy is opened (docs/design/untrusted-previews.md). The page's
+   * frame-src keeps the frame on blob: (and a configured game player's origin). Where the browser
+   * shows no PDF inside a page, it says so; "Save a copy" stays below either way.
+   */
+  #pdfView(t: Translator['t']) {
+    const url = this.#mediaUrl.get();
+    if (!url) return html`<p class="efs-preview-pdf-none">${t('files.preview.pdfNoViewer')}</p>`;
+    return html`<iframe
+      class="efs-preview-pdf"
+      src=${url}
+      title=${t('files.preview.pdfFrame')}
+      referrerpolicy="no-referrer"
+    ></iframe>`;
   }
 
   #mediaView(content: Extract<Content, { kind: 'media' }>, size: number, t: Translator['t']) {
@@ -1555,11 +1594,13 @@ export class EfsFilesPreview extends EfsElement {
                           ${content.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}`
                       : content?.kind === 'media'
                         ? this.#mediaView(content, verified.length, t)
-                        : content?.kind === 'mismatch'
-                          ? html`<p class="efs-preview-mismatch">
-                              ${tRich(t, 'files.preview.mismatch', { declared: labelParts(content.declared) })}
-                            </p>`
-                          : html`<p>${t('files.preview.binary')}</p>`
+                        : content?.kind === 'pdf'
+                          ? this.#pdfView(t)
+                          : content?.kind === 'mismatch'
+                            ? html`<p class="efs-preview-mismatch">
+                                ${tRich(t, 'files.preview.mismatch', { declared: labelParts(content.declared) })}
+                              </p>`
+                            : html`<p>${t('files.preview.binary')}</p>`
                   }
                   <div class="wa-cluster wa-gap-xs">
                     ${

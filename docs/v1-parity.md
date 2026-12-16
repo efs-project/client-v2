@@ -46,7 +46,7 @@ Sizes: **S** under a day, client only. **M** a few days, or needs an SDK additio
 | F14 | Remove your own mirror | v2 erases nothing | L | contracts + owner |
 | F15 | Redirects / symlinks | missing in both (aliases deferred, C9) | L | contracts |
 | F16 | Custom properties | missing (C5; D8 held) | L | contracts, SDK, owner |
-| F17 | PDF and sandboxed HTML preview | "Save a copy" only | L | HELD for James: design note `docs/design/untrusted-previews.md` |
+| F17 | PDF and sandboxed HTML preview | PDF in the browser's own viewer on desktop (2026-12-15); HTML through the game player (`docs/design/game-player.md`); phones keep "Save a copy" for PDFs | L | PARTIAL: phones (pdf.js) later; `docs/design/untrusted-previews.md` |
 | F18 | Folder upload with its structure | missing in both (REQ:39) | M–L | SDK batch |
 | T1 | Sort the listing (name, kind, size, recently added, author, reverse) | SDK order only | S (rows already read); M (real dates); L (shared on-chain sorts) | client / SDK / contracts. Built (S): listed order, name A–Z and Z–A, "Recently added or moved" (the entry's ledger order: placing, renaming or moving it; a new version doesn't move it, so it isn't called "changed"), kind, size; says when more pages may follow. A true "Recently changed" needs the HEAD revision's admission on each row, which `FolderRow` doesn't carry (`head` has the record and its revision number): M, SDK |
 | T2 | A lens carried in a link applies to folder listings; "Copy link with this view" | the SDK reads ?lens= for files and tags; listings ignore it | S | client |

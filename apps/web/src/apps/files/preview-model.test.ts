@@ -11,11 +11,13 @@ import {
   classifyContent,
   gateKey,
   isMarkdown,
+  PDF_MIME,
   PREVIEW_IMAGE_MAX_BYTES,
   PREVIEW_MAX_BYTES,
   PREVIEW_MAX_CHARS,
   type PreviewReads,
   type PreviewState,
+  pdfSource,
   runPreview,
 } from './preview-model.ts';
 
@@ -139,7 +141,7 @@ describe('runPreview against the SDK fixtures', () => {
       phase: 'too-large',
       limit: BigInt(PREVIEW_IMAGE_MAX_BYTES),
     });
-    for (const mediaType of ['text/plain', 'application/pdf', undefined]) {
+    for (const mediaType of ['text/plain', 'application/zip', undefined]) {
       const other = {
         ...open,
         file: { ...open.file, size, ...(mediaType ? { mediaType } : {}) },
@@ -159,6 +161,81 @@ describe('runPreview against the SDK fixtures', () => {
     expect(autoReadLimit('IMAGE/PNG; q=1')).toBe(BigInt(PREVIEW_IMAGE_MAX_BYTES));
     expect(autoReadLimit('video/mp4')).toBe(PREVIEW_MAX_BYTES);
     expect(autoReadLimit(undefined)).toBe(PREVIEW_MAX_BYTES);
+  });
+
+  it('a PDF that declares application/pdf reads by the picture default and setting, no cap of its own', async () => {
+    expect(autoReadLimit('application/pdf')).toBe(BigInt(PREVIEW_IMAGE_MAX_BYTES));
+    expect(autoReadLimit('Application/PDF; x=1')).toBe(BigInt(PREVIEW_IMAGE_MAX_BYTES));
+    // The setting, past the picture cap too (a PDF has no type cap: PDF_MIME's note).
+    expect(autoReadLimit('application/pdf', 50 * 2 ** 20)).toBe(BigInt(50 * 2 ** 20));
+    expect(autoReadLimit('application/pdf', 1000)).toBe(PREVIEW_MAX_BYTES);
+    // Only a declared type can raise the step: an undeclared PDF is known only once read.
+    expect(autoReadLimit('')).toBe(PREVIEW_MAX_BYTES);
+    expect(autoReadLimit('application/octet-stream')).toBe(PREVIEW_MAX_BYTES);
+
+    // The catalog's largest PDF (21-lessons.pdf, 19,286,327 bytes): "Load it" at the default,
+    // then a read with no maxBytes (the SDK's own 50 MiB applies), shown as a PDF.
+    const open = fixture<Extract<OpenResult, { status: 'PRESENT' }>>('open-span');
+    const pdf = new TextEncoder().encode('%PDF-1.7\n%\u00e2\u00e3\n1 0 obj\n');
+    const verified = { ...fixture<ByteRangeResult>('bytes-inline-verified'), bytes: pdf };
+    const big = {
+      ...open,
+      file: { ...open.file, size: 19_286_327n, mediaType: 'application/pdf' },
+    } as OpenResult;
+    const r = reads(big, verified);
+    expect((await run(r)).at(-1)).toMatchObject({
+      phase: 'too-large',
+      limit: BigInt(PREVIEW_IMAGE_MAX_BYTES),
+    });
+    expect(r.readBytes).not.toHaveBeenCalled();
+    const loaded = (await run(r, true)).at(-1) as PreviewState;
+    expect(loaded).toMatchObject({ phase: 'read', content: { kind: 'pdf' } });
+    expect((r.readBytes.mock.calls[0] as unknown[] | undefined)?.[2]).not.toHaveProperty(
+      'maxBytes',
+    );
+    expect(pdfSource(loaded)).toBe(pdf);
+    // With the setting at 20 MB it opens with no click.
+    const states: PreviewState[] = [];
+    await runPreview(
+      reads(big, verified),
+      efs,
+      target,
+      new AbortController().signal,
+      (x) => states.push(x),
+      { imageMaxBytes: 20 * 2 ** 20 },
+    );
+    expect(states.at(-1)).toMatchObject({ phase: 'read', content: { kind: 'pdf' } });
+  });
+
+  it('pdfSource: only VERIFIED bytes classified as a PDF that start with %PDF-', () => {
+    const open = fixture<Extract<OpenResult, { status: 'PRESENT' }>>('open-span');
+    const bytes = fixture<ByteRangeResult>('bytes-inline-verified');
+    const pdf = new TextEncoder().encode('%PDF-1.4\n');
+    const read = (b: Uint8Array, grade: string, content?: PreviewState & object) =>
+      ({
+        phase: 'read',
+        open,
+        bytes: { ...bytes, bytes: b, grade },
+        ...(content ?? { content: classifyContent(b) }),
+      }) as PreviewState;
+    expect(pdfSource(read(pdf, 'VERIFIED'))).toBe(pdf);
+    for (const grade of ['UNVERIFIED', 'MISMATCH', 'UNAVAILABLE']) {
+      expect(pdfSource(read(pdf, grade))).toBeUndefined();
+    }
+    // A state that claims a PDF over bytes that aren't one: still nothing.
+    const html = new TextEncoder().encode('<!doctype html><script>1</script>');
+    expect(
+      pdfSource(read(html, 'VERIFIED', { content: { kind: 'pdf' } } as never)),
+    ).toBeUndefined();
+    expect(
+      pdfSource(
+        read(new TextEncoder().encode('%PDF-1.4'), 'VERIFIED', {
+          content: { kind: 'text', text: '%PDF-1.4', truncated: false },
+        } as never),
+      ),
+    ).toBeUndefined();
+    expect(pdfSource({ phase: 'opening' })).toBeUndefined();
+    expect(PDF_MIME).toBe('application/pdf');
   });
 
   it('stops quietly when the target or session changes mid-read', async () => {
@@ -265,6 +342,31 @@ describe('classifyContent', () => {
       text: 'hello',
       truncated: false,
     });
+  });
+  it('a PDF by its own signature; a declared type other than application/pdf stops it', () => {
+    const pdf = utf8('%PDF-1.4\n%\u00e2\u00e3\n1 0 obj');
+    const binaryPdf = new Uint8Array([...utf8('%PDF-1.7\n'), 0x00, 0xff, 0xfe]);
+    expect(classifyContent(pdf)).toEqual({ kind: 'pdf' });
+    expect(classifyContent(binaryPdf)).toEqual({ kind: 'pdf' });
+    expect(classifyContent(pdf, '')).toEqual({ kind: 'pdf' });
+    expect(classifyContent(pdf, 'application/pdf')).toEqual({ kind: 'pdf' });
+    expect(classifyContent(pdf, 'Application/PDF; x=1')).toEqual({ kind: 'pdf' });
+    for (const declared of ['text/html', 'application/octet-stream', 'image/png', 'text/plain']) {
+      expect(classifyContent(pdf, declared)).toEqual({
+        kind: 'mismatch',
+        declared,
+        media: { kind: 'pdf', mime: 'application/pdf' },
+      });
+    }
+    // A PDF that goes on as an HTML page is still only ever a PDF (never text/html).
+    expect(classifyContent(utf8('%PDF-1.4\n<!doctype html><script>alert(1)</script>'))).toEqual({
+      kind: 'pdf',
+    });
+    // Not at the very start, or cut short: not a PDF.
+    expect(classifyContent(utf8(' %PDF-1.4'))).toMatchObject({ kind: 'text' });
+    expect(classifyContent(utf8('\uFEFF%PDF-1.4'))).toMatchObject({ kind: 'text' });
+    expect(classifyContent(utf8('%PDF'))).toMatchObject({ kind: 'text' });
+    expect(classifyContent(utf8('%pdf-1.4'))).toMatchObject({ kind: 'text' });
   });
   it('cuts very long text for display and says so', () => {
     const content = classifyContent(utf8('a'.repeat(PREVIEW_MAX_CHARS + 5)));
