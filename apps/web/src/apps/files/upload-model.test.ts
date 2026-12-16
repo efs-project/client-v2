@@ -17,6 +17,20 @@ describe('uploadMediaType: from the bytes, never from the name alone', () => {
       from: 'signature',
     });
   });
+  it('a PDF by its signature stores application/pdf, binary or plain text, whatever is claimed', () => {
+    const binary = new Uint8Array([...text('%PDF-1.7\n'), 0xe2, 0xe3, 0xcf, 0xd3, 0, 1, 2]);
+    const plain = text('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n');
+    for (const claimed of ['application/pdf', '', 'text/plain', 'application/octet-stream']) {
+      expect(uploadMediaType(binary, claimed, normalize)).toEqual({
+        mediaType: 'application/pdf',
+        from: 'signature',
+      });
+      expect(uploadMediaType(plain, claimed, normalize)).toEqual({
+        mediaType: 'application/pdf',
+        from: 'signature',
+      });
+    }
+  });
   it("text keeps the browser's type unless it claims media or nothing; else text/plain", () => {
     expect(uploadMediaType(text('# hi\n'), 'text/markdown', normalize)).toEqual({
       mediaType: 'text/markdown',

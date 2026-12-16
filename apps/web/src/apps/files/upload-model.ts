@@ -11,7 +11,7 @@
 // The type is a hint for readers, never proof: the Preview checks bytes against it again.
 
 import type { MediaTypeCheck } from '@efs/sdk/files';
-import { classifyContent } from './preview-model.ts';
+import { classifyContent, PDF_MIME } from './preview-model.ts';
 
 /** A file larger than this is never read here (it can only be linked): read only under 50 MB. */
 export const UPLOAD_MAX_MB = 50;
@@ -36,6 +36,11 @@ export function uploadMediaType(
   let from: UploadType['from'];
   if (content.kind === 'media') {
     candidate = content.media.mime;
+    from = 'signature';
+  } else if (content.kind === 'pdf') {
+    // A PDF by its own signature (%PDF-), binary or plain text alike, whatever the device says:
+    // stored as application/pdf, so the Preview knows it before reading it (autoReadLimit).
+    candidate = PDF_MIME;
     from = 'signature';
   } else if (content.kind === 'text') {
     const claimed = browserType.trim();
