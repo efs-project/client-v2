@@ -130,7 +130,7 @@ export class EfsLensControl extends EfsElement {
 
   /**
    * Names first, as many as fit: the chip may take the end of its row up to its cap (app.css
-   * `.efs-pathbar-end`: min(24rem, the bar's `--efs-lens-share`), 40% or, narrow, 70% on its own
+   * `.efs-pathbar-end`: min(24rem, the bar's `--efs-lens-share`), 40% or, narrow, 60% on its own
    * line); what its eye and padding take is the chip's width less
    * its words'. Each name is measured in the chip's own font. The room is also the words' own
    * width cap (`--efs-lens-room`), so a first name too long for it ends in an ellipsis.

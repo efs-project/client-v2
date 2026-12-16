@@ -257,9 +257,10 @@ async function focusAgainstStack(page: Page) {
 test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sticky header, location bar and tab strip (WCAG 2.4.11)', async ({
   page,
 }) => {
-  // The realm root's listing (replayed) scrolls at 320 × 568, and the stack covers its top
-  // 214 px. Sort and Kind took focus just under the stack's edge, where every engine counted them
-  // as in view and left them hidden. The List/Icons switch (one tab stop) comes first, going up.
+  // The realm root's listing (replayed) scrolls at 320 × 568, and the stack covered its top
+  // 214 px (178 since issue 128's one-row header and two-row location bar). Sort and Kind took
+  // focus just under the stack's edge, where every engine counted them as in view and left them
+  // hidden. The List/Icons switch (one tab stop) comes first, going up.
   const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
   opened.push(chain);
   await fixtureAtRoot(chain);
@@ -304,6 +305,98 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
     );
   const offBy = async () => Math.abs((await inset()) - (await focusAgainstStack(page)).stack);
   await expect.poll(offBy).toBeLessThanOrEqual(1);
+
+  // And the stack itself stays small (issue 128): at most a third of the 568 px screen, so most
+  // of it is the page. 178 px in every engine since the header became one row and the location
+  // bar two (header 49, location bar 85, tab strip 44); 214 before.
+  expect(
+    (await stack(page)).bottom,
+    'the sticky stack, at most a third of the screen',
+  ).toBeLessThanOrEqual(568 / 3);
+});
+
+/** The small PDF of pdf-preview.spec.ts's first case, whose transcript the phone test borrows. */
+const SMALL_PDF = new TextEncoder().encode(
+  '%PDF-1.4\n%âãÏÓ\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+);
+
+/**
+ * Issue 128: on a phone an open file started about two thirds of the way down the first screen
+ * (458 px at 390 × 664), under a header of two rows, a location bar of three, a tall gap under
+ * the tabs and the file's heading. A verified PDF opened by its link, as a guest on a test
+ * network, at an iPhone 14's 390 × 664 and at 320 × 568.
+ */
+test('phone: an open PDF starts in the top half of the screen, under a one-row header that keeps the Test network tag; nothing scrolls sideways at 320 px', async ({
+  page,
+}) => {
+  // The first case of pdf-preview.spec.ts, borrowed (replay only, as BOOTS above: finishing
+  // would check that whole case): the readme's author saves the PDF, then the page opens it.
+  const chain = await testChain(
+    'client-preview-pdf',
+    'The readme holds a small PDF declaring application/pdf.',
+  );
+  opened.push(chain);
+  await chain.editAs?.(0, SMALL_PDF, { mediaType: 'application/pdf' });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await chain.attach(page);
+  await serveConfig(page, {
+    ...TEST_CONFIG,
+    networks: TEST_CONFIG.networks.map((n) => ({ ...n, testnet: true as const })),
+  });
+  await serveDeployment(page, chain.deployment);
+  await page.goto(`./#/${link({ kind: 'object', subject: chain.ids.file as `0x${string}` })}`);
+  await booted(page);
+  // The browser's own viewer or the sealed pdf.js one (a phone's coarse pointer, or no viewer):
+  // a frame either way, and its top is where the document starts.
+  const frame = page.locator('efs-files-preview iframe.efs-preview-pdf');
+  await expect(frame).toBeVisible();
+  await expect(page.locator('efs-files-preview .efs-preview-verified')).toBeVisible();
+  await frames(page);
+  const top = await frame.evaluate((el) => el.getBoundingClientRect().top + scrollY);
+  // The bound: half the screen (332 px of 664), so the document has at least the lower half of
+  // the first screen. Measured after this change: 251 px in Chromium and WebKit, 282 in Firefox
+  // (its fonts wrap the file's chips), under a sticky stack of 178 (header 49, location bar 85,
+  // tab strip 44); 458 before (the issue's own measure of the live site).
+  expect(top, 'the PDF starts in the top half of a 390 × 664 screen').toBeLessThanOrEqual(332);
+
+  // The header is one row: the logo, Connect, the network (its check and the Test network tag)
+  // and Settings share a line.
+  const middle = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+  const tag = page.locator('efs-network-indicator .efs-testnet-tag');
+  for (const [width, height] of [
+    [390, 664],
+    [320, 568],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(frame).toBeVisible();
+    await frames(page);
+    await expect(tag, `${width} px: the Test network tag`).toBeVisible();
+    await expect(tag).toHaveText('Test network');
+    const logo = await middle('.efs-wordmark');
+    for (const selector of [
+      'efs-wallet wa-button.efs-wallet-button',
+      'efs-network-indicator wa-button',
+      '.efs-settings-button',
+    ]) {
+      expect(
+        Math.abs((await middle(selector)) - logo),
+        `${width} px: ${selector} beside the logo`,
+      ).toBeLessThanOrEqual(4);
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+      `${width} px: no sideways scroll`,
+    ).toBeLessThanOrEqual(0);
+  }
 });
 
 /**

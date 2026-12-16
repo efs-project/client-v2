@@ -179,10 +179,13 @@ efs-files-tree wa-tree-item.efs-drive > .efs-tree-label {
   padding: var(--wa-space-s);
 }
 
-/* The Files location bar (views.ts): the path bar, then the suggested-view lines under it. */
+/* The Files location bar (views.ts): the path bar, then the suggested-view lines under it. It
+   takes what the navigation button leaves on its row, from nothing up (its path folds or wraps to
+   fit, views.ts), rather than its whole width on a row of its own: on a phone that left the button
+   alone on the first row (issue 128). */
 efs-files-view {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--wa-space-2xs) var(--wa-space-s);
@@ -271,10 +274,12 @@ efs-files-view .efs-suggested-not-applied {
 
 /* Narrow (PM 2026-12-11: "humanod" / "e" at 390 px): the crumbs, or the link being edited, take the
    whole row, and Copy link, the pencil and the view control go on their own line below, the
-   control at its end with most of that line. After the base rules, so it wins over them. */
+   control at its end with most of that line (60%: with the navigation button beside the bar, 70%
+   left Copy link and the pencil too little room at 320 px, and the control fell to a third line,
+   issue 128). After the base rules, so it wins over them. */
 @media (max-width: 30rem) {
   .efs-pathbar {
-    --efs-lens-share: 0.7;
+    --efs-lens-share: 0.6;
     flex-wrap: wrap;
     row-gap: var(--wa-space-3xs);
   }
@@ -286,6 +291,35 @@ efs-files-view .efs-suggested-not-applied {
 
   .efs-pathbar-end {
     margin-inline-start: auto;
+  }
+
+  /* The navigation button at the path bar's small size, so the row it shares with the path is
+     no taller than the row of Copy link, the pencil and the view control under it (issue 128). */
+  .efs-nav-toggle {
+    font-size: var(--wa-font-size-s);
+  }
+
+  .efs-nav-toggle::part(button) {
+    padding-inline: var(--wa-space-xs);
+  }
+
+  /* The button stays beside the place's name when the name takes more than one line: at the
+     top of the bar, the name's first line nudged down to the button's middle (the name keeps its
+     size: smaller, a crumb's button fell under 24 px tall). The bar's gutters are the header's. */
+  .efs-subheader {
+    align-items: start;
+    padding-inline: var(--wa-space-s);
+  }
+
+  .efs-pathbar-crumbs {
+    padding-block-start: var(--wa-space-2xs);
+  }
+
+  /* The pencil with only a little room beside its icon, as Copy link has: Copy link, the pencil
+     and the view control then fit one line at 320 px. */
+
+  .efs-pathbar-edit::part(button) {
+    padding-inline: var(--wa-space-xs);
   }
 }
 
@@ -483,9 +517,45 @@ main.efs-main {
     inline-size: auto;
     white-space: normal;
   }
+
+  /* One row on a phone (issue 128: the logo, then Connect, the network and Settings, took two
+     rows): a smaller logo; Settings at Web Awesome's small size, as Connect and the network
+     already are (the font size its height follows, what size="s" sets); and the plain buttons
+     (the network, Settings) with only a little room beside their icon, as an icon button has.
+     Each stays at least 24 px a side. A wrong network's words still wrap onto a second row. */
+  .efs-logo {
+    block-size: 1.5rem;
+  }
+
+  .efs-settings-button {
+    font-size: var(--wa-font-size-s);
+  }
+
+  .efs-header-end wa-button[appearance="plain"]::part(button) {
+    padding-inline: var(--wa-space-xs);
+  }
+
+  /* A verified network shows only its icon and the Test network tag (its name is said, above):
+     the button's spacing around the hidden name goes, so the icon and tag sit a small gap apart. */
+  .efs-network-indicator[variant="neutral"] > [slot="start"] {
+    margin-inline-end: 0;
+  }
+
+  .efs-network-indicator[variant="neutral"] > [slot="end"] {
+    margin-inline-start: var(--wa-space-xs);
+  }
 }
 
-/* The narrowest phones: Connect is its wallet icon, the word its accessible name. */
+/* The header's own box, for the same phones (a container query styles only what is inside it). */
+@media (max-width: 34rem) {
+  .efs-header {
+    padding-inline: var(--wa-space-s);
+    column-gap: var(--wa-space-s);
+  }
+}
+
+/* The narrowest phones: Connect is its wallet icon, the word its accessible name (and no room
+   kept beside the icon for it). */
 @container efs-header (max-width: 22rem) {
   .efs-wallet-text {
     position: absolute;
@@ -494,6 +564,10 @@ main.efs-main {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  .efs-wallet-button:not([data-status="CONNECTED"]) > [slot="start"] {
+    margin-inline-end: 0;
   }
 }
 
@@ -1313,6 +1387,39 @@ audio.efs-preview-media {
   border-radius: var(--wa-border-radius-pill);
   color: var(--wa-color-text-quiet);
   overflow-wrap: anywhere;
+}
+
+/* On a phone an open file or folder starts right under the tabs (issue 128: at 390 × 664 a PDF
+   began 458 px down, leaving it 31% of the screen). The strip is a little shorter (each tab still
+   over 24 px tall), the tab panel adds no padding of its own above the pane's, and a file's
+   Preview takes the pane's width, its parts closer together, its page count as small as its
+   chips. Only here: wider, the panes are side by side or have the room. */
+@media (max-width: 30rem) {
+  .efs-pane-tabs wa-tab::part(base) {
+    padding-block: var(--wa-space-xs);
+  }
+
+  .efs-pane-tabs > wa-tab-panel {
+    --padding: 0;
+  }
+
+  .efs-pane-body {
+    padding-block-start: var(--wa-space-s);
+  }
+
+  .efs-preview {
+    gap: var(--wa-space-s);
+    padding-inline: 0;
+  }
+
+  .efs-preview-chips {
+    margin-inline-start: 0;
+  }
+
+  .efs-preview-pdf-count {
+    margin: 0;
+    font-size: var(--wa-font-size-xs);
+  }
 }
 
 /* Everything past the file, closed by default. */

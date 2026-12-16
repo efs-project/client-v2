@@ -391,9 +391,9 @@ test('320 px: the chip keeps a name, cut to fit, in the path bar; nothing scroll
     await expect(chip(page)).toContainText(/your view: \W*Satoshi Nakamoto/);
     const box = await chip(page).boundingBox();
     const bar = await page.locator('.efs-pathbar').boundingBox();
-    // Compact: at most the slot's cap (narrow, 70% of the bar, on its own line below the crumbs),
+    // Compact: at most the slot's cap (narrow, 60% of the bar, on its own line below the crumbs),
     // never only an eye: a name, cut to fit.
-    expect(box?.width ?? 0, 'compact').toBeLessThanOrEqual((bar?.width ?? 0) * 0.7 + 1);
+    expect(box?.width ?? 0, 'compact').toBeLessThanOrEqual((bar?.width ?? 0) * 0.6 + 1);
     await expect(shown(page)).toBeVisible();
     const cut = await chip(page)
       .locator('.efs-lens-names')

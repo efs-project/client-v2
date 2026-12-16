@@ -1240,11 +1240,11 @@ export class EfsShell extends EfsElement {
       >
         <span slot="skip-to-content">${t('shell.skipLink')}</span>
         <header slot="header" class="wa-split efs-header">
-          <div class="wa-cluster wa-gap-s">
+          <div class="wa-cluster wa-gap-s efs-header-start">
             <a class="efs-wordmark" href=${this.#homeLink()}>${efsLogo()}</a>
             ${title ? html`<h1 class="efs-app-title">${t(title)}</h1>` : nothing}
           </div>
-          <div class="wa-cluster wa-gap-2xs">
+          <div class="wa-cluster wa-gap-2xs efs-header-end">
             <efs-wallet
               .wallet=${this.wallet}
               .network=${this.os.network.get()}
