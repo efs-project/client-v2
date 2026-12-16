@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import { provenance } from '../../tools/build/provenance.ts';
+import { frameScriptsRaw } from '../../tools/dev/frame-scripts-dev.ts';
 
 // Browser floor derived from web-features 3.40.0 for the features in
 // docs/web-platform/feature-policy.md (CSS nesting and AbortSignal.any set it).
@@ -101,5 +102,11 @@ export default defineConfig({
     target: TARGET,
   },
   worker: { format: 'es' },
-  plugins: [contentSecurityPolicy(), provenance({ outFile: `${evidenceDir}provenance.json` })],
+  plugins: [
+    contentSecurityPolicy(),
+    provenance({ outFile: `${evidenceDir}provenance.json` }),
+    // Dev server only: pdf.js's two files as their package bytes, not Vite's transformed module
+    // (the sealed PDF page has no network for its /@vite/client import; tools/dev/frame-scripts-dev.ts).
+    frameScriptsRaw(),
+  ],
 });
