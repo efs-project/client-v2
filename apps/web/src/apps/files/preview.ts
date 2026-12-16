@@ -562,9 +562,12 @@ export class EfsFilesPreview extends EfsElement {
   #pdfView(t: Translator['t']) {
     const url = this.#mediaUrl.get();
     if (!url) return html`<p class="efs-preview-pdf-none">${t('files.preview.pdfNoViewer')}</p>`;
+    // "#view=FitH" (PDF open parameters): the page fills the frame's width, so its text is
+    // readable in a narrow pane. Only the frame's address carries it: #mediaUrl stays the plain
+    // blob: URL, which is the one revoked. A viewer that doesn't know the ending ignores it.
     return html`<iframe
       class="efs-preview-pdf"
-      src=${url}
+      src=${`${url}#view=FitH`}
       title=${t('files.preview.pdfFrame')}
       referrerpolicy="no-referrer"
     ></iframe>`;

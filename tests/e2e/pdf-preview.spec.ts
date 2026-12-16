@@ -117,8 +117,10 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
     await instrument(page);
     await openWith(page, chain, PDF, 'application/pdf');
     await expect(frame(page)).toHaveCount(1);
-    const src = (await frame(page).getAttribute('src')) as string;
-    expect(src).toMatch(/^blob:/);
+    // The frame's address is the blob: URL plus "#view=FitH" (fit the page to the width).
+    const framed = (await frame(page).getAttribute('src')) as string;
+    expect(framed).toMatch(/^blob:[^#]+#view=FitH$/);
+    const src = framed.replace(/#view=FitH$/, '');
     await expect(frame(page)).toHaveAttribute('title', 'PDF viewer');
     await expect(frame(page)).toHaveAttribute('referrerpolicy', 'no-referrer');
     // Unsandboxed on purpose: a sandbox turns browsers' PDF viewers off (the design note).
@@ -249,8 +251,10 @@ test('a PDF over the picture default waits for "Load it", then is framed', async
     await press(preview(page).locator('wa-button', { hasText: 'Load it' }));
     await press(preview(page).getByRole('button', { name: /Load from\W+pdf\.example/ }));
     await expect(frame(page)).toHaveCount(1);
-    const src = (await frame(page).getAttribute('src')) as string;
-    expect(src).toMatch(/^blob:/);
+    // The frame's address is the blob: URL plus "#view=FitH" (fit the page to the width).
+    const framed = (await frame(page).getAttribute('src')) as string;
+    expect(framed).toMatch(/^blob:[^#]+#view=FitH$/);
+    const src = framed.replace(/#view=FitH$/, '');
     expect((await pdfBlobs(page)).map((b) => b.url)).toEqual([src]);
     expect(await blobSize(page, src)).toBe(size);
     expect(hits).toEqual([locator]);
