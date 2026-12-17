@@ -168,6 +168,34 @@ efs-files-tree wa-tree-item.efs-drive > .efs-tree-label {
   color: var(--wa-color-text-quiet);
 }
 
+/* The community links (shell/community-links.ts), just before Connect: an icon link each where
+   the header has room, one Community menu narrower. Both forms are always in the header and the
+   header's own width picks one. 58rem, measured (Chromium, Firefox and WebKit within 3 px): the
+   header's start (logo and app name) takes 209 px, its end with the widest verified network (a
+   public test network: its name, endpoint and Test network tag) 553 px, the three links 114 px
+   more and the gap between 16 px, so one row needs 892 px; 58rem (928 px) keeps 36 px for other
+   fonts (13 in WebKit's cypher look, the widest). Narrower, the one button takes 34 px: only a
+   little room beside each icon. */
+.efs-community-link::part(button) {
+  padding-inline: var(--wa-space-xs);
+}
+
+.efs-community-menu-button::part(button) {
+  padding-inline: var(--wa-space-2xs);
+}
+
+@container efs-header (min-width: 58rem) {
+  .efs-community-menu {
+    display: none;
+  }
+}
+
+@container efs-header not (min-width: 58rem) {
+  .efs-community-links {
+    display: none;
+  }
+}
+
 .efs-subheader {
   padding-block: var(--wa-space-2xs);
   padding-inline: var(--wa-space-m);
@@ -475,14 +503,17 @@ main.efs-main {
 }
 
 /* Phones never scroll sideways (WCAG 1.4.10), and the header stays small (James, 2026-12-14:
-   "huge for no reason"). Below 34rem the wallet button is the account's picture (its wallet
+   "huge for no reason"). Below 38rem the wallet button is the account's picture (its wallet
    icon only while not connected, or as a wrong network's warning); a verified network is its
    status icon and the Test network tag; the app's name (the page's h1) is said, not shown. What
    leaves the view stays in the control's accessible name and one press away (the wallet dialog,
    the network settings). The Test network tag shows at every width, and a network that is not
    verified (warning or danger) keeps its words, wrapped (PM gate). Wider, nothing changes: the
-   indicator keeps one width in every state there, so Connect never moves (header-stable.spec). */
-@container efs-header (max-width: 34rem) {
+   indicator keeps one width in every state there, so Connect never moves (header-stable.spec).
+   38rem (34rem before the Community button): wider, the header's end (Community, Connect, a
+   public test network, Settings) takes 586 px, so from 608 px it keeps to one row of its own
+   under the logo, never two; at 34rem it wrapped. */
+@container efs-header (max-width: 38rem) {
   .efs-app-title,
   .efs-wallet-button .efs-person-text,
   .efs-network-indicator[variant="neutral"] .efs-network-text {
@@ -519,20 +550,27 @@ main.efs-main {
   }
 
   /* One row on a phone (issue 128: the logo, then Connect, the network and Settings, took two
-     rows): a smaller logo; Settings at Web Awesome's small size, as Connect and the network
-     already are (the font size its height follows, what size="s" sets); and the plain buttons
-     (the network, Settings) with only a little room beside their icon, as an icon button has.
-     Each stays at least 24 px a side. A wrong network's words still wrap onto a second row. */
+     rows): a smaller logo; Settings and Community at Web Awesome's small size, as Connect and the
+     network already are (the font size its height follows, what size="s" sets); and the plain
+     buttons (Community, the network, Settings) with only a little room beside their icon, as an
+     icon button has. Each stays at least 24 px a side. A wrong network's words still wrap onto a
+     second row. */
   .efs-logo {
     block-size: 1.5rem;
   }
 
-  .efs-settings-button {
+  .efs-settings-button,
+  .efs-community-menu-button {
     font-size: var(--wa-font-size-s);
   }
 
   .efs-header-end wa-button[appearance="plain"]::part(button) {
-    padding-inline: var(--wa-space-xs);
+    padding-inline: var(--wa-space-2xs);
+  }
+
+  /* The Community button took one more place on the row: its controls sit a little closer. */
+  .efs-header-end {
+    gap: var(--wa-space-3xs);
   }
 
   /* A verified network shows only its icon and the Test network tag (its name is said, above):
@@ -549,14 +587,15 @@ main.efs-main {
 /* The header's own box, for the same phones (a container query styles only what is inside it). */
 @media (max-width: 34rem) {
   .efs-header {
-    padding-inline: var(--wa-space-s);
-    column-gap: var(--wa-space-s);
+    padding-inline: var(--wa-space-xs);
+    column-gap: var(--wa-space-xs);
   }
 }
 
 /* The narrowest phones: Connect is its wallet icon, the word its accessible name (and no room
-   kept beside the icon for it). */
-@container efs-header (max-width: 22rem) {
+   kept beside the icon for it). Up to a 376 px window, as before the header's padding went from
+   s to xs (22rem then; 22.5rem now, the same windows). */
+@container efs-header (max-width: 22.5rem) {
   .efs-wallet-text {
     position: absolute;
     inline-size: 1px;

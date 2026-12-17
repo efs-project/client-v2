@@ -44,6 +44,7 @@ import {
   type AppMount,
   resolveLayout,
 } from './apps.ts';
+import { communityLinks } from './community-links.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
 import type { EfsLensControl, LensControlModel } from './lens-control.ts';
@@ -1245,6 +1246,7 @@ export class EfsShell extends EfsElement {
             ${title ? html`<h1 class="efs-app-title">${t(title)}</h1>` : nothing}
           </div>
           <div class="wa-cluster wa-gap-2xs efs-header-end">
+            ${communityLinks(this.translator)}
             <efs-wallet
               .wallet=${this.wallet}
               .network=${this.os.network.get()}
