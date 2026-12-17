@@ -502,8 +502,9 @@ export class EfsFilesListing extends EfsElement {
           this.querySelector<EfsFilesPollStart>('efs-files-poll-start')?.dismiss();
         });
       }
-      // Lists only while the person browses: at the realm's root, at a folder's link, or once they
-      // have done either in this tab. A file link opened fresh reads nothing here.
+      // Lists only while the person browses: at the realm's root, at a folder's link, at a file's
+      // name link (beside its path, or the root), or once they have done one of these in this tab.
+      // A file's object link opened fresh reads nothing here.
       const location = this.host.location.get();
       const atRoot = location.kind === 'realm' && location.link === '';
       const named = this.object.kind.get();
@@ -514,6 +515,11 @@ export class EfsFilesListing extends EfsElement {
       // Keyed on the link's answer too: a link that read as not found yet (or unknown) may answer
       // a folder after Try again, and the trail goes there then.
       const routeLink = location.kind === 'realm' ? location.link : undefined;
+      // A file by its readable link named at the shared root (no path, PM 2026-12-17): the root is
+      // its place, as at `#/`, in the app and when the link is opened fresh. A file opened by a
+      // link that names no place (an object or revision link: no `named`) is still a link alone.
+      const rootNamed =
+        named.status === 'file' && named.named !== undefined && named.named.at === undefined;
       const arrival =
         routeLink === undefined
           ? undefined
@@ -529,9 +535,13 @@ export class EfsFilesListing extends EfsElement {
         else if (named.status === 'file' && named.named?.at) {
           const at = named.named.at;
           queueMicrotask(() => this.nav.arrivePath(at));
-        } else if (atRoot || arrivedAt) queueMicrotask(() => this.nav.arrive(arrivedAt));
+        } else if (atRoot || rootNamed || arrivedAt) {
+          queueMicrotask(() => this.nav.arrive(arrivedAt));
+        }
       }
-      if (atRoot && !this.nav.browsing.get()) queueMicrotask(() => this.nav.startBrowsing());
+      if ((atRoot || rootNamed) && !this.nav.browsing.get()) {
+        queueMicrotask(() => this.nav.startBrowsing());
+      }
       // A name link still being looked up: what it opens (a file beside its path, a folder, or the
       // path below) decides what is listed, so nothing is read until it answers (a read of the
       // place left behind, in the link's new Lens, would be thrown away).
@@ -541,7 +551,7 @@ export class EfsFilesListing extends EfsElement {
         named.status === 'folder' ||
         named.status === 'home' ||
         named.status === 'path' ||
-        (named.status === 'file' && named.named?.at !== undefined) ||
+        (named.status === 'file' && named.named !== undefined) ||
         this.nav.browsing.get();
       // An address with names below it that hasn't opened (still looking, or the names lead
       // nowhere): no place is listed, the last one browsed included (the Preview says why).
