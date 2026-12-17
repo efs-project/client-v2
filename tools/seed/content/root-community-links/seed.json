@@ -1,0 +1,29 @@
+{
+  "schema": "efs-seed/1",
+  "about": "The shared root's front page with a Join in list (Discord, X, GitHub: James, 2026-12-17), as one edit by Editor A of the wiki.md Editor A published at the root of Humanode Testnet 5 (starter-shelf-public's root-readme). An edit, not a new file: the same file object, its new version inline Markdown on the ledger (wiki.md, the content repo's root/wiki.md). Extends humanode-library-wiki, so one run sends the library's two wiki.md moves and then this edit, and James approves one publication: every step before those is proven from the chain and sends nothing. The root and root-readme steps here are starter-shelf-public's, byte for byte (files/README.md is the published page), so the run proves them from the chain too. Because root-readme is an IPFS file, the engine reads its CID back through a gateway before the first send, even though that step sends nothing: run it with --ipfs-gateway, and the published page (bafkreiak42alsrn5xabtsl6qjzroh4i7gnhm4ucgncn6a2qaymc22e2ydm) must stay pinned. On the local demo, with --library-cleanup and a gateway (the public cut), the launcher seeds it in place of humanode-library-wiki.",
+  "extends": "humanode-library-wiki",
+  "steps": [
+    {
+      "id": "root",
+      "by": "a",
+      "do": "root"
+    },
+    {
+      "id": "root-readme",
+      "by": "a",
+      "do": "external",
+      "in": "root",
+      "name": "wiki.md",
+      "mediaType": "text/markdown",
+      "file": "files/README.md",
+      "locator": "ipfs://bafkreiak42alsrn5xabtsl6qjzroh4i7gnhm4ucgncn6a2qaymc22e2ydm"
+    },
+    {
+      "id": "root-community-links",
+      "by": "a",
+      "do": "edit",
+      "file": "root-readme",
+      "text": "wiki.md"
+    }
+  ]
+}

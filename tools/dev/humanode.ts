@@ -69,6 +69,14 @@ export const STARTER_GAMES_FLAG = '--starter-games';
  */
 export const LIBRARY_CLEANUP = 'humanode-library-cleanup';
 export const LIBRARY_WIKI = 'humanode-library-wiki';
+/**
+ * The root page's Join in edit (PM 2026-12-17): extends LIBRARY_WIKI, so it is the rename and then
+ * one edit by Editor A of the root's published wiki.md (starter-shelf-public's root-readme). With
+ * --library-cleanup and a gateway (the public cut) it is seeded in place of LIBRARY_WIKI, the way
+ * it runs on Testnet 5. Without a gateway the full shelf carries the new page itself, so the
+ * rename pack runs alone (an edit of the published page there would differ from the shelf's).
+ */
+export const ROOT_COMMUNITY_LINKS = 'root-community-links';
 export const LIBRARY_CLEANUP_FLAG = '--library-cleanup';
 /**
  * The public library's three front pages in the front-page poll, in place of the rehearsal's two
@@ -342,8 +350,16 @@ export async function seedHumanode(
   );
   // Then, when asked for, the library cleanup and the wiki.md rename, on the files chain only: the
   // rename pack extends the cleanup, so one run sends the cleanup's steps, then the two moves.
-  if (libraryCleanup)
-    await seedPack(chain, resolve(HUMANODE_CONTENT, '..', LIBRARY_WIKI), undefined, HUMANODE_NAMES);
+  if (libraryCleanup) {
+    const publicCut = (ipfs?.gateways.length ?? 0) > 0;
+    await seedPack(
+      chain,
+      resolve(HUMANODE_CONTENT, '..', publicCut ? ROOT_COMMUNITY_LINKS : LIBRARY_WIKI),
+      undefined,
+      HUMANODE_NAMES,
+      publicCut ? ipfs : undefined,
+    );
+  }
   // Then the gallery pack, on the files chain only: Humanode's art and the projects' marks
   // (third-party, local demo only: the pack's NOTICE and SOURCES.md) and pieces made for it at
   // /humanode/gallery/, marked by Editor A, and a tile beside each project card. This launcher

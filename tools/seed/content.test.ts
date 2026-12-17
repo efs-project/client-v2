@@ -296,6 +296,16 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
     expect(s.steps[3]).toEqual(link);
   });
 
+  it('can be edited by its own curator, not by the other (the root page: PM 2026-12-17)', () => {
+    const edit = { id: 'ed', by: 'a', do: 'edit', file: 'e', text: 'a.md' };
+    const s = parseSeed(doc([folder, ext, edit]), reading(small));
+    expect(s.steps[2]).toMatchObject({ id: 'ed', do: 'edit', file: 'e' });
+    expect(fileOfStep(s.steps, 'ed')).toBe('e');
+    expect(() => parseSeed(doc([folder, ext, { ...edit, by: 'b' }]), reading(small))).toThrow(
+      /step ed\.file: "e" is another curator's file/,
+    );
+  });
+
   it('is still refused as a link target from another pack: only an earlier step of this seed', () => {
     // A pack names only its own steps (and, with `extends`, its base's): a step id of a separate
     // pack is not one of them, whatever its kind.
@@ -756,5 +766,23 @@ describe("the gallery pack's third-party files (local demo only, PM 2026-12-14)"
     const art = ids.filter((id) => id.startsWith('tp-catacomb-'));
     expect(art.length).toBeGreaterThan(0);
     expect(ids.slice(-art.length)).toEqual(art);
+  });
+});
+
+describe('no pack ships a missing address (PM 2026-12-17)', () => {
+  // A page drafted before an address is known says ADDRESS-MISSING in its place (the root page's
+  // Discord and X links). This fails until the real address replaces it, so it never reaches main.
+  const CONTENT = resolve(import.meta.dirname, 'content');
+  const textFiles = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const at = resolve(dir, name);
+      if (statSync(at).isDirectory()) return textFiles(at);
+      return /\.(md|json|html|txt)$/.test(name) ? [at] : [];
+    });
+  it('holds no ADDRESS-MISSING in any pack', () => {
+    const missing = textFiles(CONTENT)
+      .filter((f) => readFileSync(f, 'utf8').includes('ADDRESS-MISSING'))
+      .map((f) => f.slice(CONTENT.length + 1));
+    expect(missing).toEqual([]);
   });
 });

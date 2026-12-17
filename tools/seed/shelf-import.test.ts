@@ -104,17 +104,12 @@ describe('the starter shelf (Codex, PM 2026-12-14)', () => {
       expect(named('wiki.md').length, pack).toBeGreaterThan(0);
     }
   });
-  it('carries the root page James approved, byte for byte (769 bytes: no counts of games or texts)', () => {
-    const page = seed.external.get('root-readme') as Uint8Array;
-    expect(page.length).toBe(769);
-    expect(createHash('sha256').update(page).digest('hex')).toBe(
-      '0ae680b945bdb803392fd04e62e3f11f334ece5046689be06a00c305ad13581b',
+  it("takes its root page from the import's input (the content repo's root/wiki.md): Join in last", () => {
+    const page = new TextDecoder().decode(seed.external.get('root-readme'));
+    expect(page).toMatch(
+      /## Join in\n\n- \*\*Discord\*\*: .+\n- \*\*X\*\*: .+\n- \*\*GitHub\*\*: .+\n$/,
     );
-    expect(seed.steps.find((s) => s.id === 'root-readme')).toMatchObject({
-      locator: 'ipfs://bafkreiak42alsrn5xabtsl6qjzroh4i7gnhm4ucgncn6a2qaymc22e2ydm',
-    });
-    expect(new TextDecoder().decode(page)).toContain('tiny-yurts.html');
-    expect(new TextDecoder().decode(page)).not.toContain('snake');
+    expect(page).toContain('(https://github.com/efs-project)');
   });
   it('leaves out /standards, /whitepapers, collection.md and every link-only record', () => {
     const names = seed.steps.map((s) => ('file' in s ? s.file : 'text' in s ? s.text : ''));
@@ -343,7 +338,16 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
     expect(cut.steps.filter((s) => s.do === 'mark').map((s) => s.words)).toEqual([['cypherpunk']]);
   });
   it("is step for step and byte for byte starter-shelf's, so a full run after it sends nothing for them", () => {
+    // Except the root's front page (PM 2026-12-17): the cut keeps the page Testnet 5 holds
+    // (keepPublishedRoot), the full shelf carries the page with Join in. That step is the only one
+    // that differs; a chain that got the cut gets the new page from root-community-links' edit.
+    const differs = cut.steps.filter((s) => {
+      const twin = full.steps.find((x) => x.id === s.id);
+      return JSON.stringify(twin) !== JSON.stringify(s);
+    });
+    expect(differs.map((s) => s.id)).toEqual(['root-readme']);
     for (const s of cut.steps) {
+      if (s.id === 'root-readme') continue;
       const twin = full.steps.find((x) => x.id === s.id);
       expect(twin, s.id).toEqual(s);
       if (s.do === 'external')
@@ -352,5 +356,21 @@ describe('the public cut of the shelf (client lead 2026-12-14)', () => {
   });
   it('carries a NOTICE like every generated pack', () => {
     expect(readFileSync(resolve(PACKS, SHELF_PUBLIC_PACK, 'NOTICE'), 'utf8')).toContain(CLEARANCE);
+  });
+});
+
+describe('the public cut keeps the root page Testnet 5 holds (PM 2026-12-17)', () => {
+  const seed = loadSeed(resolve(PACKS, SHELF_PUBLIC_PACK));
+  it('carries the root page James approved, byte for byte (769 bytes: no counts of games or texts)', () => {
+    const page = seed.external.get('root-readme') as Uint8Array;
+    expect(page.length).toBe(769);
+    expect(createHash('sha256').update(page).digest('hex')).toBe(
+      '0ae680b945bdb803392fd04e62e3f11f334ece5046689be06a00c305ad13581b',
+    );
+    expect(seed.steps.find((s) => s.id === 'root-readme')).toMatchObject({
+      locator: 'ipfs://bafkreiak42alsrn5xabtsl6qjzroh4i7gnhm4ucgncn6a2qaymc22e2ydm',
+    });
+    expect(new TextDecoder().decode(page)).toContain('tiny-yurts.html');
+    expect(new TextDecoder().decode(page)).not.toContain('snake');
   });
 });

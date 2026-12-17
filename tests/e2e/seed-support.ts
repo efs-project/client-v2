@@ -169,6 +169,8 @@ export async function runSeedCli(
     readonly settleTimeoutMs?: number;
     /** Moves the run's clock (a test standing in for an operator who waited). */
     readonly clockOffsetMs?: number;
+    /** A stub IPFS gateway inside the run (seed-driver.ts DriverSpec.gateway). */
+    readonly gateway?: DriverSpec['gateway'];
     readonly env?: Readonly<Record<string, string>>;
     /** Called with the child's pid once it runs (a test can kill it from the double). */
     readonly started?: (pid: number) => void;
@@ -191,6 +193,7 @@ export async function runSeedCli(
     ...(o.countPins ? { countPins: o.countPins } : {}),
     ...(o.settleTimeoutMs !== undefined ? { settleTimeoutMs: o.settleTimeoutMs } : {}),
     ...(o.clockOffsetMs !== undefined ? { clockOffsetMs: o.clockOffsetMs } : {}),
+    ...(o.gateway ? { gateway: o.gateway } : {}),
   };
   const specPath = join(mkdtempSync(join(tmpdir(), 'efs-seed-spec-')), 'spec.json');
   writeFileSync(specPath, JSON.stringify(spec));

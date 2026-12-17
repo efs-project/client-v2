@@ -15,4 +15,8 @@ A shared library that anyone can read and anyone can add to.
 - **tiny-yurts.html**: a cosy puzzle game. Draw paths from the yurts to the farms.
 - **pale-blue-dot.png**: Earth, photographed by Voyager 1 from six billion kilometres away.
 
-EFS is open source: [github.com/efs-project](https://github.com/efs-project)
+## Join in
+
+- **Discord**: [DISCORD-ADDRESS-MISSING](DISCORD-ADDRESS-MISSING)
+- **X**: [X-ADDRESS-MISSING](X-ADDRESS-MISSING)
+- **GitHub**: [github.com/efs-project](https://github.com/efs-project)

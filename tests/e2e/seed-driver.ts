@@ -52,6 +52,12 @@ export interface DriverSpec {
   readonly settleTimeoutMs?: number;
   /** Moves this process's clock (Date.now) by this much: a test standing in for an operator who waited. */
   readonly clockOffsetMs?: number;
+  /**
+   * A stub IPFS gateway at this origin (an https origin the run names with --ipfs-gateway): it
+   * answers `<origin>/ipfs/<cid>` with these bytes (base64, by CID) and 404 for any other CID.
+   * No network: every other request goes to the real fetch.
+   */
+  readonly gateway?: { readonly origin: string; readonly files: Readonly<Record<string, string>> };
 }
 
 const spec = JSON.parse(readFileSync(process.argv[2] as string, 'utf8')) as DriverSpec;
@@ -60,6 +66,18 @@ if (spec.clockOffsetMs) {
   const real = Date.now;
   const offset = spec.clockOffsetMs;
   Date.now = () => real() + offset;
+}
+if (spec.gateway) {
+  const { origin, files } = spec.gateway;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith(`${origin}/ipfs/`)) return real(input, init);
+    const b64 = files[url.slice(`${origin}/ipfs/`.length).replace(/[/?#].*$/, '')];
+    return b64 === undefined
+      ? new Response('not found', { status: 404 })
+      : new Response(Buffer.from(b64, 'base64'), { status: 200 });
+  }) as typeof fetch;
 }
 let current: string | undefined;
 let seen = 0;

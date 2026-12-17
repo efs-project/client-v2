@@ -18,7 +18,9 @@
 //     file    { in: <folder, path or root step>, name, text } a Markdown file in that folder
 //     link    { in: <folder step>, name, target: <file or external step> }   a file (any curator's), linked in
 //     tag     { topic: [segments], targets: [<file step>…] }
-//     edit    { file: <file step>, text }      a new revision of the curator's own file
+//     edit    { file: <file or external step>, text }   a new revision of the curator's own file;
+//               the new revision is inline text on the ledger, even when it revises an external
+//               file (one whose first revision is on IPFS: the root's published wiki.md)
 //     adopt   { revision: <file or edit step> } use that revision as the curator's version
 //     poll    { in: <folder step>, name, question, choices: [{ label, target: <file, edit or external step> }…],
 //               gate: "test" | "biomapper", countedOn?: <chain id> }   a one-person-one-vote poll
@@ -661,7 +663,7 @@ export function parseSeed(
         break;
       }
       case 'edit': {
-        const file = need(s.file, `${where}.file`, ['file']);
+        const file = need(s.file, `${where}.file`, ['file', 'external']);
         if (owner.get(file) !== by) fail(`${where}.file`, `"${file}" is another curator's file`);
         step = { id, by, do: 'edit', file, ...withText(s, where) };
         break;

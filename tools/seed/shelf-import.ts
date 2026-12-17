@@ -284,6 +284,13 @@ function buildPack(
     readonly overrides?: string;
     /** The pack whose files/README.md is the root's front page (a cut of it); default its own. */
     readonly rootFrom?: string;
+    /**
+     * Keep this pack's own files/README.md as the root's front page, never another pack's, and
+     * say why. For a pack already published: its root page is the record of what a public chain
+     * holds, so an import must never regenerate it (a rerun would stop on a page that differs).
+     * Later changes to that page are edit packs of their own. Not with `rootFrom`.
+     */
+    readonly keepPublishedRoot?: string;
     /** Shelf files linked at the root too, under these names (by their step ids). */
     readonly rootLinks?: readonly { readonly name: string; readonly step: string }[];
   } = {},
@@ -293,6 +300,8 @@ function buildPack(
   const left: Left[] = [];
   const steps: Record<string, unknown>[] = [];
   const files = join(out, 'files');
+  if (opts.keepPublishedRoot !== undefined && opts.rootFrom !== undefined)
+    throw new Error('shelf-import: keepPublishedRoot and rootFrom both name the root page');
   const keep = withRoot
     ? readFileSync(join(opts.rootFrom ?? out, 'files', 'README.md'))
     : undefined;
@@ -726,11 +735,12 @@ function main(): void {
     commit,
     join(packs, SHELF_PUBLIC_PACK),
     [{ dataset: 'cypherpunk-canon', words: ['cypherpunk'], prefix: 'cp-' }],
-    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (starter-shelf's, published as wiki.md) and the catalog's deployable /cypherpunk/ files (its front page published as wiki.md) at those shared paths, all on IPFS, and marks /cypherpunk/; at the root it shows pale-blue-dot.png and links cypherpunks-manifesto.md (the shelf's file): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf. /history/ and /media/ are starter-shelf's only (the local demo).`,
+    `The public cut of the starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (published as wiki.md) and the catalog's deployable /cypherpunk/ files (its front page published as wiki.md) at those shared paths, all on IPFS, and marks /cypherpunk/; at the root it shows pale-blue-dot.png and links cypherpunks-manifesto.md (the shelf's file): the files pinned on public IPFS, each byte for byte and step for step the one in starter-shelf, except the root's front page. That page is the one Humanode Testnet 5 holds, kept by the import as published (keepPublishedRoot): its later versions are edit packs of their own (root-community-links). /history/ and /media/ are starter-shelf's only (the local demo).`,
     true,
     {
       overrides: join(packs, SHELF_PACK),
-      rootFrom: join(packs, SHELF_PACK),
+      keepPublishedRoot:
+        "Humanode Testnet 5 holds this page at the shared root (Editor A's wiki.md): it is the record of that chain, so an import never regenerates it; its later versions are edit packs (root-community-links, PM 2026-12-17)",
       rootLinks: ROOT_MANIFESTO,
     },
   );

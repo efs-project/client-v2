@@ -82,6 +82,15 @@ function leaveOut(
           `Link ${s.name} at ${placeOf(seed, s.in)} left out: the file it points to was left out.`,
         );
         more = true;
+      } else if (s.do === 'edit' && !gone.has(s.id) && (gone.has(s.file) || !here.has(s.file))) {
+        // An edit of a file left out has nothing to revise (the root page's edit pack).
+        gone.add(s.id);
+        lines.push(`Edit ${s.id} left out: the file it revises was left out.`);
+        more = true;
+      } else if (s.do === 'adopt' && !gone.has(s.id) && gone.has(s.revision)) {
+        gone.add(s.id);
+        lines.push(`Adopt ${s.id} left out: the version it adopts was left out.`);
+        more = true;
       }
   }
   if (!seed.steps.some((s) => gone.has(s.id))) return { seed, lines };
