@@ -9,7 +9,7 @@ it('the PDF page is exactly its checked shape', () => {
   expect(checkPdfFrame(PAGE)).toEqual([]);
 });
 
-it('its policy names no network, frame, worker or form source, and no eval', () => {
+it('its policy names no network, frame or form source, refuses workers, and no eval', () => {
   const policy = expectedPdfFramePolicy(PAGE);
   const directives = new Map(
     policy.split(';').map((d) => {
@@ -18,11 +18,12 @@ it('its policy names no network, frame, worker or form source, and no eval', () 
     }),
   );
   expect(directives.get('default-src')).toBe("'none'");
+  // Named: a worker falls back to script-src (and its blob:), not to default-src.
+  expect(directives.get('worker-src')).toBe("'none'");
   for (const name of [
     'connect-src',
     'frame-src',
     'child-src',
-    'worker-src',
     'object-src',
     'img-src',
     'font-src',
@@ -40,6 +41,9 @@ it('fails a page that loosens, loads or changes anything', () => {
   const broken = [
     PAGE.replace("form-action 'none'", "form-action 'self'"),
     PAGE.replace("default-src 'none'", "default-src 'none'; connect-src https:"),
+    // Without worker-src 'none' (a blob: worker would fall back to script-src), or loosened.
+    PAGE.replace("worker-src 'none'; ", ''),
+    PAGE.replace("worker-src 'none'", 'worker-src blob:'),
     PAGE.replace('<script>', '<script src="x.js">'),
     PAGE.replace('</body>', '<img src="https://example.net/x.png"></body>'),
     PAGE.replace('</body>', '<script>1</script></body>'),

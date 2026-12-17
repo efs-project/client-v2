@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/REpUcL8IBQBwvOrsn5BBqea+Gh08hocAqI/JpVpudw=' blob:; style-src 'sha256-3FxqiEZIEDNQ+qNHCOtal8btk3t9tKkROdbWP8zAwcc='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src 'none'; script-src 'sha256-HC2lKToSeo2C/2c9ifnRidJ8tX/K/oGDdqI9Qn+bqKE=' blob:; style-src 'sha256-3FxqiEZIEDNQ+qNHCOtal8btk3t9tKkROdbWP8zAwcc='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="referrer" content="no-referrer">
 <title>EFS PDF pages</title>
 <style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}canvas{display:block;flex:none;inline-size:100%;max-inline-size:1000px;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.end{flex:none;block-size:1px;inline-size:1px}</style>
@@ -17,14 +17,16 @@
 // here and draws each page onto a canvas: pixels only, with no text or link layer, so nothing in
 // the PDF is ever a live link. The policy above allows this one script (by its hash) and modules
 // from this page's own blob: URLs, and nothing else: no network of any kind, no frames, no
-// workers, no forms, no eval, no Trusted Types policy.
+// workers, no forms, no eval, no Trusted Types policy. worker-src 'none' is named because a worker
+// falls back to script-src, not default-src, and that blob: would let one start.
 //
-// pdf.js runs its parser on this page's thread (globalThis.pdfjsWorker, its "fake worker"): a
-// worker would need worker-src blob: here, and Chromium starts none from a blob: URL in an opaque
-// origin. Pages are drawn as they come near the view and cleared again once far from it (the
-// canvas and pdf.js's own copy of the page, page.cleanup()), and are placed a few at a time as
-// the reader nears the end, so memory follows what is on screen, not how many pages the file
-// claims. The app shows every word around this frame; this page shows none.
+// pdf.js runs its parser on this page's thread (globalThis.pdfjsWorker, its "fake worker"), by
+// design. A worker is refused, not just unused: Trusted Types refuse new Worker() any URL here,
+// and worker-src 'none' refuses it where Trusted Types aren't enforced. Pages are drawn as they
+// come near the view and cleared again once far from it (the canvas and pdf.js's own copy of the
+// page, page.cleanup()), and are placed a few at a time as the reader nears the end, so memory
+// follows what is on screen, not how many pages the file claims. The app shows every word around
+// this frame; this page shows none.
 (() => {
   'use strict';
   // Only ever sandboxed and framed: an opaque origin and a parent. A meta policy can carry neither
