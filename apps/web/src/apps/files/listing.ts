@@ -141,7 +141,7 @@ import {
   withFeaturedFirst,
 } from './featured.ts';
 import { type FolderNav, ownerOf, parentKey, sameParent, viewPath } from './navigation.ts';
-import { readerNotice } from './notice.ts';
+import { readerReady } from './notice.ts';
 import type { ObjectKindState } from './object-kind.ts';
 import { PlaceKeys, realmOf, writesAt } from './place-keys.ts';
 import { createPlaceServicesHub, type PlaceServicesHub, servicesKey } from './place-services.ts';
@@ -1729,8 +1729,8 @@ export class EfsFilesListing extends EfsElement {
 
   #content() {
     const t = this.host.translator.t.bind(this.host.translator);
-    const notice = readerNotice(this, this.host, t);
-    if (notice) return html`<div class="wa-stack wa-gap-m efs-files-empty">${notice}</div>`;
+    // Why nothing can be read is the Data pane's head's to say (entry.ts `entries`), once.
+    if (!readerReady(this.host)) return nothing;
     const s = this.#state.get();
     const retry = () => this.#retry();
     const location = this.host.location.get();

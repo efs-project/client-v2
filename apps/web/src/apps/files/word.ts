@@ -38,7 +38,7 @@ import {
   shownParts,
 } from './names.ts';
 import type { FolderNav } from './navigation.ts';
-import { readerNotice } from './notice.ts';
+import { readerReady } from './notice.ts';
 import { readerOf } from './object-kind.ts';
 import { READ_ON_PAGES, sameCursor } from './read-again.ts';
 import { placeLink, withView } from './target.ts';
@@ -467,7 +467,8 @@ export class EfsFilesWord extends EfsElement {
     const place = this.place.get();
     const word = place ? this.#word(place) : undefined;
     if (!place || word === undefined) return nothing;
-    const notice = readerNotice(this, this.host, t);
+    // Why nothing can be read is the Data pane's head's to say (entry.ts `entries`), once.
+    const ready = readerReady(this.host);
     const refused = this.#refused.get();
     const s = this.#places.get();
     const header = html`<header class="wa-stack wa-gap-2xs efs-topic-header">
@@ -489,8 +490,7 @@ export class EfsFilesWord extends EfsElement {
       }
       ${this.#curators(place, t)}
     </header>`;
-    if (notice)
-      return html`<div class="wa-stack wa-gap-s efs-topic efs-word">${header} ${notice}</div>`;
+    if (!ready) return html`<div class="wa-stack wa-gap-s efs-topic efs-word">${header}</div>`;
     if (refused) {
       return html`<div class="wa-stack wa-gap-s efs-topic efs-word">
         ${header}

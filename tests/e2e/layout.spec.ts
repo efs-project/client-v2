@@ -632,6 +632,79 @@ test('phone: a network that is not verified keeps its words whole in the header,
 });
 
 /**
+ * Why the Data pane can't read is said once (notice.ts readerNotice): the pane's head says it, and
+ * the listing, tag list and word page under it draw nothing in its place. On main the slim
+ * Overview head and the listing each drew it, two callouts stacked (three at a tag's Tagged View,
+ * with its list and word page). Each state not verified, plus "connecting", at the root, a tag
+ * and that tag's Tagged View, at the desktop width and at 390 px.
+ */
+const DATA_NOTICE: Record<string, { says: RegExp; serve: (page: Page) => Promise<void> }> = {
+  noDeployment: {
+    says: /There's no EFS deployment at this address on/,
+    serve: NOT_VERIFIED.noDeployment?.serve as (page: Page) => Promise<void>,
+  },
+  problem: {
+    says: /setup for\W*Testnet\W*has a problem/,
+    serve: NOT_VERIFIED.deploymentProblem?.serve as (page: Page) => Promise<void>,
+  },
+  mismatch: {
+    says: /doesn't have the expected EFS deployment/,
+    serve: NOT_VERIFIED.mismatch?.serve as (page: Page) => Promise<void>,
+  },
+  unreachable: {
+    says: /Couldn't reach\W*Testnet/,
+    serve: NOT_VERIFIED.unreachable?.serve as (page: Page) => Promise<void>,
+  },
+  connecting: {
+    says: /^\s*Connecting to\W*Testnet\W*…\s*$/,
+    async serve(page) {
+      // The RPC never answers while the state is looked at: the pin stays in flight.
+      await serveConfig(page, TESTNET_CONFIG);
+      await serveDeployment(page);
+      await page.route(/^https:\/\/rpc\.example\.net\//, () => new Promise<void>(() => {}));
+    },
+  },
+};
+
+// One test per state and place: a fresh page each (the test chain attaches once per page).
+for (const [state, { says, serve }] of Object.entries(DATA_NOTICE)) {
+  for (const at of ['', 'humanode/', 'humanode/;tagged']) {
+    test(`${state} at #/${at}: the Data pane says why it can't read once, desktop and 390 px`, async ({
+      page,
+    }, info) => {
+      const data = page.locator('efs-pane-host .efs-pane[data-view="files"]');
+      const notices = data.locator('.efs-reader-notice');
+      const shot = `data-notice-${state}-${at.replace(/[^a-z]+/g, '-') || 'root'}`;
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await serve(page);
+      await page.goto(`./#/${at}`);
+      await booted(page);
+      await expect(notices).toHaveCount(1);
+      await expect(notices).toBeVisible();
+      await expect(notices).toContainText(says);
+      if (state === 'noDeployment') {
+        // Its buttons still work: Check again pins again, and the one notice stays one.
+        await expect(notices.locator('wa-button')).toHaveCount(2);
+        await press(notices.locator('wa-button.efs-reader-retry'));
+        await expect(notices).toContainText(says);
+      }
+      await frames(page);
+      await expect(notices, 'after a settle').toHaveCount(1);
+      await page.screenshot({ path: info.outputPath(`${shot}-1280.png`) });
+      await page.setViewportSize({ width: 390, height: 664 });
+      const tab = page.getByRole('tab', { name: 'Data' });
+      if ((await tab.count()) > 0) await press(tab);
+      await frames(page);
+      await expect(notices, '390 px').toHaveCount(1);
+      await expect(notices, '390 px').toBeVisible();
+      await expect(notices, '390 px').toContainText(says);
+      await page.screenshot({ path: info.outputPath(`${shot}-390.png`) });
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+  }
+}
+
+/**
  * The sticky stack as the page lays it out now, measured here on its own: the stuck parts'
  * heights summed, where the lowest one ends, and the root's --efs-sticky-inset
  * (shell/sticky-inset.ts).

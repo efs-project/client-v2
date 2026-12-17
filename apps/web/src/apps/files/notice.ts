@@ -98,6 +98,17 @@ export function readerNotice(from: Element, host: AppHost, t: Translator['t']) {
 }
 
 /**
+ * Whether reads can run: readerNotice above has nothing to say (a network set up, its session
+ * pinned and VERIFIED). For a part of a pane whose head already says why not (the Data pane's
+ * slim Overview, entry.ts `entries`): it draws nothing in its place, so the pane says it once.
+ */
+export function readerReady(host: AppHost): boolean {
+  if (host.network.get().status !== 'CONFIGURED') return false;
+  const reader = host.reader.get();
+  return reader.status === 'PINNED' && reader.pin.status === 'VERIFIED';
+}
+
+/**
  * Whether a network is set up but nothing can be read from it (the callouts above, not their
  * "connecting" line): a place's Wiki stays there to say so (James, 2026-12-12). With no network
  * set up at all there is nothing to read, so no Wiki either.

@@ -301,6 +301,9 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   bar.offered = shared.offered;
   bar.current = shared.dataView;
   bar.choose = (v) => shared.views.setView(v);
+  // The pane's head, always shown: the one part that says why nothing can be read (its reader
+  // notice). The listing, the tag list and the word page below draw nothing in its place
+  // (notice.ts readerReady), so the pane says it once.
   const head = document.createElement('efs-files-overview') as EfsFilesOverview;
   head.host = host;
   head.nav = shared.nav;
