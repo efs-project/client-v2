@@ -17,6 +17,6 @@ A shared library that anyone can read and anyone can add to.
 
 ## Join in
 
-- **Discord**: [DISCORD-ADDRESS-MISSING](DISCORD-ADDRESS-MISSING)
-- **X**: [X-ADDRESS-MISSING](X-ADDRESS-MISSING)
+- **Discord**: [discord.gg/yREVdeC5U5](https://discord.gg/yREVdeC5U5)
+- **X**: [x.com/efs_project](https://x.com/efs_project)
 - **GitHub**: [github.com/efs-project](https://github.com/efs-project)
