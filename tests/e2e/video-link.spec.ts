@@ -1,17 +1,17 @@
 // A YouTube watch link in the Preview, and "Add a video link" (docs/design/video-links.md;
 // apps/files/watch-link.ts and video-view.ts). No test here, nor any CI run, ever loads YouTube:
-// every request to a Google or YouTube host is caught. Before the person presses "Watch on
-// YouTube" there must be none at all; after it, exactly one, the player frame's own address,
-// answered by a local stub.
+// every request to a Google or YouTube host is caught. Before the person presses "Play video"
+// there must be none at all; after it, exactly one, the player frame's own address, answered by a
+// local stub.
 //
-// - A text/uri-list file holding exactly one watch address and CRLF is a card: its name, Watch, one
-//   quiet line, and the external link (canonical address, new tab, no referrer, no opener). Watch
-//   inserts one frame, built from the id, with the fixed sandbox, allow and referrer policy, and
-//   gives it the keyboard; Stop takes it away and gives the keyboard back to Watch.
+// - A text/uri-list file holding exactly one watch address and CRLF is a card: its name, Play
+//   video, one quiet line, and the external link (canonical address, new tab, no referrer, no
+//   opener). Play inserts one frame, built from the id, with the fixed sandbox, allow and referrer
+//   policy, and gives it the keyboard; Stop takes it away and gives the keyboard back to Play.
 // - Without the site's opt-in (delivery.videoFrame, and the page policy naming the player) the card
 //   offers only the external link, and nothing is requested from those hosts at all.
 // - A near miss (a time in the address) and a text/plain file with the exact bytes stay plain text.
-// - At 390 px it fits, and the keyboard (Shift+Tab to Watch, Enter) starts it.
+// - At 390 px it fits, and the keyboard (Shift+Tab to Play video, Enter) starts it.
 // - "Add a video link": the cleaned address before saving, one line for what was left out, a
 //   refused form, then one ordinary file create through the review.
 // - axe, light and dark, on the card (opted in, opted out, at 390 px) and on the dialog: it only
@@ -160,13 +160,13 @@ const focused = (page: Page) =>
     return at ? `${at.localName}.${[...at.classList].join('.')}` : 'none';
   });
 
-/** From the external link (just after it), Shift+Tab until the Watch button has focus (at most 5). */
+/** From the external link (just after it), Shift+Tab until Play video has focus (at most 5). */
 async function tabToWatch(page: Page): Promise<void> {
   for (let i = 0; i < 5; i++) {
     if ((await focused(page)).startsWith('wa-button.efs-video-watch')) return;
     await page.keyboard.press('Shift+Tab');
   }
-  throw new Error(`Tab never reached Watch on YouTube (focus: ${await focused(page)})`);
+  throw new Error(`Tab never reached Play video (focus: ${await focused(page)})`);
 }
 
 async function openRow(page: Page, name: string): Promise<void> {
@@ -181,11 +181,27 @@ async function externalLinkIsPlain(page: Page): Promise<void> {
   await expect(external(page)).toContainText('Open on YouTube');
 }
 
-/** The page in `scheme`, once the app has applied it and no dialog or transition is moving. */
+/**
+ * The page in `scheme`, once the app has applied it and no dialog or transition is moving. A Web
+ * Awesome button's colours change inside its shadow root, where document.getAnimations() (and so
+ * dialogsAtRest) doesn't look: each shadow root is asked too, or a picture catches them part way.
+ */
 async function settled(page: Page, scheme: 'light' | 'dark'): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme });
   await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /wa-dark/ : /wa-light/);
   await dialogsAtRest(page);
+  await page.waitForFunction(() => {
+    const roots: (Document | ShadowRoot)[] = [document];
+    for (const root of roots)
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
+    return roots.every((root) =>
+      root
+        .getAnimations()
+        .every(
+          (a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity,
+        ),
+    );
+  });
 }
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -232,7 +248,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 test.describe('a watch link in the Preview', () => {
-  test('opted in: a card that asks for nothing until Watch; then one frame, exactly as built; Stop; the keyboard path; plain text stays plain', async ({
+  test('opted in: a card that asks for nothing until Play; then one frame, exactly as built; Stop; the keyboard path; plain text stays plain', async ({
     page,
   }) => {
     pending('client-video-card');
@@ -258,6 +274,7 @@ test.describe('a watch link in the Preview', () => {
       await expect(card(page)).toBeVisible();
       await expect(card(page).locator('.efs-video-title')).toHaveText('talk');
       await expect(watch(page)).toBeVisible();
+      await expect(watch(page)).toContainText('Play video');
       await expect(card(page).locator('.efs-video-loads')).toHaveText(
         'Playing loads the video from YouTube.',
       );
@@ -304,7 +321,7 @@ test.describe('a watch link in the Preview', () => {
       await expect.poll(() => focused(page)).toMatch(/^wa-button\.efs-video-watch/);
       chain.step('Stop: the card again, the keyboard on Watch');
 
-      // The keyboard alone: focus on the link after Watch, Shift+Tab back to it, Enter starts it.
+      // The keyboard alone: focus on the link after Play, Shift+Tab back to it, Enter starts it.
       await external(page).focus();
       await tabToWatch(page);
       await page.keyboard.press('Enter');
@@ -417,9 +434,10 @@ test.describe('Add a video link', () => {
       // A refused form: said in one short line; Review stays off.
       await address.locator('input').fill(`https://www.youtube.com/shorts/${ID}`);
       await expect(dialog(page).locator('.efs-video-refused')).toHaveText(
-        'Paste a YouTube video address: youtube.com/watch?v=… or youtu.be/…',
+        'Paste a YouTube video address: https://www.youtube.com/watch?v=… or https://youtu.be/…',
       );
       await expect(review).toHaveAttribute('disabled', '');
+      await shot(page, 'add-video-link-refused-1280');
 
       // A share link with a time: the canonical address, and the one line saying what went.
       await address.locator('input').fill(`https://youtu.be/${ID}?si=AbCdEf123&t=95`);

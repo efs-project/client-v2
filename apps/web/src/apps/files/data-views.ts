@@ -91,7 +91,7 @@ export const MEDIA_VIEW: DataViewSpec = {
   picks: { types: ['image', 'audio', 'video'] },
   layout: 'grid',
   empty: 'files.views.media.empty',
-  creates: ['upload', 'videoLink'],
+  creates: ['upload'],
   pictures: true,
 };
 

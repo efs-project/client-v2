@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import en from '../../ui/messages/en.json' with { type: 'json' };
 import {
   canonicalWatchUrl,
   readPasted,
@@ -204,6 +205,18 @@ describe('readPasted: a pasted address, cleaned to the canonical form', () => {
       status: 'refused',
       reason: 'twoIds',
     });
+  });
+
+  it('the refusal names only forms it takes, written in full', () => {
+    const forms = en['files.videoLink.unsupported'].match(/\S+…/g) ?? [];
+    expect(forms).toEqual(['https://www.youtube.com/watch?v=…', 'https://youtu.be/…']);
+    for (const form of forms)
+      expect(readPasted(form.replace('…', ID)), form).toEqual({
+        status: 'ok',
+        id: ID,
+        url: `https://www.youtube.com/watch?v=${ID}`,
+        dropped: [],
+      });
   });
 });
 

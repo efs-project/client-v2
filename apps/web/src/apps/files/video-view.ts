@@ -1,7 +1,7 @@
 // A watch link in the Preview (docs/design/video-links.md): a card that loads nothing until the
 // person asks, then one frame of the site's opted-in player. The rules are watch-link.ts's.
 //
-// - Nothing goes to the video's host before "Watch on YouTube": the card is drawn from what the app
+// - Nothing goes to the video's host before "Play video": the card is drawn from what the app
 //   already has (the file's name, a local icon), never a poster or thumbnail from there.
 // - The frame's address is built from the checked id alone, on the configured player's origin; its
 //   sandbox, permissions and referrer policy are fixed (watch-link.ts). One frame at a time.

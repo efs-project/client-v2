@@ -107,7 +107,8 @@ describe('data views', () => {
     ]);
     expect(createsOf(TAGGED_VIEW)).toEqual([]);
     expect(createsOf(GOVERNANCE_VIEW).map((c) => c.id)).toEqual(['poll']);
-    expect(createsOf(MEDIA_VIEW).map((c) => c.id)).toEqual(['upload', 'videoLink']);
+    // A video link has no extension, so Media (which lists by extension) never offers one.
+    expect(createsOf(MEDIA_VIEW).map((c) => c.id)).toEqual(['upload']);
   });
 
   it('reads the View from the address: none is Files, old pane names open Files', () => {

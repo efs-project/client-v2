@@ -340,7 +340,9 @@ export const VIDEO_TYPE = fileType(
   'files.kind.video',
   'film',
   extensionIn(['mp4', 'webm', 'ogv', 'mov', 'm4v']),
-  [UPLOAD, VIDEO_LINK],
+  // No "Add a video link" here: Media lists by the name's extension, and a link has none, so one
+  // added from Media would land only in Files. Files offers it (FILE_TYPE).
+  [UPLOAD],
 );
 
 /** A file: any other file entry. */

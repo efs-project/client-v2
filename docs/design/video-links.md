@@ -23,7 +23,7 @@ text, exactly as before. The Preview reads it from the bytes it already verified
 
 ## The card
 
-The file's name (as listed), a local film icon, "Watch on YouTube", one quiet line ("Playing loads
+The file's name (as listed), a local film icon, "Play video", one quiet line ("Playing loads
 the video from YouTube.") and "Open on YouTube": the canonical watch address in a new tab,
 `rel="noopener noreferrer"`, outside any frame, always shown. Nothing goes to YouTube or Google
 before the press: no poster, thumbnail or resource hint.
@@ -41,7 +41,7 @@ On the press, exactly one frame, its address built from the checked id, never ta
 ```
 
 16:9, as wide as the pane, never under 200 × 200. The keyboard moves into it; Stop removes it and
-puts the keyboard back on Watch. A new file, or the same one read again, is a card again.
+puts the keyboard back on Play video. A new file, or the same one read again, is a card again.
 
 Each choice was measured in Chromium, Firefox and WebKit on 2026-12-17 (the measurement report is
 kept with the slice's evidence, `EFS/shots/2026-12-17-video-1a/measure.md`):
@@ -74,10 +74,12 @@ only the external link, and nothing is requested from those hosts.
 
 ## Add a video link
 
-In the New menu of Files and Media. The address is read as it is pasted (`readPasted`, nothing
+In the New menu of Files only: Media lists by the name's extension and a link has none, so one
+added there would land only in Files. The address is read as it is pasted (`readPasted`, nothing
 fetched) and shown as the canonical `https://www.youtube.com/watch?v=<id>` before saving; one
 line says when a start time, a playlist or other details (`si=`, tracking) were left out, and a
-short line refuses any other form. The name is asked, as for a new text file. Review plans one
+short line refuses any other form, naming the two to paste (`https://www.youtube.com/watch?v=…`
+or `https://youtu.be/…`). The name is asked, as for a new text file. Review plans one
 ordinary file create through the existing review and approval: the canonical address and CRLF,
 typed `text/uri-list` (so it is stored under a descriptor that carries its type).
 
