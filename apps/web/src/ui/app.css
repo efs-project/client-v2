@@ -592,10 +592,13 @@ main.efs-main {
   }
 }
 
-/* The narrowest phones: Connect is its wallet icon, the word its accessible name (and no room
-   kept beside the icon for it). Up to a 376 px window, as before the header's padding went from
-   s to xs (22rem then; 22.5rem now, the same windows). */
-@container efs-header (max-width: 22.5rem) {
+/* Phones up to a 448 px window (27rem of header): Connect is its wallet icon, the word its
+   accessible name (and no room kept beside the icon for it), with only a little room beside the
+   icon, and the verified network's icon sits closer to its Test network tag. Measured with a
+   public test network in the cypher look (its monospace tag is the widest, 92 px in WebKit
+   against 79 in the light look): the row had -1 px at 320 and -2 at 390 in WebKit (two rows; on
+   main too, -3 and -4); now 15 and 85, and at 449 px, the word back, 57. */
+@container efs-header (max-width: 27rem) {
   .efs-wallet-text {
     position: absolute;
     inline-size: 1px;
@@ -607,6 +610,14 @@ main.efs-main {
 
   .efs-wallet-button:not([data-status="CONNECTED"]) > [slot="start"] {
     margin-inline-end: 0;
+  }
+
+  .efs-wallet-button::part(button) {
+    padding-inline: var(--wa-space-xs);
+  }
+
+  .efs-network-indicator[variant="neutral"] > [slot="end"] {
+    margin-inline-start: var(--wa-space-2xs);
   }
 }
 
