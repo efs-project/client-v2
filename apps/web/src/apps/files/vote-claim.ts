@@ -21,7 +21,8 @@
 // the page comes back into view, on Check again, and after this tab's own writes. A missed message
 // only leaves a tab showing a lock that has gone, or lets a press reach a take that answers `held`.
 // Until the copy is first read, voting is locked; a store that can't be opened (no IndexedDB,
-// refused, blocked by an older tab, or no answer in time) sends nothing, said plainly.
+// refused, blocked by an older tab, or no answer in time) sends nothing, said plainly, and is read
+// again by itself until it can be (CLAIM_RETRY_FIRST_MS).
 //
 // Each attempt carries its own id, and marking or clearing is conditional on the record still
 // holding that id (a recovery: that attempt exactly as shown): a late answer from an abandoned
@@ -58,6 +59,18 @@ import {
 /** The claim's old localStorage key: removed once when the store is made, never read. */
 const OLD_KEY = 'efs-vote-claim';
 const VERSION = 1;
+
+/**
+ * A store that could not be used (refused, blocked, no answer in time, a read that never ended) is
+ * read again by itself, first after CLAIM_RETRY_FIRST_MS, each wait twice the last, never longer
+ * than CLAIM_RETRY_MOST_MS, for as long as it stays unusable (issue 138: a slow open in WebKit left
+ * voting locked until Check again or a return to the tab). A read never decides a send, and voting
+ * stays locked until one completes. One second first: a slow open has usually landed by then. At
+ * most thirty seconds: a browser that refuses storage for good is asked twice a minute, not in a
+ * tight loop. Not when there is no IndexedDB at all (`missing`): that never changes in a page.
+ */
+export const CLAIM_RETRY_FIRST_MS = 1000;
+export const CLAIM_RETRY_MOST_MS = 30_000;
 
 export interface VoteClaim {
   readonly v: typeof VERSION;
@@ -481,13 +494,23 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
   const listeners = new Set<(before: ClaimsBefore, mine: boolean) => void>();
   const stateIn = (c: typeof copy, key: string): ClaimState =>
     typeof c === 'string' ? { kind: 'unknown', why: c } : entryState(c.get(key));
+  /** The next read by itself while the store can't be used (CLAIM_RETRY_FIRST_MS), and its wait. */
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let wait = CLAIM_RETRY_FIRST_MS;
   const refresh = async (mine = false): Promise<void> => {
     started = true;
+    // Any read replaces the one waiting (Check again, a return, another tab's message).
+    clearTimeout(retry);
+    retry = undefined;
     const read = ++reads;
     const got = await backend.readAll();
     if (read !== reads) return;
     const before = copy;
     copy = got;
+    if (typeof got === 'string' && got !== 'missing') {
+      retry = setTimeout(() => void refresh(), wait);
+      wait = Math.min(wait * 2, CLAIM_RETRY_MOST_MS);
+    } else wait = CLAIM_RETRY_FIRST_MS;
     for (const l of [...listeners]) l((key) => stateIn(before, key), mine);
   };
   signal?.listen(() => void refresh());
@@ -594,7 +617,10 @@ export function idbBackend(factory: IDBFactory | undefined): ClaimBackend {
     async readAll() {
       const { got, handle } = await open();
       if (typeof got === 'string') return got;
-      return (await readAllClaims(got, { onNoTransaction: () => drop(handle) })) ?? 'failed';
+      const all = await readAllClaims(got, { onNoTransaction: () => drop(handle) });
+      // A read that never ended: this connection is not used again (the next read opens anew).
+      if (all === 'timeout') drop(handle);
+      return all ?? 'failed';
     },
     async writeIf(key, change, durability) {
       const { got, handle } = await open();

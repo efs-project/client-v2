@@ -3,7 +3,14 @@
 // serialize is proven in the browsers themselves (tests/e2e/locks-storage.spec.ts).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CLAIM_DB, OPEN_TIMEOUT_MS, openClaimDb, readAllClaims, writeIf } from './claim-db.ts';
+import {
+  CLAIM_DB,
+  OPEN_TIMEOUT_MS,
+  openClaimDb,
+  READ_TIMEOUT_MS,
+  readAllClaims,
+  writeIf,
+} from './claim-db.ts';
 
 interface FakeTx {
   oncomplete: (() => void) | null;
@@ -189,6 +196,31 @@ describe('openClaimDb: no store, no send', () => {
     // The browser closing the connection itself (its close event) is told too.
     (result as { onclose?: () => void }).onclose?.();
     expect(told).toBe(2);
+  });
+  it('a read whose transaction never ends: timeout, at the stated time, and it is aborted (issue 138)', async () => {
+    vi.useFakeTimers();
+    let aborted = 0;
+    const db = {
+      transaction() {
+        // Its requests are made and never answered: no complete, error or abort, ever.
+        return {
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          abort: () => aborted++,
+          objectStore: () => ({ getAllKeys: () => ({}), getAll: () => ({}) }),
+        };
+      },
+    } as unknown as IDBDatabase;
+    let got: unknown = 'pending';
+    void readAllClaims(db).then((r) => {
+      got = r;
+    });
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+    expect(got).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(got).toBe('timeout');
+    expect(aborted).toBe(1);
   });
   it('a transaction that cannot be made is told (the handle is dead): failed', async () => {
     const db = {

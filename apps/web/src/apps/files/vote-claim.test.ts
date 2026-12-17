@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Unavailable } from './claim-db.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OPEN_TIMEOUT_MS, READ_TIMEOUT_MS, type Unavailable } from './claim-db.ts';
 import {
   attemptId,
+  CLAIM_RETRY_FIRST_MS,
+  CLAIM_RETRY_MOST_MS,
   type ClaimBackend,
   type ClaimsBefore,
   type CountedClaim,
@@ -736,5 +738,159 @@ describe("memoryForgotten: this tab's own attempt, when the stored record has mo
     expect(memoryForgotten({ claim: 'x1' }, { kind: 'unreadable', raw: '{' })).toBe(false);
     expect(memoryForgotten({ claim: 'x1' }, { kind: 'unknown', why: 'loading' })).toBe(false);
     expect(memoryForgotten({}, { kind: 'none' })).toBe(false);
+  });
+});
+
+describe('a store that could not be used is read again by itself; voting stays locked until then (issue 138)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  /**
+   * A factory over `items` whose n-th open answers as `plan[n]` says, and every later one at once:
+   * `late` answers only after `lateMs`; `hang` opens a database whose transactions never end.
+   */
+  function plannedFactory(items: Map<string, string>, plan: ('late' | 'hang')[], lateMs = 0) {
+    let opens = 0;
+    const closed: number[] = [];
+    const factory = {
+      open() {
+        const n = opens++;
+        const how = plan[n];
+        const db = {
+          onclose: null,
+          onversionchange: null,
+          objectStoreNames: { contains: () => true },
+          close: () => closed.push(n),
+          transaction() {
+            const tx = {
+              oncomplete: null as (() => void) | null,
+              onerror: null,
+              onabort: null,
+              abort() {},
+              objectStore: () => ({
+                getAllKeys: () => ({ result: [...items.keys()] }),
+                getAll: () => ({ result: [...items.values()] }),
+              }),
+            };
+            if (how !== 'hang') queueMicrotask(() => tx.oncomplete?.());
+            return tx;
+          },
+        };
+        const req = {
+          result: db,
+          onupgradeneeded: null,
+          onblocked: null,
+          onerror: null,
+          onsuccess: null as (() => void) | null,
+        };
+        if (how === 'late') setTimeout(() => req.onsuccess?.(), lateMs);
+        else queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    };
+    return { factory: factory as unknown as IDBFactory, opens: () => opens, closed };
+  }
+  /** A backend that is down (`o.down`) or reads `items`, counting its reads. */
+  function countingBackend(items: Map<string, string>) {
+    const o: { down?: Unavailable | undefined; reads: number } = { reads: 0 };
+    const backend: ClaimBackend = {
+      async readAll() {
+        o.reads++;
+        return o.down ?? new Map(items);
+      },
+      async writeIf() {
+        return o.down ?? 'refused';
+      },
+    };
+    return { backend, o };
+  }
+
+  it('an open that answers after the time limit: locked and said (timeout), then read again by itself', async () => {
+    vi.useFakeTimers();
+    const items = new Map([[KEY, entryRaw(CLAIM)]]);
+    const { factory, opens, closed } = plannedFactory(items, ['late'], OPEN_TIMEOUT_MS + 500);
+    const claims = claimStore(idbBackend(factory), undefined);
+    const told: boolean[] = [];
+    claims.subscribe((_before, mine) => told.push(mine), new AbortController().signal);
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'loading' });
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'timeout' });
+    // The late open lands: closed, never used; the copy is still unknown (voting locked).
+    await vi.advanceTimersByTimeAsync(500);
+    expect(closed).toEqual([0]);
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'timeout' });
+    // Read again by itself, with no Check again and no return to the tab.
+    await vi.advanceTimersByTimeAsync(CLAIM_RETRY_FIRST_MS - 500);
+    expect(opens()).toBe(2);
+    expect(claims.read(KEY)).toEqual({ kind: 'held', claim: CLAIM });
+    expect(told).toEqual([false, false]);
+  });
+
+  it('a read whose transaction never ends: not `loading` for good; timeout, then read again on a new connection', async () => {
+    vi.useFakeTimers();
+    const items = new Map<string, string>();
+    const { factory, opens } = plannedFactory(items, ['hang']);
+    const claims = claimStore(idbBackend(factory), undefined);
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'loading' });
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'loading' });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'timeout' });
+    await vi.advanceTimersByTimeAsync(CLAIM_RETRY_FIRST_MS);
+    // The connection whose transaction never ended is not reused.
+    expect(opens()).toBe(2);
+    expect(claims.read(KEY)).toEqual({ kind: 'none' });
+  });
+
+  it('still down: read again with a growing wait (at most the stated one), and no take while unknown', async () => {
+    vi.useFakeTimers();
+    const items = new Map<string, string>();
+    const { backend, o } = countingBackend(items);
+    o.down = 'failed';
+    const claims = claimStore(backend, undefined);
+    await claims.refresh();
+    expect(o.reads).toBe(1);
+    expect(await claims.take(KEY, CLAIM, undefined)).toBe('failed');
+    let wait = CLAIM_RETRY_FIRST_MS;
+    for (let n = 2; n <= 10; n++) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(o.reads).toBe(n - 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(o.reads).toBe(n);
+      expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'failed' });
+      wait = Math.min(wait * 2, CLAIM_RETRY_MOST_MS);
+    }
+    expect(wait).toBe(CLAIM_RETRY_MOST_MS);
+    // Usable again: the next read finds it, and then nothing more is read by itself.
+    o.down = undefined;
+    await vi.advanceTimersByTimeAsync(wait);
+    expect(claims.read(KEY)).toEqual({ kind: 'none' });
+    const reads = o.reads;
+    await vi.advanceTimersByTimeAsync(10 * CLAIM_RETRY_MOST_MS);
+    expect(o.reads).toBe(reads);
+  });
+
+  it('Check again while a read waits: the waiting one is dropped (one read, not two)', async () => {
+    vi.useFakeTimers();
+    const { backend, o } = countingBackend(new Map());
+    o.down = 'timeout';
+    const claims = claimStore(backend, undefined);
+    await claims.refresh();
+    await vi.advanceTimersByTimeAsync(CLAIM_RETRY_FIRST_MS / 2);
+    await claims.refresh();
+    expect(o.reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(CLAIM_RETRY_FIRST_MS / 2);
+    expect(o.reads).toBe(2);
+  });
+
+  it('no IndexedDB at all (missing): never read again by itself', async () => {
+    vi.useFakeTimers();
+    const { backend, o } = countingBackend(new Map());
+    o.down = 'missing';
+    const claims = claimStore(backend, undefined);
+    await claims.refresh();
+    await vi.advanceTimersByTimeAsync(10 * CLAIM_RETRY_MOST_MS);
+    expect(o.reads).toBe(1);
+    expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'missing' });
   });
 });

@@ -13,10 +13,18 @@ const DB_VERSION = 1;
 /**
  * How long an open may take before it counts as failed (no send, said plainly). A limit is allowed
  * here because it fails closed: a database another tab blocks, or a browser that never answers,
- * would otherwise leave the person waiting with no word. Nothing is sent when it fires, and the
- * next vote tries again.
+ * would otherwise leave the person waiting with no word. Nothing is sent when it fires; an open
+ * that succeeds later is closed, and the page opens again by itself (vote-claim.ts, issue 138).
  */
 export const OPEN_TIMEOUT_MS = 5000;
+
+/**
+ * How long reading every claim may take before it counts as failed (`timeout`), for the same
+ * reason: it fails closed. A transaction that never completes, errs or aborts would otherwise
+ * leave the copy `loading` for good (issue 138). The page reads the store again by itself
+ * (vote-claim.ts), and voting stays locked until a read completes.
+ */
+export const READ_TIMEOUT_MS = 5000;
 
 /** Why the claims' database can't be used: none here, refused or erred, blocked, or no answer. */
 export type Unavailable = 'missing' | 'failed' | 'blocked' | 'timeout';
@@ -73,13 +81,14 @@ export function openClaimDb(
 export type WriteResult = 'done' | 'refused' | 'failed';
 
 /**
- * Every stored entry, as stored (one readonly transaction); undefined if it fails. `onNoTransaction`
- * is told when the transaction can't even be made (a closed or dead handle).
+ * Every stored entry, as stored (one readonly transaction); undefined if it fails, `timeout` (and
+ * the transaction aborted) if it hasn't completed within `timeoutMs` (READ_TIMEOUT_MS).
+ * `onNoTransaction` is told when the transaction can't even be made (a closed or dead handle).
  */
 export function readAllClaims(
   db: IDBDatabase,
-  o: { readonly onNoTransaction?: () => void } = {},
-): Promise<Map<string, string> | undefined> {
+  o: { readonly onNoTransaction?: () => void; readonly timeoutMs?: number } = {},
+): Promise<Map<string, string> | 'timeout' | undefined> {
   return new Promise((resolve) => {
     let tx: IDBTransaction;
     try {
@@ -89,6 +98,18 @@ export function readAllClaims(
       resolve(undefined);
       return;
     }
+    const timer = setTimeout(() => {
+      resolve('timeout');
+      try {
+        tx.abort();
+      } catch {
+        // Already finished or dead: nothing to stop.
+      }
+    }, o.timeoutMs ?? READ_TIMEOUT_MS);
+    const done = (v: Map<string, string> | undefined) => {
+      clearTimeout(timer);
+      resolve(v);
+    };
     const store = tx.objectStore(CLAIM_STORE);
     const keys = store.getAllKeys();
     const values = store.getAll();
@@ -98,10 +119,10 @@ export function readAllClaims(
         const v = (values.result as unknown[])[i];
         if (typeof k === 'string') out.set(k, typeof v === 'string' ? v : JSON.stringify(v));
       });
-      resolve(out);
+      done(out);
     };
-    tx.onerror = () => resolve(undefined);
-    tx.onabort = () => resolve(undefined);
+    tx.onerror = () => done(undefined);
+    tx.onabort = () => done(undefined);
   });
 }
 
