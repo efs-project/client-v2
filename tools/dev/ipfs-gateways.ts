@@ -50,12 +50,50 @@ export function ipfsGatewayConfig(
 
 type ExternalStep = Extract<Step, { do: 'external' }>;
 
+/** Where a folder step is, as a line names it: `/`, `/words/`, or a curator's folder by name. */
+function placeOf(seed: Seed, id: string): string {
+  const f = seed.steps.find((s) => s.id === id);
+  if (f?.do === 'root') return '/';
+  if (f?.do === 'path') return `/${f.words.join('/')}/`;
+  if (f?.do === 'folder') return `folder ${f.name}`;
+  return id;
+}
+
+/**
+ * `seed` without the steps in `drop`, and without every link step whose target is a step left out,
+ * transitively (a link to a left-out link), one line naming each such link: a link left in the pack
+ * after its target was dropped stops the whole pack from planning. Every place the launcher leaves
+ * a step out goes through here, so the rest of the pack goes on.
+ */
+function leaveOut(
+  seed: Seed,
+  drop: ReadonlySet<string>,
+): { readonly seed: Seed; readonly lines: readonly string[] } {
+  const gone = new Set(drop);
+  // A target already missing from the pack (left out at an earlier drop) counts as left out.
+  const here = new Set(seed.steps.map((s) => s.id));
+  const lines: string[] = [];
+  for (let more = true; more; ) {
+    more = false;
+    for (const s of seed.steps)
+      if (s.do === 'link' && !gone.has(s.id) && (gone.has(s.target) || !here.has(s.target))) {
+        gone.add(s.id);
+        lines.push(
+          `Link ${s.name} at ${placeOf(seed, s.in)} left out: the file it points to was left out.`,
+        );
+        more = true;
+      }
+  }
+  if (!seed.steps.some((s) => gone.has(s.id))) return { seed, lines };
+  return { seed: { ...seed, steps: seed.steps.filter((s) => !gone.has(s.id)) }, lines };
+}
+
 /**
  * The pack the launcher seeds: its external steps only where the gateways serve their bytes now
  * (each read back ONCE: the answer is the launcher's for the whole run, whatever it is), and a line
  * for what it left out, with what each location answered. A read that throws counts as a failed
  * one. With no gateway, every external step is left out and one line says how many, and what the
- * folder shows instead.
+ * folder shows instead. A link to a step left out goes too, named (leaveOut).
  */
 export async function chooseExternals(
   seed: Seed,
@@ -99,11 +137,8 @@ export async function chooseExternals(
         `IPFS ${what} ${s.name} skipped: ${origins.join(', ')} did not serve exactly its bytes (${answer}).`,
       );
     }
-  return {
-    seed: { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) },
-    lines,
-    refused,
-  };
+  const left = leaveOut(seed, drop);
+  return { seed: left.seed, lines: [...lines, ...left.lines], refused };
 }
 
 /** The steps a shelf (a path step) holds directly: what is put in it. */
@@ -115,8 +150,9 @@ const inShelf = (s: Step, shelf: string) =>
  * `original` that holds files. It is left out, with every step in it, its marks and the votes in
  * its polls, when none of its files is left in `seed` (no empty folder, no mark for one), or when a
  * gateway refused any of its files (`refused`): a folder is never made for the few that a public
- * gateway happened to serve. One line says which shelf, and why. Files left out for having no
- * gateway at all (the local fallback, markdownOnLedgerWithoutGateway) leave the rest standing.
+ * gateway happened to serve. One line says which shelf, and why; a link into it from another
+ * folder goes too, named (leaveOut). Files left out for having no gateway at all (the local
+ * fallback, markdownOnLedgerWithoutGateway) leave the rest standing.
  */
 export function wholeShelves(
   original: Seed,
@@ -147,16 +183,18 @@ export function wholeShelves(
   }
   for (const s of seed.steps) if (s.do === 'vote' && gone.has(s.poll)) gone.add(s.id);
   if (gone.size === 0) return { seed, lines };
-  return { seed: { ...seed, steps: seed.steps.filter((s) => !gone.has(s.id)) }, lines };
+  // A link from elsewhere into a shelf left out goes with it.
+  const left = leaveOut(seed, gone);
+  return { seed: left.seed, lines: [...lines, ...left.lines] };
 }
 
 /**
  * Runs a pack whose external steps the launcher has read back once (chooseExternals), at most
  * twice: when the engine stops (a gateway that served a step to the launcher refuses it to the
- * engine's own check or the planner's), every external step not yet done is left out, each named,
- * and the rest of the pack is run once more. Never once per dropped step: each run of the engine
- * reads the pack's external steps again (its checkExternals), so a loop would multiply the reads
- * against a gateway that is already refusing them. A stop with no external step left to drop, or
+ * engine's own check or the planner's), every external step not yet done is left out, each named
+ * (with the links to them: leaveOut), and the rest of the pack is run once more. Never once per
+ * dropped step: each run of the engine reads the pack's external steps again (its checkExternals),
+ * so a loop would multiply the reads against a gateway that is already refusing them. A stop with no external step left to drop, or
  * a second stop, is the pack's failure.
  */
 export async function runLeavingOutExternals<R>(
@@ -177,8 +215,9 @@ export async function runLeavingOutExternals<R>(
     for (const s of left)
       say(`IPFS file ${s.name} left out: not read back again this run; nothing was sent for it.`);
     const drop = new Set(left.map((s) => s.id));
-    const rest = { ...seed, steps: seed.steps.filter((s) => !drop.has(s.id)) };
-    const kept = whole ? wholeShelves(seed, rest, drop) : { seed: rest, lines: [] };
+    const rest = leaveOut(seed, drop);
+    for (const line of rest.lines) say(line);
+    const kept = whole ? wholeShelves(seed, rest.seed, drop) : { seed: rest.seed, lines: [] };
     for (const line of kept.lines) say(line);
     return await run(kept.seed);
   }
@@ -190,9 +229,9 @@ export const LEDGER_TEXT_MAX = 16 * 1024;
 /**
  * A launcher choice for local chains only (never seed:network): with no gateway given, a pack's
  * external Markdown of up to LEDGER_TEXT_MAX bytes is put on the ledger instead, as a file step
- * with the same bytes, so the shelf still reads; larger Markdown is left out, named. With a
- * gateway, the pack is unchanged (chooseExternals reads each file back). Pictures and other
- * external files are left to chooseExternals.
+ * with the same bytes, so the shelf still reads; larger Markdown is left out, named, with the links
+ * to it (leaveOut). With a gateway, the pack is unchanged (chooseExternals reads each file back).
+ * Pictures and other external files are left to chooseExternals.
  */
 export function markdownOnLedgerWithoutGateway(
   seed: Seed,
@@ -204,6 +243,7 @@ export function markdownOnLedgerWithoutGateway(
   );
   if (md.length === 0) return { seed, lines: [] };
   const big: string[] = [];
+  const bigIds = new Set<string>();
   let moved = 0;
   const steps = seed.steps.flatMap((s): Step[] => {
     if (s.do !== 'external' || s.mediaType !== 'text/markdown') return [s];
@@ -211,7 +251,8 @@ export function markdownOnLedgerWithoutGateway(
     if (!bytes) throw new Error(`launcher: no bytes for ${s.id}`);
     if (bytes.length > LEDGER_TEXT_MAX) {
       big.push(s.name);
-      return [];
+      bigIds.add(s.id);
+      return [s];
     }
     moved++;
     // content.ts refused a placeholder in external text, so these bytes are published as they are.
@@ -227,6 +268,7 @@ export function markdownOnLedgerWithoutGateway(
       },
     ];
   });
+  const left = leaveOut({ ...seed, steps }, bigIds);
   const lines = [
     `${moved} Markdown files put on the ledger instead of IPFS: no gateway given (${IPFS_GATEWAY_FLAG}). Local chain only.`,
     ...(big.length
@@ -234,6 +276,7 @@ export function markdownOnLedgerWithoutGateway(
           `${big.length} Markdown files over ${LEDGER_TEXT_MAX / 1024} KiB skipped (IPFS only, no gateway given): ${big.join(', ')}.`,
         ]
       : []),
+    ...left.lines,
   ];
-  return { seed: { ...seed, steps }, lines };
+  return { seed: left.seed, lines };
 }

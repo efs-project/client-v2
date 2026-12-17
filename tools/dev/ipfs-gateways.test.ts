@@ -362,3 +362,176 @@ describe('a shelf goes in whole or not at all (client lead 2026-12-14)', () => {
     expect(said.at(-1)).toMatch(/^Shelf \/history\/ left out whole/);
   });
 });
+
+describe('a link to a file the launcher left out goes too, named', () => {
+  const enc = (t: string) => new TextEncoder().encode(t);
+  const bytes: Record<string, Uint8Array> = {
+    'yurts.html': enc('<!doctype html><title>yurts</title>\n'),
+    'snake.html': enc('<!doctype html><title>snake</title>\n'),
+    'wiki.md': enc('# Games\n'),
+    'big.md': enc(`# Big\n\n${'x'.repeat(LEDGER_TEXT_MAX)}\n`),
+  };
+  const ext = (id: string, file: string, mediaType: string, shelf = 'g') => ({
+    id,
+    by: 'a',
+    do: 'external',
+    in: shelf,
+    name: file,
+    mediaType,
+    file,
+    locator: `ipfs://${cidOf(bytes[file] as Uint8Array)}`,
+  });
+  const link = (id: string, target: string, name: string, at = 'root') => ({
+    id,
+    by: 'a',
+    do: 'link',
+    in: at,
+    name,
+    target,
+  });
+  const pack = parseSeed(
+    {
+      schema: 'efs-seed/1',
+      curators: { a: { name: 'One' }, b: { name: 'Two' } },
+      steps: [
+        { id: 'g', by: 'a', do: 'path', words: ['games'] },
+        ext('wiki', 'wiki.md', 'text/markdown'),
+        ext('big', 'big.md', 'text/markdown'),
+        ext('snake', 'snake.html', 'text/html'),
+        ext('yurts', 'yurts.html', 'text/html'),
+        { id: 'root', by: 'a', do: 'root' },
+        link('root-yurts', 'yurts', 'tiny-yurts.html'),
+        link('root-big', 'big', 'big.md'),
+        link('root-wiki', 'wiki', 'wiki.md'),
+        { id: 'g-mark', by: 'a', do: 'mark', words: ['games'] },
+      ],
+    },
+    (f) => Buffer.from(bytes[f] as Uint8Array).toString('base64'),
+  );
+  const ids = (s: Seed) => s.steps.map((x) => x.id);
+  const yurtsLine = 'Link tiny-yurts.html at / left out: the file it points to was left out.';
+  const bigLine = 'Link big.md at / left out: the file it points to was left out.';
+
+  it('no gateway: links to the dropped files go, each named; a link to a file kept on the ledger stays', async () => {
+    const moved = markdownOnLedgerWithoutGateway(pack, []);
+    expect(ids(moved.seed)).not.toContain('root-big');
+    expect(moved.lines).toContain(bigLine);
+    const chosen = await chooseExternals(moved.seed, [], vi.fn());
+    expect(ids(chosen.seed)).toEqual(['g', 'wiki', 'root', 'root-wiki', 'g-mark']);
+    expect(chosen.lines.slice(1)).toEqual([yurtsLine]);
+  });
+
+  it('no gateway and no ledger fallback: every link to an external step goes', async () => {
+    const { seed: out, lines } = await chooseExternals(pack, [], vi.fn());
+    expect(ids(out)).toEqual(['g', 'root', 'g-mark']);
+    expect(lines.slice(1)).toEqual([
+      yurtsLine,
+      bigLine,
+      'Link wiki.md at / left out: the file it points to was left out.',
+    ]);
+  });
+
+  it('a gateway that refused a file: the link to it goes; links to served files stay', async () => {
+    const readBack = vi.fn(async (s: { id: string }) => ({
+      status: s.id === 'yurts' ? 'UNAVAILABLE' : 'VERIFIED',
+    }));
+    const { seed: out, lines } = await chooseExternals(pack, ['https://a.example'], readBack);
+    expect(ids(out)).toEqual([
+      'g',
+      'wiki',
+      'big',
+      'snake',
+      'root',
+      'root-big',
+      'root-wiki',
+      'g-mark',
+    ]);
+    expect(lines).toEqual([
+      'IPFS file yurts.html skipped: https://a.example did not serve exactly its bytes (UNAVAILABLE).',
+      yurtsLine,
+    ]);
+  });
+
+  it('Markdown over 16 KiB: the link to it goes, named after the skipped line', () => {
+    const { seed: out, lines } = markdownOnLedgerWithoutGateway(pack, []);
+    expect(ids(out)).toEqual([
+      'g',
+      'wiki',
+      'snake',
+      'yurts',
+      'root',
+      'root-yurts',
+      'root-wiki',
+      'g-mark',
+    ]);
+    expect(lines).toEqual([
+      '1 Markdown files put on the ledger instead of IPFS: no gateway given (--ipfs-gateway). Local chain only.',
+      '1 Markdown files over 16 KiB skipped (IPFS only, no gateway given): big.md.',
+      bigLine,
+    ]);
+  });
+
+  it('the second run: a link to an external step left out there goes too', async () => {
+    const runs: string[][] = [];
+    const run = vi.fn(async (s: Seed) => {
+      runs.push(ids(s));
+      if (runs.length === 1) throw new SeedStop('yurts refused');
+      return 'ok';
+    });
+    const said: string[] = [];
+    await runLeavingOutExternals(
+      pack,
+      run,
+      (id) => id !== 'yurts' && !id.startsWith('root') && id !== 'g-mark',
+      (l) => said.push(l),
+    );
+    expect(runs[1]).toEqual([
+      'g',
+      'wiki',
+      'big',
+      'snake',
+      'root',
+      'root-big',
+      'root-wiki',
+      'g-mark',
+    ]);
+    expect(said.slice(1)).toEqual([
+      'IPFS file yurts.html left out: not read back again this run; nothing was sent for it.',
+      yurtsLine,
+    ]);
+  });
+
+  it('a shelf left out whole takes the links into it along', () => {
+    const { seed: out, lines } = wholeShelves(
+      pack,
+      { ...pack, steps: pack.steps.filter((s) => s.id !== 'yurts') },
+      new Set(['yurts']),
+    );
+    expect(ids(out)).toEqual(['root']);
+    expect(lines).toEqual([
+      'Shelf /games/ left out whole: the gateways did not serve 1 of its 4 files, and a shelf goes in whole or not at all.',
+      yurtsLine,
+      bigLine,
+      'Link wiki.md at / left out: the file it points to was left out.',
+    ]);
+  });
+
+  it('transitively: a link to a link that was left out goes too, and a link to a kept file stays', async () => {
+    // content.ts lets a link point only at a file or external step; the launcher doesn't rely on it.
+    const chain: Seed = {
+      ...pack,
+      steps: [
+        ...pack.steps,
+        { id: 'again', by: 'a', do: 'link', in: 'g', name: 'again.html', target: 'root-yurts' },
+        { id: 'kept', by: 'a', do: 'link', in: 'g', name: 'kept.md', target: 'root-wiki' },
+      ],
+    };
+    const moved = markdownOnLedgerWithoutGateway(chain, []);
+    const { seed: out, lines } = await chooseExternals(moved.seed, [], vi.fn());
+    expect(ids(out)).toEqual(['g', 'wiki', 'root', 'root-wiki', 'g-mark', 'kept']);
+    expect(lines.slice(1)).toEqual([
+      yurtsLine,
+      'Link again.html at /games/ left out: the file it points to was left out.',
+    ]);
+  });
+});
