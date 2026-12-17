@@ -7,11 +7,11 @@
 // makes no request of its own and its policy refuses one; pages are placed and drawn as they near
 // the view, not all at once; a link in the PDF is never a live link; the page list scrolls by
 // keyboard; no horizontal scroll at 320 px; and opened top-level, or framed without its sandbox,
-// it does nothing.
+// it does nothing. pdf.js parses in a worker the page starts (issue 131), which ends with the frame.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, type Frame, type Page, test } from '@playwright/test';
-import { makePdf } from './pdf-fixture.ts';
+import { makePdf, makeSlowParsePdf } from './pdf-fixture.ts';
 import { booted } from './support.ts';
 
 const DIST = process.env.EFS_DIST ?? 'apps/web/dist';
@@ -29,6 +29,8 @@ const PAGES = 30;
 const PDF = makePdf(PAGES);
 /** The same, each page drawing 4,000 small squares besides: a draw spans many tasks. */
 const HEAVY = makePdf(PAGES, undefined, 4_000);
+/** One page whose content is 40 million operators to read (pdf-fixture.ts): seconds of parsing. */
+const slow = () => makeSlowParsePdf(40_000_000);
 
 /**
  * In the built app's page (its own policy): frames pdf.html with `sandbox` (null: none at all) and
@@ -367,4 +369,34 @@ test('a page far from the view is cleared and its pdf.js page cleaned up (memory
       ),
     )
     .toBeGreaterThan(0);
+});
+
+test("pdf.js parses in the page's own worker, and removing the frame stops that worker, busy or not", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const started = page.waitForEvent('worker');
+  // Slow to parse: page 1's content is tens of millions of operators, read in the worker.
+  await frame(page, slow());
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-pages', count: 1 });
+  const worker = await started;
+  expect(worker.url()).toMatch(/^blob:null\//);
+  expect(page.workers()).toEqual([worker]);
+  let closed = false;
+  worker.on('close', () => {
+    closed = true;
+  });
+  // Mid-parse: the worker is busy, and the frame's own thread still answers.
+  await page.waitForTimeout(300);
+  expect(await said(page)).not.toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  expect(await f.evaluate(() => document.getElementById('pages')?.tagName)).toBe('MAIN');
+  // As the Preview does when it closes, opens another file or goes Back: the frame is removed.
+  await page.evaluate(() => document.getElementById('pdf')?.remove());
+  // The browser ends the worker with its frame: the engine reports it gone, and it answers no
+  // more. Firefox and WebKit end it at once; Chromium lets a busy worker run up to 2 s first
+  // (measured 2026-12-17, docs/design/untrusted-previews.md), so the wait allows that.
+  await expect.poll(() => closed, { timeout: 10_000 }).toBe(true);
+  await expect(worker.evaluate(() => 1 + 1)).rejects.toThrow();
+  expect(page.workers()).toEqual([]);
 });

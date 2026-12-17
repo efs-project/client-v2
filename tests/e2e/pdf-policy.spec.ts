@@ -12,11 +12,15 @@
 // that follows a target=_top link after a click can move the whole tab, as any link in the app
 // can (measured 2026-12-15; untrusted-previews.md).
 //
-// Last, the sealed PDF page's own policy (public/pdf.html): a worker from a blob: URL made inside
-// it is refused, by Trusted Types first and by worker-src 'none' behind them; a copy without the
-// directive starts one (all three engines).
+// Last, the sealed PDF page's own policy (public/pdf.html; issue 131): pdf.js parses in a worker
+// the page starts from a blob: URL it made, through its one Trusted Types policy; that policy
+// refuses any other URL, a data: worker is refused (Trusted Types, and worker-src blob: behind
+// them), and inside the worker a fetch, an import() and an importScripts of an outside address are
+// all refused before any request, while a copy of the page with no policy makes that request (all
+// three engines).
 
-import { expect, type Frame, type Page, test } from '@playwright/test';
+import { readdirSync } from 'node:fs';
+import { expect, type Frame, type Page, test, type Worker } from '@playwright/test';
 import { withPlayerFrameSrc } from '../../tools/serve/player-frame.ts';
 import { press } from './press.ts';
 import { booted } from './support.ts';
@@ -191,9 +195,10 @@ test('a blob: frame cannot take itself to another address: its link is refused b
 
 /**
  * In the built app's page: pdf.html framed sealed, as the Preview frames it (sandbox="allow-scripts",
- * an opaque origin), its policy edited by `edit` on the way in (none: the build's own bytes).
+ * an opaque origin), its policy edited by `edit` on the way in (none: the build's own bytes; a
+ * function returning null drops the policy altogether).
  */
-async function sealedPdfPage(page: Page, edit?: (policy: string) => string): Promise<Frame> {
+async function sealedPdfPage(page: Page, edit?: (policy: string) => string | null): Promise<Frame> {
   if (edit) {
     await page.route(
       (url) => url.pathname.endsWith('/pdf.html'),
@@ -201,8 +206,13 @@ async function sealedPdfPage(page: Page, edit?: (policy: string) => string): Pro
         const response = await route.fetch();
         const html = await response.text();
         const body = html.replace(
-          /(http-equiv="Content-Security-Policy" content=")([^"]*)/,
-          (_, a, p) => `${a}${edit(p)}`,
+          /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/,
+          (_, p) => {
+            const edited = edit(p);
+            return edited === null
+              ? ''
+              : `<meta http-equiv="Content-Security-Policy" content="${edited}">`;
+          },
         );
         if (body === html) throw new Error('pdf.html policy not edited');
         await route.fulfill({ response, body });
@@ -212,6 +222,7 @@ async function sealedPdfPage(page: Page, edit?: (policy: string) => string): Pro
   await open(page);
   await page.evaluate(() => {
     const el = document.createElement('iframe');
+    el.id = 'sealed-pdf';
     el.setAttribute('sandbox', 'allow-scripts');
     el.title = 'PDF viewer';
     el.src = new URL('pdf.html', document.baseURI).href;
@@ -224,104 +235,348 @@ async function sealedPdfPage(page: Page, edit?: (policy: string) => string): Pro
   return f;
 }
 
+const DIST = process.env.EFS_DIST ?? 'apps/web/dist';
+/** pdf.js as the build ships it (tools/build/frame-scripts.ts): its two hashed assets. */
+const asset = (re: RegExp) => {
+  const name = readdirSync(`${DIST}/assets`).find((f) => re.test(f));
+  if (!name) throw new Error(`no asset ${re}`);
+  return `assets/${name}`;
+};
+const LIB = asset(/^pdf\.min-[\w-]+\.mjs$/);
+const WORKER = asset(/^pdf\.worker\.min-[\w-]+\.mjs$/);
+/** One empty page, with a cross-reference table: pdf.js reads it without a warning. */
+const ONE_PAGE = (() => {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const at: number[] = [];
+  objects.forEach((o, i) => {
+    at.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 4\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return out;
+})();
+/** Addresses that can't resolve: a refusal is shown by the policy, never by the network. */
+const OUTSIDE = 'https://example.invalid/';
+/**
+ * Appended to the test's own copy of pdf.js's worker (never the app's): a function, defined by the
+ * module itself, that imports `url`. Firefox's debugger-evaluated code can't call import() (the
+ * frame's process crashes), so the import() is made from the worker's own module code instead.
+ */
+const TRY_IMPORT = '\nself.__efsTryImport = (url) => import(url);\n';
+
+/**
+ * Before any of the frame's scripts run, in pdf.html only: each Trusted Types policy it makes and
+ * each value its createScriptURL is asked for, in globalThis.__efsPolicies. The page's own rules
+ * still decide: the wrapper only records and passes on.
+ */
+async function watchPolicies(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    if (!location.pathname.endsWith('/pdf.html') || !('trustedTypes' in globalThis)) return;
+    type Rules = { createScriptURL?: (value: string) => string };
+    const made: unknown[] = [];
+    const asked: string[] = [];
+    Object.defineProperty(globalThis, '__efsPolicies', { value: { made, asked } });
+    const factory = (globalThis as unknown as { TrustedTypePolicyFactory: { prototype: object } })
+      .TrustedTypePolicyFactory.prototype as {
+      createPolicy(name: string, rules: Rules): unknown;
+    };
+    const create = factory.createPolicy;
+    factory.createPolicy = function (name: string, rules: Rules) {
+      const policy = create.call(this, name, {
+        ...rules,
+        createScriptURL: (value: string) => {
+          asked.push(value);
+          if (!rules.createScriptURL) throw new TypeError('no createScriptURL');
+          return rules.createScriptURL(value);
+        },
+      });
+      made.push(policy);
+      return policy;
+    };
+  });
+}
+
+/**
+ * Hands the framed page pdf.js (the worker with `workerTail` appended, a test's own copy) and
+ * ONE_PAGE, as pdf-view.ts does; resolves with the worker the page starts (Playwright's handle)
+ * once the page says its first page is drawn.
+ */
+async function handOff(page: Page, workerTail = ''): Promise<Worker> {
+  const started = page.waitForEvent('worker');
+  await page.evaluate(
+    async ({ lib, worker, pdf, workerTail }) => {
+      const said: unknown[] = [];
+      Object.defineProperty(window, '__pdfSaid', { value: said });
+      const el = document.getElementById('sealed-pdf') as HTMLIFrameElement;
+      addEventListener('message', (e) => {
+        if (e.source === el.contentWindow) said.push(e.data);
+      });
+      const text = async (url: string) => (await fetch(url)).text();
+      const bytes = new TextEncoder().encode(pdf).buffer;
+      el.contentWindow?.postMessage(
+        {
+          type: 'efs-pdf',
+          lib: new Blob([await text(lib)], { type: 'text/javascript' }),
+          worker: new Blob([await text(worker), workerTail], { type: 'text/javascript' }),
+          bytes,
+          label: 'PDF pages',
+        },
+        '*',
+        [bytes],
+      );
+    },
+    { lib: LIB, worker: WORKER, pdf: ONE_PAGE, workerTail },
+  );
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __pdfSaid: unknown[] }).__pdfSaid))
+    .toContainEqual({ type: 'efs-pdf-drawn' });
+  return started;
+}
+
+test("the sealed PDF page starts its own worker, from the blob: URL it made, and pdf.js parses there, not on the page's thread", async ({
+  page,
+}) => {
+  await watchPolicies(page);
+  const f = await sealedPdfPage(page);
+  const worker = await handOff(page);
+  const policy = await f.evaluate(
+    () =>
+      document
+        .querySelector('meta[http-equiv="Content-Security-Policy"]')
+        ?.getAttribute('content') ?? '',
+  );
+  expect(policy).toMatch(/^default-src 'none'; worker-src blob:; /);
+  expect(policy).toMatch(/; require-trusted-types-for 'script'; trusted-types efs-pdf-worker$/);
+  // One worker, from a blob: URL of the frame's opaque origin: the one URL its policy was asked
+  // for, and the one policy the page made.
+  expect(page.workers()).toHaveLength(1);
+  expect(worker.url()).toMatch(/^blob:null\//);
+  const made = await f.evaluate(() => {
+    const p = (
+      globalThis as unknown as { __efsPolicies: { made: { name: string }[]; asked: string[] } }
+    ).__efsPolicies;
+    return { names: p.made.map((x) => x.name), asked: p.asked };
+  });
+  expect(made).toEqual({ names: ['efs-pdf-worker'], asked: [worker.url()] });
+  // pdf.js's parser is loaded in the worker, and not in the page (no fake worker there).
+  expect(
+    await worker.evaluate(
+      () =>
+        typeof (globalThis as unknown as { pdfjsWorker?: { WorkerMessageHandler?: unknown } })
+          .pdfjsWorker?.WorkerMessageHandler,
+    ),
+  ).toBe('function');
+  expect(
+    await f.evaluate(() => typeof (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker),
+  ).toBe('undefined');
+});
+
+test('its Trusted Types policy refuses any other URL, its own a second time, and no other policy can be made', async ({
+  page,
+}) => {
+  await watchPolicies(page);
+  const f = await sealedPdfPage(page);
+  const worker = await handOff(page);
+  const tried = await f.evaluate(async (outside) => {
+    const violations: string[] = [];
+    document.addEventListener('securitypolicyviolation', (e) =>
+      violations.push(`${e.effectiveDirective} ${e.blockedURI}`),
+    );
+    type Policy = { createScriptURL(value: string): unknown };
+    const p = (globalThis as unknown as { __efsPolicies: { made: Policy[]; asked: string[] } })
+      .__efsPolicies;
+    const policy = p.made[0] as Policy;
+    const attempt = (fn: () => unknown) => {
+      try {
+        fn();
+        return 'made';
+      } catch (e) {
+        return (e as Error).name;
+      }
+    };
+    const blob = URL.createObjectURL(new Blob(['postMessage(1)'], { type: 'text/javascript' }));
+    const tt = (
+      globalThis as unknown as { trustedTypes: { createPolicy(n: string, r: object): unknown } }
+    ).trustedTypes;
+    const out = {
+      again: attempt(() => policy.createScriptURL(p.asked[0] as string)),
+      otherBlob: attempt(() => policy.createScriptURL(blob)),
+      outside: attempt(() => policy.createScriptURL(`${outside}worker.js`)),
+      data: attempt(() => policy.createScriptURL('data:text/javascript,postMessage(1)')),
+      // A plain string: Trusted Types refuse it at the constructor.
+      plainWorker: attempt(() => new Worker(blob)),
+      samePolicyName: attempt(() => tt.createPolicy('efs-pdf-worker', {})),
+      otherPolicyName: attempt(() => tt.createPolicy('efs-other', {})),
+      defaultPolicy: attempt(() => tt.createPolicy('default', {})),
+    };
+    await new Promise((r) => setTimeout(r, 300));
+    return { ...out, violations };
+  }, OUTSIDE);
+  expect(tried).toEqual({
+    again: 'TypeError',
+    otherBlob: 'TypeError',
+    outside: 'TypeError',
+    data: 'TypeError',
+    plainWorker: 'TypeError',
+    samePolicyName: 'TypeError',
+    otherPolicyName: 'TypeError',
+    defaultPolicy: 'TypeError',
+    violations: expect.arrayContaining(['require-trusted-types-for trusted-types-sink']),
+  });
+  // Still the one worker, and still its own: none of these started another.
+  expect(page.workers()).toEqual([worker]);
+});
+
 interface WorkerTry {
   /** started (it posted back), refused (an error event), threw (the constructor), or silent. */
   readonly outcome: 'started' | 'refused' | 'threw' | 'silent';
   readonly error: string;
   /** Each securitypolicyviolation in the frame: its effective directive and blocked URI. */
   readonly violations: readonly string[];
-  readonly policy: string;
 }
 
 /**
- * Inside the frame: a Worker from a blob: URL the page makes, as anything running there could.
- * With `policy`, its URL goes through a Trusted Types policy of that name (a copy whose
- * trusted-types allows it), so the attempt gets past Trusted Types to the policy's fetch check.
+ * Inside the frame: a Worker from `kind` (a blob: URL the page makes, or a data: URL), as anything
+ * running there could. With `policy`, its URL goes through a Trusted Types policy of that name (a
+ * copy whose trusted-types allows it), so the attempt gets past Trusted Types to worker-src.
  */
-function tryWorker(f: Frame, policy?: string): Promise<WorkerTry> {
-  return f.evaluate(async (policy) => {
-    const violations: string[] = [];
-    document.addEventListener('securitypolicyviolation', (e) =>
-      violations.push(`${e.effectiveDirective} ${e.blockedURI}`),
-    );
-    const blob = URL.createObjectURL(
-      new Blob(['postMessage("started")'], { type: 'text/javascript' }),
-    );
-    const url = policy
-      ? (
-          globalThis as unknown as {
-            trustedTypes: {
-              createPolicy(
-                n: string,
-                r: { createScriptURL(s: string): string },
-              ): {
-                createScriptURL(s: string): string;
-              };
-            };
-          }
-        ).trustedTypes
-          .createPolicy(policy, { createScriptURL: (s) => s })
-          .createScriptURL(blob)
-      : blob;
-    let error = '';
-    const outcome = await new Promise<WorkerTry['outcome']>((resolve) => {
-      let worker: Worker;
-      try {
-        worker = new Worker(url);
-      } catch (e) {
-        error = (e as Error).name;
-        resolve('threw');
-        return;
-      }
-      worker.onmessage = () => resolve('started');
-      worker.onerror = () => resolve('refused');
-      setTimeout(() => resolve('silent'), 3000);
-    });
-    // A violation is reported in a task of its own.
-    await new Promise((r) => setTimeout(r, 300));
-    const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
-    return { outcome, error, violations, policy: meta?.getAttribute('content') ?? '' };
-  }, policy);
+function tryWorker(f: Frame, kind: 'blob' | 'data', policy?: string): Promise<WorkerTry> {
+  return f.evaluate(
+    async ({ kind, policy }) => {
+      const violations: string[] = [];
+      document.addEventListener('securitypolicyviolation', (e) =>
+        violations.push(`${e.effectiveDirective} ${e.blockedURI}`),
+      );
+      const raw =
+        kind === 'blob'
+          ? URL.createObjectURL(new Blob(['postMessage("started")'], { type: 'text/javascript' }))
+          : 'data:text/javascript,postMessage("started")';
+      // The probe policy, made once per frame (a name can't be taken twice).
+      const g = globalThis as unknown as {
+        __efsProbe?: { createScriptURL(s: string): string };
+        trustedTypes: {
+          createPolicy(
+            n: string,
+            r: { createScriptURL(s: string): string },
+          ): { createScriptURL(s: string): string };
+        };
+      };
+      if (policy)
+        g.__efsProbe ??= g.trustedTypes.createPolicy(policy, { createScriptURL: (s) => s });
+      const url = policy && g.__efsProbe ? g.__efsProbe.createScriptURL(raw) : raw;
+      let error = '';
+      const outcome = await new Promise<WorkerTry['outcome']>((resolve) => {
+        // The page's Worker, not Playwright's type of the same name.
+        let worker: InstanceType<typeof globalThis.Worker>;
+        try {
+          worker = new globalThis.Worker(url);
+        } catch (e) {
+          error = (e as Error).name;
+          resolve('threw');
+          return;
+        }
+        worker.onmessage = () => resolve('started');
+        worker.onerror = () => resolve('refused');
+        setTimeout(() => resolve('silent'), 3000);
+      });
+      // A violation is reported in a task of its own.
+      await new Promise((r) => setTimeout(r, 300));
+      return { outcome, error, violations };
+    },
+    { kind, policy },
+  );
 }
 
-test("the sealed PDF page refuses a blob: worker: Trusted Types first, worker-src 'none' behind them", async ({
+const PROBE = 'efs-worker-probe';
+/** The page's policy with a second Trusted Types policy allowed, `PROBE` (still required). */
+const lettingProbe = (policy: string) =>
+  policy.replace('trusted-types efs-pdf-worker', `trusted-types efs-pdf-worker ${PROBE}`);
+
+test('a data: worker is refused: by Trusted Types at the constructor, and by worker-src blob: behind them', async ({
   page,
 }) => {
   const f = await sealedPdfPage(page);
-  const tried = await tryWorker(f);
-  expect(tried.policy).toMatch(/^default-src 'none'; worker-src 'none'; /);
-  // new Worker() takes a TrustedScriptURL here, and no policy can make one (trusted-types 'none'):
-  // refused at the constructor, in all three engines, before worker-src is ever asked.
-  expect(tried.outcome).toBe('threw');
-  expect(tried.error).toBe('TypeError');
-  expect(tried.violations).toEqual(['require-trusted-types-for trusted-types-sink']);
+  const plain = await tryWorker(f, 'data');
+  expect(plain.outcome).toBe('threw');
+  expect(plain.error).toBe('TypeError');
+  expect(plain.violations).toEqual(['require-trusted-types-for trusted-types-sink']);
 });
 
-const PROBE = 'efs-worker-probe';
-/** The page's policy with one Trusted Types policy allowed, `PROBE` (still required for scripts). */
-const lettingProbe = (policy: string) =>
-  policy.replace("trusted-types 'none'", `trusted-types ${PROBE}`);
-
-test("past Trusted Types, worker-src 'none' refuses a blob: worker, and says so", async ({
+test('past Trusted Types (a copy allowing a second policy), worker-src blob: refuses a data: worker and lets a blob: one start', async ({
   page,
 }) => {
-  // The page's policy, with only a Trusted Types policy let through.
   const f = await sealedPdfPage(page, lettingProbe);
-  const tried = await tryWorker(f, PROBE);
-  expect(tried.policy).toContain("worker-src 'none'");
-  expect(tried.outcome).toBe('refused');
-  expect(tried.violations).toEqual(['worker-src blob']);
+  const data = await tryWorker(f, 'data', PROBE);
+  expect(data.outcome).toBe('refused');
+  expect(data.violations).toEqual(['worker-src data']);
+  const blob = await tryWorker(f, 'blob', PROBE);
+  expect(blob.outcome).toBe('started');
+  expect(blob.violations).toEqual([]);
 });
 
-test("the same copy without worker-src starts the blob: worker: the refusal is the directive's", async ({
+/** In the worker: a fetch, an import() and an importScripts of `outside`, each outcome. */
+async function reachOut(worker: Worker): Promise<Record<string, string>> {
+  const run = (code: string) => worker.evaluate(code) as Promise<string>;
+  return {
+    fetch: await run(
+      `(async () => { try { await fetch(${JSON.stringify(`${OUTSIDE}fetch`)}); return 'fetched'; } catch (e) { return e.name; } })()`,
+    ),
+    import: await run(
+      `(async () => { try { await self.__efsTryImport(${JSON.stringify(`${OUTSIDE}module.mjs`)}); return 'imported'; } catch (e) { return e.name; } })()`,
+    ),
+    importScripts: await run(
+      `(() => { try { importScripts(${JSON.stringify(`${OUTSIDE}classic.js`)}); return 'imported'; } catch (e) { return e.name; } })()`,
+    ),
+  };
+}
+
+/** Every request to OUTSIDE from this browser context, answered here (it would never resolve). */
+async function countOutside(page: Page): Promise<string[]> {
+  const hits: string[] = [];
+  await page.context().route(/^https:\/\/example\.invalid\//, (route) => {
+    hits.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'text/javascript', body: '' });
+  });
+  return hits;
+}
+
+test("inside the page's worker: a fetch, an import() and an importScripts of an outside address are refused, before any request", async ({
   page,
 }) => {
-  // A worker falls back to script-src, whose blob: lets it start, with no violation. Chromium too:
-  // it starts a blob: worker in this opaque origin (measured 2026-12-16 in Chromium 153, Firefox
-  // 155 and WebKit 26.6).
-  const f = await sealedPdfPage(page, (p) => lettingProbe(p).replace("worker-src 'none'; ", ''));
-  const tried = await tryWorker(f, PROBE);
-  expect(tried.policy).not.toContain('worker-src');
-  expect(tried.outcome).toBe('started');
-  expect(tried.violations).toEqual([]);
+  const hits = await countOutside(page);
+  const f = await sealedPdfPage(page);
+  const worker = await handOff(page, TRY_IMPORT);
+  expect(await reachOut(worker)).toEqual({
+    // connect-src (default-src 'none'), the page's policy, kept by its blob: worker.
+    fetch: 'TypeError',
+    // script-src: its hash and blob: only.
+    import: 'TypeError',
+    // Trusted Types: importScripts takes only a TrustedScriptURL, and the worker has no policy.
+    importScripts: 'TypeError',
+  });
+  expect(hits).toEqual([]);
+  expect(await f.evaluate(() => self.origin)).toBe('null');
+});
+
+test('the same worker in a copy of the page with no policy makes each request: the refusals above are the policy', async ({
+  page,
+}) => {
+  const hits = await countOutside(page);
+  await sealedPdfPage(page, () => null);
+  const worker = await handOff(page, TRY_IMPORT);
+  expect(await reachOut(worker)).toEqual({
+    fetch: 'fetched',
+    import: 'imported',
+    importScripts: 'imported',
+  });
+  expect(hits.sort()).toEqual(
+    [`${OUTSIDE}classic.js`, `${OUTSIDE}fetch`, `${OUTSIDE}module.mjs`].sort(),
+  );
 });

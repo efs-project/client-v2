@@ -7,7 +7,8 @@
 // an init script (navigator.pdfViewerEnabled true) unless a case turns it off. A browser without
 // one, or a touch screen whatever it reports, gets the sealed pdf.js page (pdf-view.ts), which IS
 // drawn headless: a sandboxed frame of pdf.html, the page count, a drawn page; with pdf.js
-// blocked, the could-not-show line and "Save a copy". The sealed page's own rules (pixels, no network, lazy pages): pdf-frame.spec.ts.
+// blocked, the could-not-show line and "Save a copy"; its pdf.js worker ends when the Preview moves
+// on. The sealed page's own rules (pixels, no network, lazy pages): pdf-frame.spec.ts.
 //
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
@@ -190,6 +191,8 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
       location.hash = '#/~efs/app/files/';
     });
     await expect(sealed(page)).toHaveCount(0);
+    // pdf.js parses in a worker the sealed page starts, from a blob: URL of its opaque origin.
+    const parser = page.waitForEvent('worker', (w) => w.url().startsWith('blob:null/'));
     await page.evaluate(
       (link) => {
         location.hash = link;
@@ -219,6 +222,11 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
     await expect(frame(page)).toHaveCount(0);
     await expect(saveCopy(page)).toBeVisible();
     expect((await pdfBlobs(page)).length).toBe(before);
+    const worker = await parser;
+    let parserGone = false;
+    worker.on('close', () => {
+      parserGone = true;
+    });
     chain.step('Leave and open it again with pdf.js loading: the sealed viewer draws it');
 
     // A touch screen whose browser says it has a viewer (as Safari on iOS likely does, for a
@@ -227,6 +235,8 @@ test('a verified PDF: a frame of a blob: URL typed application/pdf with exactly 
       location.hash = '#/~efs/app/files/';
     });
     await expect(sealed(page)).toHaveCount(0);
+    // The Preview moved on and its frame went: the browser ended the frame's worker with it.
+    await expect.poll(() => parserGone).toBe(true);
     await page.evaluate(
       (link) => {
         sessionStorage.removeItem('efs-test-no-pdf-viewer');

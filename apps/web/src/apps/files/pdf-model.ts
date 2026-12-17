@@ -70,9 +70,9 @@ export interface PdfjsSources {
 }
 
 /**
- * The one message the app sends pdf.html: pdf.js (its library and the worker code it runs on the
- * page's own thread), a copy of the verified bytes (transferred: `transfer` is its buffer), and
- * the accessible name of the scrolling page list.
+ * The one message the app sends pdf.html: pdf.js (its library, and the worker code the page runs
+ * in a Worker of its own), a copy of the verified bytes (transferred: `transfer` is its buffer),
+ * and the accessible name of the scrolling page list.
  */
 export function pdfMessage(
   sources: PdfjsSources,

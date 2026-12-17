@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src 'none'; script-src 'sha256-HC2lKToSeo2C/2c9ifnRidJ8tX/K/oGDdqI9Qn+bqKE=' blob:; style-src 'sha256-3FxqiEZIEDNQ+qNHCOtal8btk3t9tKkROdbWP8zAwcc='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-/csLUnfuYbiEoR+/f1vqC51fnx50rEPvs2KV+Bi+tw8=' blob:; style-src 'sha256-3FxqiEZIEDNQ+qNHCOtal8btk3t9tKkROdbWP8zAwcc='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
 <meta name="referrer" content="no-referrer">
 <title>EFS PDF pages</title>
 <style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}canvas{display:block;flex:none;inline-size:100%;max-inline-size:1000px;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.end{flex:none;block-size:1px;inline-size:1px}</style>
@@ -14,19 +14,22 @@
 // PDF viewer of its own, or the screen is a touch screen (preview.ts, pdfViewer()), the app frames
 // this page sandboxed with scripts alone (an opaque origin: none of the app's storage, cookies or
 // wallet permission) and hands it, once, pdf.js and one file's VERIFIED bytes. pdf.js parses them
-// here and draws each page onto a canvas: pixels only, with no text or link layer, so nothing in
-// the PDF is ever a live link. The policy above allows this one script (by its hash) and modules
-// from this page's own blob: URLs, and nothing else: no network of any kind, no frames, no
-// workers, no forms, no eval, no Trusted Types policy. worker-src 'none' is named because a worker
-// falls back to script-src, not default-src, and that blob: would let one start.
+// in a worker and draws each page onto a canvas here: pixels only, with no text or link layer, so
+// nothing in the PDF is ever a live link. The policy above allows this one script (by its hash),
+// modules from this page's own blob: URLs, and one worker from a blob: URL, and nothing else: no
+// network of any kind, no frames, no forms, no eval. A worker from a blob: URL keeps this policy,
+// so it has no network either.
 //
-// pdf.js runs its parser on this page's thread (globalThis.pdfjsWorker, its "fake worker"), by
-// design. A worker is refused, not just unused: Trusted Types refuse new Worker() any URL here,
-// and worker-src 'none' refuses it where Trusted Types aren't enforced. Pages are drawn as they
-// come near the view and cleared again once far from it (the canvas and pdf.js's own copy of the
-// page, page.cleanup()), and are placed a few at a time as the reader nears the end, so memory
-// follows what is on screen, not how many pages the file claims. The app shows every word around
-// this frame; this page shows none.
+// The parser runs in a real Worker, which imports the worker module the app hands in, so a PDF
+// made to be slow to read keeps that worker busy, not this page's thread (issue 131). Drawing to
+// the canvas still runs here. Trusted Types allow exactly one policy, WORKER_POLICY, made before
+// pdf.js is imported; it turns exactly one string into a worker URL, the blob: URL this page made
+// for that worker's first script, once, and throws for anything else; no other code can reach it.
+// Pages are drawn as they come near the view and cleared again once far from it (the canvas and
+// pdf.js's own copy of the page, page.cleanup()), and are placed a few at a time as the reader
+// nears the end, so memory follows what is on screen, not how many pages the file claims. The app
+// shows every word around this frame; this page shows none. When the app removes the frame, the
+// browser ends the worker with it.
 (() => {
   'use strict';
   // Only ever sandboxed and framed: an opaque origin and a parent. A meta policy can carry neither
@@ -41,6 +44,12 @@
   // Pages placed per step as the end comes near: a step, not a cap. A file claims its own page
   // count, so none is laid out ahead of the reader.
   const STEP = 4;
+  // The one Trusted Types policy this page's policy allows (trusted-types names it).
+  const WORKER_POLICY = 'efs-pdf-worker';
+  // The worker's first script: it takes one message, the worker module's blob: URL, and imports
+  // it (pdf.js's worker then listens for pdf.js here); if that fails, it says so.
+  const BOOT =
+    "onmessage = (event) => { onmessage = null; import(event.data).catch(() => postMessage({ action: 'efs-worker-failed' })); };";
   const pages = document.getElementById('pages');
   const say = (data) => parent.postMessage(data, '*');
   let taken = false;
@@ -68,13 +77,59 @@
         URL.revokeObjectURL(url);
       }
     };
+    // pdf.js's worker on its own thread. Its first script is BOOT, a classic script from a blob:
+    // URL this page makes; it imports the worker module handed in, from a second blob: URL it is
+    // sent. (A module worker would be simpler, but Chromium refuses to start one from a blob: URL
+    // in an opaque origin, with no policy at all; measured 2026-12-16 in Chromium 153, while
+    // Firefox and WebKit start it. A classic worker that imports the module starts in all three.)
+    // Settles once pdf.js in the worker says ready (its first message), or the worker fails to
+    // start. The Trusted Types policy is made here, before pdf.js is imported, and accepts only
+    // BOOT's URL, once.
+    const start = (blob) =>
+      new Promise((resolve, reject) => {
+        const boot = URL.createObjectURL(new Blob([BOOT], { type: 'text/javascript' }));
+        const parser = URL.createObjectURL(blob);
+        let made = false;
+        const policy = globalThis.trustedTypes?.createPolicy(WORKER_POLICY, {
+          createScriptURL: (value) => {
+            if (made || value !== boot) throw new TypeError('not this page\'s worker');
+            made = true;
+            return value;
+          },
+        });
+        const worker = new Worker(policy ? policy.createScriptURL(boot) : boot);
+        const done = () => {
+          worker.removeEventListener('message', ready);
+          worker.removeEventListener('error', failed);
+          URL.revokeObjectURL(boot);
+          URL.revokeObjectURL(parser);
+        };
+        const ready = (event) => {
+          if (event.data?.action === 'efs-worker-failed') return failed();
+          if (event.data?.action !== 'ready') return;
+          done();
+          resolve(worker);
+        };
+        const failed = () => {
+          done();
+          worker.terminate();
+          reject(new Error('worker not started'));
+        };
+        worker.addEventListener('message', ready);
+        worker.addEventListener('error', failed);
+        worker.postMessage(parser);
+      });
+    let worker;
     let doc;
     let first;
     try {
+      worker = await start(data.worker);
       const pdfjs = await load(data.lib);
-      globalThis.pdfjsWorker = await load(data.worker);
       doc = await pdfjs.getDocument({
         data: new Uint8Array(data.bytes),
+        // The worker started above, never pdf.js's own: it has no worker URL and no fallback to
+        // parsing on this thread.
+        worker: new pdfjs.PDFWorker({ port: worker, verbosity: 0 }),
         // Nothing is fetched: no wasm decoders, standard-font files, CMaps or colour profiles.
         useWasm: false,
         useWorkerFetch: false,
@@ -85,6 +140,7 @@
       first = (await doc.getPage(1)).getViewport({ scale: 1 });
       if (!(first.width > 0 && first.height > 0)) throw new Error('empty page');
     } catch {
+      worker?.terminate();
       say({ type: 'efs-pdf-failed' });
       return;
     }

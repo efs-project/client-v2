@@ -12,27 +12,34 @@ const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).di
 const SCRIPT = /<script>([\s\S]*?)<\/script>/;
 const STYLE = /<style>([\s\S]*?)<\/style>/;
 
+/** The one Trusted Types policy pdf.html may make: it names its worker's URL, and nothing else. */
+export const PDF_WORKER_POLICY = 'efs-pdf-worker';
+
 /**
  * The PDF page's policy, for a page whose one inline script and one inline style are `script` and
  * `style`. Every other fetch directive falls back to default-src 'none': no connect, frame,
- * image, font or media source, so no network of any kind. worker-src 'none' is named because a
- * worker falls back to script-src, not default-src, and script-src allows blob:, so without it
- * the page could start a worker from a blob: URL it made. Scripts: that one inline script by its
- * hash, and modules from blob: URLs (pdf.js, handed in as Blobs and imported from URLs this page
- * makes; an opaque origin can't load the app's own module files, they'd be cross-origin). No
- * 'unsafe-eval' (pdf.js 6 has no eval path at all; tools/build/frame-scripts.ts checks), no
- * 'unsafe-inline'. Trusted Types required with no policy allowed: nothing here writes HTML.
+ * image, font or media source, so no network of any kind. worker-src blob: is pdf.js's parser,
+ * started as a real worker from a blob: URL the page makes of the worker module it is handed
+ * (issue 131); a worker from a blob: URL keeps this policy, so it has no network either. worker-src
+ * is named, not left to fall back to script-src, so the scripts' sources never decide workers.
+ * Scripts: that one inline script by its hash, and modules from blob: URLs (pdf.js, handed in as
+ * Blobs and imported from URLs this page makes; an opaque origin can't load the app's own module
+ * files, they'd be cross-origin). No 'unsafe-eval' (pdf.js 6 has no eval path at all;
+ * tools/build/frame-scripts.ts checks), no 'unsafe-inline', no 'wasm-unsafe-eval'. Trusted Types
+ * required, with exactly one policy allowed, PDF_WORKER_POLICY (no duplicates, no default): the
+ * page makes it before pdf.js runs, and it accepts only that one blob: URL, once. Nothing here
+ * writes HTML.
  */
 export function pdfFramePolicy(script: string, style: string): string {
   return [
     "default-src 'none'",
-    "worker-src 'none'",
+    'worker-src blob:',
     `script-src ${sha256(script)} blob:`,
     `style-src ${sha256(style)}`,
     "base-uri 'none'",
     "form-action 'none'",
     "require-trusted-types-for 'script'",
-    "trusted-types 'none'",
+    `trusted-types ${PDF_WORKER_POLICY}`,
   ].join('; ');
 }
 
@@ -76,6 +83,21 @@ export function checkPdfFrame(html: string): string[] {
     errors.push('pdf.html: evaluates or writes HTML');
   if (/allow-same-origin|allow-top-navigation|allow-popups|allow-forms|allow-modals/.test(html))
     errors.push('pdf.html: names a sandbox permission it must never grant');
+  // Its one Trusted Types policy: made once, by that name, accepting only the worker's own URL.
+  const script = html.match(SCRIPT)?.[1] ?? '';
+  if (
+    (script.match(/createPolicy\(/g) ?? []).length !== 1 ||
+    !script.includes(`const WORKER_POLICY = '${PDF_WORKER_POLICY}';`) ||
+    !script.includes('createPolicy(WORKER_POLICY,') ||
+    !script.includes('if (made || value !== boot) throw new TypeError(') ||
+    (script.match(/new Worker\(/g) ?? []).length !== 1
+  )
+    errors.push(
+      `pdf.html: not exactly one Trusted Types policy, ${PDF_WORKER_POLICY}, accepting only its worker's URL once, for one worker`,
+    );
+  // The parser never falls back to this page's thread (pdf.js's "fake worker").
+  if (/pdfjsWorker|GlobalWorkerOptions/.test(script))
+    errors.push("pdf.html: sets up pdf.js's fake worker or a worker URL of pdf.js's own");
   if (PDF_SANDBOX !== 'allow-scripts') errors.push('PDF_SANDBOX is not exactly allow-scripts');
   return errors;
 }
