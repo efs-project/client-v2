@@ -53,7 +53,7 @@ import {
   shownParts,
 } from './names.ts';
 import type { FolderNav } from './navigation.ts';
-import { readerNotice } from './notice.ts';
+import { readerReady } from './notice.ts';
 import { readerOf } from './object-kind.ts';
 import { READ_ON_PAGES, sameCursor } from './read-again.ts';
 import { type LinkState, placeLink, withView } from './target.ts';
@@ -1525,7 +1525,8 @@ export class EfsFilesTopic extends EfsElement {
     const t = this.host.translator.t.bind(this.host.translator);
     const place = this.place.get();
     if (!place) return nothing;
-    const notice = readerNotice(this, this.host, t);
+    // Why nothing can be read is the Data pane's head's to say (entry.ts `entries`), once.
+    const ready = readerReady(this.host);
     const s = this.#state.get();
     const efs = verifiedEfs(this.host.reader.get());
     return html`<div class="wa-stack wa-gap-s efs-topic" data-place=${place.status}>
@@ -1539,12 +1540,13 @@ export class EfsFilesTopic extends EfsElement {
       ></efs-files-folder-save>
       ${this.#header(place, t)}
       ${
-        notice ??
-        html`${this.#controls(place, t)}
+        ready
+          ? html`${this.#controls(place, t)}
           ${place.status === 'topic' && !place.words ? this.#childrenSection(place, t) : nothing}
           ${place.status === 'topic' ? this.#synonymsSection(place, t) : nothing}
           ${place.status === 'topic' ? this.#broaderSection(place, t) : nothing}
           ${s ? this.#list(s, place, t) : nothing}`
+          : nothing
       }
     </div>`;
   }
