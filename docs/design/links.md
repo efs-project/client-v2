@@ -135,6 +135,10 @@ and written only through the SDK (`viewOf` and `withView` in `apps/files/target.
 - **Any other `;view` opens Files**: the old pane names (`;overview`, `;wiki`, `;files`,
   `;preview`) and anything unknown. `;tagged` at a place with no tag lists opens Files too. The
   address keeps what was written; nothing is rewritten.
+- **A View in the address is a link to Data** where the panes are tabs (a phone): it brings Data
+  to the front, at the start link too, which with no View opens on its Wiki (issue 146:
+  `#/humanode/;governance` opened on the front page). So does a View the person chooses in Data,
+  Files included (`view-slot.ts` `inData`, `link-view.ts`).
 - **The realm's root** (`#/`) has no `;view` slot: a View chosen there lasts until the next
   navigation and is never in the address.
 

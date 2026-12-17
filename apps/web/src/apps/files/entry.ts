@@ -567,7 +567,7 @@ export const entry: AppEntry = {
     prepared.delete(shellHost);
     registerFilesElements();
     // The panes see the link without its `;view`; the Data View is read from it (view-slot.ts).
-    const dataViews = viewSlot(shellHost);
+    const dataViews = viewSlot(shellHost, scope);
     const host = dataViews.host;
     // Where the person is in the folder tree (this tab's memory), the route's link, and whether
     // an object link names a folder or a file (one openObject read): shared by the panes.
@@ -898,6 +898,8 @@ export const entry: AppEntry = {
             where.kind === 'realm' &&
             (sameLink(where.link, start) || landedFromStart(nav.startAt.get(), start, where.link)),
           parts: parts.get(),
+          // A link to one of its Data Views opens the start folder on Data (issue 146).
+          inData: dataViews.inData.get(),
         });
       }),
       frontAgain: nav.fronts,

@@ -19,19 +19,24 @@ export interface Opening {
   readonly atStart: boolean;
   /** Whether the folder listed has a Wiki: only the start link asks. */
   readonly parts: FolderParts;
+  /**
+   * The address is one for Data (view-slot.ts `inData`): it names a Data View (`;governance`), or
+   * the person chose that View in Data. The start folder then opens on Data too (issue 146).
+   */
+  readonly inData?: boolean;
 }
 
 /**
  * A link opens on what it names: a folder (an address, a tag) on its Data pane, a file on its
  * Selected item. The operator's start link is the one exception: a folder there opens on its Wiki
  * (its README, or the front page its poll chose) when it has one (PM, 2026-12-08: the start folder
- * opened on its file list). Undefined until openObject (and, at the start link, the listing) has
- * said which.
+ * opened on its file list), unless the address is one for Data (`inData`). Undefined until
+ * openObject (and, at the start link, the listing) has said which.
  */
 export function openingView(o: Opening): OpeningView | undefined {
   if (o.composing) return 'preview';
   const list = o.link === 'topic' || o.link === 'home' || o.kind === 'folder';
-  if (list && !o.atStart) return 'files';
+  if (list && (!o.atStart || o.inData)) return 'files';
   if (list) {
     if (o.parts === 'pending') return undefined;
     return o.parts === 'readme' ? 'wiki' : 'files';

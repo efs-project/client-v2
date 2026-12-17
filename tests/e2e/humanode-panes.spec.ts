@@ -3,7 +3,9 @@
 // - At 390 px every pane is a tab. A guest reloading a file's link (#/humanode/botkiller.md) gets
 //   the file as the Selected item in front, wholly inside the tab strip, though the Wiki joins the
 //   tabs before it once the listing is read; the Preview's element is never moved for it. A
-//   folder's link there still fronts Data.
+//   folder's link there still fronts Data. At the start link (#/humanode/) a link naming a Data
+//   View (;governance) fronts Data with its polls, a View chosen in Data keeps Data, and the start
+//   link with no View fronts the Wiki (issue 146).
 // - At 1280 px the three panes are side by side. A vote that changes the folder's look, cast on
 //   the poll selected from the Governance View, leaves the voter on the poll, the count moved; the
 //   Wiki beside it has the new look.
@@ -20,7 +22,7 @@ import { CLAIM_RETRY_MOST_MS } from '../../apps/web/src/apps/files/vote-claim.ts
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { type ActAs, CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
-import { selectedPoll } from './folder-support.ts';
+import { chooseView, row, selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -34,6 +36,7 @@ const CONFIG = {
   networks: TEST_CONFIG.networks.map((n) => ({ ...n, lensList: [EDITOR_A, EDITOR_B] })),
 };
 const FILE_LINK = 'client-humanode-file-link-390';
+const VIEW_LINK = 'client-humanode-view-link-390';
 const VOTE = 'client-humanode-vote-1280';
 const VOTE_RELOAD = 'client-humanode-vote-reload';
 const VOTE_LOST = 'client-humanode-vote-lost';
@@ -167,6 +170,78 @@ test('at 390 px a file link fronts the Selected item, wholly in the tab strip, a
     await expect.poll(() => inStrip(tab(page, 'Data'))).toBe(true);
     await settled(page);
     chain.step('390 px, #/humanode/: Data in front and in view');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("at 390 px a link to the start folder's Governance fronts Data with its polls, and a View chosen there keeps Data; the start link with no View fronts the Wiki (issue 146)", async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(VIEW_LINK), 'not recorded yet: live only');
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VIEW_LINK,
+    'The humanode demo seed, its start link #/humanode/; a guest at 390 px opens #/humanode/;governance, then #/humanode/.',
+  );
+  try {
+    await chain.seedPack(HUMANODE_CONTENT);
+    chain.step('The two editors seed the humanode library with its polls (TEST gate)');
+    await chain.attach(page);
+    await serveConfig(page, { ...CONFIG, home: '#/humanode/' });
+    await serveDeployment(page, chain.deployment);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const checked = page.locator(
+      'efs-files-data-views wa-radio.efs-data-view[aria-checked="true"]',
+    );
+    const tabs = page.locator('efs-pane-host wa-tab-group.efs-pane-tabs > wa-tab');
+    await page.goto('./#/humanode/;governance');
+    await booted(page);
+    // The article's "vote here": Data in front, on Governance, its polls in sight.
+    await expect(tabs).toHaveText(['Wiki', 'Data']);
+    await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    await expect(checked).toHaveAttribute('data-view', 'governance');
+    await expect(row(page, 'featured.poll.json')).toBeVisible();
+    await settled(page);
+    await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    await shot(page, 'governance-390');
+    chain.step('390 px, #/humanode/;governance: Data in front, Governance, the polls listed');
+
+    // A View chosen in Data keeps Data in front: Files (which writes no `;view`) too.
+    await chooseView(page, 'files');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/humanode/');
+    await expect(row(page, 'botkiller.md')).toBeVisible();
+    await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    await chooseView(page, 'governance');
+    await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    // The person's tab choice stands.
+    await press(tab(page, 'Wiki'));
+    await expect(tab(page, 'Wiki')).toHaveAttribute('aria-selected', 'true');
+    // Another folder, then the start link with no View: its Wiki in front again.
+    await page.evaluate(() => {
+      window.location.hash = '#/humanode/themes/';
+    });
+    await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    await page.evaluate(() => {
+      window.location.hash = '#/humanode/';
+    });
+    await expect(checked).toHaveAttribute('data-view', 'files');
+    await expect(tab(page, 'Wiki')).toHaveAttribute('aria-selected', 'true');
+    await settled(page);
+    chain.step('390 px, a View chosen in Data keeps Data; #/humanode/ again fronts the Wiki');
+
+    // Opened afresh with no View: the Wiki, as before.
+    await page.goto('about:blank');
+    await page.goto('./#/humanode/');
+    await booted(page);
+    await expect(tabs).toHaveText(['Wiki', 'Data']);
+    await settled(page);
+    await expect(tab(page, 'Wiki')).toHaveAttribute('aria-selected', 'true');
+    // The seed's look (Humanode leads its view poll) on the voted front page.
+    await lookSettled(page, /Humanode/);
+    await expect(tab(page, 'Wiki')).toHaveAttribute('aria-selected', 'true');
+    await shot(page, 'plain-390');
+    chain.step('390 px, #/humanode/ loaded: the Wiki in front');
   } finally {
     await chain.finish();
   }

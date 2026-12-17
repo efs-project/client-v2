@@ -210,6 +210,68 @@ test("the start link at a shared path, with its trailing slash: the bare address
   await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
 });
 
+test("a phone link to the start folder's Data View opens on Data, that View checked; the start link with no View still opens on its Wiki (client-v2 issue 146)", async ({
+  page,
+}) => {
+  // 390 px, every pane a tab. The start folder opens on its Wiki (above), but a link that names
+  // one of its Data Views (`;governance`, `;media`: docs/design/links.md) is a link to Data: an
+  // article sends readers to `#/humanode/;governance` to vote. With the RPC down nothing is listed
+  // (the polls themselves: humanode-panes.spec), so the Wiki and Data are the two tabs.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serveConfig(page, { ...TEST_CONFIG, home: '#/humanode/' });
+  await rpcDown(page);
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const checked = page.locator('efs-files-data-views wa-radio.efs-data-view[aria-checked="true"]');
+  const go = (to: string) =>
+    page.evaluate((h) => {
+      window.location.hash = h;
+    }, to);
+  await page.goto('./#/humanode/;governance');
+  await booted(page);
+  await expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Wiki')).toHaveAttribute('aria-selected', 'false');
+  await expect(checked).toHaveAttribute('data-view', 'governance');
+  // The person's own tab choice stands: the Wiki, tapped, stays in front.
+  await press(tab('Wiki'));
+  await expect(tab('Wiki')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Data')).toHaveAttribute('aria-selected', 'false');
+  // A link from the Wiki to a View of the same folder (the article's "vote here") fronts Data.
+  await go('#/humanode/;media');
+  await expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
+  await expect(checked).toHaveAttribute('data-view', 'media');
+  // Another folder opens on its Data, as before; back at the start link with no View, on Files
+  // (its Wiki in front once the listing says it has one: humanode-panes.spec; nothing is read
+  // here), the Wiki tapped, then a View named again: Data again.
+  await go('#/humanode/themes/');
+  await expect.poll(() => hash(page)).toBe('#/humanode/themes/');
+  await expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
+  await go('#/humanode/');
+  await expect(checked).toHaveAttribute('data-view', 'files');
+  await press(tab('Wiki'));
+  await expect(tab('Wiki')).toHaveAttribute('aria-selected', 'true');
+  await go('#/humanode/;governance');
+  await expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
+  await expect(checked).toHaveAttribute('data-view', 'governance');
+  // Opened afresh, the start link with no View is on its Wiki; an old pane name in the `;view`
+  // slot (which opens Files) is no View of Data, so it opens as the start link does. (Each a new
+  // load: a goto that changes only the hash is a navigation within the page.)
+  const load = async (to: string) => {
+    await page.goto('about:blank');
+    await page.goto(to);
+    await booted(page);
+  };
+  await load('./#/humanode/');
+  await expect(tab('Wiki')).toHaveAttribute('aria-selected', 'true');
+  await load('./#/humanode/;wiki');
+  await expect(tab('Wiki')).toHaveAttribute('aria-selected', 'true');
+  // Side by side (1512 px) there are no tabs: the Wiki and Data show at once, as before.
+  await page.setViewportSize({ width: 1512, height: 860 });
+  await load('./#/humanode/;governance');
+  await expect(page.locator('efs-pane-host wa-tab-group.efs-pane-tabs')).toHaveCount(0);
+  await expect(page.locator('efs-pane-host .efs-pane[data-view="wiki"]')).toBeVisible();
+  await expect(page.locator('efs-pane-host .efs-pane[data-view="files"]')).toBeVisible();
+});
+
 test("a link's Lens is the sender's suggested view, with the way back to the reader's own", async ({
   page,
 }) => {
