@@ -70,7 +70,7 @@ export const FILES_VIEW: DataViewSpec = {
   picks: 'unhomed',
   layout: 'rows',
   empty: 'files.views.files.empty',
-  creates: ['folder', 'text', 'readme', 'upload'],
+  creates: ['folder', 'text', 'readme', 'upload', 'videoLink'],
 };
 
 /** Governance: the place's polls. */
@@ -91,7 +91,7 @@ export const MEDIA_VIEW: DataViewSpec = {
   picks: { types: ['image', 'audio', 'video'] },
   layout: 'grid',
   empty: 'files.views.media.empty',
-  creates: ['upload'],
+  creates: ['upload', 'videoLink'],
   pictures: true,
 };
 

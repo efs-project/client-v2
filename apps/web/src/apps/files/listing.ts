@@ -192,6 +192,7 @@ const CREATE_CLASS: Readonly<Record<string, string>> = {
   readme: 'efs-readme-write',
   upload: 'efs-upload',
   poll: 'efs-start-poll',
+  videoLink: 'efs-new-video-link',
 };
 
 /** The places unsettled saves touch (`placeKey`), each with those saves, newest first. */
@@ -1687,6 +1688,14 @@ export class EfsFilesListing extends EfsElement {
           break;
         case 'upload':
           this.querySelector<HTMLInputElement>('input.efs-upload-input')?.click();
+          break;
+        case 'videoLink':
+          this.#ask({
+            kind: 'videoLink',
+            folder,
+            folderName: this.#folderName(),
+            ...(s?.unregistered ? { newPath: true } : {}),
+          });
           break;
         case 'poll':
           this.#startPoll(folder, s);

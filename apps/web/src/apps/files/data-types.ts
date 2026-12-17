@@ -313,6 +313,8 @@ function fileType(
 }
 
 const UPLOAD: CreateAction = { id: 'upload', label: 'files.new.upload', icon: 'upload' };
+/** A YouTube watch link, saved as a text/uri-list file (docs/design/video-links.md). */
+const VIDEO_LINK: CreateAction = { id: 'videoLink', label: 'files.new.videoLink', icon: 'film' };
 
 /**
  * Images, audio and video, by the name's extension (a row has no content type; the Preview sniffs
@@ -338,7 +340,7 @@ export const VIDEO_TYPE = fileType(
   'files.kind.video',
   'film',
   extensionIn(['mp4', 'webm', 'ogv', 'mov', 'm4v']),
-  [UPLOAD],
+  [UPLOAD, VIDEO_LINK],
 );
 
 /** A file: any other file entry. */
@@ -351,6 +353,7 @@ export const FILE_TYPE = fileType(
     { id: 'text', label: 'files.new.textFile', icon: 'file' },
     { id: 'readme', label: 'files.overview.readmeWrite', icon: 'file' },
     UPLOAD,
+    VIDEO_LINK,
   ],
 );
 

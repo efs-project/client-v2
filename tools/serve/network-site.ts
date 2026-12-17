@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { biomapperChain } from '@efs/sdk/integrations/biomapper';
 import { isLoopbackHost, readConfig } from '../../apps/web/src/platform/settings/model.ts';
 import { assertLocalOnlyChainId } from '../dev/count-chain.ts';
-import { playerOverlay } from './player-frame.ts';
+import { frameOverlay } from './player-frame.ts';
 import { serveStatic } from './static-serve.ts';
 
 /** A known network's fields, as SiteOptions takes them. */
@@ -144,13 +144,16 @@ export interface SiteOptions {
    * on its own origin, which a read-only copy (a shared gateway) points to for saving;
    * `playerOrigin`, another name for this site that the HTML game player is framed from (the page's
    * frame-src then names it in place of 'self': player-frame.ts), or `self`: the page's own origin, chosen by name,
-   * for a host that refuses framing from any other name (the public gateway). Each is written only when given; the client checks
-   * all three.
+   * for a host that refuses framing from any other name (the public gateway); `videoFrame`, the
+   * video player a watch link may be played in (`youtube-nocookie`; the page's frame-src then
+   * gains exactly its origin: player-frame.ts, docs/design/video-links.md). Each is written only
+   * when given; the client checks all four.
    */
   readonly delivery?: {
     readonly stableOrigin?: string;
     readonly isolatedCopy?: string;
     readonly playerOrigin?: string;
+    readonly videoFrame?: string;
   };
 }
 
@@ -163,6 +166,7 @@ const FLAGS: Readonly<Record<string, string>> = {
   'delivery.stableOrigin': '--stable-origin',
   'delivery.isolatedCopy': '--isolated-copy',
   'delivery.playerOrigin': '--player-origin',
+  'delivery.videoFrame': '--video-frame',
 };
 
 /** One issue the client found: the flag (where there is one), the field and the client's reason. */
@@ -236,11 +240,13 @@ export function siteFiles(
     given &&
     (given.stableOrigin !== undefined ||
       given.isolatedCopy !== undefined ||
-      given.playerOrigin !== undefined)
+      given.playerOrigin !== undefined ||
+      given.videoFrame !== undefined)
       ? {
           ...(given.stableOrigin !== undefined ? { stableOrigin: given.stableOrigin } : {}),
           ...(given.isolatedCopy !== undefined ? { isolatedCopy: given.isolatedCopy } : {}),
           ...(given.playerOrigin !== undefined ? { playerOrigin: given.playerOrigin } : {}),
+          ...(given.videoFrame !== undefined ? { videoFrame: given.videoFrame } : {}),
         }
       : undefined;
   // The player must be another origin than the app's (the client refuses it too, at run time).
@@ -337,6 +343,7 @@ export const SITE_ARGS = {
   'stable-origin': { type: 'string' },
   'isolated-copy': { type: 'string' },
   'player-origin': { type: 'string' },
+  'video-frame': { type: 'string' },
 } as const;
 
 type SiteArgs = {
@@ -362,6 +369,7 @@ type SiteArgs = {
   'stable-origin'?: string;
   'isolated-copy'?: string;
   'player-origin'?: string;
+  'video-frame'?: string;
 };
 
 /**
@@ -447,12 +455,14 @@ export function siteFilesFromArgs(values: SiteArgs): {
     ...(countNetwork ? { countNetwork } : {}),
     ...(values['stable-origin'] !== undefined ||
     values['isolated-copy'] !== undefined ||
-    values['player-origin'] !== undefined
+    values['player-origin'] !== undefined ||
+    values['video-frame'] !== undefined
       ? {
           delivery: {
             ...(values['player-origin'] !== undefined
               ? { playerOrigin: values['player-origin'] }
               : {}),
+            ...(values['video-frame'] !== undefined ? { videoFrame: values['video-frame'] } : {}),
             ...(values['stable-origin'] !== undefined
               ? { stableOrigin: values['stable-origin'] }
               : {}),
@@ -484,7 +494,7 @@ async function main(): Promise<void> {
     port: Number(values.port),
     host: values.host,
     // With a player on another origin, the build's index.html with that origin in frame-src.
-    overlay: playerOverlay(readFileSync(join(values.dir, 'index.html'), 'utf8'), files),
+    overlay: frameOverlay(readFileSync(join(values.dir, 'index.html'), 'utf8'), files),
   });
   console.log(JSON.stringify({ event: 'listening', url, network: label, chainId }));
   for (const signal of ['SIGINT', 'SIGTERM'] as const)

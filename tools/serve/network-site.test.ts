@@ -191,6 +191,17 @@ describe('network site', () => {
     expect(
       siteFiles(sepolia(doc, { delivery: { stableOrigin: origin, playerOrigin: origin } })),
     ).toMatchObject({ error: expect.stringContaining("--player-origin is the site's own origin") });
+    // The video player, by name only (--video-frame youtube-nocookie).
+    expect(delivered({ delivery: { videoFrame: 'youtube-nocookie' } })).toEqual({
+      raw: { videoFrame: 'youtube-nocookie' },
+      read: { videoFrame: 'youtube-nocookie' },
+    });
+    for (const bad of ['youtube', 'https://www.youtube-nocookie.com', '']) {
+      expect(siteFiles(sepolia(doc, { delivery: { videoFrame: bad } }))).toEqual({
+        error:
+          'The client would not take this config: --video-frame: delivery.videoFrame (invalidValue).',
+      });
+    }
     // With neither, the config's bytes are exactly as before: no delivery block.
     const before = configText({});
     expect(before).not.toContain('delivery');
@@ -213,6 +224,9 @@ describe('network site', () => {
         .delivery,
     ).toEqual({ stableOrigin: 'https://efs.example', isolatedCopy: 'https://w.example/' });
     expect(configFor([])).not.toHaveProperty('delivery');
+    expect(configFor(['--video-frame', 'youtube-nocookie']).delivery).toEqual({
+      videoFrame: 'youtube-nocookie',
+    });
     expect(() => configFor(['--stable-origin', 'https://efs.example/app'])).toThrow(
       '--stable-origin: delivery.stableOrigin (invalidValue)',
     );

@@ -98,10 +98,16 @@ describe('data views', () => {
   });
 
   it('each View offers its own types’ create actions', () => {
-    expect(createsOf(FILES_VIEW).map((c) => c.id)).toEqual(['folder', 'text', 'readme', 'upload']);
+    expect(createsOf(FILES_VIEW).map((c) => c.id)).toEqual([
+      'folder',
+      'text',
+      'readme',
+      'upload',
+      'videoLink',
+    ]);
     expect(createsOf(TAGGED_VIEW)).toEqual([]);
     expect(createsOf(GOVERNANCE_VIEW).map((c) => c.id)).toEqual(['poll']);
-    expect(createsOf(MEDIA_VIEW).map((c) => c.id)).toEqual(['upload']);
+    expect(createsOf(MEDIA_VIEW).map((c) => c.id)).toEqual(['upload', 'videoLink']);
   });
 
   it('reads the View from the address: none is Files, old pane names open Files', () => {

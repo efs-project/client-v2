@@ -6,7 +6,8 @@
 // in Settings, where a reader can change or remove them). Its shipped bytes
 // are the reproducible build's, unchanged, less the local dev wallet's lazy chunk (DEV_ONLY); only
 // the two data files are added, and, when a game player origin other than "self" is given,
-// index.html's frame-src names it in place of 'self' (the PDF page is framed from there too).
+// index.html's frame-src names it in place of 'self' (the PDF page is framed from there too), and
+// with a video player opted in (--video-frame) it gains that player's one origin.
 //
 //   pnpm build
 //   pnpm site:bake --network humanode-testnet5 --deployment path/to/efs-deployment.json --out DIR
@@ -16,9 +17,13 @@
 //   --player-origin http://localhost:8080   another name for this site, the HTML game player's;
 //   --player-origin self                    or the site's own origin, where the host refuses
 //                                           framing from any other name (the public gateway)
+//   --video-frame youtube-nocookie          watch links play in YouTube's privacy-enhanced player
+//                                           (off unless given: a watch link then offers only its
+//                                           external link; docs/design/video-links.md)
 //   (each writes efs.config.json's `delivery` only when given, checked by the client's reader;
 //   with --player-origin <origin>, index.html's meta policy names that origin in frame-src in
-//   place of 'self', its one change to the build's bytes; with self it is unchanged:
+//   place of 'self', and with --video-frame it gains exactly https://www.youtube-nocookie.com: its
+//   one change to the build's bytes; with self and no video player it is unchanged:
 //   player-frame.ts)
 import {
   cpSync,
@@ -33,7 +38,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { SITE_ARGS, siteFilesFromArgs } from './network-site.ts';
-import { playerOverlay } from './player-frame.ts';
+import { frameOverlay } from './player-frame.ts';
 
 /**
  * Build files a public copy leaves out: the lazy chunk of the local dev chain's wallet
@@ -95,7 +100,7 @@ async function main(): Promise<void> {
   const size = bake(
     values.dist,
     values.out,
-    existsSync(index) ? playerOverlay(readFileSync(index, 'utf8'), files) : files,
+    existsSync(index) ? frameOverlay(readFileSync(index, 'utf8'), files) : files,
   );
   console.log(
     JSON.stringify({
