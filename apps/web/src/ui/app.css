@@ -190,9 +190,22 @@ efs-files-tree wa-tree-item.efs-drive > .efs-tree-label {
   }
 }
 
+/* Under 58rem the app's name (the page's h1) is said, not shown, as on a phone: on an iPad in
+   portrait (577 to 958 px) its 125 px or so put Connect, the network and Settings on a second row
+   with a public test network. Without it the header is one row from 720 px in every network
+   state, and the indicator keeps its one width, so Connect never moves (header-stable.spec). */
 @container efs-header not (min-width: 58rem) {
   .efs-community-links {
     display: none;
+  }
+
+  .efs-app-title {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -514,7 +527,6 @@ main.efs-main {
    public test network, Settings) takes 586 px, so from 608 px it keeps to one row of its own
    under the logo, never two; at 34rem it wrapped. */
 @container efs-header (max-width: 38rem) {
-  .efs-app-title,
   .efs-wallet-button .efs-person-text,
   .efs-network-indicator[variant="neutral"] .efs-network-text {
     position: absolute;
