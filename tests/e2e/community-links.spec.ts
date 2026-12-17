@@ -6,7 +6,14 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { press } from './press.ts';
-import { booted, recordRequests } from './support.ts';
+import {
+  booted,
+  recordRequests,
+  replayRpc,
+  serveConfig,
+  serveDeployment,
+  TEST_CONFIG,
+} from './support.ts';
 
 const LINKS = [
   { id: 'discord', name: 'EFS on Discord', href: 'https://discord.gg/yREVdeC5U5' },
@@ -164,3 +171,65 @@ test('320 px: one Community button opens a menu of the three links; the header s
   await expect(button).toBeFocused();
   expect(outsideRequests(requests), 'no request to the linked sites').toEqual([]);
 });
+
+/** TEST_CONFIG's network, marked a public test network: the header's widest verified state. */
+const TESTNET_CONFIG = {
+  ...TEST_CONFIG,
+  networks: TEST_CONFIG.networks.map((n) => ({ ...n, testnet: true as const })),
+};
+
+// The phone header is one row in both looks with a public test network. The cypher (dark) look's
+// monospace Test network tag is the widest (92 px in WebKit, 79 in the light look): on main and
+// on da2e3fb1 the row wrapped under the logo in WebKit at 320 and 390 px (PM, 2026-12-17).
+for (const scheme of ['light', 'dark'] as const) {
+  test(`320 and 390 px (${scheme}), a public test network: the header is one row, the Test network tag shown`, async ({
+    page,
+  }, info) => {
+    const requests = await noOutsideSites(page);
+    await page.emulateMedia({ colorScheme: scheme });
+    await serveConfig(page, TESTNET_CONFIG);
+    await serveDeployment(page);
+    await replayRpc(page, ['pin-verified']);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('./#/~efs/app/files/');
+    await booted(page);
+    const indicator = page.locator('efs-network-indicator wa-button');
+    await expect(indicator).toHaveAttribute('data-status', 'PINNED');
+    await expect(indicator, 'verified').toHaveAttribute('variant', 'neutral');
+    const middle = async (selector: string) => {
+      const box = await page.locator(selector).first().boundingBox();
+      return (box?.y ?? Number.NaN) + (box?.height ?? 0) / 2;
+    };
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(page.locator('efs-network-indicator .efs-testnet-tag')).toBeVisible();
+      await expect(page.locator('efs-network-indicator .efs-testnet-tag')).toHaveText(
+        'Test network',
+      );
+      const logo = await middle('.efs-wordmark');
+      for (const selector of [
+        '.efs-community-menu-button',
+        'efs-wallet wa-button.efs-wallet-button',
+        'efs-network-indicator wa-button',
+        '.efs-settings-button',
+      ]) {
+        expect(
+          Math.abs((await middle(selector)) - logo),
+          `${width} px: ${selector} beside the logo`,
+        ).toBeLessThanOrEqual(4);
+      }
+      // Connect is its icon here; its word is still its name.
+      await expect(
+        page.getByRole('banner').getByRole('button', { name: 'Connect', exact: true }),
+      ).toBeVisible();
+      expect(await noSidewaysScroll(page), `${width} px: no sideways scroll`).toBeLessThanOrEqual(
+        0,
+      );
+      await page.screenshot({
+        path: info.outputPath(`header-${width}-${scheme}-testnet.png`),
+        clip: { x: 0, y: 0, width, height: 120 },
+      });
+    }
+    expect(outsideRequests(requests), 'no request to the linked sites').toEqual([]);
+  });
+}
