@@ -24,7 +24,8 @@ const ASSET_PACKAGES = [
   {
     name: '@fortawesome/fontawesome-free',
     license: '(CC-BY-4.0 AND OFL-1.1 AND MIT)',
-    ships: 'icon SVGs in icons/efs-icons.svg (tools/build/icons.ts), under CC BY 4.0',
+    ships:
+      'icon SVGs in icons/efs-icons.svg (tools/build/icons.ts), under CC BY 4.0: solid icons, and brand icons (Discord, GitHub, X) used only to stand for those services, which own them as trademarks',
     from: 'tools',
   },
   {

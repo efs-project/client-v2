@@ -46,7 +46,7 @@ Dependency direction: `boot → shell → apps → ui → state/platform`.
 
 | Slot | Content |
 |---|---|
-| `header` | EFS logo (v1's diamond and "/EFS/", inline SVG in the theme's brand colour, `ui/logo.ts`), the active app's title, the network indicator, the settings button |
+| `header` | EFS logo (v1's diamond and "/EFS/", inline SVG in the theme's brand colour, `ui/logo.ts`), the active app's title, the community links, Connect, the network indicator, the settings button |
 | `subheader` | the active app's location bar (the File Browser puts its path bar here, with the shell's view control at its end); for an app whose bar doesn't hold it, the shell's view control at the row's inline end (`efs-lens-control`; `lens-editor.md`) |
 | `navigation` | the active app's navigation view (the File Browser puts its tree here). `<wa-page>` turns it into a drawer on narrow screens, so there is no second copy and no media query. |
 | default (`<main>`) | the pane host |
@@ -54,6 +54,12 @@ Dependency direction: `boot → shell → apps → ui → state/platform`.
 Our own `<header>`, `<nav>` and `<main>` elements are slotted (`<wa-page>` adds none), and there is one skip link.
 
 The shell knows nothing about files. It renders whatever the active app provides for its location bar, navigation and panes.
+
+### Community links
+
+Just before Connect, on every page: EFS on Discord, X and GitHub (`shell/community-links.ts`; fixed addresses in the app's code, not configuration, not on chain). Each is an icon link, its name ("EFS on Discord") the icon's label and its tooltip (`tooltip()`), opening in a new tab with `rel="noopener noreferrer"` (the page's `no-referrer` policy already sends no referrer). Following one is the person's own navigation; the app makes no request to those sites, and the CSP is unchanged (it doesn't govern top-level navigation). The icons are Font Awesome Free brand marks, in the sprite like the others (`BRAND_ICONS`, `tools/build/icons.ts`).
+
+Where the header is narrower than 58rem, the three are one Community button (`users` icon) whose `wa-dropdown` lists them, each with its icon and name. Both forms are always in the header; a container query on the header's width shows one, so nothing is measured in script. 58rem from measurements in all three engines: the header's start takes 209 px, its end with the widest verified network (a public test network, its name, endpoint and Test network tag) 553 px, the links 114 px and the gap 16 px: 892 px for one row, and 58rem (928 px) leaves 36 px for other fonts (13 in WebKit's cypher look, the widest). On a phone the Community button took a place in the one-row header: there the header's padding and gap went from `s` to `xs`, its controls' gap to `3xs`, and the plain buttons' inline padding to `2xs` (each still at least 24 px a side), so at 320 px the row has 12 px to spare (9 before) and at 390 px 16 (13 before). The phone header now runs to 38rem (34rem before): wider, its end with Community and a public test network is 586 px and would wrap onto three rows. Tests: `shell/community-links.test.ts`, `tests/e2e/community-links.spec.ts`.
 
 ### The path bar (the File Browser's location bar)
 
