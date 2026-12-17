@@ -212,16 +212,25 @@ test("at 390 px a link to the start folder's Governance fronts Data with its pol
     await expect.poll(() => new URL(page.url()).hash).toBe('#/humanode/');
     await expect(row(page, 'botkiller.md')).toBeVisible();
     await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    // Each move waits for its reads to end before the next (a move mid-read is a replay race).
+    await settled(page);
     await chooseView(page, 'governance');
     await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    await expect(row(page, 'featured.poll.json')).toBeVisible();
+    await settled(page);
     // The person's tab choice stands.
     await press(tab(page, 'Wiki'));
     await expect(tab(page, 'Wiki')).toHaveAttribute('aria-selected', 'true');
+    await settled(page);
     // Another folder, then the start link with no View: its Wiki in front again.
     await page.evaluate(() => {
       window.location.hash = '#/humanode/themes/';
     });
     await expect(tab(page, 'Data')).toHaveAttribute('aria-selected', 'true');
+    // Its listing read to the end before moving on: leaving mid-read made the reads a race (a
+    // slow CI WebKit run read what the recording had not, PR 147's first run).
+    await expect(row(page, 'solarpunk.theme.json')).toBeVisible();
+    await settled(page);
     await page.evaluate(() => {
       window.location.hash = '#/humanode/';
     });
