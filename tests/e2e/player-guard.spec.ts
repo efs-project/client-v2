@@ -143,13 +143,19 @@ test("focus given to the player (the person's Play) goes on to the file; without
     // The file is running once it has reported in.
     await expect.poll(() => read<boolean | undefined>('fileHas')).not.toBeUndefined();
     if (focus && browserName === 'webkit') {
-      // Measured (WebKit 26.6): the player keeps the focus it was given; keys reach neither the
-      // app nor the file until the person clicks into the file.
+      // Measured (WebKit 26.6): the focus the player was given may stay in the player or may
+      // already have passed on to the file, depending on timing (CI saw both). So a key pressed
+      // before the person clicks into the file is either lost or reaches the file; it never
+      // reaches the app. After the click the file has the focus, and its next key arrives once,
+      // last.
       await page.keyboard.press('a');
       await page.locator('iframe').click(); // press-raw: a click into a frame, not a control
       await expect.poll(() => read<boolean>('fileHas')).toBe(true);
       await page.keyboard.press('c');
-      await expect.poll(() => read<string[]>('keys')).toEqual(['c']);
+      await expect.poll(async () => (await read<string[]>('keys')).at(-1)).toBe('c');
+      // Give a late duplicate a moment to show before the final check.
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+      expect([['c'], ['a', 'c']]).toContainEqual(await read<string[]>('keys'));
       expect(await page.locator('#app').inputValue()).toBe('');
       continue;
     }
