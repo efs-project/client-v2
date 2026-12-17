@@ -141,6 +141,7 @@ import type { TagPick } from './tag-picker.ts';
 import { loadThreadSource, type ThreadSource } from './thread-source.ts';
 import { pathParts } from './topic-model.ts';
 import { walletAsk } from './wallet-ask.ts';
+import { readPasted, WATCH_LINK_TYPE, watchLinkBytes } from './watch-link.ts';
 import { authorLabel } from './who.ts';
 import {
   type CharRefusal,
@@ -354,6 +355,16 @@ export type FolderAsk =
   /** Named here, then written in the editor (no plan in this dialog). */
   | {
       readonly kind: 'createFile';
+      readonly folder: ParentRef;
+      readonly folderName: string;
+      readonly newPath?: boolean;
+    }
+  /**
+   * "Add a video link" (docs/design/video-links.md): a pasted YouTube address, cleaned here
+   * (watch-link.ts readPasted), saved as one ordinary text/uri-list file under the name given here.
+   */
+  | {
+      readonly kind: 'videoLink';
       readonly folder: ParentRef;
       readonly folderName: string;
       readonly newPath?: boolean;
@@ -688,6 +699,8 @@ export class EfsFolderSave extends EfsElement {
   /** The SDK's checkName, once loaded: until then a name can't be reviewed. */
   #checkName = state<CheckName | undefined>(undefined);
   #checkText = state<CheckText | undefined>(undefined);
+  /** "Add a video link": the address as pasted or typed, read as it changes (readPasted). */
+  #videoAddress = state('');
   /** A Swarm upload's or read-back's own abort, under the opening's (Back, Close). */
   #swarmRun: AbortController | undefined;
   /** Each Swarm run (start, upload, Back): a result from an earlier one is dropped. */
@@ -763,6 +776,7 @@ export class EfsFolderSave extends EfsElement {
     const named =
       ask.kind === 'createFolder' ||
       ask.kind === 'createFile' ||
+      ask.kind === 'videoLink' ||
       ask.kind === 'upload' ||
       ask.kind === 'rename';
     if (named && !this.#checkName.get()) {
@@ -770,7 +784,8 @@ export class EfsFolderSave extends EfsElement {
         .then((check) => this.#checkName.set(check))
         .catch((error: unknown) => console.error(error));
     }
-    if (ask.kind === 'createFolder' || ask.kind === 'createFile') {
+    this.#videoAddress.set('');
+    if (ask.kind === 'createFolder' || ask.kind === 'createFile' || ask.kind === 'videoLink') {
       this.#phase.set({ phase: 'naming', value: '' });
     } else if (ask.kind === 'upload') this.#phase.set({ phase: 'naming', value: ask.name });
     else if (ask.kind === 'version') this.#phase.set({ phase: 'naming', value: '' });
@@ -903,6 +918,8 @@ export class EfsFolderSave extends EfsElement {
         return { kind: 'folderMark', path: ask.path, act: ask.act };
       case 'createFile':
         throw new Error('a new file is planned in the editor');
+      case 'videoLink':
+        throw new Error('a video link is planned from its address step (#videoLinking)');
       case 'upload':
       case 'version':
         return uploadRequest(ask, name, uploadBytes(ask));
@@ -2935,7 +2952,10 @@ export class EfsFolderSave extends EfsElement {
   #alreadyHere(ask: FolderAsk, name: string | undefined) {
     if (!name || !this.outOfTheWayAt) return nothing;
     const folder =
-      ask.kind === 'createFolder' || ask.kind === 'createFile' || ask.kind === 'upload'
+      ask.kind === 'createFolder' ||
+      ask.kind === 'createFile' ||
+      ask.kind === 'videoLink' ||
+      ask.kind === 'upload'
         ? ask.folder
         : ask.kind === 'rename' && name !== ask.from.name
           ? ask.from.folder
@@ -2966,6 +2986,7 @@ export class EfsFolderSave extends EfsElement {
   #naming(ask: FolderAsk, value: string) {
     if (ask.kind === 'label') return this.#labelling(ask, value);
     if (ask.kind === 'version') return this.#versionStart(ask);
+    if (ask.kind === 'videoLink') return this.#videoLinking(ask, value);
     const t = this.host.translator.t.bind(this.host.translator);
     const checkName = this.#checkName.get();
     const check: NameCheck | undefined = checkName ? checkName(value) : undefined;
@@ -3092,6 +3113,171 @@ export class EfsFolderSave extends EfsElement {
             >${walletAsk(this.host, t).label}</wa-button
           >`
       }`;
+  }
+
+  /**
+   * "Add a video link": the address first, read here as it is typed or pasted (watch-link.ts
+   * readPasted, nothing fetched), shown as the address that will be saved, with one line for what
+   * was left out of it, or why it can't be; then the file's name. Review plans one ordinary file
+   * create: the canonical address and CRLF, as text/uri-list.
+   */
+  #videoLinking(ask: Extract<FolderAsk, { kind: 'videoLink' }>, value: string) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    const address = this.#videoAddress.get();
+    const pasted = readPasted(address);
+    const checkName = this.#checkName.get();
+    const check: NameCheck | undefined = checkName && value !== '' ? checkName(value) : undefined;
+    const ready = this.host.saving.availability.get().status === 'READY';
+    const nameError =
+      !check || check.status === 'VALID'
+        ? undefined
+        : t(check.status === 'INVALID' ? nameRuleMessage(check.rule) : 'files.name.rule.character');
+    const review = async () => {
+      const link = readPasted(this.#videoAddress.get());
+      if (link.status !== 'ok') return;
+      const check = (this.#checkName.get() ?? (await loadCheckName()))(this.#nameNow(value));
+      if (this.#ask.get() !== ask || this.#phase.get().phase !== 'naming') return;
+      if (check.status !== 'VALID') return;
+      if (this.host.saving.availability.get().status !== 'READY') return;
+      void this.#plan({
+        kind: 'createFile',
+        folder: ask.folder,
+        name: check.text,
+        content: watchLinkBytes(link.id),
+        mediaType: WATCH_LINK_TYPE,
+      });
+    };
+    const has = (kind: string) =>
+      pasted.status === 'ok' && pasted.dropped.some((d) => d === kind) ? 'yes' : 'no';
+    const dropped =
+      pasted.status === 'ok' && pasted.dropped.length > 0
+        ? t('files.videoLink.dropped', {
+            time: has('time'),
+            list: has('playlist'),
+            rest: pasted.dropped.some((d) => d === 'share' || d === 'other') ? 'yes' : 'no',
+          })
+        : undefined;
+    const enter = (event: KeyboardEvent) => {
+      if (event.key === 'Enter') void review();
+    };
+    return html`<div class="wa-stack wa-gap-s">
+        <wa-input
+          class="efs-video-address"
+          type="url"
+          inputmode="url"
+          autocomplete="off"
+          spellcheck="false"
+          label=${t('files.videoLink.address')}
+          .value=${live(address)}
+          autofocus
+          @input=${(event: Event) =>
+            this.#videoAddress.set((event.target as HTMLInputElement).value)}
+          @keydown=${enter}
+        ></wa-input>
+        <div class="efs-video-read" aria-live="polite">
+          ${
+            pasted.status === 'ok'
+              ? html`<p class="efs-video-canonical">
+                    ${tRich(t, 'files.videoLink.saves', { url: labelParts(pasted.url) })}
+                  </p>
+                  ${dropped ? html`<p class="efs-quiet efs-video-dropped">${dropped}</p>` : nothing}`
+              : pasted.reason === 'empty'
+                ? nothing
+                : html`<p class="efs-folder-name-error efs-video-refused">
+                    ${t(
+                      pasted.reason === 'twoIds'
+                        ? 'files.videoLink.twoIds'
+                        : pasted.reason === 'id'
+                          ? 'files.videoLink.noId'
+                          : 'files.videoLink.unsupported',
+                    )}
+                  </p>`
+          }
+        </div>
+        <wa-input
+          class="efs-folder-name"
+          label=${t('files.name.label')}
+          .value=${value}
+          @input=${(event: Event) =>
+            this.#phase.set({ phase: 'naming', value: (event.target as HTMLInputElement).value })}
+          @keydown=${enter}
+        ></wa-input>
+        ${nameError ? html`<p class="efs-folder-name-error" role="alert">${nameError}</p>` : nothing}
+        ${this.#alreadyHere(ask, check?.status === 'VALID' ? check.text : undefined)}
+        ${
+          check?.status === 'VALID' && !check.nfc
+            ? html`<p class="efs-quiet">${t('files.name.notNfc')}</p>`
+            : nothing
+        }
+        ${
+          ready
+            ? nothing
+            : html`<wa-callout variant="neutral" size="small">
+                <span slot="icon">${appIcon('wallet')}</span>
+                <p>${walletAsk(this.host, t).message}</p>
+              </wa-callout>`
+        }
+      </div>
+      <wa-button slot="footer" appearance="outlined" @click=${() => this.#close()}
+        >${t('review.cancel')}</wa-button
+      >
+      ${
+        ready
+          ? html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-folder-review"
+              ?disabled=${pasted.status !== 'ok' || check?.status !== 'VALID'}
+              @click=${review}
+              >${t('files.save.review')}</wa-button
+            >`
+          : html`<wa-button
+              slot="footer"
+              variant="brand"
+              class="efs-folder-connect"
+              @click=${() => walletAsk(this.host, t).act()}
+              >${walletAsk(this.host, t).label}</wa-button
+            >`
+      }`;
+  }
+
+  /** A video link's review: its name and folder, the address it holds, its size, the cost. */
+  #videoLinkReview(
+    r: CreateFileReview,
+    ask: Extract<FolderAsk, { kind: 'videoLink' }>,
+    instead: unknown,
+  ) {
+    const t = this.host.translator.t.bind(this.host.translator);
+    // The address step is behind this review, unchanged: what it read is what was planned.
+    const read = readPasted(this.#videoAddress.get());
+    const url = read.status === 'ok' ? read.url : '';
+    return html`<div class="efs-with-help efs-review-line">
+        <p>
+          ${tRich(t, 'files.videoLink.review', {
+            name: labelParts(r.name),
+            folder: labelParts(ask.folderName),
+          })}
+        </p>
+        ${
+          ask.newPath
+            ? help(
+                t,
+                'efs-help-video-path',
+                t('files.pathFolder.registersAbout'),
+                html`<p class="efs-review-new-path">
+                  ${tRich(t, 'files.path.registers', {
+                    path: labelParts(pathShown(ask.folder) ?? ask.folderName),
+                  })}
+                </p>`,
+              )
+            : nothing
+        }
+      </div>
+      <p class="efs-video-canonical">
+        ${tRich(t, 'files.videoLink.holds', { url: labelParts(url) })}
+      </p>
+      <p>${fileSizeExact(r.size, t)}</p>
+      ${instead}`;
   }
 
   /**
@@ -3636,6 +3822,7 @@ export class EfsFolderSave extends EfsElement {
       }
       case 'efs.createFileReview':
         if (ask.kind === 'poll') return this.#pollReview(r, ask, instead(r, r.name));
+        if (ask.kind === 'videoLink') return this.#videoLinkReview(r, ask, instead(r, r.name));
         if (r.layout === 'external') return this.#linkReview(r, ask);
         return html`<div class="efs-with-help efs-review-line">
             <p>
@@ -3899,43 +4086,45 @@ export class EfsFolderSave extends EfsElement {
         ? 'files.new.folder'
         : ask?.kind === 'createFile'
           ? 'files.new.textFile'
-          : ask?.kind === 'upload'
-            ? 'files.upload.title'
-            : ask?.kind === 'version'
-              ? 'files.version.title'
-              : ask?.kind === 'location'
-                ? 'files.location.title'
-                : ask?.kind === 'adopt'
-                  ? ask.back
-                    ? 'files.adopt.backTitle'
-                    : 'files.adopt.title'
-                  : ask?.kind === 'poll'
-                    ? 'files.pollStart.title'
-                    : ask?.kind === 'rename'
-                      ? 'files.rename.title'
-                      : ask?.kind === 'move'
-                        ? 'files.move.title'
-                        : ask?.kind === 'restore'
-                          ? 'files.restore'
-                          : ask?.kind === 'unhide'
-                            ? 'files.unhide.title'
-                            : ask?.kind === 'hide'
-                              ? 'files.hide.title'
-                              : ask?.kind === 'tag'
-                                ? 'files.tag.title'
-                                : ask?.kind === 'comment'
-                                  ? 'files.thread.reviewTitle'
-                                  : ask?.kind === 'label'
-                                    ? 'files.label.title'
-                                    : ask?.kind === 'join'
-                                      ? ask.how === 'same'
-                                        ? 'files.join.sameTitle'
-                                        : 'files.join.underTitle'
-                                      : ask?.kind === 'folderMark'
-                                        ? ask.act === 'unmark'
-                                          ? 'files.pathFolder.unmarkTitle'
-                                          : 'files.pathFolder.hideTitle'
-                                        : 'files.remove.title';
+          : ask?.kind === 'videoLink'
+            ? 'files.videoLink.title'
+            : ask?.kind === 'upload'
+              ? 'files.upload.title'
+              : ask?.kind === 'version'
+                ? 'files.version.title'
+                : ask?.kind === 'location'
+                  ? 'files.location.title'
+                  : ask?.kind === 'adopt'
+                    ? ask.back
+                      ? 'files.adopt.backTitle'
+                      : 'files.adopt.title'
+                    : ask?.kind === 'poll'
+                      ? 'files.pollStart.title'
+                      : ask?.kind === 'rename'
+                        ? 'files.rename.title'
+                        : ask?.kind === 'move'
+                          ? 'files.move.title'
+                          : ask?.kind === 'restore'
+                            ? 'files.restore'
+                            : ask?.kind === 'unhide'
+                              ? 'files.unhide.title'
+                              : ask?.kind === 'hide'
+                                ? 'files.hide.title'
+                                : ask?.kind === 'tag'
+                                  ? 'files.tag.title'
+                                  : ask?.kind === 'comment'
+                                    ? 'files.thread.reviewTitle'
+                                    : ask?.kind === 'label'
+                                      ? 'files.label.title'
+                                      : ask?.kind === 'join'
+                                        ? ask.how === 'same'
+                                          ? 'files.join.sameTitle'
+                                          : 'files.join.underTitle'
+                                        : ask?.kind === 'folderMark'
+                                          ? ask.act === 'unmark'
+                                            ? 'files.pathFolder.unmarkTitle'
+                                            : 'files.pathFolder.hideTitle'
+                                          : 'files.remove.title';
     const many = (ask?.kind === 'remove' || ask?.kind === 'move') && ask.entries.length > 1;
     const first =
       ask?.kind === 'remove' || ask?.kind === 'move' ? ask.entries[0]?.entry : undefined;

@@ -74,6 +74,8 @@ import {
 import { type LinkState, placeLink, readableLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
+import { VideoLinkView } from './video-view.ts';
+import { videoPlace, type WatchLink, watchLinkOf } from './watch-link.ts';
 import { authorLabel, authorWho, chosenWords, shortId, whoMessage } from './who.ts';
 
 /** Each Preview's help ids (the verified mark's popover anchors by id). */
@@ -254,6 +256,10 @@ export class EfsFilesPreview extends EfsElement {
   #game = new GamePlayerView();
   /** A verified PDF drawn by pdf.js, where the browser has no viewer of its own (pdf-view.ts). */
   #pdf = new PdfFrameView();
+  /** A watch link in the file shown: its card, and its frame once asked for (video-view.ts). */
+  #video = new VideoLinkView();
+  /** The last verified bytes read as a watch link (or not one), so a re-render reads them once. */
+  #videoRead: { readonly bytes: Uint8Array; readonly link: WatchLink | undefined } | undefined;
   /** The last verified bytes read as a game, so a re-render doesn't decode them again. */
   #gameRead: { readonly bytes: Uint8Array; readonly read: GameRead } | undefined;
   /** The last markdown parsed, so a re-render doesn't parse the same text again. */
@@ -473,6 +479,7 @@ export class EfsFilesPreview extends EfsElement {
     this.#run = undefined;
     // A game shown before starts by its own rule again (or is gone, for another file).
     this.#game.reset();
+    this.#video.reset();
     this.#pdf.reset();
     // Any new read replaces a wait for a catch-up. Only this pane's own re-read counts as the one
     // it may make by itself; anything else (Try again, a save's refresh, Show my version) starts over.
@@ -1040,6 +1047,11 @@ export class EfsFilesPreview extends EfsElement {
     verified: Uint8Array,
   ) {
     const plain = html`<pre class="efs-preview-text" translate="no">${content.text}</pre>`;
+    const video = this.#videoView(file, verified, t);
+    if (video !== undefined) {
+      // A watch link: its card; its one line of text one press away, as a game's source is.
+      return html`${video} ${this.#source.get() === file.file ? plain : nothing}`;
+    }
     const game = this.#gameView(file, verified, t, 'body');
     if (game !== undefined) {
       // A game: its chrome first; its HTML one press away, as a markdown file's source is.
@@ -1068,7 +1080,9 @@ export class EfsFilesPreview extends EfsElement {
    */
   #sourceToggle(file: OpenedFile, content: Content | undefined, t: Translator['t']) {
     if (content?.kind !== 'text') return nothing;
-    const game = this.#gameRead !== undefined && this.#gameRead.read.status !== 'not-html';
+    const game =
+      (this.#gameRead !== undefined && this.#gameRead.read.status !== 'not-html') ||
+      this.#videoRead?.link !== undefined;
     if (!game && !isMarkdown(file.mediaType, this.nav?.nameFor(file.file))) return nothing;
     const source = this.#source.get() === file.file;
     const shown = game ? 'files.preview.hideSource' : 'files.preview.showFormatted';
@@ -1079,6 +1093,28 @@ export class EfsFilesPreview extends EfsElement {
       @click=${() => this.#source.set(source ? undefined : file.file)}
       >${t(source ? shown : 'files.preview.showSource')}</wa-button
     >`;
+  }
+
+  /**
+   * A watch link in verified bytes (watch-link.ts watchLinkOf: text/uri-list, the one exact line),
+   * as its card; undefined for any other text, which stays as written. Read from the bytes this
+   * Preview already has, never from a listing (docs/design/video-links.md).
+   */
+  #videoView(file: OpenedFile, verified: Uint8Array, t: Translator['t']) {
+    if (this.#videoRead?.bytes !== verified) {
+      this.#videoRead = { bytes: verified, link: watchLinkOf(verified, file.mediaType) };
+    }
+    const link = this.#videoRead.link;
+    if (link === undefined) return undefined;
+    return this.#video.view(
+      {
+        key: `${this.#canonical()}|${file.revision}`,
+        link,
+        name: this.nav?.nameFor(file.file),
+      },
+      videoPlace(this.host.videoFrame?.get(), pagePolicy()),
+      t,
+    );
   }
 
   /**

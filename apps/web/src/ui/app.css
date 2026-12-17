@@ -1352,6 +1352,54 @@ audio.efs-preview-media {
   padding-inline-start: var(--wa-space-m);
 }
 
+/* A watch link (apps/files/video-view.ts): a 16:9 stage, the local card or the one player frame,
+   never smaller than 200 x 200 (the player's own minimum), as wide as the pane. */
+.efs-video-card,
+.efs-video-frame {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 200px;
+  min-block-size: 200px;
+  aspect-ratio: 16 / 9;
+  max-block-size: 75dvh;
+  border-radius: var(--wa-border-radius-s);
+}
+
+.efs-video-card {
+  justify-content: center;
+  padding: var(--wa-space-m);
+  border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+  background: var(--wa-color-surface-lowered);
+  text-align: center;
+}
+
+.efs-video-mark {
+  font-size: var(--wa-font-size-2xl);
+  color: var(--wa-color-text-quiet);
+}
+
+.efs-video-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--wa-font-weight-semibold);
+}
+
+.efs-video-frame {
+  display: block;
+  border: 0;
+  background: var(--wa-color-surface-lowered);
+}
+
+.efs-video-loads,
+.efs-video-canonical,
+.efs-video-dropped {
+  margin: 0;
+}
+
+.efs-video-canonical {
+  overflow-wrap: anywhere;
+}
+
 /* The file editor: the same face as the preview, as wide as the pane. */
 .efs-edit-text {
   inline-size: 100%;

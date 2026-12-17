@@ -189,6 +189,34 @@ describe('readConfig', () => {
     });
   });
 
+  it('reads delivery.videoFrame: only a player it knows by name, else an issue and none', () => {
+    const ok = readConfig({
+      schema: 'efs-config/1',
+      networks: [],
+      delivery: { videoFrame: 'youtube-nocookie' },
+    });
+    expect(ok.status === 'OK' && ok.config.delivery).toEqual({ videoFrame: 'youtube-nocookie' });
+    expect(ok.status === 'OK' && ok.issues).toEqual([]);
+    for (const bad of [
+      'youtube',
+      'https://www.youtube-nocookie.com',
+      'YOUTUBE-NOCOOKIE',
+      'toString',
+      true,
+      42,
+    ]) {
+      const read = readConfig({
+        schema: 'efs-config/1',
+        networks: [],
+        delivery: { videoFrame: bad },
+      });
+      expect(read.status === 'OK' && read.config.delivery, String(bad)).toBeUndefined();
+      expect(read.status === 'OK' && read.issues, String(bad)).toEqual([
+        { at: ['delivery', 'videoFrame'], kind: 'invalidValue' },
+      ]);
+    }
+  });
+
   it('reads home: a realm link on a configured network, else an issue and no home', () => {
     for (const home of [
       '#/~efs/o/0xabc',

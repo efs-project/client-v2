@@ -54,6 +54,7 @@ export const ADD_ITEMS = [
   'efs-new-file',
   'efs-readme-write',
   'efs-upload',
+  'efs-new-video-link',
 ] as const;
 export type AddItem = (typeof ADD_ITEMS)[number];
 /** The Data pane's Add button (the menu's trigger). */

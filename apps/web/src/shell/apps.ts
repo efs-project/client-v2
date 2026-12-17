@@ -13,6 +13,7 @@ import type {
   FolderViewChange,
   FolderViewOptions,
   SwarmUploadSetting,
+  VideoFrame,
 } from '../platform/settings/model.ts';
 import type { GatewayKind } from '../platform/settings/public-gateways.ts';
 import type { WalletChain } from '../platform/wallet/connect.ts';
@@ -337,6 +338,12 @@ export interface AppHost {
    * (apps/files/game-model.ts playerPlace).
    */
   readonly playerOrigin?: ReadonlySignal<string | undefined>;
+  /**
+   * The video player a watch link may play in (efs.config.json `delivery.videoFrame`), as
+   * configured; undefined when none is. The Preview checks the page's policy names its origin
+   * (apps/files/watch-link.ts videoPlace).
+   */
+  readonly videoFrame?: ReadonlySignal<VideoFrame | undefined>;
   /** Goes to an app route `#/<app>/<rest>`. */
   navigate(rest: string, options?: { readonly replace?: boolean }): void;
   /** Goes to a link (from the SDK's link()) in the current realm, or the default realm. */

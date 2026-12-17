@@ -2,7 +2,10 @@
 // build frames its own sealed pages ('self': pdf.html, always sandboxed with an opaque origin) and
 // blob: (a verified PDF in the browser's own viewer); a site whose game player is "self" keeps
 // exactly that; a site whose player is another origin names it in place of 'self'
-// (tools/serve/player-frame.ts, what site:bake and serve:network write). No chain: the frames are made in the page itself, so these need no
+// (tools/serve/player-frame.ts, what site:bake and serve:network write); a site that opts in to the
+// video player (delivery.videoFrame) adds exactly https://www.youtube-nocookie.com and changes
+// nothing else, with either player (docs/design/video-links.md; answered here by a local stub,
+// never YouTube). No chain: the frames are made in the page itself, so these need no
 // transcripts and run in every browser.
 //
 // Checked in each of the three cases: which frame sources load and which the policy blocks, and
@@ -21,12 +24,13 @@
 
 import { readdirSync } from 'node:fs';
 import { expect, type Frame, type Page, test, type Worker } from '@playwright/test';
-import { withPlayerFrameSrc } from '../../tools/serve/player-frame.ts';
+import { type SiteFrames, withFrameSrc } from '../../tools/serve/player-frame.ts';
 import { press } from './press.ts';
 import { booted } from './support.ts';
 
 const ELSEWHERE = 'https://elsewhere.example/';
 const PLAYER = 'https://play.example';
+const VIDEO = 'https://www.youtube-nocookie.com';
 
 /** The page's meta policy, by directive. */
 async function directives(page: Page): Promise<Map<string, string>> {
@@ -41,20 +45,24 @@ async function directives(page: Page): Promise<Map<string, string>> {
   );
 }
 
-/** The built page, with its policy as site:bake writes it for `player` (none: the build's own). */
-async function open(page: Page, player?: string): Promise<void> {
-  if (player !== undefined) {
+/** The built page, with its policy as site:bake writes it for `frames` (none: the build's own). */
+async function open(page: Page, frames?: SiteFrames): Promise<void> {
+  if (frames !== undefined) {
     await page.route(
       (url) => url.pathname.endsWith('/') || url.pathname.endsWith('/index.html'),
       async (route) => {
         if (route.request().resourceType() !== 'document') return route.fallback();
         const response = await route.fetch();
-        await route.fulfill({ response, body: withPlayerFrameSrc(await response.text(), player) });
+        await route.fulfill({ response, body: withFrameSrc(await response.text(), frames) });
       },
     );
   }
   // Nothing leaves this computer: any other host answers here, and is counted.
   await page.route(/^https:\/\/(elsewhere|play)\.example\//, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/plain', body: 'framed' }),
+  );
+  // The video player's origin too: a stub, so no test ever reaches YouTube.
+  await page.route(/^https:\/\/www\.youtube-nocookie\.com\//, (route) =>
     route.fulfill({ status: 200, contentType: 'text/plain', body: 'framed' }),
   );
   await page.goto('./#/~efs/app/files/');
@@ -68,7 +76,7 @@ async function open(page: Page, player?: string): Promise<void> {
  */
 async function framed(page: Page, kinds: readonly string[]): Promise<Record<string, boolean>> {
   return page.evaluate(
-    async ({ kinds, elsewhere, player }) => {
+    async ({ kinds, elsewhere, player, video }) => {
       let blocked = 0;
       const listen = (e: SecurityPolicyViolationEvent) => {
         if (e.effectiveDirective === 'frame-src') blocked += 1;
@@ -79,6 +87,7 @@ async function framed(page: Page, kinds: readonly string[]): Promise<Record<stri
         blob,
         self: new URL('efs.config.json', document.baseURI).href,
         player: `${player}/player.html`,
+        video: `${video}/embed/mOTi8iu3bfs?autoplay=1`,
         elsewhere,
         data: 'data:text/plain,x',
       };
@@ -96,11 +105,11 @@ async function framed(page: Page, kinds: readonly string[]): Promise<Record<stri
       URL.revokeObjectURL(blob);
       return out;
     },
-    { kinds, elsewhere: ELSEWHERE, player: PLAYER },
+    { kinds, elsewhere: ELSEWHERE, player: PLAYER, video: VIDEO },
   );
 }
 
-const KINDS = ['blob', 'self', 'player', 'elsewhere', 'data'] as const;
+const KINDS = ['blob', 'self', 'player', 'video', 'elsewhere', 'data'] as const;
 
 test("the build: frame-src 'self' blob:, object-src 'none'; a frame loads its own address and blob:, nothing else", async ({
   page,
@@ -114,6 +123,7 @@ test("the build: frame-src 'self' blob:, object-src 'none'; a frame loads its ow
     blob: true,
     self: true,
     player: false,
+    video: false,
     elsewhere: false,
     data: false,
   });
@@ -122,7 +132,7 @@ test("the build: frame-src 'self' blob:, object-src 'none'; a frame loads its ow
 test("a site whose player is its own address: frame-src 'self' blob:, the build's own", async ({
   page,
 }) => {
-  await open(page, 'self');
+  await open(page, { player: 'self' });
   const d = await directives(page);
   expect(d.get('frame-src')).toBe("'self' blob:");
   expect(d.get('object-src')).toBe("'none'");
@@ -130,6 +140,7 @@ test("a site whose player is its own address: frame-src 'self' blob:, the build'
     blob: true,
     self: true,
     player: false,
+    video: false,
     elsewhere: false,
     data: false,
   });
@@ -138,7 +149,7 @@ test("a site whose player is its own address: frame-src 'self' blob:, the build'
 test("a site whose player is another origin: frame-src <that origin> blob:, in place of 'self'", async ({
   page,
 }) => {
-  await open(page, PLAYER);
+  await open(page, { player: PLAYER });
   const d = await directives(page);
   expect(d.get('frame-src')).toBe(`${PLAYER} blob:`);
   expect(d.get('object-src')).toBe("'none'");
@@ -146,6 +157,42 @@ test("a site whose player is another origin: frame-src <that origin> blob:, in p
     blob: true,
     self: false,
     player: true,
+    video: false,
+    elsewhere: false,
+    data: false,
+  });
+});
+
+test('a site that opts in to the video player: its one origin added, with the player self, and nothing else changes', async ({
+  page,
+}) => {
+  await open(page, { player: 'self', video: 'youtube-nocookie' });
+  const d = await directives(page);
+  expect(d.get('frame-src')).toBe(`'self' blob: ${VIDEO}`);
+  expect(d.get('object-src')).toBe("'none'");
+  expect(d.has('child-src')).toBe(false);
+  expect(await framed(page, KINDS)).toEqual({
+    blob: true,
+    self: true,
+    player: false,
+    video: true,
+    elsewhere: false,
+    data: false,
+  });
+});
+
+test('a site that opts in to the video player with its player on another origin: both named, the sealed pages still not here', async ({
+  page,
+}) => {
+  await open(page, { player: PLAYER, video: 'youtube-nocookie' });
+  const d = await directives(page);
+  expect(d.get('frame-src')).toBe(`${PLAYER} blob: ${VIDEO}`);
+  expect(d.get('object-src')).toBe("'none'");
+  expect(await framed(page, KINDS)).toEqual({
+    blob: true,
+    self: false,
+    player: true,
+    video: true,
     elsewhere: false,
     data: false,
   });

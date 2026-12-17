@@ -554,7 +554,25 @@ export interface DeliveryConfig {
    * with an opaque origin and a parent (player.html, tools/build/player.ts PLAYER_GUARD).
    */
   readonly playerOrigin?: string;
+  /**
+   * The video player a watch link may be played in, by name: `"youtube-nocookie"` (VIDEO_FRAMES).
+   * Absent: none, and a watch link offers only its external link. The page's CSP must name the
+   * player's origin in frame-src; the bake does that (`--video-frame`; docs/design/video-links.md).
+   */
+  readonly videoFrame?: VideoFrame;
 }
+
+/**
+ * The video players a site can opt in to (`delivery.videoFrame`), each by name, with the one
+ * origin its frame is loaded from: what the page's frame-src must name, and nothing else.
+ */
+export const VIDEO_FRAMES = {
+  'youtube-nocookie': 'https://www.youtube-nocookie.com',
+} as const;
+export type VideoFrame = keyof typeof VIDEO_FRAMES;
+/** Whether `value` names one of VIDEO_FRAMES. */
+export const isVideoFrame = (value: unknown): value is VideoFrame =>
+  typeof value === 'string' && Object.hasOwn(VIDEO_FRAMES, value);
 
 /**
  * `delivery.playerOrigin: "self"`: the HTML player is framed from the page's own origin, by a path
@@ -723,7 +741,12 @@ function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | u
     issues.push({ at: ['delivery'], kind: 'malformed' });
     return undefined;
   }
-  const delivery: { stableOrigin?: string; isolatedCopy?: string; playerOrigin?: string } = {};
+  const delivery: {
+    stableOrigin?: string;
+    isolatedCopy?: string;
+    playerOrigin?: string;
+    videoFrame?: VideoFrame;
+  } = {};
   if (raw.stableOrigin !== undefined) {
     const url = webUrl(raw.stableOrigin);
     // An origin exactly: no path, query or fragment.
@@ -747,6 +770,9 @@ function readDelivery(raw: unknown, issues: SettingsIssue[]): DeliveryConfig | u
       delivery.playerOrigin = url.origin;
     else issues.push({ at: ['delivery', 'playerOrigin'], kind: 'invalidValue' });
   }
+  if (isVideoFrame(raw.videoFrame)) delivery.videoFrame = raw.videoFrame;
+  else if (raw.videoFrame !== undefined)
+    issues.push({ at: ['delivery', 'videoFrame'], kind: 'invalidValue' });
   return Object.keys(delivery).length > 0 ? delivery : undefined;
 }
 

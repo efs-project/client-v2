@@ -19,6 +19,8 @@
 //   --library-cleanup (with --humanode): the library cleanup's new versions of the cards and
 //   guides, seeded over the library (tools/seed/content/humanode-library-cleanup/), then its two
 //   front pages renamed README.md to wiki.md (tools/seed/content/humanode-library-wiki/).
+//   --video-frame youtube-nocookie: watch links play in YouTube's privacy-enhanced player after a
+//   click (delivery.videoFrame in the generated config; off unless given: video-frame.ts).
 //   --public-front-pages (with --humanode): the front-page poll offers the public library's three
 //   front pages instead of the rehearsal's two (tools/seed/content/humanode-library-public-front/).
 //
@@ -33,6 +35,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'no
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { VideoFrame } from '../../apps/web/src/platform/settings/model.ts';
 import {
   type ArcadeLinks,
   type ArcadeNames,
@@ -59,6 +62,7 @@ import { errorText } from './keep-up.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
 import { type Persona, readyPersonas } from './personas.ts';
 import { startBlockTicker } from './ticker.ts';
+import { videoFrameFrom } from './video-frame.ts';
 
 /** Where the dev server serves the simulated flags module (never a file in the repository). */
 const SIMULATED_FLAGS_MODULE = '/@efs-dev/simulated-flags.js';
@@ -203,13 +207,22 @@ function devConfig(
    * 127.0.0.1, the player on localhost). docs/design/game-player.md.
    */
   playerOrigin?: string,
+  /** --video-frame: the video player watch links play in (delivery.videoFrame); none when absent. */
+  videoFrame?: VideoFrame,
 ): { readonly config: unknown; readonly label: string } {
   return {
     label,
     config: {
       schema: 'efs-config/1',
       defaultNetwork: NETWORK_ID,
-      ...(playerOrigin ? { delivery: { playerOrigin } } : {}),
+      ...(playerOrigin || videoFrame
+        ? {
+            delivery: {
+              ...(playerOrigin ? { playerOrigin } : {}),
+              ...(videoFrame ? { videoFrame } : {}),
+            },
+          }
+        : {}),
       // --count-chain: where the poll is counted, a second local chain standing in for Humanode
       // mainnet. Its id is a dev one (count-chain.ts), never 5234: a browser wallet asked to switch
       // to 5234 would go to the real Humanode. Its name comes from this label.
@@ -260,6 +273,7 @@ async function start(
 ): Promise<void> {
   // Checked before anything starts: a bad --ipfs-gateway starts nothing.
   const ipfsGateways = ipfsGatewaysFrom(process.argv.slice(2), process.env);
+  const videoFrame = videoFrameFrom(process.argv.slice(2));
   const already = running();
   if (already) {
     console.log(`Already running: ${already.uiUrl} (pnpm dev:status, pnpm dev:stop)`);
@@ -342,6 +356,7 @@ async function start(
     // The player from the page's own origin, as the public site has it (the gateway refuses
     // framing from another name): docs/design/game-player.md.
     'self',
+    videoFrame,
   );
   const files = new Map<string, string>([
     [SIMULATED_FLAGS_MODULE, simulatedFlagsModule([])],
