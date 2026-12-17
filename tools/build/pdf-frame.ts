@@ -14,8 +14,10 @@ const STYLE = /<style>([\s\S]*?)<\/style>/;
 
 /**
  * The PDF page's policy, for a page whose one inline script and one inline style are `script` and
- * `style`. Every fetch directive falls back to default-src 'none': no connect, frame, worker,
- * image, font or media source, so no network of any kind. Scripts: that one inline script by its
+ * `style`. Every other fetch directive falls back to default-src 'none': no connect, frame,
+ * image, font or media source, so no network of any kind. worker-src 'none' is named because a
+ * worker falls back to script-src, not default-src, and script-src allows blob:, so without it
+ * the page could start a worker from a blob: URL it made. Scripts: that one inline script by its
  * hash, and modules from blob: URLs (pdf.js, handed in as Blobs and imported from URLs this page
  * makes; an opaque origin can't load the app's own module files, they'd be cross-origin). No
  * 'unsafe-eval' (pdf.js 6 has no eval path at all; tools/build/frame-scripts.ts checks), no
@@ -24,6 +26,7 @@ const STYLE = /<style>([\s\S]*?)<\/style>/;
 export function pdfFramePolicy(script: string, style: string): string {
   return [
     "default-src 'none'",
+    "worker-src 'none'",
     `script-src ${sha256(script)} blob:`,
     `style-src ${sha256(style)}`,
     "base-uri 'none'",
