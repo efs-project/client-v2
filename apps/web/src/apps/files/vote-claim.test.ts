@@ -829,13 +829,15 @@ describe('a store that could not be used is read again by itself; voting stays l
   it('a read whose transaction never ends: not `loading` for good; timeout, then read again on a new connection', async () => {
     vi.useFakeTimers();
     const items = new Map<string, string>();
-    const { factory, opens } = plannedFactory(items, ['hang']);
+    const { factory, opens, closed } = plannedFactory(items, ['hang']);
     const claims = claimStore(idbBackend(factory), undefined);
     expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'loading' });
     await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
     expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'loading' });
     await vi.advanceTimersByTimeAsync(1);
     expect(claims.read(KEY)).toEqual({ kind: 'unknown', why: 'timeout' });
+    // The connection the read gave up on is closed, not left open (one more per retry otherwise).
+    expect(closed).toEqual([0]);
     await vi.advanceTimersByTimeAsync(CLAIM_RETRY_FIRST_MS);
     // The connection whose transaction never ended is not reused.
     expect(opens()).toBe(2);
@@ -881,6 +883,54 @@ describe('a store that could not be used is read again by itself; voting stays l
     expect(o.reads).toBe(2);
     await vi.advanceTimersByTimeAsync(CLAIM_RETRY_FIRST_MS / 2);
     expect(o.reads).toBe(2);
+  });
+
+  it('`recovered` only when the store read itself (retry, another tab) and is usable again after it could not be used', async () => {
+    vi.useFakeTimers();
+    const { backend, o } = countingBackend(new Map());
+    let heard = () => {};
+    const claims = claimStore(backend, { post: () => {}, listen: (h) => (heard = h) });
+    const told: [boolean, boolean][] = [];
+    claims.subscribe(
+      (_b, mine, recovered) => told.push([mine, recovered]),
+      new AbortController().signal,
+    );
+    // The first read (after `loading`): the poll's own read is current.
+    await claims.refresh();
+    // Down, then its own retry still down: not recovered.
+    o.down = 'timeout';
+    await claims.refresh();
+    await vi.advanceTimersByTimeAsync(CLAIM_RETRY_FIRST_MS);
+    // Its own retry finds it usable: recovered (the listener reads the poll).
+    o.down = undefined;
+    await vi.advanceTimersByTimeAsync(2 * CLAIM_RETRY_FIRST_MS);
+    expect(told).toEqual([
+      [false, false],
+      [false, false],
+      [false, false],
+      [false, true],
+    ]);
+    // Down; Check again (or a return) finds it usable: not recovered (it reads the poll itself).
+    told.length = 0;
+    o.down = 'failed';
+    await claims.refresh();
+    o.down = undefined;
+    await claims.refresh();
+    // Down; another tab's message finds it usable: recovered. Usable to usable: not.
+    o.down = 'blocked';
+    await claims.refresh();
+    o.down = undefined;
+    heard();
+    await vi.advanceTimersByTimeAsync(0);
+    heard();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told).toEqual([
+      [false, false],
+      [false, false],
+      [false, false],
+      [false, true],
+      [false, false],
+    ]);
   });
 
   it('no IndexedDB at all (missing): never read again by itself', async () => {

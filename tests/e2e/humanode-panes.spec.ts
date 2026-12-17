@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Locator, type Page, test } from '@playwright/test';
+import { CLAIM_RETRY_MOST_MS } from '../../apps/web/src/apps/files/vote-claim.ts';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { type ActAs, CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
@@ -47,6 +48,7 @@ const VOTE_RECOVER_STORED = 'client-humanode-vote-recover-stored-newer';
 const VOTE_STALE_COUNTED = 'client-humanode-vote-stale-review-counted';
 const VOTE_STALE_ALLOWED = 'client-humanode-vote-stale-review-allowed';
 const VOTE_STORE_BLOCKED = 'client-humanode-vote-store-blocked';
+const VOTE_STORE_RECOVERS = 'client-humanode-vote-store-recovers';
 const VOTE_COUNTED_RESET = 'client-humanode-vote-counted-reset';
 const VOTE_REFUSED_OVER_COUNTED = 'client-humanode-vote-refused-over-counted';
 const VOTE_HASH_BEFORE_RECEIPT = 'client-humanode-vote-hash-before-receipt';
@@ -1873,6 +1875,90 @@ test('the claim store blocked: voting paused, said plainly; Vote not offered, no
     expect(sends(chain)).toHaveLength(0);
     chain.step('The store blocked: voting paused and said; nothing asked');
   } finally {
+    await chain.finish();
+  }
+});
+
+// Issue 138: a store that couldn't be used is read again by itself, and the poll with it. This
+// tab's store is down (every open of it erred) while another tab votes and is counted; then the
+// store opens again and its own retry finds it: the poll is read once more, and shows that vote.
+// (Check again and a return read the poll themselves; only the store's own read needed this.)
+test('the claim store down while another tab votes: once it reads again by itself, the poll is read once and shows that vote', async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !recorded(VOTE_STORE_RECOVERS),
+    'not recorded yet: live only',
+  );
+  test.setTimeout(Math.max(180_000, test.info().timeout));
+  const chain = await testChain(
+    VOTE_STORE_RECOVERS,
+    "The humanode demo seed; the look poll as anvil #6 in two tabs, the first with the vote claims' store down; the second votes Solarpunk and is counted; the first's store opens again: its poll is read once and shows three votes.",
+  );
+  let second: Page | undefined;
+  try {
+    await page.addInitScript(() => {
+      const w = window as Window & { efsClaimsDown?: boolean };
+      w.efsClaimsDown = true;
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (this: IDBFactory, name: string, version?: number) {
+        if (name !== 'efs-vote-claims' || !w.efsClaimsDown) return open.call(this, name, version);
+        const req = {} as { onerror?: () => void };
+        setTimeout(() => req.onerror?.(), 0);
+        return req as unknown as IDBOpenDBRequest;
+      } as typeof open;
+    });
+    await chain.seedPack(HUMANODE_CONTENT);
+    await chain.testPollGate();
+    await openLookPoll(page, chain);
+    await connect(page);
+    await settled(page);
+    const outcome = lookPoll(page).locator('.efs-poll-outcome');
+    await expect(outcome).toContainText(
+      "Voting is paused here: the page can't read its note of votes",
+    );
+    await expect(lookPoll(page)).toContainText('2 votes so far');
+
+    const other = await secondTab(page, chain);
+    second = other;
+    const review = other.locator('wa-dialog.efs-poll-review');
+    await press(choice(other, 2).locator('wa-button.efs-poll-vote'));
+    await expect(review).toHaveAttribute('open', '');
+    await press(review.locator('wa-button.efs-poll-send'));
+    await expect(lookPoll(other).locator('.efs-poll-outcome')).toContainText(
+      'Your vote is counted.',
+    );
+    await expect.poll(async () => statuses(other)).toEqual(['counted']);
+    await lookSettled(other, /Solarpunk/);
+    expect(sends(chain)).toHaveLength(1);
+    chain.step('The first tab paused (store down); the second voted Solarpunk, counted');
+
+    // The first tab still shows the poll as it was, paused.
+    await expect(outcome).toContainText(
+      "Voting is paused here: the page can't read its note of votes",
+    );
+    await expect(lookPoll(page)).toContainText('2 votes so far');
+    const pollReads = () =>
+      page.evaluate(() => performance.getEntriesByName('efs:poll-read', 'mark').length);
+    const before = await pollReads();
+
+    // The store opens again; its next read by itself finds it. That read is at most
+    // CLAIM_RETRY_MOST_MS away, waited for in real time: Playwright's clock fakes `performance`,
+    // whose marks count the poll's reads.
+    await page.evaluate(() => {
+      (window as Window & { efsClaimsDown?: boolean }).efsClaimsDown = false;
+    });
+    await expect(lookPoll(page)).not.toContainText('Voting is paused here', {
+      timeout: CLAIM_RETRY_MOST_MS + 10_000,
+    });
+    await expect(lookPoll(page)).toContainText('3 votes so far');
+    await settled(page);
+    await chain.idle(500);
+    expect(await pollReads()).toBe(before + 1);
+    expect(sends(chain)).toHaveLength(1);
+    chain.step('The store read again by itself: the poll read once, three votes shown');
+  } finally {
+    await second?.close();
     await chain.finish();
   }
 });

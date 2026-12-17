@@ -480,9 +480,16 @@ export interface ClaimStore {
   clear(key: string, target: ClearTarget): Promise<boolean>;
   /**
    * Calls `changed` whenever the copy is read again (after this tab's own write: `mine`; another
-   * tab's message, a return, Check again), with what it showed before, until `signal` aborts.
+   * tab's message, a return, Check again, the store's own retry), with what it showed before,
+   * until `signal` aborts. `recovered`: the store read itself (its retry, or another tab's message)
+   * and is usable again after it couldn't be used (not after `loading`); nothing else has read the
+   * poll since, so the listener reads it (issue 138). A refresh asked from outside (Check again, a
+   * return) is never `recovered`: whoever asked reads the poll itself.
    */
-  subscribe(changed: (before: ClaimsBefore, mine: boolean) => void, signal: AbortSignal): void;
+  subscribe(
+    changed: (before: ClaimsBefore, mine: boolean, recovered: boolean) => void,
+    signal: AbortSignal,
+  ): void;
 }
 
 /** The claims over `backend`, with `signal` between tabs. */
@@ -491,13 +498,14 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
   let started = false;
   /** Which read is the latest begun: an older one finishing later is dropped. */
   let reads = 0;
-  const listeners = new Set<(before: ClaimsBefore, mine: boolean) => void>();
+  const listeners = new Set<(before: ClaimsBefore, mine: boolean, recovered: boolean) => void>();
   const stateIn = (c: typeof copy, key: string): ClaimState =>
     typeof c === 'string' ? { kind: 'unknown', why: c } : entryState(c.get(key));
   /** The next read by itself while the store can't be used (CLAIM_RETRY_FIRST_MS), and its wait. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let wait = CLAIM_RETRY_FIRST_MS;
-  const refresh = async (mine = false): Promise<void> => {
+  /** `byItself`: the store's own read (its retry, another tab's message), not one asked from outside. */
+  const refresh = async (mine = false, byItself = false): Promise<void> => {
     started = true;
     // Any read replaces the one waiting (Check again, a return, another tab's message).
     clearTimeout(retry);
@@ -508,12 +516,14 @@ export function claimStore(backend: ClaimBackend, signal: ClaimSignal | undefine
     const before = copy;
     copy = got;
     if (typeof got === 'string' && got !== 'missing') {
-      retry = setTimeout(() => void refresh(), wait);
+      retry = setTimeout(() => void refresh(false, true), wait);
       wait = Math.min(wait * 2, CLAIM_RETRY_MOST_MS);
     } else wait = CLAIM_RETRY_FIRST_MS;
-    for (const l of [...listeners]) l((key) => stateIn(before, key), mine);
+    const recovered =
+      byItself && typeof before === 'string' && before !== 'loading' && typeof got !== 'string';
+    for (const l of [...listeners]) l((key) => stateIn(before, key), mine, recovered);
   };
-  signal?.listen(() => void refresh());
+  signal?.listen(() => void refresh(false, true));
   /** After this tab's write: the copy read again (told as this tab's own), and the others told. */
   const wrote = async (): Promise<void> => {
     signal?.post();
@@ -618,8 +628,13 @@ export function idbBackend(factory: IDBFactory | undefined): ClaimBackend {
       const { got, handle } = await open();
       if (typeof got === 'string') return got;
       const all = await readAllClaims(got, { onNoTransaction: () => drop(handle) });
-      // A read that never ended: this connection is not used again (the next read opens anew).
-      if (all === 'timeout') drop(handle);
+      // A read that never ended: this connection is closed and not used again (the next read opens
+      // anew), so a browser whose reads hang doesn't gather one open connection per retry. A take
+      // on it either finishes its own transaction or can't start one (failed): nothing is sent.
+      if (all === 'timeout') {
+        drop(handle);
+        got.close();
+      }
       return all ?? 'failed';
     },
     async writeIf(key, change, durability) {

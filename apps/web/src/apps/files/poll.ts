@@ -47,6 +47,7 @@ import type {
 } from '@efs/sdk/integrations/biomapper';
 import { link } from '@efs/sdk/links';
 import { formatRealmRoute } from '../../boot/route.ts';
+import { markEach } from '../../platform/marks.ts';
 import type { EffectiveCountNetwork } from '../../platform/settings/model.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import type { CallWallet } from '../../shell/writer-state.ts';
@@ -572,6 +573,8 @@ export class EfsFilesPoll extends EfsElement {
 
   /** The poll and its count, read in full: what to show. Throws as the SDK does. */
   async #fetch(efs: Efs, file: FileRef, signal: AbortSignal): Promise<PollView> {
+    // Each read of the poll, counted by the tests (never timed).
+    markEach('efs:poll-read');
     const voter = this.#voter();
     this.#mod ??= await loadBiomapper();
     const mod = this.#mod;
@@ -2060,7 +2063,10 @@ export class EfsFilesPoll extends EfsElement {
     const store = this.host ? claimsFor(this.host) : undefined;
     if (store && this.#subscribed !== store && this.isConnected) {
       this.#subscribed = store;
-      store.subscribe((before, mine) => this.#claimsChanged(before, mine), this.#returns.signal);
+      store.subscribe(
+        (before, mine, recovered) => this.#claimsChanged(before, mine, recovered),
+        this.#returns.signal,
+      );
     }
     if (!store || !voter || view.phase !== 'shown' || !view.poll.counter)
       return { key: undefined, state: { kind: 'none' } };
@@ -2076,12 +2082,15 @@ export class EfsFilesPoll extends EfsElement {
   /**
    * The claims changed (another tab's write, this tab's, or a re-read): lock or unlock, and read
    * the poll again once unlocked. `before` is what was shown just before: only a claim shown then
-   * (held, or unreadable) asks for a read once it has gone. The first read of the store (not known
-   * before) asks for none: the poll's own read is current. This tab's own write (`mine`) only
-   * draws again: its send and settlement read for themselves (as a storage event never fired in
-   * the tab that wrote).
+   * (held, or unreadable) asks for a read once it has gone. The first read of the store (`loading`
+   * before) asks for none: the poll's own read is current. A store usable again by itself after it
+   * couldn't be used (`recovered`: its retry, or another tab's message, maybe minutes later) asks
+   * for one: another tab's vote may have been counted meanwhile (issue 138). Check again and a
+   * return read the poll themselves, so they never come as `recovered`. This tab's own write
+   * (`mine`) only draws again: its send and settlement read for themselves (as a storage event
+   * never fired in the tab that wrote).
    */
-  #claimsChanged(before: ClaimsBefore, mine: boolean): void {
+  #claimsChanged(before: ClaimsBefore, mine: boolean, recovered: boolean): void {
     if (mine) {
       this.#claimTick.set(this.#claimTick.get() + 1);
       return;
@@ -2142,7 +2151,7 @@ export class EfsFilesPoll extends EfsElement {
       if (action.phase === 'said' && action.message === 'files.poll.claimed')
         this.#setAction({ phase: 'idle' });
       void this.#read();
-    }
+    } else if (recovered && view.phase === 'shown' && !this.#acting()) void this.#read();
   }
 
   /**
