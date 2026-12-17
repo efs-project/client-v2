@@ -152,7 +152,7 @@ test("focus given to the player (the person's Play) goes on to the file; without
       await page.locator('iframe').click(); // press-raw: a click into a frame, not a control
       await expect.poll(() => read<boolean>('fileHas')).toBe(true);
       await page.keyboard.press('c');
-      await expect.poll(async () => (await read<string[]>('keys')).at(-1)).toBe('c');
+      await expect.poll(async () => (await read<string[]>('keys'))?.at(-1)).toBe('c');
       // Give a late duplicate a moment to show before the final check.
       await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
       expect([['c'], ['a', 'c']]).toContainEqual(await read<string[]>('keys'));
