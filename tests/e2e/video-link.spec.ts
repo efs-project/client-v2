@@ -14,11 +14,14 @@
 // - At 390 px it fits, and the keyboard (Shift+Tab to Watch, Enter) starts it.
 // - "Add a video link": the cleaned address before saving, one line for what was left out, a
 //   refused form, then one ordinary file create through the review.
+// - axe, light and dark, on the card (opted in, opted out, at 390 px) and on the dialog: it only
+//   reads the page, so the recorded chain calls are unchanged.
 //
 // Live only until their transcripts are recorded (the lead records them): replay skips each case
 // while tests/e2e/transcripts/<case>.json doesn't exist.
 
 import { existsSync, mkdirSync } from 'node:fs';
+import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, type Route, test } from '@playwright/test';
 import { withFrameSrc } from '../../tools/serve/player-frame.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -35,7 +38,7 @@ import {
   send,
 } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, dialogsAtRest, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 /** EFS_VIDEO_SHOTS=<dir>: the pictures of the card, the blocked card and the dialog go there. */
 const SHOTS = process.env.EFS_VIDEO_SHOTS;
@@ -178,12 +181,51 @@ async function externalLinkIsPlain(page: Page): Promise<void> {
   await expect(external(page)).toContainText('Open on YouTube');
 }
 
+/** The page in `scheme`, once the app has applied it and no dialog or transition is moving. */
+async function settled(page: Page, scheme: 'light' | 'dark'): Promise<void> {
+  await page.emulateMedia({ colorScheme: scheme });
+  await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /wa-dark/ : /wa-light/);
+  await dialogsAtRest(page);
+}
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/**
+ * axe on `scope` (a selector), light and then dark (the app follows the system's scheme), once no
+ * dialog is opening or closing. It only reads the page: no chain call, so a transcript holds. axe
+ * draws 16-byte ids of its own, which would advance seededRandom's sequence and change the next
+ * create's salt, so the real generator stands in while it runs (seededRandom sets an own property;
+ * Crypto.prototype keeps the real one).
+ */
+async function axe(page: Page, scope: string): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as typeof window & { efsSeeded?: Crypto['getRandomValues'] };
+    w.efsSeeded = crypto.getRandomValues;
+    crypto.getRandomValues = Crypto.prototype.getRandomValues.bind(crypto);
+  });
+  for (const scheme of ['light', 'dark'] as const) {
+    await settled(page, scheme);
+    const found = (await new AxeBuilder({ page }).include(scope).withTags(TAGS).analyze())
+      .violations;
+    expect(
+      found.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`),
+      `axe, ${scheme}`,
+    ).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.evaluate(() => {
+    const w = window as typeof window & { efsSeeded?: Crypto['getRandomValues'] };
+    if (w.efsSeeded) crypto.getRandomValues = w.efsSeeded;
+    delete w.efsSeeded;
+  });
+}
+
 /** The page now, light and dark (the app follows the system's scheme by default). */
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
+    await settled(page, scheme);
     await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
   }
   await page.emulateMedia({ colorScheme: null });
@@ -231,6 +273,7 @@ test.describe('a watch link in the Preview', () => {
         ),
       ).toEqual([]);
       await shot(page, 'card-1280');
+      await axe(page, 'efs-files-preview section.efs-video');
       chain.step('Open talk: the card; nothing asked of YouTube or Google');
 
       google.played();
@@ -294,6 +337,7 @@ test.describe('a watch link in the Preview', () => {
       await expect(card(page).locator('.efs-video-loads')).toHaveCount(0);
       await expect(frames(page)).toHaveCount(0);
       await shot(page, 'blocked-1280');
+      await axe(page, 'efs-files-preview section.efs-video');
       expect(google.seen).toEqual([]);
       expect(await hints(page)).toEqual([]);
       chain.step('Open talk: the card with the external link only; nothing asked of YouTube');
@@ -327,6 +371,7 @@ test.describe('a watch link in the Preview', () => {
       const box = await card(page).locator('.efs-video-card').boundingBox();
       expect(box && box.width >= 200 && box.height >= 200).toBe(true);
       await shot(page, 'card-390');
+      await axe(page, 'efs-files-preview section.efs-video');
       expect(google.seen).toEqual([]);
       chain.step('Open talk at 390 px: the card fits');
 
@@ -388,6 +433,7 @@ test.describe('Add a video link', () => {
       await dialog(page).locator('wa-input.efs-folder-name input').fill('Devcon talk');
       await expect(review).not.toHaveAttribute('disabled');
       await shot(page, 'add-video-link-dialog-1280');
+      await axe(page, 'wa-dialog.efs-folder-save');
       chain.step('Add a video link: a refused form, then a share link cleaned, named Devcon talk');
 
       await press(review);
