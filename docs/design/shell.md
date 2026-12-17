@@ -267,7 +267,9 @@ require-trusted-types-for 'script'; trusted-types lit-html
 
 ## Time budgets
 
-`tests/e2e/budgets.spec.ts` (Chromium, CPU slowed 4×, replayed chain answers so only the client's own work is timed) fails when the shell isn't on screen (`efs:booted`) within **800 ms**, or the first verified file text (`efs:preview-verified`) within **3.8 s**, of navigation start. Each run attaches its numbers (`budgets.json`) to the test report, and the e2e-static job logs them as a `budgets: {…}` line.
+`tests/e2e/budgets.spec.ts` (Chromium, CPU slowed 4×, replayed chain answers so only the client's own work is timed) measures when the shell is on screen (`efs:booted`) against **800 ms**, and the first verified file text (`efs:preview-verified`) against **3.8 s**, from navigation start. Each run attaches its numbers (`budgets.json`) to the test report, and the e2e-static job logs them as a `budgets: {…}` line.
+
+**The times are report-only (PM, 2026-12-17).** A time over its budget is logged as an `over budget: …` line (measured value, budget, CI's median) and added to the test's annotations; it doesn't fail the run. A slow runner tripped the tag view's list (4,192 ms against 3,800 ms, CI median 1,580 ms) on a commit that changed only another spec, and a gate that stops good commits gets ignored. The test still fails if a mark never comes. Don't raise a number to quiet an `over budget` line; when one shows on more than one healthy run, re-measure and tell the PM.
 
 The budgets are 2.5× CI's median, rounded up to the next 100 ms (PM, 2026-11-25; they were a provisional 1.5 s and 4 s until CI's numbers were in). They exist to catch big regressions, not small ones: at 2× the slowest sample sat only about 1.4× under the budget, close enough to flake, and a flaky gate gets ignored. CI samples, in ms:
 
@@ -305,7 +307,7 @@ CI samples (ms), as they come in:
 | word booted / listed | 214 / 969 | 226 / 1,225 | 800 / 3,800 |
 | address booted / listed | 215 / 1,361 | 556 / 2,428 | 800 / 3,800 |
 
-Strict 2× (about 610 ms / 3,000 ms) would have failed a healthy run: a tag view once booted in 755 ms (45913100425). A flaky performance gate gets ignored, which is worse than a looser one. **When a budget fails, its message names the measured value, the budget and CI's median** (`budgets.spec.ts` `CI_MEDIAN_MS`, from the table above), so a real regression is plain. **If one trips twice on healthy commits, re-measure and tell the PM: never just rerun, never just bump.** The 755 ms tag boot sits 45 ms under 800 ms: it is the one to watch.
+Strict 2× (about 610 ms / 3,000 ms) would have failed a healthy run: a tag view once booted in 755 ms (45913100425). A flaky performance gate gets ignored, which is worse than a looser one. **An `over budget` line names the measured value, the budget and CI's median** (`budgets.spec.ts` `CI_MEDIAN_MS`, from the table above), so a real regression is plain. **If one shows on more than one healthy run, re-measure and tell the PM: never just bump.** The 755 ms tag boot sits 45 ms under 800 ms: it is the one to watch.
 
 At 320 px the three views are checked in all three browsers (`tags.spec.ts`, `client-views-320`): the page never scrolls sideways, and nothing in the Files pane reaches past the screen's right edge, which also catches a long path or address that a pane would otherwise clip.
 
