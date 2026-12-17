@@ -169,11 +169,15 @@ test('the retired old forms are plain paths: never redirected', async ({ page })
     await page.goto(`./${given}`);
     await booted(page);
     // The place on screen is that path: its own words, in order, as the location's crumbs (no
-    // Files app, no Sepolia), with the path's listing (unreadable here: the RPC is down).
+    // Files app, no Sepolia), with the path's Data pane (unreadable here: the RPC is down, and
+    // its head says so, once).
     await expect(page.locator('efs-files-view wa-breadcrumb > wa-breadcrumb-item')).toHaveText([
       ...words,
     ]);
-    await expect(page.locator('efs-files-listing')).toBeVisible();
+    const data = page.locator('efs-pane-host .efs-pane[data-view="files"]');
+    await expect(data.locator('efs-files-listing')).toBeAttached();
+    await expect(data.locator('.efs-reader-notice')).toHaveCount(1);
+    await expect(data.locator('.efs-reader-notice')).toBeVisible();
     // Only the address bar's canonical form (a place keeps its trailing slash), never another
     // network or app.
     await expect.poll(() => hash(page)).toBe(given);
