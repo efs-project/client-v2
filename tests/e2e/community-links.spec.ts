@@ -233,3 +233,63 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(outsideRequests(requests), 'no request to the linked sites').toEqual([]);
   });
 }
+
+// An iPad in portrait, between the phone header and 58rem: the app's name is said, not shown, so
+// the header is one row with a public test network in both looks (it took two at 809 to 842 px
+// once the Community button came, and at 577 to 808 on main; PM, 2026-12-17).
+for (const scheme of ['light', 'dark'] as const) {
+  test(`768 and 820 px (${scheme}), a public test network: the header is one row, the app's name said, not shown`, async ({
+    page,
+  }, info) => {
+    const requests = await noOutsideSites(page);
+    await page.emulateMedia({ colorScheme: scheme });
+    await serveConfig(page, TESTNET_CONFIG);
+    await serveDeployment(page);
+    await replayRpc(page, ['pin-verified']);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.goto('./#/~efs/app/files/');
+    await booted(page);
+    const indicator = page.locator('efs-network-indicator wa-button');
+    await expect(indicator).toHaveAttribute('data-status', 'PINNED');
+    await expect(indicator, 'verified').toHaveAttribute('variant', 'neutral');
+    const middle = async (selector: string) => {
+      const box = await page.locator(selector).first().boundingBox();
+      return (box?.y ?? Number.NaN) + (box?.height ?? 0) / 2;
+    };
+    for (const width of [820, 768]) {
+      await page.setViewportSize({ width, height: 1180 });
+      await expect(page.locator('efs-network-indicator .efs-testnet-tag')).toBeVisible();
+      const logo = await middle('.efs-wordmark');
+      for (const selector of [
+        '.efs-community-menu-button',
+        'efs-wallet wa-button.efs-wallet-button',
+        'efs-network-indicator wa-button',
+        '.efs-settings-button',
+      ]) {
+        expect(
+          Math.abs((await middle(selector)) - logo),
+          `${width} px: ${selector} beside the logo`,
+        ).toBeLessThanOrEqual(4);
+      }
+      await expect(
+        page.getByRole('banner').getByRole('button', { name: 'Connect', exact: true }),
+      ).toBeVisible();
+      // The h1 leaves the view, not the accessibility tree.
+      const title = page.getByRole('heading', { level: 1 });
+      await expect(title).toHaveCount(1);
+      await expect(title).toHaveAccessibleName('File Browser');
+      expect(
+        (await title.boundingBox())?.width ?? 0,
+        `${width} px: the name not shown`,
+      ).toBeLessThanOrEqual(1);
+      expect(await noSidewaysScroll(page), `${width} px: no sideways scroll`).toBeLessThanOrEqual(
+        0,
+      );
+      await page.screenshot({
+        path: info.outputPath(`header-${width}-${scheme}-testnet.png`),
+        clip: { x: 0, y: 0, width, height: 120 },
+      });
+    }
+    expect(outsideRequests(requests), 'no request to the linked sites').toEqual([]);
+  });
+}
