@@ -7,11 +7,12 @@
 // what each did, in plain words, never a status code. Settings lists them by name, says a
 // gateway can see which files you open, and offers Reset once the person changes a list.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mockBee } from '@efs/sdk/testing';
 import { type Route, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
-import { row, seededRandom } from './folder-support.ts';
+import { fixtureAtRoot, row, seededRandom } from './folder-support.ts';
 import { press } from './press.ts';
 import { booted, openSettings, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
@@ -263,6 +264,66 @@ test('default public gateways: Swarm, IPFS and Arweave files read with no setup;
     chain.step('Settings: the defaults by name, the privacy line, Reset brings them back');
 
     // Nothing was sent: reads only.
+    expect(chain.walletCalls).toEqual([]);
+    await chain.idle(500);
+  } finally {
+    await chain.finish();
+  }
+});
+
+const SAME_CHIP = 'client-carrier-chip-cached';
+const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
+
+test("a file on IPFS opened twice in one tab: the chip says IPFS both times, where the record keeps it, though the second read comes from the browser's own copy", async ({
+  page,
+}) => {
+  test.skip(CHAIN_MODE === 'replay' && !recorded(SAME_CHIP), 'not recorded yet: live only');
+  const chain = await testChain(
+    SAME_CHIP,
+    "anvil #0 (the default view) links note.txt at ipfs://… (Node side, unchecked) beside the fixture seed's files. The site's own IPFS gateway (TEST_CONFIG's, a mock on its origin) serves it.",
+  );
+  try {
+    const note = rawCid(bytes(NOTE));
+    const asked: string[] = [];
+    await page.route(/^https:\/\/ipfs\.example\.net\//, async (route) => {
+      asked.push(new URL(route.request().url()).pathname);
+      if (!route.request().url().includes(note)) {
+        return route.fulfill({ status: 404, headers: CORS, body: 'not found' });
+      }
+      return route.fulfill({
+        status: 200,
+        headers: { ...CORS, 'content-type': 'text/plain' },
+        body: NOTE,
+      });
+    });
+    await fixtureAtRoot(chain);
+    await linked(chain, [['note.txt', `ipfs://${note}`, bytes(NOTE), 'text/plain']]);
+    chain.step('#0 links note.txt at ipfs://');
+
+    await seededRandom(page);
+    await chain.attach(page);
+    await serveConfig(page, TEST_CONFIG);
+    await serveDeployment(page, chain.deployment);
+    await page.goto('./#/');
+    await booted(page);
+    const chip = page.locator('.efs-selected-head:not([hidden]) .efs-preview-carrier');
+
+    await press(row(page, 'note.txt').locator('a.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(NOTE, { timeout: 20_000 });
+    await expect(chip).toHaveText('IPFS');
+    expect(asked).toHaveLength(1);
+    chain.step('note.txt: read through the gateway; the chip says IPFS');
+
+    // Another file, then note.txt again: its bytes come from the SDK's own copy (no gateway asked),
+    // and the chip still names where the record keeps them, never "Elsewhere".
+    await press(row(page, 'readme.txt').locator('a.efs-entry-open'));
+    await expect(chip).toHaveText('On chain');
+    await press(row(page, 'note.txt').locator('a.efs-entry-open'));
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(NOTE, { timeout: 20_000 });
+    await expect(chip).toHaveText('IPFS');
+    expect(asked).toHaveLength(1);
+    chain.step('readme.txt, then note.txt again: from the cache, and the chip still says IPFS');
+
     expect(chain.walletCalls).toEqual([]);
     await chain.idle(500);
   } finally {

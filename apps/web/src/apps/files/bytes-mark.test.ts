@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytesMark, carrierLabel, outsideChip, rowTitle } from './bytes-mark.ts';
+import { bytesMark, carrierLabel, carrierScheme, outsideChip, rowTitle } from './bytes-mark.ts';
 
 describe('bytesMark', () => {
   it('gives the check to VERIFIED alone: every other grade, known or not, keeps its words', () => {
@@ -60,5 +60,25 @@ describe('carrierLabel', () => {
     expect(carrierLabel('https')).toBe('files.preview.carrier.web');
     expect(carrierLabel('gopher')).toBe('files.preview.carrier.other');
     expect(carrierLabel(undefined)).toBeUndefined();
+  });
+});
+
+describe('carrierScheme', () => {
+  it("names the verified read's location, or the record's when nothing was verified", () => {
+    expect(carrierScheme('ipfs', 'ipfs')).toBe('ipfs');
+    expect(carrierScheme('https', 'ipfs')).toBe('https');
+    expect(carrierScheme(undefined, 'ar')).toBe('ar');
+    expect(carrierScheme(undefined, undefined)).toBeUndefined();
+  });
+  it('names the record\'s own location for a read from the byte cache, never "Elsewhere"', () => {
+    expect(carrierScheme('cache', 'ipfs')).toBe('ipfs');
+    expect(carrierLabel(carrierScheme('cache', 'ipfs'))).toBe('files.preview.carrier.ipfs');
+    expect(carrierLabel(carrierScheme('cache', 'bzz'))).toBe('files.preview.carrier.swarm');
+    expect(carrierLabel(carrierScheme('cache', 'data'))).toBe('files.preview.carrier.chain');
+    expect(carrierLabel(carrierScheme('cache', undefined))).toBeUndefined();
+  });
+  it('still says "Elsewhere" when the record\'s own scheme has no name', () => {
+    expect(carrierLabel(carrierScheme('cache', 'gopher'))).toBe('files.preview.carrier.other');
+    expect(carrierLabel(carrierScheme(undefined, 'gopher'))).toBe('files.preview.carrier.other');
   });
 });

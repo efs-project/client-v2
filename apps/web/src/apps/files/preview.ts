@@ -37,7 +37,7 @@ import { NO_RECORD } from '../../ui/outcome.ts';
 import { person } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, labelText, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
-import { bytesMark, carrierLabel, outsideChip, rowTitle } from './bytes-mark.ts';
+import { bytesMark, carrierLabel, carrierScheme, outsideChip, rowTitle } from './bytes-mark.ts';
 import { type Composer, type NewFile, newFileKey } from './compose.ts';
 import { editAskStep } from './edit-ask.ts';
 import type { EditDoneDetail } from './editor.ts';
@@ -1761,7 +1761,9 @@ export class EfsFilesPreview extends EfsElement {
             retryable
             @efs-retry=${() => this.#reload()}
           ></efs-outcome>`;
-    const carrier = carrierLabel(verified ? bytes.location?.scheme : file?.locations[0]?.scheme);
+    const carrier = carrierLabel(
+      carrierScheme(verified ? bytes.location?.scheme : undefined, file?.locations[0]?.scheme),
+    );
     const game = file && verified ? this.#gameView(file, verified, t, 'bar') : undefined;
     // By someone outside the reader's view: one quiet chip in words, for any kind (the player's
     // own predicate, on what the page has read).

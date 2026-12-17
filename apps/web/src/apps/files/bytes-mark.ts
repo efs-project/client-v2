@@ -41,6 +41,19 @@ export function outsideChip(
 }
 
 /**
+ * The scheme the carrier chip names (PM, 2026-12-17): the location a verified read came from, but
+ * the record's own first location when the read came from the SDK's byte cache (scheme `cache`),
+ * or when nothing was verified. The chip says where the file is kept, so a repeat open names the
+ * same carrier as the first. Wording, not a trust mark.
+ */
+export function carrierScheme(
+  verified: string | undefined,
+  recorded: string | undefined,
+): string | undefined {
+  return verified === undefined || verified === 'cache' ? recorded : verified;
+}
+
+/**
  * Where the bytes live, as the record says (its location's scheme), never which gateway served
  * them: the gateway stays in the details. Undefined when no location is known.
  */
