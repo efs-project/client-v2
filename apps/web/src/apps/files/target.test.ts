@@ -1,4 +1,4 @@
-import { link } from '@efs/sdk';
+import { link, suggestLens } from '@efs/sdk';
 import { describe, expect, it } from 'vitest';
 import {
   addressLinkLine,
@@ -10,6 +10,7 @@ import {
   readableLink,
   sameLink,
   shownLink,
+  suggestionLimits,
   viewOf,
   waitsForName,
   withoutLens,
@@ -35,14 +36,102 @@ describe('linkState and the word fold, loaded on demand', () => {
   });
 });
 
-describe('a link Lens for file reads (pack note item 6)', () => {
+describe('a link Lens for file reads (pack note item 6, issue 123)', () => {
   const A = `0x${'aa'.repeat(32)}`;
-  it("leaves the everyone token out; the token alone leaves the reader's own view", () => {
-    const suggested = (sender: string[], everyone?: true) =>
-      ({ from: 'link', lens: { sender, ...(everyone ? { everyone } : {}) } }) as never;
-    expect(fileLensOf(suggested([A], true))).toEqual({ lens: { principals: [A] } });
-    expect(fileLensOf(suggested([], true))).toEqual({});
+  const B = `0x${'bb'.repeat(32)}`;
+  const suggested = (sender: string[], everyone?: true) =>
+    ({ from: 'link', lens: { sender, ...(everyone ? { everyone } : {}) } }) as never;
+  it('leaves the everyone token out and says so; the token alone leaves nothing, said as alone', () => {
     expect(fileLensOf(suggested([A]))).toEqual({ lens: { principals: [A] } });
+    expect(fileLensOf(suggested([B, A], true))).toEqual({
+      lens: { principals: [B, A] },
+      everyone: 'left-out',
+    });
+    expect(fileLensOf(suggested([], true))).toEqual({ everyone: 'alone' });
+  });
+});
+
+describe("suggestionLimits: where a link's suggested view is not read as suggested (issue 123)", () => {
+  // Principal ids (32 bytes), as a Lens holds them.
+  const A = `0x${'aa'.repeat(32)}`;
+  const B = `0x${'bb'.repeat(32)}`;
+  const ADDRESS = `0x${'ef'.repeat(20)}` as const;
+  const lensOf = (sender: string[], everyone: boolean) =>
+    suggestLens({ principals: [...sender, ...(everyone ? ['everyone'] : [])] } as never);
+  const shapes = [
+    ['explicit only', [B, A], false],
+    ['A + Everyone', [B, A], true],
+    ['Everyone only', [], true],
+  ] as const;
+  const fileAt = (sender: readonly string[], everyone: boolean) =>
+    at(link({ kind: 'object', subject: SUBJECT, suggested: lensOf([...sender], everyone) }));
+  const homeAt = (sender: readonly string[], everyone: boolean, names: string[] = []) =>
+    at(link({ kind: 'home', address: ADDRESS, names, suggested: lensOf([...sender], everyone) }));
+
+  it('reads in the order and with the accounts the link lists, the token left out', () => {
+    for (const [, sender, everyone] of shapes) {
+      for (const l of [fileAt(sender, everyone), homeAt(sender, everyone)]) {
+        if (l.status !== 'target' && l.status !== 'home') throw new Error(`got ${l.status}`);
+        if (sender.length === 0) expect(l.lens).toBeUndefined();
+        else expect(l.lens?.principals).toEqual([B, A]);
+      }
+    }
+  });
+
+  it('a file link: nothing new as written; the token left out, said; the token alone, your view', () => {
+    const said = shapes.map(([, sender, everyone]) =>
+      suggestionLimits(fileAt(sender, everyone), 'file'),
+    );
+    expect(said).toEqual([[], ['everyone-left-out'], ['everyone-alone']]);
+    // A file that couldn't be read is still read in that Lens (Try again): the same.
+    expect(suggestionLimits(fileAt([B, A], true), 'unknown')).toEqual(['everyone-left-out']);
+    // Not known yet to be a file or a folder: nothing said until the read answers, except the
+    // token alone, which is never applied whatever the link names.
+    expect(suggestionLimits(fileAt([B, A], true), 'pending')).toEqual([]);
+    expect(suggestionLimits(fileAt([], true), 'pending')).toEqual(['everyone-alone']);
+  });
+
+  it('a folder link: its entries are listed in your view, whatever the suggestion', () => {
+    const said = shapes.map(([, sender, everyone]) =>
+      suggestionLimits(fileAt(sender, everyone), 'folder'),
+    );
+    expect(said).toEqual([['entries-yours'], ['entries-yours'], ['everyone-alone']]);
+  });
+
+  it("a home link: the address's entries are listed in your view, whatever the suggestion", () => {
+    const said = shapes.map(([, sender, everyone]) =>
+      suggestionLimits(homeAt(sender, everyone), 'home'),
+    );
+    expect(said).toEqual([['entries-yours'], ['entries-yours'], ['everyone-alone']]);
+    // Names below the address are looked up in the suggestion (openPath), then open by their own
+    // link: nothing is listed under it, so only the token alone is said.
+    const below = shapes.map(([, sender, everyone]) =>
+      suggestionLimits(homeAt(sender, everyone, ['pet.txt']), 'pending'),
+    );
+    expect(below).toEqual([[], [], ['everyone-alone']]);
+  });
+
+  it("a tag link: its lists take the link's accounts; the token alone, your view", () => {
+    const tag = (sender: readonly string[], everyone: boolean) =>
+      at(
+        link({
+          kind: 'place',
+          place: { kind: 'path', words: ['cars'] },
+          suggested: lensOf([...sender], everyone),
+        }),
+      );
+    expect(shapes.map(([, s, e]) => suggestionLimits(tag(s, e), 'path'))).toEqual([
+      [],
+      [],
+      ['everyone-alone'],
+    ]);
+  });
+
+  it('says nothing for a link with no suggestion', () => {
+    expect(suggestionLimits(at(link({ kind: 'object', subject: SUBJECT })), 'file')).toEqual([]);
+    expect(suggestionLimits(at(link({ kind: 'object', subject: SUBJECT })), 'folder')).toEqual([]);
+    expect(suggestionLimits(at(ADDRESS), 'home')).toEqual([]);
+    expect(suggestionLimits(at('cars/'), 'path')).toEqual([]);
   });
 });
 

@@ -48,8 +48,12 @@ export const plannerLens = (lens: Lens, writer: PrincipalId): Lens =>
   withoutEveryone(lens) ?? { principals: [writer] };
 
 /**
- * A file read's Lens (pack note item 6): never the token until the SDK reads everyone's files
- * (S3b). The token is left out; undefined when nothing is left, and the read then uses its own
- * default (the reader first, then the site's view), as for a link with no Lens.
+ * A file read's Lens (pack note item 6): never the token. The pinned SDK can read everyone's files
+ * (openFile, lookupEntry, resolvePath, and listFolder where the deployment names an everyone
+ * reader), but this client doesn't take them from a link yet: a link never moves a reader into
+ * strangers' data without their choice, and no file or entry here is labelled as chosen from
+ * everyone. The token is left out; undefined when nothing is left, and the read then uses its own
+ * default (the reader first, then the site's view), as for a link with no Lens. Where a link's
+ * view is narrowed so, the location bar says it (target.ts suggestionLimits, issue 123).
  */
 export const fileReadLens = (lens: Lens): Lens | undefined => withoutEveryone(lens);

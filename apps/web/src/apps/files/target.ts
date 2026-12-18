@@ -22,7 +22,7 @@ import type {
 } from '@efs/sdk';
 import type { ParentRef, PathRef } from '@efs/sdk/files';
 import { acceptSuggestedLens, link, parseLink } from '@efs/sdk/links';
-import { fileReadLens } from '../../session/lens-everyone.ts';
+import { endsWithEveryone, fileReadLens, withoutEveryone } from '../../session/lens-everyone.ts';
 import type { AppLocation } from '../../shell/apps.ts';
 import type { ObjectKind } from './object-kind.ts';
 import type { PreviewTarget } from './preview-model.ts';
@@ -36,6 +36,8 @@ export type LinkState =
       readonly target: PreviewTarget;
       /** The sharer's Lens, when the link carries one; reads use it instead of the default. */
       readonly lens?: Lens;
+      /** How the link's everyone token is narrowed for file reads (fileLensOf), when it has one. */
+      readonly everyone?: EveryoneNarrowed;
       /** The canonical link; the app replaces the URL with it when it differs. */
       readonly canonical: string;
       /**
@@ -112,6 +114,8 @@ export type LinkState =
       readonly address: Address;
       readonly names: readonly string[];
       readonly lens?: Lens;
+      /** How the link's everyone token is narrowed for file reads (fileLensOf), when it has one. */
+      readonly everyone?: EveryoneNarrowed;
       /** The link's suggestion as the SDK parsed it (`lens` is it accepted), for a path below it. */
       readonly suggested?: SuggestedLens;
       readonly canonical: string;
@@ -293,15 +297,61 @@ export function waitsForName(l: LinkState, kind: ObjectKind): boolean {
 }
 
 /**
+ * How a link's everyone token is narrowed for what reads files (issue 123): `left-out`, the
+ * suggestion lists accounts and then everyone, and files are read from those accounts alone;
+ * `alone`, the suggestion is everyone alone, and nothing of it is applied (the reader's own view).
+ * The limit is this client's: the pinned SDK reads everyone's files, but a link never moves a reader
+ * into strangers' data without their choice (acceptSuggestedLens), and nothing here labels a file
+ * or an entry chosen from everyone yet.
+ */
+export type EveryoneNarrowed = 'left-out' | 'alone';
+
+/**
  * A link's suggested Lens for what reads files (a home's entries, a file and what is planned from
- * it): accepted as the sender's view, the everyone token left out (pack note item 6: file reads
- * don't take it yet). A Lens of the token alone leaves nothing: the reader's own view then.
+ * it): accepted as the sender's view, the everyone token left out (`everyone` says so). A Lens of
+ * the token alone leaves nothing: the reader's own view then, said as `alone`, never silently.
  */
 export function fileLensOf(suggested: Parameters<typeof acceptSuggestedLens>[0]): {
   readonly lens?: Lens;
+  readonly everyone?: EveryoneNarrowed;
 } {
-  const lens = fileReadLens(acceptSuggestedLens(suggested));
-  return lens ? { lens } : {};
+  const accepted = acceptSuggestedLens(suggested);
+  const lens = fileReadLens(accepted);
+  const narrowed: EveryoneNarrowed | undefined = !endsWithEveryone(accepted)
+    ? undefined
+    : lens
+      ? 'left-out'
+      : 'alone';
+  return { ...(lens ? { lens } : {}), ...(narrowed ? { everyone: narrowed } : {}) };
+}
+
+/**
+ * Where a link's suggested view isn't read as suggested, for the location bar to say (issue 123).
+ * Each is this client's limit, for one operation:
+ * - `everyone-alone`: the suggestion is everyone alone; files, entries and tag lists here are read
+ *   in the reader's own view (it replaces "The sender's suggested view").
+ * - `everyone-left-out`: a file link listing accounts, then everyone; the file is opened from those
+ *   accounts alone (its tags still read everyone's, after them).
+ * - `entries-yours`: a folder's or an address's entries are listed in the reader's own view (a
+ *   listing never takes a link's Lens); the file a link opens and tag lists still take it.
+ * Empty where the suggestion applies as written: nothing new is shown. `kind` is what the link
+ * resolved to (ObjectKind's status): only a folder link lists entries, and an object link says
+ * nothing while it is `pending`.
+ */
+export type SuggestionLimit = 'everyone-alone' | 'everyone-left-out' | 'entries-yours';
+
+export function suggestionLimits(l: LinkState, kind: string): readonly SuggestionLimit[] {
+  if (l.status === 'topic') {
+    // A tag list takes the link's accounts (tagLens); the token alone leaves none: your view.
+    return l.lens && endsWithEveryone(l.lens) && !withoutEveryone(l.lens) ? ['everyone-alone'] : [];
+  }
+  if (l.status !== 'target' && l.status !== 'home') return [];
+  if (l.everyone === 'alone') return ['everyone-alone'];
+  if (l.status === 'home') return l.lens && l.names.length === 0 ? ['entries-yours'] : [];
+  // An object link names a file or a folder: nothing is said until the read tells which.
+  if (!l.lens || kind === 'pending') return [];
+  if (kind === 'folder') return ['entries-yours'];
+  return l.everyone === 'left-out' && l.target.kind === 'file' ? ['everyone-left-out'] : [];
 }
 
 export function linkState(location: AppLocation): LinkState {

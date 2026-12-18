@@ -11,6 +11,8 @@ import type { AppHost } from '../../shell/apps.ts';
 import { verifiedEfs } from '../../shell/reader-state.ts';
 import { state } from '../../state/signals.ts';
 import { EfsElement, html, nothing } from '../../ui/element.ts';
+import { help } from '../../ui/help.ts';
+import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
@@ -20,7 +22,13 @@ import type { TrailName, TrailTop } from './folder-trail.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import type { FolderNav } from './navigation.ts';
 import { type TypedLink, typedLink } from './path-bar.ts';
-import { linkState, placeLink, withoutLens } from './target.ts';
+import {
+  linkState,
+  placeLink,
+  type SuggestionLimit,
+  suggestionLimits,
+  withoutLens,
+} from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import { wordShown } from './topic-model.ts';
 import { authorLabel } from './who.ts';
@@ -49,6 +57,13 @@ const INVALID = {
   'not-link': 'files.location.invalid',
   'too-long': 'files.location.tooLong',
 } as const;
+
+/** Each limit of a link's suggested view (target.ts suggestionLimits): its line, and its help. */
+const LIMIT_WORDS: Readonly<Record<SuggestionLimit, readonly [MessageId, MessageId]>> = {
+  'everyone-alone': ['files.lens.everyoneAlone', 'files.lens.everyoneAloneHelp'],
+  'everyone-left-out': ['files.lens.everyoneLeftOut', 'files.lens.everyoneLeftOutHelp'],
+  'entries-yours': ['files.lens.entriesYours', 'files.lens.entriesYoursHelp'],
+};
 
 /** A plain click: one a modifier or another button doesn't send to a new tab or window. */
 const plainClick = (e: MouseEvent): boolean =>
@@ -87,6 +102,7 @@ export class EfsFilesView extends EfsElement {
     nav: { attribute: false },
     place: { attribute: false },
     trail: { attribute: false },
+    object: { attribute: false },
   };
   declare kind: FilesViewKind;
   declare host: AppHost;
@@ -95,6 +111,8 @@ export class EfsFilesView extends EfsElement {
   declare place: { get(): PlaceLink | undefined } | undefined;
   /** The path above a folder opened by its link (folder-trail-state.ts). */
   declare trail: TrailState | undefined;
+  /** What the route's link resolved to: whether an object link is a folder (its entries). */
+  declare object: { readonly kind: { get(): { readonly status: string } } } | undefined;
 
   /** The edit state; undefined at rest. */
   #editing = state<Editing | undefined>(undefined);
@@ -478,7 +496,9 @@ export class EfsFilesView extends EfsElement {
 
   /**
    * A link that carries a Lens says so on every view: it is the sender's suggested view, read for
-   * this link only (never stored), with the way back to the reader's own.
+   * this link only (never stored), with the way back to the reader's own. Where some of it isn't
+   * applied (at a shared path, the everyone token, a listing), the line under it says so, and its
+   * help says where the limit is (issue 123). Where it applies as written, nothing more is said.
    */
   #suggested() {
     const location = this.host.location.get();
@@ -496,6 +516,10 @@ export class EfsFilesView extends EfsElement {
         ${appIcon('circle-info')}<span>${t('files.lens.notAtPaths')}</span>
       </p>`;
     }
+    const limits = suggestionLimits(l, this.object?.kind.get().status ?? 'none');
+    // Everyone alone: nothing of the suggestion is read (this app's limit), so this is the
+    // reader's own view, said in place of "The sender's suggested view".
+    if (limits.includes('everyone-alone')) return this.#limit('everyone-alone', t);
     return html`<p class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-view">
         ${appIcon('circle-info')}<span>${t('files.lens.suggested')}</span>
         <a href=${formatRealmRoute(location.realm, mine)}>${t('files.lens.useMine')}</a>
@@ -506,7 +530,21 @@ export class EfsFilesView extends EfsElement {
               ${appIcon('circle-info')}<span>${t('files.lens.notAtPathEntries')}</span>
             </p>`
           : nothing
-      }`;
+      }${limits.map((limit) => this.#limit(limit, t))}`;
+  }
+
+  /** One limit of a link's suggested view: what is read instead, and, behind help, why. */
+  #limit(limit: SuggestionLimit, t: Translator['t']) {
+    const [said, why] = LIMIT_WORDS[limit];
+    return html`<p
+      class="wa-cluster wa-gap-2xs efs-quiet efs-suggested-not-applied"
+      data-limit=${limit}
+    >
+      ${appIcon('circle-info')}<span
+        >${t(said)}
+        ${help(t, `efs-help-lens-${limit}`, t('files.lens.limitAbout'), html`<p>${t(why)}</p>`)}</span
+      >
+    </p>`;
   }
 
   /**
