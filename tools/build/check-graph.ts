@@ -35,6 +35,21 @@ const FORBIDDEN_PATHS = [
   /\/apps\/web\/src\/shell\/action-review\//,
   /\/apps\/web\/src\/platform\/(storage|wallet)\//,
 ];
+/**
+ * An app's own modules (`apps/<app>/…`) load only through its lazy entry, so no static import from
+ * the shell, boot or ui code may pull one into startup (issue 124: the view control reached
+ * apps/files/who.ts). `apps/registry.ts` is the one `apps/` module startup carries: it names each
+ * entry behind a literal `import()`, which never joins the startup set.
+ */
+const APP_PRIVATE = /\/apps\/web\/src\/apps\/[^/]+\//;
+
+/** Each app-private module in a startup chunk's `modules` (the registry passes). */
+export function appPrivateErrors(fileName: string, modules: readonly string[]): string[] {
+  return modules
+    .filter((id) => APP_PRIVATE.test(id))
+    .map((id) => `startup chunk ${fileName} contains app-private module ${id}`);
+}
+
 // Brotli bytes for everything the first paint needs: HTML, startup scripts and styles, and the icon
 // sprite the shell renders immediately. Gated since slice A (provisional value from the plan, §4.4).
 const STARTUP_BUDGET_BYTES = 250 * 1024;
@@ -121,6 +136,7 @@ export function checkGraph(): GraphReport {
   }
 
   for (const file of startup) {
+    errors.push(...appPrivateErrors(file, chunks.get(file)?.modules ?? []));
     for (const id of chunks.get(file)?.modules ?? []) {
       const pkg = packageOf(id);
       if (pkg && FORBIDDEN_PACKAGES.some((re) => re.test(pkg))) {

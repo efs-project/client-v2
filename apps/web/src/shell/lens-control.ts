@@ -12,7 +12,6 @@
 // AppHost.viewControl). Only `import type` from the SDK: startup code.
 
 import type { Efs } from '@efs/sdk';
-import { authorLabel, authorWho } from '../apps/files/who.ts';
 import type { AccountNames } from '../platform/account-names.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
 import { EfsElement, html, nothing, repeat } from '../ui/element.ts';
@@ -36,6 +35,7 @@ import {
   shownNumber,
   type ViewSource,
 } from './lens-state.ts';
+import { authorLabel, authorWho } from './principal-display.ts';
 import { shortAccount } from './wallet-state.ts';
 
 /** What the control reads and does: built by the shell (shell.ts), nothing ambient. */
@@ -201,7 +201,7 @@ export class EfsLensControl extends EfsElement {
     if (dialog) dialog.open = false;
   }
 
-  /** An account in the editor: the one name lookup's name and its short address (who.ts). */
+  /** An account in the editor: the one name lookup's name and its short address (principal-display.ts). */
   #name(principal: string): string {
     return authorLabel(this.model.efs.get(), principal, undefined, this.model.names.get());
   }

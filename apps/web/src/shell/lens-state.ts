@@ -12,7 +12,7 @@
 // read (folder-model.ts placeLens, topic.ts tagLens, object-kind.ts readLens): unchanged here.
 //
 // Nothing from the SDK, not even its types: this is startup code, and the names come from the one
-// lookup (platform/account-names.ts, through apps/files/who.ts authorLabel) where they're shown.
+// lookup (platform/account-names.ts, through shell/principal-display.ts authorLabel) where they're shown.
 //
 // An empty list means everyone (James: a blank list is everyone, newest file wins). The SDK can't
 // read that yet: everyone isn't a Lens principal, and its reads refuse an empty Lens (MISUSE "a

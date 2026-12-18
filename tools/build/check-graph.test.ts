@@ -1,5 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { runtimePreloadErrors } from './check-graph.ts';
+import { appPrivateErrors, runtimePreloadErrors } from './check-graph.ts';
+
+describe('appPrivateErrors: no app-private module in a startup chunk (issue 124)', () => {
+  const SRC = '/w/apps/web/src/';
+  it("fails main's import at 5ad67028: the view control pulled apps/files/who.ts into startup", () => {
+    // The startup chunk's app modules as that build's provenance listed them.
+    const modules = [`${SRC}apps/files/who.ts`, `${SRC}apps/registry.ts`, `${SRC}shell/shell.ts`];
+    expect(appPrivateErrors('assets/index-a.js', modules)).toEqual([
+      `startup chunk assets/index-a.js contains app-private module ${SRC}apps/files/who.ts`,
+    ]);
+  });
+
+  it('passes the registry and shared code; an entry or any app module in startup fails', () => {
+    expect(
+      appPrivateErrors('assets/index-a.js', [
+        `${SRC}apps/registry.ts`,
+        `${SRC}shell/principal-display.ts`,
+        `${SRC}ui/person-element.ts`,
+      ]),
+    ).toEqual([]);
+    expect(
+      appPrivateErrors('assets/index-a.js', [
+        `${SRC}apps/files/entry.ts`,
+        `${SRC}apps/other/model/deep.ts`,
+      ]),
+    ).toHaveLength(2);
+  });
+});
 
 // The helper as Vite 8.3.1 writes it (copied from a build, names shortened).
 const helper = (list: string) =>

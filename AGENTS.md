@@ -34,7 +34,7 @@ The EFS SDK has no public release yet, so `vendor/` holds its packed tarballs (`
 | `pnpm icons` | Regenerates the icon sprite and its typed ids after editing `APP_ICONS` in `tools/build/icons.ts` |
 
 `pnpm build` fails on any of these:
-- a forbidden module in the guest startup set (Ethereum libraries, write/wallet/storage paths);
+- a forbidden module in the guest startup set (Ethereum libraries, write/wallet/storage paths, an app's own `apps/<app>/` modules: only `apps/registry.ts` is startup code);
 - a startup set over 250 KiB brotli (HTML, probe, startup JS and CSS, icon sprite);
 - an icon sprite or message catalog out of date;
 - a non-literal `import()`;
