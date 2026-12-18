@@ -202,6 +202,31 @@ async function settled(page: Page, scheme: 'light' | 'dark'): Promise<void> {
         ),
     );
   });
+  // And the colours themselves hold still: a slow WebKit run had not yet begun the fields' colour
+  // transitions when the check above ran, and axe read them part way (PR 150's first CI run).
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
+    const colours = () => {
+      const roots: (Document | ShadowRoot)[] = [document];
+      let all = '';
+      for (const root of roots)
+        for (const el of root.querySelectorAll('*')) {
+          if (el.shadowRoot) roots.push(el.shadowRoot);
+          const style = getComputedStyle(el);
+          all += `${style.color} ${style.backgroundColor} ${style.borderColor}|`;
+        }
+      return all;
+    };
+    let last = colours();
+    // Steady across three pairs of frames; bounded, so a page that never settles still reaches axe.
+    for (let i = 0, steady = 0; i < 200 && steady < 3; i++) {
+      await frame();
+      await frame();
+      const now = colours();
+      steady = now === last ? steady + 1 : 0;
+      last = now;
+    }
+  });
 }
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
