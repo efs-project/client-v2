@@ -71,7 +71,6 @@ import {
   rootFolder,
   type ShownListing,
   startListing,
-  wikiRow,
   withFolders,
 } from './folder-model.ts';
 import type {
@@ -122,6 +121,7 @@ import { choiceFiles } from './poll-start-model.ts';
 import { nameCollator, SORT_ORDERS, type SortOrder, sortRows } from './sort.ts';
 import { declaredMediaType, UPLOAD_MAX_MB, uploadMediaType } from './upload-model.ts';
 import { authorLabel, authorWho } from './who.ts';
+import { type WikiPages, wikiOf } from './wiki-page.ts';
 import { placeName, wikiWritable, writeWikiPage } from './wiki-write.ts';
 
 /**
@@ -248,6 +248,7 @@ export class EfsFilesListing extends EfsElement {
     suspended: { attribute: false },
     dataView: { attribute: false },
     settings: { attribute: false },
+    wikiPages: { attribute: false },
     services: { attribute: false },
     folders: { attribute: false },
     folderNamed: { attribute: false },
@@ -270,6 +271,8 @@ export class EfsFilesListing extends EfsElement {
   declare dataView: ReadonlySignal<DataViewSpec> | undefined;
   /** The place's settings (place-settings.ts): whether a front-page poll already decides here. */
   declare settings: PlaceSettings | undefined;
+  /** The folder's wiki page, whatever this pane lists (wiki-page.ts). */
+  declare wikiPages: WikiPages | undefined;
   /** The places' shared services (place-services.ts): the Selected item reads through them too. */
   declare services: PlaceServicesHub | undefined;
   /** Opens the place's featured poll in Governance: the featured row's "Chosen by vote". */
@@ -1667,9 +1670,12 @@ export class EfsFilesListing extends EfsElement {
     const path = newFolderPath(folder);
     const noFolder = path === undefined;
     // What this View makes: its types' create actions (data-views.ts createsOf). "Write the wiki page"
-    // only where the place has none on any page read (all read: one on a later page isn't
-    // missed), at a folder or a shared path (an address's page is its owner's business).
-    const noReadme = s !== undefined && wikiWritable(s, wikiRow(s.rows) !== undefined);
+    // only where every page read says the place has none (wiki-page.ts: one on a later page, or
+    // filtered out here, isn't missed), at a folder or a shared path (an address's page is its
+    // owner's business).
+    const noReadme =
+      s !== undefined &&
+      wikiWritable({ folder: s.folder }, wikiOf(this.wikiPages, s).status !== 'none');
     const creates = createsOf(this.#view()).filter((c) => c.id !== 'readme' || noReadme);
     if (creates.length === 0) return nothing;
     const run = (id: string) => {

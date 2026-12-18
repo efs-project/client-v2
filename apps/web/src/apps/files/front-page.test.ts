@@ -220,4 +220,12 @@ describe('pageGone: the fresh reads say there is no page (a remembered one is dr
     expect(pageGone({ plain: false, front: { status: 'unknown' }, wikiListed: false })).toBe(false);
     expect(pageGone({ plain: true, front: { status: 'none' }, wikiListed: false })).toBe(false);
   });
+  it('never while the wiki page is still looked for, or the look couldn’t answer (issue 119)', () => {
+    expect(pageGone({ plain: false, front: { status: 'none' }, wikiListed: undefined })).toBe(
+      false,
+    );
+    // A front-page poll not counted yet decides nothing either.
+    const unresolved = { status: 'poll', outcome: undefined } as never;
+    expect(pageGone({ plain: false, front: unresolved, wikiListed: false })).toBe(false);
+  });
 });

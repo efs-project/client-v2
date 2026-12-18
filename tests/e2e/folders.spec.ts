@@ -5,7 +5,7 @@
 // the replay carries the result. The fixture seed's files sit at the root (efs-fixture-seed/6);
 // a test that needs docs/ makes it (withDocs).
 
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
@@ -1265,3 +1265,86 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+/** Issue 119's case, live until the lead records it (replay skips a case with no transcript). */
+const WIKI_FILTER = 'client-wiki-filter';
+
+test("the Wiki's page doesn't follow the Files filter (issue 119): All, Folders, All, the README throughout; an empty folder still has none", async ({
+  page,
+}) => {
+  test.skip(
+    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${WIKI_FILTER}.json`),
+    'not recorded yet: live only',
+  );
+  const chain = await testChain(
+    WIKI_FILTER,
+    'README.md and notes.txt named at the shared path games/ by anvil #0 (no folders there).',
+  );
+  // Every state the Wiki is ever in, from the first frame: "no front page" must never show at
+  // games/, not even for a moment between two reads.
+  await page.addInitScript(() => {
+    const w = window as unknown as { noFrontSeen: string[] };
+    w.noFrontSeen = [];
+    new MutationObserver(() => {
+      if (document.querySelector('efs-files-wiki .efs-wiki-empty'))
+        w.noFrontSeen.push(location.hash);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const noFrontSeen = () =>
+    page.evaluate(() => (window as unknown as { noFrontSeen: string[] }).noFrontSeen);
+  try {
+    await chain.actAs?.(0, async ({ files, lens, writer, efs, save }) => {
+      const games = { kind: 'path', words: ['games'] } as const;
+      for (const [name, text] of [
+        ['README.md', '# The games\n'],
+        ['notes.txt', 'Scores.\n'],
+      ] as const)
+        await save(
+          await files.planCreateFile(efs, writer, {
+            folder: games,
+            name,
+            content: new TextEncoder().encode(text),
+            lens,
+          }),
+        );
+      return {};
+    });
+    chain.step('anvil #0 names README.md and notes.txt at the shared path games/');
+
+    const wiki = page.locator('efs-files-wiki');
+    const body = wiki.locator('.efs-readme-body');
+    const filter = entries(page).locator('wa-dropdown.efs-entries-filter');
+    const settled = () => expect(page.locator('[data-reading]')).toHaveCount(0);
+    await open(page, chain, './#/games/');
+    await expect(row(page, 'notes.txt')).toBeVisible();
+    await expect(body.locator('h3')).toHaveText('The games');
+    chain.step('games/ under All: its README in the Wiki');
+
+    await pick(filter, 'folder');
+    await expect(row(page, 'notes.txt')).toHaveCount(0);
+    await expect(entries(page)).toContainText('Nothing to show here.');
+    await settled();
+    await expect(body.locator('h3')).toHaveText('The games');
+    await expect(wiki.locator('.efs-wiki-empty')).toHaveCount(0);
+    chain.step('Folders: no rows in Files, and the Wiki keeps the README');
+
+    await pick(filter, 'all');
+    await expect(row(page, 'notes.txt')).toBeVisible();
+    await settled();
+    await expect(body.locator('h3')).toHaveText('The games');
+    expect(await noFrontSeen(), 'never "no front page" at games/').toEqual([]);
+    chain.step('All again: the rows, and the same README');
+
+    // A place with no wiki page still says so, through the same filter: an unregistered path.
+    await pick(filter, 'folder');
+    await page.evaluate(() => {
+      location.hash = '#/games/none-here/';
+    });
+    await expect(wiki.locator('.efs-wiki-empty')).toContainText(
+      'This folder has no front page yet.',
+    );
+    chain.step('Folders, at a path nobody named anything at: "no front page", as ever');
+  } finally {
+    await chain.finish();
+  }
+});

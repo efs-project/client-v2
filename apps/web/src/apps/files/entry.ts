@@ -29,13 +29,7 @@ import { type DataEntry, titleParts, typeOf, typeOfName } from './data-types.ts'
 import { DATA_VIEWS, type DataViewSpec, GOVERNANCE_VIEW } from './data-views.ts';
 import type { EfsFilesDataViews } from './data-views-bar.ts';
 import { registerFilesElements } from './define.ts';
-import {
-  type ListingState,
-  notFolder,
-  pollLens,
-  type ShownListing,
-  wikiRow,
-} from './folder-model.ts';
+import { type ListingState, notFolder, pollLens, type ShownListing } from './folder-model.ts';
 import { type TrailState, trailState, walkFor } from './folder-trail-state.ts';
 import { askerName, type EfsFilesGovernance, type SettingSinks } from './governance.ts';
 import { createLastSeen, type LastSeen } from './last-seen-service.ts';
@@ -80,6 +74,7 @@ import type { EfsFilesTree } from './tree.ts';
 import { type ViewSlot, viewSlot } from './view-slot.ts';
 import type { EfsFilesView, FilesViewKind } from './views.ts';
 import type { EfsFilesWiki } from './wiki.ts';
+import { createWikiPages, type WikiPages, wikiOf } from './wiki-page.ts';
 import type { EfsFilesWord } from './word.ts';
 
 /** The panes, by their stable ids, in order. */
@@ -126,6 +121,8 @@ interface Shared {
    * (place-settings.ts): what the Wiki and the theme ask, never the listing's rows.
    */
   readonly placeSettings: PlaceSettings;
+  /** The folder's wiki page, whatever Files lists (wiki-page.ts): never the filtered rows. */
+  readonly wikiPages: WikiPages;
   /**
    * The theme the look poll chose for the folder on screen (look.ts): what the Wiki's line says,
    * and the area's sheet the shell adopts around the panes.
@@ -219,6 +216,7 @@ function wiki(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement {
   element.look = shared.look.state;
   element.composer = shared.composer;
   element.lastSeen = shared.lastSeen;
+  element.wikiPages = shared.wikiPages;
   element.showPoll = (decides) => showSettingPoll(host, shared, decides);
   // Brought into sight because the Selected item asked for it (wikiAsked): its front page's line
   // takes focus. Brought into sight for another reason (the person's own vote changed the look),
@@ -311,6 +309,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   head.place = shared.place;
   head.trail = shared.trail;
   head.composer = shared.composer;
+  head.wikiPages = shared.wikiPages;
   head.slim = true;
   head.className = 'efs-data-head';
   head.start(scope);
@@ -322,6 +321,7 @@ function entries(host: AppHost, shared: Shared, scope: OwnerScope): HTMLElement 
   list.object = shared.object;
   list.composer = shared.composer;
   list.settings = shared.placeSettings;
+  list.wikiPages = shared.wikiPages;
   list.showFeaturedPoll = () => showSettingPoll(host, shared, 'featured');
   list.services = shared.services;
   list.shown = shared.shown;
@@ -659,6 +659,7 @@ export const entry: AppEntry = {
       return s?.phase === 'page' && !notFolder(place.get()) ? s : undefined;
     });
     lastSeen.start(scope, folderPage);
+    const wikiPages = createWikiPages({ host, folderPage, scope });
     const shared: Shared = {
       services: createPlaceServicesHub(scope),
       nav,
@@ -674,6 +675,7 @@ export const entry: AppEntry = {
       openTag,
       settings: placeSettings.sinks,
       placeSettings,
+      wikiPages,
       asked: state<{ readonly link: string; readonly view: OpeningView } | undefined>(undefined),
       pollAsked: state<{ readonly decides: PollDecides; readonly seq: number } | undefined>(
         undefined,
@@ -768,10 +770,11 @@ export const entry: AppEntry = {
       if (notFolder(place.get())) return 'plain';
       if (!s || s.phase === 'loading') return 'pending';
       if (s.phase !== 'page') return 'plain';
-      if (wikiRow(s.rows)) return 'readme';
+      const wiki = wikiOf(wikiPages, s).status;
+      if (wiki === 'found') return 'readme';
       const front = placeSettings.settingFor(parentKey(s.folder), 'front-page');
-      if (front.status === 'reading') return 'pending';
-      return front.status === 'poll' ? 'readme' : 'plain';
+      if (front.status === 'poll') return 'readme';
+      return front.status === 'reading' || wiki === 'reading' ? 'pending' : 'plain';
     });
     // A new file is written where it was started: leaving that place ends the composer (its text
     // stays kept, and the folder's listing offers it back).
@@ -795,9 +798,10 @@ export const entry: AppEntry = {
           // No wiki page and no poll choosing a front page: one line, at the Wiki's floor.
           quiet: computed(() => {
             const s = shared.folderPage.get();
+            if (!s) return false;
+            const wiki = wikiOf(shared.wikiPages, s).status;
             return (
-              s !== undefined &&
-              !wikiRow(s.rows) &&
+              (wiki === 'none' || wiki === 'unknown') &&
               !hasFrontPoll(shared.placeSettings, parentKey(s.folder))
             );
           }),
@@ -909,7 +913,8 @@ export const entry: AppEntry = {
         const s = shared.folderPage.get();
         if (!s) return undefined;
         const front =
-          wikiRow(s.rows) !== undefined || hasFrontPoll(shared.placeSettings, parentKey(s.folder));
+          wikiOf(shared.wikiPages, s).status === 'found' ||
+          hasFrontPoll(shared.placeSettings, parentKey(s.folder));
         return folderTabs(parentKey(s.folder), front);
       }),
       reveal,

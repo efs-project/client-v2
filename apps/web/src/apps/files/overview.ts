@@ -19,13 +19,7 @@ import { tRich } from '../../ui/rich.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import type { Composer } from './compose.ts';
 import { shortId } from './editor.ts';
-import {
-  type ListingState,
-  notFolder,
-  rootFolder,
-  type ShownListing,
-  wikiRow,
-} from './folder-model.ts';
+import { type ListingState, notFolder, rootFolder, type ShownListing } from './folder-model.ts';
 import { type TrailState, walkFor } from './folder-trail-state.ts';
 import { homeLine } from './home-line.ts';
 import { type FolderNav, ownerOf, sameParent } from './navigation.ts';
@@ -35,6 +29,7 @@ import { flagsAt, type OutOfTheWayRef } from './out-of-the-way.ts';
 import { reasonState } from './out-of-the-way-view.ts';
 import type { PlaceLink } from './topic.ts';
 import { authorLabel } from './who.ts';
+import { type WikiPages, wikiOf } from './wiki-page.ts';
 import { wikiWritable, writeWikiPage } from './wiki-write.ts';
 
 type Page = Extract<ListingState, { phase: 'page' }>;
@@ -47,11 +42,14 @@ export class EfsFilesOverview extends EfsElement {
     place: { attribute: false },
     trail: { attribute: false },
     composer: { attribute: false },
+    wikiPages: { attribute: false },
     slim: { attribute: false },
   };
   declare host: AppHost;
   /** "New text file"'s composer: "Write the wiki page" starts wiki.md with it, here. */
   declare composer: Composer | undefined;
+  /** The folder's wiki page, whatever Files lists (wiki-page.ts). */
+  declare wikiPages: WikiPages | undefined;
   declare nav: FolderNav;
   /** The path above a folder opened by its link (folder-trail-state.ts): its name, for the title. */
   declare trail: TrailState | undefined;
@@ -228,7 +226,9 @@ export class EfsFilesOverview extends EfsElement {
       location.kind === 'realm' &&
       this.composer !== undefined &&
       !this.host.saving.hosting.shared;
-    if (!writable || !wikiWritable(s, wikiRow(s.rows) !== undefined)) return nothing;
+    // Only where every page read says there is none (wiki-page.ts), whatever Files lists.
+    const none = wikiOf(this.wikiPages, s).status === 'none';
+    if (!writable || !wikiWritable({ folder: s.folder }, !none)) return nothing;
     return html`<div class="wa-cluster wa-gap-xs">
       <wa-button
         size="s"
