@@ -11,6 +11,7 @@ import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { freeParts, visible } from '../../ui/visible-text.ts';
 import type { Tally, TallyChoice } from './poll-tally.ts';
+import type { Tell, ValueForm } from './poll-tell.ts';
 
 export interface ChoicesView {
   readonly tally: Tally;
@@ -28,6 +29,28 @@ export interface ChoicesView {
 
 const label = (text: string, t: Translator['t']) =>
   html`<span translate="no" dir="auto">${visible(freeParts(text), t)}</span>`;
+
+/** A value as data (rule 6): an id left to right in the code face, a text value's words as free text. */
+export function valueView(v: ValueForm, t: Translator['t']) {
+  return v.kind === 'id'
+    ? html`<code translate="no" dir="ltr" class="efs-hash">${v.text}</code>`
+    : html`<span translate="no" dir="auto">${visible(freeParts(v.text), t)}</span>`;
+}
+
+/**
+ * A choice's tell beside its caption (poll-tell.ts), quiet: its value shortened, or its place in
+ * the list. Only a choice whose caption another shares has one.
+ */
+export function tellView(tell: Tell, t: Translator['t']) {
+  return html`<span class="efs-poll-tell"
+    >${tell.by === 'value' ? valueView(tell.short, t) : t('files.poll.choicePosition', { position: tell.position })}</span
+  >`;
+}
+
+/** A caption with its tell after it, when it has one. */
+export function toldLabel(shown: unknown, tell: Tell | undefined, t: Translator['t']) {
+  return tell ? html`${shown} ${tellView(tell, t)}` : shown;
+}
 
 function choiceLabel(c: TallyChoice, view: ChoicesView, t: Translator['t']) {
   const link = c.target !== undefined ? view.linkOf?.(c.target) : undefined;
@@ -80,7 +103,7 @@ export function choicesView(view: ChoicesView, t: Translator['t']) {
           ?data-yours=${c.yours}
         >
           <div class="efs-poll-choice-head">
-            ${choiceLabel(c, view, t)}
+            ${choiceLabel(c, view, t)}${c.tell ? tellView(c.tell, t) : nothing}
             ${c.leading ? html`<span class="efs-poll-leading">${t('files.poll.leading')}</span>` : nothing}
             ${
               c.yours

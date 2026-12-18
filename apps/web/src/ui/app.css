@@ -3044,6 +3044,14 @@ a.efs-poll-label:hover {
   color: var(--wa-color-text-link);
 }
 
+/* What tells apart two choices with one caption (poll-tell.ts): quiet, after the caption. */
+.efs-poll-tell {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-normal);
+  overflow-wrap: anywhere;
+}
+
 .efs-poll-leading {
   color: var(--wa-color-brand-on-quiet);
   font-size: var(--wa-font-size-s);

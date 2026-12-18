@@ -9,7 +9,12 @@ import { html, render } from '../../../apps/web/src/ui/element.ts';
 import { loadTranslator } from '../../../apps/web/src/ui/i18n.ts';
 
 export interface Draw {
-  readonly choices: readonly { readonly label: string; readonly target?: string }[];
+  readonly choices: readonly {
+    readonly label: string;
+    readonly target?: string;
+    /** A /2 choice's value (poll-tally.ts carries it; poll-tell.ts tells same captions apart). */
+    readonly value?: { readonly kind: 'text'; readonly text: string };
+  }[];
   readonly counts: readonly number[];
   /** The SDK's winner and why. */
   readonly winner: number;

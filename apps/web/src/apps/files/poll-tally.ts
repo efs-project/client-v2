@@ -5,7 +5,9 @@
 // rule shown in words (a tie goes to the earliest tied choice; no votes, the first choice) is the
 // SDK's `decidedBy`, said in one line by tieLine.
 
+import type { PollValue } from '@efs/sdk/integrations/biomapper';
 import type { MessageId } from '../../ui/i18n.ts';
+import { choiceTells, type Tell } from './poll-tell.ts';
 import { type PollDecides, setsNothingYet } from './polls.ts';
 
 /** Past this many votes for one choice, marks give way to bars for the whole poll. */
@@ -17,6 +19,13 @@ export interface TallyChoice {
   readonly label: string;
   /** The revision the choice stands for, if it names one (its label links to it). */
   readonly target?: string;
+  /** A /2 choice's exact value (the setting it stands for), as the SDK opened it. */
+  readonly value?: PollValue;
+  /**
+   * What tells it apart from another choice with the same caption (poll-tell.ts): only for such a
+   * choice, so a poll whose captions are distinct shows nothing more.
+   */
+  readonly tell?: Tell;
   readonly count: number;
   /** Rounded percent of all votes (0 with none). */
   readonly percent: number;
@@ -40,7 +49,11 @@ export interface Tally {
 
 /** What a tally is made from: the SDK's poll choices, counts, winner, and the person's vote. */
 export interface TallyInput {
-  readonly choices: readonly { readonly label: string; readonly target?: string }[];
+  readonly choices: readonly {
+    readonly label: string;
+    readonly target?: string;
+    readonly value?: PollValue;
+  }[];
   readonly counts: readonly bigint[];
   readonly winner: number;
   readonly mine?: number;
@@ -51,13 +64,17 @@ export interface TallyInput {
 export function tallyOf(input: TallyInput): Tally {
   const counts = input.choices.map((_, i) => Number(input.counts[i] ?? 0n));
   const total = counts.reduce((a, b) => a + b, 0);
+  const tells = choiceTells(input.choices);
   const choices = input.choices.map((c, i): TallyChoice => {
     const count = counts[i] ?? 0;
     const was = input.before?.[i];
+    const tell = tells[i];
     return {
       index: i,
       label: c.label,
       ...(c.target !== undefined ? { target: c.target } : {}),
+      ...(c.value !== undefined ? { value: c.value } : {}),
+      ...(tell ? { tell } : {}),
       count,
       percent: total > 0 ? Math.round((100 * count) / total) : 0,
       leading: i === input.winner,

@@ -1042,6 +1042,8 @@
   "files.poll.facts.standing": "\u202EStanding poll\u202C",
   "files.poll.facts.saved": "\u202ESaved as\u202C",
   "files.poll.facts.tx": "\u202EYour vote's transaction\u202C",
+  "files.poll.facts.sameNamed": "\u202EChoices with the same name\u202C",
+  "files.poll.choicePosition": "\u202E#\u202C{$position :number}",
   "files.poll.who.verified": "\u202EAccounts verified by Humanode's Biomapper (this generation) · one counted vote per verified account\u202C",
   "files.poll.who.verifiedEarlier": "\u202EAccounts verified by Humanode's Biomapper (an earlier generation) · one counted vote per verified account\u202C",
   "files.poll.who.test": "\u202EAnyone can let anyone vote (a test gate) · its votes are not people\u202C",

@@ -64,7 +64,7 @@ import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { onPageReturn } from './page-return.ts';
 import { placeAndOpen, placeStillSelects, placeToCheck } from './place-settings.ts';
-import { choicesView } from './poll-choices.ts';
+import { choicesView, toldLabel, valueView } from './poll-choices.ts';
 import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import { markContent, markFace } from './poll-mark.ts';
 import {
@@ -89,6 +89,7 @@ import {
   type PollView,
   pollFacts,
   pollNotice,
+  type ReviewWhat,
   readerConfigs,
   reflectsVote,
   reviewWhat,
@@ -107,7 +108,9 @@ import {
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
 import { effectLine, type TallyChoice, tallyOf, tieLine } from './poll-tally.ts';
+import { choiceTells, type Tell } from './poll-tell.ts';
 import { type PollDecides, pollWords, setsNothingYet, settingPoll } from './polls.ts';
+import { reviewDetails } from './public-line.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
 import {
   attemptId,
@@ -145,6 +148,11 @@ interface Planned {
   /** The gate label the review showed: a vote goes only on that same, known label (mayStillVote). */
   readonly gate: GateLabel['label'];
   readonly elsewhere: Elsewhere | undefined;
+  /**
+   * What the review says it does (reviewWhat), made once from the poll the plan was made from (the
+   * ballot above), never from a later read: a same-caption choice's tell comes from that revision.
+   */
+  readonly what: ReviewWhat;
 }
 
 // In memory for this tab, across panel changes. A second click or an old tally must not
@@ -887,9 +895,11 @@ export class EfsFilesPoll extends EfsElement {
             this.#setAction({ phase: 'said', message: MAY_SAID[may], variant: 'warning' });
             return;
           }
+          // An action that can't be identified on this ballot stays read-only: no review, no send.
+          const what = reviewWhat(r, poll);
           this.#setAction(
-            reviewWhat(r)
-              ? { phase: 'review', planned: { result: r, subject, ballot, gate, elsewhere } }
+            what
+              ? { phase: 'review', planned: { result: r, subject, ballot, gate, elsewhere, what } }
               : { phase: 'said', message: 'files.poll.planUnknown', variant: 'neutral' },
           );
           return;
@@ -1551,7 +1561,12 @@ export class EfsFilesPoll extends EfsElement {
                 @click=${(event: Event) => void this.#plan(poll, c.index, event.currentTarget)}
                 >${t(myChoice === undefined ? 'files.poll.vote' : 'files.poll.change')}<span
                   class="wa-visually-hidden"
-                  >${tRich(t, 'files.poll.voteFor', { label: freeParts(c.label) })}</span
+                  >${tRich(
+                    t,
+                    'files.poll.voteFor',
+                    { label: freeParts(c.label) },
+                    { label: (shown) => toldLabel(shown, c.tell, t) },
+                  )}</span
                 >${this.#mark(copy, t, 'efs-poll-mark-button')}</wa-button
               >`,
             }
@@ -1652,6 +1667,7 @@ export class EfsFilesPoll extends EfsElement {
           <dd class="efs-poll-counted"><span translate="no" dir="auto">${/* safe-text: shown parts or our own words, above */ where}</span></dd>
           <dt>${t('files.poll.facts.standing')}</dt>
           <dd class="efs-poll-standing">${t(facts.standing)}</dd>
+          ${this.#sameNamed(poll, t)}
           ${
             this.name
               ? html`<dt>${t('files.poll.facts.saved')}</dt>
@@ -1667,6 +1683,26 @@ export class EfsFilesPoll extends EfsElement {
         </dl>
       </div>
     </wa-details>`;
+  }
+
+  /**
+   * In "About this poll", only when two choices share a caption: each such choice with its tell and
+   * its whole value (the revision or exact value), so the short form beside it can be checked.
+   */
+  #sameNamed(poll: OpenedPoll, t: Translator['t']) {
+    const tells = choiceTells(poll.poll.choices);
+    const told = poll.poll.choices.flatMap((c, i) => {
+      const tell = tells[i];
+      return tell ? [{ label: c.label, tell }] : [];
+    });
+    if (told.length === 0) return nothing;
+    return html`<dt>${t('files.poll.facts.sameNamed')}</dt>
+      ${told.map(
+        (c) => html`<dd class="efs-poll-same-named">
+          ${toldLabel(html`<span translate="no" dir="auto">${visible(freeParts(c.label), t)}</span>`, c.tell, t)}
+          ${c.tell.full ? html`<br />${valueView(c.tell.full, t)}` : nothing}
+        </dd>`,
+      )}`;
   }
 
   /** An account in the About facts, as a person: large, picture, name and address. */
@@ -1862,6 +1898,9 @@ export class EfsFilesPoll extends EfsElement {
     // What this browser asked for, apart from what the chain shows now (never one for the other).
     const labelOf = (i: number) =>
       (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
+    // Two choices with one caption: each named by its tell (poll-tell.ts).
+    const tells = view.phase === 'shown' ? choiceTells(view.poll.poll.choices) : [];
+    const told = (i: number) => ({ label: (shown: unknown) => toldLabel(shown, tells[i], t) });
     const claimLines =
       claimShown && held.state.kind === 'held'
         ? (() => {
@@ -1870,12 +1909,22 @@ export class EfsFilesPoll extends EfsElement {
             const asked =
               choice === 'retract'
                 ? t('files.poll.claim.askedRetract')
-                : tRich(t, 'files.poll.claim.asked', { label: freeParts(labelOf(choice)) });
+                : tRich(
+                    t,
+                    'files.poll.claim.asked',
+                    { label: freeParts(labelOf(choice)) },
+                    told(choice),
+                  );
             const now =
               mine === undefined
                 ? undefined
                 : mine.vote.voted
-                  ? tRich(t, 'files.poll.claim.chainVote', { label: freeParts(mine.vote.label) })
+                  ? tRich(
+                      t,
+                      'files.poll.claim.chainVote',
+                      { label: freeParts(mine.vote.label) },
+                      told(mine.vote.choice),
+                    )
                   : t('files.poll.claim.chainNone');
             return html`<p class="efs-poll-claim-asked">${asked}</p>
               ${now ? html`<p class="efs-poll-claim-chain">${now}</p>` : nothing}`;
@@ -2364,6 +2413,11 @@ export class EfsFilesPoll extends EfsElement {
     const view = this.#view.get();
     const label = (i: number) =>
       (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
+    // Two choices with one caption: the one asked for, by its tell (poll-tell.ts).
+    const askedTell: Tell | undefined =
+      target && target.choice !== 'retract' && view.phase === 'shown'
+        ? choiceTells(view.poll.poll.choices)[target.choice]
+        : undefined;
     const when = target
       ? new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
           dateStyle: 'medium',
@@ -2394,10 +2448,14 @@ export class EfsFilesPoll extends EfsElement {
                     ${
                       target.choice === 'retract'
                         ? t('files.poll.recover.askedRetract', { when: when ?? '' })
-                        : tRich(t, 'files.poll.recover.asked', {
-                            label: freeParts(label(target.choice)),
-                            when: when ?? '',
-                          })
+                        : tRich(
+                            t,
+                            'files.poll.recover.asked',
+                            { label: freeParts(label(target.choice)), when: when ?? '' },
+                            {
+                              label: (shown) => toldLabel(shown, askedTell, t),
+                            },
+                          )
                     }
                   </p>
                   ${
@@ -2432,10 +2490,47 @@ export class EfsFilesPoll extends EfsElement {
     </wa-dialog>`;
   }
 
+  /**
+   * The review's sentence, each choice it names with its tell where another choice shares its
+   * caption ("Change your vote from Community 0x1a2b…3c4d to Community 0x5e6f…7a8b"), and the
+   * whole values behind Details. A poll whose captions are distinct reads as before.
+   */
+  #reviewWhat(what: ReviewWhat, t: Translator['t']) {
+    const told = what.told;
+    const wrap = told
+      ? Object.fromEntries(
+          (['from', 'label'] as const).flatMap((k) => {
+            const tell = told[k];
+            return tell ? [[k, (shown: unknown) => toldLabel(shown, tell, t)]] : [];
+          }),
+        )
+      : undefined;
+    const sentence = html`<p class="efs-poll-review-what">${tRich(t, what.id, shownValues(what.values, freeParts), wrap)}</p>`;
+    const values = what.values as Readonly<Record<string, string>>;
+    const whole = told
+      ? (['from', 'label'] as const).flatMap((k) => {
+          const tell = told[k];
+          const caption = values[k];
+          return tell?.full && caption !== undefined ? [{ caption, tell, full: tell.full }] : [];
+        })
+      : [];
+    if (whole.length === 0) return sentence;
+    return html`${sentence}${reviewDetails(
+      t,
+      html`<dl class="efs-facts efs-poll-review-values">
+        ${whole.map(
+          (
+            w,
+          ) => html`<dt>${toldLabel(html`<span translate="no" dir="auto">${visible(freeParts(w.caption), t)}</span>`, w.tell, t)}</dt>
+            <dd>${valueView(w.full, t)}</dd>`,
+        )}
+      </dl>`,
+    )}`;
+  }
+
   /** The review: what the vote does, the gate, and its cost before the wallet is asked. */
   #review(planned: Planned, copy: ReturnType<typeof gateCopy>, t: Translator['t']) {
-    const { elsewhere } = planned;
-    const what = reviewWhat(planned.result);
+    const { elsewhere, what } = planned;
     const n = this.host.network.get();
     // The cost is in the coin of the chain the vote is sent on: the count network's when elsewhere.
     const symbol = elsewhere
@@ -2486,7 +2581,7 @@ export class EfsFilesPoll extends EfsElement {
       }}
     >
       <div class="wa-stack wa-gap-s">
-        ${what ? html`<p class="efs-poll-review-what">${tRich(t, what.id, shownValues(what.values, freeParts))}</p>` : nothing}
+        ${this.#reviewWhat(what, t)}
         <!-- The account the vote is sent as, as a person (PM, 2026-12-14: the account stays visible). -->
         <dl class="efs-facts efs-poll-review-account">
           <dt>${t('files.poll.review.account')}</dt>

@@ -9,6 +9,8 @@
 // - A tie names the choice that applies and why, in one line, and "Leading" shows once; so with
 //   no votes (the first choice).
 // - New marks grow in; under prefers-reduced-motion they don't.
+// - Two choices with one caption (issue 120): each shows what tells it apart (its revision or
+//   value, shortened), quietly, after its caption; distinct captions show nothing more.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -281,4 +283,69 @@ test('a new mark grows in; under prefers-reduced-motion it appears at once', asy
   const still = choice(page, 1).locator('.efs-tally-mark[data-new]');
   await expect(still).toHaveCount(1);
   expect(await still.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+});
+
+test('two choices with one caption: each shows its revision or value, shortened; others nothing', async ({
+  page,
+}, testInfo) => {
+  await open(page);
+  const A = `0x${'a1'.repeat(32)}`;
+  const B = `0x${'b2'.repeat(32)}`;
+  await draw(page, {
+    choices: [
+      { label: 'Paper', target: '0x01' },
+      { label: 'Community', target: A },
+      { label: 'Community', target: B },
+    ],
+    counts: [1, 2, 2],
+    winner: 1,
+    decidedBy: 'votes',
+    mine: 2,
+    setting: true,
+    gate: 'TEST',
+  });
+  await expect(choice(page, 0).locator('.efs-poll-tell')).toHaveCount(0);
+  await expect(choice(page, 1).locator('.efs-poll-tell')).toHaveText('0xa1a1…a1a1');
+  await expect(choice(page, 2).locator('.efs-poll-tell')).toHaveText('0xb2b2…b2b2');
+  // Data, not words to translate; quieter than the caption it follows, on the same line.
+  const tell = choice(page, 1).locator('.efs-poll-tell code');
+  await expect(tell).toHaveAttribute('translate', 'no');
+  const [caption, told] = await Promise.all([
+    choice(page, 1).locator('.efs-poll-label').boundingBox(),
+    choice(page, 1).locator('.efs-poll-tell').boundingBox(),
+  ]);
+  expect(
+    told && caption && Math.abs(told.y + told.height - (caption.y + caption.height)),
+  ).toBeLessThan(8);
+  await page.locator('#panel').screenshot({ path: testInfo.outputPath('same-caption-1.png') });
+
+  // /2: the exact values; no value for one of them: their places in the list.
+  await draw(page, {
+    choices: [
+      { label: 'Community', value: { kind: 'text', text: 'Red' } },
+      { label: 'Community', value: { kind: 'text', text: 'Blue' } },
+      { label: 'Night', value: { kind: 'text', text: 'Night' } },
+    ],
+    counts: [0, 0, 0],
+    winner: 0,
+    decidedBy: 'no-votes',
+    setting: true,
+    gate: 'TEST',
+  });
+  await expect(choice(page, 0).locator('.efs-poll-tell')).toHaveText('Red');
+  await expect(choice(page, 1).locator('.efs-poll-tell')).toHaveText('Blue');
+  await expect(choice(page, 2).locator('.efs-poll-tell')).toHaveCount(0);
+  await draw(page, {
+    choices: [{ label: 'Community', target: A }, { label: 'Community' }],
+    counts: [0, 0],
+    winner: 0,
+    decidedBy: 'no-votes',
+    setting: true,
+    gate: 'TEST',
+  });
+  await expect(choice(page, 0).locator('.efs-poll-tell')).toHaveText(/^#\W*1\W*$/);
+  await expect(choice(page, 1).locator('.efs-poll-tell')).toHaveText(/^#\W*2\W*$/);
+  await page
+    .locator('#panel')
+    .screenshot({ path: testInfo.outputPath('same-caption-position.png') });
 });

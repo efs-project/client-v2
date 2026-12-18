@@ -26,7 +26,7 @@ import type {
 import { type EffectiveCountNetwork, walletChainOf } from '../../platform/settings/model.ts';
 import type { WalletChain } from '../../platform/wallet/connect.ts';
 import type { MessageId } from '../../ui/i18n.ts';
-
+import { choiceTells, type Tell } from './poll-tell.ts';
 import { type PollDecides, setsNothingYet, settingRow } from './polls.ts';
 
 export type BiomapperModule = typeof import('@efs/sdk/integrations/biomapper');
@@ -604,30 +604,89 @@ export function shownCoins(wei: bigint, round: 'nearest' | 'up'): number {
   return coins(kept * scale);
 }
 
-/** What a planned vote's review says it does, from the SDK's review (never its English text). */
-export type ReviewWhat =
+/**
+ * What a planned vote's review says it does, from the SDK's review (never its English text). `told`:
+ * for a choice it names whose caption another choice shares, what tells it apart (poll-tell.ts),
+ * by the message argument it goes with; absent when every caption named is distinct.
+ */
+export type ReviewWhat = (
   | { readonly id: 'files.poll.review.vote'; readonly values: { readonly label: string } }
   | {
       readonly id: 'files.poll.review.change';
       readonly values: { readonly from: string; readonly label: string };
     }
-  | { readonly id: 'files.poll.review.retract'; readonly values: { readonly from: string } };
+  | { readonly id: 'files.poll.review.retract'; readonly values: { readonly from: string } }
+) & { readonly told?: { readonly from?: Tell; readonly label?: Tell } };
 
+type ReviewedChoice = NonNullable<
+  Extract<VotePlanResult, { status: 'PLANNED' }>['review']['previous']
+>;
+
+/**
+ * Whether the SDK's reviewed choice is the ballot's choice at its index, on the very poll the plan
+ * was made from: its caption, and its target or value where the review carries one. A /1 review
+ * leaves out the previous choice's target (sdk-v2 vote.ts names only the picked one's): that is
+ * read from the same choice index on the same opened revision, never from a later read of the file.
+ */
+function identified(c: ReviewedChoice, choices: OpenedPoll['poll']['choices']): boolean {
+  const at = choices[c.index];
+  if (!at || at.label !== c.label) return false;
+  if ('value' in at) return c.value !== undefined && sameValue(c.value, at.value);
+  if (c.value !== undefined) return false;
+  return c.target === undefined || c.target.toLowerCase() === at.target?.toLowerCase();
+}
+
+function sameValue(
+  a: NonNullable<ReviewedChoice['value']>,
+  b: NonNullable<ReviewedChoice['value']>,
+) {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'text') return b.kind === 'text' && a.text === b.text;
+  if (a.kind === 'address')
+    return b.kind === 'address' && a.address.toLowerCase() === b.address.toLowerCase();
+  return 'id' in b && a.id.toLowerCase() === b.id.toLowerCase();
+}
+
+/**
+ * The review's sentence for a plan made from `poll` (the OpenedPoll handed to planVote or
+ * planRetract: the verified ballot revision the review is of). Undefined, so the review never opens
+ * and nothing is sent, when the action can't be identified: the plan is for another poll, nothing
+ * is named, or a choice named isn't that ballot's choice at its index (poll-model identified).
+ */
 export function reviewWhat(
   plan: Extract<VotePlanResult, { status: 'PLANNED' }>,
+  poll: Pick<OpenedPoll, 'pollId' | 'poll'>,
 ): ReviewWhat | undefined {
   const { review, plan: p } = plan;
+  if (p.pollId !== poll.pollId || review.pollId !== poll.pollId) return undefined;
+  const { choices } = poll.poll;
+  const previous = review.previous;
+  if (previous && !identified(previous, choices)) return undefined;
+  const tells = choiceTells(choices);
+  const tellOf = (c: ReviewedChoice | null) => (c ? tells[c.index] : undefined);
+  const told = (from: Tell | undefined, label: Tell | undefined) =>
+    from || label ? { told: { ...(from ? { from } : {}), ...(label ? { label } : {}) } } : {};
   if (p.action === 'retract')
-    return review.previous
-      ? { id: 'files.poll.review.retract', values: { from: review.previous.label } }
+    return previous
+      ? {
+          id: 'files.poll.review.retract',
+          values: { from: previous.label },
+          ...told(tellOf(previous), undefined),
+        }
       : undefined;
-  if (!review.choice) return undefined;
-  return review.previous
+  const choice = review.choice;
+  if (!choice || choice.index !== p.choice || !identified(choice, choices)) return undefined;
+  return previous
     ? {
         id: 'files.poll.review.change',
-        values: { from: review.previous.label, label: review.choice.label },
+        values: { from: previous.label, label: choice.label },
+        ...told(tellOf(previous), tellOf(choice)),
       }
-    : { id: 'files.poll.review.vote', values: { label: review.choice.label } };
+    : {
+        id: 'files.poll.review.vote',
+        values: { label: choice.label },
+        ...told(undefined, tellOf(choice)),
+      };
 }
 
 /** A block a read was made at: its chain, height and hash. */

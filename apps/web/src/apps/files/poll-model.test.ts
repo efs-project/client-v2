@@ -476,36 +476,181 @@ describe('shownCoins: a cost never shows as 0 unless it is 0, and "at most" neve
   });
 });
 
+type Reviewed = { index: number; label: string; target?: string; value?: unknown };
+
+const POLL_ID = '0xpoll';
+
 const planned = (
   action: 'vote' | 'retract',
-  previous: { index: number; label: string } | null,
-  choice?: { index: number; label: string; target: string },
+  previous: Reviewed | null,
+  choice?: Reviewed,
+  pollId = POLL_ID,
 ) =>
   ({
     status: 'PLANNED',
-    plan: { action },
-    review: { previous, ...(choice ? { choice } : {}) },
+    plan: { action, pollId, ...(choice ? { choice: choice.index } : {}) },
+    review: { pollId, previous, ...(choice ? { choice } : {}) },
   }) as unknown as Extract<VotePlanResult, { status: 'PLANNED' }>;
 
+/** The opened ballot a plan was made from: its poll id and its choices, as the SDK opened them. */
+const ballot = (choices: readonly unknown[], pollId = POLL_ID) =>
+  ({ pollId, poll: { choices } }) as unknown as Parameters<typeof reviewWhat>[1];
+
 describe('reviewWhat', () => {
-  const dawn = { index: 1, label: 'Dawn', target: '0x1' };
+  const night = { label: 'Night', target: '0x0a' };
+  const dawnChoice = { label: 'Dawn', target: '0x1' };
+  const plain = ballot([night, dawnChoice]);
+  const dawn = { index: 1, ...dawnChoice };
   it('a first vote, a change and a retract each say what they do', () => {
-    expect(reviewWhat(planned('vote', null, dawn))).toEqual({
+    expect(reviewWhat(planned('vote', null, dawn), plain)).toEqual({
       id: 'files.poll.review.vote',
       values: { label: 'Dawn' },
     });
-    expect(reviewWhat(planned('vote', { index: 0, label: 'Night' }, dawn))).toEqual({
+    expect(reviewWhat(planned('vote', { index: 0, label: 'Night' }, dawn), plain)).toEqual({
       id: 'files.poll.review.change',
       values: { from: 'Night', label: 'Dawn' },
     });
-    expect(reviewWhat(planned('retract', { index: 1, label: 'Dawn' }))).toEqual({
+    expect(reviewWhat(planned('retract', { index: 1, label: 'Dawn' }), plain)).toEqual({
       id: 'files.poll.review.retract',
       values: { from: 'Dawn' },
     });
   });
   it('says nothing it can’t back (no choice, or nothing to take back)', () => {
-    expect(reviewWhat(planned('vote', null))).toBeUndefined();
-    expect(reviewWhat(planned('retract', null))).toBeUndefined();
+    expect(reviewWhat(planned('vote', null), plain)).toBeUndefined();
+    expect(reviewWhat(planned('retract', null), plain)).toBeUndefined();
+  });
+
+  // Issue 120: two page revisions both captioned "Community".
+  const A = `0x${'a1'.repeat(32)}`;
+  const B = `0x${'b2'.repeat(32)}`;
+  const same1 = ballot([
+    { label: 'Paper', target: `0x${'0c'.repeat(32)}` },
+    { label: 'Community', target: A },
+    { label: 'Community', target: B },
+  ]);
+  it('/1 same captions: a change names each revision, the prior one read from the same ballot', () => {
+    // The SDK's /1 review leaves out the previous choice's target (vote.ts reviewed()).
+    const what = reviewWhat(
+      planned(
+        'vote',
+        { index: 1, label: 'Community' },
+        { index: 2, label: 'Community', target: B },
+      ),
+      same1,
+    );
+    expect(what).toMatchObject({
+      id: 'files.poll.review.change',
+      values: { from: 'Community', label: 'Community' },
+      told: {
+        from: { by: 'value', short: { kind: 'id', text: '0xa1a1…a1a1' }, full: { text: A } },
+        label: { by: 'value', short: { kind: 'id', text: '0xb2b2…b2b2' }, full: { text: B } },
+      },
+    });
+    // A retract from one of them names it; a vote for one names it.
+    expect(reviewWhat(planned('retract', { index: 2, label: 'Community' }), same1)?.told).toEqual({
+      from: {
+        by: 'value',
+        short: { kind: 'id', text: '0xb2b2…b2b2' },
+        full: { kind: 'id', text: B },
+      },
+    });
+    expect(
+      reviewWhat(planned('vote', null, { index: 1, label: 'Community', target: A }), same1)?.told,
+    ).toEqual({
+      label: {
+        by: 'value',
+        short: { kind: 'id', text: '0xa1a1…a1a1' },
+        full: { kind: 'id', text: A },
+      },
+    });
+    // A distinct caption beside them gets no tell: Paper → Community names only Community's.
+    const fromPaper = reviewWhat(
+      planned('vote', { index: 0, label: 'Paper' }, { index: 1, label: 'Community', target: A }),
+      same1,
+    );
+    expect(fromPaper?.told).toEqual({
+      label: {
+        by: 'value',
+        short: { kind: 'id', text: '0xa1a1…a1a1' },
+        full: { kind: 'id', text: A },
+      },
+    });
+  });
+  it('/1: the prior choice resolves on the ballot the plan was made from, never a later file', () => {
+    const laterChoices = [
+      { label: 'Paper', target: `0x${'0c'.repeat(32)}` },
+      { label: 'Community', target: `0x${'dd'.repeat(32)}` },
+      { label: 'Community', target: B },
+    ];
+    const plan = planned(
+      'vote',
+      { index: 1, label: 'Community' },
+      { index: 2, label: 'Community', target: B },
+    );
+    expect(reviewWhat(plan, same1)?.told?.from).toMatchObject({ full: { text: A } });
+    // A later revision of the file is another ballot (another poll id): never resolved there.
+    expect(reviewWhat(plan, ballot(laterChoices, '0xother'))).toBeUndefined();
+  });
+
+  const red = { kind: 'text', text: 'Community red' } as const;
+  const blue = { kind: 'text', text: 'Community blue' } as const;
+  const same2 = ballot([
+    { label: 'Community', value: red },
+    { label: 'Community', value: blue },
+    { label: 'Plain', value: { kind: 'revision', id: `0x${'ee'.repeat(32)}` } },
+  ]);
+  it('/2 same captions: a change names each exact value', () => {
+    const what = reviewWhat(
+      planned(
+        'vote',
+        { index: 0, label: 'Community', value: red },
+        { index: 1, label: 'Community', value: blue },
+      ),
+      same2,
+    );
+    expect(what?.told).toEqual({
+      from: { by: 'value', short: { kind: 'text', text: 'Community red' }, full: red },
+      label: { by: 'value', short: { kind: 'text', text: 'Community blue' }, full: blue },
+    });
+  });
+
+  it('read-only when the prior action can’t be identified on this ballot', () => {
+    const toB = { index: 2, label: 'Community', target: B };
+    // No such choice (the SDK names it "#7").
+    expect(reviewWhat(planned('vote', { index: 7, label: '#7' }, toB), same1)).toBeUndefined();
+    expect(reviewWhat(planned('retract', { index: 7, label: '#7' }), same1)).toBeUndefined();
+    // Another caption at that index, or another target than the ballot's.
+    expect(
+      reviewWhat(planned('vote', { index: 0, label: 'Community' }, toB), same1),
+    ).toBeUndefined();
+    expect(
+      reviewWhat(planned('vote', { index: 1, label: 'Community', target: B }, toB), same1),
+    ).toBeUndefined();
+    // /2: a value that isn't that choice's, or none at all.
+    const toBlue = { index: 1, label: 'Community', value: blue };
+    expect(
+      reviewWhat(planned('vote', { index: 0, label: 'Community', value: blue }, toBlue), same2),
+    ).toBeUndefined();
+    expect(
+      reviewWhat(planned('vote', { index: 0, label: 'Community' }, toBlue), same2),
+    ).toBeUndefined();
+    // The choice picked isn't the plan's, or the plan is for another poll.
+    const off = planned('vote', null, toB);
+    expect(
+      reviewWhat({ ...off, plan: { ...off.plan, choice: 1 } } as typeof off, same1),
+    ).toBeUndefined();
+    expect(reviewWhat(planned('vote', null, toB, '0xother'), same1)).toBeUndefined();
+  });
+
+  it('every message the review can say is in the catalog', () => {
+    for (const id of [
+      'files.poll.review.vote',
+      'files.poll.review.change',
+      'files.poll.review.retract',
+      'files.poll.choicePosition',
+      'files.poll.facts.sameNamed',
+    ])
+      expect(en).toHaveProperty([id]);
   });
 });
 
