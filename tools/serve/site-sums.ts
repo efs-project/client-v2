@@ -25,7 +25,10 @@ export const defaultSumsPath = (dir: string) => `${resolve(dir)}.SHA256SUMS`;
 /** The identity record kept beside the sums. */
 export const identityPath = (sums: string) => `${sums}.json`;
 
-/** Every entry under `dir`: its regular files' relative paths, and anything else (a link, a socket). */
+/**
+ * Every entry under `dir`: its regular files' relative paths, and anything else (a link, a socket,
+ * an empty folder as `path/`: it lists no file, yet it changes the folder's IPFS root CID).
+ */
 function entries(dir: string, prefix = ''): { files: string[]; other: string[] } {
   const files: string[] = [];
   const other: string[] = [];
@@ -33,6 +36,7 @@ function entries(dir: string, prefix = ''): { files: string[]; other: string[] }
     const path = `${prefix}${e.name}`;
     if (e.isDirectory()) {
       const inner = entries(dir, `${path}/`);
+      if (inner.files.length === 0 && inner.other.length === 0) other.push(`${path}/`);
       files.push(...inner.files);
       other.push(...inner.other);
     } else if (e.isFile()) files.push(path);

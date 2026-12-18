@@ -187,6 +187,21 @@ describe('site:verify', () => {
     });
   });
 
+  it('catches an empty folder: it lists no file, yet it changes the IPFS root CID', () => {
+    const site = fresh('empty-folder');
+    mkdirSync(join(site.out, 'assets', 'empty'));
+    expect(verifySite(site.out, site.sums)).toMatchObject({
+      ok: false,
+      missing: [],
+      changed: [],
+      extra: ['assets/empty/'],
+    });
+    // A folder holding only an empty folder is caught there too.
+    rmSync(join(site.out, 'assets', 'empty'), { recursive: true });
+    mkdirSync(join(site.out, 'nested', 'empty'), { recursive: true });
+    expect(verifySite(site.out, site.sums).extra).toEqual(['nested/empty/']);
+  });
+
   it('catches an identity record that is not for this folder', () => {
     const other = JSON.parse(kept);
     other.network.chainId = 5234;
@@ -202,6 +217,26 @@ describe('site:verify', () => {
     expect(() => verifySite(plain.out, `${'0'.repeat(64)} index.html\n`)).toThrow(/bad/);
     const line = plain.sums.split('\n')[0];
     expect(() => verifySite(plain.out, `${line}\n${line}\n`)).toThrow(/bad/);
+  });
+
+  it('refuses to sum a folder with an empty folder in it, at the bake and in site:sums', () => {
+    const site = fresh('empty-sums');
+    mkdirSync(join(site.out, 'empty'));
+    expect(() => sha256sums(site.out)).toThrow(/not a regular file: empty\//);
+    const next = join(root, 'empty-sums.after.SHA256SUMS');
+    expect(() => writeSiteSums(site.out, next)).toThrow(/not a regular file: empty\//);
+    expect(existsSync(next)).toBe(false);
+    // The bake sums its own folder, so a build with an empty folder is refused there too.
+    const build = join(root, 'dist-empty');
+    mkdirSync(join(build, 'empty'), { recursive: true });
+    writeFileSync(join(build, 'index.html'), page);
+    writeFileSync(join(build, 'release.json'), release);
+    const { files } = siteFilesFromArgs({ network: 'humanode-testnet5', deployment });
+    const out = join(root, 'empty-bake');
+    expect(() => bake(build, out, files, `${out}.SHA256SUMS`)).toThrow(
+      /not a regular file: empty\//,
+    );
+    expect(existsSync(`${out}.SHA256SUMS`)).toBe(false);
   });
 
   it('sums a folder edited after the bake (site:sums), so the record names what ships', () => {
