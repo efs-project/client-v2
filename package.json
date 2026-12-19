@@ -52,8 +52,8 @@
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
     "@biomejs/biome": "2.5.14",
-    "@efs/fixture": "file:vendor/efs-fixture-0.0.0-eb9f626.tgz",
-    "@efs/sdk": "file:vendor/efs-sdk-0.0.0-34dbaaa.tgz",
+    "@efs/fixture": "file:vendor/efs-fixture-0.0.0-a2b21ab.tgz",
+    "@efs/sdk": "file:vendor/efs-sdk-0.0.0-a2b21ab.tgz",
     "@playwright/test": "1.63.0",
     "@types/node": "24.13.6",
     "acorn": "8.15.0",

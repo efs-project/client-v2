@@ -254,6 +254,12 @@ type OwnStopCode = (typeof OWN_STOP_CODES)[number];
  * (as RESPLIT was, sdk-v2 a03ba84).
  */
 export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnStopCode>, true>> = {
+  // New with sdk-v2 a2b21abe (issues 77, 81, 82), placed here only so the vendor bump compiles:
+  // the swap gives UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED and RECORD_DAMAGED their own cases.
+  UNRESOLVED: true,
+  JOURNAL_NOT_EXCLUSIVE: true,
+  DISCARDED: true,
+  RECORD_DAMAGED: true,
   RPC_UNAVAILABLE: true,
   CHAIN_MISMATCH: true,
   BASIS_STALE: true,
