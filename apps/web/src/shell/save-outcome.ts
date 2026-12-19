@@ -923,7 +923,8 @@ export function feeLine(
 
 /**
  * A recovered retry: the row's offer comes from the journal's listing, with no press answer of this
- * tab behind it. The progress carries no `reason` (the listing records none; a press answer names
+ * tab behind it. A proxy for an ambiguous retry only (Codex, PR 187): it says nothing about whether
+ * a discard happened, and never that a replay is safe. The progress carries no `reason` (the listing records none; a press answer names
  * why the save stopped), and the offer is Send again (not through) or Continue (partial).
  */
 export function recoveredRetry(p: SequenceProgress, o: SaveOutcome): boolean {
