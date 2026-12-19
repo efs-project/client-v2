@@ -28,7 +28,11 @@ export interface OsState {
   readonly prefersDark: Signal.State<boolean>;
   readonly network: Signal.Computed<NetworkState>;
   readonly appearance: Signal.Computed<Appearance>;
-  /** Apply a change with compare-and-set. On CONFLICT the latest settings are loaded instead. */
+  /**
+   * Apply a change with compare-and-set. The tab's own calls run one at a time, each `change`
+   * given the settings the call before it left, so two quick saves never conflict with each
+   * other. On CONFLICT (another tab saved) the latest settings are loaded instead.
+   */
   updateSettings(change: (current: UserSettings) => UserSettings): Promise<SaveResult>;
 }
 
@@ -72,7 +76,17 @@ export function createOsState(input: OsStateInput, scope: OwnerScope): OsState {
       issues: snapshot.read.status === 'OK' ? snapshot.read.issues : [],
     });
   };
-  input.store.onExternalChange(() => void reload(), scope.signal);
+
+  // The tab's saves and reloads, in order: each starts when the one before it settles (failed or
+  // not), so a change always builds on what the last save or reload left in `settings`.
+  let queue: Promise<unknown> = Promise.resolve();
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = queue.then(task);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+
+  input.store.onExternalChange(() => void enqueue(reload).catch(() => undefined), scope.signal);
 
   return {
     settings,
@@ -82,17 +96,19 @@ export function createOsState(input: OsStateInput, scope: OwnerScope): OsState {
     prefersDark,
     network,
     appearance,
-    async updateSettings(change) {
-      if (settingsInfo.get().readOnly) return { status: 'READ_ONLY' };
-      const result = await input.store.save(change(settings.get()));
-      if (result.status === 'SAVED') {
-        settings.set(result.settings);
-        // Not on a shared gateway origin: other sites there share localStorage.
-        if (!settingsInfo.get().sharedGateway) mirrorAppearance(result.settings.appearance);
-      } else if (result.status === 'CONFLICT') {
-        await reload();
-      }
-      return result;
+    updateSettings(change) {
+      return enqueue(async (): Promise<SaveResult> => {
+        if (settingsInfo.get().readOnly) return { status: 'READ_ONLY' };
+        const result = await input.store.save(change(settings.get()));
+        if (result.status === 'SAVED') {
+          settings.set(result.settings);
+          // Not on a shared gateway origin: other sites there share localStorage.
+          if (!settingsInfo.get().sharedGateway) mirrorAppearance(result.settings.appearance);
+        } else if (result.status === 'CONFLICT') {
+          await reload();
+        }
+        return result;
+      });
     },
   };
 }
