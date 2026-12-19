@@ -390,6 +390,7 @@ async function handOff(page: Page, workerTail = '', libTail = ''): Promise<Worke
           renderer: new Blob([await text(renderer), workerTail], { type: 'text/javascript' }),
           bytes,
           label: 'PDF pages',
+          pageFailed: "This page couldn't be shown.",
         },
         '*',
         [bytes],

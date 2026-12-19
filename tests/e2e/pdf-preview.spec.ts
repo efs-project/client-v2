@@ -705,9 +705,7 @@ test('a draw past a second on a phone: Stop shows without moving the frame, remo
     // Stop: the frame goes, and the browser ends both workers with it, busy as the renderer is.
     await press(stop(page));
     await expect(sealed(page)).toHaveCount(0);
-    await expect(preview(page).locator('.efs-preview-pdf-stopped')).toHaveText(
-      'This PDF is stopped.',
-    );
+    await expect(preview(page).locator('.efs-preview-pdf-stopped')).toHaveText('Drawing stopped.');
     await expect(again(page)).toHaveText('Show PDF again');
     await expect(again(page)).toBeFocused();
     await expect(saveCopy(page)).toBeVisible();
@@ -723,6 +721,11 @@ test('a draw past a second on a phone: Stop shows without moving the frame, remo
     await press(again(page));
     await expect(sealed(page)).toHaveCount(1);
     const f = await sealedFrame(page);
+    // Slow again, and the reader's keyboard on Stop when the draw finishes: as Stop goes inert,
+    // focus moves to the frame, never to the page's body.
+    await expect(stop(page)).toBeVisible({ timeout: 10_000 });
+    await stop(page).focus();
+    await expect(stop(page)).toBeFocused();
     await expect
       .poll(
         () =>
@@ -736,6 +739,7 @@ test('a draw past a second on a phone: Stop shows without moving the frame, remo
       .toBe('drawn');
     await expect(stop(page)).toBeHidden();
     await expect(stop(page)).toHaveAttribute('inert', '');
+    await expect(sealed(page)).toBeFocused();
     await expect(preview(page).locator('.efs-preview-pdf-stopped')).toHaveCount(0);
     expect(
       await page.evaluate(

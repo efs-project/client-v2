@@ -15,6 +15,14 @@ export type RendererMode =
   | { readonly kind: 'null-after-good' }
   /** Every frame's bitmap taken away. */
   | { readonly kind: 'null' }
+  /** No frame sent at all, and every draw still answered as done: a draw that drew nothing. */
+  | { readonly kind: 'no-frame' }
+  /**
+   * The page `width` points wide (its viewport, as InitializeGraphics carries it) is drawn by the
+   * real renderer, its frame sent, and then its draw answered with an ordinary error: a page pdf.js
+   * rejects after drawing part of it. Every other page is drawn as usual.
+   */
+  | { readonly kind: 'page-fails'; readonly width: number }
   /** An uncaught error in the worker once its first frame is sent (the Worker's `error`). */
   | { readonly kind: 'error' }
   /** pdf.js's InitializeGraphics answered with an error: its per-page fallback. */
@@ -34,13 +42,33 @@ export function rendererDouble(mode: RendererMode): string {
   const listen = self.addEventListener.bind(self);
   let readied = false;
   let frames = 0;
+  // page-fails: the doomed page's render tasks, and its draw requests awaiting their answer.
+  const doomed = new Set();
+  const doomedCalls = new Set();
+  // And how many frames of the doomed page were sent before its error (read by the test).
+  if (mode.kind === 'page-fails') globalThis.__efsDoomedFrames = 0;
   self.postMessage = (message, ...rest) => {
     if (!readied) {
       readied = true;
       return post(message, ...rest);
     }
     if (mode.kind === 'slow') return void setTimeout(() => post(message, ...rest), mode.ms);
+    if (mode.kind === 'page-fails' && message?.callback === 1 && doomedCalls.has(message.callbackId)) {
+      doomedCalls.delete(message.callbackId);
+      return post({
+        sourceName: message.sourceName,
+        targetName: message.targetName,
+        callback: 2,
+        callbackId: message.callbackId,
+        reason: { name: 'UnknownErrorException', message: 'stand-in page', details: 'stand-in page' },
+      });
+    }
     if (message?.action !== 'RenderFrame') return post(message, ...rest);
+    if (mode.kind === 'page-fails' && doomed.has(message.data?.renderTaskId)) globalThis.__efsDoomedFrames += 1;
+    if (mode.kind === 'no-frame') {
+      message.data.bitmap?.close();
+      return;
+    }
     frames += 1;
     if (mode.kind === 'null') {
       message.data.bitmap?.close();
@@ -64,6 +92,16 @@ export function rendererDouble(mode: RendererMode): string {
       (event) => {
         const message = event.data;
         if (mode.kind === 'never-answers') return;
+        if (mode.kind === 'page-fails' && !seen.has(event)) {
+          if (message?.action === 'InitializeGraphics' && message.data?.viewport?.viewBox?.[2] === mode.width) {
+            seen.add(event);
+            doomed.add(message.data.renderTaskId);
+          }
+          if (message?.action === 'ExecuteOperatorList' && doomed.has(message.data?.renderTaskId)) {
+            seen.add(event);
+            doomedCalls.add(message.callbackId);
+          }
+        }
         if (mode.kind === 'init-fails' && message?.action === 'InitializeGraphics') {
           if (seen.has(event)) return;
           seen.add(event);

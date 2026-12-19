@@ -120,14 +120,18 @@ it('fails a page that loosens its workers or drops a guard, even with its hash m
     ),
     PAGE.replace('enableXfa: false,', 'enableXfa: false, disableWorkerRendering: true,'),
     // A guard gone: the fallback let through, a frame's bitmap unchecked, a draw with no frame
-    // taken as drawn, the renderer's errors ignored, or a ready that no longer says it.
+    // taken as drawn or as its page's failure alone, the renderer's errors ignored, or a ready that no longer says it.
     PAGE.replace('if (!task.isWorkerRendering) refuse();', ''),
     PAGE.replace(
       'task.onContinue = (go) => (task.isWorkerRendering && !failed ? go() : refuse());',
       'task.onContinue = (go) => go();',
     ),
     PAGE.replace('!(frame.bitmap instanceof ImageBitmap)', 'false'),
-    PAGE.replace("if (draw.frames === 0) throw new Error('no frame');", ''),
+    PAGE.replace('if (draw.frames === 0) return fail();', ''),
+    PAGE.replace(
+      'if (draw.frames === 0) return fail();',
+      'if (draw.frames === 0) return broken(canvas);',
+    ),
     PAGE.replace("renderer.addEventListener('error', fail);", ''),
     PAGE.replace("renderer.addEventListener('messageerror', fail);", ''),
     PAGE.replace(

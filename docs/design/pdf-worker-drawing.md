@@ -254,14 +254,39 @@ frame's thread. The order is source-read, so the pdf.js bump check pins it (sect
 every canvas and hides every link target (a good frame can come before a bad one, so nothing drawn
 stays on show), ends both workers, and from then on the page ignores everything:
 - the guard above;
-- a frame that fails its check, or a page that finishes with no frame (section 5);
+- a frame that fails its check (section 5);
+- a draw that pdf.js resolves with no frame (section 5): routed to the file's failure directly,
+  `if (draw.frames === 0) return fail();`, never through the page's catch below, and pinned by
+  the build check;
 - an `error` or `messageerror` event on the renderer worker after it is ready (the page listens
   on the `Worker` itself, as pdf.js does);
-- a page's draw that pdf.js rejects for any reason but a cancel (`RenderingCancelledException`).
-  This replaces today's rule, where only page 1 failing said failed and a later page stayed
-  white: a white page that never drew looks like a blank one.
+- a worker that fails to start, or pdf.js failing to open the file;
+- page 1's draw failing before any page has drawn (today's rule): the reader would see nothing.
 
-Cancelling a page because the reader scrolled away is not a failure.
+**What fails one page.** Any other draw pdf.js rejects, on a page that is still current, fails
+that page alone, as it did before drawing in a worker: its canvas is cleared (an interim frame is
+part of a page, so nothing of it stays), it is no longer dimmed or busy, its link targets stay
+off, and it stays failed, never drawn again. It must not look like a page that is blank, so the
+app hands in its words, `files.preview.pdfPageFailed` ("This page couldn't be shown. Save a copy
+to open it."), the way it hands in a page's name, and the page sets them on that sheet, inside its
+named group. The other pages draw and stay usable.
+
+This is safe because the guard, not the catch, keeps the file's operators off the frame's thread.
+In pdf.js 6.5.438 `InternalRenderTask` draws on the page's thread only when it has no renderer
+task: `#rendererTask` is set when the task is made and cleared only in `initializeGraphics`, when
+the renderer's `initialize()` fails (`pdf.mjs`, `initializeGraphics` and `_next`). After that,
+every step goes through `executeOperatorList` in the renderer, which throws, rather than falls
+back, when the renderer is gone. A rejection of a task whose `isWorkerRendering` was true at every
+`onContinue` therefore ran none of the file's operators here. A renderer that died behind it is
+still caught: its `error` listener fails the file, and the next page's task comes without a
+renderer task, which the guard refuses before any operator.
+
+**What fails nothing.** Cancelling a page because the reader scrolled away. And the error of a
+call that is no longer current (the page left while its read or draw was pending, or a later call
+has the canvas): it is not that page's, and it is ignored, as before drawing in a worker. Nothing
+that fails the whole file goes through that catch, so a stale error can never hide one. A stale
+call's open draw is closed like a cancelled one (the marker below), since the renderer may still
+be on it.
 
 **The reader's way out: Stop.** Ending the worker is the only thing that stops a single costly
 operation. MDN: `terminate()` "immediately terminates the Worker. This does not offer the worker
@@ -296,10 +321,11 @@ worker is.
   the page-count line (`.efs-preview-pdf-count`, in a Web Awesome `wa-split` row), which is
   already on screen by then. The button is always there, `inert` and `visibility: hidden` until a
   draw is slow, so the line keeps its height and nothing below it moves. It comes before the
-  frame in tab order. Targets are at least 24 px and focus stays visible.
+  frame in tab order. Targets are at least 24 px and focus stays visible. If the reader's focus
+  is on Stop when the last slow draw ends, it moves to the frame as Stop goes inert, never to the
+  page's body.
 - **After Stop.** The frame is removed and the Preview shows a short line,
-  `files.preview.pdfStopped`, "This PDF is stopped." (as the game player's "This HTML file is
-  stopped."), with a button `files.preview.pdfShowAgain`, "Show PDF again" (it names what it
+  `files.preview.pdfStopped`, "Drawing stopped." (it echoes the button), with a button `files.preview.pdfShowAgain`, "Show PDF again" (it names what it
   shows). "Save a copy" stays below, as always. Focus moves to "Show PDF again", as the game
   player keeps focus on its control, and after it to the new frame. "Show PDF again" makes a fresh
   frame: a new hand-off, a new parse, new workers (the pdf.js files are fetched once per page and
@@ -362,7 +388,10 @@ pdf.js's own handlers, which pdf.js adds to the same `Worker` when the document 
   touches the bitmap: pdf.js draws it and closes it, as it does today.
 - **A frame for each successful live task.** The page counts each draw's frames through
   `task.onFrame` (pdf.js calls it once per frame). When a draw's promise resolves and the draw is
-  still current, it must have had at least one frame; a draw with none fails the file. Since every
+  still current, it must have had at least one frame; a draw with none fails the file, directly
+  (`return fail()`). A truly blank page (no content at all) still sends its one frame through the
+  real renderer and ends drawn (`pdf-frame.spec.ts`, "a truly blank page"): that is what makes a
+  zero count a failure, not a blank page. Since every
   frame was checked as it came, a resolved draw with a frame and no failure ended on a real bitmap.
 - **The order.** pdf.js's `#sendFrame` sends a null bitmap only for a 0-sized canvas, and the
   page never draws one (`Math.max(1, …)`). The `RenderFrame` message arrives before pdf.js's reply
@@ -381,6 +410,12 @@ The message shape is internal, so the bump check pins it (section 10).
 
 The whole file fails, not just one page, because the engine's canvas has just given up, and the
 next page would likely stall the worker the same way.
+
+**Which check trips on WebKit, as built.** The wide dashed file on WebKit at 390 px fails closed
+about 15.1 s in, in five of five acceptance runs at each size. A run with the failing caller
+recorded (local, emulation, 2026-12-19) shows it is this check (`check()`): the frame that
+arrives about 15 s after the draw began fails it, where the plain-canvas probe above saw that
+frame's bitmap come back null.
 
 ## 6. What the reader sees while a page draws
 
@@ -619,6 +654,16 @@ used.
 6. **Memory, looked at, not limited**: an image-heavy file scrolled to its end and back, stopped
    and shown again, several times, without a crash; what each engine reports is recorded.
 
+**As measured (2026-12-19, local, emulation: headless engines on a desktop at phone sizes; today's
+build and the fix alternated, five runs a cell).** Items 1, 3 and 5 hold: the wide dashed file's
+longest app stall is 10 to 37 ms on Chromium and Firefox (82 ms with a 4× slowed CPU), from 4.3 to
+4.9 s; WebKit fails it closed every time (section 5); the tall page draws in all three engines.
+For item 2, the Bitcoin paper is within the run-to-run spread everywhere, and Uniswap v3's first
+page within a few milliseconds of it, but Uniswap v3's last page arrives later in some cells:
+366 → 406 ms in Firefox at 390 px, 347 → 371 and 330 → 356 ms in WebKit, outside the spread. Its
+limiter was not profiled. With a 4× slowed CPU both papers are much faster (Uniswap v3's last
+page 730 → 468 ms), the drawing no longer sharing the app's thread.
+
 ## 11. Blast radius
 
 - **In the frame:**
@@ -628,10 +673,12 @@ used.
   - Each page's fonts and images are held on two threads.
   - A stuck page delays later pages of the same file until it ends or the reader stops.
   - Chromium's up-to-2 s teardown now covers two workers, off the app's thread.
-  - Any page that fails to draw now fails the whole file, where today only page 1 did.
+  - A page pdf.js can't draw still fails alone, as today, now with words on its sheet; what fails
+    the whole file is listed in section 4.
 - **The links layer (issue 127):** a page's targets are live only while it is drawn. A reader
-  who tabs past the drawn pages reaches the next drawn page's links, not a cleared page's; a
-  target that had focus when its page is cleared hands focus to the page. A link to another page
+  who tabs past the last live link leaves the frame for the app's next control (seen in all three
+  engines, 2026-12-19): links on pages not drawn yet are out of the tab order, and Tab doesn't
+  scroll to them. A target that had focus when its page is cleared hands focus to the page. A link to another page
   scrolls there as now, and that page's targets become live once it is drawn.
 - **In the app:**
   - `pdf-sources.ts`, `pdf-model.ts` and `pdf-view.ts` change (Stop, the stopped line and "Show

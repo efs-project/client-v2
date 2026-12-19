@@ -8,8 +8,9 @@
 // the view, not all at once; a link in the PDF is never a live link; the page list scrolls by
 // keyboard; no horizontal scroll at 320 px; and opened top-level, or framed without its sandbox,
 // it does nothing. pdf.js parses in a worker the page starts and draws in a second (issue 131), both
-// ending with the frame; no drawing operator of the file ever runs on the frame's thread, and every
-// way the renderer can fail fails the file closed (driven by pdf-renderer-double.ts, at the end).
+// ending with the frame; no drawing operator of the file ever runs on the frame's thread, every
+// way the renderer as a whole can fail fails the file closed, and a page pdf.js rejects fails
+// alone (driven by pdf-renderer-double.ts, at the end).
 // Links (issue 127): a named, focusable target with no href over each link to a page of the file
 // or to an https: address, and over no other; a page link scrolls the list there, a web link only
 // posts its address to the app (what the app does with it: pdf-preview.spec.ts). On a floor browser
@@ -23,10 +24,12 @@ import {
   LINKED_HTTPS,
   LINKED_REFUSED,
   MARK_RGB,
+  makeBlankPdf,
   makeLinkedPdf,
   makePdf,
   makeShapedPdf,
   makeSlowParsePdf,
+  ODD_WIDTH,
 } from './pdf-fixture.ts';
 import {
   OPERATOR_CALLS,
@@ -51,6 +54,8 @@ const WORKER = asset(/^pdf\.worker\.min-[\w-]+\.mjs$/);
 const RENDERER = asset(/^pdf\.renderer\.min-[\w-]+\.mjs$/);
 const PAGES = 30;
 const PDF = makePdf(PAGES);
+/** The words frame() hands in for a page that fails alone (the app's are its own). */
+const PAGE_FAILED = 'This page could not be shown (the test’s words).';
 /** The same, each page drawing 4,000 small squares besides: a draw spans many tasks. */
 const HEAVY = makePdf(PAGES, undefined, 4_000);
 /** One page whose content is 40 million operators to read (pdf-fixture.ts): seconds of parsing. */
@@ -91,7 +96,8 @@ async function frame(
       const blob = async (url: string) =>
         new Blob([await (await fetch(url)).arrayBuffer()], { type: 'text/javascript' });
       // Instrumented (a test's own copy of pdf.js, never the app's): getPage for pages after the
-      // first waits for globalThis.__efsGate (a promise) when one is set, and each page's
+      // first waits for globalThis.__efsGate when one is set (a promise, or a function of the page
+      // number that returns what that one read waits for), and each page's
       // cleanup() is counted in globalThis.__efsCleanups, by page number.
       const instrumented = async (url: string) => {
         const text = await (await fetch(url)).text();
@@ -100,7 +106,9 @@ async function frame(
         const wrapper =
           '\nfunction __efsGetDocument(src){const task=getDocument(src);return{promise:task.promise.then(doc=>{' +
           'const get=doc.getPage.bind(doc);doc.getPage=async n=>{const g=globalThis.__efsGate;' +
-          'const r=(globalThis.__efsGets??={});r[n]=(r[n]||0)+1;if(g&&n>1)await g;const p=await get(n);if(!p.__efs){p.__efs=1;' +
+          'const r=(globalThis.__efsGets??={});r[n]=(r[n]||0)+1;' +
+          "if(g&&n>1)await(typeof g==='function'?g(n):g);" +
+          'const p=await get(n);if(!p.__efs){p.__efs=1;' +
           'const c=p.cleanup.bind(p);p.cleanup=(...a)=>{const k=(globalThis.__efsCleanups??={});' +
           'k[n]=(k[n]||0)+1;return c(...a);};const d=p.render.bind(p);p.render=(...a)=>{' +
           'const k=(globalThis.__efsRenders??={});k[n]=(k[n]||0)+1;return d(...a);};}return p;};return doc;})};}\n';
@@ -150,6 +158,7 @@ async function frame(
               bytes: copy,
               label: 'PDF pages',
               ...(words ? { pageLabel: ['Page ', ''] } : {}),
+              pageFailed: 'This page could not be shown (the test’s words).',
             },
             '*',
             [copy],
@@ -1015,6 +1024,10 @@ for (const [name, mode] of [
     'a renderer that says ready and never connects (pdf.js falls back after 5 s)',
     { kind: 'never-answers' },
   ],
+  [
+    'every draw answered as done with no frame sent (a draw that drew nothing)',
+    { kind: 'no-frame' },
+  ],
 ] as const) {
   test(`fails the file closed, with no operator on the frame's thread: ${name}`, async ({
     page,
@@ -1046,6 +1059,151 @@ test("fails the file closed on the renderer's messageerror after it is ready", a
   await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-failed' });
   await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBe(0);
   expect(await operatorCalls(f)).toEqual(NO_OPERATORS);
+});
+
+/** Page `n`'s sheet as a reader meets it: its canvas, whether it is busy, its links, its words. */
+const sheetOf = (f: Frame, n: number) =>
+  f.evaluate((n) => {
+    const canvas = document.querySelector(`canvas[data-page="${n}"]`) as HTMLCanvasElement;
+    const sheet = canvas.parentElement as HTMLElement;
+    return {
+      state: canvas.dataset.state,
+      width: canvas.width,
+      height: canvas.height,
+      dimmed: canvas.style.opacity !== '',
+      busy: sheet.hasAttribute('aria-busy'),
+      linksLive: [...sheet.querySelectorAll('.links')].some((l) => !(l as HTMLElement).hidden),
+      words: sheet.querySelector('.failed')?.textContent ?? null,
+      name: sheet.getAttribute('aria-label'),
+    };
+  }, n);
+
+test('a page pdf.js rejects after a frame fails alone: cleared, not busy, links off, its words on its sheet; the pages around it draw, with no operator on the frame thread', async ({
+  page,
+}) => {
+  test.setTimeout(45_000);
+  // Page 2 of 3 (the odd one, with a link of its own) is drawn, its frame sent, then rejected.
+  const f = await standIn(
+    page,
+    { kind: 'page-fails', width: ODD_WIDTH },
+    makePdf(3, undefined, 0, true, 2),
+  );
+  await expect.poll(() => stateOf(f, 2), { timeout: 15_000 }).toBe('failed');
+  await expect.poll(() => stateOf(f, 1)).toBe('drawn');
+  expect((await sheetOf(f, 1)).linksLive).toBe(true);
+  expect(await markPixels(f, 1)).toBeGreaterThan(20);
+  // Past it, page 3 draws.
+  await scrollTo(f, 3);
+  await expect.poll(() => stateOf(f, 3)).toBe('drawn');
+  expect(await markPixels(f, 3)).toBeGreaterThan(20);
+  // Its frame came first: it was part drawn, and nothing of it stays.
+  const doomedFrames = await (await keeping(page, '__efsDoomedFrames')).evaluate(
+    () => (globalThis as unknown as { __efsDoomedFrames: number }).__efsDoomedFrames,
+  );
+  expect(doomedFrames).toBeGreaterThan(0);
+  expect(await sheetOf(f, 2)).toEqual({
+    state: 'failed',
+    width: 0,
+    height: 0,
+    dimmed: false,
+    busy: false,
+    linksLive: false,
+    words: PAGE_FAILED,
+    name: 'Page 2',
+  });
+  // Unlike a blank page, it says so where it would be.
+  await expect(f.locator('.page:has(canvas[data-page="2"]) .failed')).toBeVisible();
+  // The file goes on: no failure said, both workers still there, nothing drawn here.
+  expect(await said(page)).not.toContainEqual({ type: 'efs-pdf-failed' });
+  expect(page.workers().length).toBe(2);
+  expect(await operatorCalls(f)).toEqual(NO_OPERATORS);
+  // It stays so when the reader comes back to it.
+  await scrollTo(f, 2);
+  await f.waitForTimeout(300);
+  expect((await sheetOf(f, 2)).state).toBe('failed');
+  expect((await sheetOf(f, 2)).words).toBe(PAGE_FAILED);
+});
+
+test('page 1 rejected by pdf.js before anything drew fails the file (the first-page rule), with no operator on the frame thread', async ({
+  page,
+}) => {
+  const f = await standIn(
+    page,
+    { kind: 'page-fails', width: ODD_WIDTH },
+    makePdf(3, undefined, 0, true, 1),
+  );
+  await expect
+    .poll(() => said(page), { timeout: 15_000 })
+    .toContainEqual({ type: 'efs-pdf-failed' });
+  expect(await said(page)).not.toContainEqual({ type: 'efs-pdf-drawn' });
+  await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBe(0);
+  expect(await operatorCalls(f)).toEqual(NO_OPERATORS);
+  for (let n = 1; n <= 3; n++) expect(await markPixels(f, n), `page ${n}`).toBe(0);
+});
+
+test('a truly blank page (no content at all), drawn by the real renderer, ends drawn: its draw still sends a frame', async ({
+  page,
+}) => {
+  await page.addInitScript({ content: WATCH_FRAME_THREAD });
+  await frame(page, makeBlankPdf());
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  expect(await stateOf(f, 1)).toBe('drawn');
+  expect(await said(page)).not.toContainEqual({ type: 'efs-pdf-failed' });
+  // Its one frame was copied here; and it carries no words: it is a page, blank.
+  expect((await calls2d(f)).drawImage ?? 0).toBeGreaterThan(0);
+  expect((await sheetOf(f, 1)).words).toBeNull();
+  expect(await operatorCalls(f)).toEqual(NO_OPERATORS);
+});
+
+test('a stale read rejecting (the page left and came back while its first read was pending) changes nothing: the current read draws, and the file goes on', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await frame(page, PDF, 'allow-scripts', true);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  await placeAtLeast(f, 14);
+  await scrollTo(f, 'top');
+  await expect.poll(() => stateOf(f, 12)).toBe('none');
+  // Each read of page 12 now waits for its own answer, kept in order of the reads.
+  await f.evaluate(() => {
+    const g = globalThis as unknown as {
+      __efsGate: (n: number) => Promise<void> | undefined;
+      __efsReads: { open: () => void; refuse: (e: Error) => void }[];
+    };
+    g.__efsReads = [];
+    g.__efsGate = (n) =>
+      n === 12
+        ? new Promise((open, refuse) => {
+            g.__efsReads.push({ open, refuse });
+          })
+        : undefined;
+  });
+  // Shown, hidden before its read settles, shown again: two reads in flight.
+  await scrollTo(f, 12);
+  await scrollTo(f, 'top');
+  await scrollTo(f, 12);
+  const reads = () =>
+    f.evaluate(() => (globalThis as unknown as { __efsReads: unknown[] }).__efsReads.length);
+  await expect.poll(reads).toBe(2);
+  // The old read fails: nothing changes.
+  await f.evaluate(() =>
+    (
+      globalThis as unknown as { __efsReads: { refuse: (e: Error) => void }[] }
+    ).__efsReads[0]?.refuse(new Error('a stale read fails')),
+  );
+  await f.waitForTimeout(500);
+  expect(await said(page)).not.toContainEqual({ type: 'efs-pdf-failed' });
+  expect(await stateOf(f, 12)).toBe('drawing');
+  expect((await sheetOf(f, 12)).words).toBeNull();
+  // The current one answers, and its page is drawn.
+  await f.evaluate(() =>
+    (globalThis as unknown as { __efsReads: { open: () => void }[] }).__efsReads[1]?.open(),
+  );
+  await expect.poll(() => stateOf(f, 12), { timeout: 10_000 }).toBe('drawn');
+  expect(await said(page)).not.toContainEqual({ type: 'efs-pdf-failed' });
+  expect(page.workers().length).toBe(2);
 });
 
 test("fails the file closed when pdf.js would draw on the frame's thread (worker rendering turned off in a test's own copy), before any operator", async ({

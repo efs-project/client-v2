@@ -104,10 +104,13 @@ describe('messages', () => {
     const lib = new Blob(['lib'], { type: 'text/javascript' });
     const worker = new Blob(['worker'], { type: 'text/javascript' });
     const renderer = new Blob(['renderer'], { type: 'text/javascript' });
-    const { message, transfer } = pdfMessage({ lib, worker, renderer }, verified, 'PDF pages', [
-      'Page ',
-      '',
-    ]);
+    const { message, transfer } = pdfMessage(
+      { lib, worker, renderer },
+      verified,
+      'PDF pages',
+      ['Page ', ''],
+      "This page couldn't be shown.",
+    );
     expect(message).toMatchObject({
       type: 'efs-pdf',
       lib,
@@ -115,6 +118,7 @@ describe('messages', () => {
       renderer,
       label: 'PDF pages',
       pageLabel: ['Page ', ''],
+      pageFailed: "This page couldn't be shown.",
     });
     expect(transfer).toEqual([message.bytes]);
     expect(message.bytes).not.toBe(verified.buffer);

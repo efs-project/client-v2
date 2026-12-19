@@ -17,6 +17,11 @@ export function makePdf(
    * it was drawn to its end, not only begun (issue 131).
    */
   mark = false,
+  /**
+   * Page `odd` (none at 0) is ODD_WIDTH points wide, not 200, and carries a link of its own: the
+   * one page a test's stand-in renderer can pick out (pdf-renderer-double.ts, page-fails).
+   */
+  odd = 0,
 ): Uint8Array {
   const objects: string[] = [];
   const add = (body: string) => {
@@ -29,6 +34,11 @@ export function makePdf(
   const annot = add(
     `<< /Type /Annot /Subtype /Link /Rect [20 20 180 180] /Border [0 0 0] /A << /S /URI /URI (${link}) >> >>`,
   );
+  const oddAnnot = odd
+    ? add(
+        '<< /Type /Annot /Subtype /Link /Rect [20 20 180 180] /Border [0 0 0] /A << /S /URI /URI (https://elsewhere.example/odd) >> >>',
+      )
+    : 0;
   const kids: number[] = [];
   for (let n = 1; n <= pages; n++) {
     let extra = '';
@@ -38,7 +48,7 @@ export function makePdf(
     const content = add(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
     kids.push(
       add(
-        `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R${n === 1 ? ` /Annots [${annot} 0 R]` : ''} >>`,
+        `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${n === odd ? ODD_WIDTH : 200} 200] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R${n === 1 ? ` /Annots [${annot} 0 R]` : n === odd ? ` /Annots [${oddAnnot} 0 R]` : ''} >>`,
       ),
     );
   }
@@ -61,6 +71,14 @@ export function makePdf(
 /** The web address the linked PDF's first link goes to: never a real site (RFC 2606 .invalid). */
 /** The colour of makePdf's final mark, pure red. */
 export const MARK_RGB = [255, 0, 0] as const;
+
+/** The width of makePdf's odd page, in points. */
+export const ODD_WIDTH = 201;
+
+/** A one-page PDF whose page has no content at all: truly blank. */
+export function makeBlankPdf(): Uint8Array {
+  return onePage('');
+}
 
 export const LINKED_HTTPS = 'https://example.invalid/';
 /** Its other web links: none of them may ever become a request or a prompt. */

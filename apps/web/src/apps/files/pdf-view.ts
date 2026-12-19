@@ -55,6 +55,7 @@ interface Payload {
   readonly bytes: Uint8Array;
   readonly label: string;
   readonly pageLabel: readonly [string, string];
+  readonly pageFailed: string;
 }
 
 /**
@@ -80,6 +81,8 @@ export class PdfFrameView {
   #attempt = state<{ readonly key: string; readonly n: number } | undefined>(undefined);
   /** Where focus goes at the next render: after Stop, to "Show PDF again"; after it, the frame. */
   #focus: 'again' | 'frame' | undefined;
+  /** Stop, while it is in the document: it goes inert once nothing is slow. */
+  #stopButton: HTMLElement | undefined;
   /** What each frame this view made is for, by frame. */
   #payloads = new WeakMap<HTMLIFrameElement, Payload>();
   /** Frame windows already handed their file: exactly one hand-off each. */
@@ -173,7 +176,12 @@ export class PdfFrameView {
       if (count !== undefined) this.#count.set({ key: payload.key, count });
       else if (slow !== undefined) {
         if (slow) this.#slow.set(frame);
-        else if (this.#slow.get() === frame) this.#slow.set(undefined);
+        else if (this.#slow.get() === frame) {
+          // Stop is about to go inert: if the reader's keyboard is on it, it moves to the frame
+          // whose draw just finished, never to the page's body.
+          if (this.#stopButton?.matches(':focus-within')) frame.focus();
+          this.#slow.set(undefined);
+        }
       } else if (isPdfFailed(event.data)) {
         if (this.#slow.get() === frame) this.#slow.set(undefined);
         this.#fail(payload.key);
@@ -215,6 +223,7 @@ export class PdfFrameView {
       payload.bytes,
       payload.label,
       payload.pageLabel,
+      payload.pageFailed,
     );
     // An opaque origin can only be posted to with '*'; the window is the frame this view made.
     win.postMessage(message, '*', transfer);
@@ -296,6 +305,7 @@ export class PdfFrameView {
       bytes,
       label: t('files.preview.pdfPages'),
       pageLabel: pdfPageLabel((page) => t('files.preview.pdfPageName', { page })),
+      pageFailed: t('files.preview.pdfPageFailed'),
     };
     // The page count, and Stop at its end while a draw is slow. Stop keeps its place when hidden
     // (out of the tab order and the accessibility tree), so the frame below never moves.
@@ -311,6 +321,9 @@ export class PdfFrameView {
               class="efs-preview-pdf-stop"
               ?inert=${!slow}
               @click=${() => this.#stop(key)}
+              ${ref((el) => {
+                this.#stopButton = el instanceof HTMLElement ? el : undefined;
+              })}
               ><span slot="start">${appIcon('stop')}</span>${t('files.preview.pdfStop')}</wa-button
             >
           </div>`

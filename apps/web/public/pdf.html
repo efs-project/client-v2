@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-HseMsoKaBYj2eZD97dTOT18IEYCSsqy/M/QN06Dq59Y=' blob:; style-src 'sha256-6h8qZD6sVnvpUmAm0ZJ7hluCWJswZuZFrtznoOpNdUI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Cr/602wAt8VyDzuKlmO1AJ8tKolfGB73R/gnkSdHHA0=' blob:; style-src 'sha256-6h8qZD6sVnvpUmAm0ZJ7hluCWJswZuZFrtznoOpNdUI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
 <meta name="referrer" content="no-referrer">
 <title>EFS PDF pages</title>
 <style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}.page{flex:none;display:grid;grid-template-columns:minmax(0,1fr);inline-size:100%;max-inline-size:1000px}.page:focus-visible{outline:3px solid #fff;outline-offset:2px}.page>*{grid-area:1/1}canvas{display:block;inline-size:100%;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.links{position:relative;pointer-events:none}.links>div{position:absolute;pointer-events:auto;cursor:pointer}.links>div:hover{background:rgba(11,87,208,.12)}.links>div:focus-visible{outline:3px solid #0b57d0;outline-offset:1px;box-shadow:0 0 0 5px #fff}.end{flex:none;block-size:1px;inline-size:1px}</style>
@@ -92,7 +92,8 @@
       !(data.worker instanceof Blob) ||
       !(data.renderer instanceof Blob) ||
       !(data.bytes instanceof ArrayBuffer) ||
-      typeof data.label !== 'string'
+      typeof data.label !== 'string' ||
+      typeof data.pageFailed !== 'string'
     ) {
       say({ type: 'efs-pdf-failed' });
       return;
@@ -494,8 +495,10 @@
         };
         await task.promise;
         if (!live()) return;
-        // A draw that finished with no frame drew nothing: never shown as a drawn page.
-        if (draw.frames === 0) throw new Error('no frame');
+        // A draw that finished with no frame drew nothing: never shown as a drawn page, and the
+        // renderer's word that it drew can't be taken, so the file fails (a blank page's draw
+        // still sends its frame: pdf-frame.spec.ts, "a blank page").
+        if (draw.frames === 0) return fail();
         canvas.dataset.state = 'drawn';
         unfinished(canvas, false);
         links(canvas);
@@ -509,9 +512,21 @@
           cancelled = true;
           return;
         }
-        // Any other: the page can't be drawn here, so neither is the file (a page that never
-        // drew looks like a blank one).
-        fail();
+        // A call that is no longer current (the page left, or a later call has the canvas), or a
+        // file already failed: its error is not this page's. What fails the whole file does so by
+        // itself (fail(), from the guard, check(), the renderer's error listeners, or no frame),
+        // never through here, so nothing stale can hide it. Its draw, if any, is closed like a
+        // cancelled one: the renderer may still be on it.
+        if (!live()) {
+          cancelled = true;
+          return;
+        }
+        // Page 1, before anything drew: the app says it can't show this PDF here.
+        if (canvas.dataset.page === '1' && !drawn) return fail();
+        // Any other page pdf.js can't draw fails alone, as it did before drawing in a worker: no
+        // operator of it ran here (pdf.js draws here only for a task with no renderer task, which
+        // the guard refuses), and the renderer drew the other pages and goes on.
+        broken(canvas);
       } finally {
         clearTimeout(dimming);
         if (draw) {
@@ -522,8 +537,36 @@
         if (task && tasks.get(canvas) === task) tasks.delete(canvas);
       }
     };
+    // A page that fails alone: nothing of it stays on show (an interim frame is part of a page), it
+    // is not busy and its links stay off, and the app's words for it sit on its sheet, so it never
+    // looks like a page that is blank. It stays so: it is not drawn again.
+    const broken = (canvas) => {
+      canvas.dataset.state = 'failed';
+      canvas.width = 0;
+      canvas.height = 0;
+      unfinished(canvas, false);
+      links(canvas);
+      read.get(canvas)?.cleanup();
+      read.delete(canvas);
+      const sheet = canvas.parentElement;
+      if (!sheet || sheet.querySelector('.failed')) return;
+      const note = document.createElement('p');
+      note.className = 'failed';
+      note.textContent = data.pageFailed;
+      Object.assign(note.style, {
+        alignSelf: 'center',
+        justifySelf: 'center',
+        margin: '0',
+        padding: '16px',
+        maxInlineSize: '32em',
+        textAlign: 'center',
+        font: '16px/1.5 system-ui, sans-serif',
+        color: '#202124',
+      });
+      sheet.append(note);
+    };
     const hide = (canvas) => {
-      if (failed) return;
+      if (failed || canvas.dataset.state === 'failed') return;
       current.delete(canvas);
       tasks.get(canvas)?.cancel();
       tasks.delete(canvas);

@@ -121,7 +121,7 @@ export function checkPdfFrame(html: string): string[] {
     );
   // The guards (docs/design/pdf-worker-drawing.md): no operator of the file on this page's thread
   // (isWorkerRendering, at once and at every onContinue), every frame's bitmap checked, a draw
-  // with no frame refused, and a ready that says it draws in a worker (the app requires it).
+  // with no frame failing the whole file (never only its page), and a ready that says it draws in a worker (the app requires it).
   for (const [part, what] of [
     ['if (!task.isWorkerRendering) refuse();', 'checks isWorkerRendering at once'],
     [
@@ -131,7 +131,7 @@ export function checkPdfFrame(html: string): string[] {
     ['!(frame.bitmap instanceof ImageBitmap)', "checks each frame's bitmap"],
     ["renderer.addEventListener('error', fail);", "fails on the renderer's error"],
     ["renderer.addEventListener('messageerror', fail);", "fails on the renderer's messageerror"],
-    ["if (draw.frames === 0) throw new Error('no frame');", 'refuses a draw with no frame'],
+    ['if (draw.frames === 0) return fail();', 'fails the file for a draw with no frame'],
     ["say({ type: 'efs-pdf-ready', draws: 'worker' });", 'says it draws in a worker'],
   ] as const) {
     if (!body.includes(part)) errors.push(`pdf.html: no longer ${what}`);

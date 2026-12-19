@@ -263,14 +263,15 @@ export interface PdfjsSources {
 /**
  * The one message the app sends pdf.html: pdf.js (its library, and the parser and renderer code
  * the page runs in two Workers of its own), a copy of the verified bytes (transferred: `transfer` is its buffer),
- * the accessible name of the scrolling page list, and the words around a page's number
- * (pdfPageLabel).
+ * the accessible name of the scrolling page list, the words around a page's number
+ * (pdfPageLabel), and the words a page that fails alone shows (the page has no words of its own).
  */
 export function pdfMessage(
   sources: PdfjsSources,
   verified: Uint8Array,
   label: string,
   pageLabel: readonly [string, string],
+  pageFailed: string,
 ): {
   readonly message: {
     type: 'efs-pdf';
@@ -280,6 +281,7 @@ export function pdfMessage(
     bytes: ArrayBuffer;
     label: string;
     pageLabel: [string, string];
+    pageFailed: string;
   };
   readonly transfer: ArrayBuffer[];
 } {
@@ -293,6 +295,7 @@ export function pdfMessage(
       bytes,
       label,
       pageLabel: [pageLabel[0], pageLabel[1]],
+      pageFailed,
     },
     transfer: [bytes],
   };
