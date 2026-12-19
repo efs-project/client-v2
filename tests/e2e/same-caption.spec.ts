@@ -7,11 +7,11 @@
 // poll-tally.test.ts).
 //
 // The pack (tests/e2e/same-caption-pack/) is seeded from Node as the two editors, the poll contracts
-// included (local chain only); anvil #6, let into the TEST gate, votes. Live only until its
-// transcript is recorded (the lead records it): replay skips while
-// tests/e2e/transcripts/client-same-caption-change.json doesn't exist.
+// included (local chain only); anvil #6, let into the TEST gate, votes. Replay runs on the lead's
+// transcript, tests/e2e/transcripts/client-same-caption-change.json, and fails if it is gone: a
+// vote-path test never skips for a missing transcript.
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { type Locator, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -33,10 +33,6 @@ const SHOTS = CHAIN_MODE === 'record' ? undefined : process.env.EFS_SAME_CAPTION
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
   'the live chain runs in Chromium only',
-);
-test.skip(
-  CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${CASE}.json`),
-  'not recorded yet: live only until the lead records its transcript',
 );
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
