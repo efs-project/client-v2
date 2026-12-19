@@ -371,10 +371,11 @@ efs-files-view .efs-suggested-not-applied[data-limit] {
   }
 }
 
-/* The shell's main region is full-bleed; panes own their gutters. */
+/* The shell's main region is full-bleed; panes own their gutters. A size container: a phone's
+   width (efs-main, 30rem) tightens the folder listing (issue 130). */
 main.efs-main {
   padding: 0;
-  container-type: inline-size;
+  container: efs-main / inline-size;
   min-block-size: calc(100dvh - var(--header-height, 0px) - var(--subheader-height, 0px));
 }
 
@@ -2039,6 +2040,117 @@ efs-files-listing .efs-entry-name {
   align-items: center;
 }
 
+/* A folder on a phone (issue 130): the main region at most 30rem wide, the panes as tabs. Its
+   pair in listing.ts, COMPACT_MAIN_REM, puts each list row's actions behind its "More" menu and
+   "Show removed" in the kind filter's menu. Here the View buttons draw closer, so Files,
+   Governance and Media share one row at 320 px; the toolbar's buttons keep their icons and the
+   words of their state for screen readers only (the sort's order, a filter's kind, which its dot
+   and fill still show), so Add, the sort, the filter and List or Icons share the next; and each
+   row is one line where its words fit. Another author's entry names them by their picture, as a
+   card does (James, 2026-12-14): the name stays in the row's words for screen readers, and is the
+   first line of its "More" menu. Wider (a tablet, a desktop, a pane dragged narrow beside
+   others), nothing changes. */
+@container efs-main (max-width: 30rem) {
+  .efs-data-views wa-radio.efs-data-view {
+    padding-inline: var(--wa-space-xs);
+  }
+
+  /* The View buttons above have the pane's gutter: the toolbar and the rows line up with them. */
+  efs-files-listing > .efs-listing {
+    padding-inline: 0;
+  }
+
+  .efs-listing-toolbar .efs-sort-current,
+  .efs-listing-toolbar .efs-filter-current,
+  .efs-entries[data-layout="list"] .efs-entry-whose .efs-person-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .efs-listing-toolbar .efs-filter-dot {
+    margin-inline-end: 0;
+  }
+
+  efs-files-listing .efs-listing-toolbar {
+    gap: var(--wa-space-2xs);
+  }
+
+  .efs-listing-toolbar wa-dropdown > wa-button::part(base) {
+    padding-inline: var(--wa-space-xs);
+  }
+
+  .efs-listing-toolbar wa-dropdown > wa-button::part(caret) {
+    display: none;
+  }
+
+  /* A row: one line, its name and then its facts; where both don't fit, the facts go under the
+     name, lined up with it (a hanging indent: the checkbox and the icon hang out to its start),
+     and the name, never broken, ends in its ellipsis only where it alone is too long. The "More"
+     menu is at the line's end, in the room kept for it, centred on the row. The rows start at
+     the list's edge, as the toolbar does. */
+  .efs-entries[data-layout="list"] > .efs-entry {
+    margin-inline-start: 0;
+  }
+
+  .efs-entries[data-layout="list"] > .efs-entry:has(> .efs-card-actions) {
+    --efs-hang: calc(1.25em + var(--wa-space-xs));
+    position: relative;
+    align-items: center;
+    padding-inline: var(--efs-hang) calc(var(--wa-space-xs) * 2 + 1.5rem);
+  }
+
+  .efs-entries[data-layout="list"] > .efs-entry:has(> .efs-card-actions):has(> .efs-entry-select),
+  .efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+    > .efs-entry:has(> .efs-card-actions):not(:has(> .efs-entry-select)) {
+    --efs-hang: calc(
+      var(--wa-form-control-toggle-size) +
+      var(--wa-space-s) +
+      1.25em +
+      var(--wa-space-xs)
+    );
+  }
+
+  .efs-entries[data-layout="list"] > .efs-entry:has(> .efs-card-actions) > :first-child {
+    margin-inline-start: calc(-1 * var(--efs-hang));
+  }
+
+  .efs-entries[data-layout="list"] > .efs-entry > .efs-entry-select {
+    margin-inline-end: 0;
+  }
+
+  /* A row without a box, beside rows with one: its kept room (below) hangs out as the box does. */
+  .efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+  > .efs-entry:has(> .efs-card-actions):not(:has(> .efs-entry-select))::before {
+    margin-inline: calc(-1 * var(--efs-hang)) 0;
+  }
+
+  .efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+    > .efs-entry:has(> .efs-card-actions):not(:has(> .efs-entry-select))
+    > :first-child {
+    margin-inline-start: 0;
+  }
+
+  .efs-entries[data-layout="list"] > .efs-entry > .efs-card-actions {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    align-items: center;
+    margin: 0;
+  }
+
+  .efs-entries[data-layout="list"] .efs-card-more::part(base) {
+    padding-inline: var(--wa-space-xs);
+  }
+
+  .efs-entries[data-layout="list"] > .efs-entry > .efs-entry-meta {
+    gap: 0 var(--wa-space-xs);
+  }
+}
+
 /* A filter that is on: a dot before the kind it keeps (the words say it; the dot is a cue). */
 .efs-filter-dot {
   display: inline-block;
@@ -2230,6 +2342,18 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   }
 }
 
+/* Rows line up (issue 130): where some rows have a box, a row without one keeps the box's room
+   (its font size, width and end margin, so the same at any text size), and every row's icon and
+   name start at one edge. A list with no box anywhere keeps none. */
+.efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+> .efs-entry:not(:has(> .efs-entry-select))::before {
+  content: "";
+  flex: none;
+  font-size: var(--wa-form-control-value-font-size);
+  inline-size: var(--wa-form-control-toggle-size);
+  margin-inline-end: 0.5em;
+}
+
 /* A card (James, 2026-12-14): its picture or icon, its name, one quiet line (kind · size). Who
    added it is a small picture in the bottom corner (its name in the accessible name and the
    tooltip), and everything else is in one "more" menu at the top corner (listing.ts #cardMenu). */
@@ -2249,13 +2373,17 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   --size: 1.25rem;
 }
 
-/* wa-dropdown's host draws no box of its own: its trigger takes the corner. */
+/* wa-dropdown's host draws no box of its own: its trigger takes the corner. A list row's (a
+   phone's, issue 130) stays at the row's end, in the line. */
 .efs-card-more {
+  min-block-size: 24px;
+  min-inline-size: 24px;
+}
+
+.efs-entries[data-layout="icons"] .efs-card-more {
   position: absolute;
   inset-block-start: var(--wa-space-3xs);
   inset-inline-end: var(--wa-space-3xs);
-  min-block-size: 24px;
-  min-inline-size: 24px;
 }
 
 .efs-card-menu-who {

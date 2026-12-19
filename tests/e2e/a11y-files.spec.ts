@@ -605,9 +605,12 @@ test('a review open while the window narrows to a phone stays open, modal and fo
     expect(await axe(page), 'review after narrowing').toEqual([]);
     await page.keyboard.press('Escape');
     await expect(dialog(page)).not.toHaveAttribute('open');
-    // Then the panes are tabs, the review's pane (Files) in front, and focus kept there.
+    // Then the panes are tabs, the review's pane (Files) in front, and focus kept there: at a
+    // phone's width the row's buttons are behind its "More" menu (issue 130), so the menu takes
+    // the focus Remove had.
     await expect(page.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
-    await expect(remove).toBeFocused();
+    await expect(remove).toHaveCount(0);
+    await expect(row(page, 'mine.txt').locator('wa-button.efs-card-more')).toBeFocused();
     expect(sendRequests(chain)).toHaveLength(0);
     await chain.idle(500);
     chain.step('Remove reviewed; narrowed to 320 px: the review stays; Escape: Files in front');
