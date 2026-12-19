@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-/csLUnfuYbiEoR+/f1vqC51fnx50rEPvs2KV+Bi+tw8=' blob:; style-src 'sha256-3FxqiEZIEDNQ+qNHCOtal8btk3t9tKkROdbWP8zAwcc='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-7d+JPMaCnsDykG+0VRgeOPVOIiFs7Lqhatq4RChCJyc=' blob:; style-src 'sha256-6h8qZD6sVnvpUmAm0ZJ7hluCWJswZuZFrtznoOpNdUI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
 <meta name="referrer" content="no-referrer">
 <title>EFS PDF pages</title>
-<style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}canvas{display:block;flex:none;inline-size:100%;max-inline-size:1000px;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.end{flex:none;block-size:1px;inline-size:1px}</style>
+<style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}.page{flex:none;display:grid;grid-template-columns:minmax(0,1fr);inline-size:100%;max-inline-size:1000px}.page:focus-visible{outline:3px solid #fff;outline-offset:2px}.page>*{grid-area:1/1}canvas{display:block;inline-size:100%;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.links{position:relative;pointer-events:none}.links>div{position:absolute;pointer-events:auto;cursor:pointer}.links>div:hover{background:rgba(11,87,208,.12)}.links>div:focus-visible{outline:3px solid #0b57d0;outline-offset:1px;box-shadow:0 0 0 5px #fff}.end{flex:none;block-size:1px;inline-size:1px}</style>
 </head>
 <body>
 <main id="pages"></main>
@@ -14,8 +14,11 @@
 // PDF viewer of its own, or the screen is a touch screen (preview.ts, pdfViewer()), the app frames
 // this page sandboxed with scripts alone (an opaque origin: none of the app's storage, cookies or
 // wallet permission) and hands it, once, pdf.js and one file's VERIFIED bytes. pdf.js parses them
-// in a worker and draws each page onto a canvas here: pixels only, with no text or link layer, so
-// nothing in the PDF is ever a live link. The policy above allows this one script (by its hash),
+// in a worker and draws each page onto a canvas here: pixels, with no text layer. Over each page's
+// links it lays targets of its own (issue 127): focusable, named, with no href, never a live link.
+// A link to a page of this file scrolls there; a link to an https: address is only posted to the
+// app (its address, nothing else), which shows it and opens it apart only on the reader's press.
+// No other link is laid. The policy above allows this one script (by its hash),
 // modules from this page's own blob: URLs, and one worker from a blob: URL, and nothing else: no
 // network of any kind, no frames, no forms, no eval. A worker from a blob: URL keeps this policy,
 // so it has no network either.
@@ -28,7 +31,8 @@
 // Pages are drawn as they come near the view and cleared again once far from it (the canvas and
 // pdf.js's own copy of the page, page.cleanup()), and are placed a few at a time as the reader
 // nears the end, so memory follows what is on screen, not how many pages the file claims. The app
-// shows every word around this frame; this page shows none. When the app removes the frame, the
+// shows every word around this frame; this page has none of its own (a page's name is the app's
+// words, handed in; a link's is its address). When the app removes the frame, the
 // browser ends the worker with it.
 (() => {
   'use strict';
@@ -66,6 +70,16 @@
     )
       return;
     taken = true;
+    // A page's name, from the app's words around its number ("Page " and ""): this page has none.
+    // An app from before links (another build at a player origin) sends none: then pages go
+    // unnamed and no link to a page is laid, since it would have no name; the rest still works.
+    const words =
+      Array.isArray(data.pageLabel) &&
+      data.pageLabel.length === 2 &&
+      data.pageLabel.every((part) => typeof part === 'string')
+        ? data.pageLabel
+        : undefined;
+    const pageName = (n) => (words ? `${words[0]}${n}${words[1]}` : undefined);
     // The page list scrolls, so it takes focus: its keys scroll it (WCAG 2.1.1).
     pages.setAttribute('aria-label', data.label);
     pages.tabIndex = 0;
@@ -153,6 +167,111 @@
     const tasks = new Map();
     const read = new Map();
     const current = new Map();
+    // Canvases whose page's links are laid (or being laid).
+    const linked = new WeakSet();
+    // An https: address as the app takes it (pdf-model.ts pdfLinkAddress): no other scheme, no
+    // user name or password; its serialized form, or undefined. new URL() in a try, not
+    // URL.parse(), which is newer than the browser floor (Chrome 126, Firefox 126, Safari 18).
+    const https = (value) => {
+      if (typeof value !== 'string') return undefined;
+      let url;
+      try {
+        url = new URL(value);
+      } catch {
+        return undefined;
+      }
+      return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
+    };
+    // The page number a destination in this file names (a named one looked up first), or undefined.
+    const pageOf = async (dest) => {
+      try {
+        const explicit = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+        if (!Array.isArray(explicit)) return undefined;
+        const ref = explicit[0];
+        const index = Number.isInteger(ref)
+          ? ref
+          : ref && typeof ref === 'object'
+            ? await doc.getPageIndex(ref)
+            : undefined;
+        return Number.isInteger(index) && index >= 0 && index < doc.numPages ? index + 1 : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    // Scrolls page `n` (already checked to be in this file) to the top, placing pages up to it.
+    const go = (n) => {
+      while (placed < n) place();
+      const sheet = pages.querySelector(`canvas[data-page="${n}"]`)?.parentElement;
+      if (!sheet) return;
+      pages.scrollTop += sheet.getBoundingClientRect().top - pages.getBoundingClientRect().top - 8;
+      sheet.focus({ preventScroll: true });
+    };
+    // Over `sheet`, a target per link the PDF draws on `page`: a page of this file, or an https:
+    // address. Each is a focusable element with a name (the address, or the page's name), placed
+    // in percent of the page so it fits any size it is drawn at, in reading order. No href: a
+    // press scrolls this list, or posts the address to the app, and does nothing else.
+    const lay = async (page, sheet) => {
+      let annotations;
+      try {
+        annotations = await page.getAnnotations({ intent: 'display' });
+      } catch {
+        return;
+      }
+      const base = page.getViewport({ scale: 1 });
+      const pct = (v, of) => Math.min(100, Math.max(0, (v / of) * 100));
+      const found = [];
+      // Each annotation on its own: one that is malformed, or that throws, is skipped, and the
+      // rest of the page's links are still laid.
+      const one = async (a) => {
+        if (a?.subtype !== 'Link' || !Array.isArray(a.rect) || a.rect.length !== 4) return;
+        const address = https(a.url);
+        const n =
+          address === undefined && a.dest != null && words ? await pageOf(a.dest) : undefined;
+        if (address === undefined && n === undefined) return;
+        // Two opposite corners, where the page is drawn (its rotation and crop applied).
+        const [x1, y1] = base.convertToViewportPoint(a.rect[0], a.rect[1]);
+        const [x2, y2] = base.convertToViewportPoint(a.rect[2], a.rect[3]);
+        const box = {
+          left: pct(Math.min(x1, x2), base.width),
+          right: pct(Math.max(x1, x2), base.width),
+          top: pct(Math.min(y1, y2), base.height),
+          bottom: pct(Math.max(y1, y2), base.height),
+        };
+        if (!(box.right > box.left && box.bottom > box.top)) return;
+        found.push({ box, address, n });
+      };
+      for (const a of Array.isArray(annotations) ? annotations : []) {
+        try {
+          await one(a);
+        } catch {}
+      }
+      if (found.length === 0 || !sheet?.isConnected) return;
+      found.sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+      const layer = document.createElement('div');
+      layer.className = 'links';
+      for (const { box, address, n } of found) {
+        const target = document.createElement('div');
+        target.setAttribute('role', 'link');
+        target.tabIndex = 0;
+        target.setAttribute('aria-label', address ?? pageName(n));
+        target.style.left = `${box.left}%`;
+        target.style.top = `${box.top}%`;
+        target.style.width = `${box.right - box.left}%`;
+        target.style.height = `${box.bottom - box.top}%`;
+        const follow = () => {
+          if (address !== undefined) say({ type: 'efs-pdf-link', url: address });
+          else go(n);
+        };
+        target.addEventListener('click', follow);
+        target.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          follow();
+        });
+        layer.append(target);
+      }
+      sheet.append(layer);
+    };
     let calls = 0;
     let drawn = false;
     const show = async (canvas) => {
@@ -167,6 +286,11 @@
         // Scrolled far away meanwhile, or a later call has the canvas now.
         if (!live()) return;
         read.set(canvas, page);
+        // Its links, once: they stay when the page is cleared, so the keyboard still finds them.
+        if (!linked.has(canvas)) {
+          linked.add(canvas);
+          void lay(page, canvas.parentElement);
+        }
         const base = page.getViewport({ scale: 1 });
         if (!(base.width > 0 && base.height > 0)) throw new Error('empty page');
         const fit = ((canvas.clientWidth || pages.clientWidth || 800) * (devicePixelRatio || 1)) / base.width;
@@ -230,12 +354,22 @@
       const upTo = Math.min(doc.numPages, placed + STEP);
       while (placed < upTo) {
         placed += 1;
+        // A page: its canvas, and its links over it once read (lay). Focused when a link in the
+        // file goes to it, so the keyboard carries on from there.
+        const sheet = document.createElement('div');
+        sheet.className = 'page';
+        sheet.tabIndex = -1;
+        if (words) {
+          sheet.setAttribute('role', 'group');
+          sheet.setAttribute('aria-label', pageName(placed));
+        }
         const canvas = document.createElement('canvas');
         canvas.width = 0;
         canvas.height = 0;
         canvas.dataset.page = String(placed);
         canvas.style.aspectRatio = shape(first);
-        end.before(canvas);
+        sheet.append(canvas);
+        end.before(sheet);
         observer.observe(canvas);
       }
       observer.unobserve(end);

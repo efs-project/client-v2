@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { withPlayerFrameSrc } from '../../../../../tools/serve/player-frame.ts';
 import { CSP } from '../../../vite.config.ts';
+import { loadTranslator } from '../../ui/i18n.ts';
 import {
   isPdfFailed,
   isPdfReady,
   PDF_FRAME_FILE,
   PDF_SANDBOX,
+  pdfLinkAddress,
   pdfMessage,
   pdfPageCount,
+  pdfPageLabel,
   pdfPlace,
 } from './pdf-model.ts';
 
@@ -68,13 +71,111 @@ describe('messages', () => {
     const verified = new TextEncoder().encode('%PDF-1.4\n');
     const lib = new Blob(['lib'], { type: 'text/javascript' });
     const worker = new Blob(['worker'], { type: 'text/javascript' });
-    const { message, transfer } = pdfMessage({ lib, worker }, verified, 'PDF pages');
-    expect(message).toMatchObject({ type: 'efs-pdf', lib, worker, label: 'PDF pages' });
+    const { message, transfer } = pdfMessage({ lib, worker }, verified, 'PDF pages', ['Page ', '']);
+    expect(message).toMatchObject({
+      type: 'efs-pdf',
+      lib,
+      worker,
+      label: 'PDF pages',
+      pageLabel: ['Page ', ''],
+    });
     expect(transfer).toEqual([message.bytes]);
     expect(message.bytes).not.toBe(verified.buffer);
     expect(new Uint8Array(message.bytes)).toEqual(verified);
     // Transferring the copy leaves the app's own bytes whole (Save a copy still has them).
     structuredClone(message.bytes, { transfer });
     expect(verified.byteLength).toBe(9);
+  });
+});
+
+describe("a link's address (issue 127)", () => {
+  const link = (url: unknown) => ({ type: 'efs-pdf-link', url });
+  it('takes an https: address, as the URL parser writes it: exactly what Open opens', () => {
+    expect(pdfLinkAddress(link('https://example.invalid/'))).toBe('https://example.invalid/');
+    expect(pdfLinkAddress(link('HTTPS://Example.INVALID'))).toBe('https://example.invalid/');
+    expect(pdfLinkAddress(link('https://example.invalid/a b?q=1#top'))).toBe(
+      'https://example.invalid/a%20b?q=1#top',
+    );
+    // A host in another script is shown as the browser would send it (punycode), never as letters
+    // that could pass for another site's.
+    expect(pdfLinkAddress(link('https://exаmple.com/'))).toBe('https://xn--exmple-4nf.com/');
+    // Bidi controls can't reorder what is shown: the parser percent-encodes them.
+    expect(pdfLinkAddress(link('https://example.invalid/\u202Egnp.exe'))).toBe(
+      'https://example.invalid/%E2%80%AEgnp.exe',
+    );
+  });
+  it('drops every other scheme, and an address with a user name or password', () => {
+    for (const url of [
+      'javascript:alert(1)',
+      'JavaScript:alert(1)',
+      ' javascript:alert(1)',
+      'data:text/html,<b>x</b>',
+      'http://example.invalid/',
+      'blob:https://example.invalid/x',
+      'file:///etc/passwd',
+      'ftp://example.invalid/',
+      'mailto:a@example.invalid',
+      'tel:+15555550100',
+      'about:blank',
+      'web3://0x1/',
+      '//example.invalid/',
+      '/relative',
+      'https:',
+      'https://',
+      '',
+      'https://user@example.invalid/',
+      'https://user:pass@example.invalid/',
+      'https://:pass@example.invalid/',
+    ]) {
+      expect(pdfLinkAddress(link(url)), url).toBeUndefined();
+    }
+  });
+  it('a malformed address is undefined, never a throw, and needs no URL.parse (above the floor)', () => {
+    const malformed = [
+      'https://[::1',
+      'https://example.invalid:99999/',
+      'https://%zz/',
+      'https://\u0000/',
+      'not a url at all',
+    ];
+    for (const url of malformed) {
+      expect(() => pdfLinkAddress(link(url)), url).not.toThrow();
+      expect(pdfLinkAddress(link(url)), url).toBeUndefined();
+    }
+    // As on a floor browser (Safari 17.4, Chrome 120, Firefox 124): no URL.parse at all.
+    const statics = URL as unknown as { parse?: unknown };
+    const parse = statics.parse;
+    delete statics.parse;
+    try {
+      expect(pdfLinkAddress(link('https://example.invalid/'))).toBe('https://example.invalid/');
+      for (const url of malformed) expect(pdfLinkAddress(link(url)), url).toBeUndefined();
+    } finally {
+      statics.parse = parse;
+    }
+  });
+  it('takes only its own message, with a string address', () => {
+    for (const url of [undefined, null, 1, ['https://example.invalid/'], { href: 'https://x/' }]) {
+      expect(pdfLinkAddress(link(url))).toBeUndefined();
+    }
+    expect(
+      pdfLinkAddress({ type: 'efs-pdf-pages', url: 'https://example.invalid/' }),
+    ).toBeUndefined();
+    expect(pdfLinkAddress('https://example.invalid/')).toBeUndefined();
+    expect(pdfLinkAddress(null)).toBeUndefined();
+    expect(pdfLinkAddress(undefined)).toBeUndefined();
+  });
+});
+
+describe("a page's name, for the frame", () => {
+  it("is the app's words around the number, split where the number goes", () => {
+    expect(pdfPageLabel((page) => `Page ${page}`)).toEqual(['Page ', '']);
+    expect(pdfPageLabel((page) => `${page}. oldal`)).toEqual(['', '. oldal']);
+    // A message that leaves the number out still names every page by its number, after it.
+    expect(pdfPageLabel(() => 'Page')).toEqual(['Page ', '']);
+  });
+  it("from the catalog: the number sits in the message's isolate, so it stays balanced", async () => {
+    const { t } = await loadTranslator('en');
+    const [before, after] = pdfPageLabel((page) => t('files.preview.pdfPageName', { page }));
+    expect(`${before}3${after}`).toBe('Page \u20683\u2069');
   });
 });

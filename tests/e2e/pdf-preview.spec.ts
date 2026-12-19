@@ -10,16 +10,22 @@
 // blocked, the could-not-show line and "Save a copy"; its pdf.js worker ends when the Preview moves
 // on. The sealed page's own rules (pixels, no network, lazy pages): pdf-frame.spec.ts.
 //
+// A link in a PDF on a phone (issue 127, the sealed viewer): the frame only posts the address;
+// the app takes it from that frame alone, https: only, shows it whole and opens it in a new tab
+// with no opener only on Open; one prompt at a time, and none over another dialog or drawer.
+//
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
-// client-preview-pdf-refused, client-preview-pdf-load-it (recorded by the lead).
+// client-preview-pdf-refused, client-preview-pdf-load-it, client-preview-pdf-links (recorded by
+// the lead). A missing transcript fails the test: none of these skips.
 
 import { createHash } from 'node:crypto';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Frame, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { objectLink, preview } from './edit-support.ts';
+import { LINKED_HTTPS, LINKED_REFUSED, makeLinkedPdf } from './pdf-fixture.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment } from './support.ts';
+import { booted, openSettings, serveConfig, serveDeployment } from './support.ts';
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -384,3 +390,183 @@ test('a PDF over the picture default waits for "Load it", then is framed', async
     await chain.finish();
   }
 });
+
+const LINKS_CASE = 'client-preview-pdf-links';
+
+test('a link in a PDF on a phone: the app shows the address alone and opens it in a new tab with no opener only on Open; nothing else gets through', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    LINKS_CASE,
+    'The readme holds the linked PDF (pdf-fixture.ts makeLinkedPdf), declaring application/pdf; a phone opens it in the sealed viewer.',
+  );
+  try {
+    const context = page.context();
+    // Nothing leaves this computer: the PDF's web address is answered here, and counted.
+    const hits: string[] = [];
+    await context.route(/^https?:\/\/example\.invalid\//, (route) => {
+      hits.push(route.request().url());
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><title>Outside</title><p>outside',
+      });
+    });
+    await instrument(page);
+    // A phone: its width, and a touch screen (the sealed viewer).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => sessionStorage.setItem('efs-test-coarse-pointer', '1'));
+    await openWith(page, chain, makeLinkedPdf(), 'application/pdf');
+    await expect(sealed(page)).toHaveCount(1);
+    await expect(sealed(page)).toHaveAttribute('sandbox', 'allow-scripts');
+    const f = await sealedFrame(page);
+    await expect
+      .poll(() => f.evaluate(() => document.querySelectorAll('[role="link"]').length))
+      .toBe(3);
+    // The frame holds no a, and no href anywhere.
+    expect(await f.evaluate(() => document.querySelectorAll('a, [href]').length)).toBe(0);
+    // The keyboard reaches each link, in reading order, from the page list.
+    await f.locator('#pages').focus();
+    const reached: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Tab');
+      reached.push(
+        await f.evaluate(() =>
+          (document.activeElement?.getAttribute('aria-label') ?? '').replace(/[\u2068\u2069]/g, ''),
+        ),
+      );
+    }
+    expect(reached).toEqual([LINKED_HTTPS, 'Page 3', 'Page 4']);
+    const address = page.url();
+    const pages = context.pages().length;
+    const prompt = page.locator('wa-dialog.efs-pdf-link-dialog');
+    chain.step('A phone opens the linked PDF: the sealed viewer lays its three links');
+
+    // A click asks first: the address alone, whole; nothing opens and the app stays where it is.
+    await press(f.getByRole('link', { name: LINKED_HTTPS }));
+    await expect(prompt).toHaveAttribute('open', '');
+    await expect(prompt).toHaveAttribute('label', 'Open this link?');
+    await expect(prompt.locator('.efs-pdf-link-address')).toHaveText(LINKED_HTTPS);
+    await expect(prompt.locator('.efs-pdf-link-address bdi')).toHaveAttribute('dir', 'ltr');
+    // No text from the PDF but the address: the dialog's own words, the address, its two buttons.
+    expect((await prompt.innerText()).replace(/\s+/g, ' ').trim()).toBe(
+      `${LINKED_HTTPS} Cancel Open (opens in a new tab)`,
+    );
+    await page.waitForTimeout(300);
+    expect(page.url()).toBe(address);
+    expect(context.pages().length).toBe(pages);
+    expect(hits).toEqual([]);
+    // One at a time: another request while it shows is dropped.
+    await f.evaluate(() =>
+      parent.postMessage({ type: 'efs-pdf-link', url: 'https://example.invalid/other' }, '*'),
+    );
+    await page.waitForTimeout(300);
+    await expect(prompt).toHaveCount(1);
+    await expect(prompt.locator('.efs-pdf-link-address')).toHaveText(LINKED_HTTPS);
+    // Cancel: gone, and nothing opened.
+    await press(prompt.locator('.efs-pdf-link-cancel'));
+    await expect(prompt).toHaveCount(0);
+    expect(context.pages().length).toBe(pages);
+    expect(hits).toEqual([]);
+    chain.step('Click the link: its address, asked about; Cancel opens nothing');
+
+    // By keyboard, then Open: exactly one new page, the local route's, with no opener or referrer.
+    await f.getByRole('link', { name: LINKED_HTTPS }).focus();
+    await page.keyboard.press('Enter');
+    await expect(prompt).toHaveAttribute('open', '');
+    const opened = context.waitForEvent('page');
+    await press(prompt.locator('.efs-pdf-link-open'));
+    const tab = await opened;
+    await tab.waitForLoadState();
+    expect(tab.url()).toBe(LINKED_HTTPS);
+    await expect(tab).toHaveTitle('Outside');
+    expect(await tab.evaluate(() => window.opener)).toBeNull();
+    expect(await tab.evaluate(() => document.referrer)).toBe('');
+    await expect(prompt).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(context.pages().length).toBe(pages + 1);
+    expect(hits).toEqual([LINKED_HTTPS]);
+    expect(page.url()).toBe(address);
+    await tab.close();
+    chain.step('Enter on the link, then Open: one new tab at its address, no opener');
+
+    // Every other address, from the frame itself: nothing asks, nothing opens.
+    for (const url of [
+      ...LINKED_REFUSED,
+      'https://user:secret@example.invalid/',
+      'blob:https://example.invalid/x',
+      '/relative',
+    ]) {
+      await f.evaluate((url) => parent.postMessage({ type: 'efs-pdf-link', url }, '*'), url);
+    }
+    await page.waitForTimeout(500);
+    await expect(prompt).toHaveCount(0);
+    // A message from any other window: this page itself, and another sealed frame it didn't make.
+    await page.evaluate((url) => postMessage({ type: 'efs-pdf-link', url }, '*'), LINKED_HTTPS);
+    await page.evaluate(() => {
+      const el = document.createElement('iframe');
+      el.id = 'not-the-preview';
+      el.setAttribute('sandbox', 'allow-scripts');
+      el.src = new URL('pdf.html', document.baseURI).href;
+      document.body.append(el);
+    });
+    await expect
+      .poll(() => page.frames().filter((x) => x.url().endsWith('/pdf.html')).length)
+      .toBe(2);
+    const other = page.frames().find((x) => x.url().endsWith('/pdf.html') && x !== f) as Frame;
+    await other.evaluate(
+      (url) => parent.postMessage({ type: 'efs-pdf-link', url }, '*'),
+      LINKED_HTTPS,
+    );
+    await page.waitForTimeout(500);
+    await expect(prompt).toHaveCount(0);
+    await page.evaluate(() => document.getElementById('not-the-preview')?.remove());
+    expect(context.pages().length).toBe(pages);
+    expect(hits).toEqual([LINKED_HTTPS]);
+    chain.step('Refused addresses, and the same address from other windows: nothing');
+
+    // While another dialog or drawer shows (Settings), a request is dropped, not kept for later.
+    await openSettings(page);
+    await f.evaluate((url) => parent.postMessage({ type: 'efs-pdf-link', url }, '*'), LINKED_HTTPS);
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
+    await page.waitForTimeout(500);
+    await expect(prompt).toHaveCount(0);
+    chain.step('A request while Settings is open: dropped');
+
+    // A link to page 3 of the file scrolls the viewer there, and asks nothing.
+    const topOf3 = () =>
+      f.evaluate(() => {
+        const list = (document.getElementById('pages') as HTMLElement).getBoundingClientRect();
+        const sheet = document.querySelector('canvas[data-page="3"]')?.parentElement;
+        return sheet ? Math.round(sheet.getBoundingClientRect().top - list.top) : 1e6;
+      });
+    expect(await topOf3()).toBeGreaterThan(100);
+    // Its name is the app's "Page {$page}": the number in a bidi isolate.
+    await press(f.getByRole('link', { name: /^Page\W*3\W*$/ }));
+    await expect.poll(async () => Math.abs((await topOf3()) - 8) <= 1).toBe(true);
+    await expect(prompt).toHaveCount(0);
+    expect(page.url()).toBe(address);
+    // Nothing scrolls sideways at this width, the app or the prompt.
+    await press(f.getByRole('link', { name: LINKED_HTTPS }));
+    await expect(prompt).toHaveAttribute('open', '');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(prompt).toHaveCount(0);
+    expect(context.pages().length).toBe(pages);
+    chain.step('The page 3 link scrolls the viewer; Escape closes the prompt');
+  } finally {
+    await chain.finish();
+  }
+});
+
+/** The sealed viewer's frame, pdf.html, once the Preview has made it. */
+async function sealedFrame(page: Page): Promise<Frame> {
+  await expect.poll(() => page.frames().some((f) => f.url().endsWith('/pdf.html'))).toBe(true);
+  return page.frames().find((f) => f.url().endsWith('/pdf.html')) as Frame;
+}

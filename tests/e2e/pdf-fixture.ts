@@ -52,6 +52,101 @@ export function makePdf(
   return LATIN1(out);
 }
 
+/** The web address the linked PDF's first link goes to: never a real site (RFC 2606 .invalid). */
+export const LINKED_HTTPS = 'https://example.invalid/';
+/** Its other web links: none of them may ever become a request or a prompt. */
+export const LINKED_REFUSED = [
+  'http://example.invalid/insecure',
+  'javascript:alert(document.domain)',
+  'data:text/html,<script>alert(1)</script>',
+] as const;
+
+/**
+ * A four-page, letter-sized PDF with links (issue 127): on page 1, one line of blue text per link,
+ * each under a link annotation: LINKED_HTTPS; page 3 (an explicit destination); page 4 (a named
+ * one, from the catalog's /Dests); then each of LINKED_REFUSED. Pages 2 to 4 say their number and
+ * carry a black square. Helvetica, not embedded, as makePdf.
+ *
+ * With `malformedFirst`, page 1's first link annotations are malformed, ahead of the rest: a URI
+ * that is not a valid address (a port past 65535), a URI that is a number, and a destination
+ * that names an object that is not a page. Without it the bytes are exactly as recorded in the
+ * transcript client-preview-pdf-links.
+ */
+export function makeLinkedPdf({ malformedFirst = false } = {}): Uint8Array {
+  const PAGES = 4;
+  // Objects: 1 catalog, 2 page tree, 3 font, then per page its page object and content stream,
+  // then the annotations.
+  const pageId = (n: number) => 4 + (n - 1) * 2;
+  const contentId = (n: number) => pageId(n) + 1;
+  const firstAnnot = 4 + PAGES * 2;
+  const pdfText = (t: string) => t.replace(/[\\()]/g, (c) => `\\${c}`);
+  const lines: { readonly text: string; readonly action: string }[] = [
+    { text: LINKED_HTTPS, action: `/A << /S /URI /URI (${pdfText(LINKED_HTTPS)}) >>` },
+    { text: 'Go to page 3', action: `/Dest [${pageId(3)} 0 R /Fit]` },
+    { text: 'Go to page 4 (by name)', action: '/Dest /four' },
+    ...LINKED_REFUSED.map((url) => ({
+      text: url,
+      action: `/A << /S /URI /URI (${pdfText(url)}) >>`,
+    })),
+  ];
+  const objects = new Map<number, string>();
+  objects.set(1, `<< /Type /Catalog /Pages 2 0 R /Dests << /four [${pageId(4)} 0 R /Fit] >> >>`);
+  objects.set(
+    2,
+    `<< /Type /Pages /Kids [${Array.from({ length: PAGES }, (_, i) => `${pageId(i + 1)} 0 R`).join(' ')}] /Count ${PAGES} >>`,
+  );
+  objects.set(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const annots: number[] = [];
+  let first = 'BT /F1 28 Tf 72 712 Td (Links in a PDF) Tj ET 0 0 0.75 rg';
+  lines.forEach((line, i) => {
+    const y = 660 - i * 40;
+    first += ` BT /F1 16 Tf 72 ${y} Td (${pdfText(line.text)}) Tj ET`;
+    const id = firstAnnot + i;
+    annots.push(id);
+    objects.set(
+      id,
+      `<< /Type /Annot /Subtype /Link /Rect [68 ${y - 8} 420 ${y + 20}] /Border [0 0 0] ${line.action} >>`,
+    );
+  });
+  if (malformedFirst) {
+    const bad = [
+      '/A << /S /URI /URI (https://example.invalid:99999/) >>',
+      '/A << /S /URI /URI 42 >>',
+      '/Dest [3 0 R /Fit]',
+    ];
+    const ids = bad.map((action, i) => {
+      const id = firstAnnot + lines.length + i;
+      objects.set(
+        id,
+        `<< /Type /Annot /Subtype /Link /Rect [68 ${100 + i * 40} 420 ${128 + i * 40}] /Border [0 0 0] ${action} >>`,
+      );
+      return id;
+    });
+    annots.unshift(...ids);
+  }
+  for (let n = 1; n <= PAGES; n++) {
+    const text =
+      n === 1 ? first : `0 0 0 rg 72 300 300 300 re f BT /F1 28 Tf 72 712 Td (Page ${n}) Tj ET`;
+    objects.set(contentId(n), `<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
+    objects.set(
+      pageId(n),
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId(n)} 0 R${n === 1 ? ` /Annots [${annots.map((a) => `${a} 0 R`).join(' ')}]` : ''} >>`,
+    );
+  }
+  const count = objects.size;
+  let out = '%PDF-1.4\n%âãÏÓ\n';
+  const offsets: number[] = [];
+  for (let id = 1; id <= count; id++) {
+    offsets.push(out.length);
+    out += `${id} 0 obj\n${objects.get(id)}\nendobj\n`;
+  }
+  const xref = out.length;
+  out += `xref\n0 ${count + 1}\n0000000000 65535 f \n`;
+  for (const at of offsets) out += `${String(at).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${count + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return LATIN1(out);
+}
+
 /**
  * A one-page PDF whose content stream holds `commands` unknown operators (`zz`: each one read,
  * looked up and skipped by pdf.js, so nothing is drawn for it), then one black square: slow to
