@@ -322,9 +322,7 @@ test("where a link's suggested view isn't read as written, the bar says what is 
   await expect(chip).toHaveAttribute('data-source', 'link');
   await expect(limits).toHaveCount(1);
   await expect(limits).toHaveAttribute('data-limit', 'everyone-left-out');
-  await expect(limits).toContainText(
-    "This file is read from the sender's accounts only, not from everyone.",
-  );
+  await expect(limits).toContainText("Read from the sender's accounts, not everyone.");
   const about = limits.getByRole('button', { name: /^About\W+where this view applies\W*$/ });
   await press(about);
   await expect(page.locator('wa-popover[for="efs-help-lens-everyone-left-out"]')).toContainText(
@@ -337,9 +335,7 @@ test("where a link's suggested view isn't read as written, the bar says what is 
   await go(link({ kind: 'object', subject: file, suggested: suggested(true) }));
   await expect(view).toHaveCount(0);
   await expect(limits).toHaveAttribute('data-limit', 'everyone-alone');
-  await expect(limits).toContainText(
-    "This link suggests everyone's view. It isn't applied here yet: this is your view.",
-  );
+  await expect(limits).toContainText("Everyone's view isn't applied here: this is your view.");
   await expect(chip).not.toHaveAttribute('data-source', 'link');
 
   // An address's entries are listed in the reader's own view, whatever the link suggests.
@@ -348,9 +344,7 @@ test("where a link's suggested view isn't read as written, the bar says what is 
     await go(link({ kind: 'home', address, names: [], suggested: suggested(everyone, P) }));
     await expect(view).toContainText("The sender's suggested view");
     await expect(limits).toHaveAttribute('data-limit', 'entries-yours');
-    await expect(limits).toContainText(
-      "The entries listed here are in your view: suggested views aren't applied to them yet.",
-    );
+    await expect(limits).toContainText('Entries here are in your view.');
   }
   await go(link({ kind: 'home', address, names: [], suggested: suggested(true) }));
   await expect(view).toHaveCount(0);

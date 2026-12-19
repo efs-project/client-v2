@@ -159,14 +159,13 @@ quiet, and its help says the limit is this app's, for one operation; where the s
 as written, nothing more is shown (`target.ts` `suggestionLimits`):
 - **Everyone alone** (`@everyone/…`): nothing of it is applied, so files, entries and tag lists
   are read in the reader's own view. The page says so in place of "The sender's suggested view"
-  ("This link suggests everyone's view. It isn't applied here yet: this is your view."), and the
+  ("Everyone's view isn't applied here: this is your view."), and the
   view control shows the reader's own view.
 - **Accounts, then everyone, at a file link**: the file opens from the listed accounts alone, in
-  their order ("This file is read from the sender's accounts only, not from everyone."). Its Tags
+  their order ("Read from the sender's accounts, not everyone."). Its Tags
   still read everyone's after theirs.
 - **A folder's or an address's entries** are listed in the reader's own view, whatever the
-  suggestion: a listing never takes a link's Lens ("The entries listed here are in your view:
-  suggested views aren't applied to them yet."). The file a link opens and tag lists still take it.
+  suggestion: a listing never takes a link's Lens ("Entries here are in your view."). The file a link opens and tag lists still take it.
 
 The pinned SDK reads everyone's files (`openFile`, `lookupEntry`, `resolvePath`) and lists a
 folder's entries from everyone where the deployment names an everyone reader (`listFolder`,
