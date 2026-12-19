@@ -1265,6 +1265,12 @@ audio.efs-preview-media {
   background: var(--wa-color-surface-lowered);
 }
 
+/* A PDF's link, asked about before it opens (pdf-view.ts): its whole address, wrapped anywhere. */
+.efs-pdf-link-address {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /*
  * An HTML game (apps/files/game-view.ts): its line and Stop above the frame, outside it; the frame
  * in the pane's flow with a visible edge, as wide as the pane and never taller than most of the

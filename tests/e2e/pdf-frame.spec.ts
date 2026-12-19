@@ -8,10 +8,20 @@
 // the view, not all at once; a link in the PDF is never a live link; the page list scrolls by
 // keyboard; no horizontal scroll at 320 px; and opened top-level, or framed without its sandbox,
 // it does nothing. pdf.js parses in a worker the page starts (issue 131), which ends with the frame.
+// Links (issue 127): a named, focusable target with no href over each link to a page of the file
+// or to an https: address, and over no other; a page link scrolls the list there, a web link only
+// posts its address to the app (what the app does with it: pdf-preview.spec.ts).
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, type Frame, type Page, test } from '@playwright/test';
-import { makePdf, makeSlowParsePdf } from './pdf-fixture.ts';
+import {
+  LINKED_HTTPS,
+  LINKED_REFUSED,
+  makeLinkedPdf,
+  makePdf,
+  makeSlowParsePdf,
+} from './pdf-fixture.ts';
+import { press } from './press.ts';
 import { booted } from './support.ts';
 
 const DIST = process.env.EFS_DIST ?? 'apps/web/dist';
@@ -42,11 +52,13 @@ async function frame(
   bytes: Uint8Array,
   sandbox: string | null = 'allow-scripts',
   instrument = false,
+  /** Hand over the words around a page's number, as pdf-view.ts does (false: an older app). */
+  words = true,
 ) {
   await page.goto('./#/~efs/app/files/');
   await booted(page);
   await page.evaluate(
-    async ({ lib, worker, bytes, sandbox, instrument }) => {
+    async ({ lib, worker, bytes, sandbox, instrument, words }) => {
       const said: unknown[] = [];
       Object.defineProperty(window, '__pdfSaid', { value: said });
       const blob = async (url: string) =>
@@ -84,7 +96,13 @@ async function frame(
         if ((e.data as { type?: string })?.type === 'efs-pdf-ready') {
           const copy = new Uint8Array(bytes).buffer;
           el.contentWindow?.postMessage(
-            { type: 'efs-pdf', ...sources, bytes: copy, label: 'PDF pages' },
+            {
+              type: 'efs-pdf',
+              ...sources,
+              bytes: copy,
+              label: 'PDF pages',
+              ...(words ? { pageLabel: ['Page ', ''] } : {}),
+            },
             '*',
             [copy],
           );
@@ -93,7 +111,7 @@ async function frame(
       el.src = new URL('pdf.html', document.baseURI).href;
       document.body.prepend(el);
     },
-    { lib: LIB, worker: WORKER, bytes: [...bytes], sandbox, instrument },
+    { lib: LIB, worker: WORKER, bytes: [...bytes], sandbox, instrument, words },
   );
 }
 
@@ -165,7 +183,8 @@ test('its own policy refuses any request, and it holds no live link from the PDF
   });
   expect(tried.fetched).toBe('refused');
   expect(tried.blocked).toEqual(expect.arrayContaining(['connect-src', 'img-src']));
-  // Pixels only: no link, no text layer, nothing to follow or select.
+  // Pixels, and no text layer: nothing to select, and no link to follow (a link's target has no
+  // href, and only posts its address to the app: the links tests below).
   expect(
     await f.evaluate(() => document.querySelectorAll('a, [href], span, input, iframe').length),
   ).toBe(0);
@@ -399,4 +418,143 @@ test("pdf.js parses in the page's own worker, and removing the frame stops that 
   await expect.poll(() => closed, { timeout: 10_000 }).toBe(true);
   await expect(worker.evaluate(() => 1 + 1)).rejects.toThrow();
   expect(page.workers()).toEqual([]);
+});
+
+const LINKED = makeLinkedPdf();
+
+/** The frame's link targets, in document order: their names and tab stops. */
+const targets = (f: Frame) =>
+  f.evaluate(() =>
+    [...document.querySelectorAll('[role="link"]')].map((el) => ({
+      name: el.getAttribute('aria-label'),
+      tabIndex: (el as HTMLElement).tabIndex,
+    })),
+  );
+const linkSaid = async (page: Page) =>
+  (await said(page)).filter((m) => (m as { type?: string })?.type === 'efs-pdf-link');
+
+test('links: a named, focusable target with no href over each link to a page or an https: address, and the keyboard reaches each', async ({
+  page,
+}) => {
+  await frame(page, LINKED);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  // Three: the https: address, page 3, page 4 by name. None for http:, javascript: or data:.
+  await expect
+    .poll(() => targets(f))
+    .toEqual([
+      { name: LINKED_HTTPS, tabIndex: 0 },
+      { name: 'Page 3', tabIndex: 0 },
+      { name: 'Page 4', tabIndex: 0 },
+    ]);
+  expect(await f.evaluate(() => document.querySelectorAll('a, [href], iframe, form').length)).toBe(
+    0,
+  );
+  // Each lies over its own line of the first page.
+  const inside = await f.evaluate(() => {
+    const canvas = (
+      document.querySelector('canvas[data-page="1"]') as HTMLElement
+    ).getBoundingClientRect();
+    return [...document.querySelectorAll('[role="link"]')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return (
+        r.width > 0 &&
+        r.height > 0 &&
+        r.left >= canvas.left - 0.5 &&
+        r.right <= canvas.right + 0.5 &&
+        r.top >= canvas.top - 0.5 &&
+        r.bottom <= canvas.bottom + 0.5
+      );
+    });
+  });
+  expect(inside).toEqual([true, true, true]);
+  // Tab from the page list reaches each, in reading order.
+  await f.locator('#pages').focus();
+  const names: (string | null)[] = [];
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Tab');
+    names.push(await f.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null));
+  }
+  expect(names).toEqual([LINKED_HTTPS, 'Page 3', 'Page 4']);
+  // A visible focus ring on the target that has focus.
+  expect(
+    await f.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle),
+  ).toBe('solid');
+});
+
+test('links: a web link posts its address and nothing else, by click or Enter; the refused ones post nothing and request nothing', async ({
+  page,
+}) => {
+  const hits: string[] = [];
+  await page.route(/example\.invalid/, (route) => {
+    hits.push(route.request().url());
+    return route.fulfill({ status: 200, body: 'x' });
+  });
+  await frame(page, LINKED);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  await expect.poll(async () => (await targets(f)).length).toBe(3);
+  const pages = page.context().pages().length;
+  await press(f.getByRole('link', { name: LINKED_HTTPS }));
+  await expect.poll(() => linkSaid(page)).toEqual([{ type: 'efs-pdf-link', url: LINKED_HTTPS }]);
+  await f.getByRole('link', { name: LINKED_HTTPS }).press('Enter');
+  await expect.poll(async () => (await linkSaid(page)).length).toBe(2);
+  // Where each refused link is drawn (lines 4 to 6 of page one): a click there does nothing.
+  const canvas = f.locator('canvas[data-page="1"]');
+  const box = (await canvas.boundingBox()) as { width: number; height: number };
+  for (let i = 0; i < LINKED_REFUSED.length; i++) {
+    const y = 660 - (3 + i) * 40 + 6;
+    await press(canvas, {
+      position: { x: (200 / 612) * box.width, y: ((792 - y) / 792) * box.height },
+    });
+  }
+  await page.waitForTimeout(300);
+  expect(await linkSaid(page)).toHaveLength(2);
+  expect(page.context().pages().length).toBe(pages);
+  expect(hits).toEqual([]);
+  expect(page.url()).toMatch(/#\/~efs\/app\/files\/$/);
+});
+
+test('links: a link to another page scrolls the list there and moves focus to that page', async ({
+  page,
+}) => {
+  await frame(page, LINKED);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  await expect.poll(async () => (await targets(f)).length).toBe(3);
+  /** Page `n`'s top, from the list's top edge, in CSS pixels (8: the list's padding). */
+  const topOf = (n: number) =>
+    f.evaluate((n) => {
+      const list = (document.getElementById('pages') as HTMLElement).getBoundingClientRect();
+      const sheet = document.querySelector(`canvas[data-page="${n}"]`)?.parentElement;
+      return sheet ? Math.round(sheet.getBoundingClientRect().top - list.top) : undefined;
+    }, n);
+  const focused = () =>
+    f.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
+  expect(await topOf(3)).toBeGreaterThan(100);
+  await press(f.getByRole('link', { name: 'Page 3' }));
+  const atTop = async (n: number) => Math.abs(((await topOf(n)) ?? 1e6) - 8) <= 1;
+  await expect.poll(() => atTop(3)).toBe(true);
+  await expect.poll(focused).toBe('Page 3');
+  // Back to the top; the named destination, by keyboard: page 4.
+  await f.evaluate(() => {
+    (document.getElementById('pages') as HTMLElement).scrollTop = 0;
+  });
+  await f.getByRole('link', { name: 'Page 4' }).press('Enter');
+  await expect.poll(() => atTop(4)).toBe(true);
+  await expect.poll(focused).toBe('Page 4');
+  // Neither said anything to the app.
+  expect(await linkSaid(page)).toEqual([]);
+});
+
+test('links: an app that hands over no words for a page (another build at a player origin) still gets its web link; no page link is laid unnamed', async ({
+  page,
+}) => {
+  await frame(page, LINKED, 'allow-scripts', false, false);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  await expect.poll(() => targets(f)).toEqual([{ name: LINKED_HTTPS, tabIndex: 0 }]);
+  expect(await f.evaluate(() => document.querySelectorAll('[role="group"]').length)).toBe(0);
+  await press(f.getByRole('link', { name: LINKED_HTTPS }));
+  await expect.poll(() => linkSaid(page)).toEqual([{ type: 'efs-pdf-link', url: LINKED_HTTPS }]);
 });

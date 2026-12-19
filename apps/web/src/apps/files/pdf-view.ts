@@ -5,7 +5,13 @@
 //
 // - The frame is pdf.html, sandboxed with scripts alone, from pdfPlace (the page's own address, or
 //   the configured player origin). The app hands it pdf.js and the verified bytes once, when the
-//   frame it made says it is ready, and takes back only the page count and "failed".
+//   frame it made says it is ready, and takes back only the page count, "failed" and a link's
+//   address.
+// - A link's address (issue 127) is taken only from a frame this view made and handed its file,
+//   and only as pdfLinkAddress allows (https:). Nothing opens by itself: the address is shown,
+//   whole, isolated and balanced, in a dialog, and opens in a new tab with no opener and no
+//   referrer only on the reader's press of Open. No other text from the PDF is shown there. One at
+//   a time, and never over another dialog or drawer: a request meanwhile is dropped.
 // - pdf.js is fetched (pdf-sources.ts, imported here lazily) only when a frame asks for it.
 // - Anything that keeps it from drawing (no place in the page policy, pdf.js not loaded, a file
 //   pdf.js can't parse, a frame that never says ready) shows the Preview's could-not-show line instead;
@@ -13,17 +19,30 @@
 
 import type { OwnerScope } from '../../platform/scope.ts';
 import { state } from '../../state/signals.ts';
-import { html, keyed, ref } from '../../ui/element.ts';
+import { html, keyed, nothing, ref } from '../../ui/element.ts';
 import type { Translator } from '../../ui/i18n.ts';
+import { appIcon } from '../../ui/icons.ts';
+import { modalShowing } from '../../ui/modal.ts';
+import { freeParts, visible } from '../../ui/visible-text.ts';
 import type { PlayerPlace } from './game-model.ts';
 import {
   isPdfFailed,
   isPdfReady,
   PDF_SANDBOX,
   type PdfjsSources,
+  pdfLinkAddress,
   pdfMessage,
   pdfPageCount,
+  pdfPageLabel,
 } from './pdf-model.ts';
+
+/** What a frame this view made is for. */
+interface Payload {
+  readonly key: string;
+  readonly bytes: Uint8Array;
+  readonly label: string;
+  readonly pageLabel: readonly [string, string];
+}
 
 /**
  * How long a loaded frame may stay silent before it is taken as not working: its ready is posted
@@ -38,11 +57,10 @@ export class PdfFrameView {
   #failed = state<string | undefined>(undefined);
   /** The page count the frame read, for the file shown. */
   #count = state<{ readonly key: string; readonly count: number } | undefined>(undefined);
+  /** The address a link in the file shown asks to open, until the reader answers. */
+  #link = state<{ readonly key: string; readonly address: string } | undefined>(undefined);
   /** What each frame this view made is for, by frame. */
-  #payloads = new WeakMap<
-    HTMLIFrameElement,
-    { readonly key: string; readonly bytes: Uint8Array; readonly label: string }
-  >();
+  #payloads = new WeakMap<HTMLIFrameElement, Payload>();
   /** Frame windows already handed their file: exactly one hand-off each. */
   #handed = new WeakSet<object>();
   /** Frame windows that said ready. */
@@ -62,6 +80,7 @@ export class PdfFrameView {
   reset(): void {
     this.#failed.set(undefined);
     this.#count.set(undefined);
+    this.#link.set(undefined);
   }
 
   #fail(key: string): void {
@@ -76,6 +95,12 @@ export class PdfFrameView {
       if (!win || win !== event.source) continue;
       const payload = this.#payloads.get(frame);
       if (!payload) return;
+      const address = pdfLinkAddress(event.data);
+      if (address !== undefined) {
+        // Only from a frame that has its file: before that it holds no link.
+        if (this.#handed.has(win)) this.#ask(payload.key, address);
+        return;
+      }
       const count = pdfPageCount(event.data);
       if (count !== undefined) this.#count.set({ key: payload.key, count });
       else if (isPdfFailed(event.data)) this.#fail(payload.key);
@@ -88,12 +113,17 @@ export class PdfFrameView {
     }
   }
 
+  /**
+   * A link's address to show for `key`: dropped while one is being asked about, or while any
+   * dialog or drawer shows (the reader is answering something else).
+   */
+  #ask(key: string, address: string): void {
+    if (this.#link.get() !== undefined || modalShowing()) return;
+    this.#link.set({ key, address });
+  }
+
   /** pdf.js and the bytes, to the frame that said ready; failing that, the could-not-show line. */
-  async #hand(
-    frame: HTMLIFrameElement,
-    win: Window,
-    payload: { readonly key: string; readonly bytes: Uint8Array; readonly label: string },
-  ): Promise<void> {
+  async #hand(frame: HTMLIFrameElement, win: Window, payload: Payload): Promise<void> {
     let sources: PdfjsSources;
     try {
       sources = await (await import('./pdf-sources.ts')).pdfjsSources();
@@ -104,15 +134,17 @@ export class PdfFrameView {
     }
     // Replaced or gone while pdf.js loaded: nothing to hand.
     if (!this.#frames.has(frame) || frame.contentWindow !== win) return;
-    const { message, transfer } = pdfMessage(sources, payload.bytes, payload.label);
+    const { message, transfer } = pdfMessage(
+      sources,
+      payload.bytes,
+      payload.label,
+      payload.pageLabel,
+    );
     // An opaque origin can only be posted to with '*'; the window is the frame this view made.
     win.postMessage(message, '*', transfer);
   }
 
-  #frameRef(
-    frame: Element | undefined,
-    payload: { readonly key: string; readonly bytes: Uint8Array; readonly label: string },
-  ): void {
+  #frameRef(frame: Element | undefined, payload: Payload): void {
     for (const known of this.#frames) if (!known.isConnected) this.#frames.delete(known);
     if (!(frame instanceof HTMLIFrameElement) || this.#frames.has(frame)) return;
     this.#payloads.set(frame, payload);
@@ -137,7 +169,13 @@ export class PdfFrameView {
       return html`<p class="efs-preview-pdf-none">${t('files.preview.mediaFailed')}</p>`;
     }
     const count = this.#count.get();
-    const payload = { key, bytes, label: t('files.preview.pdfPages') };
+    const link = this.#link.get();
+    const payload: Payload = {
+      key,
+      bytes,
+      label: t('files.preview.pdfPages'),
+      pageLabel: pdfPageLabel((page) => t('files.preview.pdfPageName', { page })),
+    };
     return html`${
       count?.key === key
         ? html`<p class="efs-quiet efs-preview-pdf-count">
@@ -154,6 +192,47 @@ export class PdfFrameView {
         referrerpolicy="no-referrer"
         ${ref((el) => this.#frameRef(el, payload))}
       ></iframe>`,
-    )}`;
+    )}${link?.key === key ? this.#prompt(link.address, t) : nothing}`;
+  }
+
+  /**
+   * Before a PDF's link opens: its whole address, as the URL parser wrote it (exactly what Open
+   * opens), isolated and balanced; Open, a link to it in a new tab with no opener or referrer, as a
+   * Markdown link opens; Cancel. Nothing else from the PDF.
+   */
+  #prompt(address: string, t: Translator['t']) {
+    const close = (event: Event) => {
+      const dialog = (event.currentTarget as HTMLElement).closest('wa-dialog') as
+        | (HTMLElement & { open: boolean })
+        | null;
+      if (dialog) dialog.open = false;
+    };
+    return html`<wa-dialog
+      class="efs-pdf-link-dialog"
+      label=${t('files.preview.pdfLink.title')}
+      open
+      @wa-after-hide=${(event: Event) => {
+        if (event.target === event.currentTarget) this.#link.set(undefined);
+      }}
+    >
+      <p class="efs-pdf-link-address">
+        <bdi translate="no" dir="ltr">${visible(freeParts(address), t)}</bdi>
+      </p>
+      <wa-button slot="footer" class="efs-pdf-link-cancel" @click=${close}
+        >${t('review.cancel')}</wa-button
+      >
+      <wa-button
+        slot="footer"
+        variant="brand"
+        class="efs-pdf-link-open"
+        href=${address}
+        target="_blank"
+        rel="noopener noreferrer"
+        @click=${close}
+        >${t('files.preview.pdfLink.open')}
+        <span slot="end">${appIcon('arrow-up-right-from-square')}</span
+        ><span class="wa-visually-hidden">${t('files.video.newTab')}</span></wa-button
+      >
+    </wa-dialog>`;
   }
 }
