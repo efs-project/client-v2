@@ -195,6 +195,16 @@ const CREATE_CLASS: Readonly<Record<string, string>> = {
   videoLink: 'efs-new-video-link',
 };
 
+/**
+ * The main region at most this wide, in rem, is a phone's (issue 130), the panes as tabs: each list
+ * row is one line, its actions behind the row's "More" menu (the card's), and "Show removed" is in
+ * the kind filter's menu. Its pair in app.css is `@container efs-main (max-width: 30rem)`, which
+ * tightens the View buttons and the toolbar. The main region, not the listing: a phone up to
+ * 480 px wide is one (a 430 px one's listing is wider than a desktop's Data pane beside the
+ * Preview), and a desktop's panes, however narrow, keep their row buttons.
+ */
+export const COMPACT_MAIN_REM = 30;
+
 /** The places unsettled saves touch (`placeKey`), each with those saves, newest first. */
 type Pending = ReadonlyMap<string, readonly SequenceProgress[]>;
 
@@ -333,6 +343,8 @@ export class EfsFilesListing extends EfsElement {
   #removed = state<Removal | undefined>(undefined);
   /** "Show removed": the person's own removed entries in the folder on screen. */
   #showRemoved = state(false);
+  /** Whether the main region is a phone's width (COMPACT_MAIN_REM): measured, never guessed. */
+  #compact = state(false);
   /** Bumped when a save touching the folder on screen lands, so the removed list reads again. */
   #removedGeneration = state(0);
   /**
@@ -347,6 +359,8 @@ export class EfsFilesListing extends EfsElement {
    * removal landing) after a dialog has given focus back to it: focus then drops to the page.
    */
   #focused: Element | undefined;
+  /** The row that last held focus: a dialog's trigger gone from it, focus goes back to it. */
+  #focusedRow: Element | undefined;
   /** The rows on screen that are out of the way but shown (out-of-the-way.ts): drawn dimmed. */
   #reasons = new WeakMap<FolderRow, readonly OutOfTheWay[]>();
   /** The selected page on screen and its flags: "already here" before a create or replace. */
@@ -401,12 +415,42 @@ export class EfsFilesListing extends EfsElement {
     return this;
   }
 
+  #resize: ResizeObserver | undefined;
+
+  /**
+   * The main region's width (a phone's): measured where layout is done, so the first frame drawn
+   * at that width already has its rows' menus. Watched while connected (the panes move it between
+   * tabs and columns); 0 wide (not laid out) keeps what it had.
+   */
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (typeof ResizeObserver === 'undefined') return;
+    this.#resize = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width ?? 0;
+      if (width <= 0) return;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      this.#compact.set(width <= COMPACT_MAIN_REM * rem);
+    });
+    this.#resize.observe(this.closest('main.efs-main') ?? this);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#resize?.disconnect();
+    this.#resize = undefined;
+  }
+
   start(scope: OwnerScope): void {
     this.#scope = scope;
     this.addEventListener(
       'focusin',
       (event) => {
         this.#focused = event.target as Element;
+        // The row focus is in; a dialog (opened from it) keeps the one it came from.
+        const target = event.target as Element;
+        const row = target.closest('efs-files-listing li.efs-entry');
+        if (row && this.contains(row)) this.#focusedRow = row;
+        else if (!target.closest('wa-dialog')) this.#focusedRow = undefined;
       },
       { signal: scope.signal },
     );
@@ -1067,6 +1111,7 @@ export class EfsFilesListing extends EfsElement {
       readonly block: boolean;
       readonly saving: boolean;
     },
+    corner = true,
   ) {
     const t = this.host.translator.t.bind(this.host.translator);
     const efs = this.#efs;
@@ -1087,7 +1132,7 @@ export class EfsFilesListing extends EfsElement {
     const disabled = can.saving || this.host.saving.hosting.shared;
     return html`<span class="efs-entry-actions efs-card-actions">
       ${
-        who
+        who && corner
           ? html`<span class="efs-card-author" id=${avatarId}
               >${personAvatar(authorWho(efs, row.author, undefined, this.host.names.get()).address)}<span
                 class="wa-visually-hidden"
@@ -1261,16 +1306,26 @@ export class EfsFilesListing extends EfsElement {
             >${appIcon('ban', t('files.hide.button', { name: labelText(row.name) }))}</wa-button
           >${tooltip(tooltipId('efs-entry-block', row.name), tRich(t, 'files.hide.button', { name: labelParts(row.name) }))}`
         : nothing;
-    const actions = card
-      ? this.#cardMenu(row, entry, {
-          tag: tagTarget,
-          own: writable && this.#isMine(row.author) && row.kind !== 'invalid',
-          block:
-            writable && owner !== undefined && this.#isMine(owner) && !this.#isMine(row.author),
-          saving,
-        })
-      : writable && this.#isMine(row.author) && row.kind !== 'invalid'
-        ? html`<span class="efs-entry-actions wa-cluster wa-gap-0">
+    // A card, or a list row at a phone's width (issue 130): one "More" menu holds what the row's
+    // buttons do, so the row is one line. The list row's author is in its facts already: no corner
+    // picture.
+    const compact = !card && this.#compact.get();
+    const actions =
+      card || compact
+        ? this.#cardMenu(
+            row,
+            entry,
+            {
+              tag: tagTarget,
+              own: writable && this.#isMine(row.author) && row.kind !== 'invalid',
+              block:
+                writable && owner !== undefined && this.#isMine(owner) && !this.#isMine(row.author),
+              saving,
+            },
+            card,
+          )
+        : writable && this.#isMine(row.author) && row.kind !== 'invalid'
+          ? html`<span class="efs-entry-actions wa-cluster wa-gap-0">
             ${tag}
             <wa-button
               id=${tooltipId('efs-entry-rename', row.name)}
@@ -1315,7 +1370,7 @@ export class EfsFilesListing extends EfsElement {
               >${appIcon('trash', t('files.remove.button', { name: labelText(row.name) }))}</wa-button
             >${tooltip(tooltipId('efs-entry-remove', row.name), tRich(t, 'files.remove.button', { name: labelParts(row.name) }))}
           </span>`
-        : html`<span class="efs-entry-actions wa-cluster wa-gap-0">
+          : html`<span class="efs-entry-actions wa-cluster wa-gap-0">
             ${tag} ${block} ${lensToggle(this.host, this.#efs, row.author, `row:${row.name}`)}
           </span>`;
     // Its type's title (a poll's question, a file's name); its line held while that is read.
@@ -1547,9 +1602,11 @@ export class EfsFilesListing extends EfsElement {
 
   /**
    * Kind: a filter button with a menu, one kind at a time. While a filter is on, the button shows
-   * a dot and the kind it keeps, so the state is on screen without opening anything.
+   * a dot and the kind it keeps, so the state is on screen without opening anything. At a phone's
+   * width (`removed`) the menu also holds "Show removed", the toolbar's switch elsewhere, so the
+   * toolbar is one row (issue 130).
    */
-  #filter() {
+  #filter(removed = false) {
     const t = this.host.translator.t.bind(this.host.translator);
     const kind = this.#kind.get();
     const on = kind !== 'all';
@@ -1559,6 +1616,10 @@ export class EfsFilesListing extends EfsElement {
         event: CustomEvent<{ item: HTMLElement & { value?: string; checked?: boolean } }>,
       ) => {
         const { item } = event.detail;
+        if (item.dataset.removed !== undefined) {
+          this.#showRemoved.set(!this.#showRemoved.get());
+          return;
+        }
         const also = item.dataset.also;
         if (also !== undefined) {
           const next = new Set(this.#also.get());
@@ -1582,7 +1643,9 @@ export class EfsFilesListing extends EfsElement {
         ?data-on=${on}
         ><span slot="start">${appIcon('filter')}</span>${
           on
-            ? html`<span class="efs-filter-dot" aria-hidden="true"></span>${t(FILTER_LABEL[kind])}<span
+            ? html`<span class="efs-filter-dot" aria-hidden="true"></span><span class="efs-filter-current"
+                  >${t(FILTER_LABEL[kind])}</span
+                ><span
                   class="wa-visually-hidden"
                   >, ${t('files.filter.menu')}</span
                 >`
@@ -1611,6 +1674,19 @@ export class EfsFilesListing extends EfsElement {
             >${t(type.id === 'poll' ? 'files.filter.polls' : type.label)}</wa-dropdown-item
           >`,
       )}
+      ${
+        removed
+          ? html`<wa-divider></wa-divider
+              ><wa-dropdown-item
+                type="checkbox"
+                value="removed"
+                data-removed
+                class="efs-filter-removed"
+                .checked=${live(this.#showRemoved.get())}
+                >${t('files.removed.toggle')}</wa-dropdown-item
+              >`
+          : nothing
+      }
     </wa-dropdown>`;
   }
 
@@ -1635,7 +1711,9 @@ export class EfsFilesListing extends EfsElement {
         appearance="outlined"
         with-caret
         class="efs-entries-sort-button"
-        ><span slot="start">${appIcon('arrow-down-wide-short')}</span>${t(SORT_LABEL[order])}<span
+        ><span slot="start">${appIcon('arrow-down-wide-short')}</span><span class="efs-sort-current"
+          >${t(SORT_LABEL[order])}</span
+        ><span
           class="wa-visually-hidden"
           >, ${t('files.sort.menu')}</span
         ></wa-button
@@ -2009,6 +2087,11 @@ export class EfsFilesListing extends EfsElement {
       !s.next &&
       s.hidden + s.filtered === 0 &&
       this.#kind.get() === 'all';
+    // At a phone's width "Show removed" goes in the kind filter's menu, where there is one, so
+    // Add, the sort, the filter and List or Icons share one row (issue 130).
+    const filter = !empty && this.#view().picks === 'unhomed';
+    const removedInMenu =
+      this.#compact.get() && filter && folder !== undefined && author !== undefined;
     const toolbar = html`<div class="wa-cluster wa-gap-xs efs-listing-toolbar">
       ${
         folder && writes === 'writes'
@@ -2039,7 +2122,7 @@ export class EfsFilesListing extends EfsElement {
                     >${t('files.wiki.vote.reading')}</span
                   >`
                 : nothing
-            }${this.#sorter()}${this.#view().picks === 'unhomed' ? this.#filter() : nothing}${
+            }${this.#sorter()}${filter ? this.#filter(removedInMenu) : nothing}${
               this.#view().layout === 'rows' ? this.#layoutSwitch() : nothing
             }${
               // Only where something supplies flags (the local demo's simulated ones today): with
@@ -2054,7 +2137,7 @@ export class EfsFilesListing extends EfsElement {
             }`
       }
       ${
-        folder && author
+        folder && author && !removedInMenu
           ? html`<wa-switch
               class="efs-show-removed"
               size="s"
@@ -2161,11 +2244,17 @@ export class EfsFilesListing extends EfsElement {
     this.querySelector<HTMLElement>('.efs-listing')?.focus();
   }
 
-  /** The folder dialog closed and its trigger is gone: the Entries pane takes focus. */
+  /**
+   * The folder dialog closed and its trigger is gone. Its row still here (the window narrowed to a
+   * phone's while it was open, so the row's buttons went behind its "More" menu): that menu takes
+   * focus. Else the Entries pane does.
+   */
   #onFocusLost = (event: Event): void => {
     event.stopPropagation();
+    const row = this.#focusedRow?.isConnected ? this.#focusedRow : undefined;
     // The Entries pane, or while it's being rebuilt (no listing yet), the app's main region.
     const target =
+      row?.querySelector<HTMLElement>('wa-button.efs-card-more') ??
       this.querySelector<HTMLElement>('.efs-listing') ??
       this.closest<HTMLElement>('[tabindex], main') ??
       undefined;

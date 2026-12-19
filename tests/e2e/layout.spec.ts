@@ -3,7 +3,14 @@ import { link } from '@efs/sdk';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
-import { fixtureAtRoot, seededRandom } from './folder-support.ts';
+import {
+  entries,
+  fileAtRoot,
+  fixtureAtRoot,
+  openRoot,
+  row,
+  seededRandom,
+} from './folder-support.ts';
 import { press } from './press.ts';
 import {
   booted,
@@ -259,14 +266,15 @@ async function focusAgainstStack(page: Page) {
 test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sticky header, location bar and tab strip (WCAG 2.4.11)', async ({
   page,
 }) => {
-  // The realm root's listing (replayed) scrolls at 320 × 568, and the stack covered its top
-  // 214 px (178 since issue 128's one-row header and two-row location bar). Sort and Kind took
-  // focus just under the stack's edge, where every engine counted them as in view and left them
-  // hidden. The List/Icons switch (one tab stop) comes first, going up.
+  // The realm root's listing (replayed) scrolls at 320 px, and the stack covered its top 214 px
+  // (178 since issue 128's one-row header and two-row location bar). Sort and Kind took focus just
+  // under the stack's edge, where every engine counted them as in view and left them hidden. The
+  // List/Icons switch (one tab stop) comes first, going up. 380 px tall: since issue 130 its rows
+  // are one line each, and the whole listing fits a 568 px screen, with nothing to scroll.
   const chain = await testChain('client-folders-list', 'The realm root lists its folders.');
   opened.push(chain);
   await fixtureAtRoot(chain);
-  await page.setViewportSize({ width: 320, height: 568 });
+  await page.setViewportSize({ width: 320, height: 380 });
   await chain.attach(page);
   await serveConfig(page);
   await serveDeployment(page, chain.deployment);
@@ -308,9 +316,11 @@ test('320 px: going back up by Shift+Tab, a control is scrolled clear of the sti
   const offBy = async () => Math.abs((await inset()) - (await focusAgainstStack(page)).stack);
   await expect.poll(offBy).toBeLessThanOrEqual(1);
 
-  // And the stack itself stays small (issue 128): at most a third of the 568 px screen, so most
+  // And the stack itself stays small (issue 128): at most a third of a 568 px screen, so most
   // of it is the page. 178 px in every engine since the header became one row and the location
   // bar two (header 49, location bar 85, tab strip 44); 214 before.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await frames(page);
   expect(
     (await stack(page)).bottom,
     'the sticky stack, at most a third of the screen',
@@ -962,4 +972,236 @@ test('320 and 390 px: the humanode library, a file and a poll never scroll sidew
   } finally {
     await chain.finish();
   }
+});
+
+/**
+ * Where a folder's parts are drawn at a phone's width (issue 130): the View buttons' and the
+ * toolbar's tops and middles, and each row's height, name, facts and "More" button.
+ */
+const folderLayout = (page: Page) =>
+  page.evaluate(() => {
+    const middle = (el: Element | null | undefined) => {
+      const b = el?.getBoundingClientRect();
+      return b && b.height > 0 ? b.top + b.height / 2 : Number.NaN;
+    };
+    const listing = document.querySelector('efs-files-listing');
+    const tools = [
+      'wa-button.efs-add',
+      'wa-button.efs-entries-sort-button',
+      'wa-button.efs-entries-filter-button',
+      'wa-radio-group.efs-entries-layout',
+    ].map((selector) => middle(listing?.querySelector(selector)));
+    const views = [...document.querySelectorAll('wa-radio.efs-data-view')].map((v) =>
+      Math.round(v.getBoundingClientRect().top),
+    );
+    const rows = [...(listing?.querySelectorAll('.efs-entries > li.efs-entry') ?? [])].map((li) => {
+      const box = li.getBoundingClientRect();
+      const more = li.querySelector('wa-button.efs-card-more')?.getBoundingClientRect();
+      return {
+        name: li.querySelector('.efs-entry-name')?.textContent?.trim() ?? '',
+        top: Math.round(box.top),
+        height: Math.round(box.height),
+        // The name and its facts on one line: their middles level.
+        oneLine:
+          Math.abs(
+            middle(li.querySelector('.efs-entry-name')) -
+              middle(li.querySelector('.efs-entry-meta')),
+          ) <= 6,
+        buttons: li.querySelectorAll('.efs-entry-actions > wa-button').length,
+        more: more
+          ? {
+              inside: more.top >= box.top - 0.5 && more.bottom <= box.bottom + 0.5,
+              width: Math.round(more.width),
+              height: Math.round(more.height),
+            }
+          : undefined,
+      };
+    });
+    return {
+      tools,
+      views,
+      viewsBottom: Math.max(
+        ...[...document.querySelectorAll('wa-radio.efs-data-view')].map(
+          (v) => v.getBoundingClientRect().bottom,
+        ),
+      ),
+      toolsTop: Math.min(
+        ...[...(listing?.querySelectorAll('.efs-listing-toolbar > *') ?? [])]
+          .map((el) => el.getBoundingClientRect())
+          .filter((b) => b.height > 0)
+          .map((b) => b.top),
+      ),
+      rows,
+      showRemovedSwitch: listing?.querySelectorAll('wa-switch.efs-show-removed').length ?? 0,
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      innerHeight,
+    };
+  });
+
+/**
+ * Issue 130: on a phone a folder's toolbar took four rows (the Views; Add and the sort; the
+ * filter and List or Icons; Show removed) and each entry two lines (its actions on a line of
+ * their own), so the first entry started at 56% of the screen (373 px of 664 in a folder of six,
+ * connected; 424 px of 568 at 320 px). Now the Views are one row and the toolbar one more (Show
+ * removed in the filter's menu), and each entry one line, its actions behind its "More" menu.
+ * The realm root connected as anvil #6, with its own a.txt and b.txt and the fixture's four files.
+ */
+test("phone: a folder's toolbar is one row under the View buttons, each entry one line with its actions in its More menu; desktop keeps its row buttons", async ({
+  page,
+}) => {
+  // client-a11y-select's opening, borrowed (replay only, as BOOTS above: finishing would check
+  // that whole case): a.txt and b.txt by anvil #6 at the root, then the root opened, connected.
+  const chain = await testChain('client-a11y-select', 'a.txt and b.txt by anvil #6 at the root.');
+  opened.push(chain);
+  await fileAtRoot(chain, 6, 'a.txt', 'a\n');
+  await fileAtRoot(chain, 6, 'b.txt', 'b\n');
+  await page.setViewportSize({ width: 390, height: 664 });
+  await openRoot(page, chain);
+  await expect(row(page, 'a.txt')).toBeVisible();
+  // Measured after this change, in every engine: the first entry at 301 px at all three widths
+  // (each row 43 px); 373 px at 390 and 424 at 320 before, in a folder of six. The bounds: the
+  // top half of a 390 × 664 or 412 × 732 screen, and 320 px of 568.
+  for (const [width, height, firstBelow] of [
+    [390, 664, 332],
+    [320, 568, 320],
+    [412, 732, 366],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(row(page, 'a.txt').locator('wa-button.efs-card-more')).toBeVisible();
+    await frames(page);
+    const at = await folderLayout(page);
+    expect(at.sideways, `${width} px: no sideways scroll`).toBeLessThanOrEqual(0);
+    // The Views on one row, and Add, the sort, the filter and List or Icons on one row under it.
+    expect(new Set(at.views).size, `${width} px: the View buttons on one row`).toBe(1);
+    expect(at.toolsTop, `${width} px: the toolbar under the View buttons`).toBeGreaterThanOrEqual(
+      at.viewsBottom - 0.5,
+    );
+    const [first, ...rest] = at.tools;
+    for (const [i, m] of rest.entries()) {
+      expect(
+        Math.abs(m - (first ?? Number.NaN)),
+        `${width} px: tool ${i + 1} beside Add`,
+      ).toBeLessThanOrEqual(4);
+    }
+    // Show removed is in the filter's menu, not a switch of its own on a third row.
+    expect(at.showRemovedSwitch, `${width} px: no Show removed switch`).toBe(0);
+    // Each entry one line: its name and facts level (the names here are short), no row buttons,
+    // one "More" button inside the row, at least 24 px a side (WCAG 2.5.8).
+    expect(at.rows.length).toBe(6);
+    for (const r of at.rows) {
+      expect(r.buttons, `${width} px ${r.name}: no row buttons`).toBe(0);
+      expect(r.oneLine, `${width} px ${r.name}: name and facts on one line`).toBe(true);
+      expect(r.more?.inside, `${width} px ${r.name}: its More inside the row`).toBe(true);
+      expect(
+        Math.min(r.more?.width ?? 0, r.more?.height ?? 0),
+        `${width} px ${r.name}: More, 24 px a side`,
+      ).toBeGreaterThanOrEqual(24);
+      expect(r.height, `${width} px ${r.name}: one line`).toBeLessThanOrEqual(48);
+    }
+    expect(at.rows[0]?.top, `${width} px: the first entry`).toBeLessThanOrEqual(firstBelow);
+  }
+
+  // By keyboard, at 320 px: the row's More menu holds what its buttons did, and Escape gives
+  // focus back to it.
+  await page.setViewportSize({ width: 320, height: 568 });
+  const more = row(page, 'a.txt').locator('wa-button.efs-card-more');
+  await expect(more).toContainText(/More for\W+a\.txt/);
+  await more.focus();
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  const menu = row(page, 'a.txt').locator('wa-dropdown.efs-card-menu');
+  await expect(menu.locator('wa-dropdown-item')).toHaveText(['Tag', 'Rename', 'Move', 'Remove']);
+  await expect(menu.locator('.efs-card-menu-who')).toHaveText('yours');
+  // Open, with focus on its first item, as a person sees it before pressing Escape.
+  await expect(menu.locator('wa-dropdown-item').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open');
+  await expect(more).toBeFocused();
+  // Someone else's entry: Tag, and adding its author to the view.
+  const theirs = row(page, 'readme.txt').locator('wa-dropdown.efs-card-menu');
+  await press(theirs.locator('wa-button.efs-card-more'));
+  await expect(theirs.locator('wa-dropdown-item.efs-card-tag')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Closed, focus back on its button (after the menu's closing animation), before the next.
+  await expect(theirs.locator('wa-button.efs-card-more')).toBeFocused();
+  // The filter's menu holds Show removed, as a checkbox, after the kinds.
+  const filter = entries(page).locator('wa-dropdown.efs-entries-filter');
+  await filter.locator('wa-button.efs-entries-filter-button').focus();
+  await expect(filter.locator('wa-button.efs-entries-filter-button')).toBeFocused();
+  await page.keyboard.press('Enter');
+  const removed = filter.locator('wa-dropdown-item.efs-filter-removed');
+  await expect(removed).toBeVisible();
+  await expect(removed).toHaveText('Show removed');
+  await expect(removed).toHaveAttribute('type', 'checkbox');
+  await expect(filter.locator('wa-dropdown-item').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(filter).not.toHaveAttribute('open');
+
+  // Desktop as it was: the row buttons, the sort's words, and the Show removed switch.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(row(page, 'a.txt').locator('wa-button.efs-entry-rename')).toBeVisible();
+  await expect(row(page, 'a.txt').locator('wa-button.efs-card-more')).toHaveCount(0);
+  await expect(entries(page).locator('wa-switch.efs-show-removed')).toBeVisible();
+  await expect(entries(page).locator('wa-dropdown-item.efs-filter-removed')).toHaveCount(0);
+  await expect(entries(page).locator('.efs-sort-current')).toBeVisible();
+  const wide = await folderLayout(page);
+  for (const r of wide.rows) expect(r.more, `1280 px ${r.name}: no More menu`).toBeUndefined();
+});
+
+test("phone: Show removed, from the filter's menu, lists the person's removed entries", async ({
+  page,
+}) => {
+  // client-folder-show-removed's opening, borrowed (replay only, as BOOTS above): outer/ by
+  // anvil #6 at the root, holding old.txt and inner/, both removed; the root, connected.
+  const chain = await testChain(
+    'client-folder-show-removed',
+    'outer/ by anvil #6 at the root, holding old.txt and inner/, both removed by anvil #6.',
+  );
+  opened.push(chain);
+  await chain.actAs?.(6, async ({ files, root, lens, writer, efs, save: done }) => {
+    const outer = (
+      (await done(
+        await files.planCreateFolder(efs, writer, { folder: root, name: 'outer', lens }),
+      )) as { created: import('@efs/sdk/files').FolderRef }
+    ).created;
+    await done(
+      await files.planCreateFile(efs, writer, {
+        folder: outer,
+        name: 'old.txt',
+        content: new TextEncoder().encode('old\n'),
+        lens,
+      }),
+    );
+    await done(await files.planCreateFolder(efs, writer, { folder: outer, name: 'inner', lens }));
+    await done(
+      await files.planRemoveEntries(efs, writer, {
+        entries: [
+          { folder: outer, name: 'old.txt' },
+          { folder: outer, name: 'inner' },
+        ],
+        lens,
+      }),
+    );
+    return { outer: outer.directory };
+  });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await openRoot(page, chain);
+  await expect(entries(page).locator('wa-switch.efs-show-removed')).toHaveCount(0);
+  const filter = entries(page).locator('wa-dropdown.efs-entries-filter');
+  await press(filter.locator('wa-button.efs-entries-filter-button'));
+  await press(filter.locator('wa-dropdown-item.efs-filter-removed'));
+  // Said only because the whole list was read (COMPLETE): outer/ is yours, and still here.
+  await expect(page.locator('efs-files-removed')).toContainText(
+    "You haven't removed anything here.",
+  );
+  // The menu says it is on, and choosing it again turns it off.
+  if (!(await filter.evaluate((d) => d.hasAttribute('open')))) {
+    await press(filter.locator('wa-button.efs-entries-filter-button'));
+  }
+  await expect(filter.locator('wa-dropdown-item.efs-filter-removed')).toHaveJSProperty(
+    'checked',
+    true,
+  );
+  await press(filter.locator('wa-dropdown-item.efs-filter-removed'));
+  await expect(page.locator('efs-files-removed')).toHaveCount(0);
 });
