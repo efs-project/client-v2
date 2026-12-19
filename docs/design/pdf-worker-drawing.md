@@ -575,7 +575,7 @@ Measured as in the 2026-12-18 harness, with today's dist against this build's:
 The evidence goes to `EFS/shots/2026-12-19-pdf-worker-131/`, outside the repo, with the files it
 used.
 
-1. **The wide dashed file** from the measurement (a single costly drawing operation): the app's
+1. **The acceptance file** from the measurement (a single costly drawing operation): the app's
    longest timer gap is under 100 ms in every run, on Chromium and Firefox, at both sizes. Today it
    is a median of 17–23 s on Chromium and 9–13 s on Firefox. Report the frame chain too. Opening
    Settings during the draw paints within the same bound.
@@ -606,7 +606,7 @@ used.
    | "Working" (both papers) | 48 | 81–84 | 71–72 | 44–45 |
 
    The liveness deadline never fires, as today.
-3. **WebKit, either way, never a white page that looks drawn.** For the wide dashed file, every
+3. **WebKit, either way, never a white page that looks drawn.** For the acceptance file, every
    run either draws the page correctly (the file's own final mark is on the canvas) or ends in the
    could-not-show line and "Save a copy". Report which, and the app's timer and frame gaps on
    either path (the probe saw at most 10 ms and about 200 ms). If pdf.js's own settings
