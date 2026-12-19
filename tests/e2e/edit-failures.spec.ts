@@ -211,6 +211,64 @@ test('"Continue to finish" pressed twice before the banner catches up resumes on
   }
 });
 
+test('two tabs press "Continue to finish" on one save together: part 2 is sent once, and the other tab is told it is busy', async ({
+  context,
+}) => {
+  const chain = await testChain(
+    'client-partial-continue-two-tabs',
+    'As "a part declined mid-save" in tab 1. Tab 2 opens connected and lists the same partial save with Continue. The next send is held, then Continue is pressed in both tabs at once: one tab owns the save and asks the wallet for part 2 (held open); the other answers BUSY (client issue 181) and says the save is busy elsewhere. Released: part 2 lands. Three wallet requests and two broadcasts in all.',
+  );
+  try {
+    const one = await context.newPage();
+    const two = await context.newPage();
+    await start(one, chain);
+    await editAndConnect(one, chain, LARGE);
+    const review = await openReview(one, chain);
+    chain.refuseSend(2);
+    await press(review.locator('wa-button.efs-review-send'));
+    chain.step('Tab 1: Send: part 1 approved and sent; part 2 declined (4001)');
+    await expect(save(one, 'declined')).toContainText(/You declined part .*2.* in your wallet/);
+    expect(sendRequests(chain)).toHaveLength(2);
+
+    // Tab 2 opens connected (this browser remembers tab 1's connection) and lists the save.
+    await start(two, chain);
+    const continueIn = (page: Page) => page.locator('efs-saves-banner wa-button.efs-save-continue');
+    await expect(continueIn(one)).toHaveCount(1);
+    await expect(continueIn(two)).toHaveCount(1);
+    chain.step('Tab 2: opens connected; its saves list the same partial save, with Continue');
+
+    const held = chain.holdNextSend();
+    await Promise.all([press(continueIn(one)), press(continueIn(two))]);
+    await held.reached;
+    chain.step('Continue in both tabs at once: one asks the wallet for part 2 (held open)');
+    // Exactly one wallet request for part 2, and exactly one tab says the save is busy.
+    expect(sendRequests(chain)).toHaveLength(3);
+    const busy = (page: Page) =>
+      page.locator('efs-saves-banner .efs-save', { hasText: 'This save is busy elsewhere' });
+    await expect
+      .poll(async () => (await busy(one).count()) + (await busy(two).count()), {
+        message: 'one tab is told the save is busy elsewhere',
+      })
+      .toBe(1);
+    chain.step('The other tab: BUSY, said as busy elsewhere; it asked the wallet nothing');
+
+    held.release();
+    chain.step('The wallet answers: part 2 lands');
+    await expect
+      .poll(
+        async () =>
+          (await save(one, 'confirming').count()) + (await save(two, 'confirming').count()),
+        { message: 'the tab that sent says Saved, confirming' },
+      )
+      .toBeGreaterThan(0);
+    await chain.idle(500);
+    expect(sendRequests(chain), 'part 2 was asked for once').toHaveLength(3);
+    if (CHAIN_MODE !== 'replay') expect(chain.broadcasts, 'each part once').toHaveLength(2);
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('the finishing part loses a race (PARTIAL + E_READSET_STALE): "changed", Review changes brings the edit back', async ({
   page,
 }) => {
