@@ -50,17 +50,17 @@
     "icons": "node tools/build/icons.ts --write"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.13.0",
-    "@biomejs/biome": "2.5.14",
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.11",
     "@efs/fixture": "file:vendor/efs-fixture-0.0.0-402e5fa.tgz",
     "@efs/sdk": "file:vendor/efs-sdk-0.0.0-402e5fa.tgz",
-    "@playwright/test": "1.63.0",
-    "@types/node": "24.13.6",
-    "acorn": "8.15.0",
-    "messageformat": "4.0.0",
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "acorn": "8.19.2",
+    "messageformat": "4.1.0",
     "typescript": "7.0.2",
-    "viem": "2.58.4",
-    "vite": "8.3.1",
-    "vitest": "5.0.2"
+    "viem": "2.58.13",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }
