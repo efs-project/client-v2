@@ -3,10 +3,11 @@
 // with its own PDF viewer never fetches them). Shipped unchanged from the pinned pdfjs-dist as
 // hashed assets (tools/build/frame-scripts.ts checks every byte against the package); they never
 // run here: pdf.html, sealed and opaque, imports them from Blobs it is handed
-// (docs/design/untrusted-previews.md).
+// (docs/design/untrusted-previews.md). pdf.js's legacy build (Babel and core-js polyfills), not its
+// standard one, which runs only from Chrome 145, Firefox 144 and Safari 26.2 (issue 164).
 
-import libUrl from 'pdfjs-dist/build/pdf.min.mjs?url';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import libUrl from 'pdfjs-dist/legacy/build/pdf.min.mjs?url';
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { PdfjsSources } from './pdf-model.ts';
 
 let loading: Promise<PdfjsSources> | undefined;

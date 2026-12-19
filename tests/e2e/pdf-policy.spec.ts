@@ -351,14 +351,14 @@ async function watchPolicies(page: Page): Promise<void> {
 }
 
 /**
- * Hands the framed page pdf.js (the worker with `workerTail` appended, a test's own copy) and
- * ONE_PAGE, as pdf-view.ts does; resolves with the worker the page starts (Playwright's handle)
- * once the page says its first page is drawn.
+ * Hands the framed page pdf.js (the worker with `workerTail` appended and the library with
+ * `libTail`, a test's own copies) and ONE_PAGE, as pdf-view.ts does; resolves with the worker the
+ * page starts (Playwright's handle) once the page says its first page is drawn.
  */
-async function handOff(page: Page, workerTail = ''): Promise<Worker> {
+async function handOff(page: Page, workerTail = '', libTail = ''): Promise<Worker> {
   const started = page.waitForEvent('worker');
   await page.evaluate(
-    async ({ lib, worker, pdf, workerTail }) => {
+    async ({ lib, worker, pdf, workerTail, libTail }) => {
       const said: unknown[] = [];
       Object.defineProperty(window, '__pdfSaid', { value: said });
       const el = document.getElementById('sealed-pdf') as HTMLIFrameElement;
@@ -370,7 +370,7 @@ async function handOff(page: Page, workerTail = ''): Promise<Worker> {
       el.contentWindow?.postMessage(
         {
           type: 'efs-pdf',
-          lib: new Blob([await text(lib)], { type: 'text/javascript' }),
+          lib: new Blob([await text(lib), libTail], { type: 'text/javascript' }),
           worker: new Blob([await text(worker), workerTail], { type: 'text/javascript' }),
           bytes,
           label: 'PDF pages',
@@ -379,7 +379,7 @@ async function handOff(page: Page, workerTail = ''): Promise<Worker> {
         [bytes],
       );
     },
-    { lib: LIB, worker: WORKER, pdf: ONE_PAGE, workerTail },
+    { lib: LIB, worker: WORKER, pdf: ONE_PAGE, workerTail, libTail },
   );
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __pdfSaid: unknown[] }).__pdfSaid))
@@ -626,4 +626,96 @@ test('the same worker in a copy of the page with no policy makes each request: t
   expect(hits.sort()).toEqual(
     [`${OUTSIDE}classic.js`, `${OUTSIDE}fetch`, `${OUTSIDE}module.mjs`].sort(),
   );
+});
+
+/**
+ * Appended to the test's own copies of pdf.js's library and worker (never the app's), so it runs
+ * as the page's own module code in each realm, as code inside pdf.js would: a string turned into
+ * code by Function(), new Function() and eval(), each outcome, and each policy violation reported,
+ * in globalThis.__efsEval.
+ */
+const TRY_EVAL = `
+;(() => {
+  const violations = [];
+  globalThis.addEventListener?.('securitypolicyviolation', (e) =>
+    violations.push(e.effectiveDirective + ' ' + e.blockedURI),
+  );
+  const outcome = (run) => {
+    try {
+      return String(run());
+    } catch (e) {
+      return e.name;
+    }
+  };
+  globalThis.__efsEval = {
+    Function: outcome(() => Function('return 1')()),
+    newFunction: outcome(() => new Function('return 1')()),
+    eval: outcome(() => eval('1')),
+    violations,
+  };
+})();
+`;
+
+type EvalTried = { Function: string; newFunction: string; eval: string; violations: string[] };
+/** A frame or a worker: what both can do here. */
+type Realm = { evaluate<R>(fn: () => R): Promise<R> };
+const evalTried = (realm: Realm) =>
+  realm.evaluate(() => (globalThis as unknown as { __efsEval: EvalTried }).__efsEval);
+const REFUSED = { Function: 'EvalError', newFunction: 'EvalError', eval: 'EvalError' };
+
+/**
+ * In the page and inside its worker, each string-eval form refused (EvalError), each refusal
+ * reported as `directive` where the engine reports it: Chromium and Firefox report all three in
+ * both realms; WebKit throws the same EvalError and reports fewer (none in a worker, none under
+ * script-src alone), so its count is not pinned.
+ */
+async function expectRefused(page: Page, f: Frame, worker: Worker, directive: string) {
+  // A violation is reported in a task of its own.
+  await page.waitForTimeout(300);
+  const engine = test.info().project.name;
+  for (const [realm, tried] of [
+    ['page', await evalTried(f)],
+    ['worker', await evalTried(worker)],
+  ] as const) {
+    const { violations, ...outcomes } = tried;
+    expect(outcomes, realm).toEqual(REFUSED);
+    for (const v of violations) expect(v, realm).toBe(directive);
+    if (engine !== 'webkit') expect(violations, realm).toHaveLength(3);
+  }
+}
+
+test("a string turned into code is refused in the page and inside its worker, by the page's own policy: Function(), new Function(), eval()", async ({
+  page,
+}) => {
+  const f = await sealedPdfPage(page);
+  const worker = await handOff(page, TRY_EVAL, TRY_EVAL);
+  // Trusted Types refuse it first: a string to code is one of their sinks, with no default policy.
+  await expectRefused(page, f, worker, 'require-trusted-types-for trusted-types-sink');
+  expect(await f.evaluate(() => self.origin)).toBe('null');
+});
+
+test("with Trusted Types taken out of a copy of the policy, script-src alone (no 'unsafe-eval') refuses it, in the page and its worker", async ({
+  page,
+}) => {
+  const f = await sealedPdfPage(page, (policy) => {
+    const edited = policy.replace(
+      "; require-trusted-types-for 'script'; trusted-types efs-pdf-worker",
+      '',
+    );
+    if (edited === policy) throw new Error('Trusted Types not found in the policy');
+    return edited;
+  });
+  const worker = await handOff(page, TRY_EVAL, TRY_EVAL);
+  await expectRefused(page, f, worker, 'script-src eval');
+});
+
+test('the same, in a copy of the page with no policy, runs each: the refusals above are the policy', async ({
+  page,
+}) => {
+  await sealedPdfPage(page, () => null);
+  const worker = await handOff(page, TRY_EVAL, TRY_EVAL);
+  const f = page.frames().find((x) => x.url().endsWith('/pdf.html')) as Frame;
+  for (const tried of [await evalTried(f), await evalTried(worker)]) {
+    expect(tried).toEqual({ Function: '1', newFunction: '1', eval: '1', violations: [] });
+  }
 });

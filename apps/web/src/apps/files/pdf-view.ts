@@ -5,8 +5,8 @@
 //
 // - The frame is pdf.html, sandboxed with scripts alone, from pdfPlace (the page's own address, or
 //   the configured player origin). The app hands it pdf.js and the verified bytes once, when the
-//   frame it made says it is ready, and takes back only the page count, "failed" and a link's
-//   address.
+//   frame it made says it is ready, and takes back only "working" (its pdf.js worker answered),
+//   the page count, "failed" and a link's address.
 // - A link's address (issue 127) is taken only from a frame this view made and handed its file,
 //   and only as pdfLinkAddress allows (https:). Nothing opens by itself: the address is shown,
 //   whole, isolated and balanced, in a dialog, and opens in a new tab with no opener and no
@@ -14,8 +14,9 @@
 //   a time, and never over another dialog or drawer: a request meanwhile is dropped.
 // - pdf.js is fetched (pdf-sources.ts, imported here lazily) only when a frame asks for it.
 // - Anything that keeps it from drawing (no place in the page policy, pdf.js not loaded, a file
-//   pdf.js can't parse, a frame that never says ready) shows the Preview's could-not-show line instead;
-//   "Save a copy" stays below either way.
+//   pdf.js can't parse, a frame that never says ready, a worker that never answers after the
+//   hand-off: PDF_ANSWER_MS of the page being visible) shows the Preview's could-not-show line instead; "Save a copy" stays
+//   below either way.
 
 import type { OwnerScope } from '../../platform/scope.ts';
 import { state } from '../../state/signals.ts';
@@ -26,6 +27,9 @@ import { modalShowing } from '../../ui/modal.ts';
 import { freeParts, visible } from '../../ui/visible-text.ts';
 import type { PlayerPlace } from './game-model.ts';
 import {
+  type AnswerDeadline,
+  answerDeadline,
+  isPdfAnswer,
   isPdfFailed,
   isPdfReady,
   PDF_SANDBOX,
@@ -65,6 +69,11 @@ export class PdfFrameView {
   #handed = new WeakSet<object>();
   /** Frame windows that said ready. */
   #ready = new WeakSet<object>();
+  /**
+   * Each handed frame's deadline for its worker's first answer (PDF_ANSWER_MS, visible time only),
+   * cancelled with its timer and visibility listener when the frame goes (#drop).
+   */
+  #answers = new Map<HTMLIFrameElement, AnswerDeadline>();
   /** The frames on screen now. */
   #frames = new Set<HTMLIFrameElement>();
   #scope: OwnerScope | undefined;
@@ -73,11 +82,16 @@ export class PdfFrameView {
   start(scope: OwnerScope): void {
     this.#scope = scope;
     addEventListener('message', (event) => this.#onMessage(event), { signal: scope.signal });
-    scope.defer(() => this.#frames.clear());
+    scope.defer(() => {
+      for (const frame of [...this.#frames]) this.#drop(frame);
+    });
   }
 
   /** Another read (of this file or another): a file that couldn't be drawn may be tried again. */
   reset(): void {
+    // Frames already gone stop waiting; one still shown (the same file read again) keeps its
+    // deadline, so a frame whose worker never answers is still found out.
+    this.#prune();
     this.#failed.set(undefined);
     this.#count.set(undefined);
     this.#link.set(undefined);
@@ -85,6 +99,18 @@ export class PdfFrameView {
 
   #fail(key: string): void {
     this.#failed.set(key);
+  }
+
+  /** A frame that is gone: no longer followed, and its deadline (timer, listener) cancelled. */
+  #drop(frame: HTMLIFrameElement): void {
+    this.#frames.delete(frame);
+    this.#answers.get(frame)?.cancel();
+    this.#answers.delete(frame);
+  }
+
+  /** Drops every frame no longer in the document. */
+  #prune(): void {
+    for (const known of [...this.#frames]) if (!known.isConnected) this.#drop(known);
   }
 
   /** From a frame this view made, and nothing else (an opaque origin, its own window). */
@@ -95,6 +121,7 @@ export class PdfFrameView {
       if (!win || win !== event.source) continue;
       const payload = this.#payloads.get(frame);
       if (!payload) return;
+      if (isPdfAnswer(event.data)) this.#answers.get(frame)?.answered();
       const address = pdfLinkAddress(event.data);
       if (address !== undefined) {
         // Only from a frame that has its file: before that it holds no link.
@@ -142,10 +169,25 @@ export class PdfFrameView {
     );
     // An opaque origin can only be posted to with '*'; the window is the frame this view made.
     win.postMessage(message, '*', transfer);
+    // From here its worker must answer at all within PDF_ANSWER_MS of the page being visible
+    // (issue 164): a frame that is gone, replaced or answered by then, or a view whose scope
+    // ended, is left alone. One deadline per frame: a frame loaded afresh replaces its last.
+    this.#answers.get(frame)?.cancel();
+    this.#answers.set(
+      frame,
+      answerDeadline(() => {
+        this.#answers.delete(frame);
+        if (this.#scope?.signal.aborted || !this.#frames.has(frame)) return;
+        if (frame.contentWindow !== win || !frame.isConnected) return this.#drop(frame);
+        this.#fail(payload.key);
+      }),
+    );
   }
 
   #frameRef(frame: Element | undefined, payload: Payload): void {
-    for (const known of this.#frames) if (!known.isConnected) this.#frames.delete(known);
+    this.#prune();
+    // Let go of (undefined): the frame may be leaving with this render; once it has, drop it.
+    if (frame === undefined) queueMicrotask(() => this.#prune());
     if (!(frame instanceof HTMLIFrameElement) || this.#frames.has(frame)) return;
     this.#payloads.set(frame, payload);
     this.#frames.add(frame);

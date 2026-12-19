@@ -1,16 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { checkFrameScripts } from './frame-scripts.ts';
+import { checkFrameScripts, FRAME_SCRIPTS, packageDir, stringEvalErrors } from './frame-scripts.ts';
 
 const LIB = 'assets/pdf.min-abc123.mjs';
 const WORKER = 'assets/pdf.worker.min-def456.mjs';
+// Each with core-js's one known global fallback, as the legacy files have it.
+const CORE_JS = 'var g=globalThis||Function("return this")();';
 const bytes: Record<string, Buffer> = {
-  [LIB]: Buffer.from('export const lib = 1;'),
-  [WORKER]: Buffer.from('export const worker = 2;'),
+  [LIB]: Buffer.from(`${CORE_JS}export const lib = 1;`),
+  [WORKER]: Buffer.from(`${CORE_JS}export const worker = 2;`),
 };
 const source = (_pkg: string, file: string) =>
-  file.endsWith('worker.min.mjs')
-    ? Buffer.from('export const worker = 2;')
-    : Buffer.from('export const lib = 1;');
+  file.endsWith('worker.min.mjs') ? (bytes[WORKER] as Buffer) : (bytes[LIB] as Buffer);
 const check = (files: string[], read = (f: string) => bytes[f] ?? Buffer.from('')) =>
   checkFrameScripts(files, read, source);
 
@@ -18,18 +19,61 @@ it("accounts for pdf.js's two files, byte for byte against the package", () => {
   expect(check(['index.html', LIB, WORKER, 'assets/x.js'])).toEqual([]);
 });
 
-it('fails an unknown .mjs, a missing or doubled file, changed bytes, or an eval path', () => {
+it('fails an unknown .mjs, a missing or doubled file, changed bytes, or one more string-eval form', () => {
   expect(check([LIB, WORKER, 'assets/other.mjs'])).toHaveLength(1);
   expect(check([LIB])).toHaveLength(1);
   expect(check([LIB, WORKER, 'assets/pdf.min-zzz.mjs'])).not.toEqual([]);
   expect(
     check([LIB, WORKER], (f) => (f === LIB ? Buffer.from('changed') : (bytes[f] as Buffer))),
   ).not.toEqual([]);
-  const evil = (code: string) => (f: string) =>
-    f === LIB ? Buffer.from(code) : (bytes[f] as Buffer);
+  // The package itself grows one (the bytes still match it): the tripwire, not the byte check.
+  const grown = (code: string) => (f: string) =>
+    f === LIB ? Buffer.from(`${bytes[LIB]}${code}`) : (bytes[f] as Buffer);
   const sourceOf = (code: string) => (_p: string, file: string) =>
-    file.endsWith('worker.min.mjs') ? (bytes[WORKER] as Buffer) : Buffer.from(code);
-  for (const code of ['eval("1")', 'x = new Function ("a")']) {
-    expect(checkFrameScripts([LIB, WORKER], evil(code), sourceOf(code))).not.toEqual([]);
+    file.endsWith('worker.min.mjs')
+      ? (bytes[WORKER] as Buffer)
+      : Buffer.from(`${bytes[LIB]}${code}`);
+  for (const code of [
+    'eval("1")',
+    'x = new Function ("a")',
+    'Function("return 2")()',
+    'globalThis["eval"]("1")',
+    "self['Function']('a')",
+    '(()=>{}).constructor("return 1")',
+    'Object.getPrototypeOf(async function(){}).AsyncFunction',
+    'setTimeout("alert(1)", 0)',
+    'execScript("1")',
+  ]) {
+    const errors = checkFrameScripts([LIB, WORKER], grown(code), sourceOf(code));
+    expect(errors.length, code).toBeGreaterThan(0);
+    for (const error of errors)
+      expect(error, code).toMatch(/^assets\/pdf\.min-abc123\.mjs: \d+ of .+ \(string to code\)/);
+  }
+});
+
+it('allows exactly the known count of each form: one more fails, one fewer fails', () => {
+  const known = { 'Function(': 1 } as const;
+  expect(stringEvalErrors('Function("return this")()', known)).toEqual([]);
+  expect(stringEvalErrors('Function("return this")();Function("x")', known)).toEqual([
+    '2 of Function( (string to code), where 1 are known',
+  ]);
+  expect(stringEvalErrors('nothing here', known)).toEqual([
+    '0 of Function( (string to code), where 1 are known',
+  ]);
+  // Not string to code: a PDF's /Function key, a shading's name, typeof checks.
+  expect(
+    stringEvalErrors(
+      'd.getRaw("Function");new FunctionBasedShading();typeof f=="function";evaluate(x)',
+    ),
+  ).toEqual([]);
+});
+
+it("the shipped pdf.js files (pdf.js's legacy build) hold exactly core-js's one known fallback each", () => {
+  for (const script of FRAME_SCRIPTS) {
+    expect(script.file).toMatch(/^legacy\/build\//);
+    const text = readFileSync(`${packageDir(script.package)}${script.file}`, 'utf8');
+    expect(stringEvalErrors(text, script.stringEval), script.file).toEqual([]);
+    expect(text.match(/\bFunction\s*\(/g), script.file).toEqual(['Function(']);
+    expect(text).toContain('Function("return this")()');
   }
 });

@@ -1,7 +1,7 @@
 // The dev server's copy of the frame scripts (pdf.js's two files, tools/build/frame-scripts.ts):
 // their exact package bytes, as the build ships them.
 //
-// Why: the app imports their URLs (`pdfjs-dist/build/pdf.min.mjs?url`, apps/files/pdf-sources.ts),
+// Why: the app imports their URLs (`pdfjs-dist/legacy/build/pdf.min.mjs?url`, apps/files/pdf-sources.ts),
 // and on `vite serve` such a URL is `/@fs/<absolute path>`, which Vite answers TRANSFORMED, as a
 // module for the app's own page: 2,477,425 bytes for pdf.min.mjs's 474,284, starting with an import
 // of `/@vite/client`. The sealed PDF page (apps/web/public/pdf.html) has no network, so that

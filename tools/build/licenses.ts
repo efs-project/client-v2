@@ -32,10 +32,78 @@ const ASSET_PACKAGES = [
     name: 'pdfjs-dist',
     license: 'Apache-2.0',
     ships:
-      'build/pdf.min.mjs and build/pdf.worker.min.mjs, unchanged, as assets/*.mjs, run only in the sealed PDF page (tools/build/frame-scripts.ts)',
+      'legacy/build/pdf.min.mjs and legacy/build/pdf.worker.min.mjs, unchanged, as assets/*.mjs, run only in the sealed PDF page (tools/build/frame-scripts.ts); they embed core-js (below)',
     from: 'web',
   },
 ] as const;
+
+/**
+ * Code another package's shipped files carry inside them, not installed as a package of its own,
+ * so neither provenance nor ASSET_PACKAGES finds its license: pdf.js's legacy build bundles the
+ * core-js polyfills it uses. Each is found in the shipped files by `marker` (its own copyright
+ * line, which core-js writes into its shared store) and `version`; the build fails if a shipped
+ * file carries a core-js with another version or copyright, or if it is declared and not shipped.
+ */
+const EMBEDDED = [
+  {
+    name: 'core-js',
+    version: '3.51.0',
+    license: 'MIT',
+    in: 'pdfjs-dist',
+    files: /^assets\/pdf\.(?:worker\.)?min-[\w-]+\.mjs$/,
+    marker:
+      'copyright:"© 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved."',
+    // https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE
+    text: `Copyright (c) 2013–2025 Denis Pushkarev (zloirock.ru)
+Copyright (c) 2025–2026 CoreJS Company (core-js.io)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.`,
+  },
+] as const;
+
+/**
+ * Each EMBEDDED package is in the shipped files it is declared for, at its declared version and
+ * copyright, and no shipped file carries a core-js that isn't declared.
+ */
+export function checkEmbedded(files: readonly string[], read: (file: string) => string): string[] {
+  const errors: string[] = [];
+  for (const file of files) {
+    const text = read(file);
+    if (!text.includes('__core-js_shared__')) continue;
+    const declared = EMBEDDED.find((e) => e.name === 'core-js' && e.files.test(file));
+    const versions = [...text.matchAll(/version:"([^"]+)",mode:/g)].map((m) => m[1]);
+    if (!declared) errors.push(`${file}: carries core-js, which is not declared in EMBEDDED`);
+    else if (
+      versions.length === 0 ||
+      versions.some((v) => v !== declared.version) ||
+      !text.includes(declared.marker)
+    )
+      errors.push(
+        `${file}: carries core-js ${versions.join(', ') || '(no version)'}, not ${declared.version} with its declared copyright; review EMBEDDED`,
+      );
+  }
+  for (const embedded of EMBEDDED) {
+    if (!files.some((f) => embedded.files.test(f) && read(f).includes(embedded.marker)))
+      errors.push(`${embedded.name}: declared in EMBEDDED but not shipped`);
+  }
+  return errors;
+}
 
 /**
  * EFS's own marks shipped as files: not third-party, but declared so every shipped image has a
@@ -154,6 +222,19 @@ export function writeLicenses(): string[] {
       `${asset.name}@${meta.version} (${meta.license}) - assets: ${asset.ships}`,
       '',
       file ? readFileSync(`${dir}${file}`, 'utf8').trim() : '(license text missing)',
+    );
+  }
+  const scripts = shippedFiles(DIST).filter((f) => /\.m?js$/.test(f));
+  errors.push(...checkEmbedded(scripts, (f) => readFileSync(`${DIST}${f}`, 'utf8')));
+  for (const embedded of EMBEDDED) {
+    if (!ALLOWED.has(embedded.license))
+      errors.push(`${embedded.name}: license ${embedded.license} is not on the allowlist`);
+    sections.push(
+      '',
+      '-'.repeat(72),
+      `${embedded.name}@${embedded.version} (${embedded.license}) - bundled inside ${embedded.in}'s shipped files`,
+      '',
+      embedded.text,
     );
   }
   writeFileSync(`${DIST}THIRD_PARTY_LICENSES.txt`, `${sections.join('\n')}\n`);

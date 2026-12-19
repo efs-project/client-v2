@@ -13,8 +13,11 @@
 //   configured player origin, or the page's own address when none is configured. The page's
 //   frame-src names exactly that one source (tools/serve/player-frame.ts).
 // - The verified bytes, and pdf.js itself, go in by one postMessage, once per frame window; the
-//   app takes back only "ready", the page count, "failed" and a link's address, only from the frame
-//   it made.
+//   app takes back only "ready", "working", the page count, "failed" and a link's address, only from
+//   the frame it made.
+// - A frame whose pdf.js worker never answers at all after the hand-off is taken as failed after
+//   PDF_ANSWER_MS of the page being visible (issue 164); a file that takes long to read or draw
+//   never is, nor one whose page was hidden (another app in front) while it waited.
 // - A link in the PDF to an https: address reaches the app as that address alone (issue 127). The
 //   app never follows it by itself: it shows the address and opens it apart, in a new tab with no
 //   opener and no referrer, only when the reader presses Open (pdf-view.ts).
@@ -56,6 +59,125 @@ export function isPdfReady(data: unknown): boolean {
 /** pdf.html couldn't load pdf.js or parse the file: the Preview falls back to its line. */
 export function isPdfFailed(data: unknown): boolean {
   return says(data, 'efs-pdf-failed');
+}
+
+/**
+ * How long after the hand-off, counting only time the page is visible (answerDeadline), the frame
+ * has to show its pdf.js worker answered at all (its `efs-pdf-working`, or anything later), before
+ * the Preview takes it as not working and shows its could-not-show line (issue 164: Chrome 122 to 127 and Firefox 131 to 133 ran pdf.js 6.5's
+ * standard build to a worker that never answered, and the frame stayed blank for good).
+ *
+ * Why 10 s. The first answer is pdf.js's reply to the document request, sent as the worker takes
+ * it, before the file is read: what it waits for is the worker's and the library's start (two
+ * scripts of 1.3 MB and 0.5 MB to compile) and one message each way, none of which grows with the
+ * file. Measured 2026-12-18 from the hand-off to that answer, the built frame, five runs each: 44
+ * to 56 ms (Chromium, Firefox, WebKit, a desktop) and 83 to 90 ms with Chromium's CPU slowed 4
+ * times, for a 30-page PDF and for a 19 MB file alike. 10 s is over 100 times that: a phone many
+ * times slower still answers well inside it, and a reader whose frame is dead waits 10 s for the
+ * line and "Save a copy", not for ever. Not a limit on the PDF: once the worker has answered,
+ * reading and drawing have no deadline.
+ */
+export const PDF_ANSWER_MS = 10_000;
+
+/**
+ * pdf.html's frame has shown its worker answered, or is past waiting on it: "working" (the
+ * worker's first answer), or anything it says after (the page count, "drawn", "failed", a link),
+ * which an older pdf.html, with no "working" of its own, says too.
+ */
+export function isPdfAnswer(data: unknown): boolean {
+  return [
+    'efs-pdf-working',
+    'efs-pdf-pages',
+    'efs-pdf-drawn',
+    'efs-pdf-failed',
+    'efs-pdf-link',
+  ].some((type) => says(data, type));
+}
+
+/** What answerDeadline needs of the platform's timers (globalThis's, unless a test's). */
+export interface Timers {
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(id: unknown): void;
+}
+
+/** What answerDeadline needs to know of the page's visibility (the document's, unless a test's). */
+export interface Visibility {
+  /** The page is hidden now (another tab or app in front, a locked screen). */
+  hidden(): boolean;
+  /** Calls `changed` at each change of visibility, until the function it returns is called. */
+  watch(changed: () => void): () => void;
+}
+
+/** The document's visibility (Page Visibility: `visibilityState`, `visibilitychange`). */
+export const documentVisibility: Visibility = {
+  hidden: () => document.visibilityState === 'hidden',
+  watch(changed) {
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  },
+};
+
+/** A frame's deadline for its worker's first answer (answerDeadline). */
+export interface AnswerDeadline {
+  /** The worker answered: never late, from now on. */
+  answered(): void;
+  /** The frame is gone, replaced or no longer wanted: never late, from now on. */
+  cancel(): void;
+}
+
+/**
+ * The deadline for a frame's first answer: `late` runs once, after `ms` of the page being visible
+ * with no `answered()` or `cancel()`. Either of those ends it for good: a later answer or a long
+ * silence after one changes nothing.
+ *
+ * Only visible time counts. A reader who opens a PDF and goes to another app comes back to a page
+ * whose worker may have been suspended the whole time, and the could-not-show line has no retry:
+ * so if the page is hidden when the deadline is made, when it comes due, or at any time while it
+ * runs, it waits for the page to be visible again and then gives a fresh full `ms` (a browser may
+ * also hold a hidden page's timers and run them late, just after it is shown again). Nothing is
+ * left behind once it is answered, cancelled or late: no timer, no listener.
+ */
+export function answerDeadline(
+  late: () => void,
+  ms: number = PDF_ANSWER_MS,
+  timers: Timers = globalThis as unknown as Timers,
+  visibility: Visibility = documentVisibility,
+): AnswerDeadline {
+  let done = false;
+  let id: unknown;
+  let unwatch: (() => void) | undefined;
+  const clear = () => {
+    if (id !== undefined) timers.clearTimeout(id);
+    id = undefined;
+    unwatch?.();
+    unwatch = undefined;
+  };
+  const stop = () => {
+    done = true;
+    clear();
+  };
+  // A full window from now if the page is visible; else none until it is.
+  const arm = () => {
+    clear();
+    if (done) return;
+    if (visibility.hidden()) {
+      unwatch = visibility.watch(() => {
+        if (!visibility.hidden()) arm();
+      });
+      return;
+    }
+    id = timers.setTimeout(() => {
+      id = undefined;
+      if (visibility.hidden()) return arm();
+      stop();
+      late();
+    }, ms);
+    unwatch = visibility.watch(() => {
+      if (visibility.hidden()) arm();
+    });
+  };
+  arm();
+  return { answered: stop, cancel: stop };
 }
 
 /**
