@@ -10,9 +10,10 @@
 // shared path board/).
 //
 // Needs a chain. Replay needs this spec's transcripts, which the lead records
-// (`pnpm transcripts:record`); until they exist, replay skips it and EFS_CHAIN=live runs it.
+// (`pnpm transcripts:record`); one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded), and EFS_CHAIN=live runs it.
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -28,15 +29,9 @@ import {
   serveDeployment,
 } from './support.ts';
 
-const CASES = ['client-lens-editor', 'client-lens-add-from-row', 'client-lens-narrow'];
-
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
   'the live chain runs in Chromium only',
-);
-test.skip(
-  CHAIN_MODE === 'replay' && !CASES.every((c) => existsSync(`tests/e2e/transcripts/${c}.json`)),
-  'not recorded yet: EFS_CHAIN=live runs it; the lead records its transcripts',
 );
 
 /** anvil #5 and #6 (the test wallet's account, outside the default Lens). */
@@ -541,14 +536,12 @@ const savedLens = (page: Page) =>
       }),
   );
 
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 const YOU_ROW = 'client-lens-you-row';
 
 test('connected: you are row 1 of the view, fixed, with your address to copy; signed out, no You row; the saved list is only displayed', async ({
   page,
   browserName,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(YOU_ROW), 'not recorded yet: live only');
   const chain = await testChain(
     YOU_ROW,
     "The fixture's seed; the realm root as a guest, then connected as anvil #6, with a saved view of #6 itself, then two other accounts.",

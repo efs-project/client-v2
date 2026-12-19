@@ -9,9 +9,9 @@
 //
 // The poll contracts are deployed and anvil #6 let in at TEST_SCOPE from Node (chain.testPollGate),
 // marked, so the replay carries it. Its transcript (client-start-poll) is recorded by the lead
-// with `pnpm transcripts:record`; until it exists, replay skips this file.
+// with `pnpm transcripts:record`; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { type Locator, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
@@ -47,10 +47,6 @@ test.fixme(
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
   'the live chain runs in Chromium only',
-);
-test.skip(
-  CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${CASE}.json`),
-  `replay needs tests/e2e/transcripts/${CASE}.json (pnpm transcripts:record)`,
 );
 
 /** The test network on a local RPC (as `pnpm dev` serves it), with the TEST-gate poll contracts. */

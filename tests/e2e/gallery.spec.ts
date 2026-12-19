@@ -6,14 +6,13 @@
 // tile is the row's own link, so it opens the Preview. No tile fetches beyond the local app and
 // chain. Anvil #0 (the
 // default Lens) puts dot.png (a 1×1 PNG), mark.svg, card.md and card.svg at the shared root and makes /pics/inner/ (a folder with only a folder in it); the fixture seed's text
-// files are there too. The test wallet is anvil #6. Live (the e2e-live-chain job) and, once its
-// transcript is recorded (the lead records), replay.
+// files are there too. The test wallet is anvil #6. Live (the e2e-live-chain job) and replay
+// (the lead records its transcripts; chain.ts requireRecorded).
 //
 // Replay-safe by shape: every act runs first, in the same order in every mode, and nothing it reads
 // from Node is used afterwards; the page is at rest (chain.idle) before it navigates.
 
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AxeBuilder } from '@axe-core/playwright';
@@ -40,7 +39,6 @@ import {
 } from './support.ts';
 
 const NAME = 'client-gallery';
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 test.skip(
@@ -82,7 +80,6 @@ const drawn = (page: Page, name: string) =>
 test('The Media View is a gallery: image entries show their picture (PNG from blob:, SVG from data: in an <img>), others their icon, a tile opens the Preview; the Files View, list or icons, draws and reads no picture', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(NAME), 'not recorded yet: live only');
   const chain = await testChain(
     NAME,
     'anvil #0 puts dot.png and mark.svg at the shared root and makes /pics/inner/.',
@@ -264,7 +261,6 @@ const pictureName = (i: number) => `p${String(i).padStart(2, '0')}.png`;
 test("Tiles through gateways: a Files visit (list or icons) asks the gateway for nothing; in the Media View 15 ipfs:// pictures load through the reader's own gateway, once each; a publisher's https picture is never fetched, even with publisher addresses on; pictures off fetches nothing", async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(GATEWAY_NAME), 'not recorded yet: live only');
   let stub: Server | undefined;
   const chain = await testChain(
     GATEWAY_NAME,
@@ -415,7 +411,6 @@ const pic = (tag: string) => Buffer.concat([Buffer.from(DOT_PNG, 'base64'), Buff
 test("Media tiles fall back to the type's icon, quietly: a gateway that never answers, wrong bytes or a 504 leave the icon, no error text, no broken image, the same box; one attempt per visit, tried again on the next", async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(FALLBACK_NAME), 'not recorded yet: live only');
   let stub: Server | undefined;
   const held: ServerResponse[] = [];
   const chain = await testChain(

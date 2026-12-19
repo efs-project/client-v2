@@ -5,13 +5,13 @@
 // Alice when Bob releases his. Alice links hers into /ethereum/notes/ after hiding /ethereum/ at
 // the root: the save's automatic marks are the writer's, never a pin, never a second mark, never
 // over her hide. Carol (#4) has written nothing. The folders open from the root (`#/`) in the page.
-// Live (the e2e-live-chain job) and, once its transcript is recorded (the lead records), replay.
+// Live (the e2e-live-chain job) and replay (the lead records its transcript; chain.ts
+// requireRecorded).
 //
 // Replay-safe by shape: every act runs in the same order in every mode (replay serves each as its
 // recorded mark and never runs the callback), one at a time, and what an act reads from Node is
 // used only inside later acts' callbacks, never by the test body.
 
-import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, testChain } from './chain.ts';
 import { expect, preview } from './edit-support.ts';
@@ -19,7 +19,6 @@ import { fixtureAtRoot, OPEN, openRoot, row } from './folder-support.ts';
 import { press } from './press.ts';
 
 const NAME = 'client-shared-folders-alice-bob';
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -35,7 +34,6 @@ const ETH_NOTES = { kind: 'path' as const, words: ['ethereum', 'notes'] };
 test("Alice and Bob at /efs/notes/hello.txt: one place, each their own entry; the Lens picks and falls back on release; a save's marks are the writer's, never a pin, never doubled, never over a hide; the folders open from #/", async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(NAME), 'not recorded yet: live only');
   const chain = await testChain(
     NAME,
     'Alice (#6) hides /ethereum/, saves /efs/notes/hello.txt and links it into /ethereum/notes/; Bob (#5) saves his own /efs/notes/hello.txt, later removes it; Carol (#4) reads.',

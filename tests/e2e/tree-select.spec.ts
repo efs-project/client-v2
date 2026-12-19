@@ -8,7 +8,6 @@
 // The humanode demo seed: humanode/ holds four marked sub-paths (start-here, themes, front-pages,
 // getting-started, in the test seed).
 
-import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
@@ -33,7 +32,6 @@ const CONFIG = {
   })),
 };
 const NAME = 'client-tree-one-selected';
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 const tree = (page: Page) => page.locator('efs-files-tree');
 const pathRow = (page: Page, words: string) =>
@@ -58,7 +56,6 @@ const selectedKeys = (page: Page) =>
 test('the tree marks one row current, and opening a row leaves its siblings in their order', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(NAME), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(NAME, 'The humanode demo seed; a guest at 1600 px uses the tree.');
   try {

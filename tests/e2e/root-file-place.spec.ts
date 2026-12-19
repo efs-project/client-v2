@@ -8,9 +8,9 @@
 //
 // anvil #0 (the default Lens's principal) names the fixture seed's files at the root, writes the
 // root's wiki.md, and saves notes/todo.txt and notes/wiki.md at the shared path notes/.
-// Live (the e2e-live-chain job) and, once its transcripts are recorded (the lead records), replay.
+// Live (the e2e-live-chain job) and replay (the lead records its transcripts; chain.ts
+// requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { link } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -21,7 +21,6 @@ import { booted, serveConfig, serveDeployment } from './support.ts';
 
 const DESKTOP = 'client-root-file-place';
 const PHONE = 'client-root-file-place-phone';
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -107,7 +106,6 @@ async function rootPlace(page: Page): Promise<Place> {
 test('a file named at the shared root: from a path, fresh and back, the panes beside it show the root; a file at a path shows its path; an object link still says "opened by its link"', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(DESKTOP), 'not recorded yet: live only');
   test.setTimeout(Math.max(90_000, test.info().timeout));
   const chain = await testChain(
     DESKTOP,
@@ -193,7 +191,6 @@ test('a file named at the shared root: from a path, fresh and back, the panes be
 test('on a phone: a file named at the shared root, from a path, is the tab in front, with the root beside it', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(PHONE), 'not recorded yet: live only');
   test.setTimeout(Math.max(90_000, test.info().timeout));
   const chain = await testChain(
     PHONE,

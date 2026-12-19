@@ -15,7 +15,7 @@
 // The browser's own return event (window focus, visibilitychange) is exercised by no replayed test,
 // only dispatched ones: it can't be in a transcript. The rehearsal checks it for real once.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Page, type Route, test } from '@playwright/test';
 import {
@@ -1005,11 +1005,6 @@ test('eligible when the review opens, refused by the read just before the wallet
 test('eligible when the review opens, the gate unreadable by the read just before the wallet: Vote still shows, nothing is sent, and it says so', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' &&
-      !existsSync('tests/e2e/transcripts/client-count-unknown-before-send.json'),
-    'not recorded yet: live only',
-  );
   const chain = await testChain(
     'client-count-unknown-before-send',
     "The verified poll on the mocked 5234; the gate lets the connected account in as the review opens, then can't be read: the read just before the wallet sees UNKNOWN, no transaction is asked for, and Vote is still shown.",
@@ -1061,11 +1056,6 @@ test('eligible when the review opens, the gate unreadable by the read just befor
 test("the gate's code unreadable by the open just before the wallet, its eligible() still answering yes: nothing is sent (Codex 13:28)", async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' &&
-      !existsSync('tests/e2e/transcripts/client-count-gate-code-before-send.json'),
-    'not recorded yet: live only',
-  );
   const chain = await testChain(
     'client-count-gate-code-before-send',
     "The verified poll on the mocked 5234; the review opens on a TEST-labelled gate; just before the wallet the open can't read the gate's code (label UNKNOWN) while the tally's eligible() still says yes: no transaction is asked for, and it says the gate couldn't be read.",
@@ -1109,11 +1099,6 @@ test("the gate's code unreadable by the open just before the wallet, its eligibl
 test("the count chain's head unreadable by the open just before the wallet, the tally then read at latest: nothing is sent (Codex 13:28)", async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' &&
-      !existsSync('tests/e2e/transcripts/client-count-head-before-send.json'),
-    'not recorded yet: live only',
-  );
   const chain = await testChain(
     'client-count-head-before-send',
     "The verified poll on the mocked 5234; the review opens; just before the wallet the open's read of the count chain's head fails once (no count block pinned), and the tally, read at latest, succeeds: no transaction is asked for, and it says to refresh.",

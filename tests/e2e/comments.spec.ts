@@ -8,10 +8,10 @@
 // comment box, before any review or signature. The rules themselves are unit-tested
 // (thread-model.test.ts, thread-source.test.ts).
 //
-// Live only until its transcript is recorded (the lead records it): replay skips while
-// tests/e2e/transcripts/client-comments.json doesn't exist.
+// Replay runs on the lead's transcript; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
@@ -41,10 +41,6 @@ const LABEL = 'Humanode Testnet (Local)';
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
   'the live chain runs in Chromium only',
-);
-test.skip(
-  CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${CASE}.json`),
-  'not recorded yet: live only until the lead records its transcript',
 );
 
 const CONFIG = {

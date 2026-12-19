@@ -20,10 +20,9 @@
 // #5's home as Evil.txt and tags it /music/jazz; by #/@[#5, #0]/music/jazz/ and #/@[#5, #0]/jazz/
 // the row says song.txt, never Evil.txt.
 //
-// Live only until their transcripts are recorded (the lead records them): replay skips each case
-// while tests/e2e/transcripts/<case>.json doesn't exist.
+// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -39,13 +38,6 @@ test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
   'the live chain runs in Chromium only',
 );
-
-/** Skips `name` in replay until its transcript is recorded. */
-const recorded = (name: string) =>
-  test.skip(
-    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${name}.json`),
-    'not recorded yet: live only until the lead records its transcript',
-  );
 
 const topic = (page: Page) => page.locator('efs-files-topic');
 const word = (page: Page) => page.locator('efs-files-word');
@@ -113,7 +105,6 @@ async function load(page: Page, chain: TestChain, hash: string, first: boolean):
 }
 
 test.describe(() => {
-  recorded(FILE_TAGS);
   test("a file's Tags opened by a link with an @: the words, never a name the link's Lens gives", async ({
     page,
   }) => {
@@ -162,7 +153,6 @@ test.describe(() => {
 });
 
 test.describe(() => {
-  recorded(TOPIC);
   test("a tag's page opened by a link with an @: titled by its words, no line beside it with the link's name", async ({
     page,
   }) => {
@@ -200,7 +190,6 @@ test.describe(() => {
 });
 
 test.describe(() => {
-  recorded(FILE_NAMES);
   test("a tag's list and a word page by a link with an @: a file's name is its creator's, never the name a tagger the link chose gave it", async ({
     page,
   }) => {

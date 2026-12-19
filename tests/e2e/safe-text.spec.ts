@@ -11,14 +11,13 @@
 // "(the file …)", was drawn reversed in all three. Now both control characters are shown as pills
 // (ui/visible-text.ts freeParts), never applied, and the review passes axe with them.
 //
-// Live only until its transcripts are recorded (the lead records them): replay skips while
-// tests/e2e/transcripts/client-safe-text-*.json don't exist.
+// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
-import { CHAIN_MODE, testChain } from './chain.ts';
+import { testChain } from './chain.ts';
 import { expect } from './edit-support.ts';
 import {
   dialog,
@@ -108,10 +107,6 @@ test("(a) a comment holding a lone PDI then an RLO: its review's own lines read 
   page,
 }) => {
   test.setTimeout(Math.max(240_000, test.info().timeout));
-  test.skip(
-    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${COMMENT_CASE}.json`),
-    'not recorded yet: live only until the lead records its transcript',
-  );
   const chain = await testChain(
     COMMENT_CASE,
     'The humanode demo seed; anvil #6 types a comment holding a lone PDI then an RLO and opens its review.',
@@ -181,10 +176,6 @@ test("(b) a poll whose question and choice hold a lone PDI then an RLO: its revi
   page,
 }) => {
   test.setTimeout(Math.max(120_000, test.info().timeout));
-  test.skip(
-    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${POLL_CASE}.json`),
-    'not recorded yet: live only until the lead records its transcript',
-  );
   const chain = await testChain(
     POLL_CASE,
     'anvil #6 starts a poll at the realm root whose question and first choice (linked to a file) hold a lone PDI then an RLO, and opens its review.',

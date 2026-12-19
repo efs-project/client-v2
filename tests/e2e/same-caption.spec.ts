@@ -8,8 +8,8 @@
 //
 // The pack (tests/e2e/same-caption-pack/) is seeded from Node as the two editors, the poll contracts
 // included (local chain only); anvil #6, let into the TEST gate, votes. Replay runs on the lead's
-// transcript, tests/e2e/transcripts/client-same-caption-change.json, and fails if it is gone: a
-// vote-path test never skips for a missing transcript.
+// transcript, tests/e2e/transcripts/client-same-caption-change.json; in CI it fails if that is gone
+// (chain.ts requireRecorded): a vote-path test never skips there for a missing transcript.
 
 import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';

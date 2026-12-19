@@ -8,10 +8,9 @@
 // context, wallet trapped (support.ts trapWallet).
 //
 // The exact-revision case runs on the SDK's recorded fixture now, in every browser. The nested
-// path and its revision run on the fixture chain (the e2e-live-chain job) and, once its transcript
-// is recorded (the lead records), in replay.
+// path and its revision run on the fixture chain (the e2e-live-chain job) and in replay (the lead
+// records its transcript; chain.ts requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { link } from '@efs/sdk';
 import { type Browser, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -33,7 +32,6 @@ import {
 } from './support.ts';
 
 const NESTED = 'client-guest-nested-link';
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -233,7 +231,6 @@ async function withPlan(chain: TestChain): Promise<void> {
 test('a guest opening a nested file link, by path and by its exact revision, reads the verified text, asks no unrelated service and touches no wallet', async ({
   browser,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(NESTED), 'not recorded yet: live only');
   test.setTimeout(Math.max(90_000, test.info().timeout));
   const chain = await testChain(
     NESTED,

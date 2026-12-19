@@ -3,9 +3,8 @@
 // made inside it; both read back through subFolders by the author and by an account whose Lens
 // includes the author, and not by one whose Lens doesn't; "Stop showing it here" (planFolderMark
 // unmark) takes the author's mark back. The test wallet is anvil #6. Live (the e2e-live-chain job)
-// and, once its transcript is recorded (the lead records), replay.
+// and replay (the lead records its transcript; chain.ts requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect, save, sendRequests } from './edit-support.ts';
@@ -13,7 +12,6 @@ import { addNew, dialog, openRoot, send } from './folder-support.ts';
 import { press } from './press.ts';
 
 const NAME = 'client-folder-is-path';
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -57,7 +55,6 @@ async function expectReadBack(
 test('New folder at the root and inside it is the path: reviewed, one send each, read back through subFolders by the author and by a Lens with the author, not by one without; Stop showing it here takes it back', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(NAME), 'not recorded yet: live only');
   const chain = await testChain(
     NAME,
     'The realm root, then /james/ and /james/notes/ made and unmarked.',

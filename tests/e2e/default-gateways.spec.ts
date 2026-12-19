@@ -7,7 +7,6 @@
 // what each did, in plain words, never a status code. Settings lists them by name, says a
 // gateway can see which files you open, and offers Reset once the person changes a list.
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mockBee } from '@efs/sdk/testing';
 import { type Route, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
@@ -272,12 +271,10 @@ test('default public gateways: Swarm, IPFS and Arweave files read with no setup;
 });
 
 const SAME_CHIP = 'client-carrier-chip-cached';
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 test("a file on IPFS opened twice in one tab: the chip says IPFS both times, where the record keeps it, though the second read comes from the browser's own copy", async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(SAME_CHIP), 'not recorded yet: live only');
   const chain = await testChain(
     SAME_CHIP,
     "anvil #0 (the default view) links note.txt at ipfs://… (Node side, unchecked) beside the fixture seed's files. The site's own IPFS gateway (TEST_CONFIG's, a mock on its origin) serves it.",

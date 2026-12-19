@@ -10,10 +10,9 @@
 // Vortex (Editor B). anvil #6, let into the TEST gate, votes. A tie applies its first tied choice,
 // as for every setting poll: a vote for Botkiller ties it with Vortex, and Botkiller comes first.
 //
-// Live only until their transcripts are recorded (the lead records them): replay skips a case whose
-// transcript doesn't exist yet.
+// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { type Browser, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
@@ -35,8 +34,6 @@ const CHANGE = 'client-featured-change';
 const TWO_TABS = 'client-featured-two-tabs';
 const HELD = 'client-featured-held';
 const STALE = 'client-featured-stale-review';
-
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -171,7 +168,6 @@ test('a vote reorders the folder: the leader listed first with its mark, which o
   page,
   browser,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE,
@@ -234,7 +230,6 @@ test('a vote reorders the folder: the leader listed first with its mark, which o
 });
 
 test('a changed vote moves the featured file again', async ({ page }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(CHANGE), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     CHANGE,
@@ -265,7 +260,6 @@ test('a changed vote moves the featured file again', async ({ page }) => {
 test('two tabs pressing Send at once on the featured poll: one request only; both then list the leader first', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(TWO_TABS), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     TWO_TABS,
@@ -325,7 +319,6 @@ test('two tabs pressing Send at once on the featured poll: one request only; bot
 test('a held wallet request on the featured poll: the order waits; a reload asks nothing again; answered, the leader moves first', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(HELD), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     HELD,
@@ -388,7 +381,6 @@ test('a held wallet request on the featured poll: the order waits; a reload asks
 test('a stale review of the featured poll: A votes and is counted; B then presses Send: nothing asked; the order is A’s', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(STALE), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     STALE,

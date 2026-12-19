@@ -13,10 +13,9 @@
 // - The Wiki is always there at a folder: with no front page, one quiet line at its floor width,
 //   and "Write the wiki page" for a connected person.
 //
-// Live only until their transcripts are recorded (the lead records them): replay skips a case whose
-// transcript doesn't exist yet.
+// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
 import { CHAIN_MODE, testChain } from './chain.ts';
@@ -39,8 +38,6 @@ const WIDTHS = 'client-data-views-widths';
 const NO_FRONT = 'client-wiki-no-front';
 /** The page's chain reads (TEST_CONFIG's RPC, or a local test chain's). */
 const RPC = /^(https:\/\/rpc\.example\.net|http:\/\/127\.0\.0\.1:8545)\//;
-
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
@@ -70,7 +67,6 @@ async function humanode(page: Page, name: string, about: string) {
 test('the Data View is in the address: Files writes nothing, Back and Forward step through Views, a switch reads nothing; old ;view values open Files', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(ADDRESS), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await humanode(
     page,
@@ -188,7 +184,6 @@ test('the Data View is in the address: Files writes nothing, Back and Forward st
 test('a ;view link draws its View from the first frame; a poll link never says "Opening the file…"', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(FIRST_FRAME), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await humanode(
     page,
@@ -270,7 +265,6 @@ test('a ;view link draws its View from the first frame; a poll link never says "
 test('with a poll selected: 1512 px holds the tree and three panes, Data never the narrowest; 1280 puts the tree behind its button; 390 makes them tabs', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(WIDTHS), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await humanode(
     page,
@@ -365,7 +359,6 @@ test('with a poll selected: 1512 px holds the tree and three panes, Data never t
 test('the Wiki is always there: with no front page one quiet line at its floor width, and "Write the wiki page" once connected', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(NO_FRONT), 'not recorded yet: live only');
   const chain = await testChain(
     NO_FRONT,
     'The fixture seed (no README at the realm root); a guest, then anvil #6, at 1512 px.',

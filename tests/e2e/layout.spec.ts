@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { link } from '@efs/sdk';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { HUMANODE_CONTENT } from '../../tools/dev/humanode.ts';
@@ -924,10 +923,6 @@ const HUMANODE_CONFIG = {
 test('320 and 390 px: the humanode library, a file and a poll never scroll sideways; the header keeps the Test network tag', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${REFLOW}.json`),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(REFLOW, 'The humanode demo seed; a guest at 390 px, then 320 px.');
   try {

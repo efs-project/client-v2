@@ -3,7 +3,6 @@
 // the realm root's owner and the default Lens are anvil #0. Entries are prepared from Node in live
 // and record mode; the replay carries the result.
 
-import { existsSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { link } from '@efs/sdk';
 import { type Page, test } from '@playwright/test';
@@ -593,11 +592,6 @@ test('Move a file: the picker opens where it is, walks by names, and it lands in
 test('a file open by its name, renamed then moved by the person: the address follows in place, Back skips the old name, a reload opens it', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' &&
-      !existsSync('tests/e2e/transcripts/client-rename-follows-address.json'),
-    'not recorded yet: EFS_CHAIN=live runs it; the lead records its transcript',
-  );
   // QUARANTINE 2026-12-14: in replay (James: drop timing-flaky tests) after its last step the page
   // makes one timing-dependent read of the moved file's place some runs (WebKit 4 of 8, Firefox and
   // Chromium too once the featured lookup is in), so its recording cannot be exact; sealing the step

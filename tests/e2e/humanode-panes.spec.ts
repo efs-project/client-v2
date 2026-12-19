@@ -12,10 +12,10 @@
 // - A vote in flight (its wallet request open, or its reply lost) is never asked again: not after
 //   a reload, not from a second tab; a refusal frees it at once, and a later change still works.
 //
-// Live only until their transcripts are recorded (the lead records them): replay skips a case whose
-// transcript doesn't exist yet.
+// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Locator, type Page, test } from '@playwright/test';
 import { CLAIM_RETRY_MOST_MS } from '../../apps/web/src/apps/files/vote-claim.ts';
@@ -59,8 +59,6 @@ const VOTE_HASH_ARRIVES = 'client-humanode-vote-hash-arrives';
 const VOTE_MEMORY_FOLLOWS = 'client-humanode-vote-memory-follows';
 const VOTE_PLACE_NEW_AUTHOR = 'client-humanode-vote-place-new-author';
 const VOTE_PLACE_REMOVED = 'client-humanode-vote-place-removed';
-
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
 
 /** EFS_POLL_SHOTS=<dir>: screenshots of the poll before and after the vote go there. */
 const SHOTS = process.env.EFS_POLL_SHOTS;
@@ -114,7 +112,6 @@ const rgbOf = (hex: string) => {
 test('at 390 px a file link fronts the Selected item, wholly in the tab strip, as the Wiki joins before it; a folder link fronts Data', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(FILE_LINK), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     FILE_LINK,
@@ -178,7 +175,6 @@ test('at 390 px a file link fronts the Selected item, wholly in the tab strip, a
 test("at 390 px a link to the start folder's Governance fronts Data with its polls, and a View chosen there keeps Data; the start link with no View fronts the Wiki (issue 146)", async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VIEW_LINK), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VIEW_LINK,
@@ -259,7 +255,6 @@ test("at 390 px a link to the start folder's Governance fronts Data with its pol
 test('at 1280 px a vote that changes the look leaves the voter on the poll, the count moved; the Wiki beside it has the new look', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE,
@@ -475,7 +470,6 @@ async function noVote(page: Page): Promise<void> {
 test('a reload during a vote keeps it in flight: after reconnecting, and in a second tab, Vote asks the wallet nothing; once read back, a change of vote works', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_RELOAD), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_RELOAD,
@@ -588,7 +582,6 @@ test('a reload during a vote keeps it in flight: after reconnecting, and in a se
 test('a lost wallet reply whose vote is not mined yet stays in flight across a reload: unresolved, no second prompt; mined, Check again reads it back', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_LOST_UNMINED), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_LOST_UNMINED,
@@ -651,7 +644,6 @@ test('a lost wallet reply whose vote is not mined yet stays in flight across a r
 test('a lost wallet reply: after a reload the vote is read back from a read newer than the claim, not the reply; then a change is offered and sent once', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_LOST), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_LOST,
@@ -709,7 +701,6 @@ test('a lost wallet reply: after a reload the vote is read back from a read newe
 test('a vote the wallet refuses is not in flight: Vote is offered again at once, and sent', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_REJECT), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_REJECT,
@@ -753,7 +744,6 @@ test('a vote the wallet refuses is not in flight: Vote is offered again at once,
 test('two tabs: a vote sent in one locks the other at once; its own review, sent, asks the wallet nothing', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_TWO_TABS), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_TWO_TABS,
@@ -889,7 +879,6 @@ async function storedClaims(
 test("Allow another vote: confirmed, Vote is offered and sent once more; the first attempt's late answer leaves the new claim alone", async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_RECOVER), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_RECOVER,
@@ -1001,10 +990,6 @@ async function secondTab(page: Page, chain: Awaited<ReturnType<typeof testChain>
 test('two tabs pressing Send at once, before either wallet request is open: one request only', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_TWO_TABS_EARLY),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_TWO_TABS_EARLY,
@@ -1068,10 +1053,6 @@ test('two tabs pressing Send at once, before either wallet request is open: one 
 test('a recovery open on one attempt closes, clearing nothing, when another tab resolves it and claims a newer one', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_RECOVER_STALE),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_RECOVER_STALE,
@@ -1166,10 +1147,6 @@ test('a recovery open on one attempt closes, clearing nothing, when another tab 
 test("a tab still holding its own old attempt X, with another tab's Y stored: no recovery there; Y is shown beside X's line, with Check again, and nothing is cleared", async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_RECOVER_STORED),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_RECOVER_STORED,
@@ -1272,7 +1249,6 @@ test("a tab still holding its own old attempt X, with another tab's Y stored: no
 test('a hash the wallet answered is kept across a reload once the send has given it: shown, and Vote asks nothing', async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_HASH_RELOAD), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_HASH_RELOAD,
@@ -1343,10 +1319,6 @@ test('a hash the wallet answered is kept across a reload once the send has given
 test("a reload between the wallet's hash and the receipt keeps the record and the hash: shown, and Vote asks nothing", async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_HASH_BEFORE_RECEIPT),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_HASH_BEFORE_RECEIPT,
@@ -1408,7 +1380,6 @@ test("a reload between the wallet's hash and the receipt keeps the record and th
 test("a recovery open on an attempt with no hash closes, clearing nothing, when that attempt's hash arrives from the wallet", async ({
   page,
 }) => {
-  test.skip(CHAIN_MODE === 'replay' && !recorded(VOTE_HASH_ARRIVES), 'not recorded yet: live only');
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_HASH_ARRIVES,
@@ -1490,10 +1461,6 @@ test("a recovery open on an attempt with no hash closes, clearing nothing, when 
 test('a tab whose own vote another tab read back and then changed is freed: it reads the change and offers Vote, with no reload', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_MEMORY_FOLLOWS),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_MEMORY_FOLLOWS,
@@ -1584,10 +1551,6 @@ async function editorAPollBytes({ efs, files }: ActAs): Promise<Uint8Array> {
 test("a place's setting poll whose name another author takes, with identical bytes, after the review: nothing is sent, and it says review again", async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_PLACE_NEW_AUTHOR),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_PLACE_NEW_AUTHOR,
@@ -1639,10 +1602,6 @@ test("a place's setting poll whose name another author takes, with identical byt
 test("a place's setting poll whose name is removed after the review, the old file still readable: nothing is sent, and it says review again", async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_PLACE_REMOVED),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_PLACE_REMOVED,
@@ -1697,10 +1656,6 @@ test('stress: two tabs pressing Send at once: one request, the winner stored, th
 }) => {
   test.skip(!process.env.EFS_VOTE_STRESS, 'the stress run only: pnpm test:e2e:vote-stress');
   test.skip(CHAIN_MODE === 'record', 'reuses the two-tabs-early transcript; records nothing');
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_TWO_TABS_EARLY),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_TWO_TABS_EARLY,
@@ -1789,10 +1744,6 @@ test('stress: two tabs pressing Send at once: one request, the winner stored, th
 test('a stale review: A votes and is counted, its claim gone; B then presses Send: the fresh read stops it, nothing asked', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_STALE_COUNTED),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_STALE_COUNTED,
@@ -1853,10 +1804,6 @@ test('a stale review: A votes and is counted, its claim gone; B then presses Sen
 test('a stale review: A asked, its claim cleared by Allow another vote in a third tab; B then presses Send: one request from B', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_STALE_ALLOWED),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_STALE_ALLOWED,
@@ -1926,10 +1873,6 @@ test('a stale review: A asked, its claim cleared by Allow another vote in a thir
 test('the claim store blocked: voting paused, said plainly; Vote not offered, nothing asked', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_STORE_BLOCKED),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_STORE_BLOCKED,
@@ -1970,10 +1913,6 @@ test('the claim store blocked: voting paused, said plainly; Vote not offered, no
 test('the claim store down while another tab votes: once it reads again by itself, the poll is read once and shows that vote', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_STORE_RECOVERS),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_STORE_RECOVERS,
@@ -2125,10 +2064,6 @@ test('a stale review, B lagging: A counted and settled; B presses Send: the take
 test('a vote seen counted above the head of a test network: the reset is said, and Allow another vote deletes it', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_COUNTED_RESET),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_COUNTED_RESET,
@@ -2212,10 +2147,6 @@ test('a vote seen counted above the head of a test network: the reset is said, a
 test('a change of a counted vote that the wallet refuses: the record is counted at the same block again, Vote offered', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(VOTE_REFUSED_OVER_COUNTED),
-    'not recorded yet: live only',
-  );
   test.setTimeout(Math.max(180_000, test.info().timeout));
   const chain = await testChain(
     VOTE_REFUSED_OVER_COUNTED,

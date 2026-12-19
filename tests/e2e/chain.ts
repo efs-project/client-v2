@@ -16,7 +16,7 @@
 // page that reads "latest" more often than the recording did gets the same head again, never the
 // one a later write produced. Reads replay forgave are counted (`extraReads`) and printed.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { FixtureChain } from '@efs/fixture';
 import { createRecorder, createReplay, type RpcTranscript } from '@efs/sdk/testing';
 import { expect, type Page, test } from '@playwright/test';
@@ -33,6 +33,24 @@ export const CHAIN_MODE: ChainMode = (() => {
 })();
 
 const TRANSCRIPTS = 'tests/e2e/transcripts/';
+
+/**
+ * The one check that a replayed case is recorded (issue 163): no spec checks for its own
+ * transcript. In CI (GitHub Actions sets CI) a missing transcript or deployment fails the test,
+ * naming the file, so one deleted or renamed by mistake turns CI red, never into a skip. Anywhere
+ * else it skips with the same words, so a new live test can land before the lead records it.
+ * Live and record never read these files.
+ */
+function requireRecorded(name: string): void {
+  const missing = [`${TRANSCRIPTS}${name}.json`, `${TRANSCRIPTS}${name}.deployment.json`].filter(
+    (file) => !existsSync(file),
+  );
+  if (missing.length === 0) return;
+  const why = `not recorded: replay needs ${missing.join(' and ')} (EFS_CHAIN=live runs it; the lead records it)`;
+  if (process.env.CI) throw new Error(`${why}. In CI a missing transcript fails, never skips`);
+  test.skip(true, why);
+}
+
 /** The fake RPC origin TEST_CONFIG names; the page's requests to it are answered here. */
 /** The page's RPC: the test config's, or a local test chain's (the dev accounts' network). */
 const RPC_ORIGIN = /^(https:\/\/rpc\.example\.net|http:\/\/127\.0\.0\.1:8545)\//;
@@ -406,6 +424,7 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
   const clocked = new WeakSet<Page>();
 
   if (CHAIN_MODE === 'replay') {
+    requireRecorded(name);
     const transcript = JSON.parse(
       readFileSync(`${TRANSCRIPTS}${name}.json`, 'utf8'),
     ) as RpcTranscript;

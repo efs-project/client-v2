@@ -6,10 +6,10 @@
 // themselves are unit-tested (front-page.test.ts, poll-model.test.ts, polls.test.ts).
 //
 // The pack (tests/e2e/front-page-pack/) is seeded from Node as the two editors, the poll contracts
-// included (local chain only). Live only until its transcript is recorded (the lead records it):
-// replay skips while tests/e2e/transcripts/client-front-page.json doesn't exist.
+// included (local chain only). Replay runs on the lead's transcript; one missing fails in CI and
+// skips elsewhere (chain.ts, requireRecorded).
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
@@ -26,10 +26,6 @@ const SHOTS = process.env.EFS_FRONT_SHOTS;
 test.skip(
   ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
   'the live chain runs in Chromium only',
-);
-test.skip(
-  CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${CASE}.json`),
-  'not recorded yet: live only until the lead records its transcript',
 );
 
 const area = (page: Page) => page.locator('efs-files-folder-view');

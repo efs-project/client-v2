@@ -17,10 +17,10 @@
 // - axe, light and dark, on the card (opted in, opted out, at 390 px) and on the dialog: it only
 //   reads the page, so the recorded chain calls are unchanged.
 //
-// Live only until their transcripts are recorded (the lead records them): replay skips each case
-// while tests/e2e/transcripts/<case>.json doesn't exist.
+// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// requireRecorded).
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, type Route, test } from '@playwright/test';
 import { withFrameSrc } from '../../tools/serve/player-frame.ts';
@@ -42,13 +42,6 @@ import { booted, coloursAtRest, serveConfig, serveDeployment, TEST_CONFIG } from
 
 /** EFS_VIDEO_SHOTS=<dir>: the pictures of the card, the blocked card and the dialog go there. */
 const SHOTS = process.env.EFS_VIDEO_SHOTS;
-
-const recorded = (name: string) => existsSync(`tests/e2e/transcripts/${name}.json`);
-const pending = (name: string) =>
-  test.skip(
-    CHAIN_MODE === 'replay' && !recorded(name),
-    'not recorded yet: live only until the lead records its transcript',
-  );
 
 const ID = 'mOTi8iu3bfs';
 const WATCH = `https://www.youtube.com/watch?v=${ID}`;
@@ -240,7 +233,6 @@ test.describe('a watch link in the Preview', () => {
   test('opted in: a card that asks for nothing until Play; then one frame, exactly as built; Stop; the keyboard path; plain text stays plain', async ({
     page,
   }) => {
-    pending('client-video-card');
     const chain = await testChain(
       'client-video-card',
       'Three files at the root by anvil #0: a watch link, a near miss and the link as text/plain.',
@@ -326,7 +318,6 @@ test.describe('a watch link in the Preview', () => {
   test('opted out: only the external link, and not one request to YouTube or Google', async ({
     page,
   }) => {
-    pending('client-video-optout');
     const chain = await testChain(
       'client-video-optout',
       'The same three files; the site has no video player.',
@@ -353,7 +344,6 @@ test.describe('a watch link in the Preview', () => {
   });
 
   test('at 390 px the card fits, and the keyboard starts it', async ({ page }) => {
-    pending('client-video-phone');
     const chain = await testChain(
       'client-video-phone',
       'The same three files, at a phone width, opted in.',
@@ -405,7 +395,6 @@ test.describe('Add a video link', () => {
   test('the cleaned address before saving, what was left out, a refused form, then one ordinary save', async ({
     page,
   }) => {
-    pending('client-video-add');
     const chain = await testChain(
       'client-video-add',
       'The realm root as anvil #6, then a video link added through the New menu.',

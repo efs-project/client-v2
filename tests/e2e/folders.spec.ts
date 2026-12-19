@@ -5,7 +5,7 @@
 // the replay carries the result. The fixture seed's files sit at the root (efs-fixture-seed/6);
 // a test that needs docs/ makes it (withDocs).
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { link, suggestLens } from '@efs/sdk/links';
 import { type Page, test } from '@playwright/test';
@@ -1266,16 +1266,12 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-/** Issue 119's case, live until the lead records it (replay skips a case with no transcript). */
+/** Issue 119's case. */
 const WIKI_FILTER = 'client-wiki-filter';
 
 test("the Wiki's page doesn't follow the Files filter (issue 119): All, Folders, All, the README throughout; an empty folder still has none", async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${WIKI_FILTER}.json`),
-    'not recorded yet: live only',
-  );
   const chain = await testChain(
     WIKI_FILTER,
     'README.md and notes.txt named at the shared path games/ by anvil #0 (no folders there).',
