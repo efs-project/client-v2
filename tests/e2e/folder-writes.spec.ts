@@ -20,6 +20,7 @@ import {
 } from './edit-support.ts';
 import {
   addNew,
+  clearStickyExempt,
   dialog,
   entries,
   expectNoNewFolder,
@@ -35,7 +36,9 @@ import {
   renameName,
   row,
   send,
+  stickyExempt,
   treeAsColumn,
+  UNDER_STICKY,
   withDocs,
   withInbox,
 } from './folder-support.ts';
@@ -1532,10 +1535,15 @@ test('a part declined mid-upload, scrolled down: the row says "Partially saved (
     expect(said.length, 'the alert changed').toBeGreaterThan(0);
     expect(said, 'never while a modal dialog showed').not.toContain(true);
     await dialogsAtRest(page);
+    // Scrolled down, a row can stop under the sticky stack: it is left out of the scan, guarded
+    // (folder-support.ts stickyExempt); big.txt, the row this test is about, is always scanned.
+    await stickyExempt(page, big);
     const axe = await new AxeBuilder({ page })
       .include('efs-files-listing')
+      .exclude(`[${UNDER_STICKY}]`)
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
+    await clearStickyExempt(page);
     expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
     chain.step(
       'Scrolled down: the row says it, with Show; the alert says it; the save shows below',

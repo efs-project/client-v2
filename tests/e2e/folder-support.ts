@@ -341,3 +341,70 @@ export async function newTextFile(
     location.hash = h;
   }, back);
 }
+
+/** The attribute {@link stickyExempt} puts on the entries the page's sticky stack covers. */
+export const UNDER_STICKY = 'data-e2e-under-sticky';
+
+/**
+ * Marks the listing entries the page's sticky stack covers right now, for an axe scan to leave out
+ * (`.exclude(`[${UNDER_STICKY}]`)`), and returns their names. A row scrolled under the sticky
+ * header is ordinary scrolling (focus is kept clear by the scroll padding: shell/sticky-inset.ts),
+ * but axe's target-size rule reads its controls as "partially obscured", so a scan taken scrolled
+ * down fails or passes on where the scroll happened to stop. Every other entry, and every rule, is
+ * still scanned. Three guards keep the exemption from hollowing the scan:
+ * - only an entry the stack's bottom edge crosses, or one wholly under it, is marked, measured
+ *   from the stack's own parts (the same parts sticky-inset.ts sums) at the moment of the scan;
+ * - `subject`, the row the test is about, must be wholly clear of the stack and in the window, so
+ *   it is scanned (the test fails rather than exempt its own subject);
+ * - at most as many entries as the stack's height can cover are marked (rows wholly under it,
+ *   plus the one its edge crosses), and the names are printed.
+ * Call {@link clearStickyExempt} after the scan.
+ */
+export async function stickyExempt(page: Page, subject: Locator): Promise<string[]> {
+  const subjectBox = await subject.boundingBox();
+  const found = await page.evaluate((attr) => {
+    const wa = document.querySelector('wa-page');
+    const parts = [
+      ...(wa?.shadowRoot?.querySelectorAll(
+        '[part~="banner"], [part~="header"], [part~="subheader"]',
+      ) ?? []),
+    ];
+    const strip = wa
+      ?.querySelector('efs-pane-host wa-tab-group.efs-pane-tabs')
+      ?.shadowRoot?.querySelector('[part~="nav"]');
+    if (strip) parts.push(strip);
+    const sticky = parts.filter((p) => getComputedStyle(p).position === 'sticky');
+    const bottom = Math.max(0, ...sticky.map((p) => p.getBoundingClientRect().bottom));
+    const marked: { name: string; height: number }[] = [];
+    for (const li of document.querySelectorAll('efs-files-listing li.efs-entry')) {
+      const box = li.getBoundingClientRect();
+      // In the window and reaching up under the stack's bottom edge: crossed by it or wholly under.
+      if (box.height > 0 && box.bottom > 0 && box.top < bottom) {
+        li.setAttribute(attr, '');
+        const name = li.querySelector('.efs-entry-name, .efs-poll-row-file')?.textContent ?? '';
+        marked.push({ name: name.trim(), height: box.height });
+      }
+    }
+    return { bottom, marked, window: innerHeight };
+  }, UNDER_STICKY);
+  expect(subjectBox, 'the subject row is drawn').not.toBeNull();
+  const box = subjectBox as { y: number; height: number };
+  expect(box.y, 'the subject row is wholly clear of the sticky stack').toBeGreaterThanOrEqual(
+    found.bottom,
+  );
+  expect(box.y + box.height, 'the subject row is in the window').toBeLessThanOrEqual(found.window);
+  const shortest = Math.min(Infinity, ...found.marked.map((m) => m.height));
+  const most = found.marked.length === 0 ? 0 : Math.floor(found.bottom / shortest) + 1;
+  expect(found.marked.length, 'no more entries than the stack can cover').toBeLessThanOrEqual(most);
+  console.log(
+    `axe: left out ${found.marked.length} entr${found.marked.length === 1 ? 'y' : 'ies'} under the sticky stack (its bottom at ${Math.round(found.bottom)} px): ${found.marked.map((m) => m.name).join(', ') || 'none'}`,
+  );
+  return found.marked.map((m) => m.name);
+}
+
+/** Takes off the marks {@link stickyExempt} put on. */
+export async function clearStickyExempt(page: Page): Promise<void> {
+  await page.evaluate((attr) => {
+    for (const el of document.querySelectorAll(`[${attr}]`)) el.removeAttribute(attr);
+  }, UNDER_STICKY);
+}
