@@ -40,6 +40,14 @@ import {
 } from '../../platform/settings/model.ts';
 import { hasGateway, publicGatewayNames } from '../../platform/settings/public-gateways.ts';
 import type { AppHost } from '../../shell/apps.ts';
+import {
+  afterDiscard,
+  DISCARD_IDLE,
+  type DiscardShown,
+  discardControl,
+  discardHolder,
+  reviewFeeLine,
+} from '../../shell/discard.ts';
 import { openSettings } from '../../shell/network-indicator.ts';
 import { networkName } from '../../shell/network-state.ts';
 import { readFloorReset } from '../../shell/read-floor.ts';
@@ -55,6 +63,8 @@ import {
   answerCopy,
   feeScheduleCopy,
   nonceShown,
+  pressAnswer,
+  pressOutcome,
   type SaveOutcome,
   saveMessage,
   saveOutcome,
@@ -718,6 +728,8 @@ export class EfsFolderSave extends EfsElement {
     undefined,
   );
   #phase = state<Phase>({ phase: 'closed' });
+  /** Discard of a damaged earlier record holding this save's nonce (client issue 170). */
+  #discard = state<DiscardShown>(DISCARD_IDLE);
   /** What the review says about the gas limit, for the plan it was read for (gas-check.ts). */
   #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
   /** What the wallet or its node answered, while the save still checks the ledger. */
@@ -1290,6 +1302,7 @@ export class EfsFolderSave extends EfsElement {
   /** `passHold`: Send anyway, past an earlier request the wallet never answered (NONCE_IN_FLIGHT). */
   #send(s: Extract<Phase, { phase: 'review' | 'sending' }>, passHold?: `0x${string}`): boolean {
     if (this.#phase.get() !== s || s.phase !== 'review') return false;
+    this.#discard.set(DISCARD_IDLE);
     this.#phase.set({ ...s, phase: 'sending' });
     // This tab is advancing the save from here (a new one once the SDK names it): the saves
     // session's check leaves it alone, and the send waits for a check of it already under way.
@@ -1332,6 +1345,8 @@ export class EfsFolderSave extends EfsElement {
       return;
     }
     let progress: SequenceProgress;
+    /** This call asked the wallet (a wallet-request event): a BUSY after it may have sent. */
+    let asked = false;
     try {
       // A wallet's answer (a funds refusal, a lost connection) is said at once, before the SDK's
       // settle wait (up to 60 s) ends.
@@ -1342,6 +1357,7 @@ export class EfsFolderSave extends EfsElement {
         onProgress: (now, event) => {
           // A new save's id, as soon as the SDK has it (SavingHost.advance).
           known(now.sequenceId);
+          if (event.kind === 'wallet-request') asked = true;
           if (event.kind === 'wallet-answer') this.#answered.set(answerCopy(event.reason));
         },
       };
@@ -1369,6 +1385,32 @@ export class EfsFolderSave extends EfsElement {
       });
       void this.host.saving.refresh();
       this.#phase.set({ phase: 'unconfirmed' });
+      return;
+    }
+    // BUSY (sdk-v2 issues 81, 82): another call owns this save, or this account's journal. Checked
+    // again on the normal timer, never at once.
+    const answer = pressAnswer(progress, asked);
+    if (answer !== 'progress') this.host.saving.checkLater(progress.sequenceId);
+    if (answer === 'sent-checking') {
+      // What this call sent is journaled; a check settles it. Shown as sent and being checked
+      // (these places pause until a check finds it), never sent again.
+      const file = fileOf(request);
+      this.host.saving.markUnconfirmed({
+        ...(file !== undefined ? { file } : places ? { places } : {}),
+        sequenceId: progress.sequenceId,
+      });
+      this.#phase.set({ phase: 'unconfirmed' });
+      return;
+    }
+    if (answer === 'busy') {
+      // Nothing was asked or changed: the review stays, its Send offered again.
+      back({
+        sent: {
+          outcome: pressOutcome(progress, again !== undefined, plan.parts),
+          sequenceId: progress.sequenceId,
+          progress,
+        },
+      });
       return;
     }
     if (progress.state === 'NOT_STARTED') {
@@ -1401,6 +1443,43 @@ export class EfsFolderSave extends EfsElement {
       return;
     }
     this.#handOff(progress, request);
+  }
+
+  /**
+   * Discard, pressed after the SDK's words: the damaged earlier record holding this save's nonce
+   * (client issue 170). Never sends; BUSY keeps Discard. The SDK's answer decides what follows
+   * (afterDiscard): Send again, abandon-only (this save's own part), or the ordinary hold (refused).
+   */
+  async #discardHolder(s: Extract<Phase, { phase: 'review' | 'sending' }>): Promise<void> {
+    const o = s.sent?.outcome;
+    if (o?.kind !== 'nonce-held' || this.#discard.get().working) return;
+    this.#discard.set({ asking: true, working: true, busy: false });
+    let answer: Awaited<ReturnType<typeof discardHolder>>;
+    try {
+      // Through the record, as the banner's Discard and every send: the save whose lock the
+      // discard takes (the holder's, when the refusal named one), and this one, so this tab's own
+      // check can't answer the press BUSY.
+      answer = await this.host.saving.advance(
+        o.holder.sequenceId ?? s.sent?.sequenceId,
+        (known) => {
+          if (s.sent?.sequenceId) known(s.sent.sequenceId);
+          return discardHolder(s.writer, o.holder.planId);
+        },
+      );
+    } catch (error) {
+      console.error(error);
+      this.#discard.set(DISCARD_IDLE);
+      return;
+    }
+    if (answer.status === 'busy') {
+      this.#discard.set({ asking: false, working: false, busy: true });
+      this.host.saving.checkLater();
+      return;
+    }
+    this.#discard.set(DISCARD_IDLE);
+    const now = this.#phase.get();
+    if (now === s && s.sent)
+      this.#phase.set({ ...s, sent: { ...s.sent, outcome: afterDiscard(o, s.sent, answer) } });
   }
 
   /** The wallet answered (or the person said "Not now" to a RESPLIT ask): the banner owns it. */
@@ -1918,7 +1997,7 @@ export class EfsFolderSave extends EfsElement {
               >${t('files.swarm.offer')}${guardReason(saveRefused(this.host), t)}</wa-button
             >
           </div>
-          ${guardNote(saveRefused(this.host), t)}
+          ${guardNote(saveRefused(this.host), t, 'swarm-offer')}
           ${
             this.#swarmTooBig(ask)
               ? html`<p class="efs-quiet">
@@ -2689,7 +2768,7 @@ export class EfsFolderSave extends EfsElement {
           <dt>${t('files.swarm.kept')}</dt>
           <dd class="efs-swarm-kept">${this.#keptWords(swarm)}</dd>
         </dl>
-        ${guardNote(saveRefused(this.host), t)}
+        ${guardNote(saveRefused(this.host), t, 'swarm-upload')}
         ${
           canAskStamp
             ? html`<div>
@@ -4357,15 +4436,19 @@ export class EfsFolderSave extends EfsElement {
             sent.outcome.kind === 'nothing-new' ||
             sent.outcome.kind === 'resplit' ||
             // Waits for an earlier save's ledger nonce: sent again by the person's press, or
-            // Send anyway past an unanswered request.
-            sent.outcome.kind === 'nonce-held' ||
+            // Send anyway past an unanswered request. A damaged holder's record goes first, by
+            // Discard (client issue 170).
+            (sent.outcome.kind === 'nonce-held' && !(sent.outcome.lost && !sent.outcome.cleared)) ||
             (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
           const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
           // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
           const refused = saveRefused(this.host);
           // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
           const resplit = sent?.outcome.kind === 'resplit';
-          const prepareAgain = sent?.outcome.kind === 'stale' || hold?.kind === 'account';
+          const prepareAgain =
+            sent?.outcome.kind === 'stale' ||
+            sent?.outcome.kind === 'discarded' ||
+            hold?.kind === 'account';
           const shownGas = this.#gasCheck.get();
           const gas = shownGas?.plan === s.plan ? shownGas.check : undefined;
           const tooLarge = gas?.kind === 'too-large';
@@ -4413,7 +4496,7 @@ export class EfsFolderSave extends EfsElement {
                   </p>`
                   : nothing
               }
-              ${guardNote(refused, t)}
+              ${guardNote(refused, t, 'folder-review')}
               ${
                 sent
                   ? html`<wa-callout variant="warning" size="small" class="efs-review-not-sent">
@@ -4433,6 +4516,18 @@ export class EfsFolderSave extends EfsElement {
                         : nothing
                     }
                     ${
+                      sent.outcome.kind === 'nonce-held' &&
+                      sent.outcome.lost &&
+                      !sent.outcome.cleared &&
+                      s.phase === 'review'
+                        ? discardControl(t, this.#discard.get(), {
+                            ask: () => this.#discard.set({ ...DISCARD_IDLE, asking: true }),
+                            keep: () => this.#discard.set(DISCARD_IDLE),
+                            discard: () => void this.#discardHolder(s),
+                          })
+                        : nothing
+                    }
+                    ${
                       // Every wait offers a way forward: Check again, and Send once the earlier
                       // save is final or stopped (the same save again included).
                       held !== undefined &&
@@ -4449,6 +4544,15 @@ export class EfsFolderSave extends EfsElement {
               ${holdLine && !sending ? html`<p role="status" class="efs-folder-hold">${holdLine}</p>` : nothing}
               ${lapsed && !hold ? html`<p class="efs-quiet">${t('files.save.lapsed')}</p>` : nothing}
             </div>
+            ${
+              // The fee line before the paying press (reviewFeeLine), in the footer above its
+              // buttons, so the body's scroll never hides it.
+              hold?.kind !== 'wallet' && reviewFeeLine(sent?.outcome) && s.phase === 'review'
+                ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">
+                    ${t(reviewFeeLine(sent?.outcome) ?? 'save.secondFee')}
+                  </p>`
+                : nothing
+            }
             <wa-button
               slot="footer"
               appearance="outlined"

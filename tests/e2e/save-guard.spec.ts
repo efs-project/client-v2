@@ -29,8 +29,8 @@ import {
 import { addNew, dialog, entries, openRoot, send } from './folder-support.ts';
 import { press } from './press.ts';
 
-const REASON =
-  "This browser can't coordinate saves across this site's tabs, so saving is turned off here and your wallet isn't asked. To save, open the site over https or at localhost, in a browser with Web Locks.";
+/** One short line; why is behind its help (PM, 2026-12-19). */
+const REASON = "Saving is off here: this page can't stop two tabs from sending the same save.";
 /** Two parts on the fixture chain (as edit-failures.spec.ts: 150 KiB of text plans as 2 parts). */
 const LARGE = `${'x'.repeat(150 * 1024 - 1)}\n`;
 
@@ -64,7 +64,7 @@ test('no Web Locks: the review says why beside a disabled Send, and the wallet i
     // Opening the review made the writer and its journal: no database was created by it.
     expect(await databases(page), 'no database made by the review').toEqual(before);
     expect(before).not.toContain('efs-sdk-journal');
-    await expect(review.locator('.efs-save-guard')).toHaveText(REASON);
+    await expect(review.locator('.efs-save-guard')).toContainText(REASON);
     const sendButton = review.locator('wa-button.efs-review-send');
     await expect(sendButton).toHaveJSProperty('disabled', true);
     // The reason is the control's own: its name is the visible word, then the reason.
@@ -78,12 +78,12 @@ test('no Web Locks: the review says why beside a disabled Send, and the wallet i
   }
 });
 
-test('no Web Locks after a part was sent: the save stays listed, and Continue asks the wallet nothing', async ({
+test('no Web Locks after a part was sent: the save stays listed, with no Continue, and the wallet is asked nothing', async ({
   page,
 }) => {
   const chain = await testChain(
     'client-save-guard-continue',
-    'With Web Locks: a 150 KiB edit as anvil #6 plans as two parts; part 1 is approved and sent, part 2 declined. The page is loaded again without Web Locks: the partial save is still listed with Continue; pressing it says why nothing is sent, and the wallet is not asked (still two eth_sendTransaction requests, one broadcast).',
+    'With Web Locks: a 150 KiB edit as anvil #6 plans as two parts; part 1 is approved and sent, part 2 declined. The page is loaded again without Web Locks: the partial save is still listed, saying saving is off here, with no Continue, and the wallet is not asked (still two eth_sendTransaction requests, one broadcast).',
   );
   try {
     await start(page, chain);
@@ -112,15 +112,17 @@ test('no Web Locks after a part was sent: the save stays listed, and Continue as
     expect(await page.evaluate(() => 'locks' in navigator), 'no Web Locks on this page').toBe(
       false,
     );
-    // The journal keeps the part sent, not the wallet's answer: after a load it reads as partial.
-    const row = save(page, 'partial');
-    await expect(row).toContainText(/Partially saved \(.*1.* of .*2.*\)/);
-    chain.step('Load 2, without Web Locks: the partial save is still listed, with Continue');
-    await press(row.locator('wa-button.efs-save-continue'));
+    // The journal keeps the part sent. On this page the SDK lists the open save with
+    // JOURNAL_NOT_EXCLUSIVE (sdk-v2 issue 82): it reads as partial, with the reason in place of
+    // Continue (Save, Continue and Send are off here; the saves list still works).
+    const row = save(page, 'no-cross-context');
     await expect(row).toContainText(REASON);
-    chain.step('Continue: refused by the save guard before the wallet is asked');
+    await expect(row.locator('wa-button.efs-save-continue')).toHaveCount(0);
+    chain.step(
+      'Load 2, without Web Locks: the partial save is still listed, saving off, no Continue',
+    );
     await chain.idle(500);
-    expect(sendRequests(chain), 'no request after Continue').toHaveLength(2);
+    expect(sendRequests(chain), 'no request after the load').toHaveLength(2);
     if (CHAIN_MODE !== 'replay') expect(chain.broadcasts, 'part 1 only').toHaveLength(1);
   } finally {
     await chain.finish();
@@ -156,7 +158,7 @@ test('no Web Locks: Upload to Swarm never starts, and the Bee is never asked', a
     await press(dialog(page).locator('wa-button.efs-swarm-start'));
     chain.step('Root, connect; pick kite.txt; store it elsewhere; Upload it to Swarm instead');
     const swarm = dialog(page).locator('.efs-swarm');
-    await expect(swarm.locator('.efs-save-guard')).toHaveText(REASON);
+    await expect(swarm.locator('.efs-save-guard')).toContainText(REASON);
     const upload = dialog(page).locator('wa-button.efs-swarm-upload');
     await expect(upload).toHaveJSProperty('disabled', true);
     await expect(
@@ -218,7 +220,7 @@ test('no Web Locks: an unanswered earlier request is listed, and nothing here ca
     await addNew(three, 'efs-new-folder');
     await dialog(three).locator('wa-input.efs-folder-name input').fill('held');
     await press(dialog(three).locator('wa-button.efs-folder-review'));
-    await expect(dialog(three).locator('.efs-save-guard')).toHaveText(REASON);
+    await expect(dialog(three).locator('.efs-save-guard')).toContainText(REASON);
     await expect(send(three)).toHaveJSProperty('disabled', true);
     await expect(send(three)).not.toContainText('Send anyway');
     await chain.idle(500);

@@ -235,6 +235,11 @@ export interface SavingHost {
     work: (known: (id: `0x${string}`) => void) => Promise<T>,
   ): Promise<T>;
   /**
+   * A press answered BUSY (sdk-v2 issues 81, 82: another call owns the save): the saves are checked
+   * again on the normal timer, never at once (SavesSession.checkLater).
+   */
+  checkLater(sequenceId?: `0x${string}`): void;
+  /**
    * "Not now" on a RESPLIT ask (a save that now needs more approvals): from here it's listed as
    * waiting, with Continue, and asks no more in this tab.
    */

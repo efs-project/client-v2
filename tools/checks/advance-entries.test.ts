@@ -1,7 +1,8 @@
 // Every press that moves a save on goes through the saves session's record of the saves this tab
 // is advancing (SavesSession.advance, client issue 181): while it runs, the background check
 // reconciles nothing of that save, and the press waits for a check of it already under way. A
-// writer call that moves a save (runSequence, resume, abandon, reconcileSequence) outside it
+// writer call that moves a save (runSequence, resume, abandon, reconcileSequence, and Discard's
+// discardDamagedAttempt through discardHolder) outside it
 // could race the check's reconcile and lose a sent part from the save's record.
 //
 // The rule is read from the source: each such call must sit inside an `advance(` call's
@@ -13,6 +14,8 @@ import { WEB } from '../build/paths.ts';
 
 const SRC = `${WEB}src/`;
 const MOVES = /\bwriter\.(runSequence|resume|abandon|reconcileSequence)\(/g;
+/** Discard of a damaged nonce holder (client issue 170): a press that changes a save's record. */
+const DISCARDS = /(?<![#\w])(?:discardHolder|\w+\.discardDamagedAttempt)\(/g;
 
 /** The code with comments and string text blanked (template `${}` code kept), same offsets. */
 export function blank(src: string): string {
@@ -176,5 +179,20 @@ describe('every press that moves a save on goes through the record (issue 181)',
     const calls = [...code.slice(a, b).matchAll(/\bcall\(/g)].map((m) => a + (m.index as number));
     expect(calls).toHaveLength(1);
     expect(calls.filter((at) => !within(at, spans(code, '\\.advance')))).toEqual([]);
+  });
+
+  it('every Discard (the banner, the editor and the folder review) goes through the record', () => {
+    for (const path of [
+      'shell/saves-banner.ts',
+      'apps/files/editor.ts',
+      'apps/files/folder-save.ts',
+    ]) {
+      const code = read(path);
+      expect(count(code, DISCARDS), path).toBe(1);
+      expect(outsideAdvance(code, DISCARDS), path).toEqual([]);
+    }
+    // The one writer call behind it.
+    const helper = read('shell/discard.ts');
+    expect(count(helper, /\bwriter\.discardDamagedAttempt\(/g)).toBe(1);
   });
 });
