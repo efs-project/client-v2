@@ -11,7 +11,7 @@ import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { freeParts, visible } from '../../ui/visible-text.ts';
 import type { Tally, TallyChoice } from './poll-tally.ts';
-import type { Tell, ValueForm } from './poll-tell.ts';
+import { choiceTells, type Tell, type TellChoice, type ValueForm } from './poll-tell.ts';
 
 export interface ChoicesView {
   readonly tally: Tally;
@@ -50,6 +50,29 @@ export function tellView(tell: Tell, t: Translator['t']) {
 /** A caption with its tell after it, when it has one. */
 export function toldLabel(shown: unknown, tell: Tell | undefined, t: Translator['t']) {
   return tell ? html`${shown} ${tellView(tell, t)}` : shown;
+}
+
+/**
+ * A choice by its index, for a sentence's `label` argument (tRich): its caption, with its tell
+ * when another choice shares it; an index past the ballot's list (the counter counts a number) is
+ * named by its number alone, 1 for the first, as a position tell is.
+ */
+export function namedChoice(
+  choices: readonly TellChoice[] | undefined,
+  index: number,
+  t: Translator['t'],
+) {
+  const c = choices?.[index];
+  if (!c)
+    return {
+      label: freeParts(''),
+      wrap: { label: () => tellView({ by: 'position', position: index + 1 }, t) },
+    };
+  const tell = choiceTells(choices as readonly TellChoice[])[index];
+  return {
+    label: freeParts(c.label),
+    wrap: { label: (shown: unknown) => toldLabel(shown, tell, t) },
+  };
 }
 
 function choiceLabel(c: TallyChoice, view: ChoicesView, t: Translator['t']) {

@@ -607,7 +607,10 @@ export function shownCoins(wei: bigint, round: 'nearest' | 'up'): number {
 /**
  * What a planned vote's review says it does, from the SDK's review (never its English text). `told`:
  * for a choice it names whose caption another choice shares, what tells it apart (poll-tell.ts),
- * by the message argument it goes with; absent when every caption named is distinct.
+ * by the message argument it goes with; absent when every caption named is distinct. `offList`: the
+ * account's previous vote is for an index past the ballot's list (the counter counts a number, not
+ * a choice): it is named by its number alone (`told.from`, a position: 1 for the first), and the
+ * person can still change it or take it back, as the contract lets them.
  */
 export type ReviewWhat = (
   | { readonly id: 'files.poll.review.vote'; readonly values: { readonly label: string } }
@@ -616,7 +619,10 @@ export type ReviewWhat = (
       readonly values: { readonly from: string; readonly label: string };
     }
   | { readonly id: 'files.poll.review.retract'; readonly values: { readonly from: string } }
-) & { readonly told?: { readonly from?: Tell; readonly label?: Tell } };
+) & {
+  readonly told?: { readonly from?: Tell; readonly label?: Tell };
+  readonly offList?: true;
+};
 
 type ReviewedChoice = NonNullable<
   Extract<VotePlanResult, { status: 'PLANNED' }>['review']['previous']
@@ -624,11 +630,22 @@ type ReviewedChoice = NonNullable<
 
 /**
  * Whether the SDK's reviewed choice is the ballot's choice at its index, on the very poll the plan
- * was made from: its caption, and its target or value where the review carries one. A /1 review
- * leaves out the previous choice's target (sdk-v2 vote.ts names only the picked one's): that is
- * read from the same choice index on the same opened revision, never from a later read of the file.
+ * was made from: its caption, and its target or value where the review carries one (`yes`); or an
+ * index past the ballot's list (`off-list`: nothing there to disagree with); else `no`, a real
+ * inconsistency. A /1 review leaves out the previous choice's target (sdk-v2 vote.ts names only the
+ * picked one's): that is read from the same choice index on the same opened revision, never from a
+ * later read of the file.
  */
-function identified(c: ReviewedChoice, choices: OpenedPoll['poll']['choices']): boolean {
+function identified(
+  c: ReviewedChoice,
+  choices: OpenedPoll['poll']['choices'],
+): 'yes' | 'off-list' | 'no' {
+  if (!Number.isInteger(c.index) || c.index < 0) return 'no';
+  if (c.index >= choices.length) return 'off-list';
+  return matches(c, choices) ? 'yes' : 'no';
+}
+
+function matches(c: ReviewedChoice, choices: OpenedPoll['poll']['choices']): boolean {
   const at = choices[c.index];
   if (!at || at.label !== c.label) return false;
   if ('value' in at) return c.value !== undefined && sameValue(c.value, at.value);
@@ -650,8 +667,11 @@ function sameValue(
 /**
  * The review's sentence for a plan made from `poll` (the OpenedPoll handed to planVote or
  * planRetract: the verified ballot revision the review is of). Undefined, so the review never opens
- * and nothing is sent, when the action can't be identified: the plan is for another poll, nothing
- * is named, or a choice named isn't that ballot's choice at its index (poll-model identified).
+ * and nothing is sent, only for a real inconsistency: the plan is for another poll, nothing is
+ * named, the choice picked isn't the plan's or isn't on the ballot, or a choice named is on the
+ * ballot but isn't that ballot's choice at its index (another caption, target or value). A previous
+ * vote past the list is no inconsistency: the page is never stricter than the contract (a take-back
+ * needs no eligibility, and a change may leave such a vote): it is named by its number (`offList`).
  */
 export function reviewWhat(
   plan: Extract<VotePlanResult, { status: 'PLANNED' }>,
@@ -661,11 +681,20 @@ export function reviewWhat(
   if (p.pollId !== poll.pollId || review.pollId !== poll.pollId) return undefined;
   const { choices } = poll.poll;
   const previous = review.previous;
-  if (previous && !identified(previous, choices)) return undefined;
+  const was = previous ? identified(previous, choices) : 'yes';
+  if (was === 'no') return undefined;
+  const offList = was === 'off-list' && previous !== null;
   const tells = choiceTells(choices);
-  const tellOf = (c: ReviewedChoice | null) => (c ? tells[c.index] : undefined);
-  const told = (from: Tell | undefined, label: Tell | undefined) =>
-    from || label ? { told: { ...(from ? { from } : {}), ...(label ? { label } : {}) } } : {};
+  const tellOf = (c: ReviewedChoice | null): Tell | undefined =>
+    !c
+      ? undefined
+      : offList && c === previous
+        ? { by: 'position', position: c.index + 1 }
+        : tells[c.index];
+  const told = (from: Tell | undefined, label: Tell | undefined) => ({
+    ...(from || label ? { told: { ...(from ? { from } : {}), ...(label ? { label } : {}) } } : {}),
+    ...(offList ? { offList: true as const } : {}),
+  });
   if (p.action === 'retract')
     return previous
       ? {
@@ -675,7 +704,8 @@ export function reviewWhat(
         }
       : undefined;
   const choice = review.choice;
-  if (!choice || choice.index !== p.choice || !identified(choice, choices)) return undefined;
+  if (!choice || choice.index !== p.choice || identified(choice, choices) !== 'yes')
+    return undefined;
   return previous
     ? {
         id: 'files.poll.review.change',

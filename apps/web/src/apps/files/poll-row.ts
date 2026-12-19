@@ -18,6 +18,7 @@ import { appIcon } from '../../ui/icons.ts';
 import { tRich } from '../../ui/rich.ts';
 import { freeParts, labelParts, visible } from '../../ui/visible-text.ts';
 import type { AppIcon } from '../../ui/wa/icon-ids.ts';
+import { namedChoice } from './poll-choices.ts';
 import { type PollCounts, type RowAsk, type RowRead, rowKey } from './poll-counts.ts';
 import { markContent, markFace } from './poll-mark.ts';
 import { gateCopy, voterFor } from './poll-model.ts';
@@ -137,6 +138,11 @@ export class EfsFilesPollRow extends EfsElement {
     const copy = poll ? gateCopy(poll.gate) : undefined;
     const rowFace = copy ? markFace(copy) : undefined;
     const icon = this.decides ? SETS_ICON[this.decides] : 'check-to-slot';
+    // A choice named here, with its tell when another shares its caption (poll-tell.ts, issue 120).
+    const named = (id: 'files.poll.row.leading' | 'files.poll.row.voted', index: number) => {
+      const n = namedChoice(poll?.poll.choices, index, t);
+      return tRich(t, id, { label: n.label }, n.wrap);
+    };
     return html`<button
       type="button"
       class="efs-poll-row"
@@ -166,7 +172,7 @@ export class EfsFilesPollRow extends EfsElement {
               ? nothing
               : setsNothingYet(this.decides, result.winner.decidedBy)
                 ? t('files.poll.noVotes.look')
-                : tRich(t, 'files.poll.row.leading', { label: freeParts(result.winner.label) })
+                : named('files.poll.row.leading', result.winner.index)
           }</span
         >
         <span class="efs-poll-row-who"
@@ -188,7 +194,7 @@ export class EfsFilesPollRow extends EfsElement {
               : nothing
           }${
             vote
-              ? html`<span class="efs-poll-row-voted">${tRich(t, 'files.poll.row.voted', { label: freeParts(vote.label) })}</span>`
+              ? html`<span class="efs-poll-row-voted">${named('files.poll.row.voted', vote.choice)}</span>`
               : nothing
           }</span
         >

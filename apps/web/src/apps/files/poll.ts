@@ -64,7 +64,7 @@ import { humanMark, type MarkContext } from './human-mark-view.ts';
 import { lensToggle } from './lens-toggle.ts';
 import { onPageReturn } from './page-return.ts';
 import { placeAndOpen, placeStillSelects, placeToCheck } from './place-settings.ts';
-import { choicesView, toldLabel, valueView } from './poll-choices.ts';
+import { choicesView, namedChoice, tellView, toldLabel, valueView } from './poll-choices.ts';
 import { POLL_COUNTED_EVENT, type PollCounts } from './poll-counts.ts';
 import { markContent, markFace } from './poll-mark.ts';
 import {
@@ -108,7 +108,7 @@ import {
 } from './poll-model.ts';
 import { walletOnCountChain } from './poll-switch.ts';
 import { effectLine, type TallyChoice, tallyOf, tieLine } from './poll-tally.ts';
-import { choiceTells, type Tell } from './poll-tell.ts';
+import { choiceTells } from './poll-tell.ts';
 import { type PollDecides, pollWords, setsNothingYet, settingPoll } from './polls.ts';
 import { reviewDetails } from './public-line.ts';
 import type { ThreadSourceLoader } from './thread-source.ts';
@@ -1896,11 +1896,12 @@ export class EfsFilesPoll extends EfsElement {
       !ours?.sending &&
       !claimMismatch(ours?.claim, held.state);
     // What this browser asked for, apart from what the chain shows now (never one for the other).
-    const labelOf = (i: number) =>
-      (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
-    // Two choices with one caption: each named by its tell (poll-tell.ts).
-    const tells = view.phase === 'shown' ? choiceTells(view.poll.poll.choices) : [];
-    const told = (i: number) => ({ label: (shown: unknown) => toldLabel(shown, tells[i], t) });
+    // A choice by its index: its caption (with its tell, when another shares it), or its number.
+    const choices = view.phase === 'shown' ? view.poll.poll.choices : undefined;
+    const named = (i: number, id: 'files.poll.claim.asked' | 'files.poll.claim.chainVote') => {
+      const n = namedChoice(choices, i, t);
+      return tRich(t, id, { label: n.label }, n.wrap);
+    };
     const claimLines =
       claimShown && held.state.kind === 'held'
         ? (() => {
@@ -1909,22 +1910,12 @@ export class EfsFilesPoll extends EfsElement {
             const asked =
               choice === 'retract'
                 ? t('files.poll.claim.askedRetract')
-                : tRich(
-                    t,
-                    'files.poll.claim.asked',
-                    { label: freeParts(labelOf(choice)) },
-                    told(choice),
-                  );
+                : named(choice, 'files.poll.claim.asked');
             const now =
               mine === undefined
                 ? undefined
                 : mine.vote.voted
-                  ? tRich(
-                      t,
-                      'files.poll.claim.chainVote',
-                      { label: freeParts(mine.vote.label) },
-                      told(mine.vote.choice),
-                    )
+                  ? named(mine.vote.choice, 'files.poll.claim.chainVote')
                   : t('files.poll.claim.chainNone');
             return html`<p class="efs-poll-claim-asked">${asked}</p>
               ${now ? html`<p class="efs-poll-claim-chain">${now}</p>` : nothing}`;
@@ -2411,12 +2402,10 @@ export class EfsFilesPoll extends EfsElement {
     }
     const target = this.#recoverClaim;
     const view = this.#view.get();
-    const label = (i: number) =>
-      (view.phase === 'shown' ? view.poll.poll.choices[i]?.label : undefined) ?? `#${i}`;
-    // Two choices with one caption: the one asked for, by its tell (poll-tell.ts).
-    const askedTell: Tell | undefined =
-      target && target.choice !== 'retract' && view.phase === 'shown'
-        ? choiceTells(view.poll.poll.choices)[target.choice]
+    // The choice asked for: its caption (with its tell, when another shares it), or its number.
+    const asked =
+      target && target.choice !== 'retract'
+        ? namedChoice(view.phase === 'shown' ? view.poll.poll.choices : undefined, target.choice, t)
         : undefined;
     const when = target
       ? new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
@@ -2451,10 +2440,8 @@ export class EfsFilesPoll extends EfsElement {
                         : tRich(
                             t,
                             'files.poll.recover.asked',
-                            { label: freeParts(label(target.choice)), when: when ?? '' },
-                            {
-                              label: (shown) => toldLabel(shown, askedTell, t),
-                            },
+                            { label: asked?.label ?? freeParts(''), when: when ?? '' },
+                            asked?.wrap,
                           )
                     }
                   </p>
@@ -2501,7 +2488,10 @@ export class EfsFilesPoll extends EfsElement {
       ? Object.fromEntries(
           (['from', 'label'] as const).flatMap((k) => {
             const tell = told[k];
-            return tell ? [[k, (shown: unknown) => toldLabel(shown, tell, t)]] : [];
+            if (!tell) return [];
+            // A previous vote past the ballot's list: its number alone, never the SDK's "#n".
+            if (k === 'from' && what.offList) return [[k, () => tellView(tell, t)]];
+            return [[k, (shown: unknown) => toldLabel(shown, tell, t)]];
           }),
         )
       : undefined;

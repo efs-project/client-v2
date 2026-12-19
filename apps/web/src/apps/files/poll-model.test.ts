@@ -614,11 +614,47 @@ describe('reviewWhat', () => {
     });
   });
 
-  it('read-only when the prior action can’t be identified on this ballot', () => {
+  it('a previous vote past the list is named by its number (1 for the first) and can still be changed or taken back', () => {
     const toB = { index: 2, label: 'Community', target: B };
-    // No such choice (the SDK names it "#7").
-    expect(reviewWhat(planned('vote', { index: 7, label: '#7' }, toB), same1)).toBeUndefined();
-    expect(reviewWhat(planned('retract', { index: 7, label: '#7' }), same1)).toBeUndefined();
+    // The counter holds index 7 on a three-choice ballot; the SDK names it "#7" (from 0). The page
+    // is never stricter than the contract: a review opens, the vote named "#8" (from 1).
+    const change = reviewWhat(planned('vote', { index: 7, label: '#7' }, toB), same1);
+    expect(change).toMatchObject({
+      id: 'files.poll.review.change',
+      offList: true,
+      told: { from: { by: 'position', position: 8 }, label: { by: 'value', full: { text: B } } },
+    });
+    expect(reviewWhat(planned('retract', { index: 7, label: '#7' }), same1)).toEqual({
+      id: 'files.poll.review.retract',
+      values: { from: '#7' },
+      told: { from: { by: 'position', position: 8 } },
+      offList: true,
+    });
+    // Past a list with distinct captions too; the choice picked still gets no tell there.
+    expect(
+      reviewWhat(
+        planned('vote', { index: 2, label: '#2' }, { index: 1, label: 'Dawn', target: '0x1' }),
+        plain,
+      ),
+    ).toEqual({
+      id: 'files.poll.review.change',
+      values: { from: '#2', label: 'Dawn' },
+      told: { from: { by: 'position', position: 3 } },
+      offList: true,
+    });
+    // An on-list previous never carries offList.
+    expect(reviewWhat(planned('retract', { index: 1, label: 'Dawn' }), plain)).not.toHaveProperty(
+      'offList',
+    );
+  });
+
+  it('read-only for a real inconsistency on this ballot', () => {
+    const toB = { index: 2, label: 'Community', target: B };
+    // A picked choice past the list, or an index that is no index.
+    expect(
+      reviewWhat(planned('vote', null, { index: 7, label: '#7', target: B }), same1),
+    ).toBeUndefined();
+    expect(reviewWhat(planned('retract', { index: -1, label: '#-1' }), same1)).toBeUndefined();
     // Another caption at that index, or another target than the ballot's.
     expect(
       reviewWhat(planned('vote', { index: 0, label: 'Community' }, toB), same1),
