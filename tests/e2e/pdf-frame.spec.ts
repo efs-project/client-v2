@@ -11,8 +11,9 @@
 // Links (issue 127): a named, focusable target with no href over each link to a page of the file
 // or to an https: address, and over no other; a page link scrolls the list there, a web link only
 // posts its address to the app (what the app does with it: pdf-preview.spec.ts). On a floor browser
-// (what pdf.js uses above the floor taken away in the page and its worker) it says failed and draws
-// nothing (issue 164).
+// (what pdf.js's standard build uses above the floor taken away in the page and its worker) pdf.js's
+// legacy build still draws every page and lays every link, and the page says "working" when its
+// worker first answers, which the app's deadline waits for (issue 164).
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, type Frame, type Page, test } from '@playwright/test';
@@ -567,22 +568,26 @@ test('links: an app that hands over no words for a page (another build at a play
   await expect.poll(() => linkSaid(page)).toEqual([{ type: 'efs-pdf-link', url: LINKED_HTTPS }]);
 });
 
-test("links: malformed link annotations first on the page are skipped and the later links are still laid, with no URL.parse in the frame (the page's own code)", async ({
+test('links: malformed link annotations first on the page are skipped and the later links are still laid, with no URL.parse when the page starts', async ({
   page,
 }) => {
-  // The page's own code never needs URL.parse (Chrome 126, Firefox 126, Safari 18), which is newer
-  // than the browser floor (Chrome 120, Firefox 124, Safari 17.4): taken away in the sealed page
-  // only, before its script runs. pdf.js's worker keeps it here; a browser without it can't run
-  // this pdf.js at all (the next test).
+  // URL.parse (Chrome 126, Firefox 126, Safari 18) is newer than the browser floor (Chrome 120,
+  // Firefox 124, Safari 17.4): taken away in the sealed page before its script runs. The page's
+  // own code parses with new URL() in a try; pdf.js's legacy build then brings its own (core-js),
+  // in the page and in its worker (the floor test below).
   await page.addInitScript(() => {
-    if (self.origin === 'null') delete (URL as unknown as { parse?: unknown }).parse;
+    if (self.origin !== 'null') return;
+    delete (URL as unknown as { parse?: unknown }).parse;
+    Object.defineProperty(self, '__efsParseAtStart', {
+      value: typeof (URL as unknown as { parse?: unknown }).parse,
+    });
   });
   await frame(page, makeLinkedPdf({ malformedFirst: true }));
   await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
   const f = await pdfFrame(page);
-  expect(await f.evaluate(() => typeof (URL as unknown as { parse?: unknown }).parse)).toBe(
-    'undefined',
-  );
+  expect(
+    await f.evaluate(() => (self as unknown as { __efsParseAtStart: string }).__efsParseAtStart),
+  ).toBe('undefined');
   await expect
     .poll(() => targets(f))
     .toEqual([
@@ -599,8 +604,9 @@ test("links: malformed link annotations first on the page are skipped and the la
  * browser (Chrome 120, Firefox 124, Safari 17.4) lacks (MDN browser-compat-data; issue 164): the
  * global Iterator (Chrome 122, Firefox 131, Safari 18.4), Promise.try (128, 134, 18.2), Uint8Array's
  * base64 and hex methods (140, 133, 18.2), Map's and WeakMap's getOrInsert and getOrInsertComputed
- * (145, 144, 26.2), Math.sumPrecise (147, 137, 26.2) and URL.parse (126, 126, 18). Self-contained:
- * it is run as source text, in the sealed page and at the head of the worker module.
+ * (145, 144, 26.2), Math.sumPrecise (147, 137, 26.2) and URL.parse (126, 126, 18); then records,
+ * in globalThis.__efsTakenAway, what each is right after. Self-contained: it is run as source
+ * text, in the sealed page and at the head of the worker module, before pdf.js.
  */
 function takeAwayAboveFloor() {
   const g = globalThis as unknown as Record<string, Record<string, unknown>>;
@@ -621,9 +627,27 @@ function takeAwayAboveFloor() {
   drop(g.WeakMap?.prototype as Record<string, unknown>, 'getOrInsert', 'getOrInsertComputed');
   drop(g.Math, 'sumPrecise');
   drop(g.URL, 'parse');
+  Object.defineProperty(globalThis, '__efsTakenAway', { value: takenAway() });
+  function takenAway() {
+    const u8 = g.Uint8Array as unknown as { fromBase64?: unknown; prototype: { toHex?: unknown } };
+    return [
+      typeof g.Iterator,
+      typeof (g.Promise as { try?: unknown }).try,
+      typeof u8.fromBase64,
+      typeof u8.prototype.toHex,
+      typeof (g.Map as unknown as { prototype: { getOrInsertComputed?: unknown } }).prototype
+        .getOrInsertComputed,
+      typeof (g.Math as { sumPrecise?: unknown }).sumPrecise,
+      typeof (g.URL as { parse?: unknown }).parse,
+    ];
+  }
 }
+/** A frame or a worker: what both can do here. */
+type Realm = { evaluate<R>(fn: () => R): Promise<R> };
+const takenAway = (realm: Realm) =>
+  realm.evaluate(() => (globalThis as unknown as { __efsTakenAway: string[] }).__efsTakenAway);
 
-test('on a floor browser (what pdf.js needs above the floor taken away in the page and its worker), it says failed and draws nothing: never a half-drawn file', async ({
+test("on a floor browser (what pdf.js's standard build needs above the floor taken away in the page and its worker), pdf.js's legacy build draws every page and lays every link", async ({
   page,
 }) => {
   const hits: string[] = [];
@@ -635,18 +659,107 @@ test('on a floor browser (what pdf.js needs above the floor taken away in the pa
   await page.addInitScript({
     content: `if (self.origin === 'null') (${takeAwayAboveFloor})();`,
   });
+  const started = page.waitForEvent('worker');
   await frame(page, LINKED, 'allow-scripts', false, true, `(${takeAwayAboveFloor})();`);
-  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-failed' });
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
   const f = await pdfFrame(page);
-  expect(
-    await f.evaluate(() => [
-      typeof (globalThis as { Iterator?: unknown }).Iterator,
-      typeof (Promise as unknown as { try?: unknown }).try,
-      typeof (URL as unknown as { parse?: unknown }).parse,
-    ]),
-  ).toEqual(['undefined', 'undefined', 'undefined']);
-  await page.waitForTimeout(300);
-  expect((await said(page)).map((m) => m.type)).toEqual(['efs-pdf-ready', 'efs-pdf-failed']);
-  expect(await f.evaluate(() => document.querySelectorAll('canvas, [role="link"]').length)).toBe(0);
+  const worker = await started;
+  // Gone in both realms before pdf.js ran.
+  const none = Array(7).fill('undefined');
+  expect(await takenAway(f)).toEqual(none);
+  expect(await takenAway(worker)).toEqual(none);
+  // Every page draws, as each comes into view.
+  for (let n = 1; n <= 4; n++) {
+    await f.evaluate((n) => {
+      document.querySelector(`canvas[data-page="${n}"]`)?.scrollIntoView();
+    }, n);
+    await expect
+      .poll(() =>
+        f.evaluate((n) => {
+          const canvas = document.querySelector(`canvas[data-page="${n}"]`) as HTMLElement | null;
+          return canvas?.dataset.state;
+        }, n),
+      )
+      .toBe('drawn');
+  }
+  // Every link is laid, the web one with it, and it posts its address.
+  await expect
+    .poll(() => targets(f))
+    .toEqual([
+      { name: LINKED_HTTPS, tabIndex: 0 },
+      { name: 'Page 3', tabIndex: 0 },
+      { name: 'Page 4', tabIndex: 0 },
+    ]);
+  await press(f.getByRole('link', { name: LINKED_HTTPS }));
+  await expect.poll(() => linkSaid(page)).toEqual([{ type: 'efs-pdf-link', url: LINKED_HTTPS }]);
+  expect((await said(page)).some((m) => m.type === 'efs-pdf-failed')).toBe(false);
   expect(hits).toEqual([]);
+});
+
+/** Put at the head of the worker module: says pdf.js's ready, then never answers anything. */
+const NEVER_ANSWERS = "postMessage({ action: 'ready' }); await new Promise(() => {});";
+
+/**
+ * Put at the head of the worker module: lets its ready through, then holds everything it sends
+ * for `ms`, and sends it all, in order, after.
+ */
+const answersAfter = (ms: number) => `(() => {
+  const post = self.postMessage.bind(self);
+  let sent = 0;
+  let held = [];
+  self.postMessage = (...args) => {
+    sent += 1;
+    if (sent === 1 || held === null) return post(...args);
+    if (held.length === 0)
+      setTimeout(() => {
+        for (const a of held) post(...a);
+        held = null;
+      }, ${ms});
+    held.push(args);
+  };
+})();`;
+
+test("liveness: the page says working once, at its worker's first answer, before the page count", async ({
+  page,
+}) => {
+  await frame(page, PDF);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const types = (await said(page)).map((m) => m.type);
+  expect(types.slice(0, 4)).toEqual([
+    'efs-pdf-ready',
+    'efs-pdf-working',
+    'efs-pdf-pages',
+    'efs-pdf-drawn',
+  ]);
+  expect(types.filter((t) => t === 'efs-pdf-working')).toHaveLength(1);
+});
+
+test("liveness: a worker that says ready and never answers: the page says nothing more (not working, not failed), so only the app's deadline ends it", async ({
+  page,
+}) => {
+  await frame(page, PDF, 'allow-scripts', false, true, NEVER_ANSWERS);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-ready' });
+  await page.waitForTimeout(1500);
+  expect((await said(page)).map((m) => m.type)).toEqual(['efs-pdf-ready']);
+  const f = await pdfFrame(page);
+  expect(await f.evaluate(() => document.querySelectorAll('canvas').length)).toBe(0);
+});
+
+test('liveness: a worker whose first answer is late (1.5 s), then a long draw: working comes with that answer, then every message, and nothing fails', async ({
+  page,
+}) => {
+  await frame(page, HEAVY, 'allow-scripts', false, true, answersAfter(1500));
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-ready' });
+  const ready = Date.now();
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-working' });
+  expect(Date.now() - ready).toBeGreaterThanOrEqual(1000);
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const types = (await said(page)).map((m) => m.type);
+  expect(types.slice(0, 4)).toEqual([
+    'efs-pdf-ready',
+    'efs-pdf-working',
+    'efs-pdf-pages',
+    'efs-pdf-drawn',
+  ]);
+  expect(types).not.toContain('efs-pdf-failed');
 });

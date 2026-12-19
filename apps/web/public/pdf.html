@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-7d+JPMaCnsDykG+0VRgeOPVOIiFs7Lqhatq4RChCJyc=' blob:; style-src 'sha256-6h8qZD6sVnvpUmAm0ZJ7hluCWJswZuZFrtznoOpNdUI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Rkm/TXwjxEi2FFJH97WShsR7fpcid9iKH5fHK6O/Tkw=' blob:; style-src 'sha256-6h8qZD6sVnvpUmAm0ZJ7hluCWJswZuZFrtznoOpNdUI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
 <meta name="referrer" content="no-referrer">
 <title>EFS PDF pages</title>
 <style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}.page{flex:none;display:grid;grid-template-columns:minmax(0,1fr);inline-size:100%;max-inline-size:1000px}.page:focus-visible{outline:3px solid #fff;outline-offset:2px}.page>*{grid-area:1/1}canvas{display:block;inline-size:100%;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.links{position:relative;pointer-events:none}.links>div{position:absolute;pointer-events:auto;cursor:pointer}.links>div:hover{background:rgba(11,87,208,.12)}.links>div:focus-visible{outline:3px solid #0b57d0;outline-offset:1px;box-shadow:0 0 0 5px #fff}.end{flex:none;block-size:1px;inline-size:1px}</style>
@@ -138,6 +138,10 @@
     let first;
     try {
       worker = await start(data.worker);
+      // The worker's first answer after its ready: pdf.js's reply to the document request below,
+      // sent as the request is taken, before the file is read. Told to the app once, so it can
+      // tell a worker that never answers from a file that takes long to read (pdf-view.ts).
+      worker.addEventListener('message', () => say({ type: 'efs-pdf-working' }), { once: true });
       const pdfjs = await load(data.lib);
       doc = await pdfjs.getDocument({
         data: new Uint8Array(data.bytes),

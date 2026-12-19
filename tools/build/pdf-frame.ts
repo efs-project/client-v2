@@ -24,8 +24,10 @@ export const PDF_WORKER_POLICY = 'efs-pdf-worker';
  * is named, not left to fall back to script-src, so the scripts' sources never decide workers.
  * Scripts: that one inline script by its hash, and modules from blob: URLs (pdf.js, handed in as
  * Blobs and imported from URLs this page makes; an opaque origin can't load the app's own module
- * files, they'd be cross-origin). No 'unsafe-eval' (pdf.js 6 has no eval path at all;
- * tools/build/frame-scripts.ts checks), no 'unsafe-inline', no 'wasm-unsafe-eval'. Trusted Types
+ * files, they'd be cross-origin). No 'unsafe-eval': a string turned into code is refused here, in
+ * the page and its worker (tests/e2e/pdf-policy.spec.ts); tools/build/frame-scripts.ts counts the
+ * known forms in pdf.js (core-js's one fallback in each legacy file). No 'unsafe-inline', no
+ * 'wasm-unsafe-eval'. Trusted Types
  * required, with exactly one policy allowed, PDF_WORKER_POLICY (no duplicates, no default): the
  * page makes it before pdf.js runs, and it accepts only that one blob: URL, once. Nothing here
  * writes HTML.

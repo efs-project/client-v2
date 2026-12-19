@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { withPlayerFrameSrc } from '../../../../../tools/serve/player-frame.ts';
 import { CSP } from '../../../vite.config.ts';
 import { loadTranslator } from '../../ui/i18n.ts';
 import {
+  answerDeadline,
+  isPdfAnswer,
   isPdfFailed,
   isPdfReady,
+  PDF_ANSWER_MS,
   PDF_FRAME_FILE,
   PDF_SANDBOX,
   pdfLinkAddress,
@@ -177,5 +180,74 @@ describe("a page's name, for the frame", () => {
     const { t } = await loadTranslator('en');
     const [before, after] = pdfPageLabel((page) => t('files.preview.pdfPageName', { page }));
     expect(`${before}3${after}`).toBe('Page \u20683\u2069');
+  });
+});
+
+describe('a frame whose worker never answers (issue 164): PDF_ANSWER_MS after the hand-off', () => {
+  it("counts the worker's first answer, and anything the frame says after, as an answer; not ready", () => {
+    for (const type of [
+      'efs-pdf-working',
+      'efs-pdf-pages',
+      'efs-pdf-drawn',
+      'efs-pdf-failed',
+      'efs-pdf-link',
+    ])
+      expect(isPdfAnswer({ type }), type).toBe(true);
+    for (const data of [
+      { type: 'efs-pdf-ready' },
+      { type: 'efs-pdf' },
+      'efs-pdf-working',
+      null,
+      {},
+    ])
+      expect(isPdfAnswer(data)).toBe(false);
+  });
+
+  it('is 10 s: far above the first answer measured on a 4x slowed CPU (under 0.1 s)', () => {
+    expect(PDF_ANSWER_MS).toBe(10_000);
+  });
+
+  it('a worker that never answers: late once, at PDF_ANSWER_MS and not before', () => {
+    vi.useFakeTimers();
+    try {
+      const late = vi.fn();
+      answerDeadline(late);
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
+      expect(late).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(late).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 10);
+      expect(late).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a slow worker that answers just inside it, then reads and draws for minutes: never late', () => {
+    vi.useFakeTimers();
+    try {
+      const late = vi.fn();
+      const deadline = answerDeadline(late);
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
+      deadline.answered();
+      // A long read and draw after: no deadline left.
+      vi.advanceTimersByTime(10 * 60_000);
+      deadline.answered();
+      expect(late).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancelled (the frame went away): never late', () => {
+    vi.useFakeTimers();
+    try {
+      const late = vi.fn();
+      answerDeadline(late).cancel();
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 2);
+      expect(late).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

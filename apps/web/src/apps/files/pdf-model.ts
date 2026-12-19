@@ -13,8 +13,10 @@
 //   configured player origin, or the page's own address when none is configured. The page's
 //   frame-src names exactly that one source (tools/serve/player-frame.ts).
 // - The verified bytes, and pdf.js itself, go in by one postMessage, once per frame window; the
-//   app takes back only "ready", the page count, "failed" and a link's address, only from the frame
-//   it made.
+//   app takes back only "ready", "working", the page count, "failed" and a link's address, only from
+//   the frame it made.
+// - A frame whose pdf.js worker never answers at all after the hand-off is taken as failed after
+//   PDF_ANSWER_MS (issue 164); a file that takes long to read or draw never is.
 // - A link in the PDF to an https: address reaches the app as that address alone (issue 127). The
 //   app never follows it by itself: it shows the address and opens it apart, in a new tab with no
 //   opener and no referrer, only when the reader presses Open (pdf-view.ts).
@@ -56,6 +58,67 @@ export function isPdfReady(data: unknown): boolean {
 /** pdf.html couldn't load pdf.js or parse the file: the Preview falls back to its line. */
 export function isPdfFailed(data: unknown): boolean {
   return says(data, 'efs-pdf-failed');
+}
+
+/**
+ * How long after the hand-off the frame has to show its pdf.js worker answered at all (its
+ * `efs-pdf-working`, or anything later), before the Preview takes it as not working and shows its
+ * could-not-show line (issue 164: Chrome 122 to 127 and Firefox 131 to 133 ran pdf.js 6.5's
+ * standard build to a worker that never answered, and the frame stayed blank for good).
+ *
+ * Why 10 s. The first answer is pdf.js's reply to the document request, sent as the worker takes
+ * it, before the file is read: what it waits for is the worker's and the library's start (two
+ * scripts of 1.3 MB and 0.5 MB to compile) and one message each way, none of which grows with the
+ * file. Measured 2026-12-18 from the hand-off to that answer, the built frame, five runs each: 44
+ * to 56 ms (Chromium, Firefox, WebKit, a desktop) and 83 to 90 ms with Chromium's CPU slowed 4
+ * times, for a 30-page PDF and for a 19 MB file alike. 10 s is over 100 times that: a phone many
+ * times slower still answers well inside it, and a reader whose frame is dead waits 10 s for the
+ * line and "Save a copy", not for ever. Not a limit on the PDF: once the worker has answered,
+ * reading and drawing have no deadline.
+ */
+export const PDF_ANSWER_MS = 10_000;
+
+/**
+ * pdf.html's frame has shown its worker answered, or is past waiting on it: "working" (the
+ * worker's first answer), or anything it says after (the page count, "drawn", "failed", a link),
+ * which an older pdf.html, with no "working" of its own, says too.
+ */
+export function isPdfAnswer(data: unknown): boolean {
+  return [
+    'efs-pdf-working',
+    'efs-pdf-pages',
+    'efs-pdf-drawn',
+    'efs-pdf-failed',
+    'efs-pdf-link',
+  ].some((type) => says(data, type));
+}
+
+/** What answerDeadline needs of the platform's timers (globalThis's, unless a test's). */
+export interface Timers {
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(id: unknown): void;
+}
+
+/**
+ * The deadline for a frame's first answer: `late` runs once, `ms` after this is made, unless
+ * `answered()` or `cancel()` came first. Either of those ends it for good: a later answer or a
+ * long silence after one changes nothing.
+ */
+export function answerDeadline(
+  late: () => void,
+  ms: number = PDF_ANSWER_MS,
+  timers: Timers = globalThis as unknown as Timers,
+): { answered(): void; cancel(): void } {
+  let id: unknown = timers.setTimeout(() => {
+    id = undefined;
+    late();
+  }, ms);
+  const stop = () => {
+    if (id === undefined) return;
+    timers.clearTimeout(id);
+    id = undefined;
+  };
+  return { answered: stop, cancel: stop };
 }
 
 /**
