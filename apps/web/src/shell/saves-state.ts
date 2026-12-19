@@ -93,6 +93,23 @@ export interface SavesSession {
   readonly contents: ReadonlySignal<ReadonlyMap<string, SaveContent>>;
   /** What a save about to be sent sends (its parts), in the same terms. */
   contentOf(parts: readonly ContentPart[]): Promise<SaveContent>;
+  /**
+   * Runs `work`, a press in this tab that moves one save on (Send, Continue, Stop, Review
+   * changes' stop, dropping a save never sent). Until it ends, the background check reconciles
+   * nothing of that save (it keeps its last known progress); and `work` starts only once a
+   * reconcile of it that a check had already begun has settled, its journal write included: on
+   * the current SDK a reconcile that reads before the press moves the save and writes after it can
+   * make the record forget a sent part (client issue 181, sdk-v2 issues 81 and 82).
+   *
+   * `sequenceId` undefined: a new save, whose id isn't known until the SDK says it (`known`, from
+   * its first progress). Until then the check leaves alone every save it hadn't seen when this one
+   * began: a new save's record can only appear after its start. A check that left a save alone
+   * meanwhile runs again when `work` ends, however it ends. Only a check: nothing is sent.
+   */
+  advance<T>(
+    sequenceId: Hex | undefined,
+    work: (known: (id: Hex) => void) => Promise<T>,
+  ): Promise<T>;
 }
 
 /** Another drive whose open saves are counted (`elsewhere`): its id, and its SDK instance. */
@@ -166,6 +183,16 @@ export const needsAttention = (p: SequenceProgress): boolean =>
 /** Not yet saved: blocks starting another save for the same account (it could double-write). */
 export const unsettled = (p: SequenceProgress): boolean =>
   p.state === 'IN_FLIGHT' || p.state === 'PARTIAL' || p.state === 'NOT_STARTED';
+
+/** A press advancing a save (SavesSession.advance), as the saves session holds it. */
+interface Advance {
+  /** The saves it holds, lowercase. */
+  readonly ids: Set<string>;
+  /** A new save not named yet: the ids seen when it began (any other may be its record). */
+  before?: ReadonlySet<string> | undefined;
+  /** A check left one of its saves alone. */
+  skipped: boolean;
+}
 
 /** Settled by the ledger alone, no wallet: a part in flight, or a save waiting to be final. */
 const settlesByItself = (p: SequenceProgress): boolean =>
@@ -286,6 +313,29 @@ export function createSavesSession(
     if (left.length !== unconfirmed.get().length) unconfirmed.set(left);
   };
 
+  /**
+   * The saves this tab is advancing (`advance`), one entry per press: the ids it holds, and for a
+   * new save not named yet the ids seen when it began (any other id is its record, or may be).
+   * `skipped`: a check left one of its saves alone, so it gets a fresh check when it ends.
+   */
+  const advances = new Set<Advance>();
+  /** Every save id this session has seen (journal records, listed, watched), lowercase. */
+  const seenIds = new Set<string>();
+  /** A check's reconcile of a save (by lowercase id), until it settles, its write included. */
+  const reconciling = new Map<string, Promise<void>>();
+  /** Whether a press is advancing this save (marking that press's advance as skipped). */
+  const held = (sequenceId: Hex): boolean => {
+    const id = sequenceId.toLowerCase();
+    let any = false;
+    for (const a of advances) {
+      if (a.ids.has(id) || (a.before !== undefined && !a.before.has(id))) {
+        a.skipped = true;
+        any = true;
+      }
+    }
+    return any;
+  };
+
   const publish = (): void => {
     for (const p of open) watched.add(p.sequenceId);
     const done = [...finals.values()].filter(
@@ -358,6 +408,9 @@ export function createSavesSession(
         const unresolved = [...watched].filter((id) => !finals.has(id));
         // Cheap and non-creating: most visitors have never saved anything.
         const all = await journal.openSequences();
+        for (const r of all as { sequenceId?: unknown }[]) {
+          if (typeof r?.sequenceId === 'string') seenIds.add(r.sequenceId.toLowerCase());
+        }
         if (all.length === 0 && unresolved.length === 0) {
           if (mine.signal.aborted) return;
           setContents(new Map());
@@ -376,25 +429,47 @@ export function createSavesSession(
         const { openJournal } = actions;
         const view = openJournal(efs, { journal });
         const listed = await view.pendingSequences();
+        for (const p of listed) seenIds.add(p.sequenceId.toLowerCase());
         // What each open save sends, from the same records: no chain reads.
         const read = await readContents(all, actions);
         // Aborted with this run: a superseded session (new endpoints, another network) stops
-        // reading the chain at once, rather than finishing against the old one. One save that
-        // can't be read right now keeps its last known progress; it never hides the others.
+        // reading the chain at once, rather than finishing against the old one. Abort stops its
+        // reads, not a journal write already under way: so each reconcile stays in `reconciling`
+        // until it settles, and a press on that save waits for it (`advance`). A save a press is
+        // advancing is never reconciled here: its write could land after the press moved it.
+        const reconcile = (id: Hex): Promise<SequenceProgress> => {
+          const key = id.toLowerCase();
+          const call = view.reconcileSequence(id, { signal: mine.signal });
+          const done = call.then(
+            () => {},
+            () => {},
+          );
+          reconciling.set(key, done);
+          void done.then(() => {
+            if (reconciling.get(key) === done) reconciling.delete(key);
+          });
+          return call;
+        };
+        // One save that can't be read right now, or that a press is advancing, keeps its last
+        // known progress; it never hides the others.
         const settle = (p: SequenceProgress) =>
-          settleSaves && settlesByItself(p)
-            ? view.reconcileSequence(p.sequenceId, { signal: mine.signal }).catch((error) => {
+          settleSaves && settlesByItself(p) && !held(p.sequenceId)
+            ? reconcile(p.sequenceId).catch((error) => {
                 if (!mine.signal.aborted) console.warn('save not settled yet', p.sequenceId, error);
                 return p;
               })
             : Promise.resolve(p);
         const settled = await Promise.all(listed.map(settle));
         // A watched save no longer listed finished (or was abandoned) since the last look.
+        const unlisted = unresolved.filter(
+          (id) => settleSaves && !listed.some((p) => p.sequenceId === id),
+        );
+        const left = unlisted.filter((id) => held(id));
         const gone = await Promise.all(
-          unresolved
-            .filter((id) => settleSaves && !listed.some((p) => p.sequenceId === id))
+          unlisted
+            .filter((id) => !left.includes(id))
             .map((id) =>
-              view.reconcileSequence(id, { signal: mine.signal }).catch((error) => {
+              reconcile(id).catch((error) => {
                 if (!mine.signal.aborted) console.warn('save not found again', id, error);
                 return undefined;
               }),
@@ -406,7 +481,9 @@ export function createSavesSession(
           if (p.state === 'COMPLETE' && watched.has(p.sequenceId)) finals.set(p.sequenceId, p);
           else forget(p.sequenceId);
         }
-        open = merge(settled.filter(needsAttention), since);
+        // Left alone while a press advances it: shown as it last was, until that press ends.
+        const kept = open.filter((p) => left.includes(p.sequenceId));
+        open = merge([...settled.filter(needsAttention), ...kept], since);
         if (mine.signal.aborted) return;
         setContents(read);
         publish();
@@ -541,7 +618,10 @@ export function createSavesSession(
     },
     markUnconfirmed(u) {
       unconfirmed.set([...unconfirmed.get(), u]);
-      if (u.sequenceId) watched.add(u.sequenceId);
+      if (u.sequenceId) {
+        watched.add(u.sequenceId);
+        seenIds.add(u.sequenceId.toLowerCase());
+      }
     },
     track(progress, draft) {
       const efs = active;
@@ -549,6 +629,7 @@ export function createSavesSession(
       const id = progress.sequenceId;
       tracked.set(id, { progress, at: ++generation });
       watched.add(id);
+      seenIds.add(id.toLowerCase());
       if (draft) drafts.set(id, draft);
       open = open.filter((p) => p.sequenceId !== id);
       if (needsAttention(progress)) open = [progress, ...open];
@@ -563,6 +644,37 @@ export function createSavesSession(
       publish();
     },
     draftOf: (sequenceId) => drafts.get(sequenceId),
+    async advance(sequenceId, work) {
+      // Claimed before anything is awaited: from here no check starts a reconcile of this save.
+      const claim: Advance = {
+        ids: new Set(sequenceId ? [sequenceId.toLowerCase()] : []),
+        skipped: false,
+      };
+      if (!sequenceId) claim.before = new Set(seenIds);
+      advances.add(claim);
+      try {
+        // A reconcile already begun can't be stopped before its write: wait for it to settle.
+        // Bounded as the reconcile is (each chain read times out; no settle wait), except by a
+        // journal held open, which holds this press's own journal access the same way.
+        const id = sequenceId?.toLowerCase();
+        while (id !== undefined && reconciling.has(id)) await reconciling.get(id);
+        return await work((known) => {
+          claim.ids.add(known.toLowerCase());
+          seenIds.add(known.toLowerCase());
+          claim.before = undefined;
+        });
+      } finally {
+        advances.delete(claim);
+        // A check left this save alone meanwhile: check again now, whatever timer is armed (or
+        // none, for a save shown as waiting for the person). Never a resume.
+        const efs = active;
+        if (claim.skipped && efs) {
+          setTimeout(() => {
+            if (!scope.signal.aborted && active === efs) check(efs);
+          }, 0);
+        }
+      }
+    },
     reopen(draft) {
       reopening.set(draft);
     },

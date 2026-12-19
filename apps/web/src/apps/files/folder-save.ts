@@ -1291,12 +1291,17 @@ export class EfsFolderSave extends EfsElement {
   #send(s: Extract<Phase, { phase: 'review' | 'sending' }>, passHold?: `0x${string}`): boolean {
     if (this.#phase.get() !== s || s.phase !== 'review') return false;
     this.#phase.set({ ...s, phase: 'sending' });
-    void this.#sendClaimed(s, passHold);
+    // This tab is advancing the save from here (a new one once the SDK names it): the saves
+    // session's check leaves it alone, and the send waits for a check of it already under way.
+    void this.host.saving.advance(s.sent?.sequenceId, (known) =>
+      this.#sendClaimed(s, known, passHold),
+    );
     return true;
   }
 
   async #sendClaimed(
     s: Extract<Phase, { phase: 'review' | 'sending' }>,
+    known: (id: `0x${string}`) => void,
     passHold?: `0x${string}`,
   ): Promise<void> {
     markEach('efs:send');
@@ -1334,13 +1339,16 @@ export class EfsFolderSave extends EfsElement {
       const opts: SequenceOpts = {
         batch: this.host.saving.batch(),
         ...(passHold ? { passHold } : {}),
-        onProgress: (_now, event) => {
+        onProgress: (now, event) => {
+          // A new save's id, as soon as the SDK has it (SavingHost.advance).
+          known(now.sequenceId);
           if (event.kind === 'wallet-answer') this.#answered.set(answerCopy(event.reason));
         },
       };
       progress = again
         ? await writer.resume(again, opts)
         : await writer.runSequence(plan.parts, opts);
+      known(progress.sequenceId);
     } catch (error) {
       console.error(error);
       const thrown = thrownOutcome(error);
@@ -1418,13 +1426,15 @@ export class EfsFolderSave extends EfsElement {
     await this.#plan(s.request);
   }
 
-  async #drop(writer: EfsWriter, sequenceId: `0x${string}`): Promise<void> {
-    try {
-      this.host.saving.track(await writer.abandon(sequenceId));
-    } catch (error) {
-      console.warn('could not drop an unsent save', sequenceId, error);
-      void this.host.saving.refresh();
-    }
+  #drop(writer: EfsWriter, sequenceId: `0x${string}`): Promise<void> {
+    return this.host.saving.advance(sequenceId, async () => {
+      try {
+        this.host.saving.track(await writer.abandon(sequenceId));
+      } catch (error) {
+        console.warn('could not drop an unsent save', sequenceId, error);
+        void this.host.saving.refresh();
+      }
+    });
   }
 
   /**

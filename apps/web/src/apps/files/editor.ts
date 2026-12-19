@@ -495,12 +495,19 @@ export class EfsFileEditor extends EfsElement {
       : undefined;
   }
 
-  #progressOpts(plan: Planned, writer: EfsWriter, passHold?: Hex): SequenceOpts {
+  #progressOpts(
+    plan: Planned,
+    writer: EfsWriter,
+    known: (id: Hex) => void,
+    passHold?: Hex,
+  ): SequenceOpts {
     return {
       batch: this.host.saving.batch(),
       // Send anyway, past an earlier request the wallet never answered (NONCE_IN_FLIGHT).
       ...(passHold ? { passHold } : {}),
       onProgress: (now, event) => {
+        // A new save's id, as soon as the SDK has it (SavingHost.advance).
+        known(now.sequenceId);
         // Said at once, before the SDK's settle wait (up to 60 s) ends.
         if (event.kind === 'wallet-answer') {
           this.#phase.set({ phase: 'sending', plan, writer, answer: answerCopy(event.reason) });
@@ -651,13 +658,15 @@ export class EfsFileEditor extends EfsElement {
    * Drops a save that was never sent, and tells the banner at once (so it doesn't hold back the
    * next plan). Logged if the journal won't let go of it; the banner then still offers Stop.
    */
-  async #drop(writer: EfsWriter, sequenceId: Hex): Promise<void> {
-    try {
-      this.host.saving.track(await writer.abandon(sequenceId));
-    } catch (error) {
-      console.warn('could not drop an unsent save', sequenceId, error);
-      void this.host.saving.refresh();
-    }
+  #drop(writer: EfsWriter, sequenceId: Hex): Promise<void> {
+    return this.host.saving.advance(sequenceId, async () => {
+      try {
+        this.host.saving.track(await writer.abandon(sequenceId));
+      } catch (error) {
+        console.warn('could not drop an unsent save', sequenceId, error);
+        void this.host.saving.refresh();
+      }
+    });
   }
 
   /**
@@ -687,12 +696,22 @@ export class EfsFileEditor extends EfsElement {
     const now = this.#phase.get();
     if (now.phase !== 'review' || now.plan !== plan) return false;
     this.#phase.set({ phase: 'sending', plan, writer });
-    void this.#sendClaimed(plan, writer, again, passHold);
+    // This tab is advancing the save from here (a new one once the SDK names it): the saves
+    // session's check leaves it alone, and the send waits for a check of it already under way.
+    void this.host.saving.advance(again, (known) =>
+      this.#sendClaimed(plan, writer, known, again, passHold),
+    );
     return true;
   }
 
   /** Sends the reviewed plan; a save that wasn't sent before is continued, not started again. */
-  async #sendClaimed(plan: Planned, writer: EfsWriter, again?: Hex, passHold?: Hex): Promise<void> {
+  async #sendClaimed(
+    plan: Planned,
+    writer: EfsWriter,
+    known: (id: Hex) => void,
+    again?: Hex,
+    passHold?: Hex,
+  ): Promise<void> {
     markEach('efs:send');
     // Checked again at Send, from the journal: a save may have opened (here or in another tab)
     // since the plan was made.
@@ -702,10 +721,11 @@ export class EfsFileEditor extends EfsElement {
     }
     let progress: SequenceProgress;
     try {
-      const opts = this.#progressOpts(plan, writer, passHold);
+      const opts = this.#progressOpts(plan, writer, known, passHold);
       progress = again
         ? await writer.resume(again, opts)
         : await writer.runSequence(plan.parts, opts);
+      known(progress.sequenceId);
     } catch (error) {
       console.error(error);
       const thrown = thrownOutcome(error);
