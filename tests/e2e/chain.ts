@@ -33,6 +33,10 @@ export const CHAIN_MODE: ChainMode = (() => {
 })();
 
 const TRANSCRIPTS = 'tests/e2e/transcripts/';
+/** Record mode: how long the page's RPC must stay quiet before the transcript is written (finish). */
+const RECORD_QUIET_MS = 1500;
+/** Record mode: the most finish waits for that quiet before writing what it has. */
+const RECORD_QUIET_LIMIT_MS = 15_000;
 
 /**
  * The one check that a replayed case is recorded (issue 163): no spec checks for its own
@@ -720,6 +724,23 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
     finish = async () => {
       try {
         if (!recorder) return;
+        // Record what a late read asks too, not only what came before the test's last wait. A
+        // replay fails on a read the recording lacks, never on a recorded one it doesn't make, so
+        // the recording must be the superset. A read the page starts just after the last
+        // assertion (the topic view's synonyms read after the Wiki's line, client-wiki-filter)
+        // was recorded or not by luck, and replay, served at once, always makes it. So wait for
+        // the page's RPC to stay quiet for RECORD_QUIET_MS, at most RECORD_QUIET_LIMIT_MS
+        // (skipped after a timeout, whose recording is not kept).
+        if (test.info().status !== 'timedOut') {
+          const deadline = Date.now() + RECORD_QUIET_LIMIT_MS;
+          while (Date.now() < deadline) {
+            const quiet = Date.now() - lastRpc;
+            if (inFlight === 0 && quiet >= RECORD_QUIET_MS) break;
+            await new Promise((resolve) =>
+              setTimeout(resolve, Math.max(20, RECORD_QUIET_MS - quiet)),
+            );
+          }
+        }
         const transcript: RpcTranscript = recorder.transcript({
           case: name,
           note,

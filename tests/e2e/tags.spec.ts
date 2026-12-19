@@ -1006,6 +1006,9 @@ test('Synonyms: "Same as…" lists the other tag as yours (a link, never merged)
       await save(await tags.planSame(efs, writer, { topic: ['tesla'], other: ['tsla'] }));
     });
     await openRoot(page, chain);
+    // Connecting re-reads the root's folders with your marks (subfolders.ts): let that read run
+    // before leaving, or the recording has it or not by timing, and a replay that makes it fails.
+    await chain.idle();
     await go(page, '#/cars/tesla/');
     await showTagged(page);
     await expect(section(page, 'lens')).toHaveCount(1);

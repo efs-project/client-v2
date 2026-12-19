@@ -1339,6 +1339,9 @@ test("the Wiki's page doesn't follow the Files filter (issue 119): All, Folders,
     await expect(wiki.locator('.efs-wiki-empty')).toContainText(
       'This folder has no front page yet.',
     );
+    // And every read this place starts (the topic view's synonyms and broader reads come after
+    // the Wiki's line): a test that ends before them records them, or not, by luck.
+    await settled();
     chain.step('Folders, at a path nobody named anything at: "no front page", as ever');
   } finally {
     await chain.finish();
