@@ -470,6 +470,35 @@ export function createSavesSession(
     return [...newer.filter(needsAttention), ...listing.filter((p) => !ids.has(p.sequenceId))];
   };
 
+  /**
+   * Clearing (client issue 188, the SDK note's section 7): beside this check's reconcile of the
+   * open saves, each discarded attempt the shown advisories name whose record proves its ledger
+   * nonce and deadline (`proves` set) and that may still collide is reconciled by plan id, wallet
+   * free (reconcileAttempt, what writer.reconcile runs). From the finalized block only, the SDK
+   * records the clear once, and the next listing's advisory no longer has it. An attempt whose
+   * record proves nothing (`proves: null`) never clears, so it is never asked. Run alongside the
+   * open saves' reconciles and awaited with them (the journal stays open); a read that fails or
+   * answers BUSY is tried at the next check. Nothing is sent.
+   */
+  const clearDiscarded = async (
+    actions: ActionsModule,
+    efs: Efs,
+    journal: import('@efs/sdk/actions').Journal,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const ids = new Set<Hex>();
+    for (const a of advisories.get().values())
+      for (const at of a.attempts)
+        if (at.proves !== null && at.collision.state === 'UNKNOWN') ids.add(at.planId);
+    await Promise.all(
+      [...ids].map((id) =>
+        actions.reconcileAttempt(efs, journal, id, { signal }).catch((error: unknown) => {
+          if (!signal.aborted) console.warn('discarded attempt not cleared yet', id, error);
+        }),
+      ),
+    );
+  };
+
   const check = (efs: Efs, settleSaves = true): void => {
     run?.dispose();
     const mine = scope.child();
@@ -504,6 +533,10 @@ export function createSavesSession(
         const actions = await loadActions();
         const { openJournal } = actions;
         const view = openJournal(efs, { journal });
+        // From the advisories the last listing gave; this listing shows what they cleared next time.
+        const clearing = settleSaves
+          ? clearDiscarded(actions, efs, journal, mine.signal)
+          : Promise.resolve();
         const listed = await view.pendingSequences();
         for (const p of listed) seenIds.add(p.sequenceId.toLowerCase());
         // What each open save sends, from the same records: no chain reads.
@@ -557,6 +590,7 @@ export function createSavesSession(
               )
             : Promise.resolve(p);
         const settled = await Promise.all(listed.map(settle));
+        await clearing;
         // A watched save no longer listed finished (or was abandoned) since the last look.
         const unlisted = unresolved.filter(
           (id) => settleSaves && !listed.some((p) => p.sequenceId === id),

@@ -30,6 +30,7 @@ import {
   lockKey,
   memoryJournal,
   openJournal,
+  reconcileAttempt,
   type SequencePart,
   type SequenceProgress,
   type SequenceRecord,
@@ -265,7 +266,7 @@ function session(journal: Journal, every: { settleEveryMs?: number } = {}) {
   const reader = state<ReaderState>({ status: 'OFF' });
   const scope = createScope();
   scopes.push(scope);
-  const count = { checks: 0, reconciles: 0 };
+  const count = { checks: 0, reconciles: 0, clears: [] as Hex[] };
   const s = createSavesSession(reader, scope, {
     loadJournal: async () =>
       ({
@@ -288,6 +289,11 @@ function session(journal: Journal, every: { settleEveryMs?: number } = {}) {
               return reconcile(...a);
             },
           });
+        },
+        // The discarded attempts' clearing pass (client issue 188), on the same store.
+        reconcileAttempt: (e: typeof efs, _j: Journal, id: Hex, o?: { signal?: AbortSignal }) => {
+          count.clears.push(id);
+          return reconcileAttempt(e, journal, id, o);
         },
       }) as never,
     confirmEveryMs: 600_000,
@@ -1080,6 +1086,51 @@ describe('the advisory: the line above a paying press, from the SDK in every tab
     expect(advisoryLine(rowAdvisory(s, mine.sequenceId))).toBe('save.advisoryActive');
     hold.release();
     expect((await stopping).state).toBe('ABANDONED');
+    expect(w.requests).toBe(0);
+  });
+
+  it('clearing: the check reconciles a discarded attempt whose record proves its lookup, never one that proves nothing', async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const b = word(0xd15);
+    await inner.put(damagedAttempt(b));
+    expect((await discardHolder(writer, b)).status).toBe('discarded');
+    const mine = save();
+    await inner.putSequence(mine);
+    const { s, count } = session({ ...inner } as Journal);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+    // The damaged record proves nothing: never asked, at any check.
+    expect(rowAdvisory(s, mine.sequenceId)?.attempts.map((a) => a.proves)).toEqual([null]);
+    expect(await s.refresh()).toBe('read');
+    expect(count.clears).toEqual([]);
+    // An advisory naming an attempt that proves its nonce and deadline (the SDK's shape, as a
+    // press's answer would carry it): the next check reconciles it by plan id, wallet free.
+    const proven = word(0xd16);
+    const a = rowAdvisory(s, mine.sequenceId);
+    if (!a) throw new Error('no advisory');
+    s.track({
+      ...listedProgress(s, mine.sequenceId),
+      advisory: {
+        ...a,
+        attempts: [
+          ...a.attempts,
+          {
+            planId: proven,
+            discardedAt: 1,
+            stage: 'SUBMITTED',
+            proves: { nonce: 7n, deadline: 9n },
+            collision: { state: 'UNKNOWN' },
+            outcome: 'UNKNOWN',
+          },
+        ],
+      },
+    } as unknown as SequenceProgress);
+    expect(await s.refresh()).toBe('read');
+    expect(count.clears).toEqual([proven]);
+    // A journal-only check (settle: false) reconciles nothing.
+    expect(await s.refresh({ settle: false })).toBe('read');
+    expect(count.clears).toEqual([proven]);
     expect(w.requests).toBe(0);
   });
 
