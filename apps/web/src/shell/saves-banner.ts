@@ -24,11 +24,13 @@ import { tRich } from '../ui/rich.ts';
 import { txHashLine } from '../ui/tx-hash.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
 import {
-  afterDiscard,
   DISCARD_IDLE,
-  type DiscardAnswer,
+  type DiscardMarks,
   discardConfirm,
   discardHolder,
+  markDiscard,
+  rowOutcome,
+  unmarkDiscard,
 } from './discard.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
@@ -46,6 +48,7 @@ import {
   pressAnswer,
   SAVED_STAYS_MS,
   type SaveAction,
+  type SaveOutcome,
   saveAction,
   savedName,
   saveMessage,
@@ -224,10 +227,11 @@ export class EfsSavesBanner extends EfsElement {
    */
   #damaged = state<ReadonlySet<string>>(new Set());
   /**
-   * Damaged earlier records this tab discarded (their planIds, lowercase): a save they held is
-   * offered again (client issue 170). The SDK decides at the next send.
+   * This tab's Discard presses, by the asking save (client issue 170): the row keeps the press's
+   * answer across the journal-only listing that follows, until the save moves on or is pressed
+   * again (rowOutcome). The SDK decides at the next send.
    */
-  #discards = state<ReadonlyMap<string, Exclude<DiscardAnswer, { status: 'busy' }>>>(new Map());
+  #discards = state<DiscardMarks>(new Map());
   /** The running press asked the wallet (a wallet-request event): a BUSY after it may have sent. */
   #asked = false;
   /** The save whose Stop or Discard the SDK refused while a part was in flight: checked first. */
@@ -515,6 +519,8 @@ export class EfsSavesBanner extends EfsElement {
       return undefined;
     }
     this.#notice(p.sequenceId, undefined);
+    // A newer press: its answer, not an earlier Discard's, decides the row.
+    this.#discards.set(unmarkDiscard(this.#discards.get(), p.sequenceId));
     this.#busy.set(p.sequenceId);
     this.#asked = false;
     // This tab is advancing the save from here: the saves session's check leaves it alone, and
@@ -628,7 +634,12 @@ export class EfsSavesBanner extends EfsElement {
    * Discard, pressed after the SDK's words (client issue 170): the damaged earlier record holding
    * `p`'s nonce. Never sends. BUSY keeps Discard (said once); once discarded, `p` is offered again.
    */
-  async #discard(p: SequenceProgress, planId: Hex, holderSave?: Hex): Promise<void> {
+  async #discard(
+    p: SequenceProgress,
+    held: Extract<SaveOutcome, { kind: 'nonce-held' }>,
+  ): Promise<void> {
+    const planId = held.holder.planId;
+    const holderSave = held.holder.sequenceId;
     if (this.#busy.get() !== undefined) return;
     const ready = this.writer.availability.get();
     if (ready.status !== 'READY') {
@@ -649,15 +660,19 @@ export class EfsSavesBanner extends EfsElement {
         const writer = await this.writer.writer();
         return writer ? discardHolder(writer, planId) : undefined;
       });
+      if (answer) {
+        // Marked, BUSY too: the journal-only listing below doesn't rebuild the refusal, and the
+        // row keeps what the press answered (rowOutcome) until the save moves on.
+        this.#discards.set(markDiscard(this.#discards.get(), p, held, answer));
+      }
       if (answer?.status === 'busy') {
         this.saves.checkLater(p.sequenceId);
         this.#notice(p.sequenceId, { kind: 'message', id: 'save.busyElsewhere' });
       } else if (answer) {
-        this.#notice(p.sequenceId, undefined);
         // The SDK's answer decides the row (afterDiscard): discarded as this save's own part (the
         // save is abandon-only, as its listing will say), discarded as another's (this save's
-        // part goes by the person's press), or refused (the ordinary hold).
-        this.#discards.set(new Map([...this.#discards.get(), [planId.toLowerCase(), answer]]));
+        // part goes by the person's press, with the fee warning), or refused (the ordinary hold).
+        this.#notice(p.sequenceId, undefined);
       }
     } catch (error) {
       console.error(error);
@@ -777,15 +792,8 @@ export class EfsSavesBanner extends EfsElement {
   #row(p: SequenceProgress, t: Translator['t']) {
     const later = this.saves.later.get();
     const shown = shownOutcome(p, later);
-    // A damaged holder this tab discarded: the save may go again (the SDK decides at the send).
-    const discard =
-      shown.kind === 'nonce-held' && shown.lost
-        ? this.#discards.get().get(shown.holder.planId.toLowerCase())
-        : undefined;
-    const outcome =
-      shown.kind === 'nonce-held' && discard
-        ? afterDiscard(shown, { sequenceId: p.sequenceId, progress: p }, discard)
-        : shown;
+    // With this tab's Discard answer laid on it (rowOutcome).
+    const outcome = rowOutcome(p, later, this.#discards.get());
     // A save that now needs more approvals than its review said asks first (RESPLIT).
     const asking = outcome.kind === 'resplit' && !outcome.later;
     // Held back by an earlier save of the same publication: the same save again waits; another
@@ -1069,8 +1077,7 @@ export class EfsSavesBanner extends EfsElement {
                   { ...DISCARD_IDLE, asking: true, working: this.#busy.get() === p.sequenceId },
                   {
                     keep: () => this.#notice(p.sequenceId, undefined),
-                    discard: () =>
-                      void this.#discard(p, outcome.holder.planId, outcome.holder.sequenceId),
+                    discard: () => void this.#discard(p, outcome),
                   },
                 )
               : notice?.kind === 'confirm-replace'

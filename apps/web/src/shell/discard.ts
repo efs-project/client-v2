@@ -9,7 +9,7 @@ import type { Hex } from '@efs/sdk';
 import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
-import { feeLine, type SaveOutcome } from './save-outcome.ts';
+import { feeLine, type NonceHolder, type SaveOutcome, shownOutcome } from './save-outcome.ts';
 
 /**
  * What the press did, from the SDK's DiscardResult:
@@ -158,4 +158,73 @@ export function reviewFeeLine(
 ): 'save.secondFee' | 'save.discardRaceFee' | undefined {
   if (!o || (o.kind !== 'discarded' && !(o.kind === 'nonce-held' && o.cleared))) return undefined;
   return feeLine(o, true)?.id;
+}
+
+/**
+ * This tab's Discard press on a held save (Codex, PR 187): the refusal it answered, and the SDK's
+ * answer. The journal-only listing that follows doesn't rebuild NONCE_IN_FLIGHT, so the row keeps
+ * this until the save moves on.
+ */
+export interface DiscardMark {
+  /** The row the press was made on: Discard offered, the holder named. */
+  readonly held: Extract<SaveOutcome, { kind: 'nonce-held' }>;
+  /** The save as it was listed then; a listing in another state or further on supersedes the mark. */
+  readonly state: SequenceProgress['state'];
+  readonly committed: number;
+  /** Absent: answered BUSY, nothing changed, Discard is still offered. */
+  readonly answer?: Exclude<DiscardAnswer, { status: 'busy' }>;
+}
+
+/** Discard marks by the asking save's id (lowercase). */
+export type DiscardMarks = ReadonlyMap<string, DiscardMark>;
+
+/** `marks` with this press's answer for the save `p`, held as `held` says. */
+export function markDiscard(
+  marks: DiscardMarks,
+  p: SequenceProgress,
+  held: Extract<SaveOutcome, { kind: 'nonce-held' }>,
+  answer: DiscardAnswer,
+): DiscardMarks {
+  const mark: DiscardMark = {
+    held,
+    state: p.state,
+    committed: p.committed,
+    ...(answer.status === 'busy' ? {} : { answer }),
+  };
+  return new Map([...marks, [p.sequenceId.toLowerCase(), mark]]);
+}
+
+/** `marks` without the save `id`'s: a newer press on its row supersedes it. */
+export function unmarkDiscard(marks: DiscardMarks, id: Hex): DiscardMarks {
+  const key = id.toLowerCase();
+  if (!marks.has(key)) return marks;
+  return new Map([...marks].filter(([k]) => k !== key));
+}
+
+/**
+ * The outcome a save's row shows (the banner's row selection): the SDK's progress, with this
+ * tab's Discard mark laid on it. The mark holds while the listing says nothing newer: the same
+ * state and parts, and no answer of its own (a terminal or abandon-only save, a newer refusal, or
+ * another part sent, wins).
+ */
+export function rowOutcome(
+  p: SequenceProgress,
+  later: ReadonlySet<string> | undefined,
+  marks: DiscardMarks,
+): SaveOutcome {
+  const shown = shownOutcome(p, later);
+  const mark = marks.get(p.sequenceId.toLowerCase());
+  if (!mark || p.state !== mark.state || p.committed !== mark.committed) return shown;
+  const held =
+    shown.kind === 'nonce-held'
+      ? shown.lost && shown.holder.planId.toLowerCase() === mark.held.holder.planId.toLowerCase()
+        ? shown
+        : undefined
+      : p.reason === undefined
+        ? mark.held
+        : undefined;
+  if (!held) return shown;
+  return mark.answer
+    ? afterDiscard(held, { sequenceId: p.sequenceId, progress: p }, mark.answer)
+    : held;
 }

@@ -37,7 +37,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
 import en from '../ui/messages/en.json' with { type: 'json' };
-import { afterDiscard, discardHolder } from './discard.ts';
+import {
+  afterDiscard,
+  type DiscardMarks,
+  discardHolder,
+  markDiscard,
+  rowOutcome,
+} from './discard.ts';
 import type { ReaderState } from './reader-state.ts';
 import {
   feeLine,
@@ -794,6 +800,182 @@ describe("Discard's answer, not the refusal's guess, decides the row", () => {
       ...guessedOwn,
       cleared: true,
     });
+    expect(w.requests).toBe(0);
+  });
+});
+
+/** The save's listed progress, as the banner reads it. */
+function listedProgress(saves: ReturnType<typeof session>['s'], id: Hex): SequenceProgress {
+  const listed = saves.state.get();
+  const p =
+    listed.status === 'READY'
+      ? listed.saves.find((x) => x.sequenceId.toLowerCase() === id.toLowerCase())
+      : undefined;
+  if (!p) throw new Error(`${id} is not listed`);
+  return p;
+}
+
+/**
+ * Codex's review of PR 187 (finding 1): the row the banner draws (rowOutcome over the listed
+ * progress and this tab's Discard answers), before and AFTER the listing is read again. The press's
+ * refusal is tracked as the banner tracks it; the listing that replaces it doesn't rebuild
+ * NONCE_IN_FLIGHT, and the fee warning must not go with it.
+ */
+describe("after Discard of another's holder, the row keeps its fee warning through a refresh", () => {
+  for (const [shape, named] of [
+    ['another save', true],
+    // No sequenceId: no open owner was found, which is not proof nothing was broadcast earlier;
+    // so an explicit retry, with the warning, and the SDK checks again at the send.
+    ['no save named', false],
+  ] as const) {
+    it(`${shape}: tracked as held, discarded, refreshed: Send again, save.nonceDiscarded, save.discardRaceFee above it`, async () => {
+      const inner = memoryJournal();
+      const w = wallet();
+      const writer = await writerOver(inner, w);
+      const b = word(named ? 0xc07 : 0xc08);
+      const other = save({ planId: b, ownedPlanId: b } as never);
+      if (named) await inner.putSequence(other);
+      await inner.put(damagedAttempt(b));
+      const mine = save();
+      await inner.putSequence(mine);
+      const { s } = session(inner);
+      await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+      // The press's answer, tracked as the banner tracks it: refused, a damaged holder.
+      const refused = {
+        ...listedProgress(s, mine.sequenceId),
+        reason: {
+          code: 'NONCE_IN_FLIGHT',
+          retry: 'after-review',
+          detail: 'held',
+          nonceHolder: {
+            planId: b,
+            ...(named ? { sequenceId: other.sequenceId } : {}),
+            stage: 'SUBMITTED',
+            why: 'unchecked',
+            damaged: true,
+          },
+        },
+      } as unknown as SequenceProgress;
+      s.track(refused);
+      let marks: DiscardMarks = new Map();
+      const row = () => rowOutcome(listedProgress(s, mine.sequenceId), s.later.get(), marks);
+      const held = row();
+      if (held.kind !== 'nonce-held') throw new Error(held.kind);
+      expect(offered(held, false).press, 'Discard first').toBe('discard');
+
+      const answer = await discardHolder(writer, b);
+      if (answer.status === 'busy') throw new Error('busy');
+      marks = markDiscard(marks, refused, held, answer);
+      const warned = {
+        message: 'save.nonceDiscarded',
+        press: 'send-again',
+        fee: 'save.discardRaceFee',
+      };
+      expect(offered(row(), false), 'before the refresh').toEqual(warned);
+      expect(await s.refresh({ settle: false })).toBe('read');
+      for (const editKept of [false, true])
+        expect(offered(row(), editKept), `after the refresh (edit kept: ${editKept})`).toEqual(
+          warned,
+        );
+      expect(w.requests).toBe(0);
+    });
+  }
+
+  it('a newer answer supersedes it: another answer, a part further on, or the save stopped (no warning, no Send again)', async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver(inner, w);
+    const b = word(0xc09);
+    await inner.put(damagedAttempt(b));
+    const mine = save();
+    await inner.putSequence(mine);
+    const { s } = session(inner);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+    const refused = {
+      ...listedProgress(s, mine.sequenceId),
+      reason: {
+        code: 'NONCE_IN_FLIGHT',
+        retry: 'after-review',
+        nonceHolder: { planId: b, stage: 'SUBMITTED', why: 'unchecked', damaged: true },
+      },
+    } as unknown as SequenceProgress;
+    s.track(refused);
+    const held = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
+    if (held.kind !== 'nonce-held') throw new Error(held.kind);
+    const answer = await discardHolder(writer, b);
+    if (answer.status === 'busy') throw new Error('busy');
+    const marks = markDiscard(new Map(), refused, held, answer);
+    expect(await s.refresh({ settle: false })).toBe('read');
+    const listed = listedProgress(s, mine.sequenceId);
+    expect(listed.reason, 'the journal-only listing has no refusal').toBeUndefined();
+    expect(
+      offered(rowOutcome(listed, undefined, marks), false).fee,
+      'held while nothing newer',
+    ).toBe('save.discardRaceFee');
+    // A newer answer in the same state (another press refused for funds) wins.
+    const newer = {
+      ...listed,
+      reason: { code: 'INSUFFICIENT_FUNDS', retry: 'after-funding' },
+    } as unknown as SequenceProgress;
+    expect(rowOutcome(newer, undefined, marks)).toEqual(saveOutcome(newer));
+    // A listing further on (a part committed since) wins.
+    const further = { ...listed, committed: listed.committed + 1 } as SequenceProgress;
+    expect(rowOutcome(further, undefined, marks)).toEqual(saveOutcome(further));
+    // Stopped: ABANDONED is terminal; the mark never brings the row back as Send again.
+    const stopped = await writer.abandon(mine.sequenceId);
+    expect(stopped.state).toBe('ABANDONED');
+    expect(rowOutcome(stopped, undefined, marks).kind).toBe('abandoned');
+    expect(feeLine(rowOutcome(stopped, undefined, marks), false)).toBeUndefined();
+    expect(w.requests).toBe(0);
+  });
+
+  it('a Discard answered BUSY: the row still offers Discard, before and after a refresh', async () => {
+    const inner = memoryJournal();
+    const a = gate(inner);
+    const w = wallet();
+    const writer = await writerOver(inner, w);
+    const b = word(0xc0a);
+    // The holder is a part of another open save, which this tab's check is writing (held).
+    const other = save({ planId: b, ownedPlanId: b } as never);
+    await inner.putSequence(other);
+    await inner.put(damagedAttempt(b));
+    const mine = save();
+    await inner.putSequence(mine);
+    const hold = a.hold((x) => x.sequenceId === other.sequenceId);
+    const { s } = session(a.journal);
+    await hold.reached;
+    const refused = {
+      ...mine,
+      kind: 'efs.sequence',
+      committed: 0,
+      total: 1,
+      final: false,
+      reason: {
+        code: 'NONCE_IN_FLIGHT',
+        retry: 'after-review',
+        nonceHolder: {
+          planId: b,
+          sequenceId: other.sequenceId,
+          stage: 'SUBMITTED',
+          why: 'unchecked',
+          damaged: true,
+        },
+      },
+    } as unknown as SequenceProgress;
+    s.track(refused);
+    const before = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
+    expect(saveAction(before)).toBe('discard');
+    // Another call owns the holder's save: BUSY, and nothing changed.
+    const busy = await discardHolder(writer, b);
+    expect(busy).toEqual({ status: 'busy' });
+    if (before.kind !== 'nonce-held') throw new Error(before.kind);
+    const marks = markDiscard(new Map(), refused, before, busy);
+    hold.release();
+    expect(await s.refresh({ settle: false })).toBe('read');
+    const after = rowOutcome(listedProgress(s, mine.sequenceId), undefined, marks);
+    expect(saveAction(after), 'Discard still offered after the refresh').toBe('discard');
+    expect(saveMessage(after)).toBe('save.nonceDamaged');
+    expect((await inner.get(b))?.discarded).toBeUndefined();
     expect(w.requests).toBe(0);
   });
 });
