@@ -188,6 +188,11 @@ export interface TestChain {
   walletEmits(page: Page, event: string, value: unknown): Promise<void>;
   /** All modes: the next eth_sendTransaction waits (in the wallet) until `release()`. */
   holdNextSend(): { readonly reached: Promise<void>; release(): void };
+  /**
+   * All modes: the next eth_accounts waits (in the wallet) until `release()`: a reload's quiet
+   * reconnect that lands late, after the page's first reads as a guest.
+   */
+  holdNextAccounts(): { readonly reached: Promise<void>; release(): void };
   /** All modes: break IndexedDB writes in `page` once the next send has been answered. */
   breakJournalAfterSend(page: Page): Promise<void>;
   /** All modes: let `page` write to IndexedDB again. */
@@ -407,6 +412,8 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
   const drop: WalletBehaviour = { drop: false, refuse: new Set(), sends: 0 };
   /** The send to hold, and how to let it go. */
   let hold: { reached: () => void; released: Promise<void> } | undefined;
+  /** holdNextAccounts(): the next eth_accounts waits for this. */
+  let accountsHold: { reached: () => void; released: Promise<void> } | undefined;
   /** Live: the block the page's endpoint is stuck at (control.lagBefore), if it lags. */
   let lagAt: bigint | undefined;
   /** Where the last holdNextSend() got to: a stuck test says which side stopped. */
@@ -844,6 +851,18 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
       holdState = 'armed';
       return { reached: reachedP, release };
     },
+    holdNextAccounts() {
+      let reached: () => void = () => {};
+      let release: () => void = () => {};
+      const reachedP = within(
+        'holdNextAccounts(): an eth_accounts reaching the wallet',
+        new Promise<void>((resolve) => (reached = resolve)),
+      );
+      reachedP.catch(() => undefined);
+      const released = new Promise<void>((resolve) => (release = resolve));
+      accountsHold = { reached, released };
+      return { reached: reachedP, release };
+    },
     async breakJournalAfterSend(page) {
       breakAfterSend.add(page);
     },
@@ -948,6 +967,12 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
           sendGas.push(gas === undefined ? undefined : BigInt(gas));
         }
         try {
+          if (r.method === 'eth_accounts' && accountsHold) {
+            const held = accountsHold;
+            accountsHold = undefined;
+            held.reached();
+            await held.released;
+          }
           if (r.method === 'eth_sendTransaction' && hold) {
             const held = hold;
             hold = undefined;

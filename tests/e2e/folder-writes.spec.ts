@@ -141,6 +141,46 @@ test('a folder you already show here is refused with its own words, and nothing 
   }
 });
 
+test("a reload whose quiet reconnect lands after the root's first listing: your folder is missing only until it lands (Issue 190)", async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-reconnect-late-marks',
+    "/projects/ shown by anvil #6 at the root; reloaded with the wallet's eth_accounts held until the root's first listing has read.",
+  );
+  const wallet = page.locator('efs-wallet wa-button.efs-wallet-button');
+  try {
+    await chain.actAs?.(6, async ({ writer, efs, save: done }) => {
+      const { planNewFolder } = await import('@efs/sdk/tags');
+      await done(await planNewFolder(efs, writer, { path: ['projects'] }));
+    });
+    await openRoot(page, chain);
+    await expect(folderRow(page, 'projects')).toBeVisible();
+    chain.step('Connected as #6: projects, your folder, is listed at the root');
+
+    // The reload's reconnect asks the wallet eth_accounts; hold it, so the root's first listing
+    // reads with no account (a guest's Lens, without #6) before the account arrives.
+    const held = chain.holdNextAccounts();
+    await page.reload();
+    await booted(page);
+    await held.reached;
+    await expect(row(page, 'readme.txt')).toBeVisible();
+    await chain.idle(500);
+    await expect(wallet).not.toHaveAttribute('data-status', 'CONNECTED');
+    await expect(folderRow(page, 'projects')).toHaveCount(0);
+    chain.step('Reloaded, the reconnect held: the root lists as a guest, without projects');
+
+    // The account arrives: the folders read again with it (subfolders.ts keys on the reader).
+    held.release();
+    await expect(wallet).toHaveAttribute('data-status', 'CONNECTED');
+    await expect(folderRow(page, 'projects')).toBeVisible();
+    await chain.idle(500);
+    chain.step('The reconnect lands: projects is listed again, with no press');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('a send the wallet refuses says so in the dialog; nothing is saved, and Send again sends it', async ({
   page,
 }) => {
