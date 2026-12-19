@@ -23,7 +23,7 @@ export function guardNote(refused: boolean, t: Translator['t'], where: string) {
     ? html`<wa-callout variant="warning" size="small" class="efs-save-guard">
         <span slot="icon">${appIcon('triangle-exclamation')}</span>
         <p>
-          ${t('save.noCrossContext')}${help(
+          <span class="efs-save-guard-reason">${t('save.noCrossContext')}</span>${help(
             t,
             `efs-help-save-guard-${where}`,
             t('save.noCrossContextAbout'),

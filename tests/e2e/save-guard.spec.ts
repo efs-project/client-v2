@@ -64,7 +64,11 @@ test('no Web Locks: the review says why beside a disabled Send, and the wallet i
     // Opening the review made the writer and its journal: no database was created by it.
     expect(await databases(page), 'no database made by the review').toEqual(before);
     expect(before).not.toContain('efs-sdk-journal');
-    await expect(review.locator('.efs-save-guard')).toContainText(REASON);
+    // The reason line's own words, exactly; its help is beside them, one control.
+    await expect(review.locator('.efs-save-guard').locator('.efs-save-guard-reason')).toHaveText(
+      REASON,
+    );
+    await expect(review.locator('.efs-save-guard').locator('.efs-help')).toHaveCount(1);
     const sendButton = review.locator('wa-button.efs-review-send');
     await expect(sendButton).toHaveJSProperty('disabled', true);
     // The reason is the control's own: its name is the visible word, then the reason.
@@ -116,7 +120,8 @@ test('no Web Locks after a part was sent: the save stays listed, with no Continu
     // JOURNAL_NOT_EXCLUSIVE (sdk-v2 issue 82): it reads as partial, with the reason in place of
     // Continue (Save, Continue and Send are off here; the saves list still works).
     const row = save(page, 'no-cross-context');
-    await expect(row).toContainText(REASON);
+    // The row's message, exactly (its help is a sibling, outside it).
+    await expect(row.locator('.efs-save-message > span[id^="efs-save-"]')).toHaveText(REASON);
     await expect(row.locator('wa-button.efs-save-continue')).toHaveCount(0);
     chain.step(
       'Load 2, without Web Locks: the partial save is still listed, saving off, no Continue',
@@ -158,7 +163,11 @@ test('no Web Locks: Upload to Swarm never starts, and the Bee is never asked', a
     await press(dialog(page).locator('wa-button.efs-swarm-start'));
     chain.step('Root, connect; pick kite.txt; store it elsewhere; Upload it to Swarm instead');
     const swarm = dialog(page).locator('.efs-swarm');
-    await expect(swarm.locator('.efs-save-guard')).toContainText(REASON);
+    // The reason line's own words, exactly; its help is beside them, one control.
+    await expect(swarm.locator('.efs-save-guard').locator('.efs-save-guard-reason')).toHaveText(
+      REASON,
+    );
+    await expect(swarm.locator('.efs-save-guard').locator('.efs-help')).toHaveCount(1);
     const upload = dialog(page).locator('wa-button.efs-swarm-upload');
     await expect(upload).toHaveJSProperty('disabled', true);
     await expect(
@@ -220,7 +229,11 @@ test('no Web Locks: an unanswered earlier request is listed, and nothing here ca
     await addNew(three, 'efs-new-folder');
     await dialog(three).locator('wa-input.efs-folder-name input').fill('held');
     await press(dialog(three).locator('wa-button.efs-folder-review'));
-    await expect(dialog(three).locator('.efs-save-guard')).toContainText(REASON);
+    // The reason line's own words, exactly; its help is beside them, one control.
+    await expect(
+      dialog(three).locator('.efs-save-guard').locator('.efs-save-guard-reason'),
+    ).toHaveText(REASON);
+    await expect(dialog(three).locator('.efs-save-guard').locator('.efs-help')).toHaveCount(1);
     await expect(send(three)).toHaveJSProperty('disabled', true);
     await expect(send(three)).not.toContainText('Send anyway');
     await chain.idle(500);
