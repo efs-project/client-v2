@@ -62,6 +62,7 @@ import { pdfPlace } from './pdf-model.ts';
 import { PdfFrameView } from './pdf-view.ts';
 import {
   type Content,
+  focusDropped,
   gateKey,
   isMarkdown,
   mediaSource,
@@ -600,7 +601,9 @@ export class EfsFilesPreview extends EfsElement {
       return this.#pdf.view(`${this.#canonical()}|${file.revision}`, verified, place, t);
     }
     const url = this.#mediaUrl.get();
-    if (!url) return html`<p class="efs-preview-pdf-none">${t('files.preview.mediaFailed')}</p>`;
+    if (!url) {
+      return html`<p class="efs-preview-pdf-none efs-preview-unshown">${t('files.preview.mediaFailed')}</p>`;
+    }
     // "#view=FitH" (PDF open parameters): the page fills the frame's width, so its text is
     // readable in a narrow pane. Only the frame's address carries it: #mediaUrl stays the plain
     // blob: URL, which is the one revoked. A viewer that doesn't know the ending ignores it.
@@ -615,7 +618,9 @@ export class EfsFilesPreview extends EfsElement {
   #mediaView(content: Extract<Content, { kind: 'media' }>, size: number, t: Translator['t']) {
     const url = this.#mediaUrl.get();
     const failed = () => this.#mediaFailed.set(true);
-    if (this.#mediaFailed.get()) return html`<p>${t('files.preview.mediaFailed')}</p>`;
+    if (this.#mediaFailed.get()) {
+      return html`<p class="efs-preview-unshown">${t('files.preview.mediaFailed')}</p>`;
+    }
     if (!url) return html`<p>${t('files.preview.mediaTooLarge', { size })}</p>`;
     switch (content.media.kind) {
       case 'image':
@@ -685,7 +690,40 @@ export class EfsFilesPreview extends EfsElement {
   /** Marked once per page: the first verified contents on screen (the Preview's budget). */
   static #markedVerified = false;
 
+  /** What had focus in this pane as the render began, for #keepFocus (pane-host.ts's pattern). */
+  #focusBefore: Element | undefined;
+
+  override willUpdate(): void {
+    const active = document.activeElement;
+    this.#focusBefore = active && this.contains(active) ? active : undefined;
+  }
+
+  /**
+   * A render that put the could-not-show line where a focused frame or control was (the sealed
+   * PDF viewer or its Stop, a picture, a player's controls: issue 177): the keyboard goes to the
+   * line's own action, "Save a copy", else the pane itself, never the page's body. Only when what
+   * had focus in this pane went with this render and nothing else took focus: focus anywhere else
+   * is never taken.
+   */
+  #keepFocus(): void {
+    const before = this.#focusBefore;
+    this.#focusBefore = undefined;
+    if (!focusDropped(before, document.activeElement, document.body)) return;
+    if (!this.querySelector('.efs-preview-unshown')) return;
+    const target = this.querySelector<HTMLElement>('wa-button.efs-preview-save') ?? this;
+    // A freshly rendered <wa-button> focuses its inner button only once its own first render
+    // is done; before that, focus() is a silent no-op.
+    const ready = (target as { updateComplete?: Promise<unknown> }).updateComplete;
+    // Still dropped by then: anything that took focus meanwhile keeps it.
+    void Promise.resolve(ready).then(() => {
+      if (target.isConnected && focusDropped(before, document.activeElement, document.body)) {
+        target.focus();
+      }
+    });
+  }
+
   override updated(): void {
+    this.#keepFocus();
     const shown = this.#state.get();
     if (!EfsFilesPreview.#markedVerified && shown?.phase === 'read' && shown.content) {
       EfsFilesPreview.#markedVerified = true;
@@ -1698,6 +1736,7 @@ export class EfsFilesPreview extends EfsElement {
                     }
                     <wa-button
                       size="s"
+                      class="efs-preview-save"
                       @click=${() => this.#save(verified, open.file, content)}
                       ><span slot="start">${appIcon('download')}</span>${t('files.preview.save')}</wa-button
                     >

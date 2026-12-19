@@ -24,6 +24,10 @@
 //   pdf.js can't parse, a frame that never says ready, a worker that never answers after the
 //   hand-off: PDF_ANSWER_MS of the page being visible) shows the Preview's could-not-show line instead; "Save a copy" stays
 //   below either way.
+// - Where the reader's keyboard goes when the line takes the place of the frame or Stop (issue
+//   177): to "Save a copy", by the Preview's one rule for every could-not-show line (preview.ts
+//   #keepFocus). This view moves focus only between its own controls: Stop to "Show PDF again",
+//   that to the fresh frame, and Stop going inert to the frame whose draw finished.
 
 import type { OwnerScope } from '../../platform/scope.ts';
 import { state } from '../../state/signals.ts';
@@ -272,7 +276,7 @@ export class PdfFrameView {
    */
   view(key: string, bytes: Uint8Array, place: PlayerPlace, t: Translator['t']) {
     if (place.status !== 'ready' || this.#failed.get() === key) {
-      return html`<p class="efs-preview-pdf-none">${t('files.preview.mediaFailed')}</p>`;
+      return html`<p class="efs-preview-pdf-none efs-preview-unshown">${t('files.preview.mediaFailed')}</p>`;
     }
     if (this.#stopped.get() === key) {
       return html`<div class="efs-preview-pdf-bar wa-split wa-gap-xs">

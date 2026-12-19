@@ -638,13 +638,20 @@ test('a sealed viewer whose pdf.js worker never answers: the could-not-show line
       'Its worker says ready and never answers: just short of the deadline, still the frame',
     );
 
-    // Past it: the could-not-show line, the frame gone, Save a copy.
+    // The reader's keyboard in the frame when it is given up on (issue 177).
+    const f = await sealedFrame(page);
+    await f.locator('#pages').focus();
+    await expect(sealed(page)).toBeFocused();
+
+    // Past it: the could-not-show line, the frame gone, Save a copy, and focus on Save a copy,
+    // never on the page's body.
     await page.clock.fastForward(1_000);
     await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveText(
       "This browser couldn't show or play this file. Save a copy to open it.",
     );
     await expect(sealed(page)).toHaveCount(0);
     await expect(saveCopy(page)).toBeVisible();
+    await expect(saveCopy(page)).toBeFocused();
     chain.step('Past the deadline: the could-not-show line and Save a copy');
   } finally {
     await chain.finish();
@@ -746,6 +753,21 @@ test('a draw past a second on a phone: Stop shows without moving the frame, remo
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBe(0);
+
+    // The whole file fails while the reader's keyboard is on Stop (issue 177). The frame says
+    // what pdf.html says, a draw slow again and then the file failed: Stop and the frame go
+    // together, and focus goes to the line's Save a copy, never to the page's body.
+    await f.evaluate(() => parent.postMessage({ type: 'efs-pdf-slow', slow: true }, '*'));
+    await expect(stop(page)).toBeVisible();
+    await stop(page).focus();
+    await expect(stop(page)).toBeFocused();
+    await f.evaluate(() => parent.postMessage({ type: 'efs-pdf-failed' }, '*'));
+    await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveText(
+      "This browser couldn't show or play this file. Save a copy to open it.",
+    );
+    await expect(sealed(page)).toHaveCount(0);
+    await expect(stop(page)).toHaveCount(0);
+    await expect(saveCopy(page)).toBeFocused();
     chain.step('Show PDF again: drawn afresh, and Stop goes once it is drawn');
   } finally {
     await chain.finish();
@@ -795,6 +817,8 @@ test('an older pdf.html (its ready says nothing of drawing in a worker) is hande
     );
     await expect(sealed(page)).toHaveCount(0);
     await expect(saveCopy(page)).toBeVisible();
+    // Focus wasn't in the frame: the line takes none (issue 177).
+    await expect(saveCopy(page)).not.toBeFocused();
     // Nothing was handed: pdf.js never fetched, no worker started.
     expect(pdfjs).toEqual([]);
     expect(page.workers()).toEqual([]);

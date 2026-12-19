@@ -280,3 +280,23 @@ export async function runPreview(
       : { phase: 'read', open, bytes },
   );
 }
+
+/** Whether an element is still in its document: all focusDropped needs of one. */
+interface Placed {
+  readonly isConnected: boolean;
+}
+
+/**
+ * Whether a render dropped the reader's keyboard (issue 177): what had focus in the pane when the
+ * render began (`before`) left the document with it, and focus now (`now`, the document's active
+ * element) is nowhere, the page's body, or something gone too. False when nothing in the pane had
+ * focus, when it is still there, or when focus is on anything else that is still on the page.
+ */
+export function focusDropped(
+  before: Placed | undefined,
+  now: Placed | null,
+  body: unknown,
+): boolean {
+  if (before === undefined || before.isConnected) return false;
+  return now === null || now === body || !now.isConnected;
+}

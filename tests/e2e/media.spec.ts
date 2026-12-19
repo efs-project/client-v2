@@ -165,6 +165,8 @@ test("media the browser can't decode says so and offers Save a copy", async ({ p
     await openWith(page, chain, BROKEN_WEBM);
     await expect(preview(page)).toContainText("This browser couldn't show or play this file.");
     await expect(preview(page).locator('wa-button', { hasText: 'Save a copy' })).toBeVisible();
+    // Focus wasn't in the player: the line takes none (issue 177).
+    await expect(preview(page).locator('wa-button', { hasText: 'Save a copy' })).not.toBeFocused();
   } finally {
     await chain.finish();
   }
