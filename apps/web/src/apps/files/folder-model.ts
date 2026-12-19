@@ -73,7 +73,7 @@ export function notFolder(place: PlaceLink | undefined): PlaceLink | undefined {
 export const WIKI_PAGE = 'wiki.md';
 
 /**
- * The folder's wiki page, from the rows the listing already published (no read): wiki.md, else a
+ * The folder's wiki page among `rows` (no read; wiki-page.ts says when they answer): wiki.md, else a
  * wiki.md in any case, else README.md, else a readme.md in any case (so a folder written with a
  * README, the published library's included, keeps its page). Files only. A front-page poll
  * overrides whichever it is (front-page.ts).
@@ -132,6 +132,8 @@ export type ListingState =
       /** The place listed: a folder, or an address (a home) listed like one. */
       readonly folder: ParentRef;
       readonly rows: readonly FolderRow[];
+      /** The kinds listed (the Files filter); undefined: every kind. */
+      readonly kinds?: readonly EntryKind[];
       /** Totals over every page read so far. */
       readonly hidden: number;
       readonly filtered: number;
@@ -171,7 +173,7 @@ export function weakest(before: FolderCoverage, page: FolderCoverage): FolderCov
   return weakness(before) > weakness(page) ? before : page;
 }
 
-function fromPage(page: FolderPage, lens: Lens | undefined, before?: Page): ListingState {
+function fromPage(page: FolderPage, o: ListingOptions, before?: Page): ListingState {
   if (page.status !== 'PRESENT') {
     const phase =
       page.status === 'ABSENT_PROVEN'
@@ -185,12 +187,13 @@ function fromPage(page: FolderPage, lens: Lens | undefined, before?: Page): List
     phase: 'page',
     folder: page.folder,
     rows: before ? [...before.rows, ...page.rows] : page.rows,
+    ...(o.kinds ? { kinds: o.kinds } : {}),
     hidden: (before?.hidden ?? 0) + page.skipped.hidden,
     filtered: (before?.filtered ?? 0) + page.skipped.filtered,
     coverage: before ? weakest(before.coverage, page.coverage) : page.coverage,
     ...(page.next ? { next: page.next } : {}),
     more: { status: 'idle' },
-    flagPages: withFlagPage(before?.flagPages, scopeOf(page.basis, lens), page.rows.length),
+    flagPages: withFlagPage(before?.flagPages, scopeOf(page.basis, o.lens), page.rows.length),
   };
 }
 
@@ -213,7 +216,7 @@ export async function startListing(
   const page = await reads.listFolder(efs, folder, opts(o, signal));
   if (signal.aborted) return undefined;
   if (folder.kind === 'path' && page.status === 'ABSENT_PROVEN') return unregisteredPath(folder);
-  return fromPage(page, o.lens);
+  return fromPage(page, o);
 }
 
 /** A shared path not registered on chain: proven empty for everyone, and open to a first write. */
@@ -244,7 +247,7 @@ export async function continueListing(
   if (!state.next) return state;
   const page = await reads.listFolder(efs, state.folder, opts(o, signal, state.next));
   if (signal.aborted) return undefined;
-  if (page.status === 'PRESENT') return fromPage(page, o.lens, state);
+  if (page.status === 'PRESENT') return fromPage(page, o, state);
   if (page.status === 'UNKNOWN' && page.reason.retry === 'after-replan') {
     return startListing(reads, efs, state.folder, o, signal);
   }

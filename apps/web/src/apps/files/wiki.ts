@@ -3,8 +3,9 @@
 // place (James, 2026-12-10/12: dedicated panes for anything important).
 //
 // - The wiki page is the folder's own entry named wiki.md, else README.md (each exact, then in any
-//   case; James, 2026-12-13: a folder written with a README keeps its page), found in the
-//   listing the Files pane already read (no second listing), read in the same place Lens.
+//   case; James, 2026-12-13: a folder written with a README keeps its page), found by
+//   wiki-page.ts whatever the Files pane's filter or pages (from the listing's rows when they
+//   answer), read in the same place Lens.
 // - Only VERIFIED text is formatted (preview-model.ts reads it, as the Preview does); anything
 //   else says why.
 // - It reads nothing until the person browses (the listing publishes nothing before that).
@@ -31,13 +32,7 @@ import type { MessageId } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { labelParts, labelText, visible } from '../../ui/visible-text.ts';
 import type { Composer } from './compose.ts';
-import {
-  type ListingState,
-  notFolder,
-  placeLens,
-  type ShownListing,
-  wikiRow,
-} from './folder-model.ts';
+import { type ListingState, notFolder, placeLens, type ShownListing } from './folder-model.ts';
 import {
   type FrontPage,
   frontPage,
@@ -64,6 +59,7 @@ import { type PreviewReads, runPreview } from './preview-model.ts';
 import { fileLink, parentLink } from './target.ts';
 import type { PlaceLink } from './topic.ts';
 import type { PlainWhy } from './view-model.ts';
+import { type WikiPage, type WikiPages, wikiOf } from './wiki-page.ts';
 import { placeName, wikiWritable, writeWikiPage } from './wiki-write.ts';
 
 /** Each reason a chosen theme is shown plain, said in a plain sentence before its code. */
@@ -147,6 +143,7 @@ export class EfsFilesWiki extends EfsElement {
     showPoll: { attribute: false },
     composer: { attribute: false },
     lastSeen: { attribute: false },
+    wikiPages: { attribute: false },
   };
   declare host: AppHost;
   declare nav: FolderNav;
@@ -173,6 +170,8 @@ export class EfsFilesWiki extends EfsElement {
    * place, shown, labelled as last seen, until this visit's read replaces it.
    */
   declare lastSeen: LastSeen | undefined;
+  /** The folder's wiki page, whatever Files lists (wiki-page.ts). */
+  declare wikiPages: WikiPages | undefined;
 
   #readme = state<Readme>({ phase: 'none' });
   /** The page last handed to "last seen", so the same page isn't written again. */
@@ -205,13 +204,23 @@ export class EfsFilesWiki extends EfsElement {
     return s?.phase === 'page' && !notFolder(this.place?.get()) ? s : undefined;
   }
 
+  /** The folder's wiki page (wiki-page.ts): never from what the Files filter or pages leave out. */
+  #wiki(s: Page): WikiPage {
+    return wikiOf(this.wikiPages, s);
+  }
+
+  #wikiRow(s: Page): FolderRow | undefined {
+    const w = this.#wiki(s);
+    return w.status === 'found' ? w.row : undefined;
+  }
+
   start(scope: OwnerScope): void {
     effect(scope, () => {
       const efs = verifiedEfs(this.host.reader.get());
       const s = this.#page();
       const reader = readerOf(this.host);
       const generation = this.#generation.get();
-      const row = s ? wikiRow(s.rows) : undefined;
+      const row = s ? this.#wikiRow(s) : undefined;
       const subject = row?.target?.kind === 'file' ? row.target.subject : undefined;
       const key =
         efs && s && subject
@@ -230,7 +239,7 @@ export class EfsFilesWiki extends EfsElement {
         this.#synced.add(p.sequenceId);
         const e = p.effect as { kind?: string; file?: string } | undefined;
         const s = this.#page();
-        const row = s ? wikiRow(s.rows) : undefined;
+        const row = s ? this.#wikiRow(s) : undefined;
         const subject = row?.target?.kind === 'file' ? row.target.subject : undefined;
         if (
           (e?.kind === 'files.edit' || e?.kind === 'files.adopt') &&
@@ -294,10 +303,11 @@ export class EfsFilesWiki extends EfsElement {
 
   /** Whether this visit's reads say the place has no page to show (front-page.ts pageGone). */
   #pageGone(place: string, s: Page): boolean {
+    const wiki = this.#wiki(s).status;
     return pageGone({
       plain: this.host.plainViews.get().has(place),
       front: this.#setting(place, 'front-page'),
-      wikiListed: wikiRow(s.rows) !== undefined,
+      wikiListed: wiki === 'found' ? true : wiki === 'none' ? false : undefined,
     });
   }
 
@@ -322,7 +332,7 @@ export class EfsFilesWiki extends EfsElement {
     }
     if (front?.status !== 'none') return undefined;
     const readme = this.#readme.get();
-    const row = wikiRow(s.rows);
+    const row = this.#wikiRow(s);
     if (readme.phase !== 'shown' || row?.target?.kind !== 'file') return undefined;
     return {
       kind: 'readme',
@@ -354,7 +364,10 @@ export class EfsFilesWiki extends EfsElement {
         ? w
         : undefined;
     }
-    const row = wikiRow(s.rows);
+    const wiki = this.#wiki(s);
+    // Not known yet, or not now: the page last seen here stands (labelled), never dropped as gone.
+    if (wiki.status === 'reading' || wiki.status === 'unknown') return w;
+    const row = wiki.status === 'found' ? wiki.row : undefined;
     return row?.target?.kind === 'file' &&
       row.target.subject.toLowerCase() === w.target.toLowerCase()
       ? w
@@ -565,7 +578,8 @@ export class EfsFilesWiki extends EfsElement {
         ? html`<efs-files-folder-view .content=${this.#lastSeenBody(seen, false)}></efs-files-folder-view>`
         : nothing;
     }
-    if (!wikiRow(s.rows)) {
+    const wiki = this.#wiki(s).status;
+    if (wiki !== 'found') {
       const front = this.#setting(parentKey(s.folder), 'front-page')?.status;
       // Not known yet: nothing (no "no front page" a moment before a voted one), or the front
       // page last seen here.
@@ -573,6 +587,18 @@ export class EfsFilesWiki extends EfsElement {
         const seen = this.#lastSeenPage(s, 'front');
         return seen
           ? html`<efs-files-folder-view .content=${this.#lastSeenBody(seen, false)}></efs-files-folder-view>`
+          : nothing;
+      }
+      // "No front page" only when every read says so: the wiki page is still being looked for (a
+      // page not read yet, Files filtered), or couldn't be, so the page last seen here stays, said
+      // so, or a quiet line; never the offer to write one (issue 119).
+      if (front !== 'poll' && (wiki !== 'none' || front !== 'none')) {
+        const failed = wiki === 'unknown' || front === 'unknown';
+        const seen = this.#lastSeenPage(s, 'readme');
+        if (seen)
+          return html`<efs-files-folder-view .content=${this.#lastSeenBody(seen, failed)}></efs-files-folder-view>`;
+        return failed
+          ? html`<p class="efs-quiet efs-wiki-why" role="status">${t('files.wiki.unread')}</p>`
           : nothing;
       }
       if (front !== 'poll') return this.#noFront(s);
@@ -607,7 +633,8 @@ export class EfsFilesWiki extends EfsElement {
       this.composer !== undefined &&
       readerOf(this.host) !== undefined &&
       !this.host.saving.hosting.shared &&
-      wikiWritable(s, false);
+      // Every page read says there is none (wiki-page.ts): the Files listing's own pages needn't.
+      wikiWritable({ folder: s.folder }, false);
     const write = async () => {
       if (location.kind !== 'realm') return;
       this.#writeFailed.set(false);
@@ -890,7 +917,7 @@ export class EfsFilesWiki extends EfsElement {
   #editAction(s: Page): PaneAction | undefined {
     const t = this.host.translator.t.bind(this.host.translator);
     const readme = this.#readme.get();
-    const row = wikiRow(s.rows);
+    const row = this.#wikiRow(s);
     const readmeLink = this.#readmeLink(s, row);
     // Where this person can write: a folder or a shared path (a file named wiki.md there; an
     // address's wiki page is its owner's business), never on a shared gateway.
@@ -952,7 +979,7 @@ export class EfsFilesWiki extends EfsElement {
   #readmeBody(s: Page) {
     const t = this.host.translator.t.bind(this.host.translator);
     const readme = this.#readme.get();
-    const row = wikiRow(s.rows);
+    const row = this.#wikiRow(s);
     if (!row) return nothing;
     const location = this.host.location.get();
     const readmeLink = this.#readmeLink(s, row);

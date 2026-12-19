@@ -124,16 +124,17 @@ export function placeUnread(shown: ShownListing | undefined): boolean {
 /**
  * Whether this visit's reads say a place has no page for its Wiki to show (outside Plain view): its
  * front-page poll sets nothing (no votes, or a tie that changes nothing), or no poll chooses one
- * and its wiki page isn't listed (never written, or masked, hidden or removed since). A page
- * remembered from before is then not shown again. Still being read, or unknown: not gone.
+ * and its wiki page isn't there (never written, or masked, hidden or removed since; `wikiListed`
+ * false, from every page read: wiki-page.ts). A page remembered from before is then not shown
+ * again. Still being read, or unknown (`wikiListed` undefined): not gone.
  */
 export function pageGone(o: {
   readonly plain: boolean;
   readonly front: PlaceSetting | undefined;
-  readonly wikiListed: boolean;
+  readonly wikiListed: boolean | undefined;
 }): boolean {
   if (o.plain) return false;
   if (o.front?.status === 'poll')
     return o.front.outcome?.phase === 'no-change' || o.front.outcome?.phase === 'unvoted';
-  return o.front?.status === 'none' && !o.wikiListed;
+  return o.front?.status === 'none' && o.wikiListed === false;
 }

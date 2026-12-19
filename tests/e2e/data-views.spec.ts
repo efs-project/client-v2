@@ -173,6 +173,13 @@ test('the Data View is in the address: Files writes nothing, Back and Forward st
       'Chosen by vote',
     );
     chain.step('A Files filter leaves the voted front page as it was');
+    // And All again: the same page, and never "no front page" in between (issue 119).
+    await pick(entries(page).locator('wa-dropdown.efs-entries-filter'), 'all');
+    await expect(row(page, 'botkiller.md')).toBeVisible();
+    await settled(page);
+    await expect(page.locator('.efs-front-page')).toBeVisible();
+    await expect(page.locator('efs-files-wiki .efs-wiki-empty')).toHaveCount(0);
+    chain.step('All again: the front page stays');
   } finally {
     await chain.finish();
   }
