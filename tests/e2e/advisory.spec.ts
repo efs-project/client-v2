@@ -37,6 +37,7 @@ const LINE =
   'An earlier transaction from this account may still go through. If it does, this save could fail and still cost a fee.';
 const DAMAGED = 'An earlier save from this account has a damaged record here';
 const CHANGED = 'Nothing was sent. Read the warning, then send again.';
+const BUSY = 'This save is busy elsewhere, in another tab or an open wallet prompt.';
 
 /** The advisory's line in a review's footer, or on a banner row. */
 const line = (scope: ReturnType<Page['locator']>) => scope.locator('.efs-advisory');
@@ -334,6 +335,86 @@ test("another tab discards while this row's Discard confirm is open: after a lis
     await expect(rowOf(page, id)).not.toHaveAttribute('data-outcome', 'not-through');
     await expect.poll(() => sendRequests(chain).length).toBe(sent + 1);
     chain.step('Send again in tab 1: one send');
+  } finally {
+    await chain.finish();
+  }
+});
+
+/**
+ * Holds, in `page`, the Web Lock the SDK's journal takes for this account's attempts (the record's
+ * own `lock`), until `release` runs: any press of another tab on them answers BUSY meanwhile.
+ */
+async function holdJournalLock(page: Page): Promise<{ release: () => Promise<void> }> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('efs-sdk-journal');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const all = db.transaction('attempts', 'readonly').objectStore('attempts').getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            db.close();
+            const row = (all.result as { lock: string }[])[0];
+            if (!row) {
+              reject(new Error('no attempt record'));
+              return;
+            }
+            const w = window as unknown as { __efsRelease?: () => void };
+            void navigator.locks.request(row.lock, () => {
+              resolve();
+              return new Promise<void>((done) => {
+                w.__efsRelease = done;
+              });
+            });
+          };
+        };
+      }),
+  );
+  return {
+    release: () =>
+      page.evaluate(() => (window as unknown as { __efsRelease?: () => void }).__efsRelease?.()),
+  };
+}
+
+test("a Discard answered BUSY with the row's confirm open: the busy line, then Discard or Send again (never neither); no wallet asked", async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-discard-busy', 'live only');
+  try {
+    const page = await context.newPage();
+    const { id, sent } = await heldRowConfirmOpen(page, chain);
+    // Another tab holds the journal's lock for this account: the Discard can't take it.
+    const two = await context.newPage();
+    await secondTab(two, chain);
+    const lock = await holdJournalLock(two);
+    chain.step("Another tab holds the account's journal lock");
+
+    const row = rowOf(page, id);
+    await press(row.locator('wa-button.efs-discard-yes'));
+    await expect(row).toContainText(BUSY);
+    await expect(row.locator('.efs-discard-confirm')).toHaveCount(0);
+    // The listing after the answer (saves-banner #discard's refresh): the row keeps a way on,
+    // Discard (still held by the same plan) or Send again (read from the journal), never neither.
+    const way = row.locator('wa-button.efs-save-discard, wa-button.efs-save-continue');
+    await expect(way).toHaveCount(1);
+    await expect(row).toContainText(BUSY);
+    expect(sendRequests(chain), 'BUSY: no wallet asked').toHaveLength(sent);
+    chain.step('BUSY: the busy line, the confirm gone, one way on; nothing sent');
+
+    // Once the other tab lets go, that way on works: to Discard, and its confirm discards.
+    await lock.release();
+    if ((await row.locator('wa-button.efs-save-continue').count()) > 0) {
+      await press(row.locator('wa-button.efs-save-continue'));
+      await expect(row).toHaveAttribute('data-outcome', 'nonce-held');
+    }
+    await press(row.locator('wa-button.efs-save-discard'));
+    await press(row.locator('wa-button.efs-discard-yes'));
+    await expect(words(row)).toHaveText(LINE);
+    await expect(row.locator('wa-button.efs-save-continue')).toContainText('Send again');
+    expect(sendRequests(chain), 'Discard sends nothing').toHaveLength(sent);
+    chain.step('The lock let go: Discard, then Send again with the line; nothing sent');
   } finally {
     await chain.finish();
   }
