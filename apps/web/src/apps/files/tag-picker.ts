@@ -138,10 +138,20 @@ export class EfsTagPicker extends EfsElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    void loadTags().then((tags) => {
-      this.#checkWord = tags.checkWord;
-      this.#changed();
-    });
+    // Reading (data-reading) until the word rules arrive: a word typed meanwhile is not checked
+    // yet, so Review stays off, and a wait for the picker to settle must not pass before it is.
+    if (this.#checkWord === undefined) this.toggleAttribute('data-reading', true);
+    void loadTags().then(
+      (tags) => {
+        this.#checkWord = tags.checkWord;
+        this.toggleAttribute('data-reading', false);
+        this.#changed();
+      },
+      (error: unknown) => {
+        this.toggleAttribute('data-reading', false);
+        console.error(error);
+      },
+    );
   }
 
   override disconnectedCallback(): void {
@@ -198,6 +208,9 @@ export class EfsTagPicker extends EfsElement {
       // Nothing to look up now: a lookup still waiting for the last word would only be stale.
       this.#cancelLookUp();
       this.#suggestions.set({ phase: 'idle' });
+      // Still reading while the word rules load (connectedCallback checks again once they do).
+      if (this.#checkWord === undefined && this.isConnected)
+        this.toggleAttribute('data-reading', true);
       return;
     }
     if (now.phase !== 'idle' && now.word === last) return;
