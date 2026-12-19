@@ -178,6 +178,55 @@ export async function dialogsAtRest(page: Page): Promise<void> {
   });
 }
 
+/**
+ * dialogsAtRest, and then the page's colours holding still, for axe or a picture (PR 150's settle,
+ * shared since issue 120). Web Awesome animates inside its shadow roots, where
+ * document.getAnimations() doesn't look: a wa-details fades its body in, opacity 0 to 1 over about
+ * 150 ms, with the document listing no animation the whole time (Firefox, measured), so axe read the
+ * review's Details list part way at 2.4:1 (issue 120's replay). So every shadow root's animations
+ * are waited for too (never-ending ones aside), then every element's computed color, background
+ * and border colour, shadow roots included, must be the same across three pairs of frames: a slow
+ * run may not have begun a colour transition when the animation check runs (PR 150's first CI
+ * run). Bounded, so a page that never settles still reaches the check that follows.
+ */
+export async function coloursAtRest(page: Page): Promise<void> {
+  await dialogsAtRest(page);
+  await page.waitForFunction(() => {
+    const roots: (Document | ShadowRoot)[] = [document];
+    for (const root of roots)
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
+    return roots.every((root) =>
+      root
+        .getAnimations()
+        .every(
+          (a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity,
+        ),
+    );
+  });
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
+    const colours = () => {
+      const roots: (Document | ShadowRoot)[] = [document];
+      let all = '';
+      for (const root of roots)
+        for (const el of root.querySelectorAll('*')) {
+          if (el.shadowRoot) roots.push(el.shadowRoot);
+          const style = getComputedStyle(el);
+          all += `${style.color} ${style.backgroundColor} ${style.borderColor} ${style.opacity}|`;
+        }
+      return all;
+    };
+    let last = colours();
+    for (let i = 0, steady = 0; i < 200 && steady < 3; i++) {
+      await frame();
+      await frame();
+      const now = colours();
+      steady = now === last ? steady + 1 : 0;
+      last = now;
+    }
+  });
+}
+
 export async function booted(page: Page): Promise<void> {
   await page.locator('html[data-efs-booted]').waitFor({ state: 'attached' });
   await page.locator('efs-pane-host').waitFor();

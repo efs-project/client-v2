@@ -40,6 +40,66 @@ describe('tallyOf', () => {
   });
 });
 
+describe('tallyOf: two choices with one caption (issue 120)', () => {
+  const A = `0x${'a1'.repeat(32)}` as const;
+  const B = `0x${'b2'.repeat(32)}` as const;
+  it('/1: each carries its target and the tell that sets it apart; counts and the winner unchanged', () => {
+    const same = [
+      { label: 'Paper' },
+      { label: 'Community', target: A },
+      { label: 'Community', target: B },
+    ];
+    const t = tallyOf({ choices: same, counts: [1n, 2n, 2n], winner: 1, mine: 2 });
+    expect(t.choices.map((c) => [c.count, c.percent, c.leading, c.yours])).toEqual([
+      [1, 20, false, false],
+      [2, 40, true, false],
+      [2, 40, false, true],
+    ]);
+    expect(t.choices[0]).not.toHaveProperty('tell');
+    expect(t.choices[1]).toMatchObject({
+      target: A,
+      tell: { by: 'value', short: { text: '0xa1a1…a1a1' } },
+    });
+    expect(t.choices[2]).toMatchObject({
+      target: B,
+      tell: { by: 'value', short: { text: '0xb2b2…b2b2' } },
+    });
+    // No votes: still every percent 0, the SDK's first choice alone leading.
+    const none = tallyOf({ choices: same, counts: [0n, 0n, 0n], winner: 0 });
+    expect(none.choices.map((c) => [c.percent, c.leading])).toEqual([
+      [0, true],
+      [0, false],
+      [0, false],
+    ]);
+  });
+
+  it('/2: the exact value is carried, not dropped, and tells them apart', () => {
+    const red = { kind: 'text', text: 'Red' } as const;
+    const blue = { kind: 'revision', id: B } as const;
+    const t = tallyOf({
+      choices: [
+        { label: 'Community', value: red },
+        { label: 'Community', value: blue },
+      ],
+      counts: [3n, 3n],
+      winner: 0,
+    });
+    expect(t.choices.map((c) => c.value)).toEqual([red, blue]);
+    expect(t.choices.map((c) => (c.tell?.by === 'value' ? c.tell.short.text : undefined))).toEqual([
+      'Red',
+      '0xb2b2…b2b2',
+    ]);
+    // A tie stays the SDK's: one leader, the earliest.
+    expect(t.choices.filter((c) => c.leading).map((c) => c.index)).toEqual([0]);
+  });
+
+  it('distinct captions carry no tell (quiet)', () => {
+    expect(tallyOf({ choices, counts: [1n, 1n, 1n], winner: 0 }).choices.some((c) => c.tell)).toBe(
+      false,
+    );
+  });
+});
+
 describe('tieLine', () => {
   it('a look poll with no votes applies nothing: the folder keeps the app look, and no "first listed"', () => {
     expect(tieLine('no-votes', 'Paper', 'theme')?.id).toBe('files.poll.noVotes.look');

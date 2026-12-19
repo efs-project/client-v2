@@ -1,0 +1,73 @@
+{
+  "schema": "efs-seed/1",
+  "about": "TEST ONLY (tests/e2e/same-caption.spec.ts, issue 120): one folder with a plain poll (pick.poll.json, TEST gate) whose first two choices are both captioned Community: two revisions of one page (community.md, then its edit). A third choice, Paper, has a caption of its own. Editor B votes for the first Community.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "same",
+      "by": "a",
+      "do": "folder",
+      "name": "Same caption"
+    },
+    {
+      "id": "community",
+      "by": "a",
+      "do": "file",
+      "in": "same",
+      "name": "community.md",
+      "text": "community.md"
+    },
+    {
+      "id": "community-2",
+      "by": "a",
+      "do": "edit",
+      "file": "community",
+      "text": "community-2.md"
+    },
+    {
+      "id": "paper",
+      "by": "a",
+      "do": "file",
+      "in": "same",
+      "name": "paper.md",
+      "text": "paper.md"
+    },
+    {
+      "id": "pick-poll",
+      "by": "a",
+      "do": "poll",
+      "in": "same",
+      "name": "pick.poll.json",
+      "question": "Which Community page should the folder link?",
+      "choices": [
+        {
+          "label": "Community",
+          "target": "community"
+        },
+        {
+          "label": "Community",
+          "target": "community-2"
+        },
+        {
+          "label": "Paper",
+          "target": "paper"
+        }
+      ],
+      "gate": "test"
+    },
+    {
+      "id": "vote-b",
+      "by": "b",
+      "do": "vote",
+      "poll": "pick-poll",
+      "choice": 0
+    }
+  ]
+}

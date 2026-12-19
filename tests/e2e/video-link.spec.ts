@@ -38,7 +38,7 @@ import {
   send,
 } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, dialogsAtRest, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
+import { booted, coloursAtRest, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
 /** EFS_VIDEO_SHOTS=<dir>: the pictures of the card, the blocked card and the dialog go there. */
 const SHOTS = process.env.EFS_VIDEO_SHOTS;
@@ -189,44 +189,8 @@ async function externalLinkIsPlain(page: Page): Promise<void> {
 async function settled(page: Page, scheme: 'light' | 'dark'): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme });
   await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /wa-dark/ : /wa-light/);
-  await dialogsAtRest(page);
-  await page.waitForFunction(() => {
-    const roots: (Document | ShadowRoot)[] = [document];
-    for (const root of roots)
-      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
-    return roots.every((root) =>
-      root
-        .getAnimations()
-        .every(
-          (a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity,
-        ),
-    );
-  });
-  // And the colours themselves hold still: a slow WebKit run had not yet begun the fields' colour
-  // transitions when the check above ran, and axe read them part way (PR 150's first CI run).
-  await page.evaluate(async () => {
-    const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
-    const colours = () => {
-      const roots: (Document | ShadowRoot)[] = [document];
-      let all = '';
-      for (const root of roots)
-        for (const el of root.querySelectorAll('*')) {
-          if (el.shadowRoot) roots.push(el.shadowRoot);
-          const style = getComputedStyle(el);
-          all += `${style.color} ${style.backgroundColor} ${style.borderColor}|`;
-        }
-      return all;
-    };
-    let last = colours();
-    // Steady across three pairs of frames; bounded, so a page that never settles still reaches axe.
-    for (let i = 0, steady = 0; i < 200 && steady < 3; i++) {
-      await frame();
-      await frame();
-      const now = colours();
-      steady = now === last ? steady + 1 : 0;
-      last = now;
-    }
-  });
+  // The shared settle (support.ts coloursAtRest): every shadow root's animations, then colours steady.
+  await coloursAtRest(page);
 }
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
