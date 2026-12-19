@@ -142,9 +142,10 @@ export function describeSave(
   network: NetworkState,
   translator: Translator,
   later?: ReadonlySet<string>,
+  /** The row's own outcome when it has one (rowOutcome: a Discard mark laid on it). */
+  outcome: SaveOutcome = shownOutcome(p, later),
 ): string {
   const t = translator.t.bind(translator);
-  const outcome = shownOutcome(p, later);
   const wait = finalityWait(
     outcome,
     'network' in network ? network.network.definition.finalityMinutes : undefined,
@@ -791,8 +792,7 @@ export class EfsSavesBanner extends EfsElement {
 
   #row(p: SequenceProgress, t: Translator['t']) {
     const later = this.saves.later.get();
-    const shown = shownOutcome(p, later);
-    // With this tab's Discard answer laid on it (rowOutcome).
+    // Computed once, with this tab's Discard answer laid on it (rowOutcome), and passed on as is.
     const outcome = rowOutcome(p, later, this.#discards.get());
     // A save that now needs more approvals than its review said asks first (RESPLIT).
     const asking = outcome.kind === 'resplit' && !outcome.later;
@@ -847,12 +847,7 @@ export class EfsSavesBanner extends EfsElement {
       ? t('save.damaged')
       : standing
         ? t(heldMessage(standing, local))
-        : outcome !== shown
-          ? t(
-              saveMessage(outcome),
-              saveValues(outcome, shortAccount, String, this.translator.locale),
-            )
-          : describeSave(p, this.network, this.translator, later);
+        : describeSave(p, this.network, this.translator, later, outcome);
     // UNRESOLVED (sdk-v2 issue 81): the fee line on every such row, before any press; "Stop and
     // save again" beside Stop when the person's edit is kept here.
     const unresolved = outcome.kind === 'unresolved';

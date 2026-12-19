@@ -149,7 +149,10 @@ test('a reload mid-flight is settled from the ledger, with no wallet prompt or s
     await chain.control?.mine(64);
     await page.clock.fastForward(12_000);
     chain.step('After 12 s: reconcileSequence finds the block finalized');
-    await expect(save(page, 'saved')).toContainText('Saved');
+    // The row's own words, exactly (describeSave): an edit's effect names nothing, so plain Saved.
+    await expect(
+      save(page, 'saved').locator('.efs-save-message > span[id^="efs-save-"]'),
+    ).toHaveText('Saved');
     await expect(save(page, 'confirming')).toHaveCount(0);
     // The row turned Saved on its own and gained its ×: one row's height still, nothing moved.
     expect(await headerTop(page), "the header's top, confirming then Saved").toBe(confirming);
