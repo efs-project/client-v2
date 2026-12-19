@@ -8,6 +8,7 @@ import {
   finalityWait,
   GENERIC_STOP_CODES,
   holderRow,
+  holderShape,
   isFault,
   nonceShown,
   OWN_STOP_CODES,
@@ -18,6 +19,7 @@ import {
   saveMessage,
   saveOutcome,
   saveValues,
+  secondFeeShown,
   sentTx,
   shownOutcome,
   thrownOutcome,
@@ -1082,7 +1084,7 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     // Discarded here: the person's press sends it again (the SDK decides at that send).
     if (o.kind !== 'nonce-held' || part.kind !== 'nonce-held') throw new Error('nonce-held');
     expect(saveMessage({ ...o, cleared: true })).toBe('save.nonceDiscarded');
-    expect(saveAction({ ...o, cleared: true })).toBe('retry');
+    expect(saveAction({ ...o, cleared: true })).toBe('send-again');
     expect(saveMessage({ ...part, cleared: true })).toBe('save.nonceDiscardedPart');
     expect(saveAction({ ...part, cleared: true })).toBe('continue');
     // A recovered record (after-reconcile) holds only its own nonce: no Discard, waits as usual.
@@ -1100,6 +1102,54 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     expect(saveAction(recovered)).toBe('retry');
     expect(en['save.nonceDamaged']).toBe(
       "An earlier save from this account has a damaged record here, so this save can't be sent. Discard that record to go on.",
+    );
+  });
+
+  it("after a damaged holder's discard (client-answers.md): this save's own part leaves it abandon-only, another's lets it go, and the fee line sits above Stop and save again only", () => {
+    const me = `0x${'5e'.repeat(32)}` as const;
+    const planId = `0x${'bb'.repeat(32)}` as const;
+    const lostBy = (sequenceId?: `0x${string}`, retry = 'after-review') =>
+      ({
+        code: 'NONCE_IN_FLIGHT',
+        retry,
+        nonceHolder: {
+          planId,
+          stage: 'SUBMITTED',
+          why: 'unchecked',
+          damaged: true,
+          ...(sequenceId ? { sequenceId } : {}),
+        },
+      }) as never;
+    // Own: a funds resend of a batch, held by the batch's other part (the save is IN_FLIGHT).
+    // Waiting never ends it: Discard, never "checking".
+    const own = saveOutcome(
+      p({ sequenceId: me, state: 'IN_FLIGHT', total: 2, reason: lostBy(me) }),
+    );
+    if (own.kind !== 'nonce-held') throw new Error(own.kind);
+    expect(own.lost).toBe(true);
+    expect(saveAction(own)).toBe('discard');
+    expect(holderShape(own, me.toUpperCase().replace('0X', '0x'))).toBe('own');
+    // A recovered holder of an in-flight resend settles by itself: still "checking".
+    expect(saveOutcome(p({ state: 'IN_FLIGHT', reason: lostBy(me, 'after-reconcile') })).kind).toBe(
+      'checking',
+    );
+    // Another save, or none named (absent can't be this open save): this save's part goes.
+    for (const by of [`0x${'07'.repeat(32)}` as const, undefined]) {
+      const o = saveOutcome(p({ sequenceId: me, reason: lostBy(by) }));
+      if (o.kind !== 'nonce-held') throw new Error(o.kind);
+      expect(holderShape(o, me)).toBe('other');
+    }
+    // The fee line: every UNRESOLVED row; a discarded save's only with the edit kept here.
+    const discarded = { kind: 'discarded', committed: 0, total: 2 } as const;
+    expect(secondFeeShown(discarded, true)).toBe(true);
+    expect(secondFeeShown(discarded, false)).toBe(false);
+    expect(secondFeeShown({ ...own, cleared: true }, true)).toBe(false);
+    expect(secondFeeShown({ kind: 'unresolved', committed: 0, total: 1 }, false)).toBe(true);
+    expect(en['save.nonceDiscarded']).toBe(
+      'The damaged record was discarded. You can send this save now.',
+    );
+    expect(en['save.nonceDiscardedPart']).toBe(
+      'Partially saved ({$committed :integer} of {$total :integer}). The damaged record was discarded. You can continue now.',
     );
   });
 

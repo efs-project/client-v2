@@ -385,6 +385,21 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
       // A discarded part stays linked (in flight) but is no longer tracked: abandon-only.
       if (code === 'DISCARDED')
         return { kind: 'discarded', committed: p.committed, total: p.total };
+      // A funds resend held by a damaged record past recovery (client-answers.md: only this save's
+      // own other part, sent in the same batch, or another save): waiting never ends it, so
+      // Discard, as when nothing was sent. A hold that settles by itself stays "checking".
+      if (
+        code === 'NONCE_IN_FLIGHT' &&
+        reason?.nonceHolder?.damaged === true &&
+        reason.retry === 'after-review'
+      )
+        return {
+          kind: 'nonce-held',
+          committed: p.committed,
+          total: p.total,
+          holder: reason.nonceHolder,
+          lost: true,
+        };
       // A receipt that says reverted is said at once (a report, never a stage: the SDK proves
       // EXPIRED later). A reorg's own words come first: its part may land again.
       if (code !== 'REORGED' && p.current?.receipt?.status === 'reverted')
@@ -865,11 +880,39 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
     // in the wallet), the person's press sends it. Past an unanswered request only by choice.
     case 'nonce-held':
       if (o.lost && !o.cleared) return 'discard';
+      // Its holder discarded (another save's, or a single send's): this save's part was never
+      // sent, so it is sent now ("You can send this save now"), or the save continues.
+      if (o.cleared) return o.committed > 0 ? 'continue' : 'send-again';
       if (o.holder.unanswered && !o.holder.damaged) return 'send-anyway';
       return o.committed > 0 ? 'continue' : 'retry';
     default:
       return undefined;
   }
+}
+
+/**
+ * Whose part a damaged holder is (NONCE_IN_FLIGHT, sdk-v2 issue 77; client-answers.md, "NONCE_IN_FLIGHT with a
+ * damaged holder, and what Continue does after its discard"), for what follows its discard:
+ * - 'own': `holder.sequenceId` is this save (two of its parts were in flight together, a batch). Discarded, the save
+ *   is abandon-only: resume answers DISCARDED and sends nothing; the row is the save's own answer (discarded).
+ * - 'other': another save, or no save named (a single send; absent can't be this save, which is open and would be
+ *   named). This save's part was never sent: once discarded, the next resume sends it for the first time.
+ */
+export function holderShape(
+  o: Extract<SaveOutcome, { kind: 'nonce-held' }>,
+  sequenceId: string,
+): 'own' | 'other' {
+  return o.holder.sequenceId?.toLowerCase() === sequenceId.toLowerCase() ? 'own' : 'other';
+}
+
+/**
+ * Whether a row says the second fee ("Saving this again costs a second fee if that part was already saved") above
+ * its actions, before any press: on every UNRESOLVED row, and on a discarded save's row where this tab holds the
+ * edit (its "Stop and save again" is a new save, and the discarded attempt may still go through). Never on a save
+ * whose holder was another's and was discarded: that part was never sent (PM, 2026-12-19).
+ */
+export function secondFeeShown(o: SaveOutcome, editKept: boolean): boolean {
+  return o.kind === 'unresolved' || (o.kind === 'discarded' && editKept);
 }
 
 /**

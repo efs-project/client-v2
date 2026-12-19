@@ -35,6 +35,7 @@ import {
   finalityWait,
   goesByItself,
   holderRow,
+  holderShape,
   isFault,
   pressAnswer,
   SAVED_STAYS_MS,
@@ -43,6 +44,7 @@ import {
   savedName,
   saveMessage,
   saveValues,
+  secondFeeShown,
   sentTx,
   shownOutcome,
   thrownOutcome,
@@ -594,7 +596,8 @@ export class EfsSavesBanner extends EfsElement {
    * Discard, pressed after the SDK's words (client issue 170): the damaged earlier record holding
    * `p`'s nonce. Never sends. BUSY keeps Discard (said once); once discarded, `p` is offered again.
    */
-  async #discard(p: SequenceProgress, planId: Hex): Promise<void> {
+  async #discard(p: SequenceProgress, holder: { planId: Hex; own: boolean }): Promise<void> {
+    const { planId } = holder;
     if (this.#busy.get() !== undefined) return;
     const ready = this.writer.availability.get();
     if (ready.status !== 'READY') {
@@ -615,8 +618,11 @@ export class EfsSavesBanner extends EfsElement {
         this.saves.checkLater(p.sequenceId);
         this.#notice(p.sequenceId, { kind: 'message', id: 'save.busyElsewhere' });
       } else if (answer === 'cleared') {
-        this.#cleared.set(new Set([...this.#cleared.get(), planId.toLowerCase()]));
         this.#notice(p.sequenceId, undefined);
+        // This save's own part (a batch): the save is now abandon-only, as its own answer says
+        // (DISCARDED), read below. Another save's or a single send's: this save's part was never
+        // sent, and goes by the person's press.
+        if (!holder.own) this.#cleared.set(new Set([...this.#cleared.get(), planId.toLowerCase()]));
       }
     } catch (error) {
       console.error(error);
@@ -624,6 +630,9 @@ export class EfsSavesBanner extends EfsElement {
     } finally {
       this.#busy.set(undefined);
     }
+    // The rows follow the SDK's answers, read from the journal (nothing sent, no chain read): this
+    // save's own DISCARDED when its part was the holder, and the holder's save's when another's.
+    void this.saves.refresh({ settle: false });
   }
 
   /**
@@ -802,7 +811,11 @@ export class EfsSavesBanner extends EfsElement {
     // UNRESOLVED (sdk-v2 issue 81): the fee line on every such row, before any press; "Stop and
     // save again" only with the person's edit kept here, else the usual Stop.
     const unresolved = outcome.kind === 'unresolved';
-    const againDraft = unresolved && this.saves.draftOf(p.sequenceId) !== undefined;
+    // A discarded save (abandon-only) whose edit this tab holds: "Stop and save again" too, a new
+    // save, with the fee line above it (client-answers.md, the damaged holder's discard).
+    const editKept = this.saves.draftOf(p.sequenceId) !== undefined;
+    const againDraft = (unresolved || outcome.kind === 'discarded') && editKept;
+    const fee = secondFeeShown(outcome, editKept);
     const approving = this.#busy.get() === p.sequenceId ? this.#approving.get() : undefined;
     const answered = this.#busy.get() === p.sequenceId ? this.#answered.get() : undefined;
     // Nothing is in flight in these states, so stopping is allowed (the SDK refuses otherwise).
@@ -837,13 +850,9 @@ export class EfsSavesBanner extends EfsElement {
       <span slot="icon"
         >${appIcon(variant === 'success' ? 'circle-check' : 'triangle-exclamation')}</span
       >
-      <div class="efs-save-row">
+      <div class=${fee ? 'efs-save-row efs-save-row-ask' : 'efs-save-row'}>
         <div class="efs-save-text" ?data-open=${open}>
-          <p class="efs-save-message"><span id=${`efs-save-${p.sequenceId}`}>${message}</span>${this.#about(
-            p,
-            outcome.kind,
-            t,
-          )}${
+          <p class="efs-save-message"><span id=${`efs-save-${p.sequenceId}`}>${message}</span>${
             holder
               ? html` <button
                   type="button"
@@ -874,7 +883,21 @@ export class EfsSavesBanner extends EfsElement {
           }
         </div>
         ${this.#more(p.sequenceId, open, t)}
+        ${
+          // UNRESOLVED: the fee line, right above (or, where the banner is wide, before) the
+          // actions, outside the text's clamp: seen before any press (PM, 2026-12-19).
+          fee
+            ? html`<div class="efs-save-ask">
+                <p class="efs-save-second-fee">${t('save.secondFee')}</p>
+                ${unresolved ? this.#checkWallet(p, t) : nothing}
+              </div>`
+            : nothing
+        }
         <div class="efs-save-actions">
+          ${
+            // The row's help, beside its actions: never inside the clamped text.
+            this.#about(p, outcome.kind, t)
+          }
           ${this.#primary(
             p,
             // Discard's confirm stands in for it while open, as Stop's does.
@@ -908,7 +931,11 @@ export class EfsSavesBanner extends EfsElement {
               : nothing
           }
           ${
-            canStop && !againDraft && notice?.kind !== 'confirm-abandon'
+            // A discarded save keeps its Stop beside "Stop and save again" ("Stop this save to
+            // clear it"); an UNRESOLVED one with the edit kept offers only the latter.
+            canStop &&
+            (!againDraft || outcome.kind === 'discarded') &&
+            notice?.kind !== 'confirm-abandon'
               ? html`<wa-button
                   size="s"
                   appearance="outlined"
@@ -932,15 +959,6 @@ export class EfsSavesBanner extends EfsElement {
           }
         </div>
       </div>
-      ${
-        // Under the row, never clamped with its text: seen before any press (PM, 2026-12-19).
-        unresolved
-          ? html`<div class="wa-cluster wa-gap-xs efs-save-review-ask">
-              <p class="efs-save-second-fee">${t('save.secondFee')}</p>
-              ${this.#checkWallet(p, t)}
-            </div>`
-          : nothing
-      }
       ${
         this.#checkingChain.get() === p.sequenceId.toLowerCase()
           ? html`<p role="status" class="efs-save-checking-chain">${t('save.checkingChain')}</p>`
@@ -994,7 +1012,11 @@ export class EfsSavesBanner extends EfsElement {
                   { ...DISCARD_IDLE, asking: true, working: this.#busy.get() === p.sequenceId },
                   {
                     keep: () => this.#notice(p.sequenceId, undefined),
-                    discard: () => void this.#discard(p, outcome.holder.planId),
+                    discard: () =>
+                      void this.#discard(p, {
+                        planId: outcome.holder.planId,
+                        own: holderShape(outcome, p.sequenceId) === 'own',
+                      }),
                   },
                 )
               : notice?.kind === 'confirm-replace'

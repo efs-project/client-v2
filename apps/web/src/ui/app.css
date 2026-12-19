@@ -1981,6 +1981,29 @@ efs-saves-banner {
   min-block-size: var(--wa-form-control-height);
 }
 
+/* A row that asks before any press (UNRESOLVED: a second fee): the ask sits between the text and
+   the actions, outside the text's two-line clamp, so it is read and seen before the buttons.
+   Stacked at every width: text, ask, actions (the ask right above the buttons). */
+.efs-save-row-ask {
+  grid-template-areas:
+    "text"
+    "ask"
+    "actions";
+}
+
+.efs-save-ask {
+  grid-area: ask;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--wa-space-xs);
+  font-size: var(--wa-font-size-s);
+
+  & > p {
+    margin: 0;
+  }
+}
+
 /* Stop (or Discard) gives way to its icon on a phone, so Continue and it keep to one line; its
    words stay its name. */
 .efs-save-narrow-icon {
@@ -2007,6 +2030,16 @@ efs-saves-banner {
     grid-template-areas: "text actions";
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
+  }
+}
+
+@container efs-saves (min-width: 30rem) {
+  .efs-save-row.efs-save-row-ask {
+    grid-template-areas:
+      "text"
+      "ask"
+      "actions";
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

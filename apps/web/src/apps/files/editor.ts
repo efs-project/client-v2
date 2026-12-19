@@ -35,6 +35,7 @@ import { onLocalChain } from '../../platform/settings/model.ts';
 import { plannerLens } from '../../session/lens-everyone.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import {
+  afterDiscard,
   DISCARD_IDLE,
   type DiscardShown,
   discardControl,
@@ -887,7 +888,8 @@ export class EfsFileEditor extends EfsElement {
 
   /**
    * Discard, pressed after the SDK's words: the damaged earlier record holding this save's nonce
-   * (client issue 170). Never sends; BUSY keeps Discard. Once cleared, Send again may go.
+   * (client issue 170). Never sends; BUSY keeps Discard. Once cleared, Send again may go, unless the
+   * holder was this save's own part: then the save is abandon-only (afterDiscard).
    */
   async #discardHolder(s: Extract<Phase, { phase: 'review' }>): Promise<void> {
     const o = s.sent?.outcome;
@@ -909,7 +911,7 @@ export class EfsFileEditor extends EfsElement {
     this.#discard.set(DISCARD_IDLE);
     const now = this.#phase.get();
     if (now.phase === 'review' && now.sent === s.sent && now.sent)
-      this.#phase.set({ ...now, sent: { ...now.sent, outcome: { ...o, cleared: true } } });
+      this.#phase.set({ ...now, sent: { ...now.sent, outcome: afterDiscard(o, now.sent) } });
   }
 
   /** "Prepare again" after a refusal this plan can't get past (stale): a fresh, visible plan. */
@@ -1042,7 +1044,9 @@ export class EfsFileEditor extends EfsElement {
       (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
     // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
     const resplit = sent?.outcome.kind === 'resplit';
-    const prepareAgain = sent?.outcome.kind === 'stale';
+    // A save made abandon-only by a discard (its own part was the holder): stopped and planned
+    // again, a new save, as for a stale plan.
+    const prepareAgain = sent?.outcome.kind === 'stale' || sent?.outcome.kind === 'discarded';
     const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
     // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
     const refused = saveRefused(this.host);
@@ -1183,6 +1187,12 @@ export class EfsFileEditor extends EfsElement {
                 }</p>
                 ${nonce.listed ? html`<p class="efs-nonce-listed">${t('save.nonceListed')}</p>` : nothing}
                 ${sent.progress?.current?.txHash ? txHashLine(sent.progress.current.txHash, t) : nothing}
+                ${
+                  // Before "Prepare again", a new save: the discarded attempt may still go through.
+                  sent.outcome.kind === 'discarded'
+                    ? html`<p class="efs-save-second-fee">${t('save.secondFee')}</p>`
+                    : nothing
+                }
                 ${
                   sent.outcome.kind === 'nonce-held' &&
                   sent.outcome.lost &&

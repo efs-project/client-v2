@@ -6,9 +6,10 @@
 // discarding stops local tracking, not the transaction. It never sends and never asks the wallet.
 
 import type { Hex } from '@efs/sdk';
-import type { EfsWriter } from '@efs/sdk/actions';
+import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
+import { holderShape, type SaveOutcome } from './save-outcome.ts';
 
 /**
  * What the press did: 'cleared' once the record is discarded (or the SDK found nothing in flight
@@ -97,4 +98,23 @@ export function discardControl(
   return shown.asking
     ? discardConfirm(t, shown, on, disabled)
     : html`${discardBusy(t, shown)}${discardButton(t, on.ask, disabled)}`;
+}
+
+/**
+ * A nonce-held outcome once its holder was discarded (client-answers.md, "NONCE_IN_FLIGHT with a
+ * damaged holder, and what Continue does after its discard"): this save's own part (a batch)
+ * leaves the save abandon-only, as resume will answer (DISCARDED); another save's or a single
+ * send's leaves this save's part never sent, so it may be sent now (`cleared`).
+ */
+export function afterDiscard(
+  o: Extract<SaveOutcome, { kind: 'nonce-held' }>,
+  sent: { readonly sequenceId?: string; readonly progress?: SequenceProgress },
+): SaveOutcome {
+  return sent.sequenceId !== undefined && holderShape(o, sent.sequenceId) === 'own'
+    ? {
+        kind: 'discarded',
+        committed: sent.progress?.committed ?? 0,
+        total: sent.progress?.total ?? 1,
+      }
+    : { ...o, cleared: true };
 }

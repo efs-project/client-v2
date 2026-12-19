@@ -37,9 +37,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
 import en from '../ui/messages/en.json' with { type: 'json' };
-import { discardHolder } from './discard.ts';
+import { afterDiscard, discardHolder } from './discard.ts';
 import type { ReaderState } from './reader-state.ts';
-import { pressAnswer, pressOutcome, saveAction, saveMessage, saveOutcome } from './save-outcome.ts';
+import {
+  pressAnswer,
+  pressOutcome,
+  type SaveOutcome,
+  saveAction,
+  saveMessage,
+  saveOutcome,
+  secondFeeShown,
+} from './save-outcome.ts';
 import { saveLevel } from './save-row-state.ts';
 import { createSavesSession } from './saves-state.ts';
 
@@ -537,6 +545,158 @@ describe('JOURNAL_NOT_EXCLUSIVE (sdk-v2 issue 82): saving off with its reason, r
     expect((await inner.getSequence(r.sequenceId))?.history).toHaveLength(1);
     expect(w.requests).toBe(0);
   });
+});
+
+describe('JOURNAL_NOT_EXCLUSIVE: "Stop this save" stays, and stops it', () => {
+  it('pressing Stop on the row asks the wallet nothing and clears the row', async () => {
+    const inner = memoryJournal();
+    const shared = { ...inner, crossContext: false } as Journal;
+    const r = save();
+    await inner.putSequence(r);
+    const { s } = session(shared);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    expect(seen(s, r.sequenceId)?.outcome).toEqual({ kind: 'no-cross-context' });
+    const w = wallet();
+    const writer = await writerOver(shared, w);
+    // The banner's Stop: writer.abandon, then the listing read again.
+    expect((await writer.abandon(r.sequenceId)).state).toBe('ABANDONED');
+    expect(await s.refresh()).toBe('read');
+    expect(seen(s, r.sequenceId), 'the row is gone').toBeUndefined();
+    expect(w.requests).toBe(0);
+  });
+});
+
+/**
+ * After Discard of a damaged nonce holder (client-answers.md, "NONCE_IN_FLIGHT with a damaged
+ * holder, and what Continue does after its discard"): two shapes, told apart by the refusal's
+ * `nonceHolder.sequenceId`. The refusal itself needs a plan (a chain read), so it is the SDK's
+ * NONCE_IN_FLIGHT shape laid on this save's real progress; the journal, the discard, the listing
+ * and the resume are the SDK's own.
+ */
+describe('after Discard of a damaged nonce holder: the row follows whose part it was', () => {
+  const heldBy = (p: SequenceProgress, holder: { planId: Hex; sequenceId?: Hex }) => {
+    const o = saveOutcome({
+      ...p,
+      reason: {
+        code: 'NONCE_IN_FLIGHT',
+        retry: 'after-review',
+        detail: 'held',
+        nonceHolder: { ...holder, stage: 'SUBMITTED', why: 'unchecked', damaged: true },
+      },
+    } as never);
+    if (o.kind !== 'nonce-held') throw new Error(`nonce-held, not ${o.kind}`);
+    expect(saveAction(o), 'Discard first').toBe('discard');
+    return o;
+  };
+  /** What the row offers: its press (the banner's primary), Stop, and the fee line's place. */
+  const offered = (o: SaveOutcome, editKept: boolean) => ({
+    message: saveMessage(o),
+    press: saveAction(o),
+    fee: secondFeeShown(o, editKept),
+  });
+
+  it("this save's own part (a batch): abandon-only, Stop (and Stop and save again with the edit, the fee line above it), never Continue", async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver(inner, w);
+    // Two parts in flight together (one batch request): A refused for funds, B damaged past
+    // recovery, so B holds every nonce, A's resend included.
+    const a = word(0xba1);
+    const b = word(0xba2);
+    const r = {
+      ...save(),
+      state: 'IN_FLIGHT',
+      parts: [
+        { actions: [], bodies: [], effects: [], planId: a, ownedPlanId: a },
+        { actions: [], bodies: [], effects: [], planId: b, ownedPlanId: b },
+      ],
+      history: [{ state: 'IN_FLIGHT', at: 1_766_000_000_000 }],
+    } as unknown as SequenceRecord;
+    await inner.putSequence(r);
+    await inner.put({
+      ...damagedAttempt(a),
+      stage: 'SUBMISSION_POSSIBLE',
+      txHash: undefined,
+      history: [{ stage: 'SUBMISSION_POSSIBLE', at: 1, refusal: 'INSUFFICIENT_FUNDS' }],
+    } as never);
+    await inner.put(damagedAttempt(b));
+    const { s } = session(inner);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    const listed = s.state.get();
+    const p =
+      listed.status === 'READY'
+        ? listed.saves.find((x) => x.sequenceId === r.sequenceId)
+        : undefined;
+    if (!p) throw new Error('listed');
+    const held = heldBy(p, { planId: b, sequenceId: r.sequenceId });
+
+    expect(await discardHolder(writer, b)).toBe('cleared');
+    // The view's next outcome: the save's own answer, not a cleared hold.
+    const next = afterDiscard(held, { sequenceId: r.sequenceId, progress: p });
+    expect(next).toEqual({ kind: 'discarded', committed: 0, total: 2 });
+    // The banner's row, read again from the journal (nothing sent): the SDK's DISCARDED.
+    expect(await s.refresh({ settle: false })).toBe('read');
+    const row = seen(s, r.sequenceId);
+    expect(row?.outcome).toEqual(next);
+    expect(offered(row?.outcome as SaveOutcome, false)).toEqual({
+      message: 'save.discarded',
+      press: 'abandon',
+      fee: false,
+    });
+    // With the edit kept in this tab: "Stop and save again" too, the fee line above it.
+    expect(offered(row?.outcome as SaveOutcome, true).fee).toBe(true);
+    // Continue sends nothing, that part included: resume answers DISCARDED, retry never.
+    const resumed = await writer.resume(r.sequenceId, { settleMs: 0 });
+    expect(resumed.reason?.code).toBe('DISCARDED');
+    expect(resumed.reason?.retry).toBe('never');
+    expect(saveOutcome(resumed).kind).toBe('discarded');
+    expect(w.requests).toBe(0);
+  });
+
+  for (const [shape, named] of [
+    ['another save', true],
+    ['a single send (no save named)', false],
+  ] as const) {
+    it(`${shape}: this save's part was never sent, so Send (or Continue) goes; no fee line`, async () => {
+      const inner = memoryJournal();
+      const w = wallet();
+      const writer = await writerOver(inner, w);
+      const b = word(named ? 0xb07 : 0xb08);
+      // The holder: a part of another open save, or an attempt no save links.
+      const other = save({ planId: b, ownedPlanId: b } as never);
+      if (named) await inner.putSequence(other);
+      await inner.put(damagedAttempt(b));
+      // The asking save: refused before anything was sent (NOT_STARTED).
+      const mine = save();
+      await inner.putSequence(mine);
+      const { s } = session(inner);
+      await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+      const listed = s.state.get();
+      const p =
+        listed.status === 'READY'
+          ? listed.saves.find((x) => x.sequenceId === mine.sequenceId)
+          : undefined;
+      if (!p) throw new Error('listed');
+      const held = heldBy(p, named ? { planId: b, sequenceId: other.sequenceId } : { planId: b });
+
+      expect(await discardHolder(writer, b)).toBe('cleared');
+      const next = afterDiscard(held, { sequenceId: mine.sequenceId, progress: p });
+      expect(next).toEqual({ ...held, cleared: true });
+      for (const editKept of [false, true])
+        expect(offered(next, editKept)).toEqual({
+          message: 'save.nonceDiscarded',
+          press: 'send-again',
+          fee: false,
+        });
+      // Nothing of this save was touched: still not started, nothing sent until the press.
+      expect(await s.refresh({ settle: false })).toBe('read');
+      expect((await inner.getSequence(mine.sequenceId))?.state).toBe('NOT_STARTED');
+      expect((await inner.getSequence(mine.sequenceId))?.history).toHaveLength(1);
+      // The holder's own save, where there is one, is now abandon-only.
+      if (named) expect(seen(s, other.sequenceId)?.outcome.kind).toBe('discarded');
+      expect(w.requests).toBe(0);
+    });
+  }
 });
 
 describe('after a BUSY answer, the next check waits for the normal timer', () => {

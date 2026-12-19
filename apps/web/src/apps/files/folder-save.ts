@@ -41,6 +41,7 @@ import {
 import { hasGateway, publicGatewayNames } from '../../platform/settings/public-gateways.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import {
+  afterDiscard,
   DISCARD_IDLE,
   type DiscardShown,
   discardControl,
@@ -1445,7 +1446,8 @@ export class EfsFolderSave extends EfsElement {
 
   /**
    * Discard, pressed after the SDK's words: the damaged earlier record holding this save's nonce
-   * (client issue 170). Never sends; BUSY keeps Discard. Once cleared, Send again may go.
+   * (client issue 170). Never sends; BUSY keeps Discard. Once cleared, Send again may go, unless the
+   * holder was this save's own part: then the save is abandon-only (afterDiscard).
    */
   async #discardHolder(s: Extract<Phase, { phase: 'review' | 'sending' }>): Promise<void> {
     const o = s.sent?.outcome;
@@ -1467,7 +1469,7 @@ export class EfsFolderSave extends EfsElement {
     this.#discard.set(DISCARD_IDLE);
     const now = this.#phase.get();
     if (now === s && s.sent)
-      this.#phase.set({ ...s, sent: { ...s.sent, outcome: { ...o, cleared: true } } });
+      this.#phase.set({ ...s, sent: { ...s.sent, outcome: afterDiscard(o, s.sent) } });
   }
 
   /** The wallet answered (or the person said "Not now" to a RESPLIT ask): the banner owns it. */
@@ -4433,7 +4435,10 @@ export class EfsFolderSave extends EfsElement {
           const refused = saveRefused(this.host);
           // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
           const resplit = sent?.outcome.kind === 'resplit';
-          const prepareAgain = sent?.outcome.kind === 'stale' || hold?.kind === 'account';
+          const prepareAgain =
+            sent?.outcome.kind === 'stale' ||
+            sent?.outcome.kind === 'discarded' ||
+            hold?.kind === 'account';
           const shownGas = this.#gasCheck.get();
           const gas = shownGas?.plan === s.plan ? shownGas.check : undefined;
           const tooLarge = gas?.kind === 'too-large';
@@ -4498,6 +4503,12 @@ export class EfsFolderSave extends EfsElement {
                     ${
                       sent.progress?.current?.txHash
                         ? txHashLine(sent.progress.current.txHash, t)
+                        : nothing
+                    }
+                    ${
+                      // Before "Prepare again", a new save: the discarded attempt may still go through.
+                      sent.outcome.kind === 'discarded'
+                        ? html`<p class="efs-save-second-fee">${t('save.secondFee')}</p>`
                         : nothing
                     }
                     ${
