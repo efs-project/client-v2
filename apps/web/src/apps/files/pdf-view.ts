@@ -5,8 +5,15 @@
 //
 // - The frame is pdf.html, sandboxed with scripts alone, from pdfPlace (the page's own address, or
 //   the configured player origin). The app hands it pdf.js and the verified bytes once, when the
-//   frame it made says it is ready, and takes back only "working" (its pdf.js worker answered),
-//   the page count, "failed" and a link's address.
+//   frame it made says it is ready and that it draws in a worker (pdfDrawsInWorker; an older
+//   pdf.html, which would draw on the thread the app shares, gets nothing and shows the
+//   could-not-show line), and takes back only "working" (its pdf.js worker answered), the page
+//   count, "slow", "failed" and a link's address.
+// - A draw that has run past a second (the frame's "slow", issue 131) shows Stop at the end of the
+//   page-count line. Stop removes the frame, which ends both its workers however busy they are,
+//   and shows a short line with "Show PDF again", which makes a fresh frame (a new element, so
+//   nothing from the stopped one reaches it). A frame that is gone is followed no more: its
+//   messages, deadline and timers are ignored.
 // - A link's address (issue 127) is taken only from a frame this view made and handed its file,
 //   and only as pdfLinkAddress allows (https:). Nothing opens by itself: the address is shown,
 //   whole, isolated and balanced, in a dialog, and opens in a new tab with no opener and no
@@ -34,10 +41,12 @@ import {
   isPdfReady,
   PDF_SANDBOX,
   type PdfjsSources,
+  pdfDrawsInWorker,
   pdfLinkAddress,
   pdfMessage,
   pdfPageCount,
   pdfPageLabel,
+  pdfSlow,
 } from './pdf-model.ts';
 
 /** What a frame this view made is for. */
@@ -46,6 +55,7 @@ interface Payload {
   readonly bytes: Uint8Array;
   readonly label: string;
   readonly pageLabel: readonly [string, string];
+  readonly pageFailed: string;
 }
 
 /**
@@ -63,6 +73,16 @@ export class PdfFrameView {
   #count = state<{ readonly key: string; readonly count: number } | undefined>(undefined);
   /** The address a link in the file shown asks to open, until the reader answers. */
   #link = state<{ readonly key: string; readonly address: string } | undefined>(undefined);
+  /** The frame whose draw is slow now (it said so): Stop shows for its file. */
+  #slow = state<HTMLIFrameElement | undefined>(undefined);
+  /** The file the reader stopped: its line and "Show PDF again" in place of the frame. */
+  #stopped = state<string | undefined>(undefined);
+  /** Frames made for each file: "Show PDF again" makes the next, a new element. */
+  #attempt = state<{ readonly key: string; readonly n: number } | undefined>(undefined);
+  /** Where focus goes at the next render: after Stop, to "Show PDF again"; after it, the frame. */
+  #focus: 'again' | 'frame' | undefined;
+  /** Stop, while it is in the document: it goes inert once nothing is slow. */
+  #stopButton: HTMLElement | undefined;
   /** What each frame this view made is for, by frame. */
   #payloads = new WeakMap<HTMLIFrameElement, Payload>();
   /** Frame windows already handed their file: exactly one hand-off each. */
@@ -95,6 +115,28 @@ export class PdfFrameView {
     this.#failed.set(undefined);
     this.#count.set(undefined);
     this.#link.set(undefined);
+    this.#slow.set(undefined);
+    this.#stopped.set(undefined);
+  }
+
+  /**
+   * The reader stops the draw of `key`'s frame: the frame goes (the browser ends its workers with
+   * it), and its line takes its place.
+   */
+  #stop(key: string): void {
+    this.#slow.set(undefined);
+    this.#link.set(undefined);
+    this.#focus = 'again';
+    this.#stopped.set(key);
+  }
+
+  /** "Show PDF again": a fresh frame for `key`, read and drawn from the start. */
+  #again(key: string): void {
+    const last = this.#attempt.get();
+    this.#attempt.set({ key, n: last?.key === key ? last.n + 1 : 1 });
+    this.#count.set(undefined);
+    this.#focus = 'frame';
+    this.#stopped.set(undefined);
   }
 
   #fail(key: string): void {
@@ -104,6 +146,7 @@ export class PdfFrameView {
   /** A frame that is gone: no longer followed, and its deadline (timer, listener) cancelled. */
   #drop(frame: HTMLIFrameElement): void {
     this.#frames.delete(frame);
+    this.#payloads.delete(frame);
     this.#answers.get(frame)?.cancel();
     this.#answers.delete(frame);
   }
@@ -129,12 +172,26 @@ export class PdfFrameView {
         return;
       }
       const count = pdfPageCount(event.data);
+      const slow = pdfSlow(event.data);
       if (count !== undefined) this.#count.set({ key: payload.key, count });
-      else if (isPdfFailed(event.data)) this.#fail(payload.key);
-      else if (isPdfReady(event.data) && !this.#handed.has(win)) {
+      else if (slow !== undefined) {
+        if (slow) this.#slow.set(frame);
+        else if (this.#slow.get() === frame) {
+          // Stop is about to go inert: if the reader's keyboard is on it, it moves to the frame
+          // whose draw just finished, never to the page's body.
+          if (this.#stopButton?.matches(':focus-within')) frame.focus();
+          this.#slow.set(undefined);
+        }
+      } else if (isPdfFailed(event.data)) {
+        if (this.#slow.get() === frame) this.#slow.set(undefined);
+        this.#fail(payload.key);
+      } else if (isPdfReady(event.data) && !this.#handed.has(win)) {
         this.#handed.add(win);
         this.#ready.add(win);
-        void this.#hand(frame, win, payload);
+        // A page that doesn't say it draws in a worker (an older pdf.html) would draw on its own
+        // thread, the app's on a phone: it is handed nothing.
+        if (!pdfDrawsInWorker(event.data)) this.#fail(payload.key);
+        else void this.#hand(frame, win, payload);
       }
       return;
     }
@@ -166,6 +223,7 @@ export class PdfFrameView {
       payload.bytes,
       payload.label,
       payload.pageLabel,
+      payload.pageFailed,
     );
     // An opaque origin can only be posted to with '*'; the window is the frame this view made.
     win.postMessage(message, '*', transfer);
@@ -191,6 +249,12 @@ export class PdfFrameView {
     if (!(frame instanceof HTMLIFrameElement) || this.#frames.has(frame)) return;
     this.#payloads.set(frame, payload);
     this.#frames.add(frame);
+    if (this.#focus === 'frame') {
+      this.#focus = undefined;
+      requestAnimationFrame(() => {
+        if (frame.isConnected) frame.focus();
+      });
+    }
     frame.addEventListener('load', () => {
       const win = frame.contentWindow;
       setTimeout(() => {
@@ -210,22 +274,62 @@ export class PdfFrameView {
     if (place.status !== 'ready' || this.#failed.get() === key) {
       return html`<p class="efs-preview-pdf-none">${t('files.preview.mediaFailed')}</p>`;
     }
+    if (this.#stopped.get() === key) {
+      return html`<div class="efs-preview-pdf-bar wa-split wa-gap-xs">
+        <p class="efs-preview-pdf-stopped">${t('files.preview.pdfStopped')}</p>
+        <wa-button
+          size="s"
+          variant="neutral"
+          class="efs-preview-pdf-again"
+          @click=${() => this.#again(key)}
+          ${ref((el) => {
+            if (!el || this.#focus !== 'again') return;
+            this.#focus = undefined;
+            // Once it is in the document: the reader's keyboard stays on this control's place.
+            requestAnimationFrame(() => {
+              if (el.isConnected) (el as HTMLElement).focus();
+            });
+          })}
+          >${t('files.preview.pdfShowAgain')}</wa-button
+        >
+      </div>`;
+    }
     const count = this.#count.get();
     const link = this.#link.get();
+    const slowFrame = this.#slow.get();
+    const slow = slowFrame !== undefined && this.#payloads.get(slowFrame)?.key === key;
+    const attempt = this.#attempt.get();
+    const frameKey = `${key}|${attempt?.key === key ? attempt.n : 0}`;
     const payload: Payload = {
       key,
       bytes,
       label: t('files.preview.pdfPages'),
       pageLabel: pdfPageLabel((page) => t('files.preview.pdfPageName', { page })),
+      pageFailed: t('files.preview.pdfPageFailed'),
     };
+    // The page count, and Stop at its end while a draw is slow. Stop keeps its place when hidden
+    // (out of the tab order and the accessibility tree), so the frame below never moves.
     return html`${
       count?.key === key
-        ? html`<p class="efs-quiet efs-preview-pdf-count">
-            ${t('files.preview.pdfPageCount', { count: count.count })}
-          </p>`
+        ? html`<div class="efs-preview-pdf-bar wa-split wa-gap-xs">
+            <p class="efs-quiet efs-preview-pdf-count">
+              ${t('files.preview.pdfPageCount', { count: count.count })}
+            </p>
+            <wa-button
+              size="s"
+              variant="neutral"
+              class="efs-preview-pdf-stop"
+              ?inert=${!slow}
+              @click=${() => this.#stop(key)}
+              ${ref((el) => {
+                this.#stopButton = el instanceof HTMLElement ? el : undefined;
+              })}
+              ><span slot="start">${appIcon('stop')}</span>${t('files.preview.pdfStop')}</wa-button
+            >
+          </div>`
         : ''
     }${keyed(
-      key,
+      frameKey,
       html`<iframe
         class="efs-preview-pdf efs-preview-pdf-sealed"
         sandbox=${PDF_SANDBOX}

@@ -307,6 +307,81 @@ async function travel(page: Page, depth: number): Promise<{ shrink: number; grow
   return { shrink: Math.round(at - least), grow: Math.round(most - at) };
 }
 
+/** The Plain view switch's host (wa-switch): `disabled` while its save is under way. */
+const plainHost = (page: Page) => wikiActions(page).locator('wa-switch.efs-view-plain');
+
+type StoredSettings = {
+  layout?: { panes?: Record<string, number> };
+  network?: { overrides?: Record<string, { plainViews?: string[] }> };
+};
+/**
+ * The settings record as stored (the efs-client database, platform/settings/store.ts). Opened at
+ * the app's version, creating its store as the app does if a save never made it.
+ */
+const storedSettings = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<StoredSettings | undefined>((done, fail) => {
+        const open = indexedDB.open('efs-client', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('settings');
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const get = db.transaction('settings').objectStore('settings').get('user');
+          get.onsuccess = () => {
+            db.close();
+            done(get.result as StoredSettings | undefined);
+          };
+          get.onerror = () => fail(get.error);
+        };
+      }),
+  );
+type Hold = { __efsSettingsWrites: number; __efsReleaseSettings: () => void };
+/**
+ * Holds the app's next settings saves open: the test's own readwrite transaction on the settings
+ * store, kept alive until releaseSettingsWrites, so any save the app starts waits behind it (an
+ * IndexedDB rule, no hook in the app). Counts the app's readwrite transactions on the store from
+ * now on (settingsWrites).
+ */
+async function holdSettingsWrites(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((ready, fail) => {
+        const w = window as unknown as Hold;
+        const open = indexedDB.open('efs-client', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('settings');
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const held = open.result;
+          const own = IDBDatabase.prototype.transaction;
+          w.__efsSettingsWrites = 0;
+          IDBDatabase.prototype.transaction = function (this: IDBDatabase, names, mode, options) {
+            if (this !== held && this.name === 'efs-client' && mode === 'readwrite')
+              w.__efsSettingsWrites += 1;
+            return own.call(this, names, mode, options);
+          };
+          const store = held.transaction('settings', 'readwrite').objectStore('settings');
+          let holding = true;
+          // A request at a time keeps the transaction alive (it commits once none is pending).
+          const spin = () => {
+            if (holding) store.get('efs-test-hold').onsuccess = spin;
+          };
+          spin();
+          w.__efsReleaseSettings = () => {
+            holding = false;
+            IDBDatabase.prototype.transaction = own;
+            store.transaction.oncomplete = () => held.close();
+          };
+          ready();
+        };
+      }),
+  );
+}
+const settingsWrites = (page: Page) =>
+  page.evaluate(() => (window as unknown as Hold).__efsSettingsWrites);
+const releaseSettingsWrites = (page: Page) =>
+  page.evaluate(() => (window as unknown as Hold).__efsReleaseSettings());
+
 async function open(page: Page, chain: TestChain): Promise<void> {
   await chain.attach(page);
   await serveConfig(page);
@@ -665,13 +740,34 @@ test("the poll's theme styles the folder's area only; Plain view turns it off, r
 
     // The person's own divider wins: moved by the keyboard (10% a press, from about 42%, down to
     // the Wiki's 16rem minimum, about 18%), it stays put when the theme goes off and on again.
+    // Plain view is pressed while the width is still being saved (shell.ts saves it 400 ms after
+    // the move): the save is held open, and released only once the press is taken. The tab's
+    // saves run in turn (os-state.ts), so both are kept: Plain view stays on, and the width is
+    // stored. (They used to build on the same revision: the second conflicted, and the switch
+    // sprang back.)
+    await expect(plainHost(page)).not.toHaveAttribute('disabled');
+    const stored = await storedSettings(page);
+    await holdSettingsWrites(page);
     await divider(page).focus();
     await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(() => wikiShare(page)).toBeLessThan(READING);
     const moved = await wikiShare(page);
     expect(moved).toBeGreaterThan(0.15);
-    await setPlain(page, true);
+    // The width's save has started, and waits behind the hold.
+    await expect.poll(() => settingsWrites(page)).toBe(1);
+    await press(plainHost(page));
+    // The press is taken: the switch waits for its own save.
+    await expect(plainHost(page)).toHaveAttribute('disabled');
+    await releaseSettingsWrites(page);
+    await expect(plainHost(page)).not.toHaveAttribute('disabled');
+    await expect(plainSwitch(page)).toBeChecked();
+    const after = await storedSettings(page);
+    expect(after?.layout?.panes).toBeDefined();
+    expect(after?.layout?.panes).not.toEqual(stored?.layout?.panes);
+    expect(
+      Object.values(after?.network?.overrides ?? {}).some((o) => (o.plainViews ?? []).length > 0),
+    ).toBe(true);
     await expect(area(page)).not.toHaveAttribute('data-efs-theme');
     expect(Math.abs((await wikiShare(page)) - moved)).toBeLessThan(0.01);
     await setPlain(page, false);

@@ -1,4 +1,5 @@
-// Scripts the build ships that never run in the app's page: pdf.js's two files, emitted unchanged
+// Scripts the build ships that never run in the app's page: pdf.js's three files (its library, its
+// parser and its renderer, issue 131), emitted unchanged
 // by Vite as hashed `.mjs` assets (apps/web/src/apps/files/pdf-sources.ts imports their URLs) and
 // fetched only to be handed, as Blobs, to the sealed PDF page (apps/web/public/pdf.html), which
 // imports them there, in an opaque origin with no network (docs/design/untrusted-previews.md).
@@ -58,6 +59,12 @@ export const FRAME_SCRIPTS: readonly {
     package: 'pdfjs-dist',
     file: 'legacy/build/pdf.worker.min.mjs',
     shipped: /^assets\/pdf\.worker\.min-[\w-]+\.mjs$/,
+    stringEval: CORE_JS_GLOBAL,
+  },
+  {
+    package: 'pdfjs-dist',
+    file: 'legacy/build/pdf.renderer.min.mjs',
+    shipped: /^assets\/pdf\.renderer\.min-[\w-]+\.mjs$/,
     stringEval: CORE_JS_GLOBAL,
   },
 ];

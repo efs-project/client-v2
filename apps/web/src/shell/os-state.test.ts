@@ -63,6 +63,34 @@ function setup(store: SettingsStore, settings: UserSettings = DEFAULT_SETTINGS, 
   return { os: createOsState(input, scope), root, scope };
 }
 
+/**
+ * Wraps a store so each save waits a turn like IndexedDB's does; with `hold` the first save stays
+ * open until `release()`, and `failSave: n` makes the n-th save fail without writing.
+ */
+function heldStore(inner: SettingsStore, options: { hold?: boolean; failSave?: number } = {}) {
+  let release = () => {};
+  const gate = options.hold
+    ? new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    : Promise.resolve();
+  let saves = 0;
+  const store: SettingsStore & { release(): void } = {
+    persistent: inner.persistent,
+    load: () => inner.load(),
+    async save(next) {
+      saves += 1;
+      const n = saves;
+      await (n === 1 ? gate : tick());
+      if (n === options.failSave) return { status: 'FAILED' };
+      return inner.save(next);
+    },
+    onExternalChange: (listener, signal) => inner.onExternalChange(listener, signal),
+    release: () => release(),
+  };
+  return store;
+}
+
 describe('createOsState', () => {
   it('applies appearance classes now and whenever settings or the system preference change', async () => {
     const { os, root, scope } = setup(memorySettingsStore());
@@ -114,6 +142,94 @@ describe('createOsState', () => {
       animatedBackground: true,
     });
     expect(b.os.settings.get().revision).toBe(1);
+    a.scope.dispose();
+    b.scope.dispose();
+  });
+
+  it('runs two overlapping changes in turn, so both are stored', async () => {
+    const store = memorySettingsStore();
+    const { os, scope } = setup(heldStore(store));
+    const [mode, theme] = await Promise.all([
+      os.updateSettings((s) => ({ ...s, appearance: { ...s.appearance, mode: 'light' } })),
+      os.updateSettings((s) => ({ ...s, appearance: { ...s.appearance, theme: 'paper' } })),
+    ]);
+    expect(mode.status).toBe('SAVED');
+    expect(theme.status).toBe('SAVED');
+    expect((await store.load()).read).toMatchObject({
+      status: 'OK',
+      settings: { revision: 2, appearance: { mode: 'light', theme: 'paper' } },
+    });
+    expect(os.settings.get()).toMatchObject({ revision: 2, appearance: { mode: 'light' } });
+    scope.dispose();
+  });
+
+  it('gives a change the settings the save before it left, not the tab copy at the call', async () => {
+    const store = memorySettingsStore();
+    const held = heldStore(store, { hold: true });
+    const { os, scope } = setup(held);
+    const seen: number[] = [];
+    const first = os.updateSettings((s) => {
+      seen.push(s.revision);
+      return { ...s, appearance: { ...s.appearance, mode: 'light' } };
+    });
+    const second = os.updateSettings((s) => {
+      seen.push(s.revision);
+      return { ...s, appearance: { ...s.appearance, mode: 'dark' } };
+    });
+    await tick();
+    // The first save is still open: the second change has not been built yet.
+    expect(seen).toEqual([0]);
+    held.release();
+    expect((await first).status).toBe('SAVED');
+    expect((await second).status).toBe('SAVED');
+    expect(seen).toEqual([0, 1]);
+    expect((await store.load()).read).toMatchObject({
+      settings: { revision: 2, appearance: { mode: 'dark' } },
+    });
+    scope.dispose();
+  });
+
+  it('keeps going after a failed save: the next change builds on what is stored', async () => {
+    const store = memorySettingsStore();
+    const { os, scope } = setup(heldStore(store, { failSave: 2 }));
+    const [a, b, c] = await Promise.all([
+      os.updateSettings((s) => ({ ...s, appearance: { ...s.appearance, mode: 'light' } })),
+      os.updateSettings((s) => ({ ...s, appearance: { ...s.appearance, theme: 'paper' } })),
+      os.updateSettings((s) => ({
+        ...s,
+        appearance: { ...s.appearance, animatedBackground: false },
+      })),
+    ]);
+    expect([a.status, b.status, c.status]).toEqual(['SAVED', 'FAILED', 'SAVED']);
+    expect((await store.load()).read).toMatchObject({
+      settings: {
+        revision: 2,
+        appearance: { mode: 'light', theme: 'cypher', animatedBackground: false },
+      },
+    });
+    scope.dispose();
+  });
+
+  it('still refuses on a cross-tab conflict; the change queued behind starts from what is stored', async () => {
+    const store = memorySettingsStore();
+    const a = setup(store);
+    const b = setup(store);
+    await a.os.updateSettings((s) => ({ ...s, appearance: { ...s.appearance, theme: 'paper' } }));
+    const [refused, next] = await Promise.all([
+      b.os.updateSettings((s) => ({ ...s, appearance: { ...s.appearance, mode: 'light' } })),
+      b.os.updateSettings((s) => ({
+        ...s,
+        appearance: { ...s.appearance, animatedBackground: false },
+      })),
+    ]);
+    expect(refused.status).toBe('CONFLICT');
+    expect(next.status).toBe('SAVED');
+    expect((await store.load()).read).toMatchObject({
+      settings: {
+        revision: 2,
+        appearance: { mode: 'system', theme: 'paper', animatedBackground: false },
+      },
+    });
     a.scope.dispose();
     b.scope.dispose();
   });
