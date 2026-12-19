@@ -250,8 +250,9 @@ fallback path only gets a context and fills the background), then `operatorListC
 including the `InitializeGraphics` one, is caught before any of the file's operators run on the
 frame's thread. The order is source-read, so the pdf.js bump check pins it (section 10).
 
-**What fails the whole file.** Any of these posts `efs-pdf-failed` once, stops every draw, ends
-both workers, and from then on the page ignores everything:
+**What fails the whole file.** Any of these posts `efs-pdf-failed` once, stops every draw, clears
+every canvas and hides every link target (a good frame can come before a bad one, so nothing drawn
+stays on show), ends both workers, and from then on the page ignores everything:
 - the guard above;
 - a frame that fails its check, or a page that finishes with no frame (section 5);
 - an `error` or `messageerror` event on the renderer worker after it is ready (the page listens
@@ -292,23 +293,28 @@ worker is.
 - **The control.** One Web Awesome button, like the game player's (`game-view.ts`):
   `<wa-button size="s" variant="neutral">`, with `appIcon('stop')` in its `start` slot (already
   in `APP_ICONS`), and the text `files.preview.pdfStop`, "Stop drawing". It sits at the end of
-  the page-count line (`.efs-preview-pdf-count`), which is already on screen by then and keeps
-  the button's height whether or not it shows, so nothing below it moves. It comes before the
+  the page-count line (`.efs-preview-pdf-count`, in a Web Awesome `wa-split` row), which is
+  already on screen by then. The button is always there, `inert` and `visibility: hidden` until a
+  draw is slow, so the line keeps its height and nothing below it moves. It comes before the
   frame in tab order. Targets are at least 24 px and focus stays visible.
 - **After Stop.** The frame is removed and the Preview shows a short line,
-  `files.preview.pdfStopped`, "Drawing stopped.", with a button `files.preview.pdfShowAgain`,
-  "Show again". "Save a copy" stays below, as always. Focus moves to "Show again", as the game
-  player keeps focus on its control. "Show again" makes a fresh frame: a new hand-off, a new
-  parse, new workers. The stopped state is kept per file key, like `#failed`, and a new read
+  `files.preview.pdfStopped`, "This PDF is stopped." (as the game player's "This HTML file is
+  stopped."), with a button `files.preview.pdfShowAgain`, "Show PDF again" (it names what it
+  shows). "Save a copy" stays below, as always. Focus moves to "Show PDF again", as the game
+  player keeps focus on its control, and after it to the new frame. "Show PDF again" makes a fresh
+  frame: a new hand-off, a new parse, new workers (the pdf.js files are fetched once per page and
+  reused). The stopped state is kept per file key, like `#failed`, and a new read
   clears it (`reset()`).
 - **Old messages, timers and completions.** Every frame the app makes is followed only while it
   is on screen: a frame that is gone (stopped, replaced, the Preview moved on) is dropped, its
   deadline cancelled, and anything it posts later is ignored, a late "slow" or "failed" included.
-  "Show again" makes a new `<iframe>` element (keyed by the file and a count of attempts), so
+  "Show PDF again" makes a new `<iframe>` element (keyed by the file and a count of attempts), so
   nothing from the stopped one can reach it. Inside the page, a draw's own timers and callbacks
   check that the draw is still current and the file not failed before they do anything.
-- **Strings.** The three new MF2 messages go in `en.json`, then `pnpm messages`. The wording is
-  for `taste-copywriting` to check at build time.
+- **Strings.** The three new MF2 messages are in `en.json` ("Stop drawing", "This PDF is
+  stopped.", "Show PDF again"), checked with `taste-copywriting`. They and Stop's one CSS rule
+  (`.efs-preview-pdf-stop[inert]`) are the only part of this change in the startup set (the
+  message catalog and `app.css` are startup code): 113 bytes brotli in all.
 
 **A hard stop on memory or canvas size.**
 - **Memory: no.** The measurement didn't measure memory, so it gives no reason for one. The local
@@ -493,7 +499,7 @@ cross-site frame got its own thread unless isolation was forced (`untrusted-prev
    **`tools/build/licenses.ts`**: the `pdfjs-dist` and core-js rows name the renderer file.
    **`tools/dev/frame-scripts-dev.ts`**: answers its path.
    Done when `pnpm build` passes and fails on a deliberately broken copy of each check.
-4. **`pdf-view.ts`, `en.json`**: Stop, the stopped line and "Show again" (section 4); the
+4. **`pdf-view.ts`, `en.json`**: Stop, the stopped line and "Show PDF again" (section 4); the
    capability check before the hand-off (section 7). Done when `pdf-preview.spec.ts` pins them at
    390 px with a coarse pointer.
 5. **Tests and docs**: the specs in section 10, `untrusted-previews.md` "as built", and the feature-policy
@@ -533,10 +539,11 @@ engines unless noted:
   true` in the test's own copy of pdf.js), and a hand-off with no renderer.
 - **The app's thread stays free while the renderer is busy** (busy, 3 s): the app's longest timer
   gap under 100 ms.
-- **Stop** (`pdf-preview.spec.ts`, 390 px, coarse pointer; slow): appears after about 1 s, not
-  before; removes the frame and both workers; the stopped line and "Show again" take its place,
-  with focus on "Show again"; "Show again" draws the file again with a good renderer; Stop never
-  shows for an ordinary draw.
+- **Stop** (`pdf-preview.spec.ts`, 390 px, coarse pointer; busy): appears after about 1 s, not
+  before, without moving the frame; removes the frame and both workers; the stopped line and
+  "Show PDF again" take its place, with focus on "Show PDF again", and nothing from the stopped
+  frame comes back; "Show PDF again" draws the file in a new frame, and Stop goes once it is drawn.
+  Stop never shows for an ordinary draw (the links case).
 - **Scrolling away during a long draw** (busy): the page's draw is cancelled at once, `slow` stays
   true until the worker is free, then turns false; the next page draws after.
 - **An older `pdf.html`** (a ready without `draws: 'worker'`): no hand-off, the line at once.
@@ -605,7 +612,7 @@ used.
    either path (the probe saw at most 10 ms and about 200 ms). If pdf.js's own settings
    (`willReadFrequently`) let WebKit draw the page, the note is updated.
 4. **Stop on the real file**: Stop appears for it, ends the draw, and the app answers within the
-   bound; "Show again" draws again; Stop never appears for the Bitcoin paper. Item 3 holds here
+   bound; "Show PDF again" draws again; Stop never appears for the Bitcoin paper. Item 3 holds here
    too: on WebKit, Stop or the line, never a white page that looks drawn.
 5. **The per-side cap draws the page that drew blank before** (the tall page of the
    measurement), in all three engines.
