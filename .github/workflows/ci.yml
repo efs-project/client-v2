@@ -106,6 +106,9 @@ jobs:
           path: apps/web
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e:live
+      # Record mode's own check (Issue 190): a timed-out record and a never-quiet page write
+      # nothing; an ordinary record writes both files (tools/transcripts/record-smoke.ts).
+      - run: pnpm transcripts:smoke
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
