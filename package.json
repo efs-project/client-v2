@@ -45,6 +45,8 @@
     "serve:sepolia": "node tools/serve/network-site.ts --network sepolia",
     "serve:humanode": "node tools/serve/network-site.ts --network humanode-testnet5",
     "site:bake": "node tools/serve/bake-site.ts",
+    "site:sums": "node tools/serve/site-sums.ts",
+    "site:verify": "node tools/serve/site-sums.ts --verify",
     "icons": "node tools/build/icons.ts --write"
   },
   "devDependencies": {

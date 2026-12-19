@@ -25,6 +25,9 @@
 //   place of 'self', and with --video-frame it gains exactly https://www.youtube-nocookie.com: its
 //   one change to the build's bytes; with self and no video player it is unchanged:
 //   player-frame.ts)
+//   --sums FILE                             where the folder's checksums go (default DIR.SHA256SUMS,
+//                                           beside the folder, never in it), with FILE.json, the
+//                                           build and network it was baked from: site-sums.ts
 import {
   cpSync,
   existsSync,
@@ -39,6 +42,7 @@ import { parseArgs } from 'node:util';
 
 import { SITE_ARGS, siteFilesFromArgs } from './network-site.ts';
 import { frameOverlay } from './player-frame.ts';
+import { checkSumsTarget, defaultSumsPath, writeSiteSums } from './site-sums.ts';
 
 /**
  * Build files a public copy leaves out: the lazy chunk of the local dev chain's wallet
@@ -48,6 +52,15 @@ import { frameOverlay } from './player-frame.ts';
  */
 export const DEV_ONLY = /^assets\/dev-accounts-[^/]*\.js(\.map)?$/;
 
+/** What a bake wrote: the folder's files, bytes and what it left out; the sums' paths when asked. */
+export interface Baked {
+  readonly files: number;
+  readonly bytes: number;
+  readonly dropped: readonly string[];
+  readonly sums?: string;
+  readonly identity?: string;
+}
+
 /** Every file under `dir`, with its size. */
 function walk(dir: string): { path: string; size: number }[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -56,12 +69,26 @@ function walk(dir: string): { path: string; size: number }[] {
   });
 }
 
-/** Bakes `files` over a copy of `dist` into `out`, which must not exist or be empty. */
-export function bake(dist: string, out: string, files: ReadonlyMap<string, string>) {
+/**
+ * Bakes `files` over a copy of `dist` into `out`, which must not exist or be empty, then, when
+ * `sums` is given, writes the final folder's SHA256SUMS there and its identity record beside it
+ * (site-sums.ts; checked before anything is written).
+ */
+export function bake(
+  dist: string,
+  out: string,
+  files: ReadonlyMap<string, string>,
+  sums?: string,
+): Baked {
   if (!existsSync(join(dist, 'index.html')))
     throw new Error(`${dist} has no index.html: run pnpm build first`);
   if (existsSync(out) && readdirSync(out).length > 0)
     throw new Error(`${out} is not empty: give a new folder (nothing was written)`);
+  if (sums !== undefined) {
+    if (!existsSync(join(dist, 'release.json')))
+      throw new Error(`${dist} has no release.json to name the build by: run pnpm build first`);
+    checkSumsTarget(out, sums);
+  }
   const targets = [...files].map(([path, text]) => {
     const target = resolve(out, path);
     if (relative(resolve(out), target).startsWith('..'))
@@ -83,7 +110,10 @@ export function bake(dist: string, out: string, files: ReadonlyMap<string, strin
     writeFileSync(target, text);
   }
   const all = walk(out);
-  return { files: all.length, bytes: all.reduce((n, f) => n + f.size, 0), dropped };
+  const size = { files: all.length, bytes: all.reduce((n, f) => n + f.size, 0), dropped };
+  if (sums === undefined) return size;
+  const written = writeSiteSums(out, sums);
+  return { ...size, sums: written.sums, identity: written.identity };
 }
 
 async function main(): Promise<void> {
@@ -92,6 +122,7 @@ async function main(): Promise<void> {
       ...SITE_ARGS,
       dist: { type: 'string', default: 'apps/web/dist' },
       out: { type: 'string' },
+      sums: { type: 'string' },
     },
   });
   if (!values.out) throw new Error('--out DIR is required (a new or empty folder)');
@@ -101,6 +132,7 @@ async function main(): Promise<void> {
     values.dist,
     values.out,
     existsSync(index) ? frameOverlay(readFileSync(index, 'utf8'), files) : files,
+    values.sums ?? defaultSumsPath(values.out),
   );
   console.log(
     JSON.stringify({
@@ -111,6 +143,8 @@ async function main(): Promise<void> {
       files: size.files,
       bytes: size.bytes,
       dropped: size.dropped,
+      sums: size.sums,
+      identity: size.identity,
     }),
   );
 }
