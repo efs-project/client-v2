@@ -167,29 +167,6 @@ export function makeSlowParsePdf(commands: number): Uint8Array {
 }
 
 /**
- * A one-page PDF that is slow to DRAW: `fills` small rectangles each filled by itself (as many
- * canvas calls; pdf.js runs them a slice at a time), in a block of 1,000 places repeated so the
- * file stays small; or, with `dashes`, one stroke of `fills` curves with a tiny dash pattern (one
- * canvas call that can't be split).
- */
-export function makeSlowDrawPdf(fills: number, dashes = false): Uint8Array {
-  if (dashes) {
-    const curves: string[] = ['0 0 0 RG 0.2 w [0.05 0.05] 0 d 0 0 m'];
-    for (let i = 0; i < fills; i++) {
-      const y = ((i * 37) % 200).toFixed(0);
-      curves.push(`50 ${y} 150 ${200 - Number(y)} 200 ${y} c 0 ${y} m`);
-    }
-    return onePage(`${curves.join(' ')} S`);
-  }
-  const block: string[] = [];
-  for (let i = 0; i < 1000; i++) block.push(`${(i % 40) * 5} ${Math.floor(i / 40) * 8} 4 6 re f`);
-  const one = block.join(' ');
-  const parts = ['0 0 0 rg'];
-  for (let n = 0; n < fills; n += 1000) parts.push(one);
-  return onePage(parts.join(' '));
-}
-
-/**
  * One page `width` by `height` points with a black square at its top: a plain shape, quick to draw,
  * for a page whose canvas would be larger on one side than every engine draws (issue 131).
  */
