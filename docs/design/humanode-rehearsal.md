@@ -496,7 +496,7 @@ made (the deployment's grade, its release digest, and whether sample files were 
   shanghai build, chain 14853, `deployment: "local-fixture"`, `sampleFiles: true`): re-measured so
   that field is real, 24,472,583 → 24,472,523 gas (−60; largest step 36 gas).
 
-**The references stay on release `e43e11f9…8e07` after the client moved to contracts-v2 93187802.**
+**The references stay on release `e43e11f9…8e07` after the client moved to contracts-v2 93187802, then bf6911ce.**
 Testnet 5 still runs that release, and a reference prices the chain it will be used on, so the three
 Humanode references are not re-measured until Testnet 5 gets a new release. `arcade` is still the
 measurement on the old fixture. The vendored fixture starts only osaka and prague chains, so the

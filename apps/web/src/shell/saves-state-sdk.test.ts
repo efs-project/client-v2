@@ -10,14 +10,13 @@
 //
 // Two lock kinds, both with two journal handles on one store (two tabs, or a page and its
 // reload):
-// - "memoryJournal": the SDK's own localLocks. It lets two holders in at once in one case (sdk-v2
-//   issue 85: a waiter that timed out is still granted later), so a race result on it is not
-//   proof either way; every race below runs on it AND on the next kind.
+// - "memoryJournal": the SDK's own localLocks (one holder at a time since sdk-v2 issue 85 was
+//   fixed in 402e5faf: a waiter that times out leaves the queue). Every race below runs on it AND
+//   on the next kind, and each result counts on both.
 // - "Web Locks": navigator.locks' semantics (FIFO per name; ifAvailable answers at once; a
 //   waiter that times out leaves the queue), the lock the browser's journal takes.
-// None of these tests is tuned to a2b21abe's waits: each asserts what the person sees and what
-// the wallet is asked, which the SDK's fix for issue 86 (at most 300 ms of waiting per call) must
-// keep.
+// None of these tests is tuned to the SDK's waits (300 ms of journal-lock waiting per call since
+// sdk-v2 issue 86): each asserts what the person sees and what the wallet is asked.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -25,6 +24,7 @@ import { createEfs, type Hex } from '@efs/sdk';
 import {
   type AttemptRecord,
   createWriter,
+  DISCARD_WORDS,
   type Journal,
   lockKey,
   memoryJournal,
@@ -121,7 +121,7 @@ interface Store {
 }
 const stores: [string, () => Store][] = [
   [
-    'memoryJournal (its localLocks: sdk-v2 issue 85)',
+    'memoryJournal (its localLocks)',
     () => {
       const inner = memoryJournal();
       return { inner, handle: () => ({ ...inner }) };
@@ -465,8 +465,10 @@ for (const [kind, make] of stores) {
 
       const result = await tab.discardDamagedAttempt(planId);
       expect(result.status).toBe('DISCARDED');
-      // The confirm shows the SDK's own words (DISCARD_WORDS, the answer's detail), verbatim.
-      expect(result.status === 'DISCARDED' && result.reason.detail).toBe(en['save.discardWords']);
+      // The confirm shows the SDK's own words: the answer's detail is the exported DISCARD_WORDS,
+      // and the catalog's string is that constant, verbatim.
+      expect(result.status === 'DISCARDED' && result.reason.detail).toBe(DISCARD_WORDS);
+      expect(en['save.discardWords']).toBe(DISCARD_WORDS);
       expect(await discardHolder(tab, planId), 'already discarded').toEqual({
         status: 'discarded',
         sequenceId: r.sequenceId,
