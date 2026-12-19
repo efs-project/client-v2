@@ -33,9 +33,17 @@ export const CHAIN_MODE: ChainMode = (() => {
 })();
 
 const TRANSCRIPTS = 'tests/e2e/transcripts/';
-/** Record mode: how long the page's RPC must stay quiet before the transcript is written (finish). */
-const RECORD_QUIET_MS = 1500;
-/** Record mode: the most finish waits for that quiet before writing what it has. */
+/**
+ * Record mode: how long the page's RPC must stay quiet before finish() writes the transcript. A
+ * second over the longest gap measured between a page's reads (1,474 ms, 54 recorded cases; none
+ * from 1.5 s to 3 s), so a quiet this long means its reads are done, not paused (writes.md).
+ */
+const RECORD_QUIET_MS = 2500;
+/**
+ * Record mode: the most finish() waits for that quiet, 6x the window (the longest wait measured
+ * was 1.6 s). Past it the record run fails and writes nothing: a page still reading this long
+ * after its test ended is polling or looping, and a transcript cut there could lack a read.
+ */
 const RECORD_QUIET_LIMIT_MS = 15_000;
 
 /**
@@ -729,16 +737,28 @@ export async function testChain(name: string, note: string): Promise<TestChain> 
         // the recording must be the superset. A read the page starts just after the last
         // assertion (the topic view's synonyms read after the Wiki's line, client-wiki-filter)
         // was recorded or not by luck, and replay, served at once, always makes it. So wait for
-        // the page's RPC to stay quiet for RECORD_QUIET_MS, at most RECORD_QUIET_LIMIT_MS
-        // (skipped after a timeout, whose recording is not kept).
+        // the page's RPC to stay quiet for RECORD_QUIET_MS, at most RECORD_QUIET_LIMIT_MS (not
+        // after a timeout, whose recording is not kept). A page that never goes quiet fails the
+        // record run and writes nothing: a transcript cut at the cap could lack a read.
         if (test.info().status !== 'timedOut') {
           const deadline = Date.now() + RECORD_QUIET_LIMIT_MS;
-          while (Date.now() < deadline) {
+          let quietNow = false;
+          while (!quietNow && Date.now() < deadline) {
             const quiet = Date.now() - lastRpc;
-            if (inFlight === 0 && quiet >= RECORD_QUIET_MS) break;
-            await new Promise((resolve) =>
-              setTimeout(resolve, Math.max(20, RECORD_QUIET_MS - quiet)),
-            );
+            quietNow = inFlight === 0 && quiet >= RECORD_QUIET_MS;
+            if (!quietNow)
+              await new Promise((resolve) =>
+                setTimeout(resolve, Math.max(20, RECORD_QUIET_MS - quiet)),
+              );
+          }
+          if (!quietNow) {
+            expect
+              .soft(
+                false,
+                `${name}: the page's RPC never stayed quiet for ${RECORD_QUIET_MS} ms within ${RECORD_QUIET_LIMIT_MS} ms of the test's end (${inFlight} in flight), so no transcript was written: find what keeps reading`,
+              )
+              .toBe(true);
+            return;
           }
         }
         const transcript: RpcTranscript = recorder.transcript({
