@@ -48,13 +48,23 @@ const CONFIG: ConfigRead = {
   },
 };
 
-function setup(store: SettingsStore, settings: UserSettings = DEFAULT_SETTINGS, readOnly = false) {
+function setup(
+  store: SettingsStore,
+  settings: UserSettings = DEFAULT_SETTINGS,
+  readOnly = false,
+  sharedGateway = false,
+) {
   const root = fakeRoot();
   const scope = createScope();
   const input: OsStateInput = {
     store,
     settings,
-    settingsInfo: { persistent: false, readOnly, issues: [] },
+    settingsInfo: {
+      persistent: false,
+      readOnly,
+      issues: [],
+      ...(sharedGateway ? { sharedGateway } : {}),
+    },
     config: CONFIG,
     route: { kind: 'realm', head: undefined, link: '' },
     prefersDark: true,
@@ -232,6 +242,43 @@ describe('createOsState', () => {
     });
     a.scope.dispose();
     b.scope.dispose();
+  });
+
+  it('keeps the shared-gateway flag through a reload, so a later save still stores nothing', async () => {
+    const written: string[] = [];
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { setItem: (key: string) => written.push(key) },
+    });
+    try {
+      const store = memorySettingsStore();
+      const other = setup(store);
+      const shared = setup(store, DEFAULT_SETTINGS, false, true);
+      await other.os.updateSettings((s) => ({
+        ...s,
+        appearance: { mode: 'light', theme: 'paper', animatedBackground: true },
+      }));
+      written.length = 0;
+      // The shared tab's copy is behind, so this save conflicts and reloads.
+      const refused = await shared.os.updateSettings((s) => ({
+        ...s,
+        appearance: { mode: 'dark', theme: 'cypher', animatedBackground: true },
+      }));
+      expect(refused.status).toBe('CONFLICT');
+      expect(shared.os.settingsInfo.get().sharedGateway).toBe(true);
+      const next = await shared.os.updateSettings((s) => ({
+        ...s,
+        appearance: { mode: 'dark', theme: 'cypher', animatedBackground: true },
+      }));
+      expect(next.status).toBe('SAVED');
+      expect(written).toEqual([]);
+      other.scope.dispose();
+      shared.scope.dispose();
+    } finally {
+      if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 
   it('never writes settings that a newer client version saved', async () => {
