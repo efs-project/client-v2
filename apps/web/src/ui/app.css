@@ -239,6 +239,13 @@ efs-files-view .efs-suggested-not-applied {
   margin: 0;
 }
 
+/* A limit of a link's suggested view (issue 123): its words wrap beside the icon, the help button
+   at their end, so a narrow bar never leaves the icon or the button on a line of its own. */
+efs-files-view .efs-suggested-not-applied[data-limit] {
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+
 /* The path bar: the breadcrumb (or the link being edited) takes the row, its buttons and the lens
    control's box at the inline end. Its own width decides what folds into "…" (views.ts).
    `--efs-lens-share` is the part of the bar the view control may take (lens-control.ts reads it). */

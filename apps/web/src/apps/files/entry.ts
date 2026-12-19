@@ -7,6 +7,7 @@
 
 import type { FolderRow, ParentRef } from '@efs/sdk/files';
 import type { OwnerScope } from '../../platform/scope.ts';
+import { authorsOf } from '../../session/lens-everyone.ts';
 import type {
   AppEntry,
   AppHost,
@@ -267,6 +268,7 @@ function view(
   nav: FolderNav,
   place: ReadonlySignal<PlaceLink | undefined>,
   trail: TrailState,
+  object: ObjectKindState,
 ): HTMLElement {
   const element = document.createElement('efs-files-view') as EfsFilesView;
   element.kind = kind;
@@ -274,6 +276,7 @@ function view(
   element.nav = nav;
   element.place = place;
   element.trail = trail;
+  element.object = object;
   return element;
 }
 
@@ -863,7 +866,7 @@ export const entry: AppEntry = {
           nameFor: (subject) => nav.nameFor(subject),
         }),
       ),
-      location: view(host, 'location', nav, place, trail),
+      location: view(host, 'location', nav, place, trail, shared.object),
       // The path bar holds the shell's view control at its inline end (views.ts).
       placesViewControl: true,
       navigation: tree(host, nav, trail, scope),
@@ -925,8 +928,11 @@ export const entry: AppEntry = {
       lensView: computed<AppLensView | undefined>(() => {
         const l = link.get();
         const where = host.location.get();
-        const carried =
+        // A link's view of everyone alone isn't applied (the location bar says so): the chip
+        // shows the reader's own view, which is read (issue 123).
+        const linked =
           l.status === 'target' || l.status === 'topic' || l.status === 'home' ? l.lens : undefined;
+        const carried = linked && authorsOf(linked).length > 0 ? linked : undefined;
         const mine = carried && where.kind === 'realm' ? withoutLens(where.link) : undefined;
         const view = shared.topicView.get();
         const out: { -readonly [K in keyof AppLensView]: AppLensView[K] } = {};

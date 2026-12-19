@@ -2,6 +2,7 @@
 // link with the head, and the sender's suggested view.
 
 import { link } from '@efs/sdk';
+import { suggestLens } from '@efs/sdk/links';
 import { expect, type Page, test } from '@playwright/test';
 import { press } from './press.ts';
 import {
@@ -290,4 +291,67 @@ test("a link's Lens is the sender's suggested view, with the way back to the rea
   // The old parameter reads the same.
   await page.goto(`./#/${objectLink(file)}?lens=${ACCOUNT}`);
   await expect(notice).toContainText("The sender's suggested view");
+});
+
+test("where a link's suggested view isn't read as written, the bar says what is (issue 123)", async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await rpcDown(page);
+  const file = transcript('open-inline').ids.file as `0x${string}`;
+  const P = `0x${'00'.repeat(12)}${'12'.repeat(20)}`;
+  const suggested = (everyone: boolean, ...principals: string[]) =>
+    suggestLens({ principals: [...principals, ...(everyone ? ['everyone'] : [])] } as never);
+  const view = location(page).locator('.efs-suggested-view');
+  const limits = location(page).locator('.efs-suggested-not-applied');
+  const chip = page.locator('efs-lens-control wa-button.efs-lens-button');
+  const go = async (to: string) => {
+    await page.goto(`./#/${to}`);
+    await booted(page);
+  };
+
+  // As written (accounts only, at a file): the suggestion, and nothing more.
+  await go(link({ kind: 'object', subject: file, suggested: suggested(false, P) }));
+  await expect(view).toContainText("The sender's suggested view");
+  await expect(limits).toHaveCount(0);
+
+  // Accounts, then everyone, at a file: the file is read from the accounts alone, and says so;
+  // the help says why, and the way back to the reader's own view stays.
+  await go(link({ kind: 'object', subject: file, suggested: suggested(true, P) }));
+  await expect(view).toContainText("The sender's suggested view");
+  await expect(chip).toHaveAttribute('data-source', 'link');
+  await expect(limits).toHaveCount(1);
+  await expect(limits).toHaveAttribute('data-limit', 'everyone-left-out');
+  await expect(limits).toContainText("Read from the sender's accounts, not everyone.");
+  const about = limits.getByRole('button', { name: /^About\W+where this view applies\W*$/ });
+  await press(about);
+  await expect(page.locator('wa-popover[for="efs-help-lens-everyone-left-out"]')).toContainText(
+    "doesn't open a file from everyone's versions",
+  );
+  await page.keyboard.press('Escape');
+
+  // Everyone alone: nothing of it is applied. Said in place of "the sender's suggested view",
+  // and the view control shows the reader's own view (the one read), not the link's.
+  await go(link({ kind: 'object', subject: file, suggested: suggested(true) }));
+  await expect(view).toHaveCount(0);
+  await expect(limits).toHaveAttribute('data-limit', 'everyone-alone');
+  await expect(limits).toContainText("Everyone's view isn't applied here: this is your view.");
+  await expect(chip).not.toHaveAttribute('data-source', 'link');
+
+  // An address's entries are listed in the reader's own view, whatever the link suggests.
+  const address = `0x${'ab'.repeat(20)}` as `0x${string}`;
+  for (const everyone of [false, true]) {
+    await go(link({ kind: 'home', address, names: [], suggested: suggested(everyone, P) }));
+    await expect(view).toContainText("The sender's suggested view");
+    await expect(limits).toHaveAttribute('data-limit', 'entries-yours');
+    await expect(limits).toContainText('Entries here are in your view.');
+  }
+  await go(link({ kind: 'home', address, names: [], suggested: suggested(true) }));
+  await expect(view).toHaveCount(0);
+  await expect(limits).toHaveAttribute('data-limit', 'everyone-alone');
+
+  // No suggestion: nothing about one.
+  await go(link({ kind: 'object', subject: file }));
+  await expect(view).toHaveCount(0);
+  await expect(limits).toHaveCount(0);
 });
