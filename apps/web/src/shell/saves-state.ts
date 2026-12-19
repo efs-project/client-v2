@@ -210,11 +210,17 @@ interface Advance {
   busy: boolean;
 }
 
-/** An SDK answer of BUSY (sdk-v2 issues 81, 82): another call owns the save; nothing was changed. */
-export const isBusy = (x: unknown): boolean =>
-  typeof x === 'object' &&
-  x !== null &&
-  (x as { reason?: { code?: unknown } }).reason?.code === 'BUSY';
+/**
+ * An SDK answer of BUSY (sdk-v2 issues 81, 82): another call owns the save; nothing was changed.
+ * Every press's answer, in each shape: a save's progress (`reason.code`), and a Discard's, the
+ * SDK's DiscardResult (`status: 'BUSY'`) or the client's DiscardAnswer (`status: 'busy'`). Read
+ * by advance before the claim is released, so a BUSY Discard never wakes a check at once.
+ */
+export const isBusy = (x: unknown): boolean => {
+  if (typeof x !== 'object' || x === null) return false;
+  const answer = x as { reason?: { code?: unknown }; status?: unknown };
+  return answer.reason?.code === 'BUSY' || answer.status === 'BUSY' || answer.status === 'busy';
+};
 
 /** Settled by the ledger alone, no wallet: a part in flight, or a save waiting to be final. */
 const settlesByItself = (p: SequenceProgress): boolean =>

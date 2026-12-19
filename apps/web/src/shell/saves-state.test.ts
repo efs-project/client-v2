@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
 import type { ReaderState } from './reader-state.ts';
-import { createSavesSession, needsAttention } from './saves-state.ts';
+import { createSavesSession, isBusy, needsAttention } from './saves-state.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const efs = {} as Efs;
@@ -816,5 +816,24 @@ describe('a save this tab is advancing (client issue 181)', () => {
     await session.advance(X, async () => {});
     await new Promise((r) => setTimeout(r, 20));
     expect(view.pendingSequences.mock.calls.length).toBe(before);
+  });
+});
+
+describe('isBusy: every press answer shape advance reads', () => {
+  it("a save's progress, the SDK's DiscardResult and the client's DiscardAnswer; nothing else", () => {
+    expect(isBusy({ state: 'IN_FLIGHT', reason: { code: 'BUSY' } })).toBe(true);
+    expect(isBusy({ status: 'BUSY' })).toBe(true);
+    expect(isBusy({ status: 'busy' })).toBe(true);
+    for (const other of [
+      undefined,
+      null,
+      'BUSY',
+      { state: 'IN_FLIGHT' },
+      { state: 'IN_FLIGHT', reason: { code: 'NONCE_IN_FLIGHT' } },
+      { status: 'discarded' },
+      { status: 'refused' },
+      { status: 'DISCARDED', reason: { code: 'DISCARDED' } },
+    ])
+      expect(isBusy(other), JSON.stringify(other)).toBe(false);
   });
 });

@@ -1010,6 +1010,38 @@ describe('after a BUSY answer, the next check waits for the normal timer', () =>
     expect(count.checks, 'no check at once after BUSY').toBe(checks);
   });
 
+  it('a Discard answered BUSY (its own answer shape) wakes no check at once, though a check left the save alone meanwhile', async () => {
+    const inner = memoryJournal();
+    const planId = word(0x187);
+    const r = save({ planId, ownedPlanId: planId } as never);
+    await inner.putSequence(r);
+    await inner.put(damagedAttempt(planId));
+    // Another tab's check owns the save (its write held): this tab's Discard is answered BUSY.
+    const other = gate({ ...inner } as Journal);
+    const held = other.hold((x) => x.sequenceId === r.sequenceId);
+    const elsewhere = session(other.journal);
+    await held.reached;
+    const tab = await writerOver({ ...inner } as Journal, wallet());
+    const { s, count } = session({ ...inner } as Journal);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    await sleep(20);
+
+    // As the banner, the editor and the folder review press it: through the record, then
+    // checkLater on BUSY. A check meanwhile leaves the claimed save alone.
+    const answer = await s.advance(r.sequenceId, async () => {
+      await s.refresh();
+      return discardHolder(tab, planId);
+    });
+    expect(answer).toEqual({ status: 'busy' });
+    s.checkLater(r.sequenceId);
+    const checks = count.checks;
+    await sleep(50);
+    expect(count.checks, 'no check at once after a Discard answered BUSY').toBe(checks);
+    held.release();
+    await tick();
+    expect(elsewhere.count.checks).toBeGreaterThan(0);
+  });
+
   it('with no timer armed, a BUSY press arms the normal one: one check after the interval, none before', async () => {
     const inner = memoryJournal();
     // Not started: nothing settles by itself, so no timer is armed after a check.
