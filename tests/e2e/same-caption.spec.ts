@@ -18,7 +18,7 @@ import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { expect as baseExpect, objectLink } from './edit-support.ts';
 import { selectedPoll } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, dialogsAtRest, serveConfig, serveDeployment } from './support.ts';
+import { booted, coloursAtRest, serveConfig, serveDeployment } from './support.ts';
 
 const PACK = new URL('./same-caption-pack/', import.meta.url).pathname;
 const CASE = 'client-same-caption-change';
@@ -40,9 +40,13 @@ test.skip(
 );
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-/** axe once no dialog is opening or closing and nothing finite animates (dialogsAtRest). */
+/**
+ * axe once no dialog is opening or closing, nothing finite animates in any shadow root, and the
+ * colours hold still (support.ts coloursAtRest): a wa-details fades its body in inside its shadow
+ * root, which dialogsAtRest alone doesn't see, and axe read the Details list part way (2.4:1).
+ */
 const axe = async (page: Page) => {
-  await dialogsAtRest(page);
+  await coloursAtRest(page);
   return (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map(
     (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`,
   );
@@ -71,27 +75,27 @@ async function openDetails(details: Locator): Promise<void> {
     (el as HTMLElement & { open: boolean }).open = true;
   });
   await expect(details).toHaveAttribute('open', '');
-  await dialogsAtRest(details.page());
+  await coloursAtRest(details.page());
 }
 
 /** The pictures of what is in front now: 1280 and 390 light, and 390 dark when asked. */
 async function shots(page: Page, name: string, dark = false, at390?: () => Promise<void>) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await dialogsAtRest(page);
+  await coloursAtRest(page);
   await page.screenshot({ path: `${SHOTS}/${name}-1280-light.png` });
   await page.setViewportSize({ width: 390, height: 844 });
   await at390?.();
-  await dialogsAtRest(page);
+  await coloursAtRest(page);
   await page.screenshot({ path: `${SHOTS}/${name}-390-light.png` });
   if (dark) {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await dialogsAtRest(page);
+    await coloursAtRest(page);
     await page.screenshot({ path: `${SHOTS}/${name}-390-dark.png` });
     await page.emulateMedia({ colorScheme: 'light' });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await dialogsAtRest(page);
+  await coloursAtRest(page);
 }
 
 /** The review's whole values behind Details: one per choice it names, each that choice's whole id. */
