@@ -18,6 +18,7 @@ import {
   picker,
   pickerRow,
   row,
+  rowControlsClear,
   send,
   withInbox,
 } from './folder-support.ts';
@@ -154,6 +155,9 @@ test('New folder by keyboard: the name takes focus; Enter twice before the name 
   );
   try {
     await start(page, chain);
+    // The rows folder-writes' scrolled-down scan leaves out under the sticky stack (stickyExempt)
+    // are scanned whole here: listed, their Tag and lens buttons in the window, nothing over them.
+    await rowControlsClear(page, ['readme.txt', 'big.bin', 'remote.txt', 'kite.txt']);
     expect(await axe(page), 'listing').toEqual([]);
     await slowNameCheck(page);
     await addByKeys(page, 'efs-new-folder');

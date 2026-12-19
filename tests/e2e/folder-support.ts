@@ -342,6 +342,60 @@ export async function newTextFile(
   }, back);
 }
 
+/** Where the page's sticky stack ends (px from the window's top): its parts that are sticky now. */
+export function stickyBottom(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const wa = document.querySelector('wa-page');
+    const parts = [
+      ...(wa?.shadowRoot?.querySelectorAll(
+        '[part~="banner"], [part~="header"], [part~="subheader"]',
+      ) ?? []),
+    ];
+    const strip = wa
+      ?.querySelector('efs-pane-host wa-tab-group.efs-pane-tabs')
+      ?.shadowRoot?.querySelector('[part~="nav"]');
+    if (strip) parts.push(strip);
+    const sticky = parts.filter((p) => getComputedStyle(p).position === 'sticky');
+    return Math.max(0, ...sticky.map((p) => p.getBoundingClientRect().bottom));
+  });
+}
+
+/**
+ * 'clear' when `control` is drawn in the window with nothing over it: its top below the sticky
+ * stack ({@link stickyBottom}), its bottom inside the window, and its centre hitting the control
+ * itself (not a floating banner or anything else on top). Otherwise what is wrong.
+ */
+export async function unobscured(page: Page, control: Locator): Promise<string> {
+  const bottom = await stickyBottom(page);
+  return control.evaluate((el, stack) => {
+    const box = el.getBoundingClientRect();
+    if (box.height === 0) return 'not drawn';
+    if (box.top < stack) return `under the sticky stack (top ${box.top}, stack bottom ${stack})`;
+    if (box.bottom > innerHeight)
+      return `below the window (bottom ${box.bottom}, window ${innerHeight})`;
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const hit = root.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (hit !== null && (hit === el || el.contains(hit))) return 'clear';
+    return `covered by ${hit ? `${hit.tagName.toLowerCase()}.${[...hit.classList].join('.')}` : 'nothing'}`;
+  }, bottom);
+}
+
+/**
+ * The guard for a scan that covers what {@link stickyExempt} leaves out elsewhere: each of `names`
+ * is listed, with its Tag and lens buttons, and each is {@link unobscured} now.
+ */
+export async function rowControlsClear(page: Page, names: readonly string[]): Promise<void> {
+  for (const name of names) {
+    const entry = row(page, name);
+    await expect(entry, `${name} is listed`).toHaveCount(1);
+    for (const control of ['wa-button.efs-entry-tag', 'wa-button.efs-lens-toggle']) {
+      const button = entry.locator(control);
+      await expect(button, `${name} has ${control}`).toHaveCount(1);
+      expect(await unobscured(page, button), `${name}'s ${control}`).toBe('clear');
+    }
+  }
+}
+
 /** The attribute {@link stickyExempt} puts on the entries the page's sticky stack covers. */
 export const UNDER_STICKY = 'data-e2e-under-sticky';
 
@@ -361,37 +415,29 @@ export const UNDER_STICKY = 'data-e2e-under-sticky';
  * Call {@link clearStickyExempt} after the scan. Leaving a row out leaves out every rule on it.
  * The one test that uses it ("a part declined mid-upload, scrolled down", folder-writes) leaves out
  * realm-root rows (readme.txt, big.bin, remote.txt when last run). a11y-files' "New folder by
- * keyboard" scans those rows whole in its first scan ('listing'): the realm root at 1280 by 720,
- * every wcag22aa rule, with each row's Tag and lens buttons (readme.txt, big.bin, remote.txt,
- * kite.txt) in the window and nothing over them (checked 2026-12-19).
+ * keyboard" scans those rows whole in its first scan ('listing'): the realm root, every wcag22aa
+ * rule, guarded there by {@link rowControlsClear} (each row's Tag and lens buttons in the window
+ * with nothing over them), so it fails, saying why, the day that scan stops covering them.
  */
 export async function stickyExempt(page: Page, subject: Locator): Promise<string[]> {
   const subjectBox = await subject.boundingBox();
-  const found = await page.evaluate((attr) => {
-    const wa = document.querySelector('wa-page');
-    const parts = [
-      ...(wa?.shadowRoot?.querySelectorAll(
-        '[part~="banner"], [part~="header"], [part~="subheader"]',
-      ) ?? []),
-    ];
-    const strip = wa
-      ?.querySelector('efs-pane-host wa-tab-group.efs-pane-tabs')
-      ?.shadowRoot?.querySelector('[part~="nav"]');
-    if (strip) parts.push(strip);
-    const sticky = parts.filter((p) => getComputedStyle(p).position === 'sticky');
-    const bottom = Math.max(0, ...sticky.map((p) => p.getBoundingClientRect().bottom));
-    const marked: { name: string; height: number }[] = [];
-    for (const li of document.querySelectorAll('efs-files-listing li.efs-entry')) {
-      const box = li.getBoundingClientRect();
-      // In the window and reaching up under the stack's bottom edge: crossed by it or wholly under.
-      if (box.height > 0 && box.bottom > 0 && box.top < bottom) {
-        li.setAttribute(attr, '');
-        const name = li.querySelector('.efs-entry-name, .efs-poll-row-file')?.textContent ?? '';
-        marked.push({ name: name.trim(), height: box.height });
+  const stack = await stickyBottom(page);
+  const found = await page.evaluate(
+    ([attr, bottom]) => {
+      const marked: { name: string; height: number }[] = [];
+      for (const li of document.querySelectorAll('efs-files-listing li.efs-entry')) {
+        const box = li.getBoundingClientRect();
+        // In the window and reaching up under the stack's bottom edge: crossed by it or wholly under.
+        if (box.height > 0 && box.bottom > 0 && box.top < bottom) {
+          li.setAttribute(attr, '');
+          const name = li.querySelector('.efs-entry-name, .efs-poll-row-file')?.textContent ?? '';
+          marked.push({ name: name.trim(), height: box.height });
+        }
       }
-    }
-    return { bottom, marked, window: innerHeight };
-  }, UNDER_STICKY);
+      return { bottom, marked, window: innerHeight };
+    },
+    [UNDER_STICKY, stack] as const,
+  );
   expect(subjectBox, 'the subject row is drawn').not.toBeNull();
   const box = subjectBox as { y: number; height: number };
   expect(box.y, 'the subject row is wholly clear of the sticky stack').toBeGreaterThanOrEqual(
