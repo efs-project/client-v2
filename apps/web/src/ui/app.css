@@ -2001,11 +2001,14 @@ efs-saves-banner {
   }
 }
 
-/* A review's fee line before "Prepare again": its own line in the dialog's footer (which wraps),
-   above the buttons, in reading order before them. */
+/* A review's fee line before "Prepare again", or the discarded-attempt line before Send: its own
+   line in the dialog's footer (which wraps), above the buttons, in reading order before them. The
+   footer has no top padding (Web Awesome's dialog) and a scrolled body's own bottom padding
+   scrolls away with it, so the line keeps a gap of its own from the body's edge. */
 .efs-review-fee {
   flex-basis: 100%;
   margin: 0;
+  padding-block-start: var(--wa-space-s);
   font-size: var(--wa-font-size-s);
 }
 

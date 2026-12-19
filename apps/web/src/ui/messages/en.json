@@ -1315,7 +1315,7 @@
   "save.unresolvedHelp": "This save was started by an older version of the app, or its record was changed elsewhere, so this browser can't tell whether that part was sent. It won't be sent again on its own.",
   "save.secondFee": "Saving this again costs a second fee if that part was already saved.",
   "save.advisoryActive": "An earlier transaction from this account may still go through. If it does, this save could fail and still cost a fee.",
-  "save.advisoryUnread": "If you discarded an earlier transaction, it could still go through. Trying again could cost another fee.",
+  "save.advisoryUnread": "If you discarded an earlier transaction from this account, it may still go through. If it does, this save could fail and still cost a fee.",
   "save.advisoryAbout": "this warning",
   "save.advisoryActiveHelp": "You discarded an earlier transaction from this account in this browser. Discarding stopped tracking it, not the transaction, so it may still be mined. If it is mined first, this save's transaction can fail on chain, and you would still pay its fee. The warning stays while that can happen.",
   "save.advisoryUnreadHelp": "This browser's save records couldn't be read, so it can't tell whether an earlier transaction you discarded could still go through.",

@@ -89,7 +89,7 @@ describe('the line', () => {
   it('the journal could not be read (UNREAD): the conditional line', () => {
     expect(advisoryLine(UNREAD)).toBe('save.advisoryUnread');
     expect(en['save.advisoryUnread']).toBe(
-      'If you discarded an earlier transaction, it could still go through. Trying again could cost another fee.',
+      'If you discarded an earlier transaction from this account, it may still go through. If it does, this save could fail and still cost a fee.',
     );
   });
 
