@@ -12,6 +12,11 @@ export function makePdf(
   link = 'https://elsewhere.example/from-pdf',
   /** Extra small filled squares per page, so a page takes a while to draw. */
   squares = 0,
+  /**
+   * End each page with a small red square (MARK_RGB), its last drawing operator: a page that shows
+   * it was drawn to its end, not only begun (issue 131).
+   */
+  mark = false,
 ): Uint8Array {
   const objects: string[] = [];
   const add = (body: string) => {
@@ -28,7 +33,8 @@ export function makePdf(
   for (let n = 1; n <= pages; n++) {
     let extra = '';
     for (let i = 0; i < squares; i++) extra += ` ${(i * 7) % 190} ${(i * 13) % 190} 1 1 re f`;
-    const text = `0 0 0 rg 20 60 160 120 re f${extra} BT /F1 18 Tf 20 30 Td (Page ${n}) Tj ET`;
+    const last = mark ? ' 1 0 0 rg 184 184 12 12 re f' : '';
+    const text = `0 0 0 rg 20 60 160 120 re f${extra} BT /F1 18 Tf 20 30 Td (Page ${n}) Tj ET${last}`;
     const content = add(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
     kids.push(
       add(
@@ -53,6 +59,9 @@ export function makePdf(
 }
 
 /** The web address the linked PDF's first link goes to: never a real site (RFC 2606 .invalid). */
+/** The colour of makePdf's final mark, pure red. */
+export const MARK_RGB = [255, 0, 0] as const;
+
 export const LINKED_HTTPS = 'https://example.invalid/';
 /** Its other web links: none of them may ever become a request or a prompt. */
 export const LINKED_REFUSED = [
@@ -180,8 +189,16 @@ export function makeSlowDrawPdf(fills: number, dashes = false): Uint8Array {
   return onePage(parts.join(' '));
 }
 
-/** One 200 x 200 page whose content stream is `content`, Flate-compressed. */
-function onePage(content: string): Uint8Array {
+/**
+ * One page `width` by `height` points with a black square at its top: a plain shape, quick to draw,
+ * for a page whose canvas would be larger on one side than every engine draws (issue 131).
+ */
+export function makeShapedPdf(width: number, height: number): Uint8Array {
+  return onePage(`0 0 0 rg 0 ${height - width} ${width} ${width} re f`, width, height);
+}
+
+/** One `width` x `height` page (200 x 200) whose content stream is `content`, Flate-compressed. */
+function onePage(content: string, width = 200, height = 200): Uint8Array {
   const stream = deflateSync(Buffer.from(content, 'latin1'), { level: 9 });
   const head = (n: number, body: string) => `${n} 0 obj\n${body}\nendobj\n`;
   const parts: (string | Uint8Array)[] = [];
@@ -197,7 +214,9 @@ function onePage(content: string): Uint8Array {
   offsets.push(length);
   push(head(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
   offsets.push(length);
-  push(head(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>'));
+  push(
+    head(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Contents 4 0 R >>`),
+  );
   offsets.push(length);
   push(`4 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n`);
   push(stream);

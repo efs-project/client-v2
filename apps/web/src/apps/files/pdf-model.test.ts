@@ -10,11 +10,13 @@ import {
   PDF_ANSWER_MS,
   PDF_FRAME_FILE,
   PDF_SANDBOX,
+  pdfDrawsInWorker,
   pdfLinkAddress,
   pdfMessage,
   pdfPageCount,
   pdfPageLabel,
   pdfPlace,
+  pdfSlow,
   type Timers,
   type Visibility,
 } from './pdf-model.ts';
@@ -72,15 +74,45 @@ describe('messages', () => {
     }
     expect(pdfPageCount({ type: 'efs-pdf-ready', count: 3 })).toBeUndefined();
   });
+  it('hands over only to a page that says it draws in a worker (issue 131): an older pdf.html says ready alone', () => {
+    expect(pdfDrawsInWorker({ type: 'efs-pdf-ready', draws: 'worker' })).toBe(true);
+    for (const data of [
+      { type: 'efs-pdf-ready' },
+      { type: 'efs-pdf-ready', draws: 'page' },
+      { type: 'efs-pdf-ready', draws: true },
+      { type: 'efs-pdf-ready', draws: ['worker'] },
+      { type: 'efs-pdf-working', draws: 'worker' },
+      'efs-pdf-ready',
+      null,
+    ])
+      expect(pdfDrawsInWorker(data), JSON.stringify(data)).toBe(false);
+  });
+  it("reads a slow draw's flag, and nothing else", () => {
+    expect(pdfSlow({ type: 'efs-pdf-slow', slow: true })).toBe(true);
+    expect(pdfSlow({ type: 'efs-pdf-slow', slow: false })).toBe(false);
+    for (const data of [
+      { type: 'efs-pdf-slow' },
+      { type: 'efs-pdf-slow', slow: 1 },
+      { type: 'efs-pdf-slow', slow: 'true' },
+      { type: 'efs-pdf-drawn', slow: true },
+      null,
+    ])
+      expect(pdfSlow(data), JSON.stringify(data)).toBeUndefined();
+  });
   it('hands a copy of the verified bytes (transferred), never the bytes the app keeps', () => {
     const verified = new TextEncoder().encode('%PDF-1.4\n');
     const lib = new Blob(['lib'], { type: 'text/javascript' });
     const worker = new Blob(['worker'], { type: 'text/javascript' });
-    const { message, transfer } = pdfMessage({ lib, worker }, verified, 'PDF pages', ['Page ', '']);
+    const renderer = new Blob(['renderer'], { type: 'text/javascript' });
+    const { message, transfer } = pdfMessage({ lib, worker, renderer }, verified, 'PDF pages', [
+      'Page ',
+      '',
+    ]);
     expect(message).toMatchObject({
       type: 'efs-pdf',
       lib,
       worker,
+      renderer,
       label: 'PDF pages',
       pageLabel: ['Page ', ''],
     });
@@ -193,6 +225,7 @@ describe('a frame whose worker never answers (issue 164): PDF_ANSWER_MS after th
       'efs-pdf-drawn',
       'efs-pdf-failed',
       'efs-pdf-link',
+      'efs-pdf-slow',
     ])
       expect(isPdfAnswer({ type }), type).toBe(true);
     for (const data of [

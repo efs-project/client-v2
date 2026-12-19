@@ -12,12 +12,17 @@
 // - It is framed from where the build's other sealed page, the game player, would be: the
 //   configured player origin, or the page's own address when none is configured. The page's
 //   frame-src names exactly that one source (tools/serve/player-frame.ts).
-// - The verified bytes, and pdf.js itself, go in by one postMessage, once per frame window; the
-//   app takes back only "ready", "working", the page count, "failed" and a link's address, only from
-//   the frame it made.
+// - The verified bytes, and pdf.js itself, go in by one postMessage, once per frame window, and
+//   only to a frame whose ready says it draws in a worker (pdfDrawsInWorker; issue 131: an older
+//   pdf.html at a player origin draws on its own thread, which the app shares on a phone). The app
+//   takes back only "ready", "working", the page count, "slow", "failed" and a link's address, only
+//   from the frame it made.
 // - A frame whose pdf.js worker never answers at all after the hand-off is taken as failed after
 //   PDF_ANSWER_MS of the page being visible (issue 164); a file that takes long to read or draw
 //   never is, nor one whose page was hidden (another app in front) while it waited.
+// - pdf.js draws in a worker of the frame's own (issue 131, docs/design/pdf-worker-drawing.md). A
+//   draw that runs long is never ended on time: the frame says it is "slow" and the reader may
+//   stop it (pdf-view.ts removes the frame).
 // - A link in the PDF to an https: address reaches the app as that address alone (issue 127). The
 //   app never follows it by itself: it shows the address and opens it apart, in a new tab with no
 //   opener and no referrer, only when the reader presses Open (pdf-view.ts).
@@ -56,6 +61,25 @@ export function isPdfReady(data: unknown): boolean {
   return says(data, 'efs-pdf-ready');
 }
 
+/**
+ * pdf.html's ready says it draws every page in a worker of its own (`draws: 'worker'`, issue 131).
+ * An older pdf.html (another build at a player origin) says ready with no such word and would draw
+ * on its own thread, which the app's page shares on a phone: the app hands it nothing.
+ */
+export function pdfDrawsInWorker(data: unknown): boolean {
+  return isPdfReady(data) && (data as { draws?: unknown }).draws === 'worker';
+}
+
+/**
+ * Whether a draw in the frame has been running SLOW_DRAW_MS (pdf.html's `efs-pdf-slow`): true
+ * while one has (the Preview shows Stop), false once none has, undefined for any other message.
+ */
+export function pdfSlow(data: unknown): boolean | undefined {
+  if (!says(data, 'efs-pdf-slow')) return undefined;
+  const slow = (data as { slow?: unknown }).slow;
+  return typeof slow === 'boolean' ? slow : undefined;
+}
+
 /** pdf.html couldn't load pdf.js or parse the file: the Preview falls back to its line. */
 export function isPdfFailed(data: unknown): boolean {
   return says(data, 'efs-pdf-failed');
@@ -81,7 +105,8 @@ export const PDF_ANSWER_MS = 10_000;
 
 /**
  * pdf.html's frame has shown its worker answered, or is past waiting on it: "working" (the
- * worker's first answer), or anything it says after (the page count, "drawn", "failed", a link),
+ * worker's first answer), or anything it says after (the page count, "drawn", "failed", a link,
+ * "slow"),
  * which an older pdf.html, with no "working" of its own, says too.
  */
 export function isPdfAnswer(data: unknown): boolean {
@@ -91,6 +116,7 @@ export function isPdfAnswer(data: unknown): boolean {
     'efs-pdf-drawn',
     'efs-pdf-failed',
     'efs-pdf-link',
+    'efs-pdf-slow',
   ].some((type) => says(data, type));
 }
 
@@ -227,15 +253,16 @@ export function pdfPageLabel(format: (page: string) => string): readonly [string
   return at < 0 ? [`${text} `, ''] : [text.slice(0, at), text.slice(at + NUMBER_MARK.length)];
 }
 
-/** pdf.js as it is shipped: its two files, as Blobs of their bytes typed as scripts. */
+/** pdf.js as it is shipped: its three files, as Blobs of their bytes typed as scripts. */
 export interface PdfjsSources {
   readonly lib: Blob;
   readonly worker: Blob;
+  readonly renderer: Blob;
 }
 
 /**
- * The one message the app sends pdf.html: pdf.js (its library, and the worker code the page runs
- * in a Worker of its own), a copy of the verified bytes (transferred: `transfer` is its buffer),
+ * The one message the app sends pdf.html: pdf.js (its library, and the parser and renderer code
+ * the page runs in two Workers of its own), a copy of the verified bytes (transferred: `transfer` is its buffer),
  * the accessible name of the scrolling page list, and the words around a page's number
  * (pdfPageLabel).
  */
@@ -249,6 +276,7 @@ export function pdfMessage(
     type: 'efs-pdf';
     lib: Blob;
     worker: Blob;
+    renderer: Blob;
     bytes: ArrayBuffer;
     label: string;
     pageLabel: [string, string];
@@ -261,6 +289,7 @@ export function pdfMessage(
       type: 'efs-pdf',
       lib: sources.lib,
       worker: sources.worker,
+      renderer: sources.renderer,
       bytes,
       label,
       pageLabel: [pageLabel[0], pageLabel[1]],

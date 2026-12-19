@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-etuqogsk92USPVD6vIq60t39oW3QV9kxyHjUKqLr2hc=' blob:; style-src 'sha256-6h8qZD6sVnvpUmAm0ZJ7hluCWJswZuZFrtznoOpNdUI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-HseMsoKaBYj2eZD97dTOT18IEYCSsqy/M/QN06Dq59Y=' blob:; style-src 'sha256-6h8qZD6sVnvpUmAm0ZJ7hluCWJswZuZFrtznoOpNdUI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types efs-pdf-worker">
 <meta name="referrer" content="no-referrer">
 <title>EFS PDF pages</title>
 <style>html,body{margin:0;block-size:100%;background:#525659;color-scheme:dark}#pages{box-sizing:border-box;block-size:100%;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}#pages:focus-visible{outline:3px solid #fff;outline-offset:-3px}.page{flex:none;display:grid;grid-template-columns:minmax(0,1fr);inline-size:100%;max-inline-size:1000px}.page:focus-visible{outline:3px solid #fff;outline-offset:2px}.page>*{grid-area:1/1}canvas{display:block;inline-size:100%;block-size:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}.links{position:relative;pointer-events:none}.links>div{position:absolute;pointer-events:auto;cursor:pointer}.links>div:hover{background:rgba(11,87,208,.12)}.links>div:focus-visible{outline:3px solid #0b57d0;outline-offset:1px;box-shadow:0 0 0 5px #fff}.end{flex:none;block-size:1px;inline-size:1px}</style>
@@ -14,26 +14,33 @@
 // PDF viewer of its own, or the screen is a touch screen (preview.ts, pdfViewer()), the app frames
 // this page sandboxed with scripts alone (an opaque origin: none of the app's storage, cookies or
 // wallet permission) and hands it, once, pdf.js and one file's VERIFIED bytes. pdf.js parses them
-// in a worker and draws each page onto a canvas here: pixels, with no text layer. Over each page's
-// links it lays targets of its own (issue 127): focusable, named, with no href, never a live link.
+// in one worker and draws each page in another, and this page shows each finished page on a
+// canvas: pixels, with no text layer. Over each page's links it lays targets of its own
+// (issue 127): focusable, named, with no href, never a live link, and live only over a drawn page.
 // A link to a page of this file scrolls there; a link to an https: address is only posted to the
 // app (its address, nothing else), which shows it and opens it apart only on the reader's press.
 // No other link is laid. The policy above allows this one script (by its hash),
-// modules from this page's own blob: URLs, and one worker from a blob: URL, and nothing else: no
+// modules from this page's own blob: URLs, and workers from blob: URLs, and nothing else: no
 // network of any kind, no frames, no forms, no eval. A worker from a blob: URL keeps this policy,
 // so it has no network either.
 //
-// The parser runs in a real Worker, which imports the worker module the app hands in, so a PDF
-// made to be slow to read keeps that worker busy, not this page's thread (issue 131). Drawing to
-// the canvas still runs here. Trusted Types allow exactly one policy, WORKER_POLICY, made before
-// pdf.js is imported; it turns exactly one string into a worker URL, the blob: URL this page made
-// for that worker's first script, once, and throws for anything else; no other code can reach it.
+// Two real Workers (issue 131), each started from this page's fixed first script, BOOT, which
+// imports the module the app hands in: pdf.js's parser, so a PDF made to be slow to read keeps
+// that worker busy, and pdf.js's renderer, so a page that is slow to draw does too. On a phone this
+// page shares the app's thread; nothing of the file's runs on it. pdf.js would silently draw here
+// if its renderer failed: this page refuses that, and fails the whole file closed instead (the
+// guard in show()), as it does for a frame with no bitmap (check) and for any error from the
+// renderer (docs/design/pdf-worker-drawing.md). Trusted Types allow exactly one policy,
+// WORKER_POLICY, made before pdf.js is imported; it turns exactly two strings into worker URLs,
+// the two blob: URLs this page made for BOOT, each once, and throws for anything else; no other
+// code can reach it.
 // Pages are drawn as they come near the view and cleared again once far from it (the canvas and
 // pdf.js's own copy of the page, page.cleanup()), and are placed a few at a time as the reader
-// nears the end, so memory follows what is on screen, not how many pages the file claims. The app
-// shows every word around this frame; this page has none of its own (a page's name is the app's
-// words, handed in; a link's is its address). When the app removes the frame, the
-// browser ends the worker with it.
+// nears the end, so memory follows what is on screen, not how many pages the file claims. A draw
+// that runs long is dimmed as unfinished, and the app is told it is slow, so the reader may stop
+// it (the app removes this frame: the browser ends both workers with it). The app shows every word
+// around this frame; this page has none of its own (a page's name is the app's words, handed in; a
+// link's is its address).
 (() => {
   'use strict';
   // Only ever sandboxed and framed: an opaque origin and a parent. A meta policy can carry neither
@@ -45,15 +52,30 @@
   // any one image larger than this (maxImageSize) rather than decode what no canvas could show: a
   // PDF's sizes are its author's to choose. Not a limit on pages or on the file.
   const MAX_PIXELS = 4096 * 4096;
+  // And its longest side, for the same reason (MDN, the canvas element: "iOS devices limit the
+  // canvas size to only 4,096 x 4,096 pixels"): a very tall or very wide page past it drew blank
+  // on Chromium and WebKit and failed on Firefox (measured 2026-12-18). Drawn less sharp, never
+  // blank.
+  const MAX_SIDE = 4096;
   // Pages placed per step as the end comes near: a step, not a cap. A file claims its own page
   // count, so none is laid out ahead of the reader.
   const STEP = 4;
+  // How long one draw runs before the app is told it is slow, and offers Stop: a display delay,
+  // never a limit (nothing ends a draw on time). The slowest ordinary page measured reached the
+  // screen in 430 ms (a 4x slowed CPU), so an ordinary file never shows the control.
+  const SLOW_DRAW_MS = 1000;
+  // How long one draw runs before its page is dimmed as unfinished: pdf.js's own interval for an
+  // interim frame (PARTIAL_FRAME_TIME), so a part-drawn page never looks finished, and a page done
+  // sooner is never dimmed.
+  const PARTIAL_MS = 500;
   // The one Trusted Types policy this page's policy allows (trusted-types names it).
   const WORKER_POLICY = 'efs-pdf-worker';
-  // The worker's first script: it takes one message, the worker module's blob: URL, and imports
-  // it (pdf.js's worker then listens for pdf.js here); if that fails, it says so.
+  // Each worker's first script: it takes one message, the worker module's blob: URL, and imports
+  // it (pdf.js then listens for pdf.js here); if that fails, it says so. From then on it answers
+  // 'efs-ping' with 'efs-pong', in order with everything else the worker does, so the page can tell
+  // when the renderer is free of a draw it cancelled (pdf.js ignores both: neither is its shape).
   const BOOT =
-    "onmessage = (event) => { onmessage = null; import(event.data).catch(() => postMessage({ action: 'efs-worker-failed' })); };";
+    "onmessage = (event) => { onmessage = (e) => { if (e.data === 'efs-ping') postMessage('efs-pong'); }; import(event.data).catch(() => postMessage({ action: 'efs-worker-failed' })); };";
   const pages = document.getElementById('pages');
   const say = (data) => parent.postMessage(data, '*');
   let taken = false;
@@ -61,18 +83,23 @@
     // Exactly one hand-off, and only from the page that framed this one.
     if (taken || event.source !== parent) return;
     const data = event.data;
+    if (data?.type !== 'efs-pdf') return;
+    taken = true;
+    // An app from before drawing in a worker (another build at a player origin) hands in no
+    // renderer: this page draws only in one, so it says it can't, and the app shows its line.
     if (
-      data?.type !== 'efs-pdf' ||
       !(data.lib instanceof Blob) ||
       !(data.worker instanceof Blob) ||
+      !(data.renderer instanceof Blob) ||
       !(data.bytes instanceof ArrayBuffer) ||
       typeof data.label !== 'string'
-    )
+    ) {
+      say({ type: 'efs-pdf-failed' });
       return;
-    taken = true;
+    }
     // A page's name, from the app's words around its number ("Page " and ""): this page has none.
-    // An app from before links (another build at a player origin) sends none: then pages go
-    // unnamed and no link to a page is laid, since it would have no name; the rest still works.
+    // An app from before links sends none: then pages go unnamed and no link to a page is laid,
+    // since it would have no name; the rest still works.
     const words =
       Array.isArray(data.pageLabel) &&
       data.pageLabel.length === 2 &&
@@ -91,67 +118,181 @@
         URL.revokeObjectURL(url);
       }
     };
-    // pdf.js's worker on its own thread. Its first script is BOOT, a classic script from a blob:
-    // URL this page makes; it imports the worker module handed in, from a second blob: URL it is
+    // Per canvas: its running draw, the pdf.js page it drew, and the show() call that is current.
+    // A page can leave and come back while its first read is pending; only the latest call may
+    // go on, so one canvas never has two draws (pdf.js refuses that).
+    const tasks = new Map();
+    const read = new Map();
+    const current = new Map();
+    // Canvases whose page's links are laid (or being laid).
+    const linked = new WeakSet();
+    // Every worker started, and the two BOOT URLs (one per worker).
+    const started = [];
+    const boot = () => URL.createObjectURL(new Blob([BOOT], { type: 'text/javascript' }));
+    const boots = [boot(), boot()];
+    let parser;
+    let renderer;
+    let doc;
+    let first;
+    let observer;
+    // Once the file fails, nothing more happens: every draw is called off, both workers end, the
+    // app is told once (it shows its could-not-show line in place of this frame), and every later
+    // message, timer and completion finds `failed` and stops.
+    let failed = false;
+    const fail = () => {
+      if (failed) return;
+      failed = true;
+      for (const task of tasks.values()) task.cancel();
+      tasks.clear();
+      observer?.disconnect();
+      // Nothing drawn stays on show, so no page looks finished (a good frame can come before a
+      // bad one), and no link is live.
+      for (const canvas of pages.querySelectorAll('canvas')) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      for (const layer of pages.querySelectorAll('.links')) layer.hidden = true;
+      for (const worker of started) worker.terminate();
+      for (const url of boots) URL.revokeObjectURL(url);
+      say({ type: 'efs-pdf-failed' });
+    };
+    // Draws open now: from render() until pdf.js settles the draw or, when it was cancelled (the
+    // page scrolled away), until the renderer is free of it. Cancelling settles the draw here at
+    // once, while the renderer may still be in its costly operation, with the next page's draw
+    // waiting behind it there; so a cancelled draw stays open, and keeps its SLOW_DRAW_MS timer,
+    // until the renderer answers a marker posted after the cancel (BOOT's 'efs-pong'). The app is
+    // told when the first open draw passes SLOW_DRAW_MS and when none that old is left.
+    const open = new Set();
+    let saidSlow = false;
+    const tell = () => {
+      if (failed) return;
+      const slow = [...open].some((draw) => draw.slow);
+      if (slow === saidSlow) return;
+      saidSlow = slow;
+      say({ type: 'efs-pdf-slow', slow });
+    };
+    const begin = () => {
+      const draw = { slow: false, frames: 0 };
+      draw.timer = setTimeout(() => {
+        draw.slow = true;
+        tell();
+      }, SLOW_DRAW_MS);
+      open.add(draw);
+      return draw;
+    };
+    const over = (draw) => {
+      clearTimeout(draw.timer);
+      open.delete(draw);
+      tell();
+    };
+    // Markers posted to the renderer, and draws waiting for theirs: each 'efs-pong' answers the
+    // oldest 'efs-ping' (the worker takes its messages in order).
+    let pinged = 0;
+    let ponged = 0;
+    const waiting = [];
+    const closeWhenFree = (draw) => {
+      if (failed) return over(draw);
+      waiting.push({ at: ++pinged, draw });
+      renderer.postMessage('efs-ping');
+    };
+    // Every message from the renderer, before pdf.js takes it: this listener is the renderer
+    // Worker's first, added before getDocument, which adds pdf.js's. A frame (pdf.js's
+    // MessageHandler shape: sourceName, targetName, action, data) must carry an ImageBitmap; pdf.js
+    // draws a frame with no bitmap as nothing and still counts it as drawn, so a page could look
+    // finished, even after a good interim frame (WebKit sends one: pdf-worker-drawing.md,
+    // section 5). Any such frame fails the file. The bitmap itself is left to pdf.js, which draws
+    // and closes it. Re-check the shape on every pdf.js bump: pdf-frame.spec.ts, "pdf.js bump check".
+    const check = (event) => {
+      if (failed) return;
+      const message = event.data;
+      if (message === 'efs-pong') {
+        ponged += 1;
+        while (waiting.length > 0 && waiting[0].at <= ponged) over(waiting.shift().draw);
+        return;
+      }
+      if (message?.action !== 'RenderFrame') return;
+      const frame = message.data;
+      if (
+        typeof message.sourceName !== 'string' ||
+        typeof message.targetName !== 'string' ||
+        !frame ||
+        typeof frame !== 'object' ||
+        !Number.isInteger(frame.renderTaskId) ||
+        !(frame.bitmap instanceof ImageBitmap)
+      )
+        fail();
+    };
+    let policy;
+    // One worker, its first script BOOT (from `url`, one of this page's two BOOT URLs, through the
+    // one policy), which imports `blob`, the worker module handed in, from a second blob: URL it is
     // sent. (A module worker would be simpler, but Chromium refuses to start one from a blob: URL
     // in an opaque origin, with no policy at all; measured 2026-12-16 in Chromium 153, while
     // Firefox and WebKit start it. A classic worker that imports the module starts in all three.)
     // Settles once pdf.js in the worker says ready (its first message), or the worker fails to
-    // start. The Trusted Types policy is made here, before pdf.js is imported, and accepts only
-    // BOOT's URL, once.
-    const start = (blob) =>
+    // start.
+    const start = (url, blob) =>
       new Promise((resolve, reject) => {
-        const boot = URL.createObjectURL(new Blob([BOOT], { type: 'text/javascript' }));
-        const parser = URL.createObjectURL(blob);
-        let made = false;
-        const policy = globalThis.trustedTypes?.createPolicy(WORKER_POLICY, {
-          createScriptURL: (value) => {
-            if (made || value !== boot) throw new TypeError('not this page\'s worker');
-            made = true;
-            return value;
-          },
-        });
-        const worker = new Worker(policy ? policy.createScriptURL(boot) : boot);
+        const worker = new Worker(policy ? policy.createScriptURL(url) : url);
+        started.push(worker);
+        const module = URL.createObjectURL(blob);
         const done = () => {
           worker.removeEventListener('message', ready);
-          worker.removeEventListener('error', failed);
-          URL.revokeObjectURL(boot);
-          URL.revokeObjectURL(parser);
+          worker.removeEventListener('error', refused);
+          URL.revokeObjectURL(url);
+          URL.revokeObjectURL(module);
         };
         const ready = (event) => {
-          if (event.data?.action === 'efs-worker-failed') return failed();
+          if (event.data?.action === 'efs-worker-failed') return refused();
           if (event.data?.action !== 'ready') return;
           done();
           resolve(worker);
         };
-        const failed = () => {
+        const refused = () => {
           done();
-          worker.terminate();
           reject(new Error('worker not started'));
         };
         worker.addEventListener('message', ready);
-        worker.addEventListener('error', failed);
-        worker.postMessage(parser);
+        worker.addEventListener('error', refused);
+        worker.postMessage(module);
       });
-    let worker;
-    let doc;
-    let first;
     try {
-      worker = await start(data.worker);
-      // The worker's first answer after its ready: pdf.js's reply to the document request below,
+      // pdf.js draws in its renderer only where these are; without them it would draw here.
+      if (typeof OffscreenCanvas !== 'function' || !document.fonts) throw new Error('no worker canvas');
+      // Made once, before either worker starts and before pdf.js is imported: it accepts each of
+      // the two BOOT URLs once, and nothing else.
+      const unused = new Set(boots);
+      policy = globalThis.trustedTypes?.createPolicy(WORKER_POLICY, {
+        createScriptURL: (value) => {
+          if (!unused.delete(value)) throw new TypeError("not this page's worker");
+          return value;
+        },
+      });
+      // Both at once, so their start-up overlaps; if either fails, fail() ends both.
+      [parser, renderer] = await Promise.all([
+        start(boots[0], data.worker),
+        start(boots[1], data.renderer),
+      ]);
+      renderer.addEventListener('message', check);
+      // From its ready on, an error or a message that can't be read from the renderer would make
+      // pdf.js draw later pages here: the file fails instead.
+      renderer.addEventListener('error', fail);
+      renderer.addEventListener('messageerror', fail);
+      // The parser's first answer after its ready: pdf.js's reply to the document request below,
       // sent as the request is taken, before the file is read. Told to the app once, so it can
       // tell a worker that never answers from a file that takes long to read (pdf-view.ts).
       // This takes ANY first message as that reply: if a pdf.js bump makes its worker send
       // something unasked before it (after its ready), "working" would come too early and the
       // deadline would stop guarding. Re-check on every pdf.js bump: pdf-frame.spec.ts, "pdf.js
       // bump check".
-      worker.addEventListener('message', () => say({ type: 'efs-pdf-working' }), { once: true });
+      parser.addEventListener('message', () => say({ type: 'efs-pdf-working' }), { once: true });
       const pdfjs = await load(data.lib);
+      // The renderer started above is pdf.js's only way to draw in a worker: the one field set.
+      pdfjs.GlobalWorkerOptions.rendererPorts = [renderer];
       doc = await pdfjs.getDocument({
         data: new Uint8Array(data.bytes),
-        // The worker started above, never pdf.js's own: it has no worker URL and no fallback to
+        // The parser started above, never pdf.js's own: it has no worker URL and no fallback to
         // parsing on this thread.
-        worker: new pdfjs.PDFWorker({ port: worker, verbosity: 0 }),
+        worker: new pdfjs.PDFWorker({ port: parser, verbosity: 0 }),
         // Nothing is fetched: no wasm decoders, standard-font files, CMaps or colour profiles.
         useWasm: false,
         useWorkerFetch: false,
@@ -162,21 +303,12 @@
       first = (await doc.getPage(1)).getViewport({ scale: 1 });
       if (!(first.width > 0 && first.height > 0)) throw new Error('empty page');
     } catch {
-      worker?.terminate();
-      say({ type: 'efs-pdf-failed' });
+      fail();
       return;
     }
+    if (failed) return;
     say({ type: 'efs-pdf-pages', count: doc.numPages });
     const shape = (v) => `${v.width} / ${v.height}`;
-    // Per canvas: its running draw, the pdf.js page it drew, and the show() call that is current.
-    // A page can leave and come back while its first read is pending; only the latest call may
-    // go on, so one canvas never has two draws (pdf.js refuses that, and the page would stay
-    // failed).
-    const tasks = new Map();
-    const read = new Map();
-    const current = new Map();
-    // Canvases whose page's links are laid (or being laid).
-    const linked = new WeakSet();
     // An https: address as the app takes it (pdf-model.ts pdfLinkAddress): no other scheme, no
     // user name or password; its serialized form, or undefined. new URL() in a try, not
     // URL.parse(), which is newer than the browser floor (Chrome 126, Firefox 126, Safari 18).
@@ -214,11 +346,29 @@
       pages.scrollTop += sheet.getBoundingClientRect().top - pages.getBoundingClientRect().top - 8;
       sheet.focus({ preventScroll: true });
     };
-    // Over `sheet`, a target per link the PDF draws on `page`: a page of this file, or an https:
-    // address. Each is a focusable element with a name (the address, or the page's name), placed
-    // in percent of the page so it fits any size it is drawn at, in reading order. No href: a
-    // press scrolls this list, or posts the address to the app, and does nothing else.
-    const lay = async (page, sheet) => {
+    // A page's link targets are live (in the pointer's way, the tab order and the accessibility
+    // tree) only while its page is drawn: never over a blank or part-drawn sheet. A target that has
+    // focus when they hide gives it to its page.
+    const links = (canvas) => {
+      const sheet = canvas.parentElement;
+      const layer = sheet?.querySelector('.links');
+      if (!layer) return;
+      const live = canvas.dataset.state === 'drawn';
+      if (!live && layer.contains(document.activeElement)) sheet.focus({ preventScroll: true });
+      layer.hidden = !live;
+    };
+    // A page whose draw runs long looks unfinished, from PARTIAL_MS until it ends: dimmed (an
+    // interim frame is part of a page), and busy to assistive technology.
+    const unfinished = (canvas, on) => {
+      canvas.style.opacity = on ? '0.5' : '';
+      if (on) canvas.parentElement?.setAttribute('aria-busy', 'true');
+      else canvas.parentElement?.removeAttribute('aria-busy');
+    };
+    // Over `canvas`'s page, a target per link the PDF draws on `page`: a page of this file, or an
+    // https: address. Each is a focusable element with a name (the address, or the page's name),
+    // placed in percent of the page so it fits any size it is drawn at, in reading order. No href:
+    // a press scrolls this list, or posts the address to the app, and does nothing else.
+    const lay = async (page, canvas) => {
       let annotations;
       try {
         annotations = await page.getAnnotations({ intent: 'display' });
@@ -253,10 +403,12 @@
           await one(a);
         } catch {}
       }
+      const sheet = canvas.parentElement;
       if (found.length === 0 || !sheet?.isConnected) return;
       found.sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
       const layer = document.createElement('div');
       layer.className = 'links';
+      layer.hidden = canvas.dataset.state !== 'drawn';
       for (const { box, address, n } of found) {
         const target = document.createElement('div');
         target.setAttribute('role', 'link');
@@ -283,56 +435,101 @@
     let calls = 0;
     let drawn = false;
     const show = async (canvas) => {
-      if (canvas.dataset.state) return;
+      if (failed || canvas.dataset.state) return;
       canvas.dataset.state = 'drawing';
       const call = ++calls;
       current.set(canvas, call);
-      const live = () => current.get(canvas) === call;
+      const live = () => !failed && current.get(canvas) === call;
       let task;
+      let draw;
+      let dimming;
+      let cancelled = false;
       try {
         const page = await doc.getPage(Number(canvas.dataset.page));
         // Scrolled far away meanwhile, or a later call has the canvas now.
         if (!live()) return;
         read.set(canvas, page);
-        // Its links, once: they stay when the page is cleared, so the keyboard still finds them.
+        // Its links, once: laid hidden, and live whenever the page is drawn (links()).
         if (!linked.has(canvas)) {
           linked.add(canvas);
-          void lay(page, canvas.parentElement);
+          void lay(page, canvas);
         }
         const base = page.getViewport({ scale: 1 });
         if (!(base.width > 0 && base.height > 0)) throw new Error('empty page');
         const fit = ((canvas.clientWidth || pages.clientWidth || 800) * (devicePixelRatio || 1)) / base.width;
         const viewport = page.getViewport({
-          scale: Math.min(fit, Math.sqrt(MAX_PIXELS / (base.width * base.height))),
+          scale: Math.min(
+            fit,
+            Math.sqrt(MAX_PIXELS / (base.width * base.height)),
+            MAX_SIDE / base.width,
+            MAX_SIDE / base.height,
+          ),
         });
+        // Checked on the final size, after rounding: never past either limit.
+        const width = Math.min(MAX_SIDE, Math.max(1, Math.floor(viewport.width)));
+        const height = Math.min(MAX_SIDE, Math.max(1, Math.floor(viewport.height)));
+        if (width * height > MAX_PIXELS) throw new Error('page too large');
         canvas.style.aspectRatio = shape(base);
-        canvas.width = Math.max(1, Math.floor(viewport.width));
-        canvas.height = Math.max(1, Math.floor(viewport.height));
-        task = page.render({ canvas, viewport });
+        canvas.width = width;
+        canvas.height = height;
+        draw = begin();
+        dimming = setTimeout(() => {
+          if (live()) unfinished(canvas, true);
+        }, PARTIAL_MS);
+        task = page.render({ canvas, viewport, partialFrames: true });
         tasks.set(canvas, task);
+        // The guard: none of the file's operators on this thread, ever. pdf.js draws here when its
+        // renderer is gone or failed to set up this page (InitializeGraphics), and says so only in
+        // isWorkerRendering; it calls onContinue after setting up and before its first operator,
+        // in both modes. Refused: the file fails.
+        const refuse = () => {
+          fail();
+          task.cancel();
+        };
+        if (!task.isWorkerRendering) refuse();
+        task.onContinue = (go) => (task.isWorkerRendering && !failed ? go() : refuse());
+        // Each frame pdf.js draws here, after check() has passed it.
+        task.onFrame = () => {
+          draw.frames += 1;
+        };
         await task.promise;
         if (!live()) return;
+        // A draw that finished with no frame drew nothing: never shown as a drawn page.
+        if (draw.frames === 0) throw new Error('no frame');
         canvas.dataset.state = 'drawn';
+        unfinished(canvas, false);
+        links(canvas);
         if (!drawn) {
           drawn = true;
           say({ type: 'efs-pdf-drawn' });
         }
       } catch (error) {
-        if (!live() || (error && error.name === 'RenderingCancelledException')) return;
-        canvas.dataset.state = 'failed';
-        // The first page can't be drawn: the app says it can't show this PDF here.
-        if (canvas.dataset.page === '1' && !drawn) say({ type: 'efs-pdf-failed' });
+        // Called off by hide() (the page scrolled away), or by the file failing: not a failure.
+        if (error?.name === 'RenderingCancelledException') {
+          cancelled = true;
+          return;
+        }
+        // Any other: the page can't be drawn here, so neither is the file (a page that never
+        // drew looks like a blank one).
+        fail();
       } finally {
+        clearTimeout(dimming);
+        if (draw) {
+          if (cancelled) closeWhenFree(draw);
+          else over(draw);
+        }
         // Only this call's own draw: a later call's stays.
         if (task && tasks.get(canvas) === task) tasks.delete(canvas);
       }
     };
     const hide = (canvas) => {
-      if (canvas.dataset.state === 'failed') return;
+      if (failed) return;
       current.delete(canvas);
       tasks.get(canvas)?.cancel();
       tasks.delete(canvas);
       delete canvas.dataset.state;
+      unfinished(canvas, false);
+      links(canvas);
       // Frees the bitmap; the aspect ratio keeps its place in the layout.
       canvas.width = 0;
       canvas.height = 0;
@@ -347,8 +544,9 @@
     pages.append(end);
     let placed = 0;
     // The scroller as the root: in a cross-origin frame the margin is ignored for the implicit one.
-    const observer = new IntersectionObserver(
+    observer = new IntersectionObserver(
       (entries) => {
+        if (failed) return;
         for (const entry of entries) {
           if (entry.target === end) {
             if (entry.isIntersecting) place();
@@ -387,7 +585,10 @@
     };
     observer.observe(end);
   });
-  say({ type: 'efs-pdf-ready' });
+  // Ready for the hand-off; and this page draws every page in a worker, which the app requires
+  // before it hands a file over (pdf-model.ts pdfDrawsInWorker: an older pdf.html says ready
+  // alone, and draws on its own thread).
+  say({ type: 'efs-pdf-ready', draws: 'worker' });
 })();
 </script>
 </body>

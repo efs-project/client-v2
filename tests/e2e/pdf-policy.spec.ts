@@ -283,7 +283,7 @@ async function sealedPdfPage(page: Page, edit?: (policy: string) => string | nul
 }
 
 const DIST = process.env.EFS_DIST ?? 'apps/web/dist';
-/** pdf.js as the build ships it (tools/build/frame-scripts.ts): its two hashed assets. */
+/** pdf.js as the build ships it (tools/build/frame-scripts.ts): its three hashed assets. */
 const asset = (re: RegExp) => {
   const name = readdirSync(`${DIST}/assets`).find((f) => re.test(f));
   if (!name) throw new Error(`no asset ${re}`);
@@ -291,6 +291,7 @@ const asset = (re: RegExp) => {
 };
 const LIB = asset(/^pdf\.min-[\w-]+\.mjs$/);
 const WORKER = asset(/^pdf\.worker\.min-[\w-]+\.mjs$/);
+const RENDERER = asset(/^pdf\.renderer\.min-[\w-]+\.mjs$/);
 /** One empty page, with a cross-reference table: pdf.js reads it without a warning. */
 const ONE_PAGE = (() => {
   const objects = [
@@ -350,15 +351,29 @@ async function watchPolicies(page: Page): Promise<void> {
   });
 }
 
+/** The page's two workers (Playwright's handles): pdf.js's parser, and its renderer (issue 131). */
+interface Workers {
+  readonly parser: Worker;
+  readonly renderer: Worker;
+}
+
+/** Which of the page's two workers is which: the parser is the one that defines pdfjsWorker. */
+async function workersOf(page: Page): Promise<Workers> {
+  await expect.poll(() => page.workers().length).toBe(2);
+  const parses = (w: Worker) =>
+    w.evaluate(() => typeof (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker === 'object');
+  const [a, b] = page.workers() as [Worker, Worker];
+  return (await parses(a)) ? { parser: a, renderer: b } : { parser: b, renderer: a };
+}
+
 /**
- * Hands the framed page pdf.js (the worker with `workerTail` appended and the library with
- * `libTail`, a test's own copies) and ONE_PAGE, as pdf-view.ts does; resolves with the worker the
- * page starts (Playwright's handle) once the page says its first page is drawn.
+ * Hands the framed page pdf.js (both workers with `workerTail` appended and the library with
+ * `libTail`, a test's own copies) and ONE_PAGE, as pdf-view.ts does; once the page says its first
+ * page is drawn, resolves with the workers the page started.
  */
-async function handOff(page: Page, workerTail = '', libTail = ''): Promise<Worker> {
-  const started = page.waitForEvent('worker');
+async function handOff(page: Page, workerTail = '', libTail = ''): Promise<Workers> {
   await page.evaluate(
-    async ({ lib, worker, pdf, workerTail, libTail }) => {
+    async ({ lib, worker, renderer, pdf, workerTail, libTail }) => {
       const said: unknown[] = [];
       Object.defineProperty(window, '__pdfSaid', { value: said });
       const el = document.getElementById('sealed-pdf') as HTMLIFrameElement;
@@ -372,6 +387,7 @@ async function handOff(page: Page, workerTail = '', libTail = ''): Promise<Worke
           type: 'efs-pdf',
           lib: new Blob([await text(lib), libTail], { type: 'text/javascript' }),
           worker: new Blob([await text(worker), workerTail], { type: 'text/javascript' }),
+          renderer: new Blob([await text(renderer), workerTail], { type: 'text/javascript' }),
           bytes,
           label: 'PDF pages',
         },
@@ -379,20 +395,20 @@ async function handOff(page: Page, workerTail = '', libTail = ''): Promise<Worke
         [bytes],
       );
     },
-    { lib: LIB, worker: WORKER, pdf: ONE_PAGE, workerTail, libTail },
+    { lib: LIB, worker: WORKER, renderer: RENDERER, pdf: ONE_PAGE, workerTail, libTail },
   );
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __pdfSaid: unknown[] }).__pdfSaid))
     .toContainEqual({ type: 'efs-pdf-drawn' });
-  return started;
+  return workersOf(page);
 }
 
-test("the sealed PDF page starts its own worker, from the blob: URL it made, and pdf.js parses there, not on the page's thread", async ({
+test("the sealed PDF page starts its own two workers, from the blob: URLs it made, and pdf.js parses and draws there, not on the page's thread", async ({
   page,
 }) => {
   await watchPolicies(page);
   const f = await sealedPdfPage(page);
-  const worker = await handOff(page);
+  const { parser: worker, renderer } = await handOff(page);
   const policy = await f.evaluate(
     () =>
       document
@@ -401,17 +417,19 @@ test("the sealed PDF page starts its own worker, from the blob: URL it made, and
   );
   expect(policy).toMatch(/^default-src 'none'; worker-src blob:; /);
   expect(policy).toMatch(/; require-trusted-types-for 'script'; trusted-types efs-pdf-worker$/);
-  // One worker, from a blob: URL of the frame's opaque origin: the one URL its policy was asked
-  // for, and the one policy the page made.
-  expect(page.workers()).toHaveLength(1);
+  // Two workers, each from a blob: URL of the frame's opaque origin: the two URLs its one policy
+  // was asked for, each once, the parser's first (issue 131).
+  expect(page.workers()).toHaveLength(2);
   expect(worker.url()).toMatch(/^blob:null\//);
+  expect(renderer.url()).toMatch(/^blob:null\//);
+  expect(renderer.url()).not.toBe(worker.url());
   const made = await f.evaluate(() => {
     const p = (
       globalThis as unknown as { __efsPolicies: { made: { name: string }[]; asked: string[] } }
     ).__efsPolicies;
     return { names: p.made.map((x) => x.name), asked: p.asked };
   });
-  expect(made).toEqual({ names: ['efs-pdf-worker'], asked: [worker.url()] });
+  expect(made).toEqual({ names: ['efs-pdf-worker'], asked: [worker.url(), renderer.url()] });
   // pdf.js's parser is loaded in the worker, and not in the page (no fake worker there).
   expect(
     await worker.evaluate(
@@ -423,14 +441,21 @@ test("the sealed PDF page starts its own worker, from the blob: URL it made, and
   expect(
     await f.evaluate(() => typeof (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker),
   ).toBe('undefined');
+  // The renderer is not the parser: it has the worker's own fonts, and no pdfjsWorker.
+  expect(
+    await renderer.evaluate(() => ({
+      parser: typeof (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker,
+      fonts: typeof (globalThis as { fonts?: unknown }).fonts,
+    })),
+  ).toEqual({ parser: 'undefined', fonts: 'object' });
 });
 
-test('its Trusted Types policy refuses any other URL, its own a second time, and no other policy can be made', async ({
+test('its Trusted Types policy refuses any other URL, either of its own a second time, and no other policy can be made', async ({
   page,
 }) => {
   await watchPolicies(page);
   const f = await sealedPdfPage(page);
-  const worker = await handOff(page);
+  const { parser, renderer } = await handOff(page);
   const tried = await f.evaluate(async (outside) => {
     const violations: string[] = [];
     document.addEventListener('securitypolicyviolation', (e) =>
@@ -454,6 +479,7 @@ test('its Trusted Types policy refuses any other URL, its own a second time, and
     ).trustedTypes;
     const out = {
       again: attempt(() => policy.createScriptURL(p.asked[0] as string)),
+      againRenderer: attempt(() => policy.createScriptURL(p.asked[1] as string)),
       otherBlob: attempt(() => policy.createScriptURL(blob)),
       outside: attempt(() => policy.createScriptURL(`${outside}worker.js`)),
       data: attempt(() => policy.createScriptURL('data:text/javascript,postMessage(1)')),
@@ -468,6 +494,7 @@ test('its Trusted Types policy refuses any other URL, its own a second time, and
   }, OUTSIDE);
   expect(tried).toEqual({
     again: 'TypeError',
+    againRenderer: 'TypeError',
     otherBlob: 'TypeError',
     outside: 'TypeError',
     data: 'TypeError',
@@ -477,8 +504,10 @@ test('its Trusted Types policy refuses any other URL, its own a second time, and
     defaultPolicy: 'TypeError',
     violations: expect.arrayContaining(['require-trusted-types-for trusted-types-sink']),
   });
-  // Still the one worker, and still its own: none of these started another.
-  expect(page.workers()).toEqual([worker]);
+  // Still its own two workers: none of these started another.
+  expect(page.workers().sort((a, b) => a.url().localeCompare(b.url()))).toEqual(
+    [parser, renderer].sort((a, b) => a.url().localeCompare(b.url())),
+  );
 });
 
 interface WorkerTry {
@@ -594,20 +623,24 @@ async function countOutside(page: Page): Promise<string[]> {
   return hits;
 }
 
-test("inside the page's worker: a fetch, an import() and an importScripts of an outside address are refused, before any request", async ({
+test("inside each of the page's workers: a fetch, an import() and an importScripts of an outside address are refused, before any request", async ({
   page,
 }) => {
   const hits = await countOutside(page);
   const f = await sealedPdfPage(page);
-  const worker = await handOff(page, TRY_IMPORT);
-  expect(await reachOut(worker)).toEqual({
-    // connect-src (default-src 'none'), the page's policy, kept by its blob: worker.
-    fetch: 'TypeError',
-    // script-src: its hash and blob: only.
-    import: 'TypeError',
-    // Trusted Types: importScripts takes only a TrustedScriptURL, and the worker has no policy.
-    importScripts: 'TypeError',
-  });
+  const { parser, renderer } = await handOff(page, TRY_IMPORT);
+  for (const [name, worker] of [
+    ['parser', parser],
+    ['renderer', renderer],
+  ] as const)
+    expect(await reachOut(worker), name).toEqual({
+      // connect-src (default-src 'none'), the page's policy, kept by its blob: worker.
+      fetch: 'TypeError',
+      // script-src: its hash and blob: only.
+      import: 'TypeError',
+      // Trusted Types: importScripts takes only a TrustedScriptURL, and the worker has no policy.
+      importScripts: 'TypeError',
+    });
   expect(hits).toEqual([]);
   expect(await f.evaluate(() => self.origin)).toBe('null');
 });
@@ -617,7 +650,7 @@ test('the same worker in a copy of the page with no policy makes each request: t
 }) => {
   const hits = await countOutside(page);
   await sealedPdfPage(page, () => null);
-  const worker = await handOff(page, TRY_IMPORT);
+  const { parser: worker } = await handOff(page, TRY_IMPORT);
   expect(await reachOut(worker)).toEqual({
     fetch: 'fetched',
     import: 'imported',
@@ -669,13 +702,14 @@ const REFUSED = { Function: 'EvalError', newFunction: 'EvalError', eval: 'EvalEr
  * both realms; WebKit throws the same EvalError and reports fewer (none in a worker, none under
  * script-src alone), so its count is not pinned.
  */
-async function expectRefused(page: Page, f: Frame, worker: Worker, directive: string) {
+async function expectRefused(page: Page, f: Frame, workers: Workers, directive: string) {
   // A violation is reported in a task of its own.
   await page.waitForTimeout(300);
   const engine = test.info().project.name;
   for (const [realm, tried] of [
     ['page', await evalTried(f)],
-    ['worker', await evalTried(worker)],
+    ['parser', await evalTried(workers.parser)],
+    ['renderer', await evalTried(workers.renderer)],
   ] as const) {
     const { violations, ...outcomes } = tried;
     expect(outcomes, realm).toEqual(REFUSED);
@@ -688,9 +722,9 @@ test("a string turned into code is refused in the page and inside its worker, by
   page,
 }) => {
   const f = await sealedPdfPage(page);
-  const worker = await handOff(page, TRY_EVAL, TRY_EVAL);
+  const workers = await handOff(page, TRY_EVAL, TRY_EVAL);
   // Trusted Types refuse it first: a string to code is one of their sinks, with no default policy.
-  await expectRefused(page, f, worker, 'require-trusted-types-for trusted-types-sink');
+  await expectRefused(page, f, workers, 'require-trusted-types-for trusted-types-sink');
   expect(await f.evaluate(() => self.origin)).toBe('null');
 });
 
@@ -705,17 +739,17 @@ test("with Trusted Types taken out of a copy of the policy, script-src alone (no
     if (edited === policy) throw new Error('Trusted Types not found in the policy');
     return edited;
   });
-  const worker = await handOff(page, TRY_EVAL, TRY_EVAL);
-  await expectRefused(page, f, worker, 'script-src eval');
+  const workers = await handOff(page, TRY_EVAL, TRY_EVAL);
+  await expectRefused(page, f, workers, 'script-src eval');
 });
 
 test('the same, in a copy of the page with no policy, runs each: the refusals above are the policy', async ({
   page,
 }) => {
   await sealedPdfPage(page, () => null);
-  const worker = await handOff(page, TRY_EVAL, TRY_EVAL);
+  const { parser, renderer } = await handOff(page, TRY_EVAL, TRY_EVAL);
   const f = page.frames().find((x) => x.url().endsWith('/pdf.html')) as Frame;
-  for (const tried of [await evalTried(f), await evalTried(worker)]) {
+  for (const tried of [await evalTried(f), await evalTried(parser), await evalTried(renderer)]) {
     expect(tried).toEqual({ Function: '1', newFunction: '1', eval: '1', violations: [] });
   }
 });

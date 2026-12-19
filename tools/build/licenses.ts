@@ -32,7 +32,7 @@ const ASSET_PACKAGES = [
     name: 'pdfjs-dist',
     license: 'Apache-2.0',
     ships:
-      'legacy/build/pdf.min.mjs and legacy/build/pdf.worker.min.mjs, unchanged, as assets/*.mjs, run only in the sealed PDF page (tools/build/frame-scripts.ts); they embed core-js (below)',
+      'legacy/build/pdf.min.mjs, legacy/build/pdf.worker.min.mjs and legacy/build/pdf.renderer.min.mjs, unchanged, as assets/*.mjs, run only in the sealed PDF page (tools/build/frame-scripts.ts); they embed core-js (below)',
     from: 'web',
   },
 ] as const;
@@ -50,7 +50,7 @@ const EMBEDDED = [
     version: '3.51.0',
     license: 'MIT',
     in: 'pdfjs-dist',
-    files: /^assets\/pdf\.(?:worker\.)?min-[\w-]+\.mjs$/,
+    files: /^assets\/pdf\.(?:worker\.|renderer\.)?min-[\w-]+\.mjs$/,
     marker:
       'copyright:"© 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved."',
     // https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE
