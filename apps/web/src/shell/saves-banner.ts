@@ -466,48 +466,52 @@ export class EfsSavesBanner extends EfsElement {
     }
     this.#notice(p.sequenceId, undefined);
     this.#busy.set(p.sequenceId);
-    try {
-      const writer = await this.writer.writer();
-      if (!writer) return undefined;
-      const next = await call(writer, p.sequenceId);
-      this.saves.track(next);
-      return next;
-    } catch (error) {
-      console.error(error);
-      // A damaged record: this attempt sent nothing, and the same record can't go: Discard only.
-      const thrown = thrownOutcome(error);
-      if (thrown.kind === 'again' && thrown.outcome.kind === 'damaged') {
-        const id = p.sequenceId.toLowerCase();
-        this.#damaged.set(new Set([...this.#damaged.get(), id]));
-        this.#notice(p.sequenceId, undefined);
-        return undefined;
-      }
-      // The SDK proves this call sent nothing (its fault's mayHaveSent is false: a rejected Web
-      // Lock request lands here, as INVARIANT, before any write-ahead), or the save guard refused
-      // it: said as it is (not sent, nothing new sent, the guard's reason), never "couldn't
-      // confirm". The row stays, with its action.
-      if (thrown.kind === 'again') {
+    // This tab is advancing the save from here: the saves session's check leaves it alone, and
+    // the call waits for a check of it already under way (client issue 181).
+    return this.saves.advance(p.sequenceId, async () => {
+      try {
+        const writer = await this.writer.writer();
+        if (!writer) return undefined;
+        const next = await call(writer, p.sequenceId);
+        this.saves.track(next);
+        return next;
+      } catch (error) {
+        console.error(error);
+        // A damaged record: this attempt sent nothing, and the same record can't go: Discard only.
+        const thrown = thrownOutcome(error);
+        if (thrown.kind === 'again' && thrown.outcome.kind === 'damaged') {
+          const id = p.sequenceId.toLowerCase();
+          this.#damaged.set(new Set([...this.#damaged.get(), id]));
+          this.#notice(p.sequenceId, undefined);
+          return undefined;
+        }
+        // The SDK proves this call sent nothing (its fault's mayHaveSent is false: a rejected Web
+        // Lock request lands here, as INVARIANT, before any write-ahead), or the save guard refused
+        // it: said as it is (not sent, nothing new sent, the guard's reason), never "couldn't
+        // confirm". The row stays, with its action.
+        if (thrown.kind === 'again') {
+          this.#notice(p.sequenceId, {
+            kind: 'message',
+            id: saveMessage(thrown.outcome),
+            // None of these outcomes names an account or a chain; "not sent" names the SDK's code.
+            values: saveValues(thrown.outcome, String, String, this.translator.locale),
+          });
+          void this.saves.refresh();
+          return undefined;
+        }
+        // It may have been sent before the throw: say so, and let the journal and ledger decide.
         this.#notice(p.sequenceId, {
           kind: 'message',
-          id: saveMessage(thrown.outcome),
-          // None of these outcomes names an account or a chain; "not sent" names the SDK's code.
-          values: saveValues(thrown.outcome, String, String, this.translator.locale),
+          id: isFault(error, 'JOURNAL_UNAVAILABLE') ? 'save.noJournal' : 'save.unconfirmed',
         });
         void this.saves.refresh();
         return undefined;
+      } finally {
+        this.#busy.set(undefined);
+        this.#approving.set(undefined);
+        this.#answered.set(undefined);
       }
-      // It may have been sent before the throw: say so, and let the journal and ledger decide.
-      this.#notice(p.sequenceId, {
-        kind: 'message',
-        id: isFault(error, 'JOURNAL_UNAVAILABLE') ? 'save.noJournal' : 'save.unconfirmed',
-      });
-      void this.saves.refresh();
-      return undefined;
-    } finally {
-      this.#busy.set(undefined);
-      this.#approving.set(undefined);
-      this.#answered.set(undefined);
-    }
+    });
   }
 
   /**

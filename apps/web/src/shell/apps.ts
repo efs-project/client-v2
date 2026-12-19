@@ -226,6 +226,15 @@ export interface SavingHost {
    */
   track(progress: SequenceProgress, draft?: Draft): void;
   /**
+   * Runs a press that moves a save on (Send, Send again, dropping an unsent save): the saves
+   * session's background check leaves that save alone meanwhile, and the press waits for a check of
+   * it already under way (SavesSession.advance; `known` names a new save once the SDK does).
+   */
+  advance<T>(
+    sequenceId: `0x${string}` | undefined,
+    work: (known: (id: `0x${string}`) => void) => Promise<T>,
+  ): Promise<T>;
+  /**
    * "Not now" on a RESPLIT ask (a save that now needs more approvals): from here it's listed as
    * waiting, with Continue, and asks no more in this tab.
    */

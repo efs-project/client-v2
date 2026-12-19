@@ -1079,6 +1079,7 @@ export class EfsShell extends EfsElement {
       unconfirmed: saves.unconfirmed,
       markUnconfirmed: (u) => saves.markUnconfirmed(u),
       track: (progress, draft) => saves.track(progress, draft),
+      advance: (sequenceId, work) => saves.advance(sequenceId, work),
       putOff: (sequenceId) => saves.putOff(sequenceId),
       reopening: saves.reopening,
       takeReopen: (link) => saves.takeReopen(link),

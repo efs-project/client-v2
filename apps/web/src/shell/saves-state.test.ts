@@ -594,3 +594,227 @@ describe('other drives (networks)', () => {
     warn.mockRestore();
   });
 });
+
+describe('a save this tab is advancing (client issue 181)', () => {
+  const X = `0x${'0a'.repeat(32)}` as const;
+  const Y = `0x${'0b'.repeat(32)}` as const;
+  const N = `0x${'0c'.repeat(32)}` as const;
+  const at = (sequenceId: `0x${string}`, over: Partial<SequenceProgress> = {}) =>
+    progress({ sequenceId, state: 'IN_FLIGHT', committed: 1, total: 3, ...over });
+
+  function deferred<T = void>() {
+    let resolve: (v: T) => void = () => {};
+    let reject: (e: unknown) => void = () => {};
+    const promise = new Promise<T>((a, b) => {
+      resolve = a;
+      reject = b;
+    });
+    return { promise, resolve, reject };
+  }
+
+  /**
+   * One deployment's saves: `listed` is what the journal lists now (its records and its open
+   * saves), `reconcile` the chain's answer. No timer fires within a test (`everyMs`), unless one
+   * passes a short one: a fresh check after a press is the press's own wake-up.
+   */
+  function guarded(
+    listed: () => SequenceProgress[],
+    reconcile: (id: string, o?: { signal?: AbortSignal }) => Promise<SequenceProgress>,
+    everyMs = 600_000,
+  ) {
+    const reader = state<ReaderState>({ status: 'OFF' });
+    const view = {
+      pendingSequences: vi.fn(async () => listed()),
+      reconcileSequence: vi.fn(reconcile),
+    };
+    const session = createSavesSession(reader, createScope(), {
+      loadJournal: async () =>
+        ({
+          indexedDbJournal: () => ({
+            openSequences: async () => listed().map((p) => ({ sequenceId: p.sequenceId })),
+            close: () => {},
+            get: async () => undefined,
+          }),
+        }) as never,
+      loadActions: async () => ({ openJournal: () => view }) as never,
+      confirmEveryMs: everyMs,
+      settleEveryMs: everyMs,
+    });
+    const reconciled = () => view.reconcileSequence.mock.calls.map(([id]) => id);
+    return { reader, session, view, reconciled };
+  }
+
+  it('check, then press (listed): the press waits for the reconcile under way, which writes first', async () => {
+    const log: string[] = [];
+    const gate = deferred();
+    let held = true;
+    const { reader, session, view } = guarded(
+      () => [at(X)],
+      async (id) => {
+        if (held) {
+          held = false;
+          await gate.promise;
+          log.push(`check wrote ${id.slice(0, 4)}`);
+        }
+        return at(X);
+      },
+    );
+    reader.set(verified);
+    await vi.waitFor(() => expect(view.reconcileSequence).toHaveBeenCalledTimes(1));
+    const work = vi.fn(async () => {
+      log.push('press');
+      return 'sent';
+    });
+    const press = session.advance(X, work);
+    await tick();
+    await tick();
+    expect(work).not.toHaveBeenCalled();
+    // A newer check aborts the old one's reads, but a write already under way still lands: the
+    // press keeps waiting, and the newer check leaves the save alone.
+    await session.refresh();
+    expect(view.reconcileSequence).toHaveBeenCalledTimes(1);
+    expect(work).not.toHaveBeenCalled();
+    gate.resolve();
+    expect(await press).toBe('sent');
+    expect(log).toEqual(['check wrote 0x0a', 'press']);
+  });
+
+  it('check, then press (watched, no longer listed): the same wait', async () => {
+    const log: string[] = [];
+    const gate = deferred();
+    const { reader, session, view } = guarded(
+      () => [],
+      async () => {
+        await gate.promise;
+        log.push('check wrote');
+        return at(X, { state: 'COMPLETE', committed: 3, final: true });
+      },
+    );
+    reader.set(verified);
+    await tick();
+    await tick();
+    session.track(at(X));
+    void session.refresh();
+    await vi.waitFor(() =>
+      expect(view.reconcileSequence).toHaveBeenCalledWith(X, expect.anything()),
+    );
+    const work = vi.fn(async () => {
+      log.push('press');
+    });
+    const press = session.advance(X, work);
+    await tick();
+    await tick();
+    expect(work).not.toHaveBeenCalled();
+    gate.resolve();
+    await press;
+    expect(log).toEqual(['check wrote', 'press']);
+  });
+
+  it('press, then check: no reconcile of the save being advanced, the others as usual, and a fresh check after', async () => {
+    const { reader, session, view, reconciled } = guarded(
+      () => [at(X), at(Y)],
+      async (id) => at(id as `0x${string}`),
+    );
+    reader.set(verified);
+    await vi.waitFor(() => expect(view.reconcileSequence).toHaveBeenCalledTimes(2));
+    view.reconcileSequence.mockClear();
+    const done = deferred();
+    const press = session.advance(X, () => done.promise);
+    expect(await session.refresh()).toBe('read');
+    expect(reconciled()).toEqual([Y]);
+    // Left alone, it keeps its last known progress.
+    expect(session.state.get()).toEqual({ status: 'READY', saves: [at(X), at(Y)] });
+    done.resolve();
+    await press;
+    await vi.waitFor(() => expect(reconciled()).toContain(X));
+  });
+
+  it('press, then check: a press that throws gets the same fresh check', async () => {
+    const { reader, session, view, reconciled } = guarded(
+      () => [at(X), at(Y)],
+      async (id) => at(id as `0x${string}`),
+    );
+    reader.set(verified);
+    await vi.waitFor(() => expect(view.reconcileSequence).toHaveBeenCalledTimes(2));
+    view.reconcileSequence.mockClear();
+    const done = deferred();
+    const press = session.advance(X, () => done.promise);
+    await session.refresh();
+    expect(reconciled()).toEqual([Y]);
+    done.reject(new Error('wallet gone'));
+    await expect(press).rejects.toThrow('wallet gone');
+    await vi.waitFor(() => expect(reconciled()).toContain(X));
+  });
+
+  it('press, then check: a fresh check after it even when what is shown arms no timer', async () => {
+    // Shown as waiting for the person (PARTIAL: no re-check is timed); the journal no longer
+    // lists it (the press moved it on). Short timers: any that were armed would fire at once.
+    const { reader, session, view, reconciled } = guarded(
+      () => [],
+      async (id) => at(id as `0x${string}`, { state: 'COMPLETE', committed: 3, final: true }),
+      5,
+    );
+    reader.set(verified);
+    await tick();
+    await tick();
+    const waiting = at(X, { state: 'PARTIAL' });
+    session.track(waiting);
+    const done = deferred();
+    const press = session.advance(X, () => done.promise);
+    await session.refresh();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(view.reconcileSequence).not.toHaveBeenCalled();
+    expect(session.state.get()).toEqual({ status: 'READY', saves: [waiting] });
+    done.resolve();
+    await press;
+    await vi.waitFor(() => expect(reconciled()).toEqual([X]));
+    await vi.waitFor(() =>
+      expect(session.state.get()).toEqual({
+        status: 'READY',
+        saves: [at(X, { state: 'COMPLETE', committed: 3, final: true })],
+      }),
+    );
+  });
+
+  it('a new save, before the SDK names it: no reconcile of a save that appeared since it began', async () => {
+    let listed = [at(Y)];
+    const { reader, session, view, reconciled } = guarded(
+      () => listed,
+      async (id) => at(id as `0x${string}`),
+    );
+    reader.set(verified);
+    await vi.waitFor(() => expect(view.reconcileSequence).toHaveBeenCalledTimes(1));
+    view.reconcileSequence.mockClear();
+    const named = deferred<(id: `0x${string}`) => void>();
+    const done = deferred();
+    const press = session.advance(undefined, (known) => {
+      named.resolve(known);
+      return done.promise;
+    });
+    const known = await named.promise;
+    // Its record appears (written by the SDK before the first wallet request).
+    listed = [at(Y), at(N)];
+    await session.refresh();
+    expect(reconciled()).toEqual([Y]);
+    // Named: held by its id from here, and the others are reconciled as usual.
+    known(N);
+    await session.refresh();
+    expect(reconciled()).toEqual([Y, Y]);
+    done.resolve();
+    await press;
+    await vi.waitFor(() => expect(reconciled()).toContain(N));
+  });
+
+  it('a press that no check met asks for no extra check', async () => {
+    const { reader, session, view } = guarded(
+      () => [at(X)],
+      async (id) => at(id as `0x${string}`),
+    );
+    reader.set(verified);
+    await vi.waitFor(() => expect(view.reconcileSequence).toHaveBeenCalledTimes(1));
+    const before = view.pendingSequences.mock.calls.length;
+    await session.advance(X, async () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(view.pendingSequences.mock.calls.length).toBe(before);
+  });
+});
