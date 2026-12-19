@@ -396,7 +396,7 @@ export async function rpcDown(page: Page): Promise<URL[]> {
  * deployment's ledger) names the ledger of the deployment this page is served instead, read when
  * the config is asked for: a live chain from the vendored fixture, or a transcript recorded on
  * one, deploys wherever its contracts' release puts the ledger, which moves when the vendored
- * contracts do (sdk-v2 eb9f626 with contracts-v2 7ac9150 moved it). A test that names another
+ * contracts do (contracts-v2 7ac9150 moved it, and 93187802 again). A test that names another
  * core on purpose (a mismatch) keeps it.
  */
 export async function serveConfig(page: Page, config: unknown = TEST_CONFIG): Promise<void> {

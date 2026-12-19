@@ -496,6 +496,12 @@ made (the deployment's grade, its release digest, and whether sample files were 
   shanghai build, chain 14853, `deployment: "local-fixture"`, `sampleFiles: true`): re-measured so
   that field is real, 24,472,583 → 24,472,523 gas (−60; largest step 36 gas).
 
+**The references stay on release `e43e11f9…8e07` after the client moved to contracts-v2 93187802.**
+Testnet 5 still runs that release, and a reference prices the chain it will be used on, so the three
+Humanode references are not re-measured until Testnet 5 gets a new release. `arcade` is still the
+measurement on the old fixture. The vendored fixture starts only osaka and prague chains, so the
+repo has no supported way to make the shanghai chain 14853 it was measured on.
+
 **These references assume a deploy with no sample files.** A deploy that writes them (or anything
 else before the seed) shifts steps by whole posting-slot units, about 17,100 gas each, either sign:
 here 0.2% of a pack, inside the 25% margin ([why](#live-poll-allowance)).
