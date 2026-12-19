@@ -2,13 +2,13 @@ import { EfsFault } from '@efs/sdk';
 import { type SequenceProgress, WALLET_ANSWER_CODES } from '@efs/sdk/actions';
 import { describe, expect, it } from 'vitest';
 import en from '../ui/messages/en.json' with { type: 'json' };
+import { afterDiscard } from './discard.ts';
 import {
   answerCopy,
   feeScheduleCopy,
   finalityWait,
   GENERIC_STOP_CODES,
   holderRow,
-  holderShape,
   isFault,
   nonceShown,
   OWN_STOP_CODES,
@@ -1128,7 +1128,27 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     if (own.kind !== 'nonce-held') throw new Error(own.kind);
     expect(own.lost).toBe(true);
     expect(saveAction(own)).toBe('discard');
-    expect(holderShape(own, me.toUpperCase().replace('0X', '0x'))).toBe('own');
+    // The SDK's DISCARDED result names the save that held it (under the lock): this one, so the
+    // save is abandon-only, whatever the refusal guessed.
+    const sent = { sequenceId: me, progress: p({ sequenceId: me, total: 2 }) };
+    expect(
+      afterDiscard(own, sent, {
+        status: 'discarded',
+        sequenceId: me.toUpperCase().replace('0X', '0x') as never,
+      }),
+    ).toEqual({
+      kind: 'discarded',
+      committed: 0,
+      total: 2,
+    });
+    // Refused (nothing changed): the ordinary hold, never the discarded words or Discard.
+    const refused = afterDiscard(own, sent, { status: 'refused' });
+    expect(refused).not.toHaveProperty('lost');
+    expect(refused).not.toHaveProperty('cleared');
+    expect(['save.nonceDamaged', 'save.nonceDiscarded', 'save.discarded']).not.toContain(
+      saveMessage(refused),
+    );
+    expect(saveAction(refused)).not.toBe('discard');
     // A recovered holder of an in-flight resend settles by itself: still "checking".
     expect(saveOutcome(p({ state: 'IN_FLIGHT', reason: lostBy(me, 'after-reconcile') })).kind).toBe(
       'checking',
@@ -1137,7 +1157,17 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     for (const by of [`0x${'07'.repeat(32)}` as const, undefined]) {
       const o = saveOutcome(p({ sequenceId: me, reason: lostBy(by) }));
       if (o.kind !== 'nonce-held') throw new Error(o.kind);
-      expect(holderShape(o, me)).toBe('other');
+      // The result names another save, or none: this save's part goes.
+      expect(
+        afterDiscard(
+          o,
+          { sequenceId: me },
+          { status: 'discarded', ...(by ? { sequenceId: by } : {}) },
+        ),
+      ).toEqual({
+        ...o,
+        cleared: true,
+      });
     }
     // The fee line: every UNRESOLVED row; a discarded save's only with the edit kept here.
     const discarded = { kind: 'discarded', committed: 0, total: 2 } as const;

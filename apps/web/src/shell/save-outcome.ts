@@ -891,21 +891,6 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
 }
 
 /**
- * Whose part a damaged holder is (NONCE_IN_FLIGHT, sdk-v2 issue 77; client-answers.md, "NONCE_IN_FLIGHT with a
- * damaged holder, and what Continue does after its discard"), for what follows its discard:
- * - 'own': `holder.sequenceId` is this save (two of its parts were in flight together, a batch). Discarded, the save
- *   is abandon-only: resume answers DISCARDED and sends nothing; the row is the save's own answer (discarded).
- * - 'other': another save, or no save named (a single send; absent can't be this save, which is open and would be
- *   named). This save's part was never sent: once discarded, the next resume sends it for the first time.
- */
-export function holderShape(
-  o: Extract<SaveOutcome, { kind: 'nonce-held' }>,
-  sequenceId: string,
-): 'own' | 'other' {
-  return o.holder.sequenceId?.toLowerCase() === sequenceId.toLowerCase() ? 'own' : 'other';
-}
-
-/**
  * Whether a row says the second fee ("Saving this again costs a second fee if that part was already saved") above
  * its actions, before any press: on every UNRESOLVED row, and on a discarded save's row where this tab holds the
  * edit (its "Stop and save again" is a new save, and the discarded attempt may still go through). Never on a save

@@ -9,18 +9,30 @@ import type { Hex } from '@efs/sdk';
 import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
-import { holderShape, type SaveOutcome } from './save-outcome.ts';
+import type { SaveOutcome } from './save-outcome.ts';
 
 /**
- * What the press did: 'cleared' once the record is discarded (or the SDK found nothing in flight
- * to discard: the hold is gone either way, and the next send asks the SDK again); 'busy' while
- * another call owns that save or holds the account's journal (nothing was marked: Discard stays).
+ * What the press did, from the SDK's DiscardResult:
+ * - 'discarded': the record is discarded (or was already). `sequenceId` is the save that held it as
+ *   a part, decided under the lock (absent: no open save held it, a single send's attempt).
+ * - 'refused': nothing changed (NOT_IN_JOURNAL, or INVALID: reconcile can read the attempt, or it
+ *   is settled). Never "discarded": the row goes back to the ordinary hold, and the SDK decides at
+ *   the send.
+ * - 'busy': another call owns that save or holds the account's journal; nothing was marked, and
+ *   Discard stays.
  */
-export type DiscardAnswer = 'cleared' | 'busy';
+export type DiscardAnswer =
+  | { readonly status: 'discarded'; readonly sequenceId?: Hex }
+  | { readonly status: 'refused' }
+  | { readonly status: 'busy' };
 
 export async function discardHolder(writer: EfsWriter, planId: Hex): Promise<DiscardAnswer> {
   const result = await writer.discardDamagedAttempt(planId);
-  return result.status === 'BUSY' ? 'busy' : 'cleared';
+  if (result.status === 'BUSY') return { status: 'busy' };
+  if (result.status === 'REFUSED') return { status: 'refused' };
+  return result.sequenceId
+    ? { status: 'discarded', sequenceId: result.sequenceId }
+    : { status: 'discarded' };
 }
 
 /** A Discard control's state, held by the surface that shows it. */
@@ -101,20 +113,35 @@ export function discardControl(
 }
 
 /**
- * A nonce-held outcome once its holder was discarded (client-answers.md, "NONCE_IN_FLIGHT with a
- * damaged holder, and what Continue does after its discard"): this save's own part (a batch)
- * leaves the save abandon-only, as resume will answer (DISCARDED); another save's or a single
- * send's leaves this save's part never sent, so it may be sent now (`cleared`).
+ * A nonce-held outcome after the person's Discard (client-answers.md, "NONCE_IN_FLIGHT with a
+ * damaged holder, and what Continue does after its discard"), from the SDK's answer:
+ * - discarded, and the result names this save (`sequenceId`, decided under the lock; the
+ *   refusal's `nonceHolder.sequenceId` was only the guess before the press): this save's own part
+ *   (a batch), so the save is abandon-only, as resume will answer (DISCARDED);
+ * - discarded, naming another save or none: this save's part was never sent, so it may be sent
+ *   now (`cleared`);
+ * - refused: nothing changed, so the ordinary hold, with its usual words and press (no Discard,
+ *   never "discarded"); the SDK decides at the send.
  */
 export function afterDiscard(
   o: Extract<SaveOutcome, { kind: 'nonce-held' }>,
   sent: { readonly sequenceId?: string; readonly progress?: SequenceProgress },
+  answer: Exclude<DiscardAnswer, { status: 'busy' }>,
 ): SaveOutcome {
-  return sent.sequenceId !== undefined && holderShape(o, sent.sequenceId) === 'own'
+  if (answer.status === 'refused') return heldPlain(o);
+  const own =
+    sent.sequenceId !== undefined &&
+    answer.sequenceId?.toLowerCase() === sent.sequenceId.toLowerCase();
+  return own
     ? {
         kind: 'discarded',
         committed: sent.progress?.committed ?? 0,
         total: sent.progress?.total ?? 1,
       }
     : { ...o, cleared: true };
+}
+
+/** The ordinary hold of a nonce-held outcome: no Discard, no after-discard words. */
+export function heldPlain(o: Extract<SaveOutcome, { kind: 'nonce-held' }>): SaveOutcome {
+  return { kind: 'nonce-held', committed: o.committed, total: o.total, holder: o.holder };
 }

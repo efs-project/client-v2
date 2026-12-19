@@ -1446,8 +1446,8 @@ export class EfsFolderSave extends EfsElement {
 
   /**
    * Discard, pressed after the SDK's words: the damaged earlier record holding this save's nonce
-   * (client issue 170). Never sends; BUSY keeps Discard. Once cleared, Send again may go, unless the
-   * holder was this save's own part: then the save is abandon-only (afterDiscard).
+   * (client issue 170). Never sends; BUSY keeps Discard. The SDK's answer decides what follows
+   * (afterDiscard): Send again, abandon-only (this save's own part), or the ordinary hold (refused).
    */
   async #discardHolder(s: Extract<Phase, { phase: 'review' | 'sending' }>): Promise<void> {
     const o = s.sent?.outcome;
@@ -1455,13 +1455,22 @@ export class EfsFolderSave extends EfsElement {
     this.#discard.set({ asking: true, working: true, busy: false });
     let answer: Awaited<ReturnType<typeof discardHolder>>;
     try {
-      answer = await discardHolder(s.writer, o.holder.planId);
+      // Through the record, as the banner's Discard and every send: the save whose lock the
+      // discard takes (the holder's, when the refusal named one), and this one, so this tab's own
+      // check can't answer the press BUSY.
+      answer = await this.host.saving.advance(
+        o.holder.sequenceId ?? s.sent?.sequenceId,
+        (known) => {
+          if (s.sent?.sequenceId) known(s.sent.sequenceId);
+          return discardHolder(s.writer, o.holder.planId);
+        },
+      );
     } catch (error) {
       console.error(error);
       this.#discard.set(DISCARD_IDLE);
       return;
     }
-    if (answer === 'busy') {
+    if (answer.status === 'busy') {
       this.#discard.set({ asking: false, working: false, busy: true });
       this.host.saving.checkLater();
       return;
@@ -1469,7 +1478,7 @@ export class EfsFolderSave extends EfsElement {
     this.#discard.set(DISCARD_IDLE);
     const now = this.#phase.get();
     if (now === s && s.sent)
-      this.#phase.set({ ...s, sent: { ...s.sent, outcome: afterDiscard(o, s.sent) } });
+      this.#phase.set({ ...s, sent: { ...s.sent, outcome: afterDiscard(o, s.sent, answer) } });
   }
 
   /** The wallet answered (or the person said "Not now" to a RESPLIT ask): the banner owns it. */

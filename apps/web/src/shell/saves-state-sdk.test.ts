@@ -457,7 +457,7 @@ for (const [kind, make] of stores) {
       const held = a.hold((x) => x.sequenceId === r.sequenceId);
       const { s } = session(a.journal);
       await held.reached;
-      expect(await discardHolder(tab, planId), 'Discard stays').toBe('busy');
+      expect(await discardHolder(tab, planId), 'Discard stays').toEqual({ status: 'busy' });
       expect((await store.inner.get(planId))?.discarded).toBeUndefined();
       held.release();
       // Once the check ends (it publishes the save), the save is free.
@@ -467,7 +467,10 @@ for (const [kind, make] of stores) {
       expect(result.status).toBe('DISCARDED');
       // The confirm shows the SDK's own words (DISCARD_WORDS, the answer's detail), verbatim.
       expect(result.status === 'DISCARDED' && result.reason.detail).toBe(en['save.discardWords']);
-      expect(await discardHolder(tab, planId), 'already discarded: cleared').toBe('cleared');
+      expect(await discardHolder(tab, planId), 'already discarded').toEqual({
+        status: 'discarded',
+        sequenceId: r.sequenceId,
+      });
       // A save holding a discarded part is abandon-only: no Continue.
       const resumed = await tab.resume(r.sequenceId, { settleMs: 0 });
       expect(resumed.reason?.code).toBe('DISCARDED');
@@ -566,6 +569,28 @@ describe('JOURNAL_NOT_EXCLUSIVE: "Stop this save" stays, and stops it', () => {
   });
 });
 
+/** A damaged holder's refusal (NONCE_IN_FLIGHT, after-review) laid on a save's real progress. */
+const heldBy = (p: SequenceProgress, holder: { planId: Hex; sequenceId?: Hex }) => {
+  const o = saveOutcome({
+    ...p,
+    reason: {
+      code: 'NONCE_IN_FLIGHT',
+      retry: 'after-review',
+      detail: 'held',
+      nonceHolder: { ...holder, stage: 'SUBMITTED', why: 'unchecked', damaged: true },
+    },
+  } as never);
+  if (o.kind !== 'nonce-held') throw new Error(`nonce-held, not ${o.kind}`);
+  expect(saveAction(o), 'Discard first').toBe('discard');
+  return o;
+};
+/** What the row offers: its press (the banner's primary), Stop, and the fee line's place. */
+const offered = (o: SaveOutcome, editKept: boolean) => ({
+  message: saveMessage(o),
+  press: saveAction(o),
+  fee: secondFeeShown(o, editKept),
+});
+
 /**
  * After Discard of a damaged nonce holder (client-answers.md, "NONCE_IN_FLIGHT with a damaged
  * holder, and what Continue does after its discard"): two shapes, told apart by the refusal's
@@ -574,27 +599,6 @@ describe('JOURNAL_NOT_EXCLUSIVE: "Stop this save" stays, and stops it', () => {
  * and the resume are the SDK's own.
  */
 describe('after Discard of a damaged nonce holder: the row follows whose part it was', () => {
-  const heldBy = (p: SequenceProgress, holder: { planId: Hex; sequenceId?: Hex }) => {
-    const o = saveOutcome({
-      ...p,
-      reason: {
-        code: 'NONCE_IN_FLIGHT',
-        retry: 'after-review',
-        detail: 'held',
-        nonceHolder: { ...holder, stage: 'SUBMITTED', why: 'unchecked', damaged: true },
-      },
-    } as never);
-    if (o.kind !== 'nonce-held') throw new Error(`nonce-held, not ${o.kind}`);
-    expect(saveAction(o), 'Discard first').toBe('discard');
-    return o;
-  };
-  /** What the row offers: its press (the banner's primary), Stop, and the fee line's place. */
-  const offered = (o: SaveOutcome, editKept: boolean) => ({
-    message: saveMessage(o),
-    press: saveAction(o),
-    fee: secondFeeShown(o, editKept),
-  });
-
   it("this save's own part (a batch): abandon-only, Stop (and Stop and save again with the edit, the fee line above it), never Continue", async () => {
     const inner = memoryJournal();
     const w = wallet();
@@ -630,9 +634,12 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
     if (!p) throw new Error('listed');
     const held = heldBy(p, { planId: b, sequenceId: r.sequenceId });
 
-    expect(await discardHolder(writer, b)).toBe('cleared');
+    const answer = await discardHolder(writer, b);
+    // The SDK names the save that held it, under the lock: this one.
+    expect(answer).toEqual({ status: 'discarded', sequenceId: r.sequenceId });
+    if (answer.status === 'busy') throw new Error('busy');
     // The view's next outcome: the save's own answer, not a cleared hold.
-    const next = afterDiscard(held, { sequenceId: r.sequenceId, progress: p });
+    const next = afterDiscard(held, { sequenceId: r.sequenceId, progress: p }, answer);
     expect(next).toEqual({ kind: 'discarded', committed: 0, total: 2 });
     // The banner's row, read again from the journal (nothing sent): the SDK's DISCARDED.
     expect(await s.refresh({ settle: false })).toBe('read');
@@ -679,8 +686,12 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
       if (!p) throw new Error('listed');
       const held = heldBy(p, named ? { planId: b, sequenceId: other.sequenceId } : { planId: b });
 
-      expect(await discardHolder(writer, b)).toBe('cleared');
-      const next = afterDiscard(held, { sequenceId: mine.sequenceId, progress: p });
+      const answer = await discardHolder(writer, b);
+      expect(answer).toEqual(
+        named ? { status: 'discarded', sequenceId: other.sequenceId } : { status: 'discarded' },
+      );
+      if (answer.status === 'busy') throw new Error('busy');
+      const next = afterDiscard(held, { sequenceId: mine.sequenceId, progress: p }, answer);
       expect(next).toEqual({ ...held, cleared: true });
       for (const editKept of [false, true])
         expect(offered(next, editKept)).toEqual({
@@ -697,6 +708,90 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
       expect(w.requests).toBe(0);
     });
   }
+});
+
+describe("Discard's answer, not the refusal's guess, decides the row", () => {
+  it('REFUSED (the holder is settled, INVALID; or not in this journal): nothing changed, the ordinary hold, none of the discarded words, no wallet asked', async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver(inner, w);
+    // The holder's record is settled (COMMITTED): nothing in flight to discard (INVALID).
+    const b = word(0xbef);
+    await inner.put({ ...damagedAttempt(b), stage: 'COMMITTED' } as never);
+    const mine = save();
+    await inner.putSequence(mine);
+    const { s } = session(inner);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+    const listed = s.state.get();
+    const p =
+      listed.status === 'READY'
+        ? listed.saves.find((x) => x.sequenceId === mine.sequenceId)
+        : undefined;
+    if (!p) throw new Error('listed');
+    const held = heldBy(p, { planId: b });
+    const result = await writer.discardDamagedAttempt(b);
+    expect(result.status).toBe('REFUSED');
+    const answer = await discardHolder(writer, b);
+    expect(answer).toEqual({ status: 'refused' });
+    if (answer.status === 'busy') throw new Error('busy');
+    const next = afterDiscard(held, { sequenceId: mine.sequenceId, progress: p }, answer);
+    const words = (id: string) => (en as Record<string, string>)[id] ?? '';
+    for (const editKept of [false, true]) {
+      const row = offered(next, editKept);
+      expect([
+        'save.nonceDiscarded',
+        'save.nonceDiscardedPart',
+        'save.discarded',
+        'save.nonceDamaged',
+      ]).not.toContain(row.message);
+      expect(words(row.message)).not.toMatch(/discard/i);
+      expect(row.press, 'the ordinary press; the SDK decides at the send').toBe('retry');
+      expect(row.fee).toBe(false);
+    }
+    expect((await inner.get(b))?.discarded).toBeUndefined();
+    // NOT_IN_JOURNAL (no such attempt here): refused the same way.
+    expect(await discardHolder(writer, word(0xbee))).toEqual({ status: 'refused' });
+    expect(w.requests).toBe(0);
+  });
+
+  it("the result's save wins over the refusal's guess: guessed another save, discarded as this save's own part", async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver(inner, w);
+    const b = word(0xbf0);
+    // The part is this save's (the journal says so under the lock); the refusal named another.
+    const mine = save({ planId: b, ownedPlanId: b } as never);
+    await inner.putSequence(mine);
+    await inner.put(damagedAttempt(b));
+    const { s } = session(inner);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+    const listed = s.state.get();
+    const p =
+      listed.status === 'READY'
+        ? listed.saves.find((x) => x.sequenceId === mine.sequenceId)
+        : undefined;
+    if (!p) throw new Error('listed');
+    const guess = word(0x07e1);
+    const held = heldBy(p, { planId: b, sequenceId: guess });
+    const answer = await discardHolder(writer, b);
+    expect(answer).toEqual({ status: 'discarded', sequenceId: mine.sequenceId });
+    if (answer.status === 'busy') throw new Error('busy');
+    expect(afterDiscard(held, { sequenceId: mine.sequenceId, progress: p }, answer).kind).toBe(
+      'discarded',
+    );
+    // And the other way: guessed this save, the result names none (a single send's attempt).
+    const c = word(0xbf1);
+    await inner.put(damagedAttempt(c));
+    const guessedOwn = heldBy(p, { planId: c, sequenceId: mine.sequenceId });
+    const other = await discardHolder(writer, c);
+    expect(other).toEqual({ status: 'discarded' });
+    if (other.status === 'busy') throw new Error('busy');
+    expect(afterDiscard(guessedOwn, { sequenceId: mine.sequenceId, progress: p }, other)).toEqual({
+      ...guessedOwn,
+      cleared: true,
+    });
+    expect(w.requests).toBe(0);
+  });
 });
 
 describe('after a BUSY answer, the next check waits for the normal timer', () => {
