@@ -358,7 +358,12 @@ export const UNDER_STICKY = 'data-e2e-under-sticky';
  *   it is scanned (the test fails rather than exempt its own subject);
  * - at most as many entries as the stack's height can cover are marked (rows wholly under it,
  *   plus the one its edge crosses), and the names are printed.
- * Call {@link clearStickyExempt} after the scan.
+ * Call {@link clearStickyExempt} after the scan. Leaving a row out leaves out every rule on it.
+ * The one test that uses it ("a part declined mid-upload, scrolled down", folder-writes) leaves out
+ * realm-root rows (readme.txt, big.bin, remote.txt when last run). a11y-files' "New folder by
+ * keyboard" scans those rows whole in its first scan ('listing'): the realm root at 1280 by 720,
+ * every wcag22aa rule, with each row's Tag and lens buttons (readme.txt, big.bin, remote.txt,
+ * kite.txt) in the window and nothing over them (checked 2026-12-19).
  */
 export async function stickyExempt(page: Page, subject: Locator): Promise<string[]> {
   const subjectBox = await subject.boundingBox();
