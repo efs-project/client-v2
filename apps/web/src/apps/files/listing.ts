@@ -1951,7 +1951,6 @@ export class EfsFilesListing extends EfsElement {
                     : removedCount > 1
                       ? t('files.list.removedMany', { count: removedCount })
                       : tRich(t, 'files.list.removed', { name: labelParts(removed.name) })
-              })
               }
               <wa-button
                 size="s"

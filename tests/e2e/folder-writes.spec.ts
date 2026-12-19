@@ -336,6 +336,11 @@ test("Remove releases: the dialog says the other author's same-named file will s
     await expect(entries(page).locator('.efs-entries-removed')).toContainText(
       /removed\W+shared\.txt/,
     );
+    // The notice is its sentence, the Restore button and nothing else. toContainText hid a stray
+    // ")" and "}" here from Nov 25 to Dec 19: give a notice an exact-text check, not only a match.
+    expect(
+      (await entries(page).locator('.efs-entries-removed').innerText()).replace(/\s+/g, ' ').trim(),
+    ).toMatch(/^You removed\W+shared\.txt\W+from here\. Restore$/);
     chain.step("Remove: a release; anvil #0's shared.txt shows through");
 
     await press(entries(page).locator('wa-button.efs-entries-restore'));
