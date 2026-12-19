@@ -558,3 +558,28 @@ test('links: an app that hands over no words for a page (another build at a play
   await press(f.getByRole('link', { name: LINKED_HTTPS }));
   await expect.poll(() => linkSaid(page)).toEqual([{ type: 'efs-pdf-link', url: LINKED_HTTPS }]);
 });
+
+test('links: malformed link annotations first on the page are skipped and the later links are still laid, with no URL.parse in the frame (as on a floor browser)', async ({
+  page,
+}) => {
+  // The browser floor (Safari 17.4, Chrome 120, Firefox 124) has no URL.parse (Chrome 126,
+  // Firefox 126, Safari 18): taken away in the sealed page only, before its script runs.
+  await page.addInitScript(() => {
+    if (self.origin === 'null') delete (URL as unknown as { parse?: unknown }).parse;
+  });
+  await frame(page, makeLinkedPdf({ malformedFirst: true }));
+  await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  const f = await pdfFrame(page);
+  expect(await f.evaluate(() => typeof (URL as unknown as { parse?: unknown }).parse)).toBe(
+    'undefined',
+  );
+  await expect
+    .poll(() => targets(f))
+    .toEqual([
+      { name: LINKED_HTTPS, tabIndex: 0 },
+      { name: 'Page 3', tabIndex: 0 },
+      { name: 'Page 4', tabIndex: 0 },
+    ]);
+  await press(f.getByRole('link', { name: LINKED_HTTPS }));
+  await expect.poll(() => linkSaid(page)).toEqual([{ type: 'efs-pdf-link', url: LINKED_HTTPS }]);
+});

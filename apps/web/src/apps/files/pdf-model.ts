@@ -79,8 +79,15 @@ export function pdfLinkAddress(data: unknown): string | undefined {
   if (!says(data, 'efs-pdf-link')) return undefined;
   const value = (data as { url?: unknown }).url;
   if (typeof value !== 'string') return undefined;
-  const url = URL.parse(value);
-  if (url?.protocol !== 'https:' || url.username !== '' || url.password !== '') return undefined;
+  // new URL() in a try, not URL.parse(): that is newer than the browser floor (Chrome 126,
+  // Firefox 126, Safari 18), and this runs in the message listener on iOS 17.
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return undefined;
   return url.href;
 }
 

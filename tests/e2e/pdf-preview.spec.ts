@@ -16,11 +16,10 @@
 //
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
-// client-preview-pdf-refused, client-preview-pdf-load-it (recorded by the lead);
-// client-preview-pdf-links is live only until the lead records it.
+// client-preview-pdf-refused, client-preview-pdf-load-it, client-preview-pdf-links (recorded by
+// the lead). A missing transcript fails the test: none of these skips.
 
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { expect, type Frame, type Page, test } from '@playwright/test';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { objectLink, preview } from './edit-support.ts';
@@ -397,10 +396,6 @@ const LINKS_CASE = 'client-preview-pdf-links';
 test('a link in a PDF on a phone: the app shows the address alone and opens it in a new tab with no opener only on Open; nothing else gets through', async ({
   page,
 }) => {
-  test.skip(
-    CHAIN_MODE === 'replay' && !existsSync(`tests/e2e/transcripts/${LINKS_CASE}.json`),
-    'not recorded yet: live only until the lead records its transcript',
-  );
   const chain = await testChain(
     LINKS_CASE,
     'The readme holds the linked PDF (pdf-fixture.ts makeLinkedPdf), declaring application/pdf; a phone opens it in the sealed viewer.',

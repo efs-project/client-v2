@@ -130,6 +130,29 @@ describe("a link's address (issue 127)", () => {
       expect(pdfLinkAddress(link(url)), url).toBeUndefined();
     }
   });
+  it('a malformed address is undefined, never a throw, and needs no URL.parse (above the floor)', () => {
+    const malformed = [
+      'https://[::1',
+      'https://example.invalid:99999/',
+      'https://%zz/',
+      'https://\u0000/',
+      'not a url at all',
+    ];
+    for (const url of malformed) {
+      expect(() => pdfLinkAddress(link(url)), url).not.toThrow();
+      expect(pdfLinkAddress(link(url)), url).toBeUndefined();
+    }
+    // As on a floor browser (Safari 17.4, Chrome 120, Firefox 124): no URL.parse at all.
+    const statics = URL as unknown as { parse?: unknown };
+    const parse = statics.parse;
+    delete statics.parse;
+    try {
+      expect(pdfLinkAddress(link('https://example.invalid/'))).toBe('https://example.invalid/');
+      for (const url of malformed) expect(pdfLinkAddress(link(url)), url).toBeUndefined();
+    } finally {
+      statics.parse = parse;
+    }
+  });
   it('takes only its own message, with a string address', () => {
     for (const url of [undefined, null, 1, ['https://example.invalid/'], { href: 'https://x/' }]) {
       expect(pdfLinkAddress(link(url))).toBeUndefined();

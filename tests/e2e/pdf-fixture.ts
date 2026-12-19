@@ -66,8 +66,13 @@ export const LINKED_REFUSED = [
  * each under a link annotation: LINKED_HTTPS; page 3 (an explicit destination); page 4 (a named
  * one, from the catalog's /Dests); then each of LINKED_REFUSED. Pages 2 to 4 say their number and
  * carry a black square. Helvetica, not embedded, as makePdf.
+ *
+ * With `malformedFirst`, page 1's first link annotations are malformed, ahead of the rest: a URI
+ * that is not a valid address (a port past 65535), a URI that is a number, and a destination
+ * that names an object that is not a page. Without it the bytes are exactly as recorded in the
+ * transcript client-preview-pdf-links.
  */
-export function makeLinkedPdf(): Uint8Array {
+export function makeLinkedPdf({ malformedFirst = false } = {}): Uint8Array {
   const PAGES = 4;
   // Objects: 1 catalog, 2 page tree, 3 font, then per page its page object and content stream,
   // then the annotations.
@@ -103,6 +108,22 @@ export function makeLinkedPdf(): Uint8Array {
       `<< /Type /Annot /Subtype /Link /Rect [68 ${y - 8} 420 ${y + 20}] /Border [0 0 0] ${line.action} >>`,
     );
   });
+  if (malformedFirst) {
+    const bad = [
+      '/A << /S /URI /URI (https://example.invalid:99999/) >>',
+      '/A << /S /URI /URI 42 >>',
+      '/Dest [3 0 R /Fit]',
+    ];
+    const ids = bad.map((action, i) => {
+      const id = firstAnnot + lines.length + i;
+      objects.set(
+        id,
+        `<< /Type /Annot /Subtype /Link /Rect [68 ${100 + i * 40} 420 ${128 + i * 40}] /Border [0 0 0] ${action} >>`,
+      );
+      return id;
+    });
+    annots.unshift(...ids);
+  }
   for (let n = 1; n <= PAGES; n++) {
     const text =
       n === 1 ? first : `0 0 0 rg 72 300 300 300 re f BT /F1 28 Tf 72 712 Td (Page ${n}) Tj ET`;
