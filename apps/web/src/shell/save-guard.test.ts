@@ -89,13 +89,14 @@ describe('the save guard (no Web Locks: no save reaches the wallet)', () => {
     });
     expect(saveMessage({ kind: 'no-cross-context' })).toBe('save.noCrossContext');
     expect(saveAction({ kind: 'no-cross-context' })).toBeUndefined();
-    const words = en['save.noCrossContext'];
-    expect(words).toContain("This browser can't coordinate saves across this site's tabs");
-    expect(words).toContain("your wallet isn't asked");
-    expect(words).toContain(
-      'open the site over https or at localhost, in a browser with Web Locks',
+    // One short line; the why behind help (PM, 2026-12-19). The SDK's own refusal
+    // (JOURNAL_NOT_EXCLUSIVE) reads the same: save-outcome.test.ts.
+    expect(en['save.noCrossContext']).toBe(
+      "Saving is off here: this page can't stop two tabs from sending the same save.",
     );
-    expect(words).not.toMatch(/nothing was sent/i);
+    expect(en['save.noCrossContextHelp']).toBe(
+      "This page isn't served over https or from localhost, so its tabs share no lock. Open the site over https, in a current browser, to save. Reading and your saves list still work here.",
+    );
   });
 
   it('a rejected Web Lock request, as the SDK throws it, is said as not sent, never "couldn\'t confirm"', () => {

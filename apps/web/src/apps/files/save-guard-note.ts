@@ -4,20 +4,32 @@
 
 import type { AppHost } from '../../shell/apps.ts';
 import { html, nothing } from '../../ui/element.ts';
+import { help } from '../../ui/help.ts';
 import type { Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 
-/** True where the SDK's journal says it can't coordinate saves across tabs: nothing is sent. */
+/**
+ * True where the SDK's journal says it can't coordinate saves across tabs: nothing is sent. The one
+ * place that decides for the reviews' Send; the SDK's JOURNAL_NOT_EXCLUSIVE answer maps to the same
+ * outcome and words (save-outcome.ts, no-cross-context), and save-guard.ts refuses the send itself.
+ */
 export function saveRefused(host: AppHost): boolean {
   return host.saving.crossContext.get() === false;
 }
 
-/** The reason, shown beside the control it disables. */
-export function guardNote(refused: boolean, t: Translator['t']) {
+/** The reason, shown beside the control it disables. `where` keeps its help's id unique. */
+export function guardNote(refused: boolean, t: Translator['t'], where: string) {
   return refused
     ? html`<wa-callout variant="warning" size="small" class="efs-save-guard">
         <span slot="icon">${appIcon('triangle-exclamation')}</span>
-        <p>${t('save.noCrossContext')}</p>
+        <p>
+          ${t('save.noCrossContext')}${help(
+            t,
+            `efs-help-save-guard-${where}`,
+            t('save.noCrossContextAbout'),
+            html`<p>${t('save.noCrossContextHelp')}</p>`,
+          )}
+        </p>
       </wa-callout>`
     : nothing;
 }

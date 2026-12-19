@@ -1,120 +1,595 @@
-// The saves session's check against the SDK's own reconcile (the vendored @efs/sdk, its memory
-// journal): no fakes between the check and the journal. A reconcile reads a save's record first
-// and writes it last; a press that writes the record in between loses that write (client issue
-// 181, sdk-v2 issues 81 and 82). Through `advance`, the press starts only after that write.
-import type { Efs, Hex } from '@efs/sdk';
-import { lockKey, memoryJournal, openJournal, type SequenceRecord } from '@efs/sdk/actions';
-import { describe, expect, it } from 'vitest';
+// The saves session, the banner's answers and the SDK's own locks, together (client issue 181,
+// sdk-v2 issues 77, 81 and 82): the vendored @efs/sdk's writer and journal view, its memory
+// journal, and the client's real createSavesSession; no fake between them. Offline: nothing here
+// reaches a chain (a plan fails at once: the endpoint is unreachable), so every answer is the
+// SDK's own from the journal, and every wallet request is counted (none may come).
+//
+// One owner per save (ADR 0006): a call that changes a save holds that save's lock for the whole
+// call, and a competing call answers BUSY at once, the save as last recorded, nothing asked or
+// written. A gate (below) holds one chosen call at one write, so each interleaving is exact.
+//
+// Two lock kinds, both with two journal handles on one store (two tabs, or a page and its
+// reload):
+// - "memoryJournal": the SDK's own localLocks. It lets two holders in at once in one case (sdk-v2
+//   issue 85: a waiter that timed out is still granted later), so a race result on it is not
+//   proof either way; every race below runs on it AND on the next kind.
+// - "Web Locks": navigator.locks' semantics (FIFO per name; ifAvailable answers at once; a
+//   waiter that times out leaves the queue), the lock the browser's journal takes.
+// None of these tests is tuned to a2b21abe's waits: each asserts what the person sees and what
+// the wallet is asked, which the SDK's fix for issue 86 (at most 300 ms of waiting per call) must
+// keep.
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { createEfs, type Hex } from '@efs/sdk';
+import {
+  type AttemptRecord,
+  createWriter,
+  type Journal,
+  lockKey,
+  memoryJournal,
+  openJournal,
+  type SequencePart,
+  type SequenceProgress,
+  type SequenceRecord,
+} from '@efs/sdk/actions';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
+import en from '../ui/messages/en.json' with { type: 'json' };
+import { discardHolder } from './discard.ts';
 import type { ReaderState } from './reader-state.ts';
+import { pressAnswer, pressOutcome, saveAction, saveMessage, saveOutcome } from './save-outcome.ts';
+import { saveLevel } from './save-row-state.ts';
 import { createSavesSession } from './saves-state.ts';
 
+const sdkDir = dirname(createRequire(import.meta.url).resolve('@efs/sdk/package.json'));
+const deployment = JSON.parse(
+  readFileSync(join(sdkDir, 'fixtures/rpc/deployment.json'), 'utf8'),
+) as unknown;
+// Nothing listens there.
+const efs = createEfs({ rpcs: ['http://127.0.0.1:9/'], deployment });
+const me = '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc' as const;
+const d = efs.deployment;
+const LOCK = lockKey({ ...d, account: me } as never);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-const deployment = {
-  chainId: 31337,
-  realmId: `0x${'aa'.repeat(32)}` as Hex,
-  ledger: `0x${'bb'.repeat(20)}` as Hex,
-};
-const account = `0x${'cc'.repeat(20)}` as const;
-const X = `0x${'0a'.repeat(32)}` as Hex;
-/** Part 2's attempt, never journaled (a crash before its write-ahead): the reconcile drops it. */
-const lost = `0x${'d1'.repeat(32)}` as Hex;
-/** Part 2 sent again by the press: its plan id is the record's only trace of that send. */
-const sent = `0x${'d2'.repeat(32)}` as Hex;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const word = (k: number) => `0x${k.toString(16).padStart(64, '0')}` as Hex;
+const json = (x: unknown) => JSON.stringify(x, (_k, v) => (typeof v === 'bigint' ? String(v) : v));
 
-const record = (part2: SequenceRecord['parts'][number]): SequenceRecord =>
-  ({
-    schema: 'efs-sdk-sequence/1',
-    sequenceId: X,
-    lock: lockKey({ ...deployment, account }),
-    ...deployment,
-    account,
-    parts: [{ actions: [], bodies: [], effects: [], committed: true, final: true }, part2],
-    state: 'IN_FLIGHT',
-    history: [{ state: 'IN_FLIGHT', at: 0 }],
-  }) as unknown as SequenceRecord;
-
-/**
- * A memory journal that holds a reconcile between its read and its write, the way a chain read or
- * a busy IndexedDB would: once the record has been read by id (a reconcile; listings read it
- * otherwise), the next attempt read waits for `release`.
- */
-function heldJournal() {
-  const journal = memoryJournal();
-  let release: () => void = () => {};
-  const held = new Promise<void>((r) => (release = r));
-  let armed = false;
-  let reading = false;
-  const get = journal.get.bind(journal);
-  const getSequence = journal.getSequence.bind(journal);
-  journal.getSequence = async (id) => {
-    if (!reading) armed = true;
-    return getSequence(id);
-  };
-  journal.get = async (planId) => {
-    if (armed && !reading) {
-      reading = true;
-      await held;
+/** Navigator.locks' semantics, one per store (shared by its handles, as tabs share an origin's). */
+function webLocks() {
+  const held = new Set<string>();
+  const queues = new Map<string, (() => void)[]>();
+  return async <T>(
+    lock: string,
+    wait: boolean | number,
+    fn: () => Promise<T>,
+  ): Promise<T | 'BUSY'> => {
+    const q = queues.get(lock) ?? [];
+    queues.set(lock, q);
+    if (held.has(lock) || q.length > 0) {
+      if (wait === false) return 'BUSY';
+      let grant = () => {};
+      const granted = new Promise<boolean>((r) => {
+        grant = () => r(true);
+      });
+      q.push(grant);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const ok = await Promise.race([
+        granted,
+        ...(wait === true
+          ? []
+          : [
+              new Promise<boolean>((r) => {
+                timer = setTimeout(() => r(false), wait);
+              }),
+            ]),
+      ]);
+      clearTimeout(timer);
+      if (!ok) {
+        const i = q.indexOf(grant);
+        if (i >= 0) {
+          q.splice(i, 1);
+          return 'BUSY';
+        }
+      }
     }
-    return get(planId);
+    held.add(lock);
+    try {
+      return await fn();
+    } finally {
+      const next = q.shift();
+      if (next) next();
+      else held.delete(lock);
+    }
   };
-  return { journal, release: () => release(), reading: () => reading };
 }
 
-async function race(throughAdvance: boolean): Promise<SequenceRecord['parts'][number] | undefined> {
-  const { journal, release, reading } = heldJournal();
-  await journal.putSequence(record({ actions: [], bodies: [], effects: [], planId: lost }));
-  const efs = { deployment } as unknown as Efs;
+/** Two handles on one store, and a third for a reload. */
+interface Store {
+  readonly inner: Journal;
+  handle(): Journal;
+}
+const stores: [string, () => Store][] = [
+  [
+    'memoryJournal (its localLocks: sdk-v2 issue 85)',
+    () => {
+      const inner = memoryJournal();
+      return { inner, handle: () => ({ ...inner }) };
+    },
+  ],
+  [
+    'Web Locks',
+    () => {
+      const inner = memoryJournal();
+      const withLock = webLocks();
+      return { inner, handle: () => ({ ...inner, withLock }) as Journal };
+    },
+  ],
+];
+
+/** A handle whose next putSequence of a save (`match`) waits until released: that call holds it. */
+function gate(journal: Journal) {
+  let match: ((r: SequenceRecord) => boolean) | undefined;
+  let reached = () => {};
+  let open: Promise<void> = Promise.resolve();
+  let release = () => {};
+  let writes = 0;
+  const put = journal.putSequence.bind(journal) as (...a: unknown[]) => Promise<unknown>;
+  const gated = {
+    ...journal,
+    async putSequence(...a: unknown[]) {
+      const r = a[0] as SequenceRecord;
+      if (match?.(r)) {
+        match = undefined;
+        reached();
+        await open;
+      }
+      writes++;
+      return put(...a);
+    },
+  } as Journal;
+  return {
+    journal: gated,
+    writes: () => writes,
+    hold(m: (r: SequenceRecord) => boolean) {
+      match = m;
+      const at = new Promise<void>((r) => {
+        reached = r;
+      });
+      open = new Promise<void>((r) => {
+        release = r;
+      });
+      return { reached: within(at), release: () => release() };
+    },
+  };
+}
+
+/** A hold the code never reaches fails the test, never hangs it. */
+function within(p: Promise<void>, ms = 3000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, no) => {
+      timer = setTimeout(() => no(new Error(`the held call was not reached in ${ms} ms`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** A wallet that counts every request (none may come) and has nothing to sign with. */
+function wallet() {
+  const w = {
+    requests: 0,
+    provider: {
+      async request(): Promise<unknown> {
+        w.requests++;
+        throw Object.assign(new Error('unavailable in this test'), { code: 4900 });
+      },
+    },
+  };
+  return w;
+}
+const writerOver = (journal: Journal, w: ReturnType<typeof wallet>) =>
+  createWriter(efs, {
+    authorizer: { kind: 'eip1193', profile: 'direct', provider: w.provider, account: me },
+    journal,
+  });
+
+let n = 0;
+/** A save of one part, as this SDK makes it (`ownership: 1`) unless `older` (an SDK before it). */
+function save(part: Partial<SequencePart> = {}, older = false): SequenceRecord {
+  const parts = [{ actions: [], bodies: [], effects: [], ...part }] as unknown as SequencePart[];
+  const st = part.planId ? 'IN_FLIGHT' : 'NOT_STARTED';
+  return {
+    schema: 'efs-sdk-sequence/1',
+    sequenceId: word(0x5a7e0000 + ++n),
+    lock: LOCK,
+    chainId: d.chainId,
+    realmId: d.realmId,
+    ledger: d.ledger,
+    account: me,
+    parts,
+    state: st,
+    ...(older ? {} : { ownership: 1 }),
+    history: [{ state: st, at: 1_766_000_000_000 }],
+  } as unknown as SequenceRecord;
+}
+
+/** An attempt of this account whose record is damaged past recovery (issue 77): in flight. */
+function damagedAttempt(planId: Hex): AttemptRecord {
+  return {
+    schema: 'efs-sdk-attempt/1',
+    planId,
+    plan: {
+      kind: 'efs.plan',
+      v: 1,
+      id: planId,
+      digest: planId,
+      chainId: d.chainId,
+      realmId: d.realmId,
+      ledger: d.ledger,
+      genesisBlockHash: d.genesisBlockHash,
+      account: me,
+      actions: [],
+      bodies: [],
+      calldata: '0x',
+    },
+    stage: 'SUBMITTED',
+    txHash: `0x${'ab'.repeat(32)}`,
+    history: [{ stage: 'SUBMITTED', at: 1 }],
+  } as unknown as AttemptRecord;
+}
+
+const scopes: ReturnType<typeof createScope>[] = [];
+afterEach(() => {
+  for (const s of scopes.splice(0)) s.dispose();
+});
+
+/**
+ * The client's saves session over one handle, as a tab runs it; `checks` counts its checks (each
+ * reads the open records first) and `reconciles` its SDK reconciles.
+ */
+function session(journal: Journal, every: { settleEveryMs?: number } = {}) {
   const reader = state<ReaderState>({ status: 'OFF' });
-  const session = createSavesSession(reader, createScope(), {
+  const scope = createScope();
+  scopes.push(scope);
+  const count = { checks: 0, reconciles: 0 };
+  const s = createSavesSession(reader, scope, {
     loadJournal: async () =>
       ({
         indexedDbJournal: () => ({
-          openSequences: () => journal.openSequences(),
+          openSequences: () => {
+            count.checks++;
+            return journal.openSequences();
+          },
           close: () => {},
         }),
       }) as never,
-    loadActions: async () => ({ openJournal: (e: Efs) => openJournal(e, { journal }) }) as never,
+    loadActions: async () =>
+      ({
+        openJournal: (e: typeof efs) => {
+          const view = openJournal(e, { journal });
+          const reconcile = view.reconcileSequence.bind(view);
+          return Object.assign(Object.create(view), view, {
+            reconcileSequence: (...a: Parameters<typeof reconcile>) => {
+              count.reconciles++;
+              return reconcile(...a);
+            },
+          });
+        },
+      }) as never,
     confirmEveryMs: 600_000,
-    settleEveryMs: 600_000,
+    settleEveryMs: every.settleEveryMs ?? 600_000,
   });
   reader.set({ status: 'PINNED', efs, pin: { kind: 'efs.pin', status: 'VERIFIED' } as never });
-  // The check's SDK reconcile has read the record, and is between that read and its write.
-  while (!reading()) await tick();
-  // The press: the writer sends part 2 again, journals the attempt and records it on the part
-  // (resume's write-ahead), and it lands.
-  const press = async () => {
-    await journal.put({
-      schema: 'efs-sdk-attempt/1',
-      planId: sent,
-      plan: { ...deployment, account } as never,
-      stage: 'COMMITTED',
-      final: true,
-    } as never);
-    const now = (await journal.getSequence(X)) as SequenceRecord;
-    await journal.putSequence({
-      ...now,
-      parts: [now.parts[0], { ...now.parts[1], planId: sent }] as SequenceRecord['parts'],
-    });
-  };
-  const pressed = throughAdvance ? session.advance(X, press) : press();
-  await tick();
-  release();
-  await pressed;
-  while ((await journal.getSequence(X))?.history.length === 1) await tick();
-  await tick();
-  return (await journal.getSequence(X))?.parts[1];
+  return { s, count };
 }
 
-describe("the check's SDK reconcile and a press on the same save", () => {
-  it("without the record, the reconcile writes last and the press's sent part is forgotten", async () => {
-    const part = await race(false);
-    expect(part?.planId).toBeUndefined();
+/** The row as the person sees it: the SDK's progress, and what the banner makes of it. */
+function seen(saves: ReturnType<typeof session>['s'], id: Hex) {
+  const listed = saves.state.get();
+  const p =
+    listed.status === 'READY'
+      ? listed.saves.find((x) => x.sequenceId.toLowerCase() === id.toLowerCase())
+      : undefined;
+  if (!p) return undefined;
+  const outcome = saveOutcome(p);
+  return {
+    progress: json(p),
+    outcome,
+    message: saveMessage(outcome),
+    action: saveAction(outcome),
+    level: saveLevel(outcome),
+  };
+}
+
+async function until(ok: () => boolean | Promise<boolean>, what: string, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await ok())) {
+    if (Date.now() > end) throw new Error(`never: ${what}`);
+    await sleep(5);
+  }
+}
+
+for (const [kind, make] of stores) {
+  describe(`one owner per save, two handles on one store: ${kind}`, () => {
+    it('a press while the check owns the save answers BUSY: the row keeps its control, nothing is forgotten, no wallet asked', async () => {
+      const store = make();
+      const a = gate(store.handle());
+      const w = wallet();
+      const tab2 = await writerOver(store.handle(), w);
+      // A plan its owner assigned with no attempt (a stop before the write-ahead): the check's
+      // reconcile writes it back as not planned. That write is held: the check owns the save.
+      const stopped = word(0x82);
+      const r = save({ planId: stopped, ownedPlanId: stopped, deadline: 1n } as never);
+      await store.inner.putSequence(r);
+      const held = a.hold((x) => x.sequenceId === r.sequenceId);
+      const { s } = session(a.journal);
+      await held.reached;
+      const before = json(await store.inner.getSequence(r.sequenceId));
+
+      // The person presses Continue, then Stop, in the other tab: BUSY at once.
+      const resumed = await tab2.resume(r.sequenceId, { settleMs: 0 });
+      const stopped2 = await tab2.abandon(r.sequenceId);
+      for (const answer of [resumed, stopped2]) {
+        expect(answer.reason?.code).toBe('BUSY');
+        // Not sent, nothing asked: the row keeps its view and its control, said as busy
+        // elsewhere, never a failure of the save and never "Save again".
+        expect(pressAnswer(answer, false)).toBe('busy');
+        const outcome = pressOutcome(answer, true);
+        expect(outcome).toEqual({ kind: 'busy', save: true });
+        expect(saveMessage(outcome)).toBe('save.busyElsewhere');
+        expect(saveAction(outcome)).not.toBe('reopen');
+      }
+      expect(json(await store.inner.getSequence(r.sequenceId)), 'nothing written').toBe(before);
+      held.release();
+      // The check's write lands (once released), and only then is the save shown again.
+      await until(
+        async () => (await store.inner.getSequence(r.sequenceId))?.state === 'NOT_STARTED',
+        'the check writes',
+      );
+      await until(() => seen(s, r.sequenceId) !== undefined, 'the check publishes');
+      // The check's write lands, and nothing of the press is lost: there was none to lose.
+      const after = await store.inner.getSequence(r.sequenceId);
+      expect(after?.state).toBe('NOT_STARTED');
+      expect(after?.parts[0]?.planId).toBeUndefined();
+      expect(w.requests, 'no wallet request').toBe(0);
+    });
+
+    it('through advance, the press waits for the check that owns the save, then goes (not BUSY)', async () => {
+      const store = make();
+      const a = gate(store.handle());
+      const w = wallet();
+      const tab = await writerOver(store.handle(), w);
+      const stopped = word(0x83);
+      const r = save({ planId: stopped, ownedPlanId: stopped, deadline: 1n } as never);
+      await store.inner.putSequence(r);
+      const held = a.hold((x) => x.sequenceId === r.sequenceId);
+      const { s } = session(a.journal);
+      await held.reached;
+      let ran = false;
+      const pressed = s.advance(r.sequenceId, async () => {
+        ran = true;
+        return tab.abandon(r.sequenceId);
+      });
+      await sleep(20);
+      expect(ran, 'the press waits for the check').toBe(false);
+      held.release();
+      const answer = await pressed;
+      expect(answer.reason?.code).not.toBe('BUSY');
+      expect(answer.state).toBe('ABANDONED');
+      expect((await store.inner.getSequence(r.sequenceId))?.state).toBe('ABANDONED');
+      expect(w.requests).toBe(0);
+    });
+
+    it('a background check that meets BUSY changes nothing the person sees, and asks no wallet', async () => {
+      const store = make();
+      const b = gate(store.handle());
+      const w = wallet();
+      const tab2 = await writerOver(b.journal, w);
+      // An older save that lost a part's link: UNRESOLVED, read with no chain.
+      const r = save({ planId: word(0x81), deadline: 1n } as never, true);
+      await store.inner.putSequence(r);
+      const { s, count } = session(store.handle());
+      await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+      const shown = seen(s, r.sequenceId);
+      expect(shown?.outcome.kind).toBe('unresolved');
+
+      // The other tab's Stop owns the save (its write is held); this tab checks meanwhile.
+      const held = b.hold((x) => x.sequenceId === r.sequenceId && x.state === 'ABANDONED');
+      const stopping = tab2.abandon(r.sequenceId);
+      await held.reached;
+      const reconciled = count.reconciles;
+      expect(await s.refresh()).toBe('read');
+      expect(count.reconciles, 'the check asked the SDK').toBe(reconciled + 1);
+      // Row text, actions and state: exactly as before. No "busy", no "Try again".
+      expect(seen(s, r.sequenceId)).toEqual(shown);
+      expect(w.requests, 'no wallet request').toBe(0);
+      held.release();
+      expect((await stopping).state).toBe('ABANDONED');
+    });
+
+    it('a reload mid-save: the new page lists the save, its check and its press answer BUSY, and nothing is sent', async () => {
+      const store = make();
+      const a = gate(store.handle());
+      const w = wallet();
+      const tab1 = await writerOver(a.journal, w);
+      const r = save({ planId: word(0x84), deadline: 1n } as never, true);
+      await store.inner.putSequence(r);
+      // Tab 1's Stop owns the save when the page reloads.
+      const held = a.hold((x) => x.sequenceId === r.sequenceId && x.state === 'ABANDONED');
+      const stopping = tab1.abandon(r.sequenceId);
+      await held.reached;
+      const reload = store.handle();
+      const { s } = session(reload);
+      await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed after the reload');
+      // Listed from the journal as recorded (the check's BUSY keeps that view).
+      expect(seen(s, r.sequenceId)?.outcome.kind).toBe('unresolved');
+      const again = await writerOver(reload, w);
+      const answer = await again.abandon(r.sequenceId);
+      expect(pressAnswer(answer, false)).toBe('busy');
+      held.release();
+      expect((await stopping).state).toBe('ABANDONED');
+      expect(await s.refresh()).toBe('read');
+      expect(seen(s, r.sequenceId), 'gone once stopped').toBeUndefined();
+      expect(w.requests).toBe(0);
+    });
+
+    it('Discard (issue 170): BUSY while another call owns the save keeps it unmarked; then it discards, with the SDK words, and the save is abandon-only', async () => {
+      const store = make();
+      const a = gate(store.handle());
+      const w = wallet();
+      const tab = await writerOver(store.handle(), w);
+      const planId = word(0x170);
+      const r = save({ planId, ownedPlanId: planId } as never);
+      await store.inner.putSequence(r);
+      await store.inner.put(damagedAttempt(planId));
+      // The check owns the save (its write held).
+      const held = a.hold((x) => x.sequenceId === r.sequenceId);
+      const { s } = session(a.journal);
+      await held.reached;
+      expect(await discardHolder(tab, planId), 'Discard stays').toBe('busy');
+      expect((await store.inner.get(planId))?.discarded).toBeUndefined();
+      held.release();
+      // Once the check ends (it publishes the save), the save is free.
+      await until(() => seen(s, r.sequenceId) !== undefined, 'the check ends');
+
+      const result = await tab.discardDamagedAttempt(planId);
+      expect(result.status).toBe('DISCARDED');
+      // The confirm shows the SDK's own words (DISCARD_WORDS, the answer's detail), verbatim.
+      expect(result.status === 'DISCARDED' && result.reason.detail).toBe(en['save.discardWords']);
+      expect(await discardHolder(tab, planId), 'already discarded: cleared').toBe('cleared');
+      // A save holding a discarded part is abandon-only: no Continue.
+      const resumed = await tab.resume(r.sequenceId, { settleMs: 0 });
+      expect(resumed.reason?.code).toBe('DISCARDED');
+      const outcome = saveOutcome(resumed);
+      expect(outcome.kind).toBe('discarded');
+      expect(saveAction(outcome)).toBe('abandon');
+      expect(saveLevel(outcome)).toBe('needs');
+      expect((await tab.abandon(r.sequenceId)).state).toBe('ABANDONED');
+      expect(w.requests).toBe(0);
+    });
+  });
+}
+
+describe('UNRESOLVED (sdk-v2 issue 81): needs review, never Continue, never sent', () => {
+  it('an older save with a lost link is listed as needing review, and no call sends it', async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver(inner, w);
+    const r = save({ planId: word(0x81), deadline: 1n } as never, true);
+    await inner.putSequence(r);
+    const { s } = session(inner);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    const shown = seen(s, r.sequenceId);
+    expect(shown?.outcome).toEqual({ kind: 'unresolved', committed: 0, total: 1 });
+    expect(shown?.message).toBe('save.unresolved');
+    expect(shown?.action, 'never Continue').toBeUndefined();
+    expect(shown?.level).toBe('needs');
+    // Pressing anything that would resume answers UNRESOLVED again, asking nothing.
+    const resumed = await writer.resume(r.sequenceId, { settleMs: 0 });
+    expect(resumed.reason?.code).toBe('UNRESOLVED');
+    expect(saveOutcome(resumed).kind).toBe('unresolved');
+    // "Check wallet activity" says when to look: the save's first recorded time.
+    expect(s.started.get().get(r.sequenceId.toLowerCase())).toBe(1_766_000_000_000);
+    // Stop is the person's exit.
+    expect((await writer.abandon(r.sequenceId)).state).toBe('ABANDONED');
+    expect(w.requests).toBe(0);
   });
 
-  it('through advance, the press goes after the reconcile and its sent part stays recorded', async () => {
-    const part = await race(true);
-    expect(part?.planId).toBe(sent);
+  it('an older save with a part still in flight reads as checking until it settles', async () => {
+    const inner = memoryJournal();
+    const planId = word(0x8100);
+    const r = save({ planId } as never, true);
+    await inner.putSequence(r);
+    // Its attempt is journaled and in flight (intact enough to be looked up): resume answers
+    // the plain in-flight progress (PR 83 review).
+    await inner.put({ ...damagedAttempt(planId), stage: 'SUBMISSION_POSSIBLE' } as never);
+    const w = wallet();
+    const writer = await writerOver(inner, w);
+    const p = await writer.resume(r.sequenceId, { settleMs: 0 });
+    expect(p.state).toBe('IN_FLIGHT');
+    expect(p.reason, 'the plain in-flight progress').toBeUndefined();
+    expect(saveOutcome(p).kind).toBe('checking');
+    expect(w.requests).toBe(0);
+  });
+});
+
+describe('JOURNAL_NOT_EXCLUSIVE (sdk-v2 issue 82): saving off with its reason, reading still works', () => {
+  it('an open save is listed with the reason, never Continue; its resume sends nothing', async () => {
+    const inner = memoryJournal();
+    const shared = { ...inner, crossContext: false } as Journal;
+    const r = save();
+    await inner.putSequence(r);
+    const { s } = session(shared);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    const shown = seen(s, r.sequenceId);
+    // One decider: the SDK's answer maps to the save guard's own outcome and words.
+    expect(shown?.outcome).toEqual({ kind: 'no-cross-context' });
+    expect(shown?.message).toBe('save.noCrossContext');
+    expect(shown?.action).toBeUndefined();
+    const w = wallet();
+    const writer = await writerOver(shared, w);
+    const resumed = await writer.resume(r.sequenceId, { settleMs: 0 });
+    expect(resumed.reason?.code).toBe('JOURNAL_NOT_EXCLUSIVE');
+    expect(saveOutcome(resumed)).toEqual({ kind: 'no-cross-context' });
+    expect((await inner.getSequence(r.sequenceId))?.history).toHaveLength(1);
+    expect(w.requests).toBe(0);
+  });
+});
+
+describe('after a BUSY answer, the next check waits for the normal timer', () => {
+  it('advance: a press answered BUSY wakes no check at once; a press a check left alone does', async () => {
+    const inner = memoryJournal();
+    const r = save({ planId: word(0x86), deadline: 1n } as never, true);
+    await inner.putSequence(r);
+    const { s, count } = session(inner);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    await sleep(20);
+
+    // A press a check left alone (not BUSY): checked again at once, when it ends.
+    let checks = count.checks;
+    await s.advance(r.sequenceId, async () => {
+      await s.refresh();
+      return { state: 'IN_FLIGHT' };
+    });
+    checks = count.checks;
+    await sleep(30);
+    expect(count.checks, 'the wake-up check ran').toBe(checks + 1);
+
+    // A press answered BUSY, with a check left alone meanwhile: nothing at once (the timer, 10
+    // minutes here, checks it).
+    await s.advance(r.sequenceId, async () => {
+      await s.refresh();
+      return { state: 'IN_FLIGHT', reason: { code: 'BUSY' } };
+    });
+    checks = count.checks;
+    await sleep(50);
+    expect(count.checks, 'no check at once after BUSY').toBe(checks);
+  });
+
+  it('with no timer armed, a BUSY press arms the normal one: one check after the interval, none before', async () => {
+    const inner = memoryJournal();
+    // Not started: nothing settles by itself, so no timer is armed after a check.
+    const r = save();
+    await inner.putSequence(r);
+    const { s, count } = session(inner, { settleEveryMs: 300 });
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    await sleep(350);
+    const idle = count.checks;
+    await sleep(350);
+    expect(count.checks, 'no timer while nothing settles').toBe(idle);
+
+    await s.advance(r.sequenceId, async () => ({
+      state: 'NOT_STARTED',
+      reason: { code: 'BUSY' },
+    }));
+    const at = count.checks;
+    await sleep(150);
+    expect(count.checks, 'none before the interval').toBe(at);
+    await sleep(300);
+    expect(count.checks, 'one on the normal timer').toBe(at + 1);
+    await tick();
   });
 });

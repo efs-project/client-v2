@@ -91,6 +91,17 @@ export interface SavesSession {
    * at each check: a save held back for an earlier one is the same save only when all of it is.
    */
   readonly contents: ReadonlySignal<ReadonlyMap<string, SaveContent>>;
+  /**
+   * A press was answered BUSY (another call owns the save): check again on the normal timer, never
+   * at once, arming it when none is; a press advancing `sequenceId` then wakes no check at its end
+   * (advance). Only a check: nothing is sent.
+   */
+  checkLater(sequenceId?: Hex): void;
+  /**
+   * When each open save was first recorded (ms since the epoch, this device's clock), by lowercase
+   * sequence id, from the journal at each check: "Check wallet activity" says when to look.
+   */
+  readonly started: ReadonlySignal<ReadonlyMap<string, number>>;
   /** What a save about to be sent sends (its parts), in the same terms. */
   contentOf(parts: readonly ContentPart[]): Promise<SaveContent>;
   /**
@@ -104,7 +115,10 @@ export interface SavesSession {
    * `sequenceId` undefined: a new save, whose id isn't known until the SDK says it (`known`, from
    * its first progress). Until then the check leaves alone every save it hadn't seen when this one
    * began: a new save's record can only appear after its start. A check that left a save alone
-   * meanwhile runs again when `work` ends, however it ends. Only a check: nothing is sent.
+   * meanwhile runs again when `work` ends, however it ends. Only a check: nothing is sent. When
+   * `work` (or a check meanwhile) was answered BUSY (sdk-v2 issues 81, 82: another call owns the
+   * save), that check waits for the normal timer instead, which is armed if none is: an owner
+   * elsewhere is still at work, and checking again at once would only meet it again.
    */
   advance<T>(
     sequenceId: Hex | undefined,
@@ -192,7 +206,15 @@ interface Advance {
   before?: ReadonlySet<string> | undefined;
   /** A check left one of its saves alone. */
   skipped: boolean;
+  /** The press, or a check meanwhile, was answered BUSY for one of its saves. */
+  busy: boolean;
 }
+
+/** An SDK answer of BUSY (sdk-v2 issues 81, 82): another call owns the save; nothing was changed. */
+export const isBusy = (x: unknown): boolean =>
+  typeof x === 'object' &&
+  x !== null &&
+  (x as { reason?: { code?: unknown } }).reason?.code === 'BUSY';
 
 /** Settled by the ledger alone, no wallet: a part in flight, or a save waiting to be final. */
 const settlesByItself = (p: SequenceProgress): boolean =>
@@ -268,6 +290,19 @@ export function createSavesSession(
     const now = contents.get();
     const same = now.size === next.size && [...next].every(([id, k]) => now.get(id) === k);
     if (!same) contents.set(next);
+  };
+  const startedAt = state<ReadonlyMap<string, number>>(new Map());
+  /** Each record's first recorded time (its history's first entry), when it has one. */
+  const setStarted = (records: readonly unknown[]): void => {
+    const next = new Map<string, number>();
+    for (const r of records as { sequenceId?: unknown; history?: unknown }[]) {
+      const at = Array.isArray(r?.history) ? (r.history[0] as { at?: unknown })?.at : undefined;
+      if (typeof r?.sequenceId === 'string' && typeof at === 'number' && Number.isFinite(at))
+        next.set(r.sequenceId.toLowerCase(), at);
+    }
+    const now = startedAt.get();
+    if (now.size !== next.size || [...next].some(([id, at]) => now.get(id) !== at))
+      startedAt.set(next);
   };
   const elsewhere = state<readonly DriveSaves[]>([]);
   const setElsewhere = (next: readonly DriveSaves[]): void => {
@@ -354,14 +389,19 @@ export function createSavesSession(
   /** The open saves as last scheduled, and how many checks in a row found them unchanged. */
   let scheduledAs = '';
   let unchanged = 0;
+  /** A call answered BUSY since the last check: the next one comes on the normal timer. */
+  let busySince = false;
   const schedule = (efs: Efs): void => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    const base = open.some((p) => p.state === 'IN_FLIGHT')
-      ? settleEveryMs
-      : open.some((p) => p.state === 'COMPLETE' && !p.final)
-        ? confirmEveryMs
-        : undefined;
+    const busy = busySince;
+    busySince = false;
+    const base =
+      open.some((p) => p.state === 'IN_FLIGHT') || busy
+        ? settleEveryMs
+        : open.some((p) => p.state === 'COMPLETE' && !p.final)
+          ? confirmEveryMs
+          : undefined;
     const seen = open
       .map((p) => `${p.sequenceId}:${p.state}:${p.final}:${p.committed}/${p.total}`)
       .join('|');
@@ -383,6 +423,15 @@ export function createSavesSession(
   scope.defer(() => {
     if (timer !== undefined) clearTimeout(timer);
   });
+  /** After a BUSY answer: the normal timer, armed only when none is (never a check at once). */
+  const armLater = (efs: Efs): void => {
+    busySince = true;
+    if (timer !== undefined) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!scope.signal.aborted && active === efs) check(efs);
+    }, settleEveryMs);
+  };
 
   /**
    * The open list after a check that started at generation `since`: what the listing found, except
@@ -432,6 +481,11 @@ export function createSavesSession(
         for (const p of listed) seenIds.add(p.sequenceId.toLowerCase());
         // What each open save sends, from the same records: no chain reads.
         const read = await readContents(all, actions);
+        setStarted(all);
+        // Shown before this check: a save another call owns (BUSY) keeps it, as if left alone.
+        const before = new Map(open.map((p) => [p.sequenceId.toLowerCase(), p]));
+        /** Saves whose reconcile answered BUSY this check: they keep their last view. */
+        const busy = new Set<string>();
         // Aborted with this run: a superseded session (new endpoints, another network) stops
         // reading the chain at once, rather than finishing against the old one. Abort stops its
         // reads, not a journal write already under way: so each reconcile stays in `reconciling`
@@ -439,7 +493,16 @@ export function createSavesSession(
         // advancing is never reconciled here: its write could land after the press moved it.
         const reconcile = (id: Hex): Promise<SequenceProgress> => {
           const key = id.toLowerCase();
-          const call = view.reconcileSequence(id, { signal: mine.signal });
+          const call = view.reconcileSequence(id, { signal: mine.signal }).then((p) => {
+            // BUSY (sdk-v2 issues 81, 82): another call owns the save, normally a press here or
+            // in another tab. Quiet: nothing new is shown, and it is checked on the next tick.
+            if (isBusy(p)) {
+              busy.add(key);
+              busySince = true;
+              for (const a of advances) if (a.ids.has(key)) a.busy = true;
+            }
+            return p;
+          });
           const done = call.then(
             () => {},
             () => {},
@@ -454,10 +517,17 @@ export function createSavesSession(
         // known progress; it never hides the others.
         const settle = (p: SequenceProgress) =>
           settleSaves && settlesByItself(p) && !held(p.sequenceId)
-            ? reconcile(p.sequenceId).catch((error) => {
-                if (!mine.signal.aborted) console.warn('save not settled yet', p.sequenceId, error);
-                return p;
-              })
+            ? reconcile(p.sequenceId).then(
+                (got) =>
+                  busy.has(got.sequenceId.toLowerCase())
+                    ? (before.get(got.sequenceId.toLowerCase()) ?? p)
+                    : got,
+                (error) => {
+                  if (!mine.signal.aborted)
+                    console.warn('save not settled yet', p.sequenceId, error);
+                  return p;
+                },
+              )
             : Promise.resolve(p);
         const settled = await Promise.all(listed.map(settle));
         // A watched save no longer listed finished (or was abandoned) since the last look.
@@ -476,13 +546,17 @@ export function createSavesSession(
             ),
         );
         if (mine.signal.aborted) return;
+        // A watched save another call owns keeps its last view too, like one left alone.
+        const owned = unlisted.filter((id) => busy.has(id.toLowerCase()));
         for (const p of [...settled, ...gone]) {
-          if (!p || needsAttention(p)) continue;
+          if (!p || needsAttention(p) || busy.has(p.sequenceId.toLowerCase())) continue;
           if (p.state === 'COMPLETE' && watched.has(p.sequenceId)) finals.set(p.sequenceId, p);
           else forget(p.sequenceId);
         }
         // Left alone while a press advances it: shown as it last was, until that press ends.
-        const kept = open.filter((p) => left.includes(p.sequenceId));
+        const kept = open.filter(
+          (p) => left.includes(p.sequenceId) || owned.includes(p.sequenceId),
+        );
         open = merge([...settled.filter(needsAttention), ...kept], since);
         if (mine.signal.aborted) return;
         setContents(read);
@@ -612,6 +686,12 @@ export function createSavesSession(
     unconfirmed,
     elsewhere,
     contents,
+    started: startedAt,
+    checkLater(sequenceId) {
+      const id = sequenceId?.toLowerCase();
+      if (id) for (const a of advances) if (a.ids.has(id)) a.busy = true;
+      if (active) armLater(active);
+    },
     async contentOf(parts) {
       const { actionsHash } = await loadActions();
       return saveContent(parts, actionsHash);
@@ -649,6 +729,7 @@ export function createSavesSession(
       const claim: Advance = {
         ids: new Set(sequenceId ? [sequenceId.toLowerCase()] : []),
         skipped: false,
+        busy: false,
       };
       if (!sequenceId) claim.before = new Set(seenIds);
       advances.add(claim);
@@ -658,17 +739,23 @@ export function createSavesSession(
         // journal held open, which holds this press's own journal access the same way.
         const id = sequenceId?.toLowerCase();
         while (id !== undefined && reconciling.has(id)) await reconciling.get(id);
-        return await work((known) => {
+        const result = await work((known) => {
           claim.ids.add(known.toLowerCase());
           seenIds.add(known.toLowerCase());
           claim.before = undefined;
         });
+        if (isBusy(result)) claim.busy = true;
+        return result;
       } finally {
         advances.delete(claim);
-        // A check left this save alone meanwhile: check again now, whatever timer is armed (or
-        // none, for a save shown as waiting for the person). Never a resume.
         const efs = active;
-        if (claim.skipped && efs) {
+        if (claim.busy) {
+          // Another call owns the save: the normal timer checks it again (armed if none is),
+          // never at once, which would only meet that owner again.
+          if (efs) armLater(efs);
+        } else if (claim.skipped && efs) {
+          // A check left this save alone meanwhile: check again now, whatever timer is armed (or
+          // none, for a save shown as waiting for the person). Never a resume.
           setTimeout(() => {
             if (!scope.signal.aborted && active === efs) check(efs);
           }, 0);

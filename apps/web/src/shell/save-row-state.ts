@@ -65,6 +65,9 @@ export function saveLevel(o: SaveOutcome): SaveLevel {
     case 'nothing-new':
     case 'resplit':
     case 'damaged':
+    // Needs the person's review (UNRESOLVED), or abandon-only (DISCARDED): never settles alone.
+    case 'unresolved':
+    case 'discarded':
     // Waits for an earlier save, and never goes by itself: the person sends it again.
     case 'nonce-held':
       return 'needs';

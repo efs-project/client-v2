@@ -16,12 +16,14 @@ import { markEach } from '../platform/marks.ts';
 import { onLocalChain } from '../platform/settings/model.ts';
 import { state } from '../state/signals.ts';
 import { EfsElement, html, live, nothing, repeat } from '../ui/element.ts';
+import { help, helpFace } from '../ui/help.ts';
 import type { MessageId, Translator } from '../ui/i18n.ts';
 import { appIcon } from '../ui/icons.ts';
 import { pressedOnce } from '../ui/press-once.ts';
 import { tRich } from '../ui/rich.ts';
 import { txHashLine } from '../ui/tx-hash.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
+import { DISCARD_IDLE, discardConfirm, discardHolder } from './discard.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
@@ -34,6 +36,7 @@ import {
   goesByItself,
   holderRow,
   isFault,
+  pressAnswer,
   SAVED_STAYS_MS,
   type SaveAction,
   saveAction,
@@ -148,6 +151,10 @@ export function describeSave(
 
 type RowNotice =
   | { readonly kind: 'confirm-abandon' }
+  /** UNRESOLVED, with the person's edit kept: "Stop this save and save your change again?" */
+  | { readonly kind: 'confirm-stop-again' }
+  /** A damaged earlier record holds this save's nonce: the SDK's words, then Discard (issue 170). */
+  | { readonly kind: 'confirm-discard' }
   /** "Review changes" would replace a different unsaved edit of the same file. */
   | { readonly kind: 'confirm-replace' }
   | { readonly kind: 'other-account' }
@@ -163,6 +170,7 @@ const PRIMARY: Partial<Record<SaveAction, MessageId>> = {
   retry: 'saves.retry',
   reopen: 'saves.reopen',
   'send-anyway': 'saves.sendAnyway',
+  discard: 'saves.discard',
 };
 
 export class EfsSavesBanner extends EfsElement {
@@ -208,6 +216,13 @@ export class EfsSavesBanner extends EfsElement {
    * never offered again, and Stop reads Discard (PM, 2026-11-27).
    */
   #damaged = state<ReadonlySet<string>>(new Set());
+  /**
+   * Damaged earlier records this tab discarded (their planIds, lowercase): a save they held is
+   * offered again (client issue 170). The SDK decides at the next send.
+   */
+  #cleared = state<ReadonlySet<string>>(new Set());
+  /** The running press asked the wallet (a wallet-request event): a BUSY after it may have sent. */
+  #asked = false;
   /** The save whose Stop or Discard the SDK refused while a part was in flight: checked first. */
   #checkingChain = state<string | undefined>(undefined);
   /** Rows whose text the person opened in full ("Show all"), by lowercase id. */
@@ -452,6 +467,7 @@ export class EfsSavesBanner extends EfsElement {
   async #act(
     p: SequenceProgress,
     call: (writer: EfsWriter, id: Hex) => Promise<SequenceProgress>,
+    check = false,
   ): Promise<SequenceProgress | undefined> {
     if (this.#busy.get() !== undefined) return undefined;
     const ready = this.writer.availability.get();
@@ -466,6 +482,7 @@ export class EfsSavesBanner extends EfsElement {
     }
     this.#notice(p.sequenceId, undefined);
     this.#busy.set(p.sequenceId);
+    this.#asked = false;
     // This tab is advancing the save from here: the saves session's check leaves it alone, and
     // the call waits for a check of it already under way (client issue 181).
     return this.saves.advance(p.sequenceId, async () => {
@@ -473,6 +490,22 @@ export class EfsSavesBanner extends EfsElement {
         const writer = await this.writer.writer();
         if (!writer) return undefined;
         const next = await call(writer, p.sequenceId);
+        // BUSY (sdk-v2 issues 81, 82): another call owns this save. Checked again on the normal
+        // timer, never at once (advance arms it).
+        const answer = pressAnswer(next, this.#asked);
+        if (answer === 'busy') {
+          // Nothing was asked or changed: the row keeps its view and its control. A follow-up
+          // check (`check`) says nothing, as a background check doesn't.
+          if (!check) this.#notice(p.sequenceId, { kind: 'message', id: 'save.busyElsewhere' });
+          return next;
+        }
+        if (answer === 'sent-checking') {
+          // What this call sent is journaled; a check settles it. Shown as sent and being
+          // checked, never sent again.
+          if (next.state === 'IN_FLIGHT') this.saves.track(next);
+          else this.#notice(p.sequenceId, { kind: 'message', id: 'save.checking' });
+          return next;
+        }
         this.saves.track(next);
         return next;
       } catch (error) {
@@ -524,7 +557,8 @@ export class EfsSavesBanner extends EfsElement {
     if (!after || after.state === 'ABANDONED' || after.reason?.code !== 'IN_FLIGHT') return;
     this.#checkingChain.set(p.sequenceId.toLowerCase());
     try {
-      await this.#act(p, (writer, id) => writer.reconcileSequence(id));
+      // A check: BUSY leaves it to the normal timer, never fired again at once.
+      await this.#act(p, (writer, id) => writer.reconcileSequence(id), true);
     } finally {
       this.#checkingChain.set(undefined);
     }
@@ -541,6 +575,7 @@ export class EfsSavesBanner extends EfsElement {
         batch: this.batch ?? 'auto',
         ...(passHold ? { passHold } : {}),
         onProgress: (now, event) => {
+          if (event.kind === 'wallet-request') this.#asked = true;
           if (event.kind === 'wallet-answer') {
             this.#answered.set(answerCopy(event.reason));
             return;
@@ -553,6 +588,42 @@ export class EfsSavesBanner extends EfsElement {
         },
       });
     });
+  }
+
+  /**
+   * Discard, pressed after the SDK's words (client issue 170): the damaged earlier record holding
+   * `p`'s nonce. Never sends. BUSY keeps Discard (said once); once discarded, `p` is offered again.
+   */
+  async #discard(p: SequenceProgress, planId: Hex): Promise<void> {
+    if (this.#busy.get() !== undefined) return;
+    const ready = this.writer.availability.get();
+    if (ready.status !== 'READY') {
+      this.dispatchEvent(new CustomEvent(REQUEST_WALLET_EVENT, { bubbles: true, composed: true }));
+      return;
+    }
+    if (ready.account.toLowerCase() !== p.account.toLowerCase()) {
+      this.#notice(p.sequenceId, { kind: 'other-account' });
+      return;
+    }
+    this.#busy.set(p.sequenceId);
+    try {
+      const answer = await this.saves.advance(p.sequenceId, async () => {
+        const writer = await this.writer.writer();
+        return writer ? discardHolder(writer, planId) : undefined;
+      });
+      if (answer === 'busy') {
+        this.saves.checkLater(p.sequenceId);
+        this.#notice(p.sequenceId, { kind: 'message', id: 'save.busyElsewhere' });
+      } else if (answer === 'cleared') {
+        this.#cleared.set(new Set([...this.#cleared.get(), planId.toLowerCase()]));
+        this.#notice(p.sequenceId, undefined);
+      }
+    } catch (error) {
+      console.error(error);
+      this.#notice(p.sequenceId, { kind: 'message', id: 'save.unconfirmed' });
+    } finally {
+      this.#busy.set(undefined);
+    }
   }
 
   /**
@@ -597,11 +668,17 @@ export class EfsSavesBanner extends EfsElement {
           ? 'efs-save-reopen'
           : action === 'send-anyway'
             ? 'efs-save-continue efs-save-send-anyway'
-            : 'efs-save-continue'
+            : action === 'discard'
+              ? 'efs-save-discard'
+              : 'efs-save-continue'
       }
       ?loading=${this.#busy.get() === p.sequenceId}
       .disabled=${live(this.#busy.get() !== undefined)}
       @click=${(e: Event) => {
+        if (action === 'discard') {
+          this.#notice(p.sequenceId, { kind: 'confirm-discard' });
+          return;
+        }
         if (action === 'reopen') void this.#reopen(p);
         else this.#resume(p, action === 'send-anyway' ? passHold : undefined);
         // Busy with this save means the press started it (#act claims before it awaits).
@@ -611,9 +688,58 @@ export class EfsSavesBanner extends EfsElement {
     >`;
   }
 
+  /** The explanation behind a help button, for the rows that need one (quiet UI). */
+  #about(p: SequenceProgress, kind: string, t: Translator['t']) {
+    const id = p.sequenceId.toLowerCase();
+    if (kind === 'unresolved')
+      return help(
+        t,
+        `efs-help-unresolved-${id}`,
+        t('save.unresolvedAbout'),
+        html`<p>${t('save.unresolvedHelp')}</p>`,
+      );
+    if (kind === 'no-cross-context')
+      return help(
+        t,
+        `efs-help-no-cross-${id}`,
+        t('save.noCrossContextAbout'),
+        html`<p>${t('save.noCrossContextHelp')}</p>`,
+      );
+    return nothing;
+  }
+
+  /** "Check wallet activity": where to look, and from when (the save's first recorded time). */
+  #checkWallet(p: SequenceProgress, t: Translator['t']) {
+    const at = this.saves.started.get().get(p.sequenceId.toLowerCase());
+    const account = shortAccount(p.account);
+    const words =
+      at === undefined
+        ? t('save.checkWalletHowNoTime', { account })
+        : t('save.checkWalletHow', {
+            account,
+            started: new Intl.DateTimeFormat(this.translator.locale, {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }).format(at),
+          });
+    return helpFace(
+      `efs-check-wallet-${p.sequenceId.toLowerCase()}`,
+      t('saves.checkWallet'),
+      html`<p>${words}</p>`,
+      'top',
+    );
+  }
+
   #row(p: SequenceProgress, t: Translator['t']) {
     const later = this.saves.later.get();
-    const outcome = shownOutcome(p, later);
+    const shown = shownOutcome(p, later);
+    // A damaged holder this tab discarded: the save may go again (the SDK decides at the send).
+    const outcome =
+      shown.kind === 'nonce-held' &&
+      shown.lost &&
+      this.#cleared.get().has(shown.holder.planId.toLowerCase())
+        ? { ...shown, cleared: true as const }
+        : shown;
     // A save that now needs more approvals than its review said asks first (RESPLIT).
     const asking = outcome.kind === 'resplit' && !outcome.later;
     // Held back by an earlier save of the same publication: the same save again waits; another
@@ -667,7 +793,16 @@ export class EfsSavesBanner extends EfsElement {
       ? t('save.damaged')
       : standing
         ? t(heldMessage(standing, local))
-        : describeSave(p, this.network, this.translator, later);
+        : outcome !== shown
+          ? t(
+              saveMessage(outcome),
+              saveValues(outcome, shortAccount, String, this.translator.locale),
+            )
+          : describeSave(p, this.network, this.translator, later);
+    // UNRESOLVED (sdk-v2 issue 81): the fee line on every such row, before any press; "Stop and
+    // save again" only with the person's edit kept here, else the usual Stop.
+    const unresolved = outcome.kind === 'unresolved';
+    const againDraft = unresolved && this.saves.draftOf(p.sequenceId) !== undefined;
     const approving = this.#busy.get() === p.sequenceId ? this.#approving.get() : undefined;
     const answered = this.#busy.get() === p.sequenceId ? this.#answered.get() : undefined;
     // Nothing is in flight in these states, so stopping is allowed (the SDK refuses otherwise).
@@ -704,7 +839,11 @@ export class EfsSavesBanner extends EfsElement {
       >
       <div class="efs-save-row">
         <div class="efs-save-text" ?data-open=${open}>
-          <p class="efs-save-message"><span id=${`efs-save-${p.sequenceId}`}>${message}</span>${
+          <p class="efs-save-message"><span id=${`efs-save-${p.sequenceId}`}>${message}</span>${this.#about(
+            p,
+            outcome.kind,
+            t,
+          )}${
             holder
               ? html` <button
                   type="button"
@@ -738,7 +877,8 @@ export class EfsSavesBanner extends EfsElement {
         <div class="efs-save-actions">
           ${this.#primary(
             p,
-            action,
+            // Discard's confirm stands in for it while open, as Stop's does.
+            notice?.kind === 'confirm-discard' ? undefined : action,
             t,
             asking,
             outcome.kind === 'nonce-held' ? outcome.holder.planId : undefined,
@@ -756,7 +896,19 @@ export class EfsSavesBanner extends EfsElement {
               : nothing
           }
           ${
-            canStop && notice?.kind !== 'confirm-abandon'
+            againDraft && notice?.kind !== 'confirm-stop-again'
+              ? html`<wa-button
+                  size="s"
+                  appearance="outlined"
+                  class="efs-save-stop-again"
+                  ?disabled=${this.#busy.get() !== undefined}
+                  @click=${() => this.#notice(p.sequenceId, { kind: 'confirm-stop-again' })}
+                  >${t('saves.stopSaveAgain')}</wa-button
+                >`
+              : nothing
+          }
+          ${
+            canStop && !againDraft && notice?.kind !== 'confirm-abandon'
               ? html`<wa-button
                   size="s"
                   appearance="outlined"
@@ -780,6 +932,15 @@ export class EfsSavesBanner extends EfsElement {
           }
         </div>
       </div>
+      ${
+        // Under the row, never clamped with its text: seen before any press (PM, 2026-12-19).
+        unresolved
+          ? html`<div class="wa-cluster wa-gap-xs efs-save-review-ask">
+              <p class="efs-save-second-fee">${t('save.secondFee')}</p>
+              ${this.#checkWallet(p, t)}
+            </div>`
+          : nothing
+      }
       ${
         this.#checkingChain.get() === p.sequenceId.toLowerCase()
           ? html`<p role="status" class="efs-save-checking-chain">${t('save.checkingChain')}</p>`
@@ -810,8 +971,34 @@ export class EfsSavesBanner extends EfsElement {
                 >
               </div>
             </div>`
-          : notice?.kind === 'confirm-replace'
+          : notice?.kind === 'confirm-stop-again'
             ? html`<div class="wa-stack wa-gap-xs efs-save-confirm">
+                <p>${t('saves.stopSaveAgainConfirm')}</p>
+                <div class="wa-cluster wa-gap-xs">
+                  <wa-button
+                    size="s"
+                    variant="danger"
+                    class="efs-save-stop-again-yes"
+                    ?loading=${this.#busy.get() === p.sequenceId}
+                    @click=${() => void this.#reopen(p)}
+                    >${t('saves.stopSaveAgain')}</wa-button
+                  >
+                  <wa-button size="s" appearance="outlined" @click=${() => this.#notice(p.sequenceId, undefined)}
+                    >${t('saves.abandonNo')}</wa-button
+                  >
+                </div>
+              </div>`
+            : notice?.kind === 'confirm-discard' && outcome.kind === 'nonce-held'
+              ? discardConfirm(
+                  t,
+                  { ...DISCARD_IDLE, asking: true, working: this.#busy.get() === p.sequenceId },
+                  {
+                    keep: () => this.#notice(p.sequenceId, undefined),
+                    discard: () => void this.#discard(p, outcome.holder.planId),
+                  },
+                )
+              : notice?.kind === 'confirm-replace'
+                ? html`<div class="wa-stack wa-gap-xs efs-save-confirm">
                 <p>${t('saves.replaceConfirm')}</p>
                 <div class="wa-cluster wa-gap-xs">
                   <wa-button
@@ -831,13 +1018,13 @@ export class EfsSavesBanner extends EfsElement {
                   >
                 </div>
               </div>`
-            : notice?.kind === 'other-account'
-              ? html`<p role="alert">
+                : notice?.kind === 'other-account'
+                  ? html`<p role="alert">
                 ${t('saves.otherAccount', { account: shortAccount(p.account) })}
               </p>`
-              : notice?.kind === 'message'
-                ? html`<p role="alert">${t(notice.id, notice.values)}</p>`
-                : nothing
+                  : notice?.kind === 'message'
+                    ? html`<p role="alert">${t(notice.id, notice.values)}</p>`
+                    : nothing
       }
     </wa-toast-item>`;
   }

@@ -11,6 +11,8 @@ import {
   isFault,
   nonceShown,
   OWN_STOP_CODES,
+  pressAnswer,
+  pressOutcome,
   SAVE_MESSAGE,
   saveAction,
   saveMessage,
@@ -952,6 +954,178 @@ describe('the double-send hold (NONCE_IN_FLIGHT)', () => {
       'save.txCopy',
       'save.txCopied',
       'save.txCopyFailed',
+    ])
+      expect(en).toHaveProperty(id);
+  });
+});
+
+// The answers new with sdk-v2 a2b21abe (issues 77, 81, 82; client-answers.md), each in its place.
+describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED, RECORD_DAMAGED', () => {
+  it('each new code has words of its own, never the generic stop', () => {
+    for (const code of ['UNRESOLVED', 'JOURNAL_NOT_EXCLUSIVE', 'DISCARDED', 'RECORD_DAMAGED']) {
+      expect(OWN_STOP_CODES).toContain(code);
+      expect(Object.keys(GENERIC_STOP_CODES)).not.toContain(code);
+    }
+  });
+
+  it('BUSY on a press: being worked on elsewhere, the same control again; after this call sent: checking', () => {
+    const busy = { code: 'BUSY', retry: 'transient' } as never;
+    for (const state of ['NOT_STARTED', 'PARTIAL', 'IN_FLIGHT'] as const) {
+      const answer = p({ state, committed: state === 'PARTIAL' ? 1 : 0, total: 2, reason: busy });
+      // Nothing asked: keep the row, say it is busy elsewhere.
+      expect(pressAnswer(answer, false)).toBe('busy');
+      const pressed = pressOutcome(answer, true);
+      expect(pressed).toEqual({ kind: 'busy', save: true });
+      expect(saveMessage(pressed)).toBe('save.busyElsewhere');
+      // Never a failure of the save, never "Save again" (reopen).
+      expect(saveAction(pressed)).toBe('retry');
+      // This call sent before the BUSY: shown as sent and being checked, never resent.
+      expect(pressAnswer(answer, true)).toBe('sent-checking');
+    }
+    // A first send meeting the account's lock: the existing words.
+    expect(saveMessage(pressOutcome(p({ reason: busy }), false))).toBe('save.busy');
+    // Not BUSY: shown as usual.
+    expect(pressAnswer(p({ state: 'COMPLETE', committed: 1 }), true)).toBe('progress');
+    expect(en['save.busyElsewhere']).toBe(
+      'This save is being worked on elsewhere. Try again in a moment.',
+    );
+  });
+
+  it('UNRESOLVED: needs review (never checking, never Continue), in flight or stopped', () => {
+    const unresolved = { code: 'UNRESOLVED', retry: 'after-review' } as never;
+    for (const [state, committed] of [
+      ['IN_FLIGHT', 0],
+      ['NOT_STARTED', 0],
+      ['PARTIAL', 1],
+      ['IN_FLIGHT', 1],
+    ] as const) {
+      const o = saveOutcome(p({ state, committed, total: 2, reason: unresolved }));
+      expect(o).toEqual({ kind: 'unresolved', committed, total: 2 });
+      expect(saveMessage(o)).toBe(committed > 0 ? 'save.unresolvedPart' : 'save.unresolved');
+      expect(saveAction(o)).toBeUndefined();
+      expect(saveLevel(o)).toBe('needs');
+      expect(saveValues(o, String, String, 'en')).toEqual({ committed, total: 2 });
+    }
+    // An older save still in flight answers the plain in-flight progress: checking.
+    expect(saveOutcome(p({ state: 'IN_FLIGHT' })).kind).toBe('checking');
+    expect(en['save.unresolved']).toBe(
+      'Needs your review: part of this save may already be on the network.',
+    );
+    expect(en['save.secondFee']).toBe(
+      'Saving this again costs a second fee if that part was already saved.',
+    );
+    expect(en['saves.stopSaveAgain']).toBe('Stop and save again');
+    expect(en['saves.checkWallet']).toBe('Check wallet activity');
+    expect(en['save.checkWalletHow']).toContain('sent around {$started}');
+    expect(en['save.checkWalletHowNoTime']).not.toContain('{$started}');
+  });
+
+  it('JOURNAL_NOT_EXCLUSIVE: the save guard own outcome and words (one place decides)', () => {
+    const refused = { code: 'JOURNAL_NOT_EXCLUSIVE', retry: 'never' } as never;
+    for (const state of ['NOT_STARTED', 'PARTIAL'] as const) {
+      const o = saveOutcome(
+        p({ state, committed: state === 'PARTIAL' ? 1 : 0, total: 2, reason: refused }),
+      );
+      expect(o).toEqual({ kind: 'no-cross-context' });
+      expect(saveMessage(o)).toBe('save.noCrossContext');
+      expect(saveAction(o)).toBeUndefined();
+    }
+  });
+
+  it('DISCARDED: abandon-only, in flight or stopped', () => {
+    const discarded = { code: 'DISCARDED', retry: 'never' } as never;
+    for (const [state, committed] of [
+      ['IN_FLIGHT', 0],
+      ['PARTIAL', 1],
+    ] as const) {
+      const o = saveOutcome(p({ state, committed, total: 2, reason: discarded }));
+      expect(o).toEqual({ kind: 'discarded', committed, total: 2 });
+      expect(saveMessage(o)).toBe(committed > 0 ? 'save.discardedPart' : 'save.discarded');
+      expect(saveAction(o)).toBe('abandon');
+      expect(saveLevel(o)).toBe('needs');
+    }
+  });
+
+  it('RECORD_DAMAGED on a save is said as damaged, as the thrown fault is', () => {
+    const o = saveOutcome(
+      p({
+        state: 'PARTIAL',
+        committed: 1,
+        total: 2,
+        reason: { code: 'RECORD_DAMAGED', retry: 'never' } as never,
+      }),
+    );
+    expect(o).toEqual({ kind: 'damaged' });
+  });
+
+  it('a damaged earlier record holding the nonce (issue 170): Discard, never Send anyway; once discarded, the same save again', () => {
+    const planId = `0x${'aa'.repeat(32)}` as const;
+    const lost = {
+      code: 'NONCE_IN_FLIGHT',
+      retry: 'after-review',
+      nonceHolder: {
+        planId,
+        stage: 'SUBMITTED',
+        why: 'unchecked',
+        damaged: true,
+        unanswered: true,
+      },
+    } as never;
+    const o = saveOutcome(p({ reason: lost }));
+    expect(o).toMatchObject({ kind: 'nonce-held', lost: true });
+    expect(saveMessage(o)).toBe('save.nonceDamaged');
+    expect(saveAction(o)).toBe('discard');
+    expect(nonceShown(o, []).passHold, 'never Send anyway').toBeUndefined();
+    const part = saveOutcome(p({ state: 'PARTIAL', committed: 1, total: 2, reason: lost }));
+    expect(saveMessage(part)).toBe('save.nonceDamagedPart');
+    expect(saveValues(part, String, String, 'en')).toEqual({ committed: 1, total: 2 });
+    // Discarded here: the person's press sends it again (the SDK decides at that send).
+    if (o.kind !== 'nonce-held' || part.kind !== 'nonce-held') throw new Error('nonce-held');
+    expect(saveMessage({ ...o, cleared: true })).toBe('save.nonceDiscarded');
+    expect(saveAction({ ...o, cleared: true })).toBe('retry');
+    expect(saveMessage({ ...part, cleared: true })).toBe('save.nonceDiscardedPart');
+    expect(saveAction({ ...part, cleared: true })).toBe('continue');
+    // A recovered record (after-reconcile) holds only its own nonce: no Discard, waits as usual.
+    const recovered = saveOutcome(
+      p({
+        reason: {
+          code: 'NONCE_IN_FLIGHT',
+          retry: 'after-reconcile',
+          nonceHolder: { planId, stage: 'SUBMITTED', nonce: 7n, why: 'unchecked', damaged: true },
+        } as never,
+      }),
+    );
+    expect(recovered).not.toHaveProperty('lost');
+    expect(saveMessage(recovered)).toBe('save.nonceUnchecked');
+    expect(saveAction(recovered)).toBe('retry');
+    expect(en['save.nonceDamaged']).toBe(
+      "An earlier save from this account has a damaged record here, so this save can't be sent. Discard that record to go on.",
+    );
+  });
+
+  it('every new word is in the catalog', () => {
+    for (const id of [
+      'save.busyElsewhere',
+      'save.unresolved',
+      'save.unresolvedPart',
+      'save.unresolvedAbout',
+      'save.unresolvedHelp',
+      'save.secondFee',
+      'save.checkWalletHow',
+      'save.checkWalletHowNoTime',
+      'save.noCrossContext',
+      'save.noCrossContextAbout',
+      'save.noCrossContextHelp',
+      'save.nonceDamaged',
+      'save.nonceDamagedPart',
+      'save.nonceDiscarded',
+      'save.nonceDiscardedPart',
+      'save.discardWords',
+      'save.discarded',
+      'save.discardedPart',
+      'saves.checkWallet',
+      'saves.stopSaveAgain',
+      'saves.stopSaveAgainConfirm',
     ])
       expect(en).toHaveProperty(id);
   });

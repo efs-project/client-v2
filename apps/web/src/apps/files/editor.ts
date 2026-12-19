@@ -34,6 +34,12 @@ import { markEach } from '../../platform/marks.ts';
 import { onLocalChain } from '../../platform/settings/model.ts';
 import { plannerLens } from '../../session/lens-everyone.ts';
 import type { AppHost } from '../../shell/apps.ts';
+import {
+  DISCARD_IDLE,
+  type DiscardShown,
+  discardControl,
+  discardHolder,
+} from '../../shell/discard.ts';
 import type { KeptDraft } from '../../shell/drafts.ts';
 import type { SaveContent } from '../../shell/save-content.ts';
 import {
@@ -47,9 +53,10 @@ import {
   answerCopy,
   feeScheduleCopy,
   nonceShown,
+  pressAnswer,
+  pressOutcome,
   type SaveOutcome,
   saveMessage,
-  saveOutcome,
   saveValues,
   type Twin,
   thrownOutcome,
@@ -248,6 +255,8 @@ export class EfsFileEditor extends EfsElement {
   #formatted = state(false);
   #parsed: { readonly text: string; readonly blocks: readonly Block[] } | undefined;
   #phase = state<Phase>({ phase: 'editing' });
+  /** Discard of a damaged earlier record holding this save's nonce (client issue 170). */
+  #discard = state<DiscardShown>(DISCARD_IDLE);
   /** What the review says about the gas limit, for the plan it was read for (gas-check.ts). */
   #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
   #gasAbort: AbortController | undefined;
@@ -695,6 +704,7 @@ export class EfsFileEditor extends EfsElement {
   #send(plan: Planned, writer: EfsWriter, again?: Hex, passHold?: Hex): boolean {
     const now = this.#phase.get();
     if (now.phase !== 'review' || now.plan !== plan) return false;
+    this.#discard.set(DISCARD_IDLE);
     this.#phase.set({ phase: 'sending', plan, writer });
     // This tab is advancing the save from here (a new one once the SDK names it): the saves
     // session's check leaves it alone, and the send waits for a check of it already under way.
@@ -720,11 +730,20 @@ export class EfsFileEditor extends EfsElement {
       return;
     }
     let progress: SequenceProgress;
+    /** This call asked the wallet (a wallet-request event): a BUSY after it may have sent. */
+    let asked = false;
     try {
       const opts = this.#progressOpts(plan, writer, known, passHold);
+      const sendOpts: SequenceOpts = {
+        ...opts,
+        onProgress: (now, event) => {
+          if (event.kind === 'wallet-request') asked = true;
+          opts.onProgress?.(now, event);
+        },
+      };
       progress = again
-        ? await writer.resume(again, opts)
-        : await writer.runSequence(plan.parts, opts);
+        ? await writer.resume(again, sendOpts)
+        : await writer.runSequence(plan.parts, sendOpts);
       known(progress.sequenceId);
     } catch (error) {
       console.error(error);
@@ -750,7 +769,30 @@ export class EfsFileEditor extends EfsElement {
       this.#phase.set({ phase: 'unconfirmed', noJournal: thrown.noJournal });
       return;
     }
-    const outcome = saveOutcome(progress, plan.parts);
+    const outcome = pressOutcome(progress, again !== undefined, plan.parts);
+    // BUSY (sdk-v2 issues 81, 82): another call owns this save, or this account's journal. Checked
+    // again on the normal timer, never at once.
+    const answer = pressAnswer(progress, asked);
+    if (answer !== 'progress') this.host.saving.checkLater(progress.sequenceId);
+    if (answer === 'sent-checking') {
+      // What this call sent is journaled; a check settles it. Shown as sent and being checked
+      // (saving this file pauses until a check finds it), never sent again.
+      const place = this.#place();
+      const touched = place ? { places: [place] } : this.file ? { file: this.file.file } : {};
+      this.host.saving.markUnconfirmed({ ...touched, sequenceId: progress.sequenceId });
+      this.#phase.set({ phase: 'unconfirmed', noJournal: false });
+      return;
+    }
+    if (answer === 'busy') {
+      // Nothing was asked or changed: the review stays, its Send offered again.
+      this.#phase.set({
+        phase: 'review',
+        plan,
+        writer,
+        sent: { outcome, sequenceId: progress.sequenceId, progress },
+      });
+      return;
+    }
     if (progress.state === 'NOT_STARTED') {
       if (outcome.kind === 'changed') {
         // The person's own version moved (E_CAS). Nothing was sent; drop this plan and check the
@@ -841,6 +883,33 @@ export class EfsFileEditor extends EfsElement {
     }
     this.host.saving.putOff(progress.sequenceId);
     this.#handOff(progress, s.plan);
+  }
+
+  /**
+   * Discard, pressed after the SDK's words: the damaged earlier record holding this save's nonce
+   * (client issue 170). Never sends; BUSY keeps Discard. Once cleared, Send again may go.
+   */
+  async #discardHolder(s: Extract<Phase, { phase: 'review' }>): Promise<void> {
+    const o = s.sent?.outcome;
+    if (o?.kind !== 'nonce-held' || this.#discard.get().working) return;
+    this.#discard.set({ asking: true, working: true, busy: false });
+    let answer: Awaited<ReturnType<typeof discardHolder>>;
+    try {
+      answer = await discardHolder(s.writer, o.holder.planId);
+    } catch (error) {
+      console.error(error);
+      this.#discard.set(DISCARD_IDLE);
+      return;
+    }
+    if (answer === 'busy') {
+      this.#discard.set({ asking: false, working: false, busy: true });
+      this.host.saving.checkLater();
+      return;
+    }
+    this.#discard.set(DISCARD_IDLE);
+    const now = this.#phase.get();
+    if (now.phase === 'review' && now.sent === s.sent && now.sent)
+      this.#phase.set({ ...now, sent: { ...now.sent, outcome: { ...o, cleared: true } } });
   }
 
   /** "Prepare again" after a refusal this plan can't get past (stale): a fresh, visible plan. */
@@ -968,7 +1037,8 @@ export class EfsFileEditor extends EfsElement {
       sent.outcome.kind === 'resplit' ||
       // Waits for an earlier save's ledger nonce: sent again by the person's press (the SDK holds
       // it again while that one is still on its way), or Send anyway past an unanswered request.
-      sent.outcome.kind === 'nonce-held' ||
+      // A damaged holder's record goes first, by Discard (client issue 170).
+      (sent.outcome.kind === 'nonce-held' && !(sent.outcome.lost && !sent.outcome.cleared)) ||
       (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
     // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
     const resplit = sent?.outcome.kind === 'resplit';
@@ -1114,6 +1184,18 @@ export class EfsFileEditor extends EfsElement {
                 ${nonce.listed ? html`<p class="efs-nonce-listed">${t('save.nonceListed')}</p>` : nothing}
                 ${sent.progress?.current?.txHash ? txHashLine(sent.progress.current.txHash, t) : nothing}
                 ${
+                  sent.outcome.kind === 'nonce-held' &&
+                  sent.outcome.lost &&
+                  !sent.outcome.cleared &&
+                  s.phase === 'review'
+                    ? discardControl(t, this.#discard.get(), {
+                        ask: () => this.#discard.set({ ...DISCARD_IDLE, asking: true }),
+                        keep: () => this.#discard.set(DISCARD_IDLE),
+                        discard: () => void this.#discardHolder(s),
+                      })
+                    : nothing
+                }
+                ${
                   // Every wait offers a way forward: Check again, and Send once the earlier save
                   // is final or stopped (the same save again included).
                   held !== undefined &&
@@ -1136,7 +1218,7 @@ export class EfsFileEditor extends EfsElement {
               >`
             : nothing
         }
-        ${guardNote(refused, t)}
+        ${guardNote(refused, t, 'editor')}
       </div>
       <wa-button
         slot="footer"

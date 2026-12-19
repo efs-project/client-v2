@@ -120,7 +120,26 @@ export type SaveOutcome =
       readonly document: string;
       readonly schedules: readonly string[];
     }
-  | { readonly kind: 'busy' }
+  /**
+   * BUSY (sdk-v2 issues 81, 82): another call owns this save, or holds this account's journal, so
+   * this call asked no wallet and changed nothing. `save`: the press was on a save already
+   * recorded (Continue, Send again, Stop, Discard): it is being worked on elsewhere. Without it, a
+   * new save met another submission of the account. Never a failure of the save; a background
+   * check's BUSY is never shown at all (saves-state.ts keeps the last view).
+   */
+  | { readonly kind: 'busy'; readonly save?: true }
+  /**
+   * UNRESOLVED (sdk-v2 issue 81, retry "after-review"): a part may already be on chain but this
+   * device can't prove it (an older SDK's save, or a link another writer left), so the SDK never
+   * sends it again on its own. Needs the person's review, never "checking": they check their
+   * wallet's activity, or stop and save again, knowing that can cost a second fee. Never Continue.
+   */
+  | { readonly kind: 'unresolved'; readonly committed: number; readonly total: number }
+  /**
+   * DISCARDED (sdk-v2 issue 77): the person discarded a part's damaged attempt, so the save is
+   * abandon-only: Stop, never Continue.
+   */
+  | { readonly kind: 'discarded'; readonly committed: number; readonly total: number }
   /** This browser won't keep the save journal (e.g. some private modes): saving is off here. */
   | { readonly kind: 'no-journal' }
   /**
@@ -192,6 +211,17 @@ export type SaveOutcome =
       readonly committed: number;
       readonly total: number;
       readonly holder: NonceHolder;
+      /**
+       * The holder's record is damaged past recovery (sdk-v2 issue 77: `holder.damaged`, retry
+       * "after-review"; a recovered one, "after-reconcile", holds only its own nonce and settles
+       * like any other): it holds every nonce of the account until the person discards it.
+       */
+      readonly lost?: true;
+      /**
+       * That record was discarded here (the caller's record of the person's press, never the
+       * SDK's): this save may go again by their press, and the SDK decides at the send.
+       */
+      readonly cleared?: true;
     }
   /**
    * The part in flight has a receipt that says reverted (SequenceProgress.current.receipt, sdk-v2
@@ -245,6 +275,13 @@ export const OWN_STOP_CODES = [
   'RESPLIT',
   // The double-send hold (sdk-v2 3d1b08f + 99463f3): said as such with `nonceHolder`.
   'NONCE_IN_FLIGHT',
+  // sdk-v2 a2b21abe (issues 77, 81, 82). UNRESOLVED needs review; JOURNAL_NOT_EXCLUSIVE is the save
+  // guard's own outcome (no-cross-context: one place decides); DISCARDED is abandon-only;
+  // RECORD_DAMAGED is damaged, as the thrown fault is.
+  'UNRESOLVED',
+  'JOURNAL_NOT_EXCLUSIVE',
+  'DISCARDED',
+  'RECORD_DAMAGED',
 ] as const satisfies readonly KnownReasonCode[];
 type OwnStopCode = (typeof OWN_STOP_CODES)[number];
 
@@ -254,12 +291,6 @@ type OwnStopCode = (typeof OWN_STOP_CODES)[number];
  * (as RESPLIT was, sdk-v2 a03ba84).
  */
 export const GENERIC_STOP_CODES: Readonly<Record<Exclude<KnownReasonCode, OwnStopCode>, true>> = {
-  // New with sdk-v2 a2b21abe (issues 77, 81, 82), placed here only so the vendor bump compiles:
-  // the swap gives UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED and RECORD_DAMAGED their own cases.
-  UNRESOLVED: true,
-  JOURNAL_NOT_EXCLUSIVE: true,
-  DISCARDED: true,
-  RECORD_DAMAGED: true,
   RPC_UNAVAILABLE: true,
   CHAIN_MISMATCH: true,
   BASIS_STALE: true,
@@ -348,6 +379,12 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
     case 'COMPLETE':
       return p.final ? { kind: 'saved' } : { kind: 'confirming' };
     case 'IN_FLIGHT':
+      // Needs review, never "checking" (waiting does not change it): a link this device can't check.
+      if (code === 'UNRESOLVED')
+        return { kind: 'unresolved', committed: p.committed, total: p.total };
+      // A discarded part stays linked (in flight) but is no longer tracked: abandon-only.
+      if (code === 'DISCARDED')
+        return { kind: 'discarded', committed: p.committed, total: p.total };
       // A receipt that says reverted is said at once (a report, never a stage: the SDK proves
       // EXPIRED later). A reorg's own words come first: its part may land again.
       if (code !== 'REORGED' && p.current?.receipt?.status === 'reverted')
@@ -394,6 +431,16 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
             : { kind: 'refused' };
         case 'BUSY':
           return { kind: 'busy' };
+        case 'UNRESOLVED':
+          return { kind: 'unresolved', committed: p.committed, total: p.total };
+        case 'DISCARDED':
+          return { kind: 'discarded', committed: p.committed, total: p.total };
+        // The SDK refuses a paid step where the journal's lock can't exclude every tab: the save
+        // guard's own case (save-guard.ts), said in its words.
+        case 'JOURNAL_NOT_EXCLUSIVE':
+          return { kind: 'no-cross-context' };
+        case 'RECORD_DAMAGED':
+          return { kind: 'damaged' };
         case 'OVER_TX_GAS_CAP': {
           const parts = reason?.gas?.suggestedParts;
           return parts === undefined
@@ -429,9 +476,11 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
         }
         case 'NONCE_IN_FLIGHT': {
           const holder = reason?.nonceHolder;
-          return holder
-            ? { kind: 'nonce-held', committed: p.committed, total: p.total, holder }
-            : otherwise(p, code, reason?.retry);
+          if (!holder) return otherwise(p, code, reason?.retry);
+          const lost = holder.damaged === true && reason?.retry === 'after-review';
+          return lost
+            ? { kind: 'nonce-held', committed: p.committed, total: p.total, holder, lost: true }
+            : { kind: 'nonce-held', committed: p.committed, total: p.total, holder };
         }
         case 'CHAIN_STALLED': {
           if (partial) return otherwise(p, code, reason?.retry);
@@ -470,6 +519,38 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
     default:
       return { kind: 'not-sent', code: String(p.state), canRetry: false };
   }
+}
+
+/**
+ * A press's outcome (Send again, Continue, Stop, Discard): BUSY on a save already recorded
+ * (`resumed`) is "being worked on elsewhere", never a failure of the save (sdk-v2 issues 81, 82).
+ */
+export function pressOutcome(
+  p: SequenceProgress,
+  resumed: boolean,
+  parts?: readonly PlannedPart[],
+): SaveOutcome {
+  // BUSY at any stage (an IN_FLIGHT save's own outcome would read "checking"): nothing was done.
+  if (p.reason?.code === 'BUSY') return resumed ? { kind: 'busy', save: true } : { kind: 'busy' };
+  return saveOutcome(p, parts);
+}
+
+/**
+ * What a press's answer does to the save's row (sdk-v2 issues 81, 82), decided by BUSY alone:
+ * - 'progress': the save's new progress, shown as usual;
+ * - 'busy': another call owns the save, and this one asked no wallet and changed nothing: the row
+ *   keeps its last view and its control, with "being worked on elsewhere";
+ * - 'sent-checking': BUSY after this call asked the wallet (`asked`: its wallet-request event):
+ *   what it sent is journaled, and a check settles it. Shown as sent and being checked; never a
+ *   resend.
+ * Either BUSY is checked again on the normal timer, never at once.
+ */
+export function pressAnswer(
+  p: SequenceProgress,
+  asked: boolean,
+): 'progress' | 'busy' | 'sent-checking' {
+  if (p.reason?.code !== 'BUSY') return 'progress';
+  return asked ? 'sent-checking' : 'busy';
 }
 
 /**
@@ -576,6 +657,8 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
   'gas-cap': 'save.gasCap',
   'fee-schedule': 'save.feeSchedule',
   busy: 'save.busy',
+  unresolved: 'save.unresolved',
+  discarded: 'save.discarded',
   'no-journal': 'save.noJournal',
   'no-cross-context': 'save.noCrossContext',
   abandoned: 'save.abandoned',
@@ -605,6 +688,9 @@ export function finalityWait(
 
 /** The message for an outcome, with the detail some outcomes add. */
 export function saveMessage(o: SaveOutcome): MessageId {
+  if (o.kind === 'busy' && o.save) return 'save.busyElsewhere';
+  if (o.kind === 'unresolved' && o.committed > 0) return 'save.unresolvedPart';
+  if (o.kind === 'discarded' && o.committed > 0) return 'save.discardedPart';
   if (o.kind === 'changed' && o.committed > 0) return 'save.changedPartly';
   if (o.kind === 'stalled' && o.minutes !== undefined) return 'save.stalled';
   if (o.kind === 'partial' && !o.canContinue) return 'save.partialStuck';
@@ -629,6 +715,14 @@ export function saveMessage(o: SaveOutcome): MessageId {
     return o.schedules.length === 0 ? 'save.feeScheduleUnknown' : 'save.feeSchedule';
   if (o.kind === 'nonce-held') {
     const part = o.committed > 0;
+    if (o.lost)
+      return o.cleared
+        ? part
+          ? 'save.nonceDiscardedPart'
+          : 'save.nonceDiscarded'
+        : part
+          ? 'save.nonceDamagedPart'
+          : 'save.nonceDamaged';
     if (o.holder.unanswered) return part ? 'save.nonceUnansweredPart' : 'save.nonceUnanswered';
     if (o.holder.why === 'unchecked')
       return part ? 'save.nonceUncheckedPart' : 'save.nonceUnchecked';
@@ -667,6 +761,8 @@ export function saveValues(
         ...(o.parts === undefined ? {} : { parts: o.parts }),
       };
     case 'nonce-held':
+    case 'unresolved':
+    case 'discarded':
       return { committed: o.committed, total: o.total };
     case 'reverted':
       return { committed: o.committed, total: o.total, part: o.committed + 1 };
@@ -726,7 +822,13 @@ export type SaveAction =
   | 'retry'
   | 'abandon'
   /** Past the double-send hold, by the person's choice (`passHold`, the holder's planId). */
-  | 'send-anyway';
+  | 'send-anyway'
+  /**
+   * Discard the earlier attempt whose damaged record holds this save's nonce
+   * (writer.discardDamagedAttempt, the holder's planId), by the person's press, after the SDK's
+   * own words (DISCARD_WORDS). Never called otherwise.
+   */
+  | 'discard';
 
 /** What the person can do next: finish, re-send, edit again, or stop offering to continue. */
 export function saveAction(o: SaveOutcome): SaveAction | undefined {
@@ -748,6 +850,9 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
     case 'changed':
     case 'stale':
       return 'reopen';
+    // Abandon-only: Stop, never Continue (the banner's Stop is offered for every stopped save).
+    case 'discarded':
+      return 'abandon';
     case 'refused':
     case 'busy':
     case 'nothing-new':
@@ -759,7 +864,8 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
     // Never sent by itself: once the earlier save has landed (or the person rejected its request
     // in the wallet), the person's press sends it. Past an unanswered request only by choice.
     case 'nonce-held':
-      if (o.holder.unanswered) return 'send-anyway';
+      if (o.lost && !o.cleared) return 'discard';
+      if (o.holder.unanswered && !o.holder.damaged) return 'send-anyway';
       return o.committed > 0 ? 'continue' : 'retry';
     default:
       return undefined;
@@ -778,7 +884,9 @@ export function nonceShown(
 ): { readonly passHold?: Hex; readonly listed: boolean } {
   if (outcome?.kind !== 'nonce-held') return { listed: false };
   const listed = holderRow(outcome, '', saves) !== undefined;
-  return outcome.holder.unanswered ? { passHold: outcome.holder.planId, listed } : { listed };
+  return outcome.holder.unanswered && !outcome.holder.damaged
+    ? { passHold: outcome.holder.planId, listed }
+    : { listed };
 }
 
 /**
