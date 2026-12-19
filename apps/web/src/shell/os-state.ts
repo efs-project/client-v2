@@ -74,6 +74,8 @@ export function createOsState(input: OsStateInput, scope: OwnerScope): OsState {
       persistent: snapshot.persistent,
       readOnly: snapshot.read.status === 'NEWER',
       issues: snapshot.read.status === 'OK' ? snapshot.read.issues : [],
+      // Fixed for the tab: a reload never makes a shared gateway origin safe to store on.
+      ...(input.settingsInfo.sharedGateway ? { sharedGateway: true } : {}),
     });
   };
 

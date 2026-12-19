@@ -9,6 +9,7 @@ import { MEDIA_MAX_BYTES, SVG_MAX_BYTES } from './media.ts';
 import {
   autoReadLimit,
   classifyContent,
+  focusDropped,
   gateKey,
   isMarkdown,
   PDF_MIME,
@@ -400,5 +401,34 @@ describe('gateKey: the media gate by what a link opens', () => {
     expect(gateKey({ kind: 'file', subject: id as never })).toBe(id.toLowerCase());
     // A public-tier version row opens by its revision link: gated by the same id its row named.
     expect(gateKey({ kind: 'revision', recordId: id as never })).toBe(id.toLowerCase());
+  });
+});
+
+describe('focusDropped (issue 177)', () => {
+  const body = { isConnected: true };
+  const gone = { isConnected: false };
+  const here = { isConnected: true };
+
+  it('is true when what had focus in the pane left with the render and focus fell to the page', () => {
+    expect(focusDropped(gone, body, body)).toBe(true);
+    expect(focusDropped(gone, null, body)).toBe(true);
+    // A browser that still names the removed element (or another one gone with it).
+    expect(focusDropped(gone, gone, body)).toBe(true);
+    expect(focusDropped(gone, { isConnected: false }, body)).toBe(true);
+  });
+
+  it('is false when nothing in the pane had focus: focus elsewhere is never taken', () => {
+    expect(focusDropped(undefined, body, body)).toBe(false);
+    expect(focusDropped(undefined, null, body)).toBe(false);
+    expect(focusDropped(undefined, here, body)).toBe(false);
+  });
+
+  it('is false when what had focus is still there', () => {
+    expect(focusDropped(here, here, body)).toBe(false);
+    expect(focusDropped(here, body, body)).toBe(false);
+  });
+
+  it('is false when focus already went somewhere still on the page', () => {
+    expect(focusDropped(gone, here, body)).toBe(false);
   });
 });
