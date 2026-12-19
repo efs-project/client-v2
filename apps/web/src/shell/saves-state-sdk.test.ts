@@ -13,8 +13,8 @@ import { createSavesSession } from './saves-state.ts';
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const deployment = {
   chainId: 31337,
-  realmId: `0x${'aa'.repeat(32)}`,
-  ledger: `0x${'bb'.repeat(20)}`,
+  realmId: `0x${'aa'.repeat(32)}` as Hex,
+  ledger: `0x${'bb'.repeat(20)}` as Hex,
 };
 const account = `0x${'cc'.repeat(20)}` as const;
 const X = `0x${'0a'.repeat(32)}` as Hex;
@@ -91,7 +91,7 @@ async function race(throughAdvance: boolean): Promise<SequenceRecord['parts'][nu
       plan: { ...deployment, account } as never,
       stage: 'COMMITTED',
       final: true,
-    });
+    } as never);
     const now = (await journal.getSequence(X)) as SequenceRecord;
     await journal.putSequence({
       ...now,
