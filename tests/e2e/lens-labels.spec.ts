@@ -20,7 +20,7 @@
 // #5's home as Evil.txt and tags it /music/jazz; by #/@[#5, #0]/music/jazz/ and #/@[#5, #0]/jazz/
 // the row says song.txt, never Evil.txt.
 //
-// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// Replay runs on the lead's transcripts; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { link, suggestLens } from '@efs/sdk/links';

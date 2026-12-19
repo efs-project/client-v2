@@ -13,7 +13,7 @@
 // - The Wiki is always there at a folder: with no front page, one quiet line at its floor width,
 //   and "Write the wiki page" for a connected person.
 //
-// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// Replay runs on the lead's transcripts; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { type Page, test } from '@playwright/test';

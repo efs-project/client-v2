@@ -36,9 +36,9 @@ const TRANSCRIPTS = 'tests/e2e/transcripts/';
 
 /**
  * The one check that a replayed case is recorded (issue 163): no spec checks for its own
- * transcript. In CI (GitHub Actions sets CI) a missing transcript or deployment fails the test,
- * naming the file, so one deleted or renamed by mistake turns CI red, never into a skip. Anywhere
- * else it skips with the same words, so a new live test can land before the lead records it.
+ * transcript. In replay, anywhere, a missing transcript or deployment fails the test, naming the
+ * file, so one deleted or renamed by mistake turns CI red, never into a skip. There is no
+ * opt-out: a new spec fails replay until the lead records it (EFS_CHAIN=live runs it meanwhile).
  * Live and record never read these files.
  */
 function requireRecorded(name: string): void {
@@ -47,8 +47,7 @@ function requireRecorded(name: string): void {
   );
   if (missing.length === 0) return;
   const why = `not recorded: replay needs ${missing.join(' and ')} (EFS_CHAIN=live runs it; the lead records it)`;
-  if (process.env.CI) throw new Error(`${why}. In CI a missing transcript fails, never skips`);
-  test.skip(true, why);
+  throw new Error(`${why}. A missing transcript fails, never skips`);
 }
 
 /** The fake RPC origin TEST_CONFIG names; the page's requests to it are answered here. */

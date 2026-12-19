@@ -21,8 +21,8 @@
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
 // client-preview-pdf-refused, client-preview-pdf-load-it, client-preview-pdf-links,
-// client-preview-pdf-no-answer (recorded by the lead). In CI a missing transcript fails the test
-// (chain.ts requireRecorded): none of these skips there.
+// client-preview-pdf-no-answer (recorded by the lead). A missing transcript fails the test
+// (chain.ts requireRecorded): none of these skips.
 
 import { createHash } from 'node:crypto';
 import { expect, type Frame, type Page, test } from '@playwright/test';

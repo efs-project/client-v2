@@ -11,7 +11,7 @@
 // "(the file …)", was drawn reversed in all three. Now both control characters are shown as pills
 // (ui/visible-text.ts freeParts), never applied, and the review passes axe with them.
 //
-// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// Replay runs on the lead's transcripts; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { AxeBuilder } from '@axe-core/playwright';

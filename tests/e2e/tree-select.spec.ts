@@ -15,10 +15,9 @@ import { expect } from './edit-support.ts';
 import { press } from './press.ts';
 import { booted, serveConfig, serveDeployment, TEST_CONFIG } from './support.ts';
 
-test.skip(
-  ({ browserName }) => CHAIN_MODE !== 'replay' && browserName !== 'chromium',
-  'the live chain runs in Chromium only',
-);
+// Live only: the tree's reads depend on timing, so no one recording replays (issue 171).
+test.skip(CHAIN_MODE !== 'live', 'live only: the tree reads differ run to run (issue 171)');
+test.skip(({ browserName }) => browserName !== 'chromium', 'the live chain runs in Chromium only');
 
 /** The seed's curators (anvil #1 and #3): the site's lens list, as `pnpm demo:humanode` sets it. */
 const CONFIG = {

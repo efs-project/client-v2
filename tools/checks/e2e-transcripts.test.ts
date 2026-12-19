@@ -1,6 +1,6 @@
 // A replayed case's transcript is checked in one place, testChain in tests/e2e/chain.ts
-// (requireRecorded, issue 163): in CI a missing one fails the test, naming the file; elsewhere it
-// skips. A spec that checks for its own transcript and skips (`existsSync` of
+// (requireRecorded, issue 163): in replay, anywhere, a missing one fails the test, naming the
+// file; nothing skips. A spec that checks for its own transcript and skips (`existsSync` of
 // tests/e2e/transcripts/<case>.json) turns one deleted or renamed by mistake into a silent skip
 // with CI green, so none may.
 import { execFileSync } from 'node:child_process';
@@ -65,6 +65,12 @@ describe('a missing transcript is checked only in chain.ts', () => {
     const read = code.indexOf('readFileSync(`${TRANSCRIPTS}${name}.json`');
     expect(check).toBeGreaterThan(0);
     expect(read).toBeGreaterThan(check);
-    expect(code).toMatch(/if \(process\.env\.CI\) throw new Error\(/);
+    const body = code.slice(
+      code.indexOf('function requireRecorded'),
+      code.indexOf('/** The fake RPC origin'),
+    );
+    // Fails closed everywhere: no skip, and nothing ambient (CI or any other variable) decides.
+    expect(body).toMatch(/throw new Error\(/);
+    expect(body).not.toMatch(/test\.skip|process\.env/);
   });
 });

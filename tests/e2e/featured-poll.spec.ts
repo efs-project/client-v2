@@ -10,7 +10,7 @@
 // Vortex (Editor B). anvil #6, let into the TEST gate, votes. A tie applies its first tied choice,
 // as for every setting poll: a vote for Botkiller ties it with Vortex, and Botkiller comes first.
 //
-// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// Replay runs on the lead's transcripts; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { type Browser, type Page, test } from '@playwright/test';

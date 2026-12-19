@@ -10,7 +10,7 @@
 // shared path board/).
 //
 // Needs a chain. Replay needs this spec's transcripts, which the lead records
-// (`pnpm transcripts:record`); one missing fails in CI and skips elsewhere (chain.ts,
+// (`pnpm transcripts:record`); one missing fails the test (chain.ts,
 // requireRecorded), and EFS_CHAIN=live runs it.
 
 import { mkdirSync } from 'node:fs';

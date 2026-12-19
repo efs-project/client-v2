@@ -6,8 +6,8 @@
 // themselves are unit-tested (front-page.test.ts, poll-model.test.ts, polls.test.ts).
 //
 // The pack (tests/e2e/front-page-pack/) is seeded from Node as the two editors, the poll contracts
-// included (local chain only). Replay runs on the lead's transcript; one missing fails in CI and
-// skips elsewhere (chain.ts, requireRecorded).
+// included (local chain only). Replay runs on the lead's transcript; one missing fails the test
+// (chain.ts, requireRecorded).
 
 import { mkdirSync } from 'node:fs';
 import { type Page, test } from '@playwright/test';

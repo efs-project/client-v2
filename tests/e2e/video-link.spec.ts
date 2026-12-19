@@ -17,7 +17,7 @@
 // - axe, light and dark, on the card (opted in, opted out, at 390 px) and on the dialog: it only
 //   reads the page, so the recorded chain calls are unchanged.
 //
-// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// Replay runs on the lead's transcripts; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { mkdirSync } from 'node:fs';

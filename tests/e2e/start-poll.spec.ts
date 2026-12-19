@@ -9,7 +9,7 @@
 //
 // The poll contracts are deployed and anvil #6 let in at TEST_SCOPE from Node (chain.testPollGate),
 // marked, so the replay carries it. Its transcript (client-start-poll) is recorded by the lead
-// with `pnpm transcripts:record`; one missing fails in CI and skips elsewhere (chain.ts,
+// with `pnpm transcripts:record`; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { type Locator, type Page, test } from '@playwright/test';

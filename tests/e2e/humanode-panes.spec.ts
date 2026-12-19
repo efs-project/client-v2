@@ -12,7 +12,7 @@
 // - A vote in flight (its wallet request open, or its reply lost) is never asked again: not after
 //   a reload, not from a second tab; a refusal frees it at once, and a later change still works.
 //
-// Replay runs on the lead's transcripts; one missing fails in CI and skips elsewhere (chain.ts,
+// Replay runs on the lead's transcripts; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { mkdirSync, readFileSync } from 'node:fs';

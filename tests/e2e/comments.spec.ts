@@ -8,7 +8,7 @@
 // comment box, before any review or signature. The rules themselves are unit-tested
 // (thread-model.test.ts, thread-source.test.ts).
 //
-// Replay runs on the lead's transcript; one missing fails in CI and skips elsewhere (chain.ts,
+// Replay runs on the lead's transcript; one missing fails the test (chain.ts,
 // requireRecorded).
 
 import { mkdirSync } from 'node:fs';
