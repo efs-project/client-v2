@@ -30,6 +30,7 @@ import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
 import type { NetworkState } from './network-state.ts';
+import { type RowNotice, rowNotice } from './row-notice.ts';
 import { heldMessage, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
 import {
@@ -154,21 +155,6 @@ export function describeSave(
     saveValues(outcome, shortAccount, (id) => chainName(network, id, t), translator.locale),
   );
 }
-
-type RowNotice =
-  | { readonly kind: 'confirm-abandon' }
-  /** UNRESOLVED, with the person's edit kept: "Stop this save and save your change again?" */
-  | { readonly kind: 'confirm-stop-again' }
-  /** A damaged earlier record holds this save's nonce: the SDK's words, then Discard (issue 170). */
-  | { readonly kind: 'confirm-discard' }
-  /** "Review changes" would replace a different unsaved edit of the same file. */
-  | { readonly kind: 'confirm-replace' }
-  | { readonly kind: 'other-account' }
-  | {
-      readonly kind: 'message';
-      readonly id: MessageId;
-      readonly values?: Readonly<Record<string, string | number>>;
-    };
 
 const PRIMARY: Partial<Record<SaveAction, MessageId>> = {
   continue: 'saves.continue',
@@ -728,7 +714,8 @@ export class EfsSavesBanner extends EfsElement {
       .disabled=${live(this.#busy.get() !== undefined)}
       @click=${(e: Event) => {
         if (action === 'discard') {
-          this.#notice(p.sequenceId, { kind: 'confirm-discard' });
+          // Bound to the holder it was opened for: a listing that changes the hold drops it.
+          if (passHold) this.#notice(p.sequenceId, { kind: 'confirm-discard', planId: passHold });
           return;
         }
         if (action === 'reopen') void this.#reopen(p);
@@ -808,7 +795,7 @@ export class EfsSavesBanner extends EfsElement {
           ? 'continue'
           : 'send-again'
         : saveAction(outcome);
-    const notice = this.#notices.get().get(p.sequenceId);
+    const kept = this.#notices.get().get(p.sequenceId);
     const open = this.#open.get().has(p.sequenceId.toLowerCase());
     // Held by an earlier save's ledger nonce: Show takes the person to that save's row.
     const holder = holderRow(
@@ -847,6 +834,25 @@ export class EfsSavesBanner extends EfsElement {
     // save, with the fee line above it (client-answers.md, the damaged holder's discard).
     const editKept = this.saves.draftOf(p.sequenceId) !== undefined;
     const againDraft = (unresolved || outcome.kind === 'discarded') && editKept;
+    // Nothing is in flight in these states, so stopping is allowed (the SDK refuses otherwise).
+    // A funds refusal is in flight too (Send again resends it): the SDK refuses to stop it.
+    const canStop = !done && !settling && outcome.kind !== 'abandoned' && outcome.kind !== 'funds';
+    // The one notice this row draws, from its state now (row-notice.ts): a confirm opened for an
+    // earlier state of the row (a listing moved it, another tab acted) is dropped, never drawn,
+    // and the row's own action and line come back. The warning, the primary action and the
+    // confirm below all read this one value.
+    const notice = rowNotice(kept, {
+      outcome,
+      action: asking ? 'continue' : action,
+      canStop,
+      againDraft,
+    });
+    if (kept !== undefined && notice === undefined) {
+      const id = p.sequenceId;
+      queueMicrotask(() => {
+        if (this.#notices.get().get(id) === kept) this.#notice(id, undefined);
+      });
+    }
     // The one fee line: above the actions, or inside the open confirm of its press (feeLine).
     const line = feeLine(outcome, editKept, notice?.kind);
     const feeAt = line?.at;
@@ -865,9 +871,6 @@ export class EfsSavesBanner extends EfsElement {
     const about = this.#about(p, outcome.kind, t);
     const approving = this.#busy.get() === p.sequenceId ? this.#approving.get() : undefined;
     const answered = this.#busy.get() === p.sequenceId ? this.#answered.get() : undefined;
-    // Nothing is in flight in these states, so stopping is allowed (the SDK refuses otherwise).
-    // A funds refusal is in flight too (Send again resends it): the SDK refuses to stop it.
-    const canStop = !done && !settling && outcome.kind !== 'abandoned' && outcome.kind !== 'funds';
     // Saved with nothing more to say or ask: it goes by itself (#runClocks).
     const asked =
       notice !== undefined ||

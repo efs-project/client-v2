@@ -1089,6 +1089,28 @@ describe('the advisory: the line above a paying press, from the SDK in every tab
     expect(w.requests).toBe(0);
   });
 
+  it('a save that leaves the open set forgets its advisory: only the saves open now keep one', async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const mine = save();
+    const kept = save();
+    await inner.putSequence(mine);
+    await inner.putSequence(kept);
+    const { s } = session({ ...inner } as Journal);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+    await until(() => seen(s, kept.sequenceId) !== undefined, 'the other save is listed');
+    expect(rowAdvisory(s, mine.sequenceId)).toBeDefined();
+    expect(rowAdvisory(s, kept.sequenceId)).toBeDefined();
+    // Stopped (in another tab, say): the next listing no longer has it.
+    expect((await writer.abandon(mine.sequenceId)).state).toBe('ABANDONED');
+    expect(await s.refresh({ settle: false })).toBe('read');
+    expect(rowAdvisory(s, mine.sequenceId)).toBeUndefined();
+    expect(rowAdvisory(s, kept.sequenceId)).toBeDefined();
+    expect([...s.advisories.get().keys()]).toEqual([kept.sequenceId.toLowerCase()]);
+    expect(w.requests).toBe(0);
+  });
+
   it('clearing: the check reconciles a discarded attempt whose record proves its lookup, never one that proves nothing', async () => {
     const inner = memoryJournal();
     const w = wallet();

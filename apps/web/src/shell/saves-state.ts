@@ -389,17 +389,18 @@ export function createSavesSession(
 
   const publish = (): void => {
     for (const p of open) watched.add(p.sequenceId);
-    // The last advisory each save carried; a progress with none keeps it (advisoryOf).
+    // The last advisory each open save carried; a progress with none keeps it (advisoryOf). Only
+    // the saves open now, on this deployment: one that left the set (finished, stopped, or of
+    // another drive) is forgotten, so its old advisory is never drawn or cleared from again.
     const had = advisories.get();
-    let next: Map<string, DiscardAdvisory> | undefined;
+    const next = new Map<string, DiscardAdvisory>();
     for (const p of open) {
-      const a = advisoryOf(p);
       const id = p.sequenceId.toLowerCase();
-      if (a === undefined || had.get(id) === a) continue;
-      next ??= new Map(had);
-      next.set(id, a);
+      const a = advisoryOf(p) ?? had.get(id);
+      if (a !== undefined) next.set(id, a);
     }
-    if (next) advisories.set(next);
+    if (next.size !== had.size || [...next].some(([id, a]) => had.get(id) !== a))
+      advisories.set(next);
     const done = [...finals.values()].filter(
       (f) => !open.some((o) => o.sequenceId === f.sequenceId),
     );
@@ -705,6 +706,7 @@ export function createSavesSession(
       unconfirmed.set(back?.unconfirmed ?? []);
       setElsewhere([]);
       setContents(new Map());
+      advisories.set(new Map());
       open = [];
       checked.set(false);
       if (efs) check(efs);

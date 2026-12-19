@@ -225,3 +225,116 @@ test('a second tab discards between review and press: the press answers ADVISORY
     await chain.finish();
   }
 });
+
+/**
+ * Makes this tab list its saves again, sending nothing: a new text file's review, whose planning
+ * re-reads the journal first (editor.ts #plan). The review is opened, never sent.
+ */
+async function relistByReview(page: Page): Promise<void> {
+  await page.goto('./#/');
+  await addNew(page, 'efs-new-file');
+  await dialog(page).locator('wa-input.efs-folder-name input').fill('later.txt');
+  await press(dialog(page).locator('wa-button.efs-folder-write'));
+  await expect(dialog(page)).not.toHaveAttribute('open');
+  const editor = page.locator('efs-files-preview efs-file-editor');
+  await editor.locator('textarea.efs-edit-text').fill('Later.\n');
+  await press(editor.locator('wa-button.efs-edit-review-button'));
+  await expect(reviewDialog(page)).toContainText(/Creates/);
+}
+
+/**
+ * A save held by a damaged record, on its banner row, with Discard's confirm open. Returns the
+ * row's sequence id and the sends made so far.
+ */
+async function heldRowConfirmOpen(
+  page: Page,
+  chain: TestChain,
+): Promise<{ id: string; sent: number }> {
+  await start(page, chain);
+  const first = await editAndReview(page, chain, 'One.\n');
+  await press(first.locator('wa-button.efs-review-send'));
+  await expect(save(page, 'confirming')).toBeVisible();
+  await damagedRecord(page, `0x${'de'.repeat(32)}`);
+  const review = await editAgain(page, chain, 'Two.\n');
+  await press(review.locator('wa-button.efs-review-send'));
+  await expect(review.locator('.efs-review-not-sent')).toContainText(DAMAGED);
+  // A reload keeps the save (not started), listed from the journal: Send again on its row meets
+  // the damaged hold, and the row offers Discard.
+  await page.reload();
+  await booted(page);
+  await press(save(page, 'not-through').locator('wa-button.efs-save-continue'));
+  const held = save(page, 'nonce-held');
+  await press(held.locator('wa-button.efs-save-discard'));
+  await expect(held.locator('.efs-discard-confirm')).toBeVisible();
+  await expect(held.locator('wa-button.efs-save-continue')).toHaveCount(0);
+  const id = await held.getAttribute('data-sequence');
+  if (!id) throw new Error('the held row has no sequence id');
+  chain.step("A save held by a damaged record; its row's Discard confirm is open");
+  return { id, sent: sendRequests(chain).length };
+}
+
+const rowOf = (page: Page, id: string) =>
+  page.locator(`efs-saves-banner .efs-save[data-sequence="${id}"]`);
+
+test("a listing while a row's Discard confirm is open: the stale confirm goes and the row's own action returns; nothing sends by itself", async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-stale-confirm', 'live only');
+  try {
+    const page = await context.newPage();
+    const { id, sent } = await heldRowConfirmOpen(page, chain);
+    // A listing underneath (a new file's review in this tab re-lists first): the row is read from
+    // the journal, with no press answer behind it, so it is no longer the hold the confirm was for.
+    await relistByReview(page);
+    const row = rowOf(page, id);
+    await expect(row).toHaveAttribute('data-outcome', 'not-through');
+    await expect(row.locator('.efs-discard-confirm')).toHaveCount(0);
+    await expect(row.locator('wa-button.efs-save-continue')).toContainText('Send again');
+    // Nothing discarded: no line.
+    await expect(line(row)).toHaveCount(0);
+    expect(sendRequests(chain), 'nothing sent by itself').toHaveLength(sent);
+    chain.step('After the listing: no stale confirm; Send again; no line; nothing sent');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test("another tab discards while this row's Discard confirm is open: after a listing the row has Send again with the line; its press sends once", async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-stale-confirm-other-tab', 'live only');
+  try {
+    const page = await context.newPage();
+    const { id, sent } = await heldRowConfirmOpen(page, chain);
+    // Tab 2 discards the same damaged record from its own row.
+    const two = await context.newPage();
+    await secondTab(two, chain);
+    await press(rowOf(two, id).locator('wa-button.efs-save-continue'));
+    await press(rowOf(two, id).locator('wa-button.efs-save-discard'));
+    await press(rowOf(two, id).locator('wa-button.efs-discard-yes'));
+    await expect(words(rowOf(two, id))).toHaveText(LINE);
+    expect(sendRequests(chain), 'tab 2: Discard sends nothing').toHaveLength(sent);
+    chain.step('Tab 2 discards the damaged record');
+
+    // Tab 1 lists again (a review it doesn't send): its confirm goes, and the row has Send again under the current line.
+    await relistByReview(page);
+    const row = rowOf(page, id);
+    await expect(row).toHaveAttribute('data-outcome', 'not-through');
+    await expect(row.locator('.efs-discard-confirm')).toHaveCount(0);
+    await expect(words(row)).toHaveText(LINE);
+    await expect(row.locator('wa-button.efs-save-continue')).toContainText('Send again');
+    expect(sendRequests(chain), 'nothing sent by itself').toHaveLength(sent);
+    chain.step('Tab 1 after a listing: Send again with the line; nothing sent');
+
+    // Its press hands back the line it shows, and sends once (the unsent review closed first).
+    await page.keyboard.press('Escape');
+    await expect(reviewDialog(page)).toHaveCount(0);
+    await expect(words(row)).toHaveText(LINE);
+    await press(row.locator('wa-button.efs-save-continue'));
+    await expect(rowOf(page, id)).not.toHaveAttribute('data-outcome', 'not-through');
+    await expect.poll(() => sendRequests(chain).length).toBe(sent + 1);
+    chain.step('Send again in tab 1: one send');
+  } finally {
+    await chain.finish();
+  }
+});
