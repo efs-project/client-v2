@@ -1273,6 +1273,11 @@ audio.efs-preview-media {
   background: var(--wa-color-surface-lowered);
 }
 
+/* Stop above a sealed PDF (pdf-view.ts) keeps its place while hidden, so the frame never moves. */
+.efs-preview-pdf-stop[inert] {
+  visibility: hidden;
+}
+
 /* A PDF's link, asked about before it opens (pdf-view.ts): its whole address, wrapped anywhere. */
 .efs-pdf-link-address {
   margin: 0;

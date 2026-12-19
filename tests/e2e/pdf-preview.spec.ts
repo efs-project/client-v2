@@ -18,18 +18,26 @@
 // worker that says ready and then nothing): the could-not-show line and "Save a copy" once the page
 // has been visible for PDF_ANSWER_MS after the hand-off, not before; on the page's fake clock.
 //
+// Drawing in a worker (issue 131): a draw past a second shows Stop at the end of the page-count
+// line, without moving the frame; Stop removes the frame and both its workers, however busy, and
+// "Show PDF again" draws it afresh; an ordinary file never shows Stop. An older pdf.html (one whose
+// ready doesn't say it draws in a worker) is handed nothing: the line at once. The renderer is
+// pdf-renderer-double.ts's stand-in, served in place of the build's.
+//
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
 // client-preview-pdf-refused, client-preview-pdf-load-it, client-preview-pdf-links,
-// client-preview-pdf-no-answer (recorded by the lead). A missing transcript fails the test: none of
-// these skips.
+// client-preview-pdf-no-answer, client-preview-pdf-stop, client-preview-pdf-old-frame (recorded by
+// the lead). A missing transcript fails the test: none of these skips.
 
 import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, type Frame, type Page, test } from '@playwright/test';
 import { PDF_ANSWER_MS } from '../../apps/web/src/apps/files/pdf-model.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { objectLink, preview } from './edit-support.ts';
-import { LINKED_HTTPS, LINKED_REFUSED, makeLinkedPdf } from './pdf-fixture.ts';
+import { LINKED_HTTPS, LINKED_REFUSED, makeLinkedPdf, makePdf } from './pdf-fixture.ts';
+import { rendererDouble } from './pdf-renderer-double.ts';
 import { press } from './press.ts';
 import { booted, openSettings, serveConfig, serveDeployment } from './support.ts';
 
@@ -431,6 +439,20 @@ test('a link in a PDF on a phone: the app shows the address alone and opens it i
       .toBe(3);
     // The frame holds no a, and no href anywhere.
     expect(await f.evaluate(() => document.querySelectorAll('a, [href]').length)).toBe(0);
+    // Live once page 1 is drawn (issue 131: never over a blank or unfinished sheet).
+    await expect
+      .poll(() =>
+        f.evaluate(() => {
+          const layer = document
+            .querySelector('canvas[data-page="1"]')
+            ?.parentElement?.querySelector('.links');
+          return layer instanceof HTMLElement && !layer.hidden;
+        }),
+      )
+      .toBe(true);
+    // An ordinary draw never shows Stop (issue 131): it keeps its place, unseen.
+    await page.waitForTimeout(1200);
+    await expect(preview(page).locator('wa-button.efs-preview-pdf-stop')).toBeHidden();
     // The keyboard reaches each link, in reading order, from the page list.
     await f.locator('#pages').focus();
     const reached: string[] = [];
@@ -624,6 +646,159 @@ test('a sealed viewer whose pdf.js worker never answers: the could-not-show line
     await expect(sealed(page)).toHaveCount(0);
     await expect(saveCopy(page)).toBeVisible();
     chain.step('Past the deadline: the could-not-show line and Save a copy');
+  } finally {
+    await chain.finish();
+  }
+});
+
+const DIST = process.env.EFS_DIST ?? 'apps/web/dist';
+/** The build's own pdf.js renderer file (tools/build/frame-scripts.ts), as text. */
+const rendererText = () => {
+  const name = readdirSync(`${DIST}/assets`).find((f) =>
+    /^pdf\.renderer\.min-[\w-]+\.mjs$/.test(f),
+  );
+  if (!name) throw new Error('no renderer asset');
+  return readFileSync(`${DIST}/assets/${name}`, 'utf8');
+};
+const RENDERER_ASSET = /\/assets\/pdf\.renderer\.min-[\w-]+\.mjs$/;
+const stop = (page: Page) => preview(page).locator('wa-button.efs-preview-pdf-stop');
+const again = (page: Page) => preview(page).locator('wa-button.efs-preview-pdf-again');
+
+test('a draw past a second on a phone: Stop shows without moving the frame, removes it and both its workers however busy, and Show PDF again draws it afresh, Stop going once it is drawn', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const chain = await testChain(
+    'client-preview-pdf-stop',
+    'The readme holds a small four-page PDF declaring application/pdf; a phone opens it in the sealed viewer, whose renderer is first held in one costly operation.',
+  );
+  try {
+    await instrument(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => sessionStorage.setItem('efs-test-coarse-pointer', '1'));
+    // The renderer, blocked for 4 s when first asked to draw: a costly operation, by a busy loop.
+    // pdf.js is fetched once per page (pdf-sources.ts), so each frame's renderer is this one.
+    const real = rendererText();
+    await page.route(RENDERER_ASSET, (route) =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: `${rendererDouble({ kind: 'busy', ms: 4_000 })}\n${real}`,
+      }),
+    );
+    await openWith(page, chain, makePdf(4), 'application/pdf');
+    await expect(sealed(page)).toHaveCount(1);
+    await expect(preview(page).locator('.efs-preview-pdf-count')).toHaveText(/^\s*4\W*pages\s*$/);
+    // Before a second: Stop keeps its place, unseen and out of reach.
+    await expect(stop(page)).toHaveAttribute('inert', '');
+    await expect(stop(page)).toBeHidden();
+    const before = await sealed(page).boundingBox();
+    // Past it: Stop, and the frame hasn't moved.
+    await expect(stop(page)).toBeVisible({ timeout: 10_000 });
+    await expect(stop(page)).toHaveText(/Stop drawing/);
+    expect(await sealed(page).boundingBox()).toEqual(before);
+    const target = (await stop(page).boundingBox()) as { width: number; height: number };
+    expect(target.width).toBeGreaterThanOrEqual(24);
+    expect(target.height).toBeGreaterThanOrEqual(24);
+    expect(page.workers().length).toBe(2);
+    chain.step('A draw past a second: Stop at the end of the page count, the frame unmoved');
+
+    // Stop: the frame goes, and the browser ends both workers with it, busy as the renderer is.
+    await press(stop(page));
+    await expect(sealed(page)).toHaveCount(0);
+    await expect(preview(page).locator('.efs-preview-pdf-stopped')).toHaveText('Drawing stopped.');
+    await expect(again(page)).toHaveText('Show PDF again');
+    await expect(again(page)).toBeFocused();
+    await expect(saveCopy(page)).toBeVisible();
+    await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBe(0);
+    // Nothing from the stopped frame comes back: no line, no Stop.
+    await page.waitForTimeout(1500);
+    await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveCount(0);
+    await expect(stop(page)).toHaveCount(0);
+    chain.step('Stop: the frame and its workers are gone; the stopped line and Show PDF again');
+
+    // Show PDF again: a fresh frame, whose renderer is busy as long again, then draws it; Stop
+    // goes once nothing is drawing.
+    await press(again(page));
+    await expect(sealed(page)).toHaveCount(1);
+    const f = await sealedFrame(page);
+    // Slow again, and the reader's keyboard on Stop when the draw finishes: as Stop goes inert,
+    // focus moves to the frame, never to the page's body.
+    await expect(stop(page)).toBeVisible({ timeout: 10_000 });
+    await stop(page).focus();
+    await expect(stop(page)).toBeFocused();
+    await expect
+      .poll(
+        () =>
+          f.evaluate(
+            () =>
+              (document.querySelector('canvas[data-page="1"]') as HTMLElement | null)?.dataset
+                .state,
+          ),
+        { timeout: 15_000 },
+      )
+      .toBe('drawn');
+    await expect(stop(page)).toBeHidden();
+    await expect(stop(page)).toHaveAttribute('inert', '');
+    await expect(sealed(page)).toBeFocused();
+    await expect(preview(page).locator('.efs-preview-pdf-stopped')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+    chain.step('Show PDF again: drawn afresh, and Stop goes once it is drawn');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('an older pdf.html (its ready says nothing of drawing in a worker) is handed nothing: the could-not-show line at once', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-preview-pdf-old-frame',
+    'The readme holds a small PDF declaring application/pdf; a browser with no PDF viewer frames a pdf.html from before drawing in a worker.',
+  );
+  try {
+    await instrument(page);
+    await page.addInitScript(() => sessionStorage.setItem('efs-test-no-pdf-viewer', '1'));
+    // pdf.html as an older build would serve it: its ready without `draws`, its policy's hash made
+    // to match, so the page runs and says ready.
+    await page.route(
+      (url) => url.pathname.endsWith('/pdf.html'),
+      async (route) => {
+        const response = await route.fetch();
+        const html = await response.text();
+        const older = html.replace(
+          "say({ type: 'efs-pdf-ready', draws: 'worker' });",
+          "say({ type: 'efs-pdf-ready' });",
+        );
+        if (older === html) throw new Error('ready not found');
+        const script = older.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+        const hash = createHash('sha256').update(script).digest('base64');
+        await route.fulfill({
+          response,
+          body: older.replace(/'sha256-[^']+=' blob:/, `'sha256-${hash}' blob:`),
+        });
+      },
+    );
+    const pdfjs: string[] = [];
+    page.on('request', (r) => {
+      if (/\/assets\/pdf\.(worker\.|renderer\.)?min-[\w-]+\.mjs$/.test(r.url()))
+        pdfjs.push(r.url());
+    });
+    await openWith(page, chain, PDF, 'application/pdf');
+    // The line well before a frame that says nothing would be given up on (2 s after its load).
+    await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveText(
+      "This browser couldn't show or play this file. Save a copy to open it.",
+      { timeout: 1500 },
+    );
+    await expect(sealed(page)).toHaveCount(0);
+    await expect(saveCopy(page)).toBeVisible();
+    // Nothing was handed: pdf.js never fetched, no worker started.
+    expect(pdfjs).toEqual([]);
+    expect(page.workers()).toEqual([]);
+    chain.step('An older pdf.html says ready alone: handed nothing, the line at once');
   } finally {
     await chain.finish();
   }
