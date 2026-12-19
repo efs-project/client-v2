@@ -9,8 +9,7 @@ import type { Hex } from '@efs/sdk';
 import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
-import { feeLine, type SaveOutcome, shownOutcome } from './save-outcome.ts';
-import { isBusy } from './saves-state.ts';
+import { feeLine, type SaveOutcome } from './save-outcome.ts';
 
 /**
  * What the press did, from the SDK's DiscardResult:
@@ -123,8 +122,8 @@ export function discardControl(
  *   (a batch), so the save is abandon-only, as resume will answer (DISCARDED);
  * - discarded, naming another save or none (no open owner was found, which is not proof that
  *   nothing was broadcast earlier): this save's part was held back, not sent, so the person may
- *   send it now (`cleared`), an explicit retry with the fee warning; the SDK checks again at the
- *   send;
+ *   send it now (`cleared`), an explicit retry under the advisory's line (advisory.ts); the SDK
+ *   checks again at the send;
  * - refused: nothing changed, so the ordinary hold, with its usual words and press (no Discard,
  *   never "discarded"); the SDK decides at the send.
  */
@@ -152,94 +151,11 @@ export function heldPlain(o: Extract<SaveOutcome, { kind: 'nonce-held' }>): Save
 }
 
 /**
- * A review's fee line before its paying press, after a Discard: "Prepare again" once this save's
- * own part was discarded (abandon-only; a new save, and the discarded attempt may still go
- * through: save.secondFee), or Send again once another save's was, or one with no open owner found
- * (it may still land and take the same ledger, principal and EFS nonce, and this send then
- * reverts with its fee spent: save.discardRaceFee). feeLine decides the words, for the banner's
- * rows too.
+ * A review's fee line before its "Prepare again", after a Discard made this save abandon-only (its
+ * own part was discarded): a new save, and the discarded attempt may still go through
+ * (save.secondFee). After another save's was discarded, the line above Send again is the
+ * advisory's (advisory.ts), from the SDK, not one of this page's (client issue 188).
  */
-export function reviewFeeLine(
-  o: SaveOutcome | undefined,
-): 'save.secondFee' | 'save.discardRaceFee' | undefined {
-  if (!o || (o.kind !== 'discarded' && !(o.kind === 'nonce-held' && o.cleared))) return undefined;
-  return feeLine(o, true)?.id;
-}
-
-/**
- * This tab's Discard press on a held save (Codex, PR 187): the refusal it answered, and the SDK's
- * answer. The journal-only listing that follows doesn't rebuild NONCE_IN_FLIGHT, so the row keeps
- * this until the save moves on.
- */
-export interface DiscardMark {
-  /** The row the press was made on: Discard offered, the holder named. */
-  readonly held: Extract<SaveOutcome, { kind: 'nonce-held' }>;
-  /** The save as it was listed then; a listing in another state or further on supersedes the mark. */
-  readonly state: SequenceProgress['state'];
-  readonly committed: number;
-  /** Absent: answered BUSY, nothing changed, Discard is still offered. */
-  readonly answer?: Exclude<DiscardAnswer, { status: 'busy' }>;
-}
-
-/** Discard marks by the asking save's id (lowercase). */
-export type DiscardMarks = ReadonlyMap<string, DiscardMark>;
-
-/** `marks` with this press's answer for the save `p`, held as `held` says. */
-export function markDiscard(
-  marks: DiscardMarks,
-  p: SequenceProgress,
-  held: Extract<SaveOutcome, { kind: 'nonce-held' }>,
-  answer: DiscardAnswer,
-): DiscardMarks {
-  const mark: DiscardMark = {
-    held,
-    state: p.state,
-    committed: p.committed,
-    ...(answer.status === 'busy' ? {} : { answer }),
-  };
-  return new Map([...marks, [p.sequenceId.toLowerCase(), mark]]);
-}
-
-/**
- * `marks` after a press on the save `id` was answered `answer`: an answer that moved the save
- * supersedes its mark; BUSY (another call owns it, nothing changed) or no answer at all (a throw)
- * keeps it, with its precise fee line.
- */
-export function afterPress(marks: DiscardMarks, id: Hex, answer: unknown): DiscardMarks {
-  return answer === undefined || isBusy(answer) ? marks : unmarkDiscard(marks, id);
-}
-
-/** `marks` without the save `id`'s: an answer that moved its save supersedes it. */
-export function unmarkDiscard(marks: DiscardMarks, id: Hex): DiscardMarks {
-  const key = id.toLowerCase();
-  if (!marks.has(key)) return marks;
-  return new Map([...marks].filter(([k]) => k !== key));
-}
-
-/**
- * The outcome a save's row shows (the banner's row selection): the SDK's progress, with this
- * tab's Discard mark laid on it. The mark holds while the listing says nothing newer: the same
- * state and parts, and no answer of its own (a terminal or abandon-only save, a newer refusal, or
- * another part sent, wins).
- */
-export function rowOutcome(
-  p: SequenceProgress,
-  later: ReadonlySet<string> | undefined,
-  marks: DiscardMarks,
-): SaveOutcome {
-  const shown = shownOutcome(p, later);
-  const mark = marks.get(p.sequenceId.toLowerCase());
-  if (!mark || p.state !== mark.state || p.committed !== mark.committed) return shown;
-  const held =
-    shown.kind === 'nonce-held'
-      ? shown.lost && shown.holder.planId.toLowerCase() === mark.held.holder.planId.toLowerCase()
-        ? shown
-        : undefined
-      : p.reason === undefined
-        ? mark.held
-        : undefined;
-  if (!held) return shown;
-  return mark.answer
-    ? afterDiscard(held, { sequenceId: p.sequenceId, progress: p }, mark.answer)
-    : held;
+export function reviewFeeLine(o: SaveOutcome | undefined): 'save.secondFee' | undefined {
+  return o?.kind === 'discarded' ? feeLine(o, true)?.id : undefined;
 }

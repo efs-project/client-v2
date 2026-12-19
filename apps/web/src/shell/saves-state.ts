@@ -13,10 +13,11 @@
 // (settled in another tab, or before this tab watched it) simply drops off.
 
 import type { Efs, Hex } from '@efs/sdk';
-import type { SequenceProgress } from '@efs/sdk/actions';
+import type { DiscardAdvisory, SequenceProgress } from '@efs/sdk/actions';
 import type { OwnerScope } from '../platform/scope.ts';
 import { effect } from '../state/effect.ts';
 import { type ReadonlySignal, state } from '../state/signals.ts';
+import { advisoryOf } from './advisory.ts';
 import type { DriveSaves } from './drives.ts';
 import { type ReaderState, verifiedEfs } from './reader-state.ts';
 import { type ContentPart, type SaveContent, saveContent } from './save-content.ts';
@@ -102,6 +103,14 @@ export interface SavesSession {
    * sequence id, from the journal at each check: "Check wallet activity" says when to look.
    */
   readonly started: ReadonlySignal<ReadonlyMap<string, number>>;
+  /**
+   * The discarded-attempt advisory (client issue 188) each listed save last carried, by lowercase
+   * sequence id: its row's line, and what that row's paying press hands back (reviewedAdvisory).
+   * A progress that carries none (an onProgress snapshot, a BUSY answer) keeps the last one given:
+   * a missing advisory never means NONE. An ADVISORY_CHANGED answer's reason carries the current
+   * one (advisoryOf). Kept in this tab's memory only, never in browser storage.
+   */
+  readonly advisories: ReadonlySignal<ReadonlyMap<string, DiscardAdvisory>>;
   /** What a save about to be sent sends (its parts), in the same terms. */
   contentOf(parts: readonly ContentPart[]): Promise<SaveContent>;
   /**
@@ -258,6 +267,7 @@ export function createSavesSession(
   /** Each deployment's memory while another drive is in view (by its SDK instance). */
   const memory = new WeakMap<Efs, DriveMemory>();
   const contents = state<ReadonlyMap<string, SaveContent>>(new Map());
+  const advisories = state<ReadonlyMap<string, DiscardAdvisory>>(new Map());
   /** Content keys already worked out, by sequence id and parts hash (a re-split changes it). */
   const contentCache = new Map<string, SaveContent>();
   /**
@@ -379,6 +389,17 @@ export function createSavesSession(
 
   const publish = (): void => {
     for (const p of open) watched.add(p.sequenceId);
+    // The last advisory each save carried; a progress with none keeps it (advisoryOf).
+    const had = advisories.get();
+    let next: Map<string, DiscardAdvisory> | undefined;
+    for (const p of open) {
+      const a = advisoryOf(p);
+      const id = p.sequenceId.toLowerCase();
+      if (a === undefined || had.get(id) === a) continue;
+      next ??= new Map(had);
+      next.set(id, a);
+    }
+    if (next) advisories.set(next);
     const done = [...finals.values()].filter(
       (f) => !open.some((o) => o.sequenceId === f.sequenceId),
     );
@@ -693,6 +714,7 @@ export function createSavesSession(
     elsewhere,
     contents,
     started: startedAt,
+    advisories,
     checkLater(sequenceId) {
       const id = sequenceId?.toLowerCase();
       if (id) for (const a of advances) if (a.ids.has(id)) a.busy = true;

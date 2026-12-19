@@ -70,6 +70,10 @@ export function saveLevel(o: SaveOutcome): SaveLevel {
     case 'discarded':
     // Waits for an earlier save, and never goes by itself: the person sends it again.
     case 'nonce-held':
+    // Nothing was sent for this step: the person reviews the warning and sends again, or prepares
+    // a different plan.
+    case 'advisory-changed':
+    case 'plan-id-taken':
       return 'needs';
   }
 }

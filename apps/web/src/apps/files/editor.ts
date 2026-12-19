@@ -20,7 +20,7 @@
 //   send silently: they see that the file changed, and choose.
 
 import type { Efs, Hex, Lens, Reason } from '@efs/sdk';
-import type { EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
+import type { DiscardAdvisory, EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
 import type {
   CreateFileReview,
   EditPlanResult,
@@ -33,6 +33,8 @@ import type { RealmRef } from '../../boot/route.ts';
 import { markEach } from '../../platform/marks.ts';
 import { onLocalChain } from '../../platform/settings/model.ts';
 import { plannerLens } from '../../session/lens-everyone.ts';
+import { advisoryMemo, handBack, keepAdvisory, reviewShown } from '../../shell/advisory.ts';
+import { advisoryNote } from '../../shell/advisory-note.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import {
   afterDiscard,
@@ -113,6 +115,12 @@ interface NotSent {
   readonly sequenceId?: Hex;
   /** The save as runSequence/resume returned it, when the review may hand it over (RESPLIT). */
   readonly progress?: SequenceProgress;
+  /**
+   * The discarded-attempt advisory the review now shows (client issue 188): the last the SDK gave
+   * (an ADVISORY_CHANGED reason's, a progress's, or a read after Discard), kept through a BUSY or a
+   * throw. Absent: the plan's.
+   */
+  readonly advisory?: DiscardAdvisory;
 }
 
 type Phase =
@@ -261,6 +269,8 @@ export class EfsFileEditor extends EfsElement {
   #discard = state<DiscardShown>(DISCARD_IDLE);
   /** What the review says about the gas limit, for the plan it was read for (gas-check.ts). */
   #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
+  /** The review's discarded-attempt line, memoized on the advisory's id (advisory.ts). */
+  #advisoryLine = advisoryMemo();
   #gasAbort: AbortController | undefined;
   /** A held save's twin the saves don't list, as its attempt last read (#checkTwin). */
   #twinChecked = state<
@@ -703,7 +713,13 @@ export class EfsFileEditor extends EfsElement {
    * longer the current one. A second activation before the page re-renders finds the review gone
    * (or another plan's) and is ignored, never a second save of the same edit.
    */
-  #send(plan: Planned, writer: EfsWriter, again?: Hex, passHold?: Hex): boolean {
+  #send(
+    plan: Planned,
+    writer: EfsWriter,
+    shown: DiscardAdvisory | undefined,
+    again?: Hex,
+    passHold?: Hex,
+  ): boolean {
     const now = this.#phase.get();
     if (now.phase !== 'review' || now.plan !== plan) return false;
     this.#discard.set(DISCARD_IDLE);
@@ -711,16 +727,22 @@ export class EfsFileEditor extends EfsElement {
     // This tab is advancing the save from here (a new one once the SDK names it): the saves
     // session's check leaves it alone, and the send waits for a check of it already under way.
     void this.host.saving.advance(again, (known) =>
-      this.#sendClaimed(plan, writer, known, again, passHold),
+      this.#sendClaimed(plan, writer, known, shown, again, passHold),
     );
     return true;
   }
 
-  /** Sends the reviewed plan; a save that wasn't sent before is continued, not started again. */
+  /**
+   * Sends the reviewed plan; a save that wasn't sent before is continued, not started again.
+   * `shown`: the advisory the review's line was drawn from, handed back as seen (client issue
+   * 188). An ADVISORY_CHANGED answer brings the review back with the current one, and the
+   * person's next press continues this same save (`again`), never a new one.
+   */
   async #sendClaimed(
     plan: Planned,
     writer: EfsWriter,
     known: (id: Hex) => void,
+    shown: DiscardAdvisory | undefined,
     again?: Hex,
     passHold?: Hex,
   ): Promise<void> {
@@ -736,13 +758,16 @@ export class EfsFileEditor extends EfsElement {
     let asked = false;
     try {
       const opts = this.#progressOpts(plan, writer, known, passHold);
-      const sendOpts: SequenceOpts = {
-        ...opts,
-        onProgress: (now, event) => {
-          if (event.kind === 'wallet-request') asked = true;
-          opts.onProgress?.(now, event);
+      const sendOpts: SequenceOpts = handBack(
+        {
+          ...opts,
+          onProgress: (now, event) => {
+            if (event.kind === 'wallet-request') asked = true;
+            opts.onProgress?.(now, event);
+          },
         },
-      };
+        shown,
+      );
       progress = again
         ? await writer.resume(again, sendOpts)
         : await writer.runSequence(plan.parts, sendOpts);
@@ -753,9 +778,11 @@ export class EfsFileEditor extends EfsElement {
       if (thrown.kind === 'again') {
         // The SDK proves this call sent nothing: the same save is offered again (continued when
         // its record exists).
-        const sent: NotSent = thrown.sequenceId
-          ? { outcome: thrown.outcome, sequenceId: thrown.sequenceId }
-          : { outcome: thrown.outcome };
+        const sent: NotSent = {
+          outcome: thrown.outcome,
+          ...(thrown.sequenceId ? { sequenceId: thrown.sequenceId } : {}),
+          ...(shown ? { advisory: shown } : {}),
+        };
         this.#phase.set({ phase: 'review', plan, writer, sent });
         return;
       }
@@ -772,6 +799,9 @@ export class EfsFileEditor extends EfsElement {
       return;
     }
     const outcome = pressOutcome(progress, again !== undefined, plan.parts);
+    // What the review shows next: the answer's advisory, else the one it showed (BUSY carries none).
+    const advisory = keepAdvisory(shown, progress);
+    const kept = advisory ? { advisory } : {};
     // BUSY (sdk-v2 issues 81, 82): another call owns this save, or this account's journal. Checked
     // again on the normal timer, never at once.
     const answer = pressAnswer(progress, asked);
@@ -791,7 +821,7 @@ export class EfsFileEditor extends EfsElement {
         phase: 'review',
         plan,
         writer,
-        sent: { outcome, sequenceId: progress.sequenceId, progress },
+        sent: { outcome, sequenceId: progress.sequenceId, progress, ...kept },
       });
       return;
     }
@@ -817,14 +847,14 @@ export class EfsFileEditor extends EfsElement {
         if (this.#twinStanding(plan, outcome.twin) === 'unlisted') {
           await this.#checkTwin(writer, outcome.twin);
         }
-        this.#phase.set({ phase: 'review', plan, writer, sent: { outcome } });
+        this.#phase.set({ phase: 'review', plan, writer, sent: { outcome, ...kept } });
         return;
       }
       this.#phase.set({
         phase: 'review',
         plan,
         writer,
-        sent: { outcome, sequenceId: progress.sequenceId, progress },
+        sent: { outcome, sequenceId: progress.sequenceId, progress, ...kept },
       });
       return;
     }
@@ -918,12 +948,22 @@ export class EfsFileEditor extends EfsElement {
       this.host.saving.checkLater();
       return;
     }
+    // The advisory now has the discarded attempt (client issue 188): read once, shown at once, and
+    // what the next press hands back. A failed read keeps the one shown (the SDK then asks again).
+    const advisory =
+      answer.status === 'discarded'
+        ? await s.writer.discardAdvisory().catch(() => undefined)
+        : undefined;
     this.#discard.set(DISCARD_IDLE);
     const now = this.#phase.get();
     if (now.phase === 'review' && now.sent === s.sent && now.sent)
       this.#phase.set({
         ...now,
-        sent: { ...now.sent, outcome: afterDiscard(o, now.sent, answer) },
+        sent: {
+          ...now.sent,
+          outcome: afterDiscard(o, now.sent, answer),
+          ...(advisory ? { advisory } : {}),
+        },
       });
   }
 
@@ -1054,13 +1094,24 @@ export class EfsFileEditor extends EfsElement {
       // it again while that one is still on its way), or Send anyway past an unanswered request.
       // A damaged holder's record goes first, by Discard (client issue 170).
       (sent.outcome.kind === 'nonce-held' && !(sent.outcome.lost && !sent.outcome.cleared)) ||
-      (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
+      (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry) ||
+      // Nothing was sent for this step (ADVISORY_CHANGED): the review is back with the current
+      // line, and the person's press continues the same save, handing that advisory back.
+      sent.outcome.kind === 'advisory-changed';
     // RESPLIT: the save now needs more approvals; Continue resumes it, "Not now" leaves it.
     const resplit = sent?.outcome.kind === 'resplit';
     // A save made abandon-only by a discard (its own part was the holder): stopped and planned
     // again, a new save, as for a stale plan.
-    const prepareAgain = sent?.outcome.kind === 'stale' || sent?.outcome.kind === 'discarded';
+    const prepareAgain =
+      sent?.outcome.kind === 'stale' ||
+      sent?.outcome.kind === 'discarded' ||
+      // Another deployment's record holds this plan's id (PLAN_ID_TAKEN): a different plan.
+      sent?.outcome.kind === 'plan-id-taken';
     const reviewFee = reviewFeeLine(sent?.outcome);
+    // The advisory the review shows, its line above Send (never above Prepare again, which sends
+    // nothing), and what Send hands back (client issue 188).
+    const advisory = reviewShown(s.plan, sent);
+    const warn = s.phase === 'review' && !prepareAgain ? this.#advisoryLine(advisory) : undefined;
     const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
     // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
     const refused = saveRefused(this.host);
@@ -1244,7 +1295,7 @@ export class EfsFileEditor extends EfsElement {
         // was discarded (a new save), or Send again after another's was (it may still land).
         reviewFee && s.phase === 'review'
           ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">${t(reviewFee)}</p>`
-          : nothing
+          : advisoryNote(t, warn, 'edit-review', true)
       }
       <wa-button
         slot="footer"
@@ -1280,7 +1331,7 @@ export class EfsFileEditor extends EfsElement {
               @click=${(e: Event) => {
                 if (
                   s.phase === 'review' &&
-                  this.#send(s.plan, s.writer, sent?.sequenceId, nonce.passHold)
+                  this.#send(s.plan, s.writer, advisory, sent?.sequenceId, nonce.passHold)
                 ) {
                   pressedOnce(e);
                 }

@@ -25,6 +25,7 @@ import {
   type AttemptRecord,
   createWriter,
   DISCARD_WORDS,
+  type DiscardAdvisory,
   type Journal,
   lockKey,
   memoryJournal,
@@ -37,20 +38,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createScope } from '../platform/scope.ts';
 import { state } from '../state/signals.ts';
 import en from '../ui/messages/en.json' with { type: 'json' };
-import {
-  afterDiscard,
-  afterPress,
-  type DiscardMarks,
-  discardHolder,
-  markDiscard,
-  rowOutcome,
-} from './discard.ts';
+import { advisoryLine, advisoryOf, handBack } from './advisory.ts';
+import { afterDiscard, discardHolder } from './discard.ts';
 import type { ReaderState } from './reader-state.ts';
 import {
   feeLine,
+  payingPress,
   pressAnswer,
   pressOutcome,
-  rowFee,
   type SaveOutcome,
   saveAction,
   saveMessage,
@@ -676,7 +671,7 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
     // so an explicit retry, with the warning, and the SDK checks again at the send.
     ['no open owner found (no save named)', false],
   ] as const) {
-    it(`${shape}: this save's part was held back, not sent, so Send again goes, with the race fee line`, async () => {
+    it(`${shape}: this save's part was held back, not sent, so Send again goes, with the advisory's line`, async () => {
       const inner = memoryJournal();
       const w = wallet();
       const writer = await writerOver(inner, w);
@@ -709,13 +704,15 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
         expect(offered(next, editKept)).toEqual({
           message: 'save.nonceDiscarded',
           press: 'send-again',
-          // The discarded transaction may still land with the same ledger, principal and EFS
-          // nonce: this send then reverts with its fee spent (SDK, 2026-12-19). One line, above
-          // Send again.
-          fee: 'save.discardRaceFee',
+          // No fee line of the outcome's own: the advisory's line says it (client issue 188).
+          fee: undefined,
         });
       // Nothing of this save was touched: still not started, nothing sent until the press.
       expect(await s.refresh({ settle: false })).toBe('read');
+      // The line above Send again is the advisory's, from the listing (client issue 188).
+      expect(advisoryLine(s.advisories.get().get(mine.sequenceId.toLowerCase()))).toBe(
+        'save.advisoryActive',
+      );
       expect((await inner.getSequence(mine.sequenceId))?.state).toBe('NOT_STARTED');
       expect((await inner.getSequence(mine.sequenceId))?.history).toHaveLength(1);
       // The holder's own save, where there is one, is now abandon-only.
@@ -821,177 +818,19 @@ function listedProgress(saves: ReturnType<typeof session>['s'], id: Hex): Sequen
   return p;
 }
 
-/**
- * Codex's review of PR 187 (finding 1): the row the banner draws (rowOutcome over the listed
- * progress and this tab's Discard answers), before and AFTER the listing is read again. The press's
- * refusal is tracked as the banner tracks it; the listing that replaces it doesn't rebuild
- * NONCE_IN_FLIGHT, and the fee warning must not go with it.
- */
-describe("after Discard of another's holder, the row keeps its fee warning through a refresh", () => {
-  for (const [shape, named] of [
-    ['another save', true],
-    // No sequenceId: no open owner was found, which is not proof nothing was broadcast earlier;
-    // so an explicit retry, with the warning, and the SDK checks again at the send.
-    ['no save named', false],
-  ] as const) {
-    it(`${shape}: tracked as held, discarded, refreshed: Send again, save.nonceDiscarded, save.discardRaceFee above it`, async () => {
-      const inner = memoryJournal();
-      const w = wallet();
-      const writer = await writerOver(inner, w);
-      const b = word(named ? 0xc07 : 0xc08);
-      const other = save({ planId: b, ownedPlanId: b } as never);
-      if (named) await inner.putSequence(other);
-      await inner.put(damagedAttempt(b));
-      const mine = save();
-      await inner.putSequence(mine);
-      const { s } = session(inner);
-      await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
-      // The press's answer, tracked as the banner tracks it: refused, a damaged holder.
-      const refused = {
-        ...listedProgress(s, mine.sequenceId),
-        reason: {
-          code: 'NONCE_IN_FLIGHT',
-          retry: 'after-review',
-          detail: 'held',
-          nonceHolder: {
-            planId: b,
-            ...(named ? { sequenceId: other.sequenceId } : {}),
-            stage: 'SUBMITTED',
-            why: 'unchecked',
-            damaged: true,
-          },
-        },
-      } as unknown as SequenceProgress;
-      s.track(refused);
-      let marks: DiscardMarks = new Map();
-      const row = () => rowOutcome(listedProgress(s, mine.sequenceId), s.later.get(), marks);
-      const held = row();
-      if (held.kind !== 'nonce-held') throw new Error(held.kind);
-      expect(offered(held, false).press, 'Discard first').toBe('discard');
+/** What a banner row offers, with the advisory's line where its press pays. */
+const rowOffer = (o: SaveOutcome, advisory: DiscardAdvisory | undefined) => {
+  const press = saveAction(o);
+  return {
+    message: saveMessage(o),
+    press,
+    line: payingPress(press) ? advisoryLine(advisory) : undefined,
+  };
+};
 
-      const answer = await discardHolder(writer, b);
-      if (answer.status === 'busy') throw new Error('busy');
-      marks = markDiscard(marks, refused, held, answer);
-      const warned = {
-        message: 'save.nonceDiscarded',
-        press: 'send-again',
-        fee: 'save.discardRaceFee',
-      };
-      expect(offered(row(), false), 'before the refresh').toEqual(warned);
-      expect(await s.refresh({ settle: false })).toBe('read');
-      for (const editKept of [false, true])
-        expect(offered(row(), editKept), `after the refresh (edit kept: ${editKept})`).toEqual(
-          warned,
-        );
-      expect(w.requests).toBe(0);
-    });
-  }
-
-  it('a newer answer supersedes it: another answer, a part further on, or the save stopped (no warning, no Send again)', async () => {
-    const inner = memoryJournal();
-    const w = wallet();
-    const writer = await writerOver(inner, w);
-    const b = word(0xc09);
-    await inner.put(damagedAttempt(b));
-    const mine = save();
-    await inner.putSequence(mine);
-    const { s } = session(inner);
-    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
-    const refused = {
-      ...listedProgress(s, mine.sequenceId),
-      reason: {
-        code: 'NONCE_IN_FLIGHT',
-        retry: 'after-review',
-        nonceHolder: { planId: b, stage: 'SUBMITTED', why: 'unchecked', damaged: true },
-      },
-    } as unknown as SequenceProgress;
-    s.track(refused);
-    const held = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
-    if (held.kind !== 'nonce-held') throw new Error(held.kind);
-    const answer = await discardHolder(writer, b);
-    if (answer.status === 'busy') throw new Error('busy');
-    const marks = markDiscard(new Map(), refused, held, answer);
-    expect(await s.refresh({ settle: false })).toBe('read');
-    const listed = listedProgress(s, mine.sequenceId);
-    expect(listed.reason, 'the journal-only listing has no refusal').toBeUndefined();
-    expect(
-      offered(rowOutcome(listed, undefined, marks), false).fee,
-      'held while nothing newer',
-    ).toBe('save.discardRaceFee');
-    // A newer answer in the same state (another press refused for funds) wins.
-    const newer = {
-      ...listed,
-      reason: { code: 'INSUFFICIENT_FUNDS', retry: 'after-funding' },
-    } as unknown as SequenceProgress;
-    expect(rowOutcome(newer, undefined, marks)).toEqual(saveOutcome(newer));
-    // A listing further on (a part committed since) wins.
-    const further = { ...listed, committed: listed.committed + 1 } as SequenceProgress;
-    expect(rowOutcome(further, undefined, marks)).toEqual(saveOutcome(further));
-    // Stopped: ABANDONED is terminal; the mark never brings the row back as Send again.
-    const stopped = await writer.abandon(mine.sequenceId);
-    expect(stopped.state).toBe('ABANDONED');
-    expect(rowOutcome(stopped, undefined, marks).kind).toBe('abandoned');
-    expect(feeLine(rowOutcome(stopped, undefined, marks), false)).toBeUndefined();
-    expect(w.requests).toBe(0);
-  });
-
-  it('a Discard answered BUSY: the row still offers Discard, before and after a refresh', async () => {
-    const inner = memoryJournal();
-    const a = gate(inner);
-    const w = wallet();
-    const writer = await writerOver(inner, w);
-    const b = word(0xc0a);
-    // The holder is a part of another open save, which this tab's check is writing (held).
-    const other = save({ planId: b, ownedPlanId: b } as never);
-    await inner.putSequence(other);
-    await inner.put(damagedAttempt(b));
-    const mine = save();
-    await inner.putSequence(mine);
-    const hold = a.hold((x) => x.sequenceId === other.sequenceId);
-    const { s } = session(a.journal);
-    await hold.reached;
-    const refused = {
-      ...mine,
-      kind: 'efs.sequence',
-      committed: 0,
-      total: 1,
-      final: false,
-      reason: {
-        code: 'NONCE_IN_FLIGHT',
-        retry: 'after-review',
-        nonceHolder: {
-          planId: b,
-          sequenceId: other.sequenceId,
-          stage: 'SUBMITTED',
-          why: 'unchecked',
-          damaged: true,
-        },
-      },
-    } as unknown as SequenceProgress;
-    s.track(refused);
-    const before = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
-    expect(saveAction(before)).toBe('discard');
-    // Another call owns the holder's save: BUSY, and nothing changed.
-    const busy = await discardHolder(writer, b);
-    expect(busy).toEqual({ status: 'busy' });
-    if (before.kind !== 'nonce-held') throw new Error(before.kind);
-    const marks = markDiscard(new Map(), refused, before, busy);
-    hold.release();
-    expect(await s.refresh({ settle: false })).toBe('read');
-    const after = rowOutcome(listedProgress(s, mine.sequenceId), undefined, marks);
-    expect(saveAction(after), 'Discard still offered after the refresh').toBe('discard');
-    expect(saveMessage(after)).toBe('save.nonceDamaged');
-    expect((await inner.get(b))?.discarded).toBeUndefined();
-    expect(w.requests).toBe(0);
-  });
-});
-
-/** What a banner row offers, with the banner's fee line (rowFee): its words, its press, its line. */
-const rowOffer = (p: SequenceProgress, o: SaveOutcome, editKept: boolean) => ({
-  message: saveMessage(o),
-  press: saveAction(o),
-  fee: rowFee(p, o, editKept)?.id,
-});
+/** The advisory the banner's row for `id` shows (the session's, kept per save). */
+const rowAdvisory = (saves: ReturnType<typeof session>['s'], id: Hex) =>
+  saves.advisories.get().get(id.toLowerCase());
 
 /** The refusal a press on `mine` met: held by the damaged attempt `b` (another save's, or none). */
 const heldRefusal = (p: SequenceProgress, b: Hex, holderSave?: Hex) =>
@@ -1012,18 +851,18 @@ const heldRefusal = (p: SequenceProgress, b: Hex, holderSave?: Hex) =>
   }) as unknown as SequenceProgress;
 
 /**
- * A recovered retry (Codex, PR 187 round 2): a row whose offer comes from the journal's listing,
- * with no press answer of this tab behind it, says the conditional line above its paying press.
- * The Discard mark lives in the tab that pressed it; a reload, or another tab, has only the
- * journal, which keeps no tie from a discarded attempt to the save it held back.
+ * The discarded-attempt advisory (client issue 188, sdk-v2 c86c9178): the SDK keeps the facts in
+ * the journal and hands them on every listed save's progress, so every tab and every reload draws
+ * the same line from the SDK alone (no Discard mark in the page, no journal scan, no browser
+ * storage). The listing, the reconcile and the discard are the SDK's own.
  */
-describe('a recovered retry says the conditional fee line; the tab that discarded says the precise one', () => {
+describe('the advisory: the line above a paying press, from the SDK in every tab', () => {
   for (const [shape, named] of [
     ['another save', true],
     // No sequenceId: no open owner was found, which is not proof nothing was broadcast earlier.
     ['no save named', false],
   ] as const) {
-    it(`${shape}: after a reload, and in a second tab that never saw the confirm: Send again with save.recoveredFee; never both lines`, async () => {
+    it(`${shape}: after Discard, the line shows in the tab that pressed, after a refresh, after a reload and in a second tab that never saw the confirm`, async () => {
       const inner = memoryJournal();
       const w = wallet();
       const writer = await writerOver({ ...inner } as Journal, w);
@@ -1038,52 +877,69 @@ describe('a recovered retry says the conditional fee line; the tab that discarde
       const second = session({ ...inner } as Journal);
       await until(() => seen(s, mine.sequenceId) !== undefined, 'tab 1 lists the save');
       await until(() => seen(second.s, mine.sequenceId) !== undefined, 'tab 2 lists the save');
+      // Before any discard: an advisory with nothing at risk, and no line.
+      expect(rowAdvisory(s, mine.sequenceId)?.risk).toBe('NONE');
+      expect(
+        rowOffer(seen(s, mine.sequenceId)?.outcome as SaveOutcome, rowAdvisory(s, mine.sequenceId))
+          .line,
+      ).toBeUndefined();
       // Tab 1 pressed Send again, met the hold, confirmed Discard.
-      const refused = heldRefusal(
-        listedProgress(s, mine.sequenceId),
-        b,
-        named ? other.sequenceId : undefined,
+      s.track(
+        heldRefusal(listedProgress(s, mine.sequenceId), b, named ? other.sequenceId : undefined),
       );
-      s.track(refused);
-      const held = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
-      if (held.kind !== 'nonce-held') throw new Error(held.kind);
+      // The refusal carries no advisory of its own here: the last one given is kept, never NONE'd.
+      expect(rowAdvisory(s, mine.sequenceId)?.risk).toBe('NONE');
       const answer = await discardHolder(writer, b);
-      if (answer.status === 'busy') throw new Error('busy');
-      const marks = markDiscard(new Map(), refused, held, answer);
+      expect(answer.status).toBe('discarded');
       expect(await s.refresh({ settle: false })).toBe('read');
-      const p1 = listedProgress(s, mine.sequenceId);
-      // Tab 1: the precise line only.
-      expect(rowOffer(p1, rowOutcome(p1, s.later.get(), marks), false), 'tab 1').toEqual({
-        message: 'save.nonceDiscarded',
-        press: 'send-again',
-        fee: 'save.discardRaceFee',
-      });
-      const recovered = {
+      const shown = {
         message: 'save.notThrough',
         press: 'send-again',
-        fee: 'save.recoveredFee',
+        line: 'save.advisoryActive',
       };
-      // Tab 2, which never saw the confirm: the journal's listing, no marks.
+      const a1 = rowAdvisory(s, mine.sequenceId);
+      expect(a1?.active).toEqual([b]);
+      expect(rowOffer(saveOutcome(listedProgress(s, mine.sequenceId)), a1), 'tab 1').toEqual(shown);
+      // Tab 2, which never saw the confirm: the same line, from its own listing.
       expect(await second.s.refresh({ settle: false })).toBe('read');
-      const p2 = listedProgress(second.s, mine.sequenceId);
-      expect(p2.reason, 'the listing names no reason').toBeUndefined();
-      expect(rowOffer(p2, rowOutcome(p2, second.s.later.get(), new Map()), false), 'tab 2').toEqual(
-        recovered,
+      const a2 = rowAdvisory(second.s, mine.sequenceId);
+      expect(a2?.id).toBe(a1?.id);
+      expect(rowOffer(saveOutcome(listedProgress(second.s, mine.sequenceId)), a2), 'tab 2').toEqual(
+        shown,
       );
       // A reload: a fresh session over a new handle of the same store.
       const reloaded = session({ ...inner } as Journal);
       await until(() => seen(reloaded.s, mine.sequenceId) !== undefined, 'the reload lists it');
-      const p3 = listedProgress(reloaded.s, mine.sequenceId);
       expect(
-        rowOffer(p3, rowOutcome(p3, reloaded.s.later.get(), new Map()), true),
+        rowOffer(
+          saveOutcome(listedProgress(reloaded.s, mine.sequenceId)),
+          rowAdvisory(reloaded.s, mine.sequenceId),
+        ),
         'after a reload',
-      ).toEqual(recovered);
+      ).toEqual(shown);
+      // The holder's own save, where there is one, is abandon-only: no paying press, no line.
+      if (named)
+        expect(
+          rowOffer(
+            saveOutcome(listedProgress(s, other.sequenceId)),
+            rowAdvisory(s, other.sequenceId),
+          ),
+        ).toEqual({
+          message: 'save.discarded',
+          press: 'abandon',
+          line: undefined,
+        });
       expect(w.requests).toBe(0);
     });
   }
 
-  it('Continue on a partial save read from the journal: save.recoveredFee above Continue', async () => {
+  it('Continue on a partial save read from the journal: the line above Continue', async () => {
     const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const b = word(0xd10);
+    await inner.put(damagedAttempt(b));
+    expect((await discardHolder(writer, b)).status).toBe('discarded');
     const a = word(0xd11);
     const r = {
       ...save(),
@@ -1107,16 +963,16 @@ describe('a recovered retry says the conditional fee line; the tab that discarde
     await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
     const p = listedProgress(s, r.sequenceId);
     expect([p.state, p.committed, p.total, p.reason]).toEqual(['PARTIAL', 1, 2, undefined]);
-    expect(rowOffer(p, rowOutcome(p, s.later.get(), new Map()), false)).toEqual({
+    expect(rowOffer(saveOutcome(p), rowAdvisory(s, r.sequenceId))).toEqual({
       message: 'save.partial',
       press: 'continue',
-      fee: 'save.recoveredFee',
+      line: 'save.advisoryActive',
     });
+    expect(w.requests).toBe(0);
   });
 
-  it('a row this tab answered itself (You declined part 2, with Continue) shows no recovered line', async () => {
+  it('an ordinary save, with nothing discarded: no line on any row, its own answers included', async () => {
     const inner = memoryJournal();
-    const a = word(0xd12);
     const r = {
       ...save(),
       state: 'PARTIAL',
@@ -1125,8 +981,8 @@ describe('a recovered retry says the conditional fee line; the tab that discarde
           actions: [],
           bodies: [],
           effects: [],
-          planId: a,
-          ownedPlanId: a,
+          planId: word(0xd12),
+          ownedPlanId: word(0xd12),
           committed: true,
           final: true,
         },
@@ -1137,59 +993,106 @@ describe('a recovered retry says the conditional fee line; the tab that discarde
     await inner.putSequence(r);
     const { s } = session({ ...inner } as Journal);
     await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
-    // This tab's own press answer: part 2 declined in the wallet.
+    expect(rowAdvisory(s, r.sequenceId)?.risk).toBe('NONE');
+    expect(
+      rowOffer(saveOutcome(listedProgress(s, r.sequenceId)), rowAdvisory(s, r.sequenceId)).line,
+    ).toBeUndefined();
+    // This tab's own press answer: part 2 declined in the wallet. Still no line.
     s.track({
       ...listedProgress(s, r.sequenceId),
       reason: { code: 'USER_REJECTED', retry: 'same' },
     } as unknown as SequenceProgress);
-    const p = listedProgress(s, r.sequenceId);
-    const o = rowOutcome(p, s.later.get(), new Map());
-    expect(o.kind).toBe('declined');
-    expect(saveAction(o)).toBe('continue');
-    expect(rowFee(p, o, false), 'no recovered line on its own answer').toBeUndefined();
+    const o = saveOutcome(listedProgress(s, r.sequenceId));
+    expect(rowOffer(o, rowAdvisory(s, r.sequenceId))).toEqual({
+      message: 'save.declinedPart',
+      press: 'continue',
+      line: undefined,
+    });
   });
 
-  it('a retry answered BUSY keeps the Discard mark and its precise line; an answer that moved the save drops it', async () => {
+  it("ADVISORY_CHANGED from a press: the row asks again with the reason's line; the listing that follows keeps the line", async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const mine = save();
+    await inner.putSequence(mine);
+    const { s } = session({ ...inner } as Journal);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+    const before = rowAdvisory(s, mine.sequenceId);
+    expect(before?.risk).toBe('NONE');
+    // Another tab discards between this row's review and its press.
+    const b = word(0xd14);
+    await inner.put(damagedAttempt(b));
+    expect((await discardHolder(writer, b)).status).toBe('discarded');
+    const current = await writer.discardAdvisory();
+    // The press's answer: nothing sent, no wallet asked; the current advisory on the reason.
+    s.track({
+      ...listedProgress(s, mine.sequenceId),
+      reason: {
+        code: 'ADVISORY_CHANGED',
+        retry: 'after-review',
+        detail: 'not shown',
+        advisory: current,
+      },
+    } as unknown as SequenceProgress);
+    const o = saveOutcome(listedProgress(s, mine.sequenceId));
+    expect(rowOffer(o, rowAdvisory(s, mine.sequenceId))).toEqual({
+      message: 'save.advisoryChanged',
+      press: 'send-again',
+      line: 'save.advisoryActive',
+    });
+    // What the next press hands back: the reason's advisory, as shown.
+    expect(rowAdvisory(s, mine.sequenceId)).toBe(current);
+    expect(await s.refresh({ settle: false })).toBe('read');
+    expect(rowAdvisory(s, mine.sequenceId)?.id).toBe(current.id);
+    expect(w.requests).toBe(0);
+  });
+
+  it('a press answered BUSY, and a progress with no advisory, keep the shown line', async () => {
     const inner = memoryJournal();
     const g = gate({ ...inner } as Journal);
     const w = wallet();
     const writer = await writerOver({ ...inner } as Journal, w);
     const b = word(0xd13);
     await inner.put(damagedAttempt(b));
+    expect((await discardHolder(writer, b)).status).toBe('discarded');
     const mine = save();
     await inner.putSequence(mine);
     const { s } = session({ ...inner } as Journal);
     await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
-    const refused = heldRefusal(listedProgress(s, mine.sequenceId), b);
-    s.track(refused);
-    const held = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
-    if (held.kind !== 'nonce-held') throw new Error(held.kind);
-    const answer = await discardHolder(writer, b);
-    if (answer.status === 'busy') throw new Error('busy');
-    const marks = markDiscard(new Map(), refused, held, answer);
-    expect(await s.refresh({ settle: false })).toBe('read');
-
+    const shown = rowAdvisory(s, mine.sequenceId);
+    expect(shown?.active).toEqual([b]);
     // Send again, while another call owns the save (another tab's Stop, its write held): BUSY.
     const other = await writerOver(g.journal, wallet());
     const hold = g.hold((x) => x.sequenceId === mine.sequenceId);
     const stopping = other.abandon(mine.sequenceId);
     await hold.reached;
-    const busy = await writer.resume(mine.sequenceId, { settleMs: 0 });
+    const busy = await writer.resume(mine.sequenceId, handBack({ settleMs: 0 }, shown));
     expect(busy.reason?.code).toBe('BUSY');
-    const kept = afterPress(marks, mine.sequenceId, busy);
-    const p = listedProgress(s, mine.sequenceId);
-    expect(rowOffer(p, rowOutcome(p, s.later.get(), kept), false), 'after BUSY').toEqual({
-      message: 'save.nonceDiscarded',
-      press: 'send-again',
-      fee: 'save.discardRaceFee',
-    });
-    // An answer that moved the save (here, the other tab's Stop landing): the mark goes.
+    // The SDK's BUSY carries the same advisory: the line stays as it was.
+    expect(advisoryOf(busy)?.id).toBe(shown?.id);
+    s.track(busy);
+    expect(rowAdvisory(s, mine.sequenceId)?.id, 'kept through BUSY').toBe(shown?.id);
+    // A progress with none (an onProgress snapshot's shape): missing never means NONE.
+    const { advisory: _gone, ...bare } = busy;
+    s.track(bare as SequenceProgress);
+    expect(rowAdvisory(s, mine.sequenceId)?.id, 'kept through a bare progress').toBe(shown?.id);
+    expect(advisoryLine(rowAdvisory(s, mine.sequenceId))).toBe('save.advisoryActive');
     hold.release();
-    const stopped = await stopping;
-    expect(stopped.state).toBe('ABANDONED');
-    expect(afterPress(kept, mine.sequenceId, stopped).has(mine.sequenceId.toLowerCase())).toBe(
-      false,
-    );
+    expect((await stopping).state).toBe('ABANDONED');
+    expect(w.requests).toBe(0);
+  });
+
+  it("the handback is checked by the SDK: an advisory of another account's lock throws MISUSE before anything", async () => {
+    const inner = memoryJournal();
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const mine = save();
+    await inner.putSequence(mine);
+    const theirs = { ...(await writer.discardAdvisory()), lock: 'efs:1:0x00:0x00:0x00' };
+    await expect(
+      writer.resume(mine.sequenceId, { settleMs: 0, reviewedAdvisory: theirs }),
+    ).rejects.toMatchObject({ code: 'MISUSE' });
     expect(w.requests).toBe(0);
   });
 });

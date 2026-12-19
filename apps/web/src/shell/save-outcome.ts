@@ -229,7 +229,21 @@ export type SaveOutcome =
    * flight until the SDK proves it EXPIRED (a reorg could still change the receipt), then Send
    * again. Nothing to press meanwhile.
    */
-  | { readonly kind: 'reverted'; readonly committed: number; readonly total: number };
+  | { readonly kind: 'reverted'; readonly committed: number; readonly total: number }
+  /**
+   * Not sent (ADVISORY_CHANGED, client issue 188): an earlier discarded transaction that could
+   * still go through was not in the review the person pressed from. Nothing was sent for this
+   * step and no wallet was asked; parts already paid for stand. The review comes back with the
+   * line from the reason's advisory, and the person's press continues the same save
+   * (resume, never a new runSequence), handing that advisory back. Never resent by itself.
+   */
+  | { readonly kind: 'advisory-changed'; readonly committed: number; readonly total: number }
+  /**
+   * Not sent (PLAN_ID_TAKEN): this browser's record under the plan's id belongs to another
+   * deployment. Nothing was sent and no wallet was asked. A different plan is prepared and
+   * reviewed by the person; never retried by itself (a plan made again can have the same id).
+   */
+  | { readonly kind: 'plan-id-taken'; readonly committed: number; readonly total: number };
 
 /** The earlier attempt a held-back save waits for (sdk-v2 31ee83a). */
 export type Twin = NonNullable<NonNullable<SequenceProgress['reason']>['twin']>;
@@ -282,6 +296,10 @@ export const OWN_STOP_CODES = [
   'JOURNAL_NOT_EXCLUSIVE',
   'DISCARDED',
   'RECORD_DAMAGED',
+  // sdk-v2 c86c9178 (issue 90, client issue 188): the discarded-attempt advisory's recheck, and a
+  // plan id another deployment's record already holds.
+  'ADVISORY_CHANGED',
+  'PLAN_ID_TAKEN',
 ] as const satisfies readonly KnownReasonCode[];
 type OwnStopCode = (typeof OWN_STOP_CODES)[number];
 
@@ -456,6 +474,10 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
           return { kind: 'no-cross-context' };
         case 'RECORD_DAMAGED':
           return { kind: 'damaged' };
+        case 'ADVISORY_CHANGED':
+          return { kind: 'advisory-changed', committed: p.committed, total: p.total };
+        case 'PLAN_ID_TAKEN':
+          return { kind: 'plan-id-taken', committed: p.committed, total: p.total };
         case 'OVER_TX_GAS_CAP': {
           const parts = reason?.gas?.suggestedParts;
           return parts === undefined
@@ -685,6 +707,8 @@ export const SAVE_MESSAGE: Readonly<Record<SaveOutcome['kind'], MessageId>> = {
   damaged: 'save.damaged',
   'nonce-held': 'save.nonceWaiting',
   reverted: 'save.reverted',
+  'advisory-changed': 'save.advisoryChanged',
+  'plan-id-taken': 'save.planIdTaken',
 };
 
 /**
@@ -744,6 +768,8 @@ export function saveMessage(o: SaveOutcome): MessageId {
     return part ? 'save.nonceWaitingPart' : 'save.nonceWaiting';
   }
   if (o.kind === 'reverted' && o.committed > 0) return 'save.revertedPart';
+  if (o.kind === 'advisory-changed' && o.committed > 0) return 'save.advisoryChangedPart';
+  if (o.kind === 'plan-id-taken' && o.committed > 0) return 'save.planIdTakenPart';
   if (o.kind === 'resplit') {
     // Put off: a partial save is said as partial; one not started says it's waiting.
     if (o.later) return o.committed > 0 ? 'save.partial' : 'save.resplitLater';
@@ -778,6 +804,8 @@ export function saveValues(
     case 'nonce-held':
     case 'unresolved':
     case 'discarded':
+    case 'advisory-changed':
+    case 'plan-id-taken':
       return { committed: o.committed, total: o.total };
     case 'reverted':
       return { committed: o.committed, total: o.total, part: o.committed + 1 };
@@ -845,6 +873,20 @@ export type SaveAction =
    */
   | 'discard';
 
+/**
+ * A press that can send and so cost a fee: Continue, Send again, Try again and Send anyway (each a
+ * resume of the same save). The advisory's line goes above these, and only these (client issue
+ * 188). Review changes, Stop and Discard send nothing.
+ */
+export function payingPress(action: SaveAction | undefined): boolean {
+  return (
+    action === 'continue' ||
+    action === 'send-again' ||
+    action === 'retry' ||
+    action === 'send-anyway'
+  );
+}
+
 /** What the person can do next: finish, re-send, edit again, or stop offering to continue. */
 export function saveAction(o: SaveOutcome): SaveAction | undefined {
   switch (o.kind) {
@@ -864,7 +906,12 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
       return 'send-again';
     case 'changed':
     case 'stale':
+    // Another deployment's record holds this plan's id: a different plan, made and reviewed again.
+    case 'plan-id-taken':
       return 'reopen';
+    // The review comes back with the current line; the person's press continues the same save.
+    case 'advisory-changed':
+      return o.committed > 0 ? 'continue' : 'send-again';
     // Abandon-only: Stop, never Continue (the banner's Stop is offered for every stopped save).
     case 'discarded':
       return 'abandon';
@@ -896,24 +943,16 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
  * A row's one fee line before a press that can cost a fee, and where it is drawn: above the row's
  * actions ('row'), or inside the open confirm of that press, directly above its buttons
  * ('confirm'), so it is in view with the press. Never both; undefined where the row has none.
- * - save.secondFee: UNRESOLVED, and a discarded save with the edit kept; its press is "Stop and
- *   save again", whose confirm takes the line while open.
- * - save.discardRaceFee: a hold whose holder was discarded (another save's, or one with no open
- *   owner found, which is not proof nothing was broadcast earlier: `cleared`). The discarded
- *   transaction may still land: it collides with a later send of the same ledger, principal and
- *   EFS nonce (not every wallet transaction, and not only the next send), and that send is mined
- *   and reverts on the ledger's nonce check, its fee spent. A receipt alone, the wallet's nonce
- *   moving on, time passing or one later send doesn't clear it (SDK and Codex, 2026-12-19). Its press, Send again or Continue, has
- *   no confirm: the line stays above it.
+ * save.secondFee: UNRESOLVED, and a discarded save with the edit kept; its press is "Stop and save
+ * again", whose confirm takes the line while open. A discarded attempt that may still go through
+ * is said by the advisory's line above a paying press (advisory.ts, client issue 188), never here:
+ * a row with this line has no paying press, so the two never meet.
  */
 export function feeLine(
   o: SaveOutcome,
   editKept: boolean,
   confirm?: string,
-):
-  | { readonly id: 'save.secondFee' | 'save.discardRaceFee'; readonly at: 'row' | 'confirm' }
-  | undefined {
-  if (o.kind === 'nonce-held' && o.cleared) return { id: 'save.discardRaceFee', at: 'row' };
+): { readonly id: 'save.secondFee'; readonly at: 'row' | 'confirm' } | undefined {
   if (!secondFeeShown(o, editKept)) return undefined;
   return {
     id: 'save.secondFee',
@@ -922,48 +961,11 @@ export function feeLine(
 }
 
 /**
- * A recovered retry: the row's offer comes from the journal's listing, with no press answer of this
- * tab behind it. A proxy for an ambiguous retry only (Codex, PR 187): it says nothing about whether
- * a discard happened, and never that a replay is safe. The progress carries no `reason` (the listing records none; a press answer names
- * why the save stopped), and the offer is Send again (not through) or Continue (partial).
- */
-export function recoveredRetry(p: SequenceProgress, o: SaveOutcome): boolean {
-  return (
-    p.reason === undefined && (o.kind === 'not-through' || (o.kind === 'partial' && o.canContinue))
-  );
-}
-
-/**
- * A banner row's one fee line (feeLine), and on a recovered retry the conditional one,
- * save.recoveredFee, above its paying press (Codex, PR 187). The journal keeps no tie from a
- * discarded attempt to the save it held back, so a reload or another tab can't tell whether one
- * did: a discarded attempt collides with a later send of the same ledger, principal and EFS nonce
- * (not every wallet transaction, and not only the next send), and a receipt alone, the wallet's
- * nonce moving on, time passing or one later send doesn't clear it. The line decides nothing:
- * every send decision stays the SDK's. The tab whose Discard mark applies has the precise line
- * (save.discardRaceFee) instead: its outcome is a cleared hold, never a recovered retry.
- */
-export function rowFee(
-  p: SequenceProgress,
-  o: SaveOutcome,
-  editKept: boolean,
-  confirm?: string,
-):
-  | {
-      readonly id: 'save.secondFee' | 'save.discardRaceFee' | 'save.recoveredFee';
-      readonly at: 'row' | 'confirm';
-    }
-  | undefined {
-  if (recoveredRetry(p, o)) return { id: 'save.recoveredFee', at: 'row' };
-  return feeLine(o, editKept, confirm);
-}
-
-/**
  * Whether a row says the second fee ("Saving this again costs a second fee if that part was already saved") above
  * its actions, before any press: on every UNRESOLVED row, and on a discarded save's row where this tab holds the
  * edit (its "Stop and save again" is a new save, and the discarded attempt may still go through). Never on a save
  * whose holder was another's (or had no open owner found) and was discarded: this save's part was
- * held back, not sent; its row has save.discardRaceFee instead (PM, 2026-12-19).
+ * held back, not sent; its paying press has the advisory's line instead (client issue 188).
  */
 export function secondFeeShown(o: SaveOutcome, editKept: boolean): boolean {
   return o.kind === 'unresolved' || (o.kind === 'discarded' && editKept);

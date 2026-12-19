@@ -1194,18 +1194,14 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     // No edit kept: no confirm to move into (UNRESOLVED keeps its row line; discarded has none).
     expect(feeLine(unresolved, false, 'confirm-stop-again')?.at).toBe('row');
     expect(feeLine(discarded, false, 'confirm-stop-again')).toBeUndefined();
-    // Another's holder discarded (cleared): the race line, above Send again (no confirm of its own).
+    // Another's holder discarded (cleared): no fee line of the outcome's own. The advisory's line
+    // says it, above Send again, from the SDK in every tab (client issue 188).
     for (const editKept of [false, true])
-      expect(feeLine({ ...own, cleared: true }, editKept, 'confirm-abandon')).toEqual({
-        id: 'save.discardRaceFee',
-        at: 'row',
-      });
-    // The own part's shape is "discarded": never the race line.
+      expect(feeLine({ ...own, cleared: true }, editKept, 'confirm-abandon')).toBeUndefined();
     expect(feeLine(discarded, true)?.id).toBe('save.secondFee');
     expect(feeLine(own, true)).toBeUndefined();
-    expect(en['save.discardRaceFee']).toBe(
-      "Discarding didn't cancel the earlier transaction. If it goes through first, this transaction could fail and still cost you a fee.",
-    );
+    expect(en).not.toHaveProperty('save.discardRaceFee');
+    expect(en).not.toHaveProperty('save.recoveredFee');
     expect(en['save.nonceDiscarded']).toBe(
       'The damaged record was discarded. You can send this save now.',
     );

@@ -2009,6 +2009,23 @@ efs-saves-banner {
   font-size: var(--wa-font-size-s);
 }
 
+/* The discarded-attempt line (client issue 188): one sentence above a paying press, its
+   explanation behind the help at its end. A line of its own in a row's ask and in a review's
+   footer (.efs-review-fee). */
+.efs-advisory {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--wa-font-size-s);
+
+  & > span {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+}
+
 /* A row with help and no ask (no cross-context saving): the help beside the message box, in a
    column of its own, so it is always seen and never over the text. A row that asks has it at the
    end of the ask instead (.efs-save-ask), so its text keeps the row's width. */

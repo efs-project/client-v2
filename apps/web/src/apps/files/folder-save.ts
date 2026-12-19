@@ -9,7 +9,7 @@
 // - once the wallet has answered, the banner owns the save.
 
 import type { Efs, Lens, NameCheck, RecordId } from '@efs/sdk';
-import type { EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
+import type { DiscardAdvisory, EfsWriter, SequenceOpts, SequenceProgress } from '@efs/sdk/actions';
 import type {
   AddLocationReview,
   CreateFileReview,
@@ -39,6 +39,8 @@ import {
   swarmNodeOf,
 } from '../../platform/settings/model.ts';
 import { hasGateway, publicGatewayNames } from '../../platform/settings/public-gateways.ts';
+import { advisoryMemo, handBack, keepAdvisory, reviewShown } from '../../shell/advisory.ts';
+import { advisoryNote } from '../../shell/advisory-note.ts';
 import type { AppHost } from '../../shell/apps.ts';
 import {
   afterDiscard,
@@ -539,6 +541,12 @@ type NotSent = {
   readonly sequenceId?: `0x${string}`;
   /** The save as runSequence/resume returned it, when the review may hand it over (RESPLIT). */
   readonly progress?: SequenceProgress;
+  /**
+   * The discarded-attempt advisory the review now shows (client issue 188): the last the SDK gave
+   * (an ADVISORY_CHANGED reason's, a progress's, or a read after Discard), kept through a BUSY or a
+   * throw. Absent: the plan's.
+   */
+  readonly advisory?: DiscardAdvisory;
 };
 
 type Phase =
@@ -732,6 +740,8 @@ export class EfsFolderSave extends EfsElement {
   #discard = state<DiscardShown>(DISCARD_IDLE);
   /** What the review says about the gas limit, for the plan it was read for (gas-check.ts). */
   #gasCheck = state<{ readonly plan: Planned; readonly check: GasCheck } | undefined>(undefined);
+  /** The review's discarded-attempt line, memoized on the advisory's id (advisory.ts). */
+  #advisoryLine = advisoryMemo();
   /** What the wallet or its node answered, while the save still checks the ledger. */
   #answered = state<ReturnType<typeof answerCopy> | undefined>(undefined);
   #controller: AbortController | undefined;
@@ -1299,22 +1309,35 @@ export class EfsFolderSave extends EfsElement {
     }
   }
 
-  /** `passHold`: Send anyway, past an earlier request the wallet never answered (NONCE_IN_FLIGHT). */
-  #send(s: Extract<Phase, { phase: 'review' | 'sending' }>, passHold?: `0x${string}`): boolean {
+  /**
+   * `shown`: the advisory the review's line was drawn from, handed back as seen (client issue 188).
+   * `passHold`: Send anyway, past an earlier request the wallet never answered (NONCE_IN_FLIGHT).
+   */
+  #send(
+    s: Extract<Phase, { phase: 'review' | 'sending' }>,
+    shown: DiscardAdvisory | undefined,
+    passHold?: `0x${string}`,
+  ): boolean {
     if (this.#phase.get() !== s || s.phase !== 'review') return false;
     this.#discard.set(DISCARD_IDLE);
     this.#phase.set({ ...s, phase: 'sending' });
     // This tab is advancing the save from here (a new one once the SDK names it): the saves
     // session's check leaves it alone, and the send waits for a check of it already under way.
     void this.host.saving.advance(s.sent?.sequenceId, (known) =>
-      this.#sendClaimed(s, known, passHold),
+      this.#sendClaimed(s, known, shown, passHold),
     );
     return true;
   }
 
+  /**
+   * Sends the reviewed plan; a save that wasn't sent before is continued (`again`), never started
+   * again. An ADVISORY_CHANGED answer brings the review back with the current advisory, and the
+   * person's next press resumes this same save with it.
+   */
   async #sendClaimed(
     s: Extract<Phase, { phase: 'review' | 'sending' }>,
     known: (id: `0x${string}`) => void,
+    shown: DiscardAdvisory | undefined,
     passHold?: `0x${string}`,
   ): Promise<void> {
     markEach('efs:send');
@@ -1322,8 +1345,12 @@ export class EfsFolderSave extends EfsElement {
     const again = s.sent?.sequenceId;
     const places = placesOf(request, this.keyOf);
     // Back to the review, keeping what the last attempt said unless something new replaces it.
+    // The advisory shown goes with it: the answer's when it carries one, else the one shown (a
+    // BUSY and a throw carry none, and a missing advisory never means NONE).
     const back = (next: { sent?: NotSent; note?: MessageId } = {}) => {
-      const sent = next.sent ?? s.sent;
+      const said = next.sent ?? s.sent;
+      const advisory = next.sent ? keepAdvisory(shown, next.sent.progress) : shown;
+      const sent = said && advisory ? { ...said, advisory } : said;
       this.#phase.set({
         phase: 'review',
         request,
@@ -1351,16 +1378,19 @@ export class EfsFolderSave extends EfsElement {
       // A wallet's answer (a funds refusal, a lost connection) is said at once, before the SDK's
       // settle wait (up to 60 s) ends.
       this.#answered.set(undefined);
-      const opts: SequenceOpts = {
-        batch: this.host.saving.batch(),
-        ...(passHold ? { passHold } : {}),
-        onProgress: (now, event) => {
-          // A new save's id, as soon as the SDK has it (SavingHost.advance).
-          known(now.sequenceId);
-          if (event.kind === 'wallet-request') asked = true;
-          if (event.kind === 'wallet-answer') this.#answered.set(answerCopy(event.reason));
+      const opts: SequenceOpts = handBack(
+        {
+          batch: this.host.saving.batch(),
+          ...(passHold ? { passHold } : {}),
+          onProgress: (now, event) => {
+            // A new save's id, as soon as the SDK has it (SavingHost.advance).
+            known(now.sequenceId);
+            if (event.kind === 'wallet-request') asked = true;
+            if (event.kind === 'wallet-answer') this.#answered.set(answerCopy(event.reason));
+          },
         },
-      };
+        shown,
+      );
       progress = again
         ? await writer.resume(again, opts)
         : await writer.runSequence(plan.parts, opts);
@@ -1476,10 +1506,23 @@ export class EfsFolderSave extends EfsElement {
       this.host.saving.checkLater();
       return;
     }
+    // The advisory now has the discarded attempt (client issue 188): read once, shown at once, and
+    // what the next press hands back. A failed read keeps the one shown (the SDK then asks again).
+    const advisory =
+      answer.status === 'discarded'
+        ? await s.writer.discardAdvisory().catch(() => undefined)
+        : undefined;
     this.#discard.set(DISCARD_IDLE);
     const now = this.#phase.get();
     if (now === s && s.sent)
-      this.#phase.set({ ...s, sent: { ...s.sent, outcome: afterDiscard(o, s.sent, answer) } });
+      this.#phase.set({
+        ...s,
+        sent: {
+          ...s.sent,
+          outcome: afterDiscard(o, s.sent, answer),
+          ...(advisory ? { advisory } : {}),
+        },
+      });
   }
 
   /** The wallet answered (or the person said "Not now" to a RESPLIT ask): the banner owns it. */
@@ -4439,7 +4482,10 @@ export class EfsFolderSave extends EfsElement {
             // Send anyway past an unanswered request. A damaged holder's record goes first, by
             // Discard (client issue 170).
             (sent.outcome.kind === 'nonce-held' && !(sent.outcome.lost && !sent.outcome.cleared)) ||
-            (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry);
+            (sent.outcome.kind === 'not-sent' && sent.outcome.canRetry) ||
+            // Nothing was sent for this step (ADVISORY_CHANGED): the review is back with the current
+            // line, and the person's press continues the same save, handing that advisory back.
+            sent.outcome.kind === 'advisory-changed';
           const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
           // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
           const refused = saveRefused(this.host);
@@ -4448,7 +4494,16 @@ export class EfsFolderSave extends EfsElement {
           const prepareAgain =
             sent?.outcome.kind === 'stale' ||
             sent?.outcome.kind === 'discarded' ||
+            // Another deployment's record holds this plan's id (PLAN_ID_TAKEN): a different plan.
+            sent?.outcome.kind === 'plan-id-taken' ||
             hold?.kind === 'account';
+          // The advisory the review shows, its line above Send (never above Prepare again or
+          // Connect, which send nothing), and what Send hands back (client issue 188).
+          const advisory = reviewShown(s.plan, sent);
+          const warn =
+            s.phase === 'review' && !prepareAgain && hold?.kind !== 'wallet'
+              ? this.#advisoryLine(advisory)
+              : undefined;
           const shownGas = this.#gasCheck.get();
           const gas = shownGas?.plan === s.plan ? shownGas.check : undefined;
           const tooLarge = gas?.kind === 'too-large';
@@ -4551,7 +4606,7 @@ export class EfsFolderSave extends EfsElement {
                 ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">
                     ${t(reviewFeeLine(sent?.outcome) ?? 'save.secondFee')}
                   </p>`
-                : nothing
+                : advisoryNote(t, warn, 'folder-review', true)
             }
             <wa-button
               slot="footer"
@@ -4611,7 +4666,8 @@ export class EfsFolderSave extends EfsElement {
                         sending || refused || !canSendAgain || tooLarge || hold !== undefined,
                       )}
                       @click=${(e: Event) => {
-                        if (s.phase === 'review' && this.#send(s, nonce.passHold)) pressedOnce(e);
+                        if (s.phase === 'review' && this.#send(s, advisory, nonce.passHold))
+                          pressedOnce(e);
                       }}
                       >${t(
                         resplit

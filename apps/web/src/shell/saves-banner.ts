@@ -11,7 +11,7 @@
 // threw. The banner says it couldn't confirm yet and re-reads the journal and the ledger.
 
 import type { Hex } from '@efs/sdk';
-import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
+import type { DiscardAdvisory, EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { markEach } from '../platform/marks.ts';
 import { onLocalChain } from '../platform/settings/model.ts';
 import { state } from '../state/signals.ts';
@@ -23,15 +23,9 @@ import { pressedOnce } from '../ui/press-once.ts';
 import { tRich } from '../ui/rich.ts';
 import { txHashLine } from '../ui/tx-hash.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
-import {
-  afterPress,
-  DISCARD_IDLE,
-  type DiscardMarks,
-  discardConfirm,
-  discardHolder,
-  markDiscard,
-  rowOutcome,
-} from './discard.ts';
+import { type AdvisoryLine, advisoryLine, handBack } from './advisory.ts';
+import { advisoryNote } from './advisory-note.ts';
+import { DISCARD_IDLE, discardConfirm, discardHolder } from './discard.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
 import { faucetLine } from './faucet.ts';
@@ -40,12 +34,13 @@ import { heldMessage, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
+  feeLine,
   finalityWait,
   goesByItself,
   holderRow,
   isFault,
+  payingPress,
   pressAnswer,
-  rowFee,
   SAVED_STAYS_MS,
   type SaveAction,
   type SaveOutcome,
@@ -142,7 +137,7 @@ export function describeSave(
   network: NetworkState,
   translator: Translator,
   later?: ReadonlySet<string>,
-  /** The row's own outcome when it has one (rowOutcome: a Discard mark laid on it). */
+  /** The row's outcome, when the caller has it already (computed once per row). */
   outcome: SaveOutcome = shownOutcome(p, later),
 ): string {
   const t = translator.t.bind(translator);
@@ -227,12 +222,6 @@ export class EfsSavesBanner extends EfsElement {
    * never offered again, and Stop reads Discard (PM, 2026-11-27).
    */
   #damaged = state<ReadonlySet<string>>(new Set());
-  /**
-   * This tab's Discard presses, by the asking save (client issue 170): the row keeps the press's
-   * answer across the journal-only listing that follows, until the save moves on or is pressed
-   * again (rowOutcome). The SDK decides at the next send.
-   */
-  #discards = state<DiscardMarks>(new Map());
   /** The running press asked the wallet (a wallet-request event): a BUSY after it may have sent. */
   #asked = false;
   /** The save whose Stop or Discard the SDK refused while a part was in flight: checked first. */
@@ -529,9 +518,6 @@ export class EfsSavesBanner extends EfsElement {
         const writer = await this.writer.writer();
         if (!writer) return undefined;
         const next = await call(writer, p.sequenceId);
-        // An answer that moved the save, not the press, supersedes an earlier Discard's mark;
-        // BUSY keeps it, with its line (afterPress).
-        this.#discards.set(afterPress(this.#discards.get(), p.sequenceId, next));
         // BUSY (sdk-v2 issues 81, 82): another call owns this save. Checked again on the normal
         // timer, never at once (advance arms it).
         const answer = pressAnswer(next, this.#asked);
@@ -609,26 +595,34 @@ export class EfsSavesBanner extends EfsElement {
   /**
    * Continue, Send again, Try again; and Send anyway past an unanswered earlier request
    * (`passHold`: its planId, NONCE_IN_FLIGHT), the person's choice once they've rejected it.
+   * `shown`: the advisory the row's line was drawn from, handed back as seen (client issue 188);
+   * the SDK sends only when nothing at risk is missing from it, else answers ADVISORY_CHANGED.
    */
-  #resume(p: SequenceProgress, passHold?: Hex): void {
+  #resume(p: SequenceProgress, shown: DiscardAdvisory | undefined, passHold?: Hex): void {
     void this.#act(p, (writer, id) => {
       markEach('efs:send');
-      return writer.resume(id, {
-        batch: this.batch ?? 'auto',
-        ...(passHold ? { passHold } : {}),
-        onProgress: (now, event) => {
-          if (event.kind === 'wallet-request') this.#asked = true;
-          if (event.kind === 'wallet-answer') {
-            this.#answered.set(answerCopy(event.reason));
-            return;
-          }
-          const first = event.kind === 'wallet-request' ? event.parts[0] : undefined;
-          if (first !== undefined) {
-            this.#answered.set(undefined);
-            this.#approving.set({ part: first + 1, total: now.total });
-          }
-        },
-      });
+      return writer.resume(
+        id,
+        handBack(
+          {
+            batch: this.batch ?? 'auto',
+            ...(passHold ? { passHold } : {}),
+            onProgress: (now, event) => {
+              if (event.kind === 'wallet-request') this.#asked = true;
+              if (event.kind === 'wallet-answer') {
+                this.#answered.set(answerCopy(event.reason));
+                return;
+              }
+              const first = event.kind === 'wallet-request' ? event.parts[0] : undefined;
+              if (first !== undefined) {
+                this.#answered.set(undefined);
+                this.#approving.set({ part: first + 1, total: now.total });
+              }
+            },
+          },
+          shown,
+        ),
+      );
     });
   }
 
@@ -662,18 +656,14 @@ export class EfsSavesBanner extends EfsElement {
         const writer = await this.writer.writer();
         return writer ? discardHolder(writer, planId) : undefined;
       });
-      if (answer) {
-        // Marked, BUSY too: the journal-only listing below doesn't rebuild the refusal, and the
-        // row keeps what the press answered (rowOutcome) until the save moves on.
-        this.#discards.set(markDiscard(this.#discards.get(), p, held, answer));
-      }
       if (answer?.status === 'busy') {
         this.saves.checkLater(p.sequenceId);
         this.#notice(p.sequenceId, { kind: 'message', id: 'save.busyElsewhere' });
       } else if (answer) {
-        // The SDK's answer decides the row (afterDiscard): discarded as this save's own part (the
-        // save is abandon-only, as its listing will say), discarded as another's (this save's
-        // part goes by the person's press, with the fee warning), or refused (the ordinary hold).
+        // The listing below decides the row, from the SDK alone: abandon-only when this save's
+        // own part was discarded; otherwise the same save, sent again by the person's press, under
+        // the advisory's line (the listing carries it, in every tab and after a reload); or the
+        // ordinary hold when refused.
         this.#notice(p.sequenceId, undefined);
       }
     } catch (error) {
@@ -717,6 +707,7 @@ export class EfsSavesBanner extends EfsElement {
     t: Translator['t'],
     asking = false,
     passHold?: Hex,
+    shown?: DiscardAdvisory,
   ) {
     // The RESPLIT ask ends "Continue?": its button says just that.
     const label = asking ? 'saves.resplitContinue' : action ? PRIMARY[action] : undefined;
@@ -741,7 +732,7 @@ export class EfsSavesBanner extends EfsElement {
           return;
         }
         if (action === 'reopen') void this.#reopen(p);
-        else this.#resume(p, action === 'send-anyway' ? passHold : undefined);
+        else this.#resume(p, shown, action === 'send-anyway' ? passHold : undefined);
         // Busy with this save means the press started it (#act claims before it awaits).
         if (this.#busy.get() === p.sequenceId) pressedOnce(e);
       }}
@@ -793,8 +784,8 @@ export class EfsSavesBanner extends EfsElement {
 
   #row(p: SequenceProgress, t: Translator['t']) {
     const later = this.saves.later.get();
-    // Computed once, with this tab's Discard answer laid on it (rowOutcome), and passed on as is.
-    const outcome = rowOutcome(p, later, this.#discards.get());
+    // Computed once, and passed on as is.
+    const outcome = shownOutcome(p, later);
     // A save that now needs more approvals than its review said asks first (RESPLIT).
     const asking = outcome.kind === 'resplit' && !outcome.later;
     // Held back by an earlier save of the same publication: the same save again waits; another
@@ -856,18 +847,21 @@ export class EfsSavesBanner extends EfsElement {
     // save, with the fee line above it (client-answers.md, the damaged holder's discard).
     const editKept = this.saves.draftOf(p.sequenceId) !== undefined;
     const againDraft = (unresolved || outcome.kind === 'discarded') && editKept;
-    // The one fee line: above the actions, or inside the open confirm of its press (rowFee).
-    const line = rowFee(p, outcome, editKept, notice?.kind);
+    // The one fee line: above the actions, or inside the open confirm of its press (feeLine).
+    const line = feeLine(outcome, editKept, notice?.kind);
     const feeAt = line?.at;
-    const feeWords = line
-      ? html`<p
-          class=${line.id === 'save.secondFee' ? 'efs-save-second-fee' : 'efs-save-second-fee efs-save-race-fee'}
-        >
-          ${t(line.id)}
-        </p>`
-      : nothing;
-    // The ask block (fee line, Check wallet activity, help) shows while it holds something.
-    const fee = feeAt === 'row' || (feeAt === 'confirm' && unresolved);
+    const feeWords = line ? html`<p class="efs-save-second-fee">${t(line.id)}</p>` : nothing;
+    // The discarded-attempt line (client issue 188) above a paying press, from the advisory the
+    // save last carried; the press hands that same advisory back. A row with the fee line has no
+    // paying press (Stop, Stop and save again), so the two never meet.
+    const shown = this.saves.advisories.get().get(p.sequenceId.toLowerCase());
+    const warn: AdvisoryLine | undefined =
+      payingPress(asking ? 'continue' : action) && notice?.kind !== 'confirm-discard'
+        ? advisoryLine(shown)
+        : undefined;
+    // The ask block (fee line or the advisory's line, Check wallet activity, help) shows while it
+    // holds something.
+    const fee = feeAt === 'row' || (feeAt === 'confirm' && unresolved) || warn !== undefined;
     const about = this.#about(p, outcome.kind, t);
     const approving = this.#busy.get() === p.sequenceId ? this.#approving.get() : undefined;
     const answered = this.#busy.get() === p.sequenceId ? this.#answered.get() : undefined;
@@ -954,7 +948,7 @@ export class EfsSavesBanner extends EfsElement {
           // actions, outside the text's clamp: seen before any press (PM, 2026-12-19).
           fee
             ? html`<div class="efs-save-ask">
-                ${feeAt === 'row' ? feeWords : nothing}
+                ${feeAt === 'row' ? feeWords : advisoryNote(t, warn, p.sequenceId.toLowerCase())}
                 ${unresolved ? this.#checkWallet(p, t) : nothing}${about}
               </div>`
             : nothing
@@ -967,6 +961,7 @@ export class EfsSavesBanner extends EfsElement {
             t,
             asking,
             outcome.kind === 'nonce-held' ? outcome.holder.planId : undefined,
+            shown,
           )}
           ${
             asking
