@@ -999,6 +999,10 @@ const folderLayout = (page: Page) =>
       const more = li.querySelector('wa-button.efs-card-more')?.getBoundingClientRect();
       return {
         name: li.querySelector('.efs-entry-name')?.textContent?.trim() ?? '',
+        // Its icon's inline start: every row's the same, with or without a select box.
+        icon: Math.round(
+          li.querySelector('.efs-entry-open > wa-icon')?.getBoundingClientRect().left ?? Number.NaN,
+        ),
         top: Math.round(box.top),
         height: Math.round(box.height),
         // The name and its facts on one line: their middles level.
@@ -1007,6 +1011,12 @@ const folderLayout = (page: Page) =>
             middle(li.querySelector('.efs-entry-name')) -
               middle(li.querySelector('.efs-entry-meta')),
           ) <= 6,
+        // Else its facts on the next line, lined up under the name (the hanging indent).
+        factsUnderName:
+          Math.abs(
+            (li.querySelector('.efs-entry-name')?.getBoundingClientRect().left ?? Number.NaN) -
+              (li.querySelector('.efs-entry-meta')?.getBoundingClientRect().left ?? Number.NaN),
+          ) <= 1,
         buttons: li.querySelectorAll('.efs-entry-actions > wa-button').length,
         more: more
           ? {
@@ -1090,16 +1100,43 @@ test("phone: a folder's toolbar is one row under the View buttons, each entry on
     expect(at.rows.length).toBe(6);
     for (const r of at.rows) {
       expect(r.buttons, `${width} px ${r.name}: no row buttons`).toBe(0);
-      expect(r.oneLine, `${width} px ${r.name}: name and facts on one line`).toBe(true);
       expect(r.more?.inside, `${width} px ${r.name}: its More inside the row`).toBe(true);
       expect(
         Math.min(r.more?.width ?? 0, r.more?.height ?? 0),
         `${width} px ${r.name}: More, 24 px a side`,
       ).toBeGreaterThanOrEqual(24);
-      expect(r.height, `${width} px ${r.name}: one line`).toBeLessThanOrEqual(48);
+      // At 320 px a row without a box keeps the box's room (so the icons line up), and a long
+      // name with a picture in its facts (readme.txt, remote.txt) takes two lines there, its
+      // facts under its name.
+      if (width === 320 && !r.oneLine) {
+        expect(r.factsUnderName, `${width} px ${r.name}: facts under the name`).toBe(true);
+        expect(r.height, `${width} px ${r.name}: two lines at most`).toBeLessThanOrEqual(72);
+      } else {
+        expect(r.oneLine, `${width} px ${r.name}: name and facts on one line`).toBe(true);
+        expect(r.height, `${width} px ${r.name}: one line`).toBeLessThanOrEqual(48);
+      }
     }
     expect(at.rows[0]?.top, `${width} px: the first entry`).toBeLessThanOrEqual(firstBelow);
+    // a.txt and b.txt (yours) have a select box, the fixture's four (anvil #0's) none: their
+    // icons and names still share one edge.
+    expect(new Set(at.rows.map((r) => r.icon)).size, `${width} px: icons line up`).toBe(1);
   }
+
+  // A sort order other than "As listed" shows the filter's dot, the order said only to screen
+  // readers here; back to "As listed", no dot.
+  await page.setViewportSize({ width: 390, height: 664 });
+  const sort = entries(page).locator('wa-dropdown.efs-entries-sort');
+  const sortButton = sort.locator('wa-button.efs-entries-sort-button');
+  await expect(sortButton.locator('.efs-filter-dot')).toHaveCount(0);
+  await press(sortButton);
+  await press(sort.locator('wa-dropdown-item.efs-sort-option[value="name"]'));
+  await expect(sortButton.locator('.efs-filter-dot')).toHaveCount(1);
+  await expect(sortButton).toContainText('Name, A to Z');
+  await expect(sort).not.toHaveAttribute('open');
+  await press(sortButton);
+  await press(sort.locator('wa-dropdown-item.efs-sort-option[value="listed"]'));
+  await expect(sortButton.locator('.efs-filter-dot')).toHaveCount(0);
+  await expect(sort).not.toHaveAttribute('open');
 
   // By keyboard, at 320 px: the row's More menu holds what its buttons did, and Escape gives
   // focus back to it.
@@ -1146,6 +1183,12 @@ test("phone: a folder's toolbar is one row under the View buttons, each entry on
   await expect(entries(page).locator('.efs-sort-current')).toBeVisible();
   const wide = await folderLayout(page);
   for (const r of wide.rows) expect(r.more, `1280 px ${r.name}: no More menu`).toBeUndefined();
+  expect(new Set(wide.rows.map((r) => r.icon)).size, '1280 px: icons line up').toBe(1);
+  // The order is written on the button here: no dot.
+  await press(sort.locator('wa-button.efs-entries-sort-button'));
+  await press(sort.locator('wa-dropdown-item.efs-sort-option[value="name"]'));
+  await expect(sort.locator('.efs-sort-current')).toHaveText('Name, A to Z');
+  await expect(sort.locator('.efs-filter-dot')).toHaveCount(0);
 });
 
 test("phone: Show removed, from the filter's menu, lists the person's removed entries", async ({

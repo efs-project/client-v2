@@ -2090,7 +2090,9 @@ efs-files-listing .efs-entry-name {
     padding-inline: var(--efs-hang) calc(var(--wa-space-xs) * 2 + 1.5rem);
   }
 
-  .efs-entries[data-layout="list"] > .efs-entry:has(> .efs-card-actions):has(> .efs-entry-select) {
+  .efs-entries[data-layout="list"] > .efs-entry:has(> .efs-card-actions):has(> .efs-entry-select),
+  .efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+    > .efs-entry:has(> .efs-card-actions):not(:has(> .efs-entry-select)) {
     --efs-hang: calc(
       var(--wa-form-control-toggle-size) +
       var(--wa-space-s) +
@@ -2105,6 +2107,18 @@ efs-files-listing .efs-entry-name {
 
   .efs-entries[data-layout="list"] > .efs-entry > .efs-entry-select {
     margin-inline-end: 0;
+  }
+
+  /* A row without a box, beside rows with one: its kept room (below) hangs out as the box does. */
+  .efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+  > .efs-entry:has(> .efs-card-actions):not(:has(> .efs-entry-select))::before {
+    margin-inline: calc(-1 * var(--efs-hang)) 0;
+  }
+
+  .efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+    > .efs-entry:has(> .efs-card-actions):not(:has(> .efs-entry-select))
+    > :first-child {
+    margin-inline-start: 0;
   }
 
   .efs-entries[data-layout="list"] > .efs-entry > .efs-card-actions {
@@ -2313,6 +2327,18 @@ wa-tree-item[data-out-of-the-way] > wa-icon {
   .efs-entries .efs-entry-select {
     opacity: 1;
   }
+}
+
+/* Rows line up (issue 130): where some rows have a box, a row without one keeps the box's room
+   (its font size, width and end margin, so the same at any text size), and every row's icon and
+   name start at one edge. A list with no box anywhere keeps none. */
+.efs-entries[data-layout="list"]:has(> .efs-entry > .efs-entry-select)
+> .efs-entry:not(:has(> .efs-entry-select))::before {
+  content: "";
+  flex: none;
+  font-size: var(--wa-form-control-value-font-size);
+  inline-size: var(--wa-form-control-toggle-size);
+  margin-inline-end: 0.5em;
 }
 
 /* A card (James, 2026-12-14): its picture or icon, its name, one quiet line (kind · size). Who

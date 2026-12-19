@@ -1711,7 +1711,13 @@ export class EfsFilesListing extends EfsElement {
         appearance="outlined"
         with-caret
         class="efs-entries-sort-button"
-        ><span slot="start">${appIcon('arrow-down-wide-short')}</span><span class="efs-sort-current"
+        ><span slot="start">${appIcon('arrow-down-wide-short')}</span>${
+          // At a phone's width the order is said, not shown (issue 130): another than "As listed"
+          // shows the filter's dot. Wider, the order is written on the button.
+          order !== 'listed' && this.#compact.get()
+            ? html`<span class="efs-filter-dot" aria-hidden="true"></span>`
+            : nothing
+        }<span class="efs-sort-current"
           >${t(SORT_LABEL[order])}</span
         ><span
           class="wa-visually-hidden"
