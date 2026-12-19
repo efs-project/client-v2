@@ -507,6 +507,19 @@ const linksLive = (f: Frame, n = 1) =>
       ?.parentElement?.querySelector('.links');
     return layer instanceof HTMLElement && !layer.hidden;
   }, n);
+/** Until the page list's scroll position holds still over three pairs of frames (bounded). */
+const listAtRest = (f: Frame) =>
+  f.evaluate(async () => {
+    const pages = document.getElementById('pages') as HTMLElement;
+    const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
+    let last = pages.scrollTop;
+    for (let i = 0, steady = 0; i < 200 && steady < 3; i++) {
+      await frame();
+      await frame();
+      steady = pages.scrollTop === last ? steady + 1 : 0;
+      last = pages.scrollTop;
+    }
+  });
 const linkSaid = async (page: Page) =>
   (await said(page)).filter((m) => (m as { type?: string })?.type === 'efs-pdf-link');
 
@@ -619,7 +632,12 @@ test('links: a link to another page scrolls the list there and moves focus to th
   await f.evaluate(() => {
     (document.getElementById('pages') as HTMLElement).scrollTop = 0;
   });
-  await f.getByRole('link', { name: 'Page 4' }).press('Enter');
+  // Focused, then the list at rest, then Enter: never one press(). WebKit scrolls a focus() into
+  // view a task later, to whatever has focus by then, so an Enter in that gap had page 4 (focused
+  // by the link) scrolled flush to the list's edge, 8 px past its place (issue 173).
+  await f.getByRole('link', { name: 'Page 4' }).focus();
+  await listAtRest(f);
+  await page.keyboard.press('Enter');
   await expect.poll(() => atTop(4)).toBe(true);
   await expect.poll(focused).toBe('Page 4');
   // Neither said anything to the app.
