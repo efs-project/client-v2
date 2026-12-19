@@ -46,6 +46,7 @@ import {
   type DiscardShown,
   discardControl,
   discardHolder,
+  reviewFeeLine,
 } from '../../shell/discard.ts';
 import { openSettings } from '../../shell/network-indicator.ts';
 import { networkName } from '../../shell/network-state.ts';
@@ -4515,12 +4516,6 @@ export class EfsFolderSave extends EfsElement {
                         : nothing
                     }
                     ${
-                      // Before "Prepare again", a new save: the discarded attempt may still go through.
-                      sent.outcome.kind === 'discarded'
-                        ? html`<p class="efs-save-second-fee">${t('save.secondFee')}</p>`
-                        : nothing
-                    }
-                    ${
                       sent.outcome.kind === 'nonce-held' &&
                       sent.outcome.lost &&
                       !sent.outcome.cleared &&
@@ -4549,6 +4544,15 @@ export class EfsFolderSave extends EfsElement {
               ${holdLine && !sending ? html`<p role="status" class="efs-folder-hold">${holdLine}</p>` : nothing}
               ${lapsed && !hold ? html`<p class="efs-quiet">${t('files.save.lapsed')}</p>` : nothing}
             </div>
+            ${
+              // The fee line before the paying press (reviewFeeLine), in the footer above its
+              // buttons, so the body's scroll never hides it.
+              hold?.kind !== 'wallet' && reviewFeeLine(sent?.outcome) && s.phase === 'review'
+                ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">
+                    ${t(reviewFeeLine(sent?.outcome) ?? 'save.secondFee')}
+                  </p>`
+                : nothing
+            }
             <wa-button
               slot="footer"
               appearance="outlined"

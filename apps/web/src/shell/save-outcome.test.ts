@@ -5,6 +5,7 @@ import en from '../ui/messages/en.json' with { type: 'json' };
 import { afterDiscard } from './discard.ts';
 import {
   answerCopy,
+  feeLine,
   feeScheduleCopy,
   finalityWait,
   GENERIC_STOP_CODES,
@@ -970,7 +971,7 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     }
   });
 
-  it('BUSY on a press: being worked on elsewhere, the same control again; after this call sent: checking', () => {
+  it('BUSY on a press: busy elsewhere, the same control again; after this call sent: checking', () => {
     const busy = { code: 'BUSY', retry: 'transient' } as never;
     for (const state of ['NOT_STARTED', 'PARTIAL', 'IN_FLIGHT'] as const) {
       const answer = p({ state, committed: state === 'PARTIAL' ? 1 : 0, total: 2, reason: busy });
@@ -989,7 +990,7 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     // Not BUSY: shown as usual.
     expect(pressAnswer(p({ state: 'COMPLETE', committed: 1 }), true)).toBe('progress');
     expect(en['save.busyElsewhere']).toBe(
-      'This save is being worked on elsewhere. Try again in a moment.',
+      'This save is busy elsewhere, in another tab or an open wallet prompt. It updates here when that finishes.',
     );
   });
 
@@ -1175,6 +1176,35 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     expect(secondFeeShown(discarded, false)).toBe(false);
     expect(secondFeeShown({ ...own, cleared: true }, true)).toBe(false);
     expect(secondFeeShown({ kind: 'unresolved', committed: 0, total: 1 }, false)).toBe(true);
+    // One line, in one place: above the row's actions, or inside the open "Stop and save again"
+    // confirm.
+    const unresolved = { kind: 'unresolved', committed: 0, total: 1 } as const;
+    for (const o of [unresolved, discarded]) {
+      expect(feeLine(o, true), `${o.kind}, confirm closed`).toEqual({
+        id: 'save.secondFee',
+        at: 'row',
+      });
+      expect(feeLine(o, true, 'confirm-stop-again'), `${o.kind}, confirm open`).toEqual({
+        id: 'save.secondFee',
+        at: 'confirm',
+      });
+      expect(feeLine(o, true, 'confirm-abandon')?.at, 'Stop costs no fee').toBe('row');
+    }
+    // No edit kept: no confirm to move into (UNRESOLVED keeps its row line; discarded has none).
+    expect(feeLine(unresolved, false, 'confirm-stop-again')?.at).toBe('row');
+    expect(feeLine(discarded, false, 'confirm-stop-again')).toBeUndefined();
+    // Another's holder discarded (cleared): the race line, above Send again (no confirm of its own).
+    for (const editKept of [false, true])
+      expect(feeLine({ ...own, cleared: true }, editKept, 'confirm-abandon')).toEqual({
+        id: 'save.discardRaceFee',
+        at: 'row',
+      });
+    // The own part's shape is "discarded": never the race line.
+    expect(feeLine(discarded, true)?.id).toBe('save.secondFee');
+    expect(feeLine(own, true)).toBeUndefined();
+    expect(en['save.discardRaceFee']).toBe(
+      "Discarding didn't cancel the earlier transaction. If it goes through first, this transaction could fail and still cost you a fee.",
+    );
     expect(en['save.nonceDiscarded']).toBe(
       'The damaged record was discarded. You can send this save now.',
     );

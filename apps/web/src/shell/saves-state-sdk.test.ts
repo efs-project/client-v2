@@ -40,13 +40,13 @@ import en from '../ui/messages/en.json' with { type: 'json' };
 import { afterDiscard, discardHolder } from './discard.ts';
 import type { ReaderState } from './reader-state.ts';
 import {
+  feeLine,
   pressAnswer,
   pressOutcome,
   type SaveOutcome,
   saveAction,
   saveMessage,
   saveOutcome,
-  secondFeeShown,
 } from './save-outcome.ts';
 import { saveLevel } from './save-row-state.ts';
 import { createSavesSession } from './saves-state.ts';
@@ -588,7 +588,7 @@ const heldBy = (p: SequenceProgress, holder: { planId: Hex; sequenceId?: Hex }) 
 const offered = (o: SaveOutcome, editKept: boolean) => ({
   message: saveMessage(o),
   press: saveAction(o),
-  fee: secondFeeShown(o, editKept),
+  fee: feeLine(o, editKept)?.id,
 });
 
 /**
@@ -648,10 +648,10 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
     expect(offered(row?.outcome as SaveOutcome, false)).toEqual({
       message: 'save.discarded',
       press: 'abandon',
-      fee: false,
+      fee: undefined,
     });
     // With the edit kept in this tab: "Stop and save again" too, the fee line above it.
-    expect(offered(row?.outcome as SaveOutcome, true).fee).toBe(true);
+    expect(offered(row?.outcome as SaveOutcome, true).fee).toBe('save.secondFee');
     // Continue sends nothing, that part included: resume answers DISCARDED, retry never.
     const resumed = await writer.resume(r.sequenceId, { settleMs: 0 });
     expect(resumed.reason?.code).toBe('DISCARDED');
@@ -697,7 +697,9 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
         expect(offered(next, editKept)).toEqual({
           message: 'save.nonceDiscarded',
           press: 'send-again',
-          fee: false,
+          // The discarded transaction may still land with another account nonce: this send then
+          // reverts with its fee spent (SDK, 2026-12-19). One line, above Send again.
+          fee: 'save.discardRaceFee',
         });
       // Nothing of this save was touched: still not started, nothing sent until the press.
       expect(await s.refresh({ settle: false })).toBe('read');
@@ -746,7 +748,7 @@ describe("Discard's answer, not the refusal's guess, decides the row", () => {
       ]).not.toContain(row.message);
       expect(words(row.message)).not.toMatch(/discard/i);
       expect(row.press, 'the ordinary press; the SDK decides at the send').toBe('retry');
-      expect(row.fee).toBe(false);
+      expect(row.fee).toBeUndefined();
     }
     expect((await inner.get(b))?.discarded).toBeUndefined();
     // NOT_IN_JOURNAL (no such attempt here): refused the same way.

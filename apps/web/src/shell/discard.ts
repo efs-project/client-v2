@@ -9,7 +9,7 @@ import type { Hex } from '@efs/sdk';
 import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
-import type { SaveOutcome } from './save-outcome.ts';
+import { feeLine, type SaveOutcome } from './save-outcome.ts';
 
 /**
  * What the press did, from the SDK's DiscardResult:
@@ -144,4 +144,18 @@ export function afterDiscard(
 /** The ordinary hold of a nonce-held outcome: no Discard, no after-discard words. */
 export function heldPlain(o: Extract<SaveOutcome, { kind: 'nonce-held' }>): SaveOutcome {
   return { kind: 'nonce-held', committed: o.committed, total: o.total, holder: o.holder };
+}
+
+/**
+ * A review's fee line before its paying press, after a Discard: "Prepare again" once this save's
+ * own part was discarded (abandon-only; a new save, and the discarded attempt may still go
+ * through: save.secondFee), or Send again once another save's or a single send's was (it may still
+ * land with another account nonce, and this send then reverts with its fee spent:
+ * save.discardRaceFee). feeLine decides the words, for the banner's rows too.
+ */
+export function reviewFeeLine(
+  o: SaveOutcome | undefined,
+): 'save.secondFee' | 'save.discardRaceFee' | undefined {
+  if (!o || (o.kind !== 'discarded' && !(o.kind === 'nonce-held' && o.cleared))) return undefined;
+  return feeLine(o, true)?.id;
 }

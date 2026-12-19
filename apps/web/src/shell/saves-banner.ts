@@ -38,6 +38,7 @@ import { heldMessage, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
+  feeLine,
   finalityWait,
   goesByItself,
   holderRow,
@@ -49,7 +50,6 @@ import {
   savedName,
   saveMessage,
   saveValues,
-  secondFeeShown,
   sentTx,
   shownOutcome,
   thrownOutcome,
@@ -852,7 +852,18 @@ export class EfsSavesBanner extends EfsElement {
     // save, with the fee line above it (client-answers.md, the damaged holder's discard).
     const editKept = this.saves.draftOf(p.sequenceId) !== undefined;
     const againDraft = (unresolved || outcome.kind === 'discarded') && editKept;
-    const fee = secondFeeShown(outcome, editKept);
+    // The one fee line: above the actions, or inside the open confirm of its press (feeLine).
+    const line = feeLine(outcome, editKept, notice?.kind);
+    const feeAt = line?.at;
+    const feeWords = line
+      ? html`<p
+          class=${line.id === 'save.secondFee' ? 'efs-save-second-fee' : 'efs-save-second-fee efs-save-race-fee'}
+        >
+          ${t(line.id)}
+        </p>`
+      : nothing;
+    // The ask block (fee line, Check wallet activity, help) shows while it holds something.
+    const fee = feeAt === 'row' || (feeAt === 'confirm' && unresolved);
     const about = this.#about(p, outcome.kind, t);
     const approving = this.#busy.get() === p.sequenceId ? this.#approving.get() : undefined;
     const answered = this.#busy.get() === p.sequenceId ? this.#answered.get() : undefined;
@@ -939,7 +950,7 @@ export class EfsSavesBanner extends EfsElement {
           // actions, outside the text's clamp: seen before any press (PM, 2026-12-19).
           fee
             ? html`<div class="efs-save-ask">
-                <p class="efs-save-second-fee">${t('save.secondFee')}</p>
+                ${feeAt === 'row' ? feeWords : nothing}
                 ${unresolved ? this.#checkWallet(p, t) : nothing}${about}
               </div>`
             : nothing
@@ -1037,6 +1048,7 @@ export class EfsSavesBanner extends EfsElement {
           : notice?.kind === 'confirm-stop-again'
             ? html`<div class="wa-stack wa-gap-xs efs-save-confirm">
                 <p>${t('saves.stopSaveAgainConfirm')}</p>
+                ${feeAt === 'confirm' ? feeWords : nothing}
                 <div class="wa-cluster wa-gap-xs">
                   <wa-button
                     size="s"

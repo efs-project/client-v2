@@ -40,6 +40,7 @@ import {
   type DiscardShown,
   discardControl,
   discardHolder,
+  reviewFeeLine,
 } from '../../shell/discard.ts';
 import type { KeptDraft } from '../../shell/drafts.ts';
 import type { SaveContent } from '../../shell/save-content.ts';
@@ -1059,6 +1060,7 @@ export class EfsFileEditor extends EfsElement {
     // A save made abandon-only by a discard (its own part was the holder): stopped and planned
     // again, a new save, as for a stale plan.
     const prepareAgain = sent?.outcome.kind === 'stale' || sent?.outcome.kind === 'discarded';
+    const reviewFee = reviewFeeLine(sent?.outcome);
     const nonce = nonceShown(sent?.outcome, this.host.saving.saves.get());
     // No Web Locks: the SDK's journal can't coordinate saves across tabs, so nothing is sent.
     const refused = saveRefused(this.host);
@@ -1200,12 +1202,6 @@ export class EfsFileEditor extends EfsElement {
                 ${nonce.listed ? html`<p class="efs-nonce-listed">${t('save.nonceListed')}</p>` : nothing}
                 ${sent.progress?.current?.txHash ? txHashLine(sent.progress.current.txHash, t) : nothing}
                 ${
-                  // Before "Prepare again", a new save: the discarded attempt may still go through.
-                  sent.outcome.kind === 'discarded'
-                    ? html`<p class="efs-save-second-fee">${t('save.secondFee')}</p>`
-                    : nothing
-                }
-                ${
                   sent.outcome.kind === 'nonce-held' &&
                   sent.outcome.lost &&
                   !sent.outcome.cleared &&
@@ -1242,6 +1238,14 @@ export class EfsFileEditor extends EfsElement {
         }
         ${guardNote(refused, t, 'editor')}
       </div>
+      ${
+        // The fee line before the paying press, in the footer on a line of its own above its
+        // buttons (the body's scroll never hides it): "Prepare again" after this save's own part
+        // was discarded (a new save), or Send again after another's was (it may still land).
+        reviewFee && s.phase === 'review'
+          ? html`<p slot="footer" class="efs-save-second-fee efs-review-fee">${t(reviewFee)}</p>`
+          : nothing
+      }
       <wa-button
         slot="footer"
         appearance="outlined"

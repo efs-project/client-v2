@@ -123,7 +123,7 @@ export type SaveOutcome =
   /**
    * BUSY (sdk-v2 issues 81, 82): another call owns this save, or holds this account's journal, so
    * this call asked no wallet and changed nothing. `save`: the press was on a save already
-   * recorded (Continue, Send again, Stop, Discard): it is being worked on elsewhere. Without it, a
+   * recorded (Continue, Send again, Stop, Discard): it is busy elsewhere (never cancelled, never "press again now"). Without it, a
    * new save met another submission of the account. Never a failure of the save; a background
    * check's BUSY is never shown at all (saves-state.ts keeps the last view).
    */
@@ -538,7 +538,7 @@ export function saveOutcome(p: SequenceProgress, parts?: readonly PlannedPart[])
 
 /**
  * A press's outcome (Send again, Continue, Stop, Discard): BUSY on a save already recorded
- * (`resumed`) is "being worked on elsewhere", never a failure of the save (sdk-v2 issues 81, 82).
+ * (`resumed`) is "busy elsewhere", never a failure of the save (sdk-v2 issues 81, 82).
  */
 export function pressOutcome(
   p: SequenceProgress,
@@ -554,7 +554,7 @@ export function pressOutcome(
  * What a press's answer does to the save's row (sdk-v2 issues 81, 82), decided by BUSY alone:
  * - 'progress': the save's new progress, shown as usual;
  * - 'busy': another call owns the save, and this one asked no wallet and changed nothing: the row
- *   keeps its last view and its control, with "being worked on elsewhere";
+ *   keeps its last view and its control, with "busy elsewhere" (it updates when that finishes);
  * - 'sent-checking': BUSY after this call asked the wallet (`asked`: its wallet-request event):
  *   what it sent is journaled, and a check settles it. Shown as sent and being checked; never a
  *   resend.
@@ -888,6 +888,32 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * A row's one fee line before a press that can cost a fee, and where it is drawn: above the row's
+ * actions ('row'), or inside the open confirm of that press, directly above its buttons
+ * ('confirm'), so it is in view with the press. Never both; undefined where the row has none.
+ * - save.secondFee: UNRESOLVED, and a discarded save with the edit kept; its press is "Stop and
+ *   save again", whose confirm takes the line while open.
+ * - save.discardRaceFee: a hold whose holder was discarded (another save's, or a single send's:
+ *   `cleared`). If the discarded transaction still lands with another account nonce, this send
+ *   is mined and reverts on the ledger's nonce check, its fee spent (SDK, 2026-12-19). Its press,
+ *   Send again or Continue, has no confirm: the line stays above it.
+ */
+export function feeLine(
+  o: SaveOutcome,
+  editKept: boolean,
+  confirm?: string,
+):
+  | { readonly id: 'save.secondFee' | 'save.discardRaceFee'; readonly at: 'row' | 'confirm' }
+  | undefined {
+  if (o.kind === 'nonce-held' && o.cleared) return { id: 'save.discardRaceFee', at: 'row' };
+  if (!secondFeeShown(o, editKept)) return undefined;
+  return {
+    id: 'save.secondFee',
+    at: confirm === 'confirm-stop-again' && editKept ? 'confirm' : 'row',
+  };
 }
 
 /**

@@ -2001,6 +2001,14 @@ efs-saves-banner {
   }
 }
 
+/* A review's fee line before "Prepare again": its own line in the dialog's footer (which wraps),
+   above the buttons, in reading order before them. */
+.efs-review-fee {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--wa-font-size-s);
+}
+
 /* A row with help and no ask (no cross-context saving): the help beside the message box, in a
    column of its own, so it is always seen and never over the text. A row that asks has it at the
    end of the ask instead (.efs-save-ask), so its text keeps the row's width. */
