@@ -719,11 +719,41 @@ const answersAfter = (ms: number) => `(() => {
   };
 })();`;
 
-test("liveness: the page says working once, at its worker's first answer, before the page count", async ({
+/** One message in or out of pdf.js's worker, as RECORD_WORKER_TRAFFIC keeps it. */
+type Traffic = { dir: 'in' | 'out'; action?: string; callbackId?: number };
+/** Put at the head of the worker module: keeps each message's direction, action and callback id. */
+const RECORD_WORKER_TRAFFIC = `(() => {
+  const traffic = [];
+  Object.defineProperty(globalThis, '__efsTraffic', { value: traffic });
+  const keep = (dir, m) =>
+    traffic.push({ dir, action: m?.action, callbackId: m?.callbackId });
+  const post = self.postMessage.bind(self);
+  self.postMessage = (m, ...rest) => {
+    keep('out', m);
+    return post(m, ...rest);
+  };
+  self.addEventListener('message', (e) => keep('in', e.data));
+})();`;
+
+// The "working" signal (pdf.html) takes the worker's first message after its ready to be pdf.js's
+// reply to the document request. If this fails after a pdf.js bump, its worker may now send
+// something unasked first: check what, before trusting "working" (and the app's deadline) again.
+test("pdf.js bump check: the worker's first message after its ready is its reply to the document request, so the page says working once, before the page count", async ({
   page,
 }) => {
-  await frame(page, PDF);
+  const started = page.waitForEvent('worker');
+  await frame(page, PDF, 'allow-scripts', false, true, RECORD_WORKER_TRAFFIC);
   await expect.poll(() => said(page)).toContainEqual({ type: 'efs-pdf-drawn' });
+  // In the worker: what it sent and was sent, in order, up to its first reply.
+  const traffic = await (await started).evaluate(
+    () => (globalThis as unknown as { __efsTraffic: Traffic[] }).__efsTraffic,
+  );
+  const out = traffic.filter((m) => m.dir === 'out');
+  expect(out[0]).toMatchObject({ action: 'ready' });
+  const asked = traffic.find((m) => m.dir === 'in' && m.action === 'GetDocRequest');
+  expect(asked?.callbackId).toBeDefined();
+  // Its next message out is the reply to that request: nothing unasked comes between.
+  expect(out[1]).toMatchObject({ action: undefined, callbackId: asked?.callbackId });
   const types = (await said(page)).map((m) => m.type);
   expect(types.slice(0, 4)).toEqual([
     'efs-pdf-ready',

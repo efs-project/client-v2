@@ -15,6 +15,8 @@ import {
   pdfPageCount,
   pdfPageLabel,
   pdfPlace,
+  type Timers,
+  type Visibility,
 } from './pdf-model.ts';
 
 const page = { origin: 'https://efs.example', baseUri: 'https://efs.example/ipfs/cid/x/' };
@@ -207,47 +209,180 @@ describe('a frame whose worker never answers (issue 164): PDF_ANSWER_MS after th
     expect(PDF_ANSWER_MS).toBe(10_000);
   });
 
-  it('a worker that never answers: late once, at PDF_ANSWER_MS and not before', () => {
+  /** A page whose visibility the test sets, with the listeners answerDeadline left on it. */
+  const page = () => {
+    let hidden = false;
+    const listeners = new Set<() => void>();
+    const visibility: Visibility = {
+      hidden: () => hidden,
+      watch(changed) {
+        listeners.add(changed);
+        return () => listeners.delete(changed);
+      },
+    };
+    return {
+      visibility,
+      listeners,
+      /** Hidden or shown, with the visibilitychange event (`quiet`: without it). */
+      set(to: 'hidden' | 'visible', quiet = false) {
+        hidden = to === 'hidden';
+        if (!quiet) for (const changed of [...listeners]) changed();
+      },
+    };
+  };
+  const deadline = (late: () => void, visibility: Visibility) =>
+    answerDeadline(late, PDF_ANSWER_MS, globalThis as unknown as Timers, visibility);
+  const timed = (run: () => void) => () => {
     vi.useFakeTimers();
     try {
+      run();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it(
+    'a worker that never answers: late once, at PDF_ANSWER_MS of a visible page and not before',
+    timed(() => {
+      const p = page();
       const late = vi.fn();
-      answerDeadline(late);
+      deadline(late, p.visibility);
       vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
       expect(late).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
       expect(late).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(PDF_ANSWER_MS * 10);
+      p.set('hidden');
+      p.set('visible');
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 10);
       expect(late).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+      expect(p.listeners.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    }),
+  );
 
-  it('a slow worker that answers just inside it, then reads and draws for minutes: never late', () => {
-    vi.useFakeTimers();
-    try {
+  it(
+    'a slow worker that answers just inside it, then reads and draws for minutes: never late',
+    timed(() => {
+      const p = page();
       const late = vi.fn();
-      const deadline = answerDeadline(late);
+      const d = deadline(late, p.visibility);
       vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
-      deadline.answered();
+      d.answered();
       // A long read and draw after: no deadline left.
       vi.advanceTimersByTime(10 * 60_000);
-      deadline.answered();
+      d.answered();
       expect(late).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+      expect(p.listeners.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    }),
+  );
 
-  it('cancelled (the frame went away): never late', () => {
-    vi.useFakeTimers();
-    try {
+  it(
+    'cancelled (the frame went away): never late, and nothing left behind, visible or hidden',
+    timed(() => {
+      for (const at of ['visible', 'hidden'] as const) {
+        const p = page();
+        p.set(at);
+        const late = vi.fn();
+        deadline(late, p.visibility).cancel();
+        p.set('visible');
+        vi.advanceTimersByTime(PDF_ANSWER_MS * 2);
+        expect(late, at).not.toHaveBeenCalled();
+        expect(p.listeners.size, at).toBe(0);
+        expect(vi.getTimerCount(), at).toBe(0);
+      }
+    }),
+  );
+
+  it(
+    'the page hidden when it comes due: not late; shown again, late only after another full window with no answer',
+    timed(() => {
+      const p = page();
       const late = vi.fn();
-      answerDeadline(late).cancel();
-      vi.advanceTimersByTime(PDF_ANSWER_MS * 2);
+      deadline(late, p.visibility);
+      vi.advanceTimersByTime(3_000);
+      // Another app in front; its timers held (no event seen until it comes back).
+      p.set('hidden', true);
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 5);
       expect(late).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+      p.set('visible');
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
+      expect(late).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(late).toHaveBeenCalledTimes(1);
+      expect(p.listeners.size).toBe(0);
+    }),
+  );
+
+  it(
+    'the page hidden while it runs: the window starts again, full, when it is shown, even if its timers were held',
+    timed(() => {
+      const p = page();
+      const late = vi.fn();
+      deadline(late, p.visibility);
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1_000);
+      p.set('hidden');
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 3);
+      expect(late).not.toHaveBeenCalled();
+      p.set('visible');
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
+      expect(late).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(late).toHaveBeenCalledTimes(1);
+
+      // A browser that held the hidden page's timers: no time passes while it is hidden, and the
+      // old timer would come due 1 s after it is shown. It must not: the window starts again.
+      const q = page();
+      const later = vi.fn();
+      deadline(later, q.visibility);
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1_000);
+      q.set('hidden');
+      q.set('visible');
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
+      expect(later).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(later).toHaveBeenCalledTimes(1);
+    }),
+  );
+
+  it(
+    'an answer while the page is hidden: never late, and nothing left behind',
+    timed(() => {
+      const p = page();
+      const late = vi.fn();
+      const d = deadline(late, p.visibility);
+      vi.advanceTimersByTime(2_000);
+      p.set('hidden');
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 2);
+      d.answered();
+      expect(p.listeners.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      p.set('visible');
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 3);
+      expect(late).not.toHaveBeenCalled();
+    }),
+  );
+
+  it(
+    'made while the page is hidden: no window until it is shown, then a full one',
+    timed(() => {
+      const p = page();
+      p.set('hidden');
+      const late = vi.fn();
+      deadline(late, p.visibility);
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(PDF_ANSWER_MS * 4);
+      expect(late).not.toHaveBeenCalled();
+      // Still hidden: another change that leaves it hidden starts nothing.
+      p.set('hidden');
+      expect(vi.getTimerCount()).toBe(0);
+      p.set('visible');
+      vi.advanceTimersByTime(PDF_ANSWER_MS - 1);
+      expect(late).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(late).toHaveBeenCalledTimes(1);
+      expect(p.listeners.size).toBe(0);
+    }),
+  );
 });

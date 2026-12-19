@@ -14,13 +14,19 @@
 // the app takes it from that frame alone, https: only, shows it whole and opens it in a new tab
 // with no opener only on Open; one prompt at a time, and none over another dialog or drawer.
 //
+// A sealed viewer whose pdf.js worker never answers (issue 164: a browser that runs pdf.js to a
+// worker that says ready and then nothing): the could-not-show line and "Save a copy" once the page
+// has been visible for PDF_ANSWER_MS after the hand-off, not before; on the page's fake clock.
+//
 // The readme's author (anvil #0, first in the default Lens) writes each case's bytes from Node
 // (live and record); the replay carries the result. Transcripts: client-preview-pdf,
-// client-preview-pdf-refused, client-preview-pdf-load-it, client-preview-pdf-links (recorded by
-// the lead). A missing transcript fails the test: none of these skips.
+// client-preview-pdf-refused, client-preview-pdf-load-it, client-preview-pdf-links,
+// client-preview-pdf-no-answer (recorded by the lead). A missing transcript fails the test: none of
+// these skips.
 
 import { createHash } from 'node:crypto';
 import { expect, type Frame, type Page, test } from '@playwright/test';
+import { PDF_ANSWER_MS } from '../../apps/web/src/apps/files/pdf-model.ts';
 import { CHAIN_MODE, type TestChain, testChain } from './chain.ts';
 import { objectLink, preview } from './edit-support.ts';
 import { LINKED_HTTPS, LINKED_REFUSED, makeLinkedPdf } from './pdf-fixture.ts';
@@ -570,3 +576,55 @@ async function sealedFrame(page: Page): Promise<Frame> {
   await expect.poll(() => page.frames().some((f) => f.url().endsWith('/pdf.html'))).toBe(true);
   return page.frames().find((f) => f.url().endsWith('/pdf.html')) as Frame;
 }
+
+test('a sealed viewer whose pdf.js worker never answers: the could-not-show line and Save a copy after PDF_ANSWER_MS of a visible page, not before', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-preview-pdf-no-answer',
+    'The readme holds a small PDF declaring application/pdf; a browser with no PDF viewer opens it, and its pdf.js worker says ready and never answers.',
+  );
+  try {
+    // The page's clock, flowing as a real one until the test moves it.
+    await page.clock.install();
+    await instrument(page);
+    await page.addInitScript(() => sessionStorage.setItem('efs-test-no-pdf-viewer', '1'));
+    // pdf.js's worker, served as one that says ready and then never answers anything.
+    const served: string[] = [];
+    await page.route(/\/assets\/pdf\.worker\.min-[\w-]+\.mjs$/, (route) => {
+      served.push(route.request().url());
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: "postMessage({ action: 'ready' }); await new Promise(() => {});",
+      });
+    });
+    // The worker the sealed page starts once it is handed the file (and the deadline is made).
+    const parser = page.waitForEvent('worker', (w) => w.url().startsWith('blob:null/'));
+    await openWith(page, chain, PDF, 'application/pdf');
+    await expect(sealed(page)).toHaveCount(1);
+    await parser;
+    expect(served).toHaveLength(1);
+    expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
+
+    // A second short of it: still the frame, no line, no page count.
+    await page.clock.fastForward(PDF_ANSWER_MS - 1_000);
+    await page.waitForTimeout(250);
+    await expect(sealed(page)).toHaveCount(1);
+    await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveCount(0);
+    await expect(preview(page).locator('.efs-preview-pdf-count')).toHaveCount(0);
+    chain.step(
+      'Its worker says ready and never answers: just short of the deadline, still the frame',
+    );
+
+    // Past it: the could-not-show line, the frame gone, Save a copy.
+    await page.clock.fastForward(1_000);
+    await expect(preview(page).locator('.efs-preview-pdf-none')).toHaveText(
+      "This browser couldn't show or play this file. Save a copy to open it.",
+    );
+    await expect(sealed(page)).toHaveCount(0);
+    await expect(saveCopy(page)).toBeVisible();
+    chain.step('Past the deadline: the could-not-show line and Save a copy');
+  } finally {
+    await chain.finish();
+  }
+});
