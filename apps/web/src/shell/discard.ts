@@ -9,7 +9,8 @@ import type { Hex } from '@efs/sdk';
 import type { EfsWriter, SequenceProgress } from '@efs/sdk/actions';
 import { html, nothing } from '../ui/element.ts';
 import type { Translator } from '../ui/i18n.ts';
-import { feeLine, type NonceHolder, type SaveOutcome, shownOutcome } from './save-outcome.ts';
+import { feeLine, type SaveOutcome, shownOutcome } from './save-outcome.ts';
+import { isBusy } from './saves-state.ts';
 
 /**
  * What the press did, from the SDK's DiscardResult:
@@ -154,8 +155,9 @@ export function heldPlain(o: Extract<SaveOutcome, { kind: 'nonce-held' }>): Save
  * A review's fee line before its paying press, after a Discard: "Prepare again" once this save's
  * own part was discarded (abandon-only; a new save, and the discarded attempt may still go
  * through: save.secondFee), or Send again once another save's was, or one with no open owner found
- * (it may still land with another account nonce, and this send then reverts with its fee spent:
- * save.discardRaceFee). feeLine decides the words, for the banner's rows too.
+ * (it may still land and take the same ledger, principal and EFS nonce, and this send then
+ * reverts with its fee spent: save.discardRaceFee). feeLine decides the words, for the banner's
+ * rows too.
  */
 export function reviewFeeLine(
   o: SaveOutcome | undefined,
@@ -198,7 +200,16 @@ export function markDiscard(
   return new Map([...marks, [p.sequenceId.toLowerCase(), mark]]);
 }
 
-/** `marks` without the save `id`'s: a newer press on its row supersedes it. */
+/**
+ * `marks` after a press on the save `id` was answered `answer`: an answer that moved the save
+ * supersedes its mark; BUSY (another call owns it, nothing changed) or no answer at all (a throw)
+ * keeps it, with its precise fee line.
+ */
+export function afterPress(marks: DiscardMarks, id: Hex, answer: unknown): DiscardMarks {
+  return answer === undefined || isBusy(answer) ? marks : unmarkDiscard(marks, id);
+}
+
+/** `marks` without the save `id`'s: an answer that moved its save supersedes it. */
 export function unmarkDiscard(marks: DiscardMarks, id: Hex): DiscardMarks {
   const key = id.toLowerCase();
   if (!marks.has(key)) return marks;

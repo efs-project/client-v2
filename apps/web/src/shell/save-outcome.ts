@@ -899,9 +899,11 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
  * - save.secondFee: UNRESOLVED, and a discarded save with the edit kept; its press is "Stop and
  *   save again", whose confirm takes the line while open.
  * - save.discardRaceFee: a hold whose holder was discarded (another save's, or one with no open
- *   owner found, which is not proof nothing was broadcast earlier: `cleared`). If the discarded
- *   transaction still lands with another account nonce, this send is mined and reverts on the
- *   ledger's nonce check, its fee spent (SDK, 2026-12-19). Its press, Send again or Continue, has
+ *   owner found, which is not proof nothing was broadcast earlier: `cleared`). The discarded
+ *   transaction may still land: it collides with a later send of the same ledger, principal and
+ *   EFS nonce (not every wallet transaction, and not only the next send), and that send is mined
+ *   and reverts on the ledger's nonce check, its fee spent. A receipt alone, the wallet's nonce
+ *   moving on, time passing or one later send doesn't clear it (SDK and Codex, 2026-12-19). Its press, Send again or Continue, has
  *   no confirm: the line stays above it.
  */
 export function feeLine(
@@ -917,6 +919,42 @@ export function feeLine(
     id: 'save.secondFee',
     at: confirm === 'confirm-stop-again' && editKept ? 'confirm' : 'row',
   };
+}
+
+/**
+ * A recovered retry: the row's offer comes from the journal's listing, with no press answer of this
+ * tab behind it. The progress carries no `reason` (the listing records none; a press answer names
+ * why the save stopped), and the offer is Send again (not through) or Continue (partial).
+ */
+export function recoveredRetry(p: SequenceProgress, o: SaveOutcome): boolean {
+  return (
+    p.reason === undefined && (o.kind === 'not-through' || (o.kind === 'partial' && o.canContinue))
+  );
+}
+
+/**
+ * A banner row's one fee line (feeLine), and on a recovered retry the conditional one,
+ * save.recoveredFee, above its paying press (Codex, PR 187). The journal keeps no tie from a
+ * discarded attempt to the save it held back, so a reload or another tab can't tell whether one
+ * did: a discarded attempt collides with a later send of the same ledger, principal and EFS nonce
+ * (not every wallet transaction, and not only the next send), and a receipt alone, the wallet's
+ * nonce moving on, time passing or one later send doesn't clear it. The line decides nothing:
+ * every send decision stays the SDK's. The tab whose Discard mark applies has the precise line
+ * (save.discardRaceFee) instead: its outcome is a cleared hold, never a recovered retry.
+ */
+export function rowFee(
+  p: SequenceProgress,
+  o: SaveOutcome,
+  editKept: boolean,
+  confirm?: string,
+):
+  | {
+      readonly id: 'save.secondFee' | 'save.discardRaceFee' | 'save.recoveredFee';
+      readonly at: 'row' | 'confirm';
+    }
+  | undefined {
+  if (recoveredRetry(p, o)) return { id: 'save.recoveredFee', at: 'row' };
+  return feeLine(o, editKept, confirm);
 }
 
 /**

@@ -39,6 +39,7 @@ import { state } from '../state/signals.ts';
 import en from '../ui/messages/en.json' with { type: 'json' };
 import {
   afterDiscard,
+  afterPress,
   type DiscardMarks,
   discardHolder,
   markDiscard,
@@ -49,6 +50,7 @@ import {
   feeLine,
   pressAnswer,
   pressOutcome,
+  rowFee,
   type SaveOutcome,
   saveAction,
   saveMessage,
@@ -707,8 +709,9 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
         expect(offered(next, editKept)).toEqual({
           message: 'save.nonceDiscarded',
           press: 'send-again',
-          // The discarded transaction may still land with another account nonce: this send then
-          // reverts with its fee spent (SDK, 2026-12-19). One line, above Send again.
+          // The discarded transaction may still land with the same ledger, principal and EFS
+          // nonce: this send then reverts with its fee spent (SDK, 2026-12-19). One line, above
+          // Send again.
           fee: 'save.discardRaceFee',
         });
       // Nothing of this save was touched: still not started, nothing sent until the press.
@@ -979,6 +982,214 @@ describe("after Discard of another's holder, the row keeps its fee warning throu
     expect(saveAction(after), 'Discard still offered after the refresh').toBe('discard');
     expect(saveMessage(after)).toBe('save.nonceDamaged');
     expect((await inner.get(b))?.discarded).toBeUndefined();
+    expect(w.requests).toBe(0);
+  });
+});
+
+/** What a banner row offers, with the banner's fee line (rowFee): its words, its press, its line. */
+const rowOffer = (p: SequenceProgress, o: SaveOutcome, editKept: boolean) => ({
+  message: saveMessage(o),
+  press: saveAction(o),
+  fee: rowFee(p, o, editKept)?.id,
+});
+
+/** The refusal a press on `mine` met: held by the damaged attempt `b` (another save's, or none). */
+const heldRefusal = (p: SequenceProgress, b: Hex, holderSave?: Hex) =>
+  ({
+    ...p,
+    reason: {
+      code: 'NONCE_IN_FLIGHT',
+      retry: 'after-review',
+      detail: 'held',
+      nonceHolder: {
+        planId: b,
+        ...(holderSave ? { sequenceId: holderSave } : {}),
+        stage: 'SUBMITTED',
+        why: 'unchecked',
+        damaged: true,
+      },
+    },
+  }) as unknown as SequenceProgress;
+
+/**
+ * A recovered retry (Codex, PR 187 round 2): a row whose offer comes from the journal's listing,
+ * with no press answer of this tab behind it, says the conditional line above its paying press.
+ * The Discard mark lives in the tab that pressed it; a reload, or another tab, has only the
+ * journal, which keeps no tie from a discarded attempt to the save it held back.
+ */
+describe('a recovered retry says the conditional fee line; the tab that discarded says the precise one', () => {
+  for (const [shape, named] of [
+    ['another save', true],
+    // No sequenceId: no open owner was found, which is not proof nothing was broadcast earlier.
+    ['no save named', false],
+  ] as const) {
+    it(`${shape}: after a reload, and in a second tab that never saw the confirm: Send again with save.recoveredFee; never both lines`, async () => {
+      const inner = memoryJournal();
+      const w = wallet();
+      const writer = await writerOver({ ...inner } as Journal, w);
+      const b = word(named ? 0xd07 : 0xd08);
+      const other = save({ planId: b, ownedPlanId: b } as never);
+      if (named) await inner.putSequence(other);
+      await inner.put(damagedAttempt(b));
+      const mine = save();
+      await inner.putSequence(mine);
+      // Two tabs open on the same store.
+      const { s } = session({ ...inner } as Journal);
+      const second = session({ ...inner } as Journal);
+      await until(() => seen(s, mine.sequenceId) !== undefined, 'tab 1 lists the save');
+      await until(() => seen(second.s, mine.sequenceId) !== undefined, 'tab 2 lists the save');
+      // Tab 1 pressed Send again, met the hold, confirmed Discard.
+      const refused = heldRefusal(
+        listedProgress(s, mine.sequenceId),
+        b,
+        named ? other.sequenceId : undefined,
+      );
+      s.track(refused);
+      const held = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
+      if (held.kind !== 'nonce-held') throw new Error(held.kind);
+      const answer = await discardHolder(writer, b);
+      if (answer.status === 'busy') throw new Error('busy');
+      const marks = markDiscard(new Map(), refused, held, answer);
+      expect(await s.refresh({ settle: false })).toBe('read');
+      const p1 = listedProgress(s, mine.sequenceId);
+      // Tab 1: the precise line only.
+      expect(rowOffer(p1, rowOutcome(p1, s.later.get(), marks), false), 'tab 1').toEqual({
+        message: 'save.nonceDiscarded',
+        press: 'send-again',
+        fee: 'save.discardRaceFee',
+      });
+      const recovered = {
+        message: 'save.notThrough',
+        press: 'send-again',
+        fee: 'save.recoveredFee',
+      };
+      // Tab 2, which never saw the confirm: the journal's listing, no marks.
+      expect(await second.s.refresh({ settle: false })).toBe('read');
+      const p2 = listedProgress(second.s, mine.sequenceId);
+      expect(p2.reason, 'the listing names no reason').toBeUndefined();
+      expect(rowOffer(p2, rowOutcome(p2, second.s.later.get(), new Map()), false), 'tab 2').toEqual(
+        recovered,
+      );
+      // A reload: a fresh session over a new handle of the same store.
+      const reloaded = session({ ...inner } as Journal);
+      await until(() => seen(reloaded.s, mine.sequenceId) !== undefined, 'the reload lists it');
+      const p3 = listedProgress(reloaded.s, mine.sequenceId);
+      expect(
+        rowOffer(p3, rowOutcome(p3, reloaded.s.later.get(), new Map()), true),
+        'after a reload',
+      ).toEqual(recovered);
+      expect(w.requests).toBe(0);
+    });
+  }
+
+  it('Continue on a partial save read from the journal: save.recoveredFee above Continue', async () => {
+    const inner = memoryJournal();
+    const a = word(0xd11);
+    const r = {
+      ...save(),
+      state: 'PARTIAL',
+      parts: [
+        {
+          actions: [],
+          bodies: [],
+          effects: [],
+          planId: a,
+          ownedPlanId: a,
+          committed: true,
+          final: true,
+        },
+        { actions: [], bodies: [], effects: [] },
+      ],
+      history: [{ state: 'PARTIAL', at: 1_766_000_000_000 }],
+    } as unknown as SequenceRecord;
+    await inner.putSequence(r);
+    const { s } = session({ ...inner } as Journal);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    const p = listedProgress(s, r.sequenceId);
+    expect([p.state, p.committed, p.total, p.reason]).toEqual(['PARTIAL', 1, 2, undefined]);
+    expect(rowOffer(p, rowOutcome(p, s.later.get(), new Map()), false)).toEqual({
+      message: 'save.partial',
+      press: 'continue',
+      fee: 'save.recoveredFee',
+    });
+  });
+
+  it('a row this tab answered itself (You declined part 2, with Continue) shows no recovered line', async () => {
+    const inner = memoryJournal();
+    const a = word(0xd12);
+    const r = {
+      ...save(),
+      state: 'PARTIAL',
+      parts: [
+        {
+          actions: [],
+          bodies: [],
+          effects: [],
+          planId: a,
+          ownedPlanId: a,
+          committed: true,
+          final: true,
+        },
+        { actions: [], bodies: [], effects: [] },
+      ],
+      history: [{ state: 'PARTIAL', at: 1_766_000_000_000 }],
+    } as unknown as SequenceRecord;
+    await inner.putSequence(r);
+    const { s } = session({ ...inner } as Journal);
+    await until(() => seen(s, r.sequenceId) !== undefined, 'the save is listed');
+    // This tab's own press answer: part 2 declined in the wallet.
+    s.track({
+      ...listedProgress(s, r.sequenceId),
+      reason: { code: 'USER_REJECTED', retry: 'same' },
+    } as unknown as SequenceProgress);
+    const p = listedProgress(s, r.sequenceId);
+    const o = rowOutcome(p, s.later.get(), new Map());
+    expect(o.kind).toBe('declined');
+    expect(saveAction(o)).toBe('continue');
+    expect(rowFee(p, o, false), 'no recovered line on its own answer').toBeUndefined();
+  });
+
+  it('a retry answered BUSY keeps the Discard mark and its precise line; an answer that moved the save drops it', async () => {
+    const inner = memoryJournal();
+    const g = gate({ ...inner } as Journal);
+    const w = wallet();
+    const writer = await writerOver({ ...inner } as Journal, w);
+    const b = word(0xd13);
+    await inner.put(damagedAttempt(b));
+    const mine = save();
+    await inner.putSequence(mine);
+    const { s } = session({ ...inner } as Journal);
+    await until(() => seen(s, mine.sequenceId) !== undefined, 'the save is listed');
+    const refused = heldRefusal(listedProgress(s, mine.sequenceId), b);
+    s.track(refused);
+    const held = rowOutcome(listedProgress(s, mine.sequenceId), undefined, new Map());
+    if (held.kind !== 'nonce-held') throw new Error(held.kind);
+    const answer = await discardHolder(writer, b);
+    if (answer.status === 'busy') throw new Error('busy');
+    const marks = markDiscard(new Map(), refused, held, answer);
+    expect(await s.refresh({ settle: false })).toBe('read');
+
+    // Send again, while another call owns the save (another tab's Stop, its write held): BUSY.
+    const other = await writerOver(g.journal, wallet());
+    const hold = g.hold((x) => x.sequenceId === mine.sequenceId);
+    const stopping = other.abandon(mine.sequenceId);
+    await hold.reached;
+    const busy = await writer.resume(mine.sequenceId, { settleMs: 0 });
+    expect(busy.reason?.code).toBe('BUSY');
+    const kept = afterPress(marks, mine.sequenceId, busy);
+    const p = listedProgress(s, mine.sequenceId);
+    expect(rowOffer(p, rowOutcome(p, s.later.get(), kept), false), 'after BUSY').toEqual({
+      message: 'save.nonceDiscarded',
+      press: 'send-again',
+      fee: 'save.discardRaceFee',
+    });
+    // An answer that moved the save (here, the other tab's Stop landing): the mark goes.
+    hold.release();
+    const stopped = await stopping;
+    expect(stopped.state).toBe('ABANDONED');
+    expect(afterPress(kept, mine.sequenceId, stopped).has(mine.sequenceId.toLowerCase())).toBe(
+      false,
+    );
     expect(w.requests).toBe(0);
   });
 });

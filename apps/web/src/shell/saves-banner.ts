@@ -24,13 +24,13 @@ import { tRich } from '../ui/rich.ts';
 import { txHashLine } from '../ui/tx-hash.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
 import {
+  afterPress,
   DISCARD_IDLE,
   type DiscardMarks,
   discardConfirm,
   discardHolder,
   markDiscard,
   rowOutcome,
-  unmarkDiscard,
 } from './discard.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, type ElsewhereLine, elsewhereLines } from './drives.ts';
@@ -40,12 +40,12 @@ import { heldMessage, twinStanding } from './save-hold.ts';
 import { noticeLines } from './save-notices.ts';
 import {
   answerCopy,
-  feeLine,
   finalityWait,
   goesByItself,
   holderRow,
   isFault,
   pressAnswer,
+  rowFee,
   SAVED_STAYS_MS,
   type SaveAction,
   type SaveOutcome,
@@ -520,8 +520,6 @@ export class EfsSavesBanner extends EfsElement {
       return undefined;
     }
     this.#notice(p.sequenceId, undefined);
-    // A newer press: its answer, not an earlier Discard's, decides the row.
-    this.#discards.set(unmarkDiscard(this.#discards.get(), p.sequenceId));
     this.#busy.set(p.sequenceId);
     this.#asked = false;
     // This tab is advancing the save from here: the saves session's check leaves it alone, and
@@ -531,6 +529,9 @@ export class EfsSavesBanner extends EfsElement {
         const writer = await this.writer.writer();
         if (!writer) return undefined;
         const next = await call(writer, p.sequenceId);
+        // An answer that moved the save, not the press, supersedes an earlier Discard's mark;
+        // BUSY keeps it, with its line (afterPress).
+        this.#discards.set(afterPress(this.#discards.get(), p.sequenceId, next));
         // BUSY (sdk-v2 issues 81, 82): another call owns this save. Checked again on the normal
         // timer, never at once (advance arms it).
         const answer = pressAnswer(next, this.#asked);
@@ -855,8 +856,8 @@ export class EfsSavesBanner extends EfsElement {
     // save, with the fee line above it (client-answers.md, the damaged holder's discard).
     const editKept = this.saves.draftOf(p.sequenceId) !== undefined;
     const againDraft = (unresolved || outcome.kind === 'discarded') && editKept;
-    // The one fee line: above the actions, or inside the open confirm of its press (feeLine).
-    const line = feeLine(outcome, editKept, notice?.kind);
+    // The one fee line: above the actions, or inside the open confirm of its press (rowFee).
+    const line = rowFee(p, outcome, editKept, notice?.kind);
     const feeAt = line?.at;
     const feeWords = line
       ? html`<p
