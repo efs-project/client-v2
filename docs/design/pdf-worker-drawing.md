@@ -1,8 +1,11 @@
 # Drawing the sealed PDF viewer's pages off the main thread (issue 131)
 
-Status: proposal. No code yet. The PM reviews it, then Codex, before anything is built. It
-builds on the sealed viewer as it stands at main 5664e849 (`untrusted-previews.md`, "PDF in the
-sealed viewer"), and the measurement in that note ("Drawing and the app's thread").
+Status: accepted with amendments, being built (2026-12-19). The PM reviewed the proposal (36a6ea36)
+and answered its eight questions; Codex's design review on issue 131 then said yes "with these
+clarifications", and where the two differ, Codex's review stands. This version folds both in:
+"Review outcome" lists what changed, and sections 1 to 10 are what gets built. It builds on the
+sealed viewer as it stands at main 5664e849 (`untrusted-previews.md`, "PDF in the sealed viewer"),
+and the measurement in that note ("Drawing and the app's thread").
 
 **Why.** On a phone the sealed viewer (`apps/web/public/pdf.html`) shares the app's main thread
 in all three engines. pdf.js draws a page in short slices, so heavy files stay responsive. A
@@ -15,17 +18,48 @@ drawing into one too. Desktop uses the browser's own viewer and is not affected.
 the way the parser worker is started now (a second worker from the page's fixed classic `BOOT`
 script), and hand it to pdf.js as `GlobalWorkerOptions.rendererPorts`. pdf.js then draws each
 page on an `OffscreenCanvas` in that worker, and the frame's thread only copies finished bitmaps
-onto the page's canvas. Four guards come with it:
-- **No drawing on the frame's thread, ever.** pdf.js falls back to it silently; the page refuses
-  that fallback and fails closed.
-- **A null frame is a failure.** WebKit's null bitmap shows as the could-not-show line, never
-  as a blank page that looks drawn.
-- **The reader can stop a long draw.** A quiet Stop control in the app ends the frame and its
-  workers.
+onto the page's canvas. The guards that come with it:
+- **No PDF drawing operators on the frame's thread, ever.** pdf.js falls back to it silently; the
+  page refuses every fallback and fails closed. Copying a finished bitmap there is allowed; running
+  any of the file's operators is not.
+- **Every frame is checked.** A frame without a bitmap fails the file, even after a good one, and a
+  page that finishes with no frame at all fails it too.
+- **A renderer failure fails the file.** An `error` or `messageerror` from the renderer after it
+  is ready, or a page's draw that pdf.js rejects, shows the could-not-show line.
+- **The reader can stop a long draw.** A quiet Stop control in the app removes the frame and its
+  workers, however busy they are.
+- **An unfinished page doesn't look finished.** A page whose draw runs long is dimmed, and its link
+  targets are live only once it is drawn.
 - **No canvas side is larger than every engine draws.** A page that would be larger is drawn
   less sharp, never blank.
+- **The app hands a file only to a page that draws in a worker.** An older `pdf.html` (another
+  build at a player origin) still draws on its own thread, so the app refuses it.
 
 The CSP, the sandbox and the app's own policy stay exactly as they are (section 3).
+
+## Review outcome
+
+The PM's answers to the proposal's eight questions, then Codex's clarifications. Where they differ,
+Codex's stands.
+
+| # | Question | PM | Codex (what is built) |
+|---|---|---|---|
+| 1 | How to catch a null frame | A `CanvasFactory` tap (lean) | Keep the `RenderFrame` listener. A good frame then a null one gives one draw and two callbacks (`legacy/build/pdf.mjs` 21818–21833, exercised with stubs), so a page that drew once can still end incomplete. Check every frame before pdf.js handles it, leave the bitmap to pdf.js, pin the message shape, require a frame for each successful live task, and test a good interim frame then a null final one. No pixel heuristic: blank pages are legitimate (section 5) |
+| 2 | One page or the whole file | The whole file, for now | The whole file on a renderer failure, an invalid frame or a fallback, including `error` and `messageerror` after ready and the `InitializeGraphics` fallback. Cancelling on scroll is not a failure. The guarantee is no PDF drawing operators on the frame's thread, not zero canvas work there (section 4) |
+| 3 | What Stop does | It removes the frame | The same. Show again starts fresh. Old messages, timers and completions are ignored. Cancelling a page can settle its promise before the worker is free, so a busy frame stays stoppable after the reader scrolls away (section 4) |
+| 4 | `SLOW_DRAW_MS`, 1 s | Yes | A display delay, not a kill deadline. Parser liveness (`PDF_ANSWER_MS`) stays separate |
+| 5 | `partialFrames` | On | On, since the good-then-null case is caught. A partial page must not look complete, and its link targets aren't live on a blank or unfinished sheet (section 6) |
+| 6 | The Trusted Types rule | Two `BOOT` URLs, accepted once each | One policy made before the parallel start, two distinct `BOOT` URLs, each used once. If either start fails, both are cleaned up. No CSP or sandbox change (sections 1, 3 and 9) |
+| 7 | The per-side cap | One 4,096 cap, for now | 4,096 per side plus the existing area limit, checked on the final size after rounding. Repeated scroll, Stop and reopen with image-heavy pages is part of the local run: moving work off the thread still costs memory (sections 4 and 10) |
+| 8 | WebKit | Either outcome is accepted | WebKit can draw correctly, or show the could-not-show line and "Save a copy". Check a known final visual marker, not just a resolved promise or a nonblank first frame. Acceptance items 3 and 4 agree. Check responsiveness on either path (section 10) |
+
+Two more points from Codex's review shape the build and the tests:
+- **Mixed builds.** An old player page still draws on its own thread, unless the app requires a
+  capable frame before the hand-off. How it does: section 7.
+- **No slow-file recipe in the public repo.** CI covers the lifecycle and every failure with a
+  controlled stand-in for the renderer worker (section 10). The timing evidence on real files is
+  local, labelled as emulation, and kept out of the repo. Nothing in the repo describes how to make
+  a file slow to draw: no generator, fixture, counts or line widths.
 
 ## 1. What pdf.js 6.5.438 offers
 
@@ -39,7 +73,7 @@ and its legacy build under `legacy/build/`. "Source" below means that build.
   `new Worker(url, { type: "module" })` (source, `RendererWorker`). This is not usable here: the
   sealed page can't start a module worker from a `blob:` URL on Chromium (measured 2026-12-16;
   `untrusted-previews.md`, "Why a classic first script"), its Trusted Types policy accepts only
-  its own `BOOT` URL, and `tools/build/pdf-frame.ts` forbids a worker URL of pdf.js's own.
+  its own `BOOT` URLs, and `tools/build/pdf-frame.ts` forbids a worker URL of pdf.js's own.
 - `GlobalWorkerOptions.rendererPorts: Worker[]`: "Caller-owned workers, one document per worker"
   (`worker_options.d.ts`). This is the one to use. pdf.js takes the first port no other document
   holds (`RendererWorker.create`), and never terminates a supplied port
@@ -54,8 +88,8 @@ is false. That is false when there is no `rendererSrc` and no port, no `Worker`,
 also off when `ownerDocument` is not the page's own document, or when `disableWorkerRendering`
 is true. Per page, `RendererWorker.createRenderTask` returns null (pdf.js draws on the page's
 thread) when `render()` is given a `canvasContext` instead of a `canvas`, a non-string
-`background`, `pageColors`, or the debugger. `pdf.html` passes `{ canvas, viewport }` only, so
-none of those apply.
+`background`, `pageColors`, or the debugger. `pdf.html` passes `{ canvas, viewport,
+partialFrames }` only, so none of those apply.
 
 **Its silent fallback, which this design refuses.** The types say it plainly: "If unavailable
 or initialization fails, pages render on the main thread" (`api.d.ts`,
@@ -66,10 +100,12 @@ thread, with only a console warning:
 - a version mismatch, or the transfer test failing;
 - an `error` or `messageerror` from the worker after it is ready ("Falling back to main-thread
   rendering": `RendererWorker` destroys itself, and later pages draw on the page's thread);
-- `InitializeGraphics` failing in the worker for one page (`WorkerRenderTask.initialize`).
+- `InitializeGraphics` failing in the worker for one page (`WorkerRenderTask.initialize`): that
+  page then gets a 2D context and `CanvasGraphics.beginDrawing` on the page's thread (a background
+  fill, none of the file's operators) before its first operator would run.
 
-On the sealed page, drawing on the frame's thread is exactly the freeze. The page must refuse it
-(section 4, "The guard").
+On the sealed page, running the file's operators on the frame's thread is exactly the freeze. The
+page refuses every one of these (section 4, "The guard").
 
 **What the worker does** (source, `pdf.renderer.mjs`):
 - Its module's static block listens on `self` when it runs in a worker, and says `ready`.
@@ -83,10 +119,11 @@ On the sealed page, drawing on the frame's thread is exactly the freeze. The pag
   in a renderer worker", `api.d.ts`) also sends an interim frame at most every 500 ms
   (`PARTIAL_FRAME_TIME`, made with `createImageBitmap(canvas)`).
 - On the page's side, `WorkerRenderTask.drawFrame` draws the bitmap onto the page's canvas with
-  `drawImage`, then calls `RenderTask.onFrame`.
+  `drawImage` only `if (frame.bitmap)`, then calls `RenderTask.onFrame` either way.
 - The worker has no `fetch`, no `importScripts`, no nested worker, and WebGPU only when
   `enableWebGPU` is set (it is not). Its core-js (3.51.0) has one string-eval form,
-  `Function("return this")`, as the other two legacy files do.
+  `Function("return this")`, as the other two legacy files do. It never sets `self.onmessage`
+  (it listens with `addEventListener`), and ignores any message whose `targetName` isn't its own.
 
 **What moves, and what stays on the frame's thread:**
 - **Fonts.** Font data still comes from the parser through the page. The renderer loads each
@@ -101,10 +138,9 @@ On the sealed page, drawing on the frame's thread is exactly the freeze. The pag
   source-read, not measured.
 - **The text layer and pdf.js's annotation layer** build DOM, so they could only run on the
   page's thread. The sealed viewer uses neither, and nothing changes.
-- **Links (issue 127)** keep working unchanged. `pdf.html` lays its link targets from
-  `page.getAnnotations()` and `page.getViewport()`, which is data from the parser worker, read
-  on the frame's thread. It never comes from the canvas. Where drawing happens doesn't touch
-  them. Link appearances in the PDF are pixels, drawn by the renderer like anything else.
+- **Links (issue 127)** are laid as today, from `page.getAnnotations()` and `page.getViewport()`,
+  data from the parser worker read on the frame's thread, never from the canvas. What changes is
+  when they are live: only over a drawn sheet (section 6).
 - **Cancelling** a page (`RenderTask.cancel()`, used by `hide()`) rejects the render on the
   page's side at once (`InternalRenderTask.cancel`). In the worker it only marks the task
   aborted (`CleanupRenderTask`), and that is read between slices. A single costly operation
@@ -114,10 +150,12 @@ On the sealed page, drawing on the frame's thread is exactly the freeze. The pag
 **Starting it.** The renderer must be listening before pdf.js sends `Connect`. The page's
 `BOOT` script takes one message and then imports the module, so a message that arrives before
 the module listens is lost, and pdf.js would time out after 5 s and fall back. So the page
-starts the renderer exactly as it starts the parser (`start()` in `pdf.html`). It waits for the
-renderer's own first `ready` (the same `action === 'ready'` test). Only then does it set
-`GlobalWorkerOptions.rendererPorts = [renderer]` and call `getDocument`. It starts both workers
-at once (`Promise.all`), so their start-up times overlap.
+starts the renderer exactly as it starts the parser (`start()` in `pdf.html`), and waits for the
+renderer's own first `ready` (the same `action === 'ready'` test). It makes its one Trusted Types
+policy first, with the page's two `BOOT` URLs (one per worker), then starts both workers at once
+(`Promise.all`), so their start-up times overlap. If either fails to start, both are ended and
+every URL is revoked. Only once both are ready does it set `GlobalWorkerOptions.rendererPorts =
+[renderer]` and call `getDocument`.
 
 ## 2. Browser support
 
@@ -150,11 +188,12 @@ creator's policy. Both are measured instead, not taken from MDN:
   font from bytes, and can't `fetch` (the issue's earlier probe, plain canvas, not pdf.js).
 
 **Where something is missing, the page fails closed.** If `typeof OffscreenCanvas !==
-'function'`, `document.fonts` is missing, or the renderer never says ready, the page posts
-`efs-pdf-failed`. The Preview then shows its could-not-show line (`files.preview.mediaFailed`)
-and "Save a copy". The page checks the first two itself before `getDocument`, rather than
-leaving pdf.js to decide quietly. Per BCD every floor browser has each of these, so this path
-is for the unexpected. Nothing falls back to drawing on the frame's thread.
+'function'`, `document.fonts` is missing, or the renderer never says ready, the page draws
+nothing. The first two it checks itself before `getDocument` and posts `efs-pdf-failed`; a
+renderer that never says ready means the parser is never asked, so no "working" comes and the
+app's existing deadline (`PDF_ANSWER_MS`) ends it. The Preview then shows its could-not-show line
+(`files.preview.mediaFailed`) and "Save a copy". Per BCD every floor browser has each of these, so
+this path is for the unexpected. Nothing falls back to drawing on the frame's thread.
 
 ## 3. The policy and the sandbox stay exactly as they are
 
@@ -174,37 +213,54 @@ Why the design needs neither to change:
 - **The worker's own needs** are no directive at all. It draws on an `OffscreenCanvas`, makes
   `ImageBitmap`s and posts them back. It loads fonts from bytes (`new FontFace(name, bytes)`),
   which is not a fetch. pdf.js already does this on the frame's thread under this same policy
-  today. Loading a `local()` system font in the worker is to be pinned in a test, since no
-  source covers it.
-- **The Trusted Types policy** keeps its name, `efs-pdf-worker`, and stays the only one. What
-  changes is the page's own `createScriptURL` rule: it accepts the page's `BOOT` URL at most
-  twice (one use per worker) and still throws for anything else. That is page code, checked by
-  `tools/build/pdf-frame.ts`, not policy text.
+  today. Loading a `local()` system font in the worker is pinned in a test, since no source
+  covers it.
+- **The Trusted Types policy** keeps its name, `efs-pdf-worker`, and stays the only one. The page
+  makes it once, before either worker starts. What changes is the page's own `createScriptURL`
+  rule: the page makes two `BOOT` URLs, one per worker, each a `blob:` URL of the same fixed
+  `BOOT` text, and the rule accepts each of those two exact strings once (it deletes the string
+  from its set as it accepts it) and throws for anything else, a third use included. That is page
+  code, checked by `tools/build/pdf-frame.ts`, not policy text.
 - **The script hash** in `script-src` changes, because the inline script changes. That is the
   existing rule (`pdfFramePolicy`: the hash follows the page's one script) and needs no new
-  source. The style hash stays if the CSS is untouched, which this design allows.
+  source. The style hash stays: the CSS is untouched (the dimming and the hidden link layer in
+  section 6 are set from script, through the CSSOM and the `hidden` attribute, which a style
+  hash doesn't cover).
 - **The sandbox** stays `allow-scripts`. Nothing new needs a permission.
 - **The app's own CSP** (`frame-src 'self' blob:`, `shell.md`) is untouched.
 
 **No blocker.** If building finds that any engine needs a new directive or sandbox flag, stop
 and bring it back to the PM. Don't add it.
 
-## 4. Stopping a draw
+## 4. Failing closed, and stopping a draw
 
 **No automatic kill on time.** A slow page on a slow phone is not a hostile one. With drawing
 off the app's thread, a long draw no longer costs the app anything, so there is no reason to set
-a time limit. The deadline that exists, `PDF_ANSWER_MS`, is only for a worker that never answers
-at all (section 6).
+a time limit. The deadline that exists, `PDF_ANSWER_MS`, is only for a parser worker that never
+answers at all (section 6), and stays separate from everything here.
 
-**The guard: never on the frame's thread.** For every `render()`, set `task.onContinue = (go) =>
-task.isWorkerRendering ? go() : stop()`, where `stop()` cancels the task and fails the file
-closed. This uses two public parts of pdf.js. `RenderTask.onContinue` is "called each time the
-rendering is paused", and `RenderTask.isWorkerRendering` is "Whether this render task draws in a
-renderer worker" (`api.d.ts`). In the source the order holds in both modes:
-`initializeGraphics` (which on the fallback path only fills the background), then
-`operatorListChanged`, then `_continue`, then `onContinue`, and only after that the first
-operator runs. So a fallback is caught before any of the file's drawing runs on the frame's
-thread. The order is source-read, so the pdf.js bump check pins it (section 8).
+**The guard: never on the frame's thread.** For every `render()`, the page checks
+`task.isWorkerRendering` at once, and sets `task.onContinue = (go) => task.isWorkerRendering ?
+go() : refuse()`, where `refuse()` marks the file failed, then cancels the task. This uses two
+public parts of pdf.js. `RenderTask.onContinue` is "called each time the rendering is paused", and
+`RenderTask.isWorkerRendering` is "Whether this render task draws in a renderer worker"
+(`api.d.ts`). In the source the order holds in both modes: `initializeGraphics` (which on the
+fallback path only gets a context and fills the background), then `operatorListChanged`, then
+`_continue`, then `onContinue`, and only after that the first operator runs. So a fallback,
+including the `InitializeGraphics` one, is caught before any of the file's operators run on the
+frame's thread. The order is source-read, so the pdf.js bump check pins it (section 10).
+
+**What fails the whole file.** Any of these posts `efs-pdf-failed` once, stops every draw, ends
+both workers, and from then on the page ignores everything:
+- the guard above;
+- a frame that fails its check, or a page that finishes with no frame (section 5);
+- an `error` or `messageerror` event on the renderer worker after it is ready (the page listens
+  on the `Worker` itself, as pdf.js does);
+- a page's draw that pdf.js rejects for any reason but a cancel (`RenderingCancelledException`).
+  This replaces today's rule, where only page 1 failing said failed and a later page stayed
+  white: a white page that never drew looks like a blank one.
+
+Cancelling a page because the reader scrolled away is not a failure.
 
 **The reader's way out: Stop.** Ending the worker is the only thing that stops a single costly
 operation. MDN: `terminate()` "immediately terminates the Worker. This does not offer the worker
@@ -214,42 +270,62 @@ Chromium after up to 2 s, on the worker's own thread (`untrusted-previews.md`, "
 Stop therefore removes the frame. It needs no new frame message, and it works however busy the
 worker is.
 
-- **When it shows.** The page tells the app when one page's draw has been running for
-  `SLOW_DRAW_MS`, 1 s: `{ type: 'efs-pdf-slow', slow: true }`. When no draw that old is left, it
-  sends `slow: false`. The timer is per draw and runs in the page, whose thread stays free
-  while the worker draws. A reader flicking through many quick pages never adds up to "slow".
-  The app shows Stop while `slow` is true. Why 1 s: it is a display delay, not a limit. In the
-  measurement the slowest ordinary page reached the screen in 430 ms (Uniswap v3 at 320 px with
-  4× CPU throttle), so ordinary files never flash a control, while a stuck draw offers the way
-  out within a second.
+- **When it shows.** The page tells the app when a draw has been running for `SLOW_DRAW_MS`,
+  1 s: `{ type: 'efs-pdf-slow', slow: true }`. When no draw that old is left, it sends `slow:
+  false`. The timer is per draw and runs in the page, whose thread stays free while the worker
+  draws. A reader flicking through many quick pages never adds up to "slow". The app shows Stop
+  while `slow` is true. Why 1 s: it is a display delay, not a limit. In the measurement the
+  slowest ordinary page reached the screen in 430 ms (Uniswap v3 at 320 px with 4× CPU throttle),
+  so ordinary files never flash a control, while a stuck draw offers the way out within a second.
+- **When a draw is over.** A draw that pdf.js finishes or fails is over at once. A draw that is
+  cancelled (the reader scrolled away) is over only once the renderer is free of it: cancelling
+  settles the page's promise at once, while the worker may still be in the costly operation, and
+  the next page's draw waits behind it there. So after a cancel the page posts the renderer a
+  marker message, and the draw stays open, its 1 s timer running, until the renderer answers it.
+  The answer comes from `BOOT`, not from pdf.js: `BOOT` sets the worker's `onmessage` to answer
+  `'efs-ping'` with `'efs-pong'` before it imports the module, and pdf.js's own handlers on both
+  sides ignore a message that is not theirs (its `MessageHandler` drops any whose `targetName`
+  isn't its own name). Messages are taken in order, so the answer comes only after the costly
+  operation and pdf.js's `CleanupRenderTask` are done. Stop therefore stays on screen for as long
+  as the worker is busy with a draw that has been running 1 s, whether or not its page is still in
+  view.
 - **The control.** One Web Awesome button, like the game player's (`game-view.ts`):
   `<wa-button size="s" variant="neutral">`, with `appIcon('stop')` in its `start` slot (already
   in `APP_ICONS`), and the text `files.preview.pdfStop`, "Stop drawing". It sits at the end of
-  the page-count line (`.efs-preview-pdf-count`), which is already on screen by then, so nothing
-  below it moves. It comes before the frame in tab order. Targets are at least 24 px and focus
-  stays visible. The builder loads the Web Awesome skills first (house rule 10).
+  the page-count line (`.efs-preview-pdf-count`), which is already on screen by then and keeps
+  the button's height whether or not it shows, so nothing below it moves. It comes before the
+  frame in tab order. Targets are at least 24 px and focus stays visible.
 - **After Stop.** The frame is removed and the Preview shows a short line,
   `files.preview.pdfStopped`, "Drawing stopped.", with a button `files.preview.pdfShowAgain`,
   "Show again". "Save a copy" stays below, as always. Focus moves to "Show again", as the game
   player keeps focus on its control. "Show again" makes a fresh frame: a new hand-off, a new
   parse, new workers. The stopped state is kept per file key, like `#failed`, and a new read
   clears it (`reset()`).
+- **Old messages, timers and completions.** Every frame the app makes is followed only while it
+  is on screen: a frame that is gone (stopped, replaced, the Preview moved on) is dropped, its
+  deadline cancelled, and anything it posts later is ignored, a late "slow" or "failed" included.
+  "Show again" makes a new `<iframe>` element (keyed by the file and a count of attempts), so
+  nothing from the stopped one can reach it. Inside the page, a draw's own timers and callbacks
+  check that the draw is still current and the file not failed before they do anything.
 - **Strings.** The three new MF2 messages go in `en.json`, then `pnpm messages`. The wording is
   for `taste-copywriting` to check at build time.
 
 **A hard stop on memory or canvas size.**
-- **Memory: no.** The measurement didn't measure memory, so it gives no reason for one.
+- **Memory: no.** The measurement didn't measure memory, so it gives no reason for one. The local
+  acceptance run scrolls, stops and reopens an image-heavy file repeatedly and records what it saw
+  (section 10).
 - **Canvas size: yes, as a cap on sharpness, not a stop.** One measured page drew blank, with no
   error, on Chromium and WebKit, and failed in pdf.js on Firefox. Its canvas would have been
   larger on one side than those engines draw, though the app stayed responsive. MDN's canvas
   page says "Exceeding the maximum dimensions or area renders the canvas unusable — drawing
   commands will not work", and that "iOS devices limit the canvas size to only 4,096 x 4,096
   pixels". `MAX_PIXELS` already caps the area at that figure. This design also caps each side at
-  4,096 in the same scale calculation (the same reason, from the same source). A page larger than
-  that is drawn less sharp, never refused and never blank. The measurement doesn't find where
-  each engine's limit lies, so the acceptance run checks that this cap draws that page.
+  4,096 (`MAX_SIDE`) in the same scale calculation, and checks the final width and height after
+  rounding against both caps. A page larger than that is drawn less sharp, never refused and
+  never blank. The measurement doesn't find where each engine's limit lies, so the acceptance run
+  checks that this cap draws that page.
 
-## 5. WebKit's null bitmap
+## 5. Every frame is checked
 
 **What the probe saw** (plain canvas, not pdf.js; WebKit at 390 px, the costly operation drawn
 on an `OffscreenCanvas` in a worker, then `transferToImageBitmap` and `postMessage`):
@@ -265,42 +341,61 @@ MDN says `transferToImageBitmap` returns "A newly-allocated ImageBitmap" and fai
 hands back null, so the design treats null as WebKit's own failure.
 
 **What pdf.js does with it.** `WorkerRenderTask.drawFrame` draws only `if (frame.bitmap)`, then
-calls `onFrame()`, and the render resolves as a success. Left alone, the reader would see a white
-page that looks drawn. That is the case this guard exists for.
+calls `onFrame()` either way, and the render resolves as a success. Left alone, the reader would
+see a white page that looks drawn. And as Codex found, a good interim frame followed by a null
+final one draws once and calls back twice: the page shows its interim picture as if it were the
+whole page.
 
-**How the page detects it.** `pdf.html` adds its own `message` listener on the renderer worker
-(the `Worker` it made and handed in as the port), beside pdf.js's. It marks the file broken when
-a message has `action === 'RenderFrame'` and its `data.bitmap` is not an `ImageBitmap`. pdf.js's
-`#sendFrame` sends a null bitmap only for a 0-sized canvas, and the page never draws one
-(`Math.max(1, …)`). The `RenderFrame` message arrives before pdf.js's reply to that page's
-`ExecuteOperatorList`, since the worker awaits `#sendFrame` before replying. So by the time
-`await task.promise` settles, the flag is set, and `show()` checks it there. The message shape
-(`{ sourceName, targetName, action, data }` from pdf.js's `MessageHandler`) is internal, so the
-bump check pins it. If pdf.js fails the render instead (a `messageerror`, say), the guard or the
-render's rejection fails the file the same way.
+**How the page checks.** `pdf.html` adds its own `message` listener on the renderer worker (the
+`Worker` it made and handed in as the port). It adds it before `getDocument`, so it runs before
+pdf.js's own handlers, which pdf.js adds to the same `Worker` when the document starts.
+- **Every frame.** A message whose `action` is `'RenderFrame'` must have pdf.js's
+  `MessageHandler` shape, `{ sourceName, targetName, action, data }` with string names, and its
+  `data` must be `{ renderTaskId, bitmap, annotationBitmaps }` with an integer `renderTaskId` and
+  a `bitmap` that is an `ImageBitmap`. Anything else fails the file at once. The page never
+  touches the bitmap: pdf.js draws it and closes it, as it does today.
+- **A frame for each successful live task.** The page counts each draw's frames through
+  `task.onFrame` (pdf.js calls it once per frame). When a draw's promise resolves and the draw is
+  still current, it must have had at least one frame; a draw with none fails the file. Since every
+  frame was checked as it came, a resolved draw with a frame and no failure ended on a real bitmap.
+- **The order.** pdf.js's `#sendFrame` sends a null bitmap only for a 0-sized canvas, and the
+  page never draws one (`Math.max(1, …)`). The `RenderFrame` message arrives before pdf.js's reply
+  to that page's `ExecuteOperatorList`, since the worker awaits `#sendFrame` before replying. So
+  by the time `await task.promise` settles, the check has run.
+- **No pixel heuristic.** Blank pages are legitimate; the check reads what pdf.js was sent, not
+  what it drew.
 
-**What the reader sees.** Any null frame, on any page, fails the whole file closed:
+The message shape is internal, so the bump check pins it (section 10).
+
+**What the reader sees.** Any bad frame, on any page, fails the whole file closed:
 - the page posts `efs-pdf-failed`;
 - the Preview replaces the frame with the could-not-show line, "This browser couldn't show or
   play this file. Save a copy to open it." (`files.preview.mediaFailed`), and "Save a copy";
 - Stop goes away with the frame.
 
 The whole file fails, not just one page, because the engine's canvas has just given up, and the
-next page would likely stall the worker the same way. On WebKit, for the acceptance file, the
-reader sees a white page and, after 1 s, Stop. Then, about 15 s in, the could-not-show line, unless
-they stopped first. A guard failure (section 4) and a renderer that fails to start show the same
-line.
+next page would likely stall the worker the same way.
 
 ## 6. What the reader sees while a page draws
 
 - **The placeholder.** The page's white sheet, as now: a canvas with `background: #fff`, at the
-  page's own proportions (`aspect-ratio`), with links laid over it as soon as the page is read.
-  The worker draws on its own canvas. The page's canvas keeps its sheet until a frame lands.
+  page's own proportions (`aspect-ratio`). The worker draws on its own canvas. The page's canvas
+  keeps its sheet until a frame lands.
 - **Progress.** With `partialFrames: true`, a page that takes more than 500 ms shows what is
   drawn so far, refreshed at most every 500 ms. A heavy file that pdf.js slices (up to about
   30 s in the measurement) fills in visibly instead of staying white. A single costly operation
   shows no progress, since the worker can send nothing while it runs. Ordinary pages finish
   well under 500 ms, so they get no interim frame and cost nothing extra.
+- **An unfinished page looks unfinished.** Once a draw has run `PARTIAL_MS` (500 ms, pdf.js's
+  own interval for interim frames), its sheet is dimmed (the canvas at half opacity, set through
+  the CSSOM) and marked `aria-busy`, until the draw ends. So an interim frame is always shown dimmed,
+  a blank sheet waiting on a stuck draw is dimmed too, and an ordinary page, done in under 500 ms,
+  never is.
+- **Links are live only over a drawn page.** A page's link targets are laid as soon as it is
+  read, as now, but their layer stays `hidden` (out of the pointer's way, the tab order and the
+  accessibility tree) until the page is drawn, and is hidden again when the page is cleared far
+  from the view. A target that had focus when its layer hides gives focus to its page, so it isn't
+  lost. The keyboard reaches every drawn page's links, in reading order, as now.
 - **The page count** shows as now ("3 pages"). Stop appears at its end only for a draw past 1 s
   (section 4).
 - **The liveness check, `PDF_ANSWER_MS` (10 s), is unchanged.** It waits only for the parser
@@ -310,14 +405,33 @@ line.
   deadline is needed. The renderer's start-up now overlaps the time to "working" (today 44–104 ms
   in every run), and the acceptance run re-measures it.
 
-## 7. Approaches considered
+## 7. Mixed builds
 
-**A. pdf.js's own renderer worker, with the four guards (recommended).**
+The app and `pdf.html` can come from different builds when a site frames the PDF page from a
+configured player origin. An older `pdf.html` would ignore the renderer and draw on its own
+thread, the freeze this design ends, so the app requires a capable frame before it hands over the
+file:
+- **The page says what it is.** This `pdf.html`'s ready message states that it draws in a worker:
+  `{ type: 'efs-pdf-ready', draws: 'worker' }`. It says so only because the page's own code does;
+  nothing in the file or the hand-off changes it.
+- **The app requires it.** `pdf-view.ts` hands pdf.js and the bytes only to a frame whose ready
+  says `draws: 'worker'` (`pdfDrawsInWorker`, `pdf-model.ts`). A ready without it is an older page:
+  the app hands it nothing and shows the could-not-show line and "Save a copy" at once.
+- **An older app with this page.** An older app sends no renderer. This page fails closed on a
+  hand-off without one (`efs-pdf-failed`), and the older app shows its line.
+- **An older app with an older page** is unchanged, and still draws on the frame's thread, as
+  that build always did.
+
+So no build pairing runs the file's operators on the frame's thread with this app.
+
+## 8. Approaches considered
+
+**A. pdf.js's own renderer worker, with the guards (recommended).**
 - For: it is pdf.js's supported path for exactly this, the version it tests. It is small to add:
   one more pinned file, one more worker started the way the first is, and one option. The CSP,
   the sandbox and the app are untouched. Links, cleanup and cancelling work through the same API.
-- Against: pdf.js's silent fallback must be refused (the guard), and the null frame must be
-  caught (the tap), and both lean on source-read behaviour that the bump check has to pin. Fonts
+- Against: pdf.js's silent fallback must be refused (the guard), and every frame must be checked
+  (the listener), and both lean on source-read behaviour that the bump check has to pin. Fonts
   and images are held twice. A stuck page delays the file's next pages in the same worker, until
   it ends or the reader stops.
 
@@ -342,49 +456,122 @@ draw on a canvas handed over with `transferControlToOffscreen`, and post link bo
 Framing `pdf.html` from another site for its own thread was ruled out by the measurement: no
 cross-site frame got its own thread unless isolation was forced (`untrusted-previews.md`).
 
-## 8. Building it (for the builder)
+## 9. Building it (for the builder)
 
 1. **`pdf-sources.ts`, `pdf-model.ts`**: fetch `pdfjs-dist/legacy/build/pdf.renderer.min.mjs`
    with the other two, add `renderer: Blob` to `PdfjsSources`, and carry it in `pdfMessage`.
-   Add `efs-pdf-slow` to `isPdfAnswer`, and a reader for its `slow` flag.
-   Done when the unit tests in `pdf-model.test.ts` cover the new message.
+   Add `efs-pdf-slow` to `isPdfAnswer`, a reader for its `slow` flag (`pdfSlow`), and
+   `pdfDrawsInWorker` for the ready message (section 7).
+   Done when the unit tests in `pdf-model.test.ts` cover the new messages.
 2. **`pdf.html`**:
+   - say `draws: 'worker'` in its ready;
    - require `data.renderer instanceof Blob` in the hand-off, failing closed without it;
    - check `OffscreenCanvas` and `document.fonts`;
-   - start the parser and renderer with `start()` together;
+   - make the one Trusted Types policy with the two `BOOT` URLs, accepting each once, then start
+     the parser and the renderer with `start()` together, ending both if either fails;
+   - `BOOT` answers `'efs-ping'` with `'efs-pong'` (section 4);
    - set `GlobalWorkerOptions.rendererPorts = [renderer]`, and only that field;
-   - make the Trusted Types rule accept `BOOT` at most twice;
-   - add the null-frame tap and the `onContinue` guard;
+   - add the frame check (section 5), the `error` and `messageerror` listeners, and the guard
+     (section 4);
+   - fail the whole file on any of section 4's list;
    - pass `partialFrames: true`;
-   - post `efs-pdf-slow` when a draw passes `SLOW_DRAW_MS` (with its reason) and when none is left;
-   - add the per-side 4,096 cap to the scale.
+   - post `efs-pdf-slow` when a draw passes `SLOW_DRAW_MS` and when none is left, keeping a
+     cancelled draw open until the renderer answers its marker;
+   - dim a draw past `PARTIAL_MS`, and keep a page's links hidden unless it is drawn;
+   - add the per-side 4,096 cap to the scale, and check the final size.
 
    Done when every existing `pdf-frame.spec.ts` case passes in all three engines.
-3. **`tools/build/pdf-frame.ts`**: allow exactly two workers from the one policy. Allow
-   `GlobalWorkerOptions.rendererPorts` and nothing else on `GlobalWorkerOptions` (still forbid
-   `workerSrc`, `workerPort`, `rendererSrc`). Keep everything else.
+3. **`tools/build/pdf-frame.ts`**: allow exactly two workers from the one policy: one
+   `createPolicy`, its rule accepting only the page's two `BOOT` URLs once each (`boots.delete`),
+   two URLs made of `BOOT` and one `new Worker(`, inside `start()`. Allow
+   `GlobalWorkerOptions.rendererPorts = [renderer]` once and nothing else on `GlobalWorkerOptions`
+   (still forbid `workerSrc`, `workerPort`, `rendererSrc`, and forbid `disableWorkerRendering`).
+   Require the guard (`task.isWorkerRendering` checked and `onContinue` set), the frame check
+   (`instanceof ImageBitmap`), and `draws: 'worker'` in the ready. Keep everything else.
    **`tools/build/frame-scripts.ts`**: a third declared frame script, checked byte for byte
    against the package, with its known count of one `Function(` (core-js).
    **`tools/build/licenses.ts`**: the `pdfjs-dist` and core-js rows name the renderer file.
    **`tools/dev/frame-scripts-dev.ts`**: answers its path.
    Done when `pnpm build` passes and fails on a deliberately broken copy of each check.
-4. **`pdf-view.ts`, `en.json`**: Stop, the stopped line and "Show again" (section 4). Done when
-   `pdf-preview.spec.ts` pins them at 390 px with a coarse pointer.
-5. **Tests and docs**: the acceptance spec and fixture (section 9), `untrusted-previews.md` "as
-   built", and the feature-policy row (section 10).
+4. **`pdf-view.ts`, `en.json`**: Stop, the stopped line and "Show again" (section 4); the
+   capability check before the hand-off (section 7). Done when `pdf-preview.spec.ts` pins them at
+   390 px with a coarse pointer.
+5. **Tests and docs**: the specs in section 10, `untrusted-previews.md` "as built", and the feature-policy
+   row (section 11).
 
-## 9. Acceptance
+## 10. Acceptance
 
-Measured as in the 2026-12-18 harness:
-- the built app at phone size (390×844 and 320×568, touch), on a live local chain;
-- five runs per cell, with the frame handed the file exactly as `pdf-view.ts` does;
+### In CI: a controlled stand-in for the renderer
+
+The repo's tests never use a file that is slow to draw. They drive the renderer's lifecycle and
+every failure with a stand-in renderer worker the test controls (`tests/e2e/pdf-renderer-double.ts`):
+pdf.js's real renderer, handed in as the test's own copy, with a short shim put before it that
+changes what it does on command, never the app's copy. One mode per behaviour:
+- **good**: unchanged;
+- **null final**: each final frame is sent as it is and then again with no bitmap (the good
+  interim then null final case: one draw, two callbacks);
+- **null**: every frame's bitmap is taken away;
+- **error**: an uncaught error in the renderer after its first frame (the `error` event);
+- **init fails**: `InitializeGraphics` answered with an error (pdf.js's per-page fallback);
+- **slow**: everything the renderer sends after ready held for a set time, then sent in order (a
+  long draw the worker yields through);
+- **busy**: the renderer's thread blocked, by a plain busy loop, for a set time when it is asked
+  to draw (a single costly operation, without any file that causes one);
+- **never answers**: a renderer that says ready and then answers nothing.
+
+`messageerror` is dispatched on the renderer `Worker` in the page by the test (no engine makes
+one on demand).
+
+The checks, in `pdf-frame.spec.ts`, `pdf-policy.spec.ts` and `pdf-preview.spec.ts`, in all three
+engines unless noted:
+- **Drawing is in the worker.** A real draw: every page drawn, a known final mark on the page (a
+  colour only the page's last operator paints) present on the page's canvas, and on the frame's
+  thread no 2D call but `drawImage` (no fill, stroke or text). Two workers, both from the frame's
+  `blob:` URLs, the one policy asked for exactly those two, each once.
+- **Each failure gives the line and runs no operator on the frame's thread**: null final, null,
+  error, `messageerror`, init fails, never answers, a forced fallback (`disableWorkerRendering:
+  true` in the test's own copy of pdf.js), and a hand-off with no renderer.
+- **The app's thread stays free while the renderer is busy** (busy, 3 s): the app's longest timer
+  gap under 100 ms.
+- **Stop** (`pdf-preview.spec.ts`, 390 px, coarse pointer; slow): appears after about 1 s, not
+  before; removes the frame and both workers; the stopped line and "Show again" take its place,
+  with focus on "Show again"; "Show again" draws the file again with a good renderer; Stop never
+  shows for an ordinary draw.
+- **Scrolling away during a long draw** (busy): the page's draw is cancelled at once, `slow` stays
+  true until the worker is free, then turns false; the next page draws after.
+- **An older `pdf.html`** (a ready without `draws: 'worker'`): no hand-off, the line at once.
+- **Unfinished pages** (slow): a page past 500 ms is dimmed and `aria-busy`, its link layer
+  hidden; once drawn it is neither, and its links work.
+- **The per-side cap**: a page 50 times taller than it is wide (a plain shape, nothing slow to
+  draw) gets a canvas no side of which is over 4,096 and whose area is within `MAX_PIXELS`.
+- **Fonts in the worker**: the standard font (not embedded, so a system font) draws there.
+- **Inside the renderer worker**, a `fetch`, an `import()` and an `importScripts` of an outside
+  address are refused before any request (as `pdf-policy.spec.ts` does for the parser), and the
+  renderer ends with the frame, like the parser.
+- **Links** still lay and work (the existing issue 127 cases).
+
+The pdf.js bump check (`pdf-frame.spec.ts`) also pins:
+- the `RenderFrame` message shape;
+- that `onContinue` runs before the first operator, in both modes;
+- that the renderer's first message is its `ready`.
+
+### Locally: the real files, as evidence only
+
+Measured as in the 2026-12-18 harness, with today's dist against this build's:
+- the built app at phone size (390×844 and 320×568, touch), headless engines on a desktop: an
+  emulation of a phone, labelled as such;
+- five runs per cell, with the frame handed the file exactly as `pdf-view.ts` does, the machine's
+  load average recorded with each batch (the `benchmark-checklist` skill);
 - **stall** means the longest gap in a 0 ms timer chain in the app's page from the hand-off to
   the end, also reported for an animation-frame chain.
 
-1. **The acceptance file** (a single costly drawing operation): the app's longest timer gap is
-   under 100 ms in every run, on Chromium and Firefox, at both sizes. Today it is a median of
-   17–23 s on Chromium and 9–13 s on Firefox. Report the frame chain too. Opening Settings
-   during the draw paints within the same bound.
+The evidence goes to `EFS/shots/2026-12-19-pdf-worker-131/`, outside the repo, with the files it
+used.
+
+1. **The wide dashed file** from the measurement (a single costly drawing operation): the app's
+   longest timer gap is under 100 ms in every run, on Chromium and Firefox, at both sizes. Today it
+   is a median of 17–23 s on Chromium and 9–13 s on Firefox. Report the frame chain too. Opening
+   Settings during the draw paints within the same bound.
 2. **The ordinary papers are no slower.** Each figure must stay within today's run-to-run spread.
    Today's figures below are medians in ms, with the five-run range where it was more than 15%
    of the median; where no range is shown, the spread was under 15%.
@@ -412,52 +599,42 @@ Measured as in the 2026-12-18 harness:
    | "Working" (both papers) | 48 | 81–84 | 71–72 | 44–45 |
 
    The liveness deadline never fires, as today.
-3. **WebKit fails closed.** For the acceptance file, every run ends in the could-not-show line
-   and "Save a copy", never a white page reported as drawn. Report the app's timer and frame gaps
-   (the probe saw at most 10 ms and about 200 ms). If pdf.js's own settings
-   (`willReadFrequently`) let WebKit draw the page instead, that passes too, and the note is
-   updated.
-4. **The e2e acceptance test lands with the fix**, with its fixture, in all three engines:
-   - the stall bound in item 1 on Chromium and Firefox;
-   - the line in item 3 on WebKit;
-   - Stop appears for that file, ends the draw, and the app answers within the bound; "Show
-     again" draws again;
-   - Stop never appears for the Bitcoin paper.
+3. **WebKit, either way, never a white page that looks drawn.** For the wide dashed file, every
+   run either draws the page correctly (the file's own final mark is on the canvas) or ends in the
+   could-not-show line and "Save a copy". Report which, and the app's timer and frame gaps on
+   either path (the probe saw at most 10 ms and about 200 ms). If pdf.js's own settings
+   (`willReadFrequently`) let WebKit draw the page, the note is updated.
+4. **Stop on the real file**: Stop appears for it, ends the draw, and the app answers within the
+   bound; "Show again" draws again; Stop never appears for the Bitcoin paper. Item 3 holds here
+   too: on WebKit, Stop or the line, never a white page that looks drawn.
+5. **The per-side cap draws the page that drew blank before** (the tall page of the
+   measurement), in all three engines.
+6. **Memory, looked at, not limited**: an image-heavy file scrolled to its end and back, stopped
+   and shown again, several times, without a crash; what each engine reports is recorded.
 
-   Next to it, in the existing specs:
-   - inside the renderer worker, a `fetch`, an `import()` and an `importScripts` of an outside
-     address are refused before any request (as `pdf-policy.spec.ts` does for the parser);
-   - the renderer ends with the frame, like the parser;
-   - a renderer that fails to start, or a forced fallback (`disableWorkerRendering: true` in a
-     test copy), gives the line and runs no operator on the frame's thread;
-   - a renderer that sends a null frame gives the line;
-   - the per-side cap draws the page that drew blank before;
-   - a PDF with an embedded font and one using a system font both draw in the worker;
-   - links still lay and work (the existing issue 127 cases).
-
-   The pdf.js bump check (`pdf-frame.spec.ts`) also pins:
-   - the `RenderFrame` message shape;
-   - that `onContinue` runs before the first operator in both modes;
-   - that the renderer's first message is its `ready`.
-
-## 10. Blast radius
+## 11. Blast radius
 
 - **In the frame:**
-  - `pdf.html` gets a second worker, the guard, the tap, slow-draw messages and the side cap, so its
-    script hash changes; the policy's form doesn't.
+  - `pdf.html` gets a second worker, the guard, the frame check, slow-draw messages, the marker
+    answer in `BOOT`, the dimming, the hidden link layer and the side cap, so its script hash
+    changes; the policy's form doesn't, and the style hash stays.
   - Each page's fonts and images are held on two threads.
   - A stuck page delays later pages of the same file until it ends or the reader stops.
   - Chromium's up-to-2 s teardown now covers two workers, off the app's thread.
+  - Any page that fails to draw now fails the whole file, where today only page 1 did.
+- **The links layer (issue 127):** a page's targets are live only while it is drawn. A reader
+  who tabs past the drawn pages reaches the next drawn page's links, not a cleared page's; a
+  target that had focus when its page is cleared hands focus to the page. A link to another page
+  scrolls there as now, and that page's targets become live once it is drawn.
 - **In the app:**
   - `pdf-sources.ts`, `pdf-model.ts` and `pdf-view.ts` change (Stop, the stopped line and "Show
-    again"), with three new strings.
+    again", the capability check), with three new strings.
   - No icon is added (`stop` exists).
   - Nothing in the startup set, the shell, the app's CSP, or desktop's native viewer changes.
-  - No chain calls change, so no transcript needs re-recording.
-- **Mixed builds** (an app and a `pdf.html` from different builds, at a player origin):
-  - an older page ignores the renderer Blob and draws as today;
-  - a newer page handed no renderer fails closed;
-  - an older page sends no slow-draw message, so no Stop shows.
+  - No chain calls change. The new `pdf-preview.spec.ts` cases are new transcripts, recorded by
+    the lead; the existing ones keep theirs.
+- **Mixed builds** (section 7): an older page is refused, a newer page handed no renderer fails
+  closed.
 - **Size.** Lazy only, fetched when a sealed frame says ready. It adds 175,127 bytes (46,459
   brotli). pdf.js then totals 2,040,487 bytes (503,124 brotli), from 1,865,360 (456,665)
   (`untrusted-previews.md`, "Download only when needed"). The 250 KiB brotli startup budget is
@@ -484,40 +661,19 @@ Measured as in the 2026-12-18 harness:
   - **No other row changes.** "Page Visibility" keeps its liveness line, and "Trusted Types" is
     unchanged.
 
-## Open questions for Codex
-
-1. **The null-frame tap** reads pdf.js's internal `RenderFrame` message. The other way is a
-   custom `CanvasFactory` (a documented `getDocument` option) that notes whether
-   `getNoAlphaContext` was called for the page's canvas, which pdf.js does only when a bitmap
-   came. Both rest on internals. Which is the better pin?
-2. **A null frame, a guard trip or a renderer failure on any page fails the whole file.** Should
-   a later page fail alone, with the app's words handed in for "this page couldn't be shown"?
-3. **Stop removes the frame,** losing pages already drawn. The other way is the page calling
-   `terminate()` on the renderer itself and keeping them, but then pdf.js's `RendererWorker`
-   still thinks the worker is alive (no error event comes), and every later draw waits for ever.
-   Is frame removal right?
-4. **`SLOW_DRAW_MS`**, 1 s, a display delay with its reason in section 4. Agree?
-5. **`partialFrames: true`** costs one `createImageBitmap` and one `drawImage` every 500 ms on a
-   long page. Ordinary pages never reach it. Keep it on?
-6. **The Trusted Types rule:** one `BOOT` URL accepted twice, or two `BOOT` URLs accepted once
-   each?
-7. **The per-side cap of 4,096** comes from MDN's iOS figure, applied on every engine for one
-   rule. Should it be per engine, once measured?
-8. **WebKit:** the probe used a plain 2D context, but pdf.js asks for `willReadFrequently: true`.
-   If WebKit's null comes from its accelerated canvas, pdf.js's setting may change the result.
-   Acceptance item 3 allows either outcome; is that right?
-
 ## Sources
 
 - pdf.js 6.5.438, installed `pdfjs-dist`:
   - `types/src/display/worker_options.d.ts`, `renderer_worker_proxy.d.ts`, `api.d.ts`
     (`disableWorkerRendering`, `partialFrames`, `RenderTask`);
   - `legacy/build/pdf.mjs`: `RendererWorker`, `WorkerRenderTask`, `InternalRenderTask`,
-    `getDocument`, `PDFPageProxy.render`, `WorkerTransport`;
+    `MessageHandler`, `getDocument`, `PDFPageProxy.render`, `WorkerTransport`;
   - `legacy/build/pdf.renderer.mjs`: its renderer class, `FontLoader`, `ObjectHandler`,
     `OffscreenCanvasFactory`.
 
   Its README and FAQ say nothing about the renderer worker.
+- Codex's design review of 36a6ea36 on issue 131, and the PM's answers to the proposal's
+  questions (2026-12-19).
 - MDN (read 2026-12-18): [OffscreenCanvas](https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvas),
   [transferToImageBitmap](https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvas/transferToImageBitmap),
   [OffscreenCanvasRenderingContext2D](https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvasRenderingContext2D),
