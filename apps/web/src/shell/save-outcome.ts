@@ -880,8 +880,10 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
     // in the wallet), the person's press sends it. Past an unanswered request only by choice.
     case 'nonce-held':
       if (o.lost && !o.cleared) return 'discard';
-      // Its holder discarded (another save's, or a single send's): this save's part was never
-      // sent, so it is sent now ("You can send this save now"), or the save continues.
+      // Its holder discarded (another save's, or one with no open owner found, which is not proof
+      // nothing was broadcast earlier): this save's part was held back, not sent, so the person's
+      // explicit press sends it ("You can send this save now"), with the fee warning, or the save
+      // continues; the SDK checks again at the send.
       if (o.cleared) return o.committed > 0 ? 'continue' : 'send-again';
       if (o.holder.unanswered && !o.holder.damaged) return 'send-anyway';
       return o.committed > 0 ? 'continue' : 'retry';
@@ -896,10 +898,11 @@ export function saveAction(o: SaveOutcome): SaveAction | undefined {
  * ('confirm'), so it is in view with the press. Never both; undefined where the row has none.
  * - save.secondFee: UNRESOLVED, and a discarded save with the edit kept; its press is "Stop and
  *   save again", whose confirm takes the line while open.
- * - save.discardRaceFee: a hold whose holder was discarded (another save's, or a single send's:
- *   `cleared`). If the discarded transaction still lands with another account nonce, this send
- *   is mined and reverts on the ledger's nonce check, its fee spent (SDK, 2026-12-19). Its press,
- *   Send again or Continue, has no confirm: the line stays above it.
+ * - save.discardRaceFee: a hold whose holder was discarded (another save's, or one with no open
+ *   owner found, which is not proof nothing was broadcast earlier: `cleared`). If the discarded
+ *   transaction still lands with another account nonce, this send is mined and reverts on the
+ *   ledger's nonce check, its fee spent (SDK, 2026-12-19). Its press, Send again or Continue, has
+ *   no confirm: the line stays above it.
  */
 export function feeLine(
   o: SaveOutcome,
@@ -920,7 +923,8 @@ export function feeLine(
  * Whether a row says the second fee ("Saving this again costs a second fee if that part was already saved") above
  * its actions, before any press: on every UNRESOLVED row, and on a discarded save's row where this tab holds the
  * edit (its "Stop and save again" is a new save, and the discarded attempt may still go through). Never on a save
- * whose holder was another's and was discarded: that part was never sent (PM, 2026-12-19).
+ * whose holder was another's (or had no open owner found) and was discarded: this save's part was
+ * held back, not sent; its row has save.discardRaceFee instead (PM, 2026-12-19).
  */
 export function secondFeeShown(o: SaveOutcome, editKept: boolean): boolean {
   return o.kind === 'unresolved' || (o.kind === 'discarded' && editKept);

@@ -14,7 +14,9 @@ import { feeLine, type NonceHolder, type SaveOutcome, shownOutcome } from './sav
 /**
  * What the press did, from the SDK's DiscardResult:
  * - 'discarded': the record is discarded (or was already). `sequenceId` is the save that held it as
- *   a part, decided under the lock (absent: no open save held it, a single send's attempt).
+ *   a part, decided under the lock. Absent: no open owner was found, which is not proof that
+ *   nothing was broadcast earlier; so an explicit retry, with the warning, and the SDK checks
+ *   again at the send.
  * - 'refused': nothing changed (NOT_IN_JOURNAL, or INVALID: reconcile can read the attempt, or it
  *   is settled). Never "discarded": the row goes back to the ordinary hold, and the SDK decides at
  *   the send.
@@ -118,8 +120,10 @@ export function discardControl(
  * - discarded, and the result names this save (`sequenceId`, decided under the lock; the
  *   refusal's `nonceHolder.sequenceId` was only the guess before the press): this save's own part
  *   (a batch), so the save is abandon-only, as resume will answer (DISCARDED);
- * - discarded, naming another save or none: this save's part was never sent, so it may be sent
- *   now (`cleared`);
+ * - discarded, naming another save or none (no open owner was found, which is not proof that
+ *   nothing was broadcast earlier): this save's part was held back, not sent, so the person may
+ *   send it now (`cleared`), an explicit retry with the fee warning; the SDK checks again at the
+ *   send;
  * - refused: nothing changed, so the ordinary hold, with its usual words and press (no Discard,
  *   never "discarded"); the SDK decides at the send.
  */
@@ -149,8 +153,8 @@ export function heldPlain(o: Extract<SaveOutcome, { kind: 'nonce-held' }>): Save
 /**
  * A review's fee line before its paying press, after a Discard: "Prepare again" once this save's
  * own part was discarded (abandon-only; a new save, and the discarded attempt may still go
- * through: save.secondFee), or Send again once another save's or a single send's was (it may still
- * land with another account nonce, and this send then reverts with its fee spent:
+ * through: save.secondFee), or Send again once another save's was, or one with no open owner found
+ * (it may still land with another account nonce, and this send then reverts with its fee spent:
  * save.discardRaceFee). feeLine decides the words, for the banner's rows too.
  */
 export function reviewFeeLine(

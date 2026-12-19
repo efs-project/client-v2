@@ -670,14 +670,16 @@ describe('after Discard of a damaged nonce holder: the row follows whose part it
 
   for (const [shape, named] of [
     ['another save', true],
-    ['a single send (no save named)', false],
+    // No sequenceId: no open owner was found, which is not proof nothing was broadcast earlier;
+    // so an explicit retry, with the warning, and the SDK checks again at the send.
+    ['no open owner found (no save named)', false],
   ] as const) {
-    it(`${shape}: this save's part was never sent, so Send (or Continue) goes; no fee line`, async () => {
+    it(`${shape}: this save's part was held back, not sent, so Send again goes, with the race fee line`, async () => {
       const inner = memoryJournal();
       const w = wallet();
       const writer = await writerOver(inner, w);
       const b = word(named ? 0xb07 : 0xb08);
-      // The holder: a part of another open save, or an attempt no save links.
+      // The holder: a part of another open save, or an attempt no open save links.
       const other = save({ planId: b, ownedPlanId: b } as never);
       if (named) await inner.putSequence(other);
       await inner.put(damagedAttempt(b));
@@ -789,7 +791,8 @@ describe("Discard's answer, not the refusal's guess, decides the row", () => {
     expect(afterDiscard(held, { sequenceId: mine.sequenceId, progress: p }, answer).kind).toBe(
       'discarded',
     );
-    // And the other way: guessed this save, the result names none (a single send's attempt).
+    // And the other way: guessed this save, the result names none (no open owner found under
+    // the lock, which is not proof nothing was broadcast earlier: a retry with the warning).
     const c = word(0xbf1);
     await inner.put(damagedAttempt(c));
     const guessedOwn = heldBy(p, { planId: c, sequenceId: mine.sequenceId });

@@ -1154,7 +1154,8 @@ describe('one owner per save: BUSY, UNRESOLVED, JOURNAL_NOT_EXCLUSIVE, DISCARDED
     expect(saveOutcome(p({ state: 'IN_FLIGHT', reason: lostBy(me, 'after-reconcile') })).kind).toBe(
       'checking',
     );
-    // Another save, or none named (absent can't be this open save): this save's part goes.
+    // Another save, or none named (no open owner found, which is not proof nothing was broadcast
+    // earlier): an explicit retry of this save's part, with the warning; the SDK checks at the send.
     for (const by of [`0x${'07'.repeat(32)}` as const, undefined]) {
       const o = saveOutcome(p({ sequenceId: me, reason: lostBy(by) }));
       if (o.kind !== 'nonce-held') throw new Error(o.kind);
