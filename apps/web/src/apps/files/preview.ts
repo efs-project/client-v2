@@ -73,6 +73,8 @@ import {
   readCapacity,
   runPreview,
   selectedLine,
+  textViewOf,
+  truncatedNote,
 } from './preview-model.ts';
 import { type LinkState, placeLink, readableLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
@@ -1100,18 +1102,31 @@ export class EfsFilesPreview extends EfsElement {
     verified: Uint8Array,
   ) {
     const plain = html`<pre class="efs-preview-text" translate="no">${content.text}</pre>`;
-    const video = this.#videoView(file, verified, t);
-    if (video !== undefined) {
-      // A watch link: its card; its one line of text one press away, as a game's source is.
-      return html`${video} ${this.#source.get() === file.file ? plain : nothing}`;
-    }
-    const game = this.#gameView(file, verified, t, 'body');
-    if (game !== undefined) {
-      // A game: its chrome first; its HTML one press away, as a markdown file's source is.
-      return html`${game} ${this.#source.get() === file.file ? plain : nothing}`;
-    }
-    if (!isMarkdown(file.mediaType, this.nav?.nameFor(file.file))) return plain;
     const source = this.#source.get() === file.file;
+    // The card and the player are made from the whole verified bytes; only a game is looked for
+    // when the bytes aren't a watch link (the player's chrome is drawn as it is looked for).
+    const video = this.#videoView(file, verified, t);
+    const game = video === undefined ? this.#gameView(file, verified, t, 'body') : undefined;
+    const view = textViewOf({
+      video: video !== undefined,
+      game: game !== undefined,
+      markdown: isMarkdown(file.mediaType, this.nav?.nameFor(file.file)),
+      source,
+    });
+    // Only under the text itself: never under a card or a player alone (Issue 223).
+    const note = truncatedNote(content, view)
+      ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>`
+      : nothing;
+    switch (view.kind) {
+      case 'video':
+        // A watch link: its card; its one line of text one press away, as a game's source is.
+        return html`${video} ${source ? plain : nothing} ${note}`;
+      case 'game':
+        // A game: its chrome first; its HTML one press away, as a markdown file's source is.
+        return html`${game} ${source ? plain : nothing} ${note}`;
+      case 'plain':
+        return html`${plain} ${note}`;
+    }
     if (this.#parsed?.text !== content.text) {
       this.#parsed = { text: content.text, blocks: parseMarkdown(content.text) };
     }
@@ -1123,7 +1138,7 @@ export class EfsFilesPreview extends EfsElement {
                 ${/* safe-text: the person's Markdown as its own blocks (markdown.ts); no app words inside */ renderMarkdown(this.#parsed.blocks, (href) => resolveMarkdownLink(this.host, href))}
               </div>
             </section>`
-    }`;
+    } ${note}`;
   }
 
   /**
@@ -1724,8 +1739,7 @@ export class EfsFilesPreview extends EfsElement {
                   ></efs-file-editor>`
                 : html`${
                     content?.kind === 'text'
-                      ? html`${this.#textView(open.file, content, t, verified)}
-                          ${content.truncated ? html`<p class="efs-quiet">${t('files.preview.truncated')}</p>` : nothing}`
+                      ? this.#textView(open.file, content, t, verified)
                       : content?.kind === 'media'
                         ? this.#mediaView(content, verified.length, t)
                         : content?.kind === 'pdf'
