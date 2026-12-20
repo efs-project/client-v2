@@ -85,7 +85,8 @@ for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PAC
       for (const s of seed.steps) {
         if (s.do !== 'external' || s.mediaType !== 'text/markdown') continue;
         const text = new TextDecoder().decode(seed.external.get(s.id));
-        expect(rewriteLinks(text, s.file).unlinked, s.file).toEqual([]);
+        const file = s.file ?? s.source.path;
+        expect(rewriteLinks(text, file).unlinked, file).toEqual([]);
       }
     });
   });

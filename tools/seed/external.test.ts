@@ -404,6 +404,8 @@ describe('which IPFS gateways a run reads through (runGatewayOrigins, the shared
         await expect(
           runSeed({
             ...options,
+            // An empty pack: the sourced proof, which runs first, has nothing to read.
+            seed: { steps: [] },
             curators: { a: { wallet: { request } }, b: { wallet: { request } } },
           } as unknown as Parameters<typeof runSeed>[0]),
           JSON.stringify(options),
