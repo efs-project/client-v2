@@ -217,9 +217,12 @@ test('a read for a selection no longer shown is aborted, and none of its later a
       await expect.poll(() => first().length).toBe(count);
       return first().at(-1)?.request as Request;
     };
-    /** `request` failed (was aborted), and in the next 3 s no request of any kind started. */
+    /**
+     * `request` failed (was aborted: Chromium and Firefox say "aborted", WebKit "cancelled"), and in
+     * the next 3 s no request of any kind started.
+     */
     const abortedAndNothingLater = async (request: Request) => {
-      await expect.poll(() => request.failure()?.errorText ?? '').toMatch(/abort/i);
+      await expect.poll(() => request.failure()?.errorText ?? '').toMatch(/abort|cancel/i);
       const seen = hits.length;
       await page.waitForTimeout(3000);
       expect(hits.slice(seen).map((h) => h.url)).toEqual([]);
