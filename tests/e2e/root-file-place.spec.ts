@@ -174,6 +174,9 @@ test('a file named at the shared root: from a path, fresh and back, the panes be
     const file = seeded.seed.files.find((f) => f.name === 'readme.txt')?.subjectId;
     expect(file).toBeDefined();
     await go(page, `#/${link({ kind: 'object', subject: file as `0x${string}` })}`);
+    // Shown before the reload, as in (2): a reload fired straight after the hash change, into the
+    // burst of reads it cancels, twice failed WebKit's document load in CI (Issue 198).
+    await expect(preview(page).locator('.efs-preview-text')).toHaveText(README);
     await page.reload();
     await booted(page);
     await expect(preview(page).locator('.efs-preview-text')).toHaveText(README);
