@@ -36,6 +36,8 @@ const ADDRESS = 'client-data-views-address';
 const FIRST_FRAME = 'client-data-views-first-frame';
 const WIDTHS = 'client-data-views-widths';
 const NO_FRONT = 'client-wiki-no-front';
+const KEPT = 'client-data-views-press-kept';
+const NO_OP = 'client-data-views-no-op';
 /** The page's chain reads (TEST_CONFIG's RPC, or a local test chain's). */
 const RPC = /^(https:\/\/rpc\.example\.net|http:\/\/127\.0\.0\.1:8545)\//;
 
@@ -389,6 +391,103 @@ test('the Wiki is always there: with no front page one quiet line at its floor w
     ).toHaveValue('wiki.md');
     chain.step('Connected: Write the wiki page starts wiki.md in the editor');
     await expect(viewButton(page, 'files')).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a press on a View is never lost to a redraw of the bar before the group says it changed, by click or by arrow key (Issue 194)', async ({
+  page,
+}) => {
+  const chain = await humanode(
+    page,
+    KEPT,
+    'The humanode demo seed; a guest at 1512 px presses a View, and the bar redraws at once.',
+  );
+  try {
+    await page.setViewportSize({ width: 1512, height: 860 });
+    await page.goto('./#/humanode/');
+    await booted(page);
+    await settled(page);
+    await expect(checkedView(page)).toHaveAttribute('data-view', 'files');
+    await expect(viewButton(page, 'governance')).toBeVisible();
+    chain.step('#/humanode/: Files');
+
+    // Web Awesome's radio group takes the press at once but says it changed only after its own
+    // update; a read arriving in between redraws the bar. Here, the redraw comes straight away.
+    await page.evaluate(() => {
+      const bar = document.querySelector('efs-files-data-views') as HTMLElement & {
+        requestUpdate(): void;
+      };
+      // press-raw: the click and the redraw in one task, which press() can't give
+      (bar.querySelector('wa-radio[data-view="governance"]') as HTMLElement).click(); // press-raw: (the same)
+      bar.requestUpdate();
+    });
+    await expect.poll(() => hash(page)).toMatch(/\/humanode\/;governance$/);
+    await expect(checkedView(page)).toHaveAttribute('data-view', 'governance');
+    await expect(row(page, 'featured.poll.json')).toBeVisible();
+    // Governance counts its polls the first time it is drawn: every count read before going on,
+    // so each browser reads the same.
+    await settled(page);
+    await expect(
+      page.locator('efs-files-poll-row .efs-poll-row[data-phase="reading"]'),
+    ).toHaveCount(0);
+    chain.step('A click on Governance, the bar redrawn at once: Governance, in the address');
+
+    // The same by keyboard: the arrow key moves the choice back to Files (drawn already, so the
+    // switch reads nothing, in every browser), and the bar redraws at once.
+    await page.evaluate(() => {
+      const bar = document.querySelector('efs-files-data-views') as HTMLElement & {
+        requestUpdate(): void;
+      };
+      const on = bar.querySelector('wa-radio[data-view="governance"]') as HTMLElement;
+      on.focus();
+      on.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      bar.requestUpdate();
+    });
+    await expect.poll(() => hash(page)).toMatch(/\/humanode\/$/);
+    await expect(checkedView(page)).toHaveAttribute('data-view', 'files');
+    await expect(row(page, 'botkiller.md')).toBeVisible();
+    chain.step('ArrowLeft from Governance, the bar redrawn at once: Files, in the address');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('the bar never shows a View the address does not have: a choice that ends without moving the address puts it back (Issue 194)', async ({
+  page,
+}) => {
+  const chain = await humanode(
+    page,
+    NO_OP,
+    "The humanode demo seed; a guest at 1512 px; the bar's choice ends without moving the address.",
+  );
+  try {
+    await page.setViewportSize({ width: 1512, height: 860 });
+    await page.goto('./#/humanode/');
+    await booted(page);
+    await settled(page);
+    await expect(checkedView(page)).toHaveAttribute('data-view', 'files');
+    await expect(viewButton(page, 'governance')).toBeVisible();
+
+    // A choice that goes nowhere (as setView does where there is no address to put it in).
+    // (choose is one of the bar's properties: its own redraw is let finish before the press.)
+    await page.evaluate(async () => {
+      const bar = document.querySelector('efs-files-data-views') as HTMLElement & {
+        choose: () => boolean;
+        updateComplete: Promise<unknown>;
+      };
+      bar.choose = () => false;
+      await bar.updateComplete;
+      (bar.querySelector('wa-radio[data-view="governance"]') as HTMLElement).click(); // press-raw: a stubbed choose, set in this same task
+    });
+    await expect(checkedView(page)).toHaveAttribute('data-view', 'files');
+    await expect(viewButton(page, 'governance')).toHaveAttribute('aria-checked', 'false');
+    expect(hash(page)).toMatch(/\/humanode\/$/);
+    await expect(row(page, 'botkiller.md')).toBeVisible();
+    chain.step(
+      'A press on Governance whose choice goes nowhere: the bar shows Files, as the address',
+    );
   } finally {
     await chain.finish();
   }
