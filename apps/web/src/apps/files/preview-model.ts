@@ -110,6 +110,41 @@ export type Content =
     }
   | { readonly kind: 'binary' };
 
+/**
+ * What the Preview shows for verified text (preview.ts #textView), settled in this order: a watch
+ * link's card (watch-link.ts), an HTML file's player (game-model.ts: the game, or why it doesn't
+ * run), a markdown file formatted (isMarkdown), else the text as written. The card and the player
+ * are made from the whole verified bytes, never from the text shown; "Show source" adds the text
+ * under them, and shows a markdown file as written.
+ */
+export type TextView =
+  | { readonly kind: 'video' | 'game' | 'markdown'; readonly source: boolean }
+  | { readonly kind: 'plain' };
+
+export function textViewOf(o: {
+  readonly video: boolean;
+  readonly game: boolean;
+  readonly markdown: boolean;
+  readonly source: boolean;
+}): TextView {
+  if (o.video) return { kind: 'video', source: o.source };
+  if (o.game) return { kind: 'game', source: o.source };
+  if (o.markdown) return { kind: 'markdown', source: o.source };
+  return { kind: 'plain' };
+}
+
+/**
+ * Whether the Preview says "Only the beginning is shown" (files.preview.truncated) under `view`:
+ * only when the text was cut (PREVIEW_MAX_CHARS) and the view shows that text, as written or
+ * formatted. A card or a player alone shows the whole file, so never under it.
+ */
+export function truncatedNote(
+  content: Extract<Content, { kind: 'text' }>,
+  view: TextView,
+): boolean {
+  return content.truncated && (view.kind === 'plain' || view.kind === 'markdown' || view.source);
+}
+
 type Present = Extract<OpenResult, { status: 'PRESENT' }>;
 
 export type PreviewState =

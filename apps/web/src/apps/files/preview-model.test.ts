@@ -5,6 +5,7 @@ import { type Efs, fromJson } from '@efs/sdk';
 import type { ByteRangeResult, OpenResult } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
 import { TILE_DEFAULT_MAX_BYTES } from './gallery-model.ts';
+import { gameOf } from './game-model.ts';
 import { MEDIA_MAX_BYTES, SVG_MAX_BYTES } from './media.ts';
 import {
   autoReadLimit,
@@ -20,6 +21,8 @@ import {
   type PreviewState,
   pdfSource,
   runPreview,
+  textViewOf,
+  truncatedNote,
 } from './preview-model.ts';
 
 // The SDK's recorded results: exactly what it returned against a live fixture chain.
@@ -373,6 +376,55 @@ describe('classifyContent', () => {
     const content = classifyContent(utf8('a'.repeat(PREVIEW_MAX_CHARS + 5)));
     expect(content).toMatchObject({ kind: 'text', truncated: true });
     expect(content.kind === 'text' && content.text.length).toBe(PREVIEW_MAX_CHARS);
+  });
+});
+
+describe('textViewOf and truncatedNote: "Only the beginning is shown" only under the text itself', () => {
+  const cut = { kind: 'text', text: 'a', truncated: true } as const;
+  const whole = { kind: 'text', text: 'a', truncated: false } as const;
+  const view = (o: Partial<Parameters<typeof textViewOf>[0]>) =>
+    textViewOf({ video: false, game: false, markdown: false, source: false, ...o });
+
+  it('settles the view in the order the Preview shows it: card, player, formatted, as written', () => {
+    expect(view({ video: true, game: true, markdown: true })).toEqual({
+      kind: 'video',
+      source: false,
+    });
+    expect(view({ game: true, markdown: true, source: true })).toEqual({
+      kind: 'game',
+      source: true,
+    });
+    expect(view({ markdown: true })).toEqual({ kind: 'markdown', source: false });
+    expect(view({ source: true })).toEqual({ kind: 'plain' });
+  });
+
+  it('the text as written, or a markdown file formatted or as its source: the beginning, said', () => {
+    for (const v of [view({}), view({ markdown: true }), view({ markdown: true, source: true })]) {
+      expect(truncatedNote(cut, v)).toBe(true);
+      expect(truncatedNote(whole, v)).toBe(false);
+    }
+  });
+
+  it('a game or a watch link alone is made from the whole file: never the note', () => {
+    for (const v of [view({ game: true }), view({ video: true })]) {
+      expect(truncatedNote(cut, v)).toBe(false);
+      expect(truncatedNote(whole, v)).toBe(false);
+    }
+  });
+
+  it('a game or a watch link with its source shown: the source is the beginning, said', () => {
+    for (const v of [view({ game: true, source: true }), view({ video: true, source: true })]) {
+      expect(truncatedNote(cut, v)).toBe(true);
+      expect(truncatedNote(whole, v)).toBe(false);
+    }
+  });
+
+  it('a game past PREVIEW_MAX_CHARS runs from all of its bytes, not the cut text', () => {
+    const page = `<!doctype html><title>Big</title><p>${'x'.repeat(PREVIEW_MAX_CHARS)}</p><p>end</p>`;
+    const bytes = new TextEncoder().encode(page);
+    const content = classifyContent(bytes, 'text/html');
+    expect(content).toMatchObject({ kind: 'text', truncated: true });
+    expect(gameOf(bytes, 'text/html')).toEqual({ status: 'game', html: page });
   });
 });
 
