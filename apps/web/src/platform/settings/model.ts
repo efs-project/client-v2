@@ -866,6 +866,11 @@ export type SettingsIssue =
   /** A list past its limit: the rest left out. */
   | { readonly at: SettingsPath; readonly kind: 'tooMany'; readonly limit: number }
   /**
+   * An endpoint whose address (as checkEndpoint writes it) an earlier entry already has: merged into
+   * that one (`first`, its index in the same list), which is kept, at its place.
+   */
+  | { readonly at: SettingsPath; readonly kind: 'duplicate'; readonly first: number }
+  /**
    * A network whose link head (`head`) another network already has, so links couldn't tell them
    * apart: `needsShortName` when it has no short name (another network is on the same chain: the
    * fix is to give it one), `headTaken` when its short name is already another's.
@@ -886,6 +891,12 @@ export function pathText(at: SettingsPath): string {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * An endpoint list, read: one entry per address (checkEndpoint's URL), so a list never holds the
+ * same endpoint twice and an edit by URL (endpoint-edit.ts) means one row. A later copy is merged
+ * into the first, at the first's place, and said: the endpoint is on only if every copy was on (a
+ * copy the person turned off is never turned back on), with the first label any copy has.
+ */
 function readEndpoints(
   value: unknown,
   kind: EndpointKind,
@@ -898,6 +909,8 @@ function readEndpoints(
     return [];
   }
   const out: Endpoint[] = [];
+  /** Each address read so far: where it is in `out`, and its entry's index in `value`. */
+  const seen = new Map<string, { readonly slot: number; readonly first: number }>();
   for (const [index, item] of value.slice(0, MAX_ENDPOINTS).entries()) {
     if (!isRecord(item) || typeof item.url !== 'string') {
       issues.push({ at: [...at, index], kind: 'malformed' });
@@ -910,11 +923,20 @@ function readEndpoints(
     }
     const label =
       typeof item.label === 'string' ? item.label.trim().slice(0, MAX_LABEL_LENGTH) : undefined;
-    out.push({
-      url: check.url,
-      enabled: item.enabled !== false,
-      ...(label ? { label } : {}),
-    });
+    const enabled = item.enabled !== false;
+    const earlier = seen.get(check.url);
+    if (earlier !== undefined) {
+      const kept = out[earlier.slot] as Endpoint;
+      out[earlier.slot] = {
+        url: kept.url,
+        enabled: kept.enabled && enabled,
+        ...(kept.label ? { label: kept.label } : label ? { label } : {}),
+      };
+      issues.push({ at: [...at, index], kind: 'duplicate', first: earlier.first });
+      continue;
+    }
+    seen.set(check.url, { slot: out.length, first: index });
+    out.push({ url: check.url, enabled, ...(label ? { label } : {}) });
   }
   if (value.length > MAX_ENDPOINTS) issues.push({ at, kind: 'tooMany', limit: MAX_ENDPOINTS });
   return out;

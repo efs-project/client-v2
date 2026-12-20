@@ -101,6 +101,8 @@ function issueMessage(issue: SettingsIssue): { id: MessageId; values?: MessageVa
       return { id: RULE_MESSAGES[issue.rule] ?? 'settings.endpoint.error.url' };
     case 'tooMany':
       return { id: 'settings.issue.tooMany', values: { limit: issue.limit } };
+    case 'duplicate':
+      return { id: 'settings.issue.duplicate', values: { first: issue.first + 1 } };
     case 'malformed':
       return { id: 'settings.issue.malformed' };
     case 'invalidValue':

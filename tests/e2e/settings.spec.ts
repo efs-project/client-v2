@@ -209,6 +209,53 @@ test('two endpoint presses with no redraw between them: both are kept (Issue 226
   await expect.poll(switchesOn).toEqual([false, false]);
 });
 
+test('an imported list with one address twice keeps it once, off if a copy was off, and says so (Issue 226)', async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await serveDeployment(page);
+  await rpcDown(page);
+  await page.goto('./');
+  await booted(page);
+  await openSettings(page);
+  await page.locator('efs-settings-panel input[type="file"]').setInputFiles({
+    name: 'efs-settings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        schema: 'efs-settings/1',
+        network: {
+          overrides: {
+            testnet: {
+              rpcs: [
+                { url: 'https://EXAMPLE.org', label: 'Mine', enabled: false },
+                { url: 'https://example.org/', enabled: true },
+              ],
+            },
+          },
+        },
+      }),
+    ),
+  });
+  const places = page.locator('efs-settings-panel .efs-import-issues dt');
+  const why = page.locator('efs-settings-panel .efs-import-issues dd');
+  await expect(places).toHaveCount(1);
+  await expect(places.nth(0)).toHaveText(/^\W*Testnet\W*:\W*RPC endpoints\W*, entry\W*2\W*$/);
+  await expect(why.nth(0)).toHaveText(/^The same address as entry\W*1\W*: kept once/);
+  await press(page.getByRole('button', { name: 'Replace settings' }));
+  await expect(rpcList(page).locator('li')).toHaveCount(1);
+  await expect(rpcList(page)).toContainText('Mine');
+  await expect
+    .poll(() =>
+      rpcList(page)
+        .locator('wa-switch')
+        .evaluateAll((all) => all.map((s) => (s as HTMLElement & { checked: boolean }).checked)),
+    )
+    .toEqual([false]);
+  await expect(indicator(page)).toContainText('no endpoint');
+  expect(await storedRpcs(page)).toEqual([['https://example.org/', false]]);
+});
+
 test('a change in one tab reaches the other; a stale save is refused, not merged', async ({
   context,
 }) => {

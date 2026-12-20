@@ -670,6 +670,7 @@
   "settings.issue.unreadable": "It couldn't be read.",
   "settings.issue.needsShortName": "Another network here is on chain {$head} too. Give this one a short name (shortName), so a link can say which of the two it means.",
   "settings.issue.headTaken": "Another network here already goes by {$head} in links. Give this one a short name of its own.",
+  "settings.issue.duplicate": "The same address as entry {$first}: kept once, there, and on only if every copy was on.",
   "settings.issue.tooMany": ".input {$limit :number}\n.match $limit\none {{More than 1 entry: only the first is kept.}}\n* {{More than {$limit} entries: only the first {$limit} are kept.}}",
   "settings.issue.place.file": "The whole file",
   "settings.issue.place.content": "Content settings",
