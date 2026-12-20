@@ -1,6 +1,6 @@
 {
   "schema": "efs-seed/1",
-  "about": "The starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (files/README.md, written for this pack, published as wiki.md) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths; each shelf's front page is published as wiki.md, and the root links cypherpunks-manifesto.md (the cypherpunk shelf's file) and shows pale-blue-dot.png. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.",
+  "about": "The starter shelf, generated from the EFS content catalog at 081792211b613a985442ca8584db1060c9baf286 by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (files/README.md, written for this pack, published as wiki.md) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths; each shelf's front page is published as wiki.md, and the root links cypherpunks-manifesto.md (the cypherpunk shelf's file) and shows pale-blue-dot.png. SOURCES.md gives each file's licence, author, source and change. The three PDFs on /cypherpunk/ are carried by source, for local chains only: each step names its blob in efs-project/content at 00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c, which the seed reads from the checkout given with --source-repo (SOURCES.md, Sourced). The launcher seeds it after the other packs, leaving the PDFs out; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.",
   "curators": {
     "a": {
       "name": "Editor A"
@@ -92,6 +92,54 @@
       "mediaType": "text/markdown",
       "file": "files/cypherpunk/declaration-of-independence-of-cyberspace.md",
       "locator": "ipfs://bafkreih4zigwijpfvatdf4ddoio62pyaznaxvswyczmoydin3bo6tyecwu"
+    },
+    {
+      "id": "cp-the-praxeology-of-privacy-pdf",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "the-praxeology-of-privacy.pdf",
+      "mediaType": "application/pdf",
+      "source": {
+        "repo": "efs-project/content",
+        "commit": "00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c",
+        "path": "datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf"
+      },
+      "length": 1815735,
+      "sha256": "0x36037bcad8e8d72067756a4535fdcb72f46d28f5414142c7f8b9238a582db16c",
+      "locator": "ipfs://bafybeiccur3apahvad42wb6a5cvvn3xhmzdbzvflq3j37xgkzke5bax6j4"
+    },
+    {
+      "id": "cp-21-lessons-pdf",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "21-lessons.pdf",
+      "mediaType": "application/pdf",
+      "source": {
+        "repo": "efs-project/content",
+        "commit": "00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c",
+        "path": "datasets/cypherpunk-canon/21-lessons.pdf"
+      },
+      "length": 19286327,
+      "sha256": "0x4e109bbef42adc890211ce9ef904dd1a696fefce80036edd4850f759801bec70",
+      "locator": "ipfs://bafybeih7ily2ow2xtzahkju24ttucgqhhvmtrqq6rxg5z4ifwmbi72ahpm"
+    },
+    {
+      "id": "cp-farewell-to-westphalia-pdf",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "farewell-to-westphalia.pdf",
+      "mediaType": "application/pdf",
+      "source": {
+        "repo": "efs-project/content",
+        "commit": "00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c",
+        "path": "datasets/cypherpunk-canon/farewell-to-westphalia.pdf"
+      },
+      "length": 2276462,
+      "sha256": "0x718c742072f31f5f2cf26f834c6feea52aa2deee86117aaff6b81f08944310c2",
+      "locator": "ipfs://bafybeiehacsnmlezyps364zqkwxjcmwismuow4xkjwuhdq2mi5pkkob7om"
     },
     {
       "id": "cp-protecting-privacy-with-electronic-cash-md",

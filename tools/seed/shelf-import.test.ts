@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ipfsCidOf, loadSeed, rawCidOf } from './content.ts';
+import {
+  inspectSeed,
+  ipfsCidOf,
+  loadSeed,
+  loadSeedLeavingOutSourced,
+  rawCidOf,
+  type SourcedStep,
+  sourceText,
+} from './content.ts';
 import {
   CLEARANCE,
   GAMES_PACK,
@@ -10,10 +18,22 @@ import {
   rewriteLinks,
   SHELF_PACK,
   SHELF_PUBLIC_PACK,
+  SOURCED,
   withNotice,
 } from './shelf-import.ts';
+import { gitSources, sourceRepos } from './source.ts';
 
 const PACKS = resolve(import.meta.dirname, 'content');
+/**
+ * A pack as CI can read it, with no checkout of another repo: its file steps loaded and proven
+ * (`seed`), and its sourced steps as declared (`sourced`: content.ts inspectSeed, `unverified`).
+ */
+const packAt = (dir: string) => {
+  const { seed, leftOut } = loadSeedLeavingOutSourced(dir);
+  return { seed, sourced: leftOut, inspected: inspectSeed(dir) };
+};
+const isSourced = (s: { do: string; source?: unknown }): s is SourcedStep =>
+  s.do === 'external' && s.source !== undefined;
 
 describe('the starter shelf importer: links right on any deployment', () => {
   it('keeps https links and images, and their titles', () => {
@@ -49,14 +69,34 @@ const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PACK])
   describe(`the generated ${pack} pack`, () => {
     const dir = resolve(PACKS, pack);
-    const seed = loadSeed(dir);
+    const { seed, sourced, inspected } = packAt(dir);
     const sources = readFileSync(resolve(dir, 'SOURCES.md'), 'utf8');
 
     it('loads through every seed check, every file external but one small SVG', () => {
-      for (const s of seed.steps) if (s.do === 'file') expect(s.mediaType).toBe('image/svg+xml');
+      for (const s of inspected.steps)
+        if (s.do === 'file') expect(s.mediaType).toBe('image/svg+xml');
       expect(seed.steps.filter((s) => s.do === 'external').length).toBeGreaterThan(
         pack === GAMES_STAGE_1_PACK ? 1 : 10,
       );
+      // Only starter-shelf carries files by source (its PDFs); every other pack loads whole.
+      expect(inspected.unverified).toEqual(sourced.map((s) => s.id));
+      if (pack !== SHELF_PACK) expect(sourced).toEqual([]);
+    });
+
+    it('names every sourced file in SOURCES.md by its source path: title, author, licence, source, bytes, sha256, CID', () => {
+      for (const s of sourced) {
+        const row = sources.split('\n').find((l) => l.startsWith(`| ${s.source.path} |`));
+        expect(row, s.source.path).toBeDefined();
+        const cells = (row as string).split('|').map((c) => c.trim());
+        // | source path | title | author | edition | licence | source | bytes | sha256 | CID |
+        expect(cells[2], `${s.name} title`).not.toBe('');
+        expect(cells[3], `${s.name} author`).not.toBe('');
+        expect(cells[5], `${s.name} licence`).toMatch(/^\[[^\]]+\]\(https:\/\/[^)]+\)$/);
+        expect(cells[6]).toBe(sourceText(s.source));
+        expect(cells[7]).toBe(String(s.length));
+        expect(cells[8]).toBe(`\`${s.sha256.slice(2)}\``);
+        expect(cells[9]).toBe(`\`${s.locator.replace('ipfs://', '')}\``);
+      }
     });
 
     it('names every file in SOURCES.md with its licence, sha256 and CID', () => {
@@ -92,7 +132,7 @@ for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PAC
   });
 
 describe('the starter shelf (Codex, PM 2026-12-14)', () => {
-  const seed = loadSeed(resolve(PACKS, SHELF_PACK));
+  const { seed } = packAt(resolve(PACKS, SHELF_PACK));
   it('puts its front page (wiki.md) and the two samples at the shared root, and only there', () => {
     expect(seed.steps[0]).toMatchObject({ do: 'root' });
     const atRoot = seed.steps.filter((s) => 'in' in s && s.in === seed.steps[0]?.id);
@@ -106,7 +146,7 @@ describe('the starter shelf (Codex, PM 2026-12-14)', () => {
   });
   it('publishes every front page as wiki.md (James 2026-12-14); its file keeps README.md', () => {
     for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PACK]) {
-      const steps = loadSeed(resolve(PACKS, pack)).steps;
+      const steps = inspectSeed(resolve(PACKS, pack)).steps;
       const named = (n: string) => steps.filter((s) => 'name' in s && s.name === n);
       expect(named('README.md'), pack).toEqual([]);
       for (const s of named('wiki.md'))
@@ -351,7 +391,7 @@ describe('the MIT games carry their notice (client lead 2026-12-14)', () => {
 });
 
 describe('the public cut of the shelf (client lead 2026-12-14)', () => {
-  const full = loadSeed(resolve(PACKS, SHELF_PACK));
+  const { seed: full } = packAt(resolve(PACKS, SHELF_PACK));
   const cut = loadSeed(resolve(PACKS, SHELF_PUBLIC_PACK));
   // The files to pin on public IPFS: pin list 3's 11 as pin list 6 replaced them (PM 2026-12-14,
   // before a public chain had them: the two READMEs rewritten, the nine texts formatted for
@@ -424,5 +464,107 @@ describe('the public cut keeps the root page Testnet 5 holds (PM 2026-12-17)', (
     });
     expect(new TextDecoder().decode(page)).toContain('tiny-yurts.html');
     expect(new TextDecoder().decode(page)).not.toContain('snake');
+  });
+});
+
+describe("starter-shelf's three PDFs, carried by source (Content Lead 2026-12-20, local chains only)", () => {
+  const dir = resolve(PACKS, SHELF_PACK);
+  const { seed, sourced, inspected } = packAt(dir);
+  // The Content Lead's table: each file at content commit 00c8c822, its length and its root by
+  // the seed's IPFS recipe. They change only with a new confirmation.
+  const CONFIRMED = [
+    [
+      'the-praxeology-of-privacy.pdf',
+      1815735,
+      'bafybeiccur3apahvad42wb6a5cvvn3xhmzdbzvflq3j37xgkzke5bax6j4',
+    ],
+    ['21-lessons.pdf', 19286327, 'bafybeih7ily2ow2xtzahkju24ttucgqhhvmtrqq6rxg5z4ifwmbi72ahpm'],
+    [
+      'farewell-to-westphalia.pdf',
+      2276462,
+      'bafybeiehacsnmlezyps364zqkwxjcmwismuow4xkjwuhdq2mi5pkkob7om',
+    ],
+  ] as const;
+
+  it('are three external PDF steps on /cypherpunk/, each one blob in efs-project/content at 00c8c822', () => {
+    expect(SOURCED.commit).toBe('00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c');
+    expect(sourced.map((s) => [s.name, s.length, s.locator.replace('ipfs://', '')]).sort()).toEqual(
+      [...CONFIRMED].map((c) => [...c]).sort(),
+    );
+    for (const s of sourced) {
+      expect(s).toMatchObject({
+        by: 'a',
+        in: 'cp-shelf',
+        mediaType: 'application/pdf',
+        source: {
+          repo: 'efs-project/content',
+          commit: SOURCED.commit,
+          path: `datasets/cypherpunk-canon/${s.name}`,
+        },
+      });
+      expect(s.sha256).toMatch(/^0x[0-9a-f]{64}$/);
+    }
+    // Every other step is the pack loaded and proven without them.
+    expect(seed.steps.length + sourced.length).toBe(inspected.steps.length);
+  });
+
+  it('names both authors of Farewell to Westphalia, and each edition the manifest gives', () => {
+    const sources = readFileSync(resolve(dir, 'SOURCES.md'), 'utf8');
+    const row = (name: string) =>
+      sources.split('\n').find((l) => l.startsWith(`| datasets/cypherpunk-canon/${name} |`));
+    expect(row('farewell-to-westphalia.pdf')).toContain(
+      '| Jarrad Hope, Peter Ludlow | Logos Press Engine FOSS edition | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |',
+    );
+    expect(row('21-lessons.pdf')).toContain(
+      '| Gigi | Second edition | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |',
+    );
+    expect(row('the-praxeology-of-privacy.pdf')).toContain(
+      '| Max Hillebrand |  | [public-domain dedication](https://towardsliberty.com/pop) |',
+    );
+    expect(readFileSync(resolve(dir, 'NOTICE'), 'utf8')).toMatch(/cleared for\s+local chains only/);
+  });
+
+  it('commits no PDF bytes: no pack file is a PDF, by name or by signature', () => {
+    const pdfs: string[] = [];
+    const head = Buffer.alloc(5);
+    for (const e of readdirSync(PACKS, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile()) continue;
+      const at = join(e.parentPath, e.name);
+      const fd = openSync(at, 'r');
+      const n = readSync(fd, head, 0, 5, 0);
+      closeSync(fd);
+      if (/\.pdf$/i.test(e.name) || (n === 5 && head.toString('latin1') === '%PDF-'))
+        pdfs.push(relative(PACKS, at));
+    }
+    expect(pdfs).toEqual([]);
+  });
+
+  it('stay out of the public cut: no PDF and no sourced step, and its SOURCES.md says so', () => {
+    // loadSeed with no repo: the cut has no sourced step to refuse.
+    const cut = loadSeed(resolve(PACKS, SHELF_PUBLIC_PACK));
+    expect(
+      cut.steps.filter((s) => s.do === 'external' && s.mediaType === 'application/pdf'),
+    ).toEqual([]);
+    expect(cut.steps.filter(isSourced)).toEqual([]);
+    const left = readFileSync(resolve(PACKS, SHELF_PUBLIC_PACK, 'SOURCES.md'), 'utf8').split(
+      '## Left out',
+    )[1];
+    for (const [name] of CONFIRMED)
+      expect(left).toContain(`- \`datasets/cypherpunk-canon/${name}\`: application/pdf`);
+  });
+
+  it('are refused by a verified load with no checkout, before any read: nothing is fetched', () => {
+    expect(() => loadSeed(dir)).toThrow(/no local checkout of efs-project\/content was given/);
+  });
+
+  // Only where this machine has a checkout of the content repo (EFS_CONTENT_CHECKOUT=DIR): CI
+  // has none, and the declared checks above are what it runs.
+  const checkout = process.env.EFS_CONTENT_CHECKOUT;
+  it.runIf(checkout)('with a checkout, are proven from it: the same digest as declared', () => {
+    const proven = loadSeed(dir, undefined, {
+      sources: gitSources(sourceRepos([`${SOURCED.repo}=${checkout}`])),
+    });
+    expect(proven.digest).toBe(inspected.digest);
+    for (const s of sourced) expect(proven.external.get(s.id)?.length, s.id).toBe(s.length);
   });
 });

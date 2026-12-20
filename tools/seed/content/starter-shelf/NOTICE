@@ -8,3 +8,7 @@ authors and owners and are not covered by this repository's licence: each one's 
 the catalog records it, its author and where it came from are in SOURCES.md. EFS stores
 copies and does not relicense them. The files written for the v2 pack are under the
 repository's licence (MIT).
+
+The files SOURCES.md lists under Sourced are not in files/ or anywhere in this repository:
+the seed reads each from efs-project/content at the commit given. They are cleared for
+local chains only, not for public IPFS or any public chain.
