@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { type Efs, fromJson } from '@efs/sdk';
 import type { ByteRangeResult, OpenResult } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,10 +17,17 @@ import {
   PREVIEW_IMAGE_MAX_BYTES,
   PREVIEW_MAX_BYTES,
   PREVIEW_MAX_CHARS,
+  type PreviewOptions,
   type PreviewReads,
   type PreviewState,
   pdfSource,
+  READER_DEFAULT_MAX_BYTES,
+  readCapacity,
   runPreview,
+  SAVE_DATA_MAX_BYTES,
+  SELECTED_MAX_BYTES,
+  savesData,
+  selectedLine,
 } from './preview-model.ts';
 
 // The SDK's recorded results: exactly what it returned against a live fixture chain.
@@ -133,9 +141,10 @@ describe('runPreview against the SDK fixtures', () => {
     const image = { ...open, file: { ...open.file, size, mediaType: 'image/jpeg' } };
     const r = reads(image, fixture('bytes-inline-verified'));
     expect((await run(r)).at(-1)).toMatchObject({ phase: 'read' });
-    expect((r.readBytes.mock.calls[0] as unknown[] | undefined)?.[2]).toMatchObject({
-      maxBytes: BigInt(PREVIEW_IMAGE_MAX_BYTES),
-    });
+    // No maxBytes (the reader's own capacity bounds it), and over 1 MiB unasked: no other locations.
+    const opts = (r.readBytes.mock.calls[0] as unknown[] | undefined)?.[2];
+    expect(opts).not.toHaveProperty('maxBytes');
+    expect(opts).toMatchObject({ otherLocations: false });
     // Over the picture ceiling, the step names the ceiling that applied.
     const huge = { ...open, file: { ...open.file, size: 11n * 2n ** 20n, mediaType: 'image/png' } };
     expect((await run(reads(huge, fixture('bytes-inline-verified')))).at(-1)).toMatchObject({
@@ -249,6 +258,169 @@ describe('runPreview against the SDK fixtures', () => {
     const states = await run(r, false, controller.signal);
     expect(states.map((s) => s.phase)).toEqual(['opening']);
     expect(r.readBytes).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Selected item line, the reader capacity and other locations', () => {
+  const present = fixture<Extract<OpenResult, { status: 'PRESENT' }>>('open-span');
+  const sized = (size: bigint, mediaType?: string) =>
+    ({
+      ...present,
+      file: { ...present.file, size, ...(mediaType ? { mediaType } : {}) },
+    }) as OpenResult;
+  const verified = fixture<ByteRangeResult>('bytes-inline-verified');
+  /** A reader whose capacity is `maxBytes` (GatewayConfig.maxBytes); unset, the SDK default. */
+  const readerOf = (maxBytes?: bigint) =>
+    ({ gateways: maxBytes === undefined ? {} : { maxBytes } }) as unknown as Efs;
+  async function runWith(r: PreviewReads, reader: Efs, o: PreviewOptions) {
+    const states: PreviewState[] = [];
+    await runPreview(r, reader, target, new AbortController().signal, (x) => states.push(x), o);
+    return states;
+  }
+  const optsOf = (r: ReturnType<typeof reads>) =>
+    (r.readBytes.mock.calls[0] as unknown[] | undefined)?.[2] as Record<string, unknown>;
+
+  it('Save-Data: only navigator.connection.saveData === true; no connection is the one 200 MB line', () => {
+    expect(savesData({ connection: { saveData: true } })).toBe(true);
+    for (const nav of [
+      undefined,
+      {},
+      { connection: undefined },
+      { connection: {} },
+      { connection: { saveData: false } },
+      { connection: { saveData: 'true' } },
+      // Nothing else about the connection is read: a slow cellular link is still the one line.
+      { connection: { type: 'cellular', effectiveType: 'slow-2g', downlink: 0.05 } },
+    ]) {
+      expect(savesData(nav)).toBe(false);
+      expect(selectedLine(nav)).toBe(SELECTED_MAX_BYTES);
+    }
+    expect(selectedLine({ connection: { saveData: true } })).toBe(SAVE_DATA_MAX_BYTES);
+    expect(SAVE_DATA_MAX_BYTES).toBe(1_048_576n);
+    expect(SELECTED_MAX_BYTES).toBe(200_000_000n);
+  });
+
+  it('the line is a prompt policy, never the read limit: 200,000,000 − 1 and exactly 200,000,000 read by themselves, + 1 asks (a reader whose capacity is above it)', async () => {
+    const reader = readerOf(300_000_000n);
+    for (const size of [SELECTED_MAX_BYTES - 1n, SELECTED_MAX_BYTES]) {
+      const r = reads(sized(size, 'text/html'), verified);
+      expect((await runWith(r, reader, { autoMaxBytes: SELECTED_MAX_BYTES })).at(-1)).toMatchObject(
+        { phase: 'read' },
+      );
+      expect(optsOf(r)).not.toHaveProperty('maxBytes');
+    }
+    const over = reads(sized(SELECTED_MAX_BYTES + 1n, 'text/html'), verified);
+    const asks = (await runWith(over, reader, { autoMaxBytes: SELECTED_MAX_BYTES })).at(-1);
+    expect(asks).toMatchObject({ phase: 'too-large', limit: SELECTED_MAX_BYTES });
+    expect(asks).not.toHaveProperty('beyondReader');
+    expect(over.readBytes).not.toHaveBeenCalled();
+    // "Load it" reads it, with no maxBytes: the reader's capacity (300 MB here) is the bound.
+    expect(
+      (await runWith(over, reader, { autoMaxBytes: SELECTED_MAX_BYTES, force: true })).at(-1),
+    ).toMatchObject({ phase: 'read' });
+    expect(optsOf(over)).not.toHaveProperty('maxBytes');
+  });
+
+  it('past the reader capacity (50 MiB + 1): too large to open on both paths, no "Load it", nothing read', async () => {
+    expect(readCapacity(readerOf())).toBe(50n * 1024n * 1024n);
+    expect(READER_DEFAULT_MAX_BYTES).toBe(52_428_800n);
+    const reader = readerOf();
+    for (const force of [false, true]) {
+      const r = reads(sized(READER_DEFAULT_MAX_BYTES + 1n, 'text/html'), verified);
+      const last = (await runWith(r, reader, { autoMaxBytes: SELECTED_MAX_BYTES, force })).at(-1);
+      expect(last).toMatchObject({
+        phase: 'too-large',
+        limit: READER_DEFAULT_MAX_BYTES,
+        beyondReader: true,
+      });
+      expect(r.readBytes).not.toHaveBeenCalled();
+    }
+    // At exactly the capacity it reads by itself under the Selected item's line.
+    const at = reads(sized(READER_DEFAULT_MAX_BYTES, 'text/html'), verified);
+    expect((await runWith(at, reader, { autoMaxBytes: SELECTED_MAX_BYTES })).at(-1)).toMatchObject({
+      phase: 'read',
+    });
+    // A picture past the capacity too, whatever its own rule.
+    const pic = reads(sized(READER_DEFAULT_MAX_BYTES + 1n, 'image/png'), verified);
+    expect((await runWith(pic, reader, { imageMaxBytes: 100 * 2 ** 20 })).at(-1)).toMatchObject({
+      beyondReader: true,
+    });
+  });
+
+  it('the Wiki keeps 1 MiB: with no line named, 1 MiB + 1 asks; wiki.ts names none', async () => {
+    const r = reads(sized(PREVIEW_MAX_BYTES + 1n, 'text/markdown'), verified);
+    expect((await runWith(r, readerOf(), {})).at(-1)).toMatchObject({
+      phase: 'too-large',
+      limit: PREVIEW_MAX_BYTES,
+    });
+    expect(r.readBytes).not.toHaveBeenCalled();
+    const wiki = readFileSync(fileURLToPath(new URL('./wiki.ts', import.meta.url)), 'utf8');
+    expect(wiki.match(/runPreview\(/g)?.length).toBe(2);
+    expect(wiki).not.toMatch(/autoMaxBytes|selectedLine|SELECTED_MAX_BYTES/);
+  });
+
+  it("pictures and PDFs keep their own rule under the Selected item's line; every other kind takes the line", () => {
+    const line = SELECTED_MAX_BYTES;
+    expect(autoReadLimit('image/png', undefined, line)).toBe(BigInt(PREVIEW_IMAGE_MAX_BYTES));
+    expect(autoReadLimit('image/png', 50 * 2 ** 20, line)).toBe(BigInt(MEDIA_MAX_BYTES.image));
+    expect(autoReadLimit('image/svg+xml', 50 * 2 ** 20, line)).toBe(BigInt(SVG_MAX_BYTES));
+    expect(autoReadLimit('image/png', 1000, line)).toBe(PREVIEW_MAX_BYTES);
+    expect(autoReadLimit('application/pdf', undefined, line)).toBe(BigInt(PREVIEW_IMAGE_MAX_BYTES));
+    for (const type of ['text/html', 'video/mp4', 'application/octet-stream', undefined]) {
+      expect(autoReadLimit(type, undefined, line)).toBe(line);
+    }
+    expect(autoReadLimit('text/html', undefined, SAVE_DATA_MAX_BYTES)).toBe(PREVIEW_MAX_BYTES);
+  });
+
+  it('other locations: an unasked read over 1 MiB turns them off; at 1 MiB and under it passes nothing (unchanged); Try again and "Load it" turn them on', async () => {
+    const reader = readerOf();
+    const line = { autoMaxBytes: SELECTED_MAX_BYTES };
+    const big = reads(sized(PREVIEW_MAX_BYTES + 1n, 'text/html'), verified);
+    // The read says so (`ownOnly`), so a failure can offer the other locations as one press.
+    expect((await runWith(big, reader, line)).at(-1)).toMatchObject({ ownOnly: true });
+    expect(optsOf(big)).toMatchObject({ otherLocations: false });
+    const small = reads(sized(PREVIEW_MAX_BYTES, 'text/html'), verified);
+    expect((await runWith(small, reader, line)).at(-1)).not.toHaveProperty('ownOnly');
+    expect(optsOf(small)).not.toHaveProperty('otherLocations');
+    for (const pressed of [{ asked: true }, { force: true }]) {
+      const r = reads(sized(PREVIEW_MAX_BYTES + 1n, 'text/html'), verified);
+      expect((await runWith(r, reader, { ...line, ...pressed })).at(-1)).not.toHaveProperty(
+        'ownOnly',
+      );
+      expect(optsOf(r)).toMatchObject({ otherLocations: true });
+    }
+    // Try again stays within the line: asked is not "Load it".
+    const saving = reads(sized(PREVIEW_MAX_BYTES + 1n, 'text/html'), verified);
+    expect(
+      (await runWith(saving, reader, { autoMaxBytes: SAVE_DATA_MAX_BYTES, asked: true })).at(-1),
+    ).toMatchObject({ phase: 'too-large' });
+    expect(saving.readBytes).not.toHaveBeenCalled();
+  });
+
+  it("a superseded selection's read is aborted: the signal readBytes holds fires, and nothing more is shown", async () => {
+    let held: AbortSignal | undefined;
+    const r = {
+      openFile: vi.fn(async () => sized(PREVIEW_MAX_BYTES + 1n, 'text/html')),
+      readBytes: vi.fn(
+        (_efs: Efs, _file: unknown, o?: { signal?: AbortSignal }) =>
+          new Promise<ByteRangeResult>((resolve) => {
+            held = o?.signal;
+            // The reader answers late, after the selection moved on.
+            o?.signal?.addEventListener('abort', () => setTimeout(() => resolve(verified), 0));
+          }),
+      ),
+    } satisfies PreviewReads;
+    const selection = new AbortController();
+    const states: PreviewState[] = [];
+    const done = runPreview(r, readerOf(), target, selection.signal, (x) => states.push(x), {
+      autoMaxBytes: SELECTED_MAX_BYTES,
+    });
+    await vi.waitFor(() => expect(held).toBeDefined());
+    expect(held?.aborted).toBe(false);
+    selection.abort(); // the pane's next selection disposes this run's scope
+    await done;
+    expect(held?.aborted).toBe(true);
+    expect(states.map((x) => x.phase)).toEqual(['opening', 'reading']);
   });
 });
 

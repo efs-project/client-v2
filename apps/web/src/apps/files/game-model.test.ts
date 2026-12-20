@@ -4,7 +4,6 @@ import {
   authorOutsideView,
   choiceAfterReread,
   focusStays,
-  GAME_MAX_BYTES,
   gameMessage,
   gameOf,
   gameRuns,
@@ -67,13 +66,10 @@ describe('what counts as an HTML game', () => {
     );
   });
 
-  it('over the ceiling: said with its size, never run', () => {
-    const big = new Uint8Array(GAME_MAX_BYTES + 1).fill(0x20);
+  it('has no size of its own: 40 MiB of HTML is a game (the read decides how large a file is)', () => {
+    const big = new Uint8Array(40 * 1024 * 1024).fill(0x20);
     big.set(bytes('<!doctype html>'), 0);
-    expect(gameOf(big)).toEqual({ status: 'too-large', size: GAME_MAX_BYTES + 1 });
-    const edge = new Uint8Array(GAME_MAX_BYTES).fill(0x20);
-    edge.set(bytes('<!doctype html>'), 0);
-    expect(gameOf(edge).status).toBe('game');
+    expect(gameOf(big).status).toBe('game');
   });
 });
 

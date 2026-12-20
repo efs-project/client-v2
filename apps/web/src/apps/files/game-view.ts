@@ -20,7 +20,6 @@ import { labelParts, visible } from '../../ui/visible-text.ts';
 import {
   choiceAfterReread,
   focusStays,
-  GAME_MAX_BYTES,
   type GameChoice,
   type GameRead,
   gameMessage,
@@ -318,13 +317,7 @@ export class GamePlayerView {
   view(subject: GameSubject, place: PlayerPlace, t: Translator['t'], part: 'bar' | 'body') {
     const { key, game } = subject;
     if (game.status === 'not-html') return nothing;
-    if (part === 'bar' && (game.status === 'too-large' || place.status !== 'ready')) return nothing;
-    if (game.status === 'too-large') {
-      this.#running = undefined;
-      return html`<p class="efs-game-refused">
-        ${t('files.game.tooLarge', { size: game.size, max: GAME_MAX_BYTES })}
-      </p>`;
-    }
+    if (part === 'bar' && place.status !== 'ready') return nothing;
     if (place.status !== 'ready') {
       this.#running = undefined;
       return html`<p class="efs-game-refused">

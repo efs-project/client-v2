@@ -33,7 +33,7 @@ import { fileSize, fileSizeExact } from '../../ui/file-size.ts';
 import { helpFace } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
-import { NO_RECORD } from '../../ui/outcome.ts';
+import { describeOutcome, NO_RECORD } from '../../ui/outcome.ts';
 import { person } from '../../ui/person-element.ts';
 import { tRich } from '../../ui/rich.ts';
 import { labelParts, labelText, plainVisible, visible, wordParts } from '../../ui/visible-text.ts';
@@ -70,7 +70,9 @@ import {
   type PreviewReads,
   type PreviewState,
   pdfSource,
+  readCapacity,
   runPreview,
+  selectedLine,
 } from './preview-model.ts';
 import { type LinkState, placeLink, readableLink } from './target.ts';
 import { badWordReason, pathParts, wordShown } from './topic-model.ts';
@@ -475,6 +477,7 @@ export class EfsFilesPreview extends EfsElement {
     link: LinkState,
     force: boolean,
     allowOrigins?: readonly string[],
+    asked = false,
   ): void {
     this.#run?.dispose();
     this.#run = undefined;
@@ -541,6 +544,10 @@ export class EfsFilesPreview extends EfsElement {
         const pictures = this.host.listingPictures?.get();
         return runPreview(reads, efs, link.target, run.signal, show, {
           force,
+          ...(asked ? { asked } : {}),
+          // The Selected item's own line (the stores' mobile-data line, or 1 MiB under Save-Data),
+          // by explicit opt-in: every other pane keeps PREVIEW_MAX_BYTES.
+          autoMaxBytes: selectedLine(navigator),
           ...(gated ? { gated } : {}),
           ...(opened ? { opened } : {}),
           ...(lens ? { lens } : {}),
@@ -1049,8 +1056,16 @@ export class EfsFilesPreview extends EfsElement {
     </wa-callout>`;
   }
 
-  #reload(force = false, allowOrigins?: readonly string[]): void {
-    this.#load(verifiedEfs(this.host.reader.get()), this.target.get(), force, allowOrigins);
+  /** The file's size, and the reader's capacity in MiB (52,428,800 bytes is 50 MiB). */
+  #tooLargeToOpen(size: bigint, capacity: bigint, t: Translator['t']) {
+    return t('files.preview.tooLargeToOpen', {
+      size: Number(size),
+      limit: Number(capacity) / 2 ** 20,
+    });
+  }
+
+  #reload(force = false, allowOrigins?: readonly string[], asked = false): void {
+    this.#load(verifiedEfs(this.host.reader.get()), this.target.get(), force, allowOrigins, asked);
   }
 
   /**
@@ -1581,7 +1596,8 @@ export class EfsFilesPreview extends EfsElement {
   }
 
   #body(s: PaneState, t: Translator['t']) {
-    const retry = () => this.#reload();
+    // The person's own Try again: other locations may be read again (runPreview's `asked`).
+    const retry = () => this.#reload(false, undefined, true);
     switch (s.phase) {
       case 'opening':
       case 'reading':
@@ -1649,6 +1665,10 @@ export class EfsFilesPreview extends EfsElement {
             </div>
           </div>`;
       case 'too-large':
+        // Past the reader's capacity: nothing could load it, so no "Load it".
+        if (s.beyondReader)
+          return html`${this.#facts(s.open, t)}
+            <p class="efs-quiet efs-preview-too-large">${this.#tooLargeToOpen(s.open.file.size, s.limit, t)}</p>`;
         return html`${this.#facts(s.open, t)}
           <div class="wa-stack wa-gap-xs">
             <p>${t('files.preview.tooLarge', {
@@ -1670,11 +1690,19 @@ export class EfsFilesPreview extends EfsElement {
           ${this.#viewNotices(t)}
           ${verified ? nothing : this.#gatewayOffer(open.file, t)}
           ${
-            // Every copy found was larger than this app reads: said as that, not as "unavailable".
+            // Larger than this app reads (the reader refused it before any request: TOO_LARGE with
+            // no attempts, or every copy tried was): said as that, not as "unavailable".
             !verified &&
-            bytes.attempts.length > 0 &&
-            bytes.attempts.every((a) => a.outcome === 'TOO_LARGE')
-              ? html`<p class="efs-quiet efs-preview-too-large">${t('files.preview.tooLargeToOpen')}</p>`
+            (
+              ('reason' in bytes && bytes.reason?.code === 'TOO_LARGE') ||
+                (bytes.attempts.length > 0 &&
+                  bytes.attempts.every((a) => a.outcome === 'TOO_LARGE'))
+            )
+              ? html`<p class="efs-quiet efs-preview-too-large">${this.#tooLargeToOpen(
+                  open.file.size,
+                  readCapacity(verifiedEfs(this.host.reader.get())),
+                  t,
+                )}</p>`
               : nothing
           }
           ${
@@ -1779,6 +1807,28 @@ export class EfsFilesPreview extends EfsElement {
                   ? this.#gatewayFailure(open.file.mediaType, bytes.attempts, t)
                   : nothing
           }
+          ${
+            // Read by itself, over 1 MiB: only its own locations were tried. Other locations wait
+            // for this press (or Try again, when the outcome offers it).
+            !verified &&
+            s.ownOnly &&
+            describeOutcome(
+              'bytes',
+              bytes.grade,
+              'reason' in bytes ? bytes.reason?.code : undefined,
+            ).retry !== 'transient'
+              ? html`<div>
+                  <wa-button
+                    size="s"
+                    class="efs-preview-other-locations"
+                    @click=${() => this.#reload(false, undefined, true)}
+                    ><span slot="start">${appIcon('rotate-right')}</span>${t(
+                      'files.preview.tryOtherLocations',
+                    )}</wa-button
+                  >
+                </div>`
+              : nothing
+          }
 `;
       }
     }
@@ -1834,7 +1884,7 @@ export class EfsFilesPreview extends EfsElement {
             .reset=${readFloorReset(this.host.network.get(), this.host.reader.get())}
             .translator=${this.host.translator}
             retryable
-            @efs-retry=${() => this.#reload()}
+            @efs-retry=${() => this.#reload(false, undefined, true)}
           ></efs-outcome>`;
     const carrier = carrierLabel(
       carrierScheme(verified ? bytes.location?.scheme : undefined, file?.locations[0]?.scheme),

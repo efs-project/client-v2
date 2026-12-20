@@ -35,8 +35,61 @@ export function gateKey(target: PreviewTarget): string {
   return (target.kind === 'file' ? target.subject : target.recordId).toLowerCase();
 }
 
-/** Largest file the pane reads by itself. Bigger files wait for an explicit "Load". */
+/**
+ * Largest file a pane reads by itself unless it names its own line (PreviewOptions.autoMaxBytes):
+ * what the Wiki's front pages and READMEs read in the background. Bigger files wait for an
+ * explicit "Load it". Also the floor under pictures and PDFs (autoReadLimit), and the line past
+ * which an unasked read doesn't go looking in other locations (runPreview).
+ */
 export const PREVIEW_MAX_BYTES = 1024n * 1024n;
+
+/**
+ * The line the Selected item reads by itself up to: 200 MB (200,000,000 bytes, written as the
+ * stores write it). Why this figure: it is our analogy to the two app stores' mobile-data line as
+ * checked on 2026-12-20 (Apple asks before a download over 200 MB on cellular, with nothing to ask
+ * on Wi-Fi; Google Play shows a notice above 200 MB on mobile data). Neither store says anything
+ * about files in a browser: the line is ours. A connection the browser doesn't report gets this one
+ * line too (it is not taken to be Wi-Fi or anything else); Save-Data keeps SAVE_DATA_MAX_BYTES. It
+ * is never passed to the reader as maxBytes: the reader's own capacity (readCapacity) bounds every
+ * read, asked or not, and today sits below this line.
+ */
+export const SELECTED_MAX_BYTES = 200_000_000n;
+
+/** The Selected item's line when the browser says the person asked to save data: the old 1 MiB. */
+export const SAVE_DATA_MAX_BYTES = PREVIEW_MAX_BYTES;
+
+/**
+ * The part of `navigator` savesData reads (the Network Information API's `connection`, not in
+ * TypeScript's DOM types, so `navigator` itself is passed as an object).
+ */
+export interface ConnectionHint {
+  readonly connection?: { readonly saveData?: unknown } | undefined;
+}
+
+/**
+ * Whether the browser says the person asked to use less data: `navigator.connection.saveData`
+ * exactly true. No `connection` (Safari, Firefox) or anything else is false; nothing else about
+ * the connection (its type, effectiveType, downlink) is read or guessed.
+ */
+export function savesData(nav: object | undefined): boolean {
+  return (nav as ConnectionHint | undefined)?.connection?.saveData === true;
+}
+
+/** The Selected item's line for this browser: SAVE_DATA_MAX_BYTES under Save-Data, else 200 MB. */
+export function selectedLine(nav: object | undefined): bigint {
+  return savesData(nav) ? SAVE_DATA_MAX_BYTES : SELECTED_MAX_BYTES;
+}
+
+/**
+ * The reader's own capacity: the most bytes its whole-file read takes, asked or not. The SDK's
+ * (GatewayConfig.maxBytes, the client sets none), else its documented default, 50 MiB. A file
+ * past it is said as too large for this app, never offered as "Load it" (nothing could load it).
+ */
+export const READER_DEFAULT_MAX_BYTES = 50n * 1024n * 1024n;
+
+export function readCapacity(efs: Pick<Efs, 'gateways'> | undefined): bigint {
+  return efs?.gateways?.maxBytes ?? READER_DEFAULT_MAX_BYTES;
+}
 
 /**
  * Largest picture the pane reads by itself (10 MiB, James 2026-12-14: "The preview should load
@@ -49,14 +102,21 @@ export const PREVIEW_MAX_BYTES = 1024n * 1024n;
 export const PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
- * What the pane reads by itself for a file of `mediaType` (PREVIEW_IMAGE_MAX_BYTES). A file that
+ * What the pane reads by itself for a file of `mediaType`: `line` (the pane's own, default
+ * PREVIEW_MAX_BYTES), or for a picture PREVIEW_IMAGE_MAX_BYTES. A file that
  * declares application/pdf reads by the same default and the same setting as a picture (the
  * owner, 2026-12-15: "v2 needs to display PDFs ASAP"), with no cap of its own: see PDF_MIME.
  */
-export function autoReadLimit(mediaType: string | undefined, imageMaxBytes?: number): bigint {
+export function autoReadLimit(
+  mediaType: string | undefined,
+  imageMaxBytes?: number,
+  line: bigint = PREVIEW_MAX_BYTES,
+): bigint {
   const type = essence(mediaType ?? '');
   const pdf = type === PDF_MIME;
-  if (!pdf && !type.startsWith('image/')) return PREVIEW_MAX_BYTES;
+  // Every other kind reads by the pane's line. Pictures and PDFs keep their own rule whatever the
+  // line: the reader's setting within the type's cap, never under PREVIEW_MAX_BYTES.
+  if (!pdf && !type.startsWith('image/')) return line;
   const setting = imageMaxBytes ?? PREVIEW_IMAGE_MAX_BYTES;
   const cap = pdf ? setting : type === SVG_MIME ? SVG_MAX_BYTES : MEDIA_MAX_BYTES.image;
   const limit = BigInt(Math.min(setting, cap));
@@ -116,20 +176,34 @@ export type PreviewState =
   | { readonly phase: 'opening' }
   /** The file couldn't be opened as PRESENT: ABSENT_PROVEN, MASKED, CONFLICT, UNKNOWN, INVALID. */
   | { readonly phase: 'not-present'; readonly open: Exclude<OpenResult, Present> }
-  /** Opened; larger than the automatic preview limit, so nothing is fetched until asked. */
-  | { readonly phase: 'too-large'; readonly open: Present; readonly limit: bigint }
+  /**
+   * Opened; larger than the automatic preview limit, so nothing is fetched until asked. With
+   * `beyondReader`, larger than the reader's capacity (`limit` is then that): nothing can load it,
+   * so it is said as too large, never offered as "Load it".
+   */
+  | {
+      readonly phase: 'too-large';
+      readonly open: Present;
+      readonly limit: bigint;
+      readonly beyondReader?: true;
+    }
   /**
    * Opened from a tag's public tier (the media gate): nobody the person trusts vouched for it, so
    * nothing is fetched until they ask ("Show preview").
    */
   | { readonly phase: 'gated'; readonly open: Present }
   | { readonly phase: 'reading'; readonly open: Present }
-  /** Read finished. `content` is present only when the bytes are VERIFIED. */
+  /**
+   * Read finished. `content` is present only when the bytes are VERIFIED. `ownOnly`: an unasked
+   * read over PREVIEW_MAX_BYTES, which read the file's own locations only (runPreview), so a
+   * failure can offer the other locations as one press.
+   */
   | {
       readonly phase: 'read';
       readonly open: Present;
       readonly bytes: ByteRangeResult;
       readonly content?: Content;
+      readonly ownOnly?: true;
     };
 
 /**
@@ -216,8 +290,18 @@ export function pdfSource(s: PreviewState): Uint8Array | undefined {
 }
 
 export interface PreviewOptions {
-  /** Read past PREVIEW_MAX_BYTES (the person asked to load it). */
+  /** Read past the line (the person asked to load it): other locations may be read. */
   readonly force?: boolean;
+  /**
+   * The person pressed for this read (Try again), within the line: other locations may be read,
+   * as on a forced read.
+   */
+  readonly asked?: boolean;
+  /**
+   * The line this pane reads by itself up to, for every kind but pictures and PDFs (autoReadLimit).
+   * Unset, PREVIEW_MAX_BYTES: only the Selected item opts in (selectedLine).
+   */
+  readonly autoMaxBytes?: bigint;
   /** Behind the media gate: open it, then fetch nothing until the person asks. */
   readonly gated?: boolean;
   /** The Lens to resolve the file's head under (a shared link's); the default otherwise. */
@@ -249,7 +333,16 @@ export async function runPreview(
   target: PreviewTarget,
   signal: AbortSignal,
   emit: (state: PreviewState) => void,
-  { force = false, gated = false, lens, allowOrigins, opened, imageMaxBytes }: PreviewOptions = {},
+  {
+    force = false,
+    asked = false,
+    gated = false,
+    lens,
+    allowOrigins,
+    opened,
+    imageMaxBytes,
+    autoMaxBytes,
+  }: PreviewOptions = {},
 ): Promise<void> {
   emit({ phase: 'opening' });
   const open = opened ?? (await reads.openFile(efs, target, lens ? { signal, lens } : { signal }));
@@ -262,22 +355,51 @@ export async function runPreview(
     emit({ phase: 'gated', open });
     return;
   }
-  const limit = autoReadLimit(open.file.mediaType, imageMaxBytes);
+  // Past the reader's capacity nothing can load it, asked or not: said so, with no button.
+  const capacity = readCapacity(efs);
+  if (open.file.size > capacity) {
+    emit({ phase: 'too-large', open, limit: capacity, beyondReader: true });
+    return;
+  }
+  const limit = autoReadLimit(open.file.mediaType, imageMaxBytes, autoMaxBytes);
   if (!force && open.file.size > limit) {
     emit({ phase: 'too-large', open, limit });
     return;
   }
   emit({ phase: 'reading', open });
+  // No maxBytes: the line decides only whether to ask; the reader's own capacity (checked above,
+  // the SDK's default) bounds the read itself, so a file read by itself is one "Load it" reads too.
+  //
+  // An unasked read over PREVIEW_MAX_BYTES doesn't go looking in other locations: the file's own
+  // locations only (otherLocations: false turns off the digest-list pass, nothing more). This is
+  // an interim measure until the SDK has a per-read transfer budget (sdk-v2 issue 99), and it is
+  // not a byte bound: the reader may still try several of the file's own locations, each through
+  // several gateways, and a full mismatching answer still costs its download. The client moves to
+  // that budget when it exists. "Load it", Try again and "Look in other locations" (the failed
+  // read's `ownOnly`) turn other locations back on, under the same policy and gates as before.
+  const pressed = force || asked;
+  const where: { readonly otherLocations?: boolean } = pressed
+    ? { otherLocations: true }
+    : open.file.size > PREVIEW_MAX_BYTES
+      ? { otherLocations: false }
+      : {};
   const bytes = await reads.readBytes(efs, open.file, {
     signal,
-    ...(force ? {} : { maxBytes: limit }),
+    ...where,
     ...(allowOrigins && allowOrigins.length > 0 ? { allowOrigins } : {}),
   });
   if (signal.aborted) return;
+  const ownOnly = where.otherLocations === false ? ({ ownOnly: true } as const) : {};
   emit(
     bytes.grade === 'VERIFIED' && bytes.bytes
-      ? { phase: 'read', open, bytes, content: classifyContent(bytes.bytes, open.file.mediaType) }
-      : { phase: 'read', open, bytes },
+      ? {
+          phase: 'read',
+          open,
+          bytes,
+          content: classifyContent(bytes.bytes, open.file.mediaType),
+          ...ownOnly,
+        }
+      : { phase: 'read', open, bytes, ...ownOnly },
   );
 }
 
