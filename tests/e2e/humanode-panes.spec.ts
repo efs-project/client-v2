@@ -1647,6 +1647,41 @@ test("a place's setting poll whose name is removed after the review, the old fil
   }
 });
 
+/**
+ * Attaches each tab's accessibility tree and its polls' HTML to the test's results, at the moment
+ * it is called (Issue 206: the fixture's own snapshot comes after the test's `finally`, from the
+ * first tab only). Best effort: a capture that fails is noted, never thrown over the test's error.
+ */
+async function captureTabs(
+  tabs: ReadonlyArray<readonly [string, Page | undefined]>,
+): Promise<void> {
+  for (const [name, p] of tabs) {
+    if (!p || p.isClosed()) continue;
+    const parts: string[] = [];
+    try {
+      parts.push(await p.locator('body').ariaSnapshot({ timeout: 5_000 }));
+    } catch (e) {
+      parts.push(`(no accessibility tree: ${String(e)})`);
+    }
+    try {
+      const polls = await p
+        .locator('efs-files-poll')
+        .evaluateAll((els) =>
+          els.map(
+            (el) =>
+              `<!-- aria-busy=${el.getAttribute('aria-busy')} connected=${el.isConnected} -->\n${el.outerHTML}`,
+          ),
+        );
+      parts.push(polls.join('\n\n'));
+    } catch (e) {
+      parts.push(`(no poll HTML: ${String(e)})`);
+    }
+    await test
+      .info()
+      .attach(`${name}-at-failure`, { body: parts.join('\n\n'), contentType: 'text/plain' });
+  }
+}
+
 // The in-app stress (CLAIM IDB rider f): the two-tabs-early race, run many times with
 // `pnpm test:e2e:vote-stress` (EFS_VOTE_STRESS=1, --repeat-each). Each round: one wallet request;
 // the record stored is the winner's own attempt, and the loser wrote none (its attempt id is never
@@ -1729,6 +1764,13 @@ test('stress: two tabs pressing Send at once: one request, the winner stored, th
     }
     await chain.idle(1000);
     expect(sends(chain)).toHaveLength(1);
+  } catch (error) {
+    // Both tabs as they are at the failure, before the second closes (Issue 206).
+    await captureTabs([
+      ['tab-one', page],
+      ['tab-two', second],
+    ]);
+    throw error;
   } finally {
     release();
     await second?.close();
