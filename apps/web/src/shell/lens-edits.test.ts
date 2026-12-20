@@ -400,7 +400,7 @@ describe("the editor's Save (Issue 228)", () => {
 });
 
 describe("the editor is bound to the scope it opened on (Issue 228, Codex's review of 82f1fbf8)", () => {
-  it.fails("Codex's repro 1: opened on A (inherited), moved to B, Save of B's site view plus an edit: refused, A unchanged", async () => {
+  it("Codex's repro 1: opened on A (inherited), moved to B, Save of B's site view plus an edit: refused, A unchanged", async () => {
     const { t } = oneTab(DEFAULT_SETTINGS, { testnet: [P0], othernet: [P7] });
     const base = t.edits.base();
     if (!base) throw new Error('no base');
@@ -411,7 +411,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
     expect(t.own('othernet')).toBeUndefined();
   });
 
-  it.fails("Codex's repro 2: B's own list removed, moved to A, the old B draft saved: refused as moved, no made-up empty view", async () => {
+  it("Codex's repro 2: B's own list removed, moved to A, the old B draft saved: refused as moved, no made-up empty view", async () => {
     const { t } = oneTab(withLens([P1, P2], 'othernet'), { testnet: [P0], othernet: [P7] });
     t.go('other');
     const base = t.edits.base();
@@ -425,7 +425,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
     expect(t.own('othernet')).toBeUndefined();
   });
 
-  it.fails("a refusal where this site's view isn't known says so: no made-up empty list", async () => {
+  it("a refusal where this site's view isn't known says so: no made-up empty list", async () => {
     const site: Record<string, readonly string[]> = { testnet: [P0] };
     const { t } = oneTab(withLens([P1, P2]), site);
     const base = t.edits.base();
@@ -439,7 +439,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
     });
   });
 
-  it.fails("opened where this site's view isn't known: unknown, not empty", () => {
+  it("opened where this site's view isn't known: unknown, not empty", () => {
     const { t } = oneTab(DEFAULT_SETTINGS, {});
     expect(t.edits.base()).toEqual({
       scope: { network: 'testnet', deployment: 'deployments/testnet.json' },
@@ -452,7 +452,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
     expect(editor.draft.get()).toBeUndefined();
   });
 
-  it.fails('a Save says what it committed: the normalized list, or inheritance', async () => {
+  it('a Save says what it committed: the normalized list, or inheritance', async () => {
     const { t } = oneTab(withLens([P1]));
     const base = t.edits.base();
     if (!base) throw new Error('no base');
@@ -468,7 +468,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
     });
   });
 
-  it.fails("moved: the editor's Save, Reset and stale choices wait; the draft is kept", async () => {
+  it("moved: the editor's Save, Reset and stale choices wait; the draft is kept", async () => {
     const { t } = oneTab(withLens([P1, P2]), { testnet: [P0], othernet: [P7] });
     const editor = editorOn(t);
     editor.open();
@@ -489,7 +489,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
     expect(t.own('testnet')).toEqual([P2, P1]);
   });
 
-  it.fails('moved after a refusal: Start again and Keep wait too', async () => {
+  it('moved after a refusal: Start again and Keep wait too', async () => {
     const { t } = oneTab(withLens([P1, P2]), { testnet: [P0], othernet: [P7] });
     const editor = editorOn(t);
     editor.open();
@@ -502,7 +502,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
     expect(editor.draft.get()?.list).toEqual([P2, P1]);
   });
 
-  it.fails("refused where this site's view isn't known: Start again can't make one up", async () => {
+  it("refused where this site's view isn't known: Start again can't make one up", async () => {
     const site: Record<string, readonly string[]> = { testnet: [P0] };
     const { t } = oneTab(withLens([P1, P2]), site);
     const editor = editorOn(t);
@@ -517,7 +517,7 @@ describe("the editor is bound to the scope it opened on (Issue 228, Codex's revi
 });
 
 describe('a finished Save belongs to one opening and its own result (Issue 228)', () => {
-  it.fails('a Save that succeeds after Cancel and a reopen leaves the new opening alone', async () => {
+  it('a Save that succeeds after Cancel and a reopen leaves the new opening alone', async () => {
     const { t } = oneTab(withLens([P1, P2]));
     let reopen = () => {};
     const editor = editorOn(t, () => reopen());
@@ -530,7 +530,7 @@ describe('a finished Save belongs to one opening and its own result (Issue 228)'
     expect(editor.draft.get()?.list, 'the new opening, as stored').toEqual([P2, P1]);
   });
 
-  it.fails('an edit during a Save, and another same-network change before it is handled: the draft takes only what this Save wrote', async () => {
+  it('an edit during a Save, and another same-network change before it is handled: the draft takes only what this Save wrote', async () => {
     const { t } = oneTab(withLens([P1, P2]));
     const editor = editorOn(t, async () => {
       await t.edits.add(P6);
@@ -548,7 +548,7 @@ describe('a finished Save belongs to one opening and its own result (Issue 228)'
     expect(t.own()).toEqual([P2, P1, P6]);
   });
 
-  it.fails('an edit during a Save, and a network switch before it is handled: the draft is kept, adopting nothing', async () => {
+  it('an edit during a Save, and a network switch before it is handled: the draft is kept, adopting nothing', async () => {
     const { t } = oneTab(withLens([P1, P2]), { testnet: [P0], othernet: [P7] });
     const editor = editorOn(t, () => t.go('other'));
     editor.open();

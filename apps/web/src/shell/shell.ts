@@ -49,7 +49,13 @@ import { communityLinks } from './community-links.ts';
 import type { DraftStore } from './drafts.ts';
 import { type Drive, drivesOf, elsewhereLines, sameDrives } from './drives.ts';
 import type { EfsLensControl, LensControlModel } from './lens-control.ts';
-import { createLensEdits, type LensEdits, type QuickResult } from './lens-edits.ts';
+import {
+  createLensEdits,
+  type LensEdits,
+  type LensScope,
+  type QuickResult,
+  sameLensScope,
+} from './lens-edits.ts';
 import { lensCap, ownList, sameList, viewSource } from './lens-state.ts';
 import { OPEN_SETTINGS_EVENT } from './network-indicator.ts';
 import type { OsState } from './os-state.ts';
@@ -720,15 +726,29 @@ export class EfsShell extends EfsElement {
     { equals: (a, b) => (a && b ? sameList(a, b) : a === b) },
   );
 
-  /** Changes to the person's own view: quick Add and Remove, Undo, the editor's Save (lens-edits.ts). */
-  #lensEdits: LensEdits = createLensEdits({
-    update: (change) => this.os.updateSettingsOrRefuse(change),
-    settings: () => this.os.settings.get(),
-    scope: () => {
+  /** The network in view and the deployment it is configured with: where a view is kept. */
+  #lensScope = computed<LensScope | undefined>(
+    () => {
       const now = this.os.network.get();
       if (!('network' in now)) return undefined;
       return { network: now.network.definition.id, deployment: now.network.definition.deployment };
     },
+    { equals: (a, b) => (a && b ? sameLensScope(a, b) : a === b) },
+  );
+
+  /** A configured network's name. */
+  #networkLabel(id: string): string | undefined {
+    const config = this.os.config.get();
+    return config.status === 'OK'
+      ? config.config.networks.find((n) => n.id === id)?.label
+      : undefined;
+  }
+
+  /** Changes to the person's own view: quick Add and Remove, Undo, the editor's Save (lens-edits.ts). */
+  #lensEdits: LensEdits = createLensEdits({
+    update: (change) => this.os.updateSettingsOrRefuse(change),
+    settings: () => this.os.settings.get(),
+    scope: () => this.#lensScope.get(),
     deploymentOf: (id) => {
       const config = this.os.config.get();
       return config.status === 'OK'
@@ -778,6 +798,8 @@ export class EfsShell extends EfsElement {
       const slot = this.#slot.get();
       return slot?.status === 'ready' ? slot.mount.lensView?.get() : undefined;
     }),
+    scope: this.#lensScope,
+    networkLabel: (id) => this.#networkLabel(id),
     tabOnly: () => this.hosting?.shared === true,
     base: () => this.#lensEdits.base(),
     save: (base, list) => this.#lensEdits.save(base, list),
@@ -803,18 +825,36 @@ export class EfsShell extends EfsElement {
     this.querySelector<EfsLensControl>('efs-lens-control')?.open();
   }
 
-  /** What the last "Add to my view" or "Remove from my view" did, with Undo (the notifications). */
-  #viewNotice = state<ViewNotice | undefined>(undefined);
+  /**
+   * What the last "Add to my view" or "Remove from my view" did, with Undo (the notifications), and
+   * where that Undo acts (`undoScope`).
+   */
+  #viewNotice = state<(ViewNotice & { readonly undoScope?: LensScope }) | undefined>(undefined);
+
+  /** The notice as shown: its Undo names its network while another one is in view. */
+  #shownNotice(t: Translator['t']): ViewNotice | undefined {
+    const notice = this.#viewNotice.get();
+    const where = notice?.undo ? notice.undoScope : undefined;
+    if (!notice || !where || sameLensScope(where, this.#lensScope.get())) return notice;
+    const network = labelText(this.#networkLabel(where.network) ?? where.network);
+    return { ...notice, undoLabel: t('lens.undoOn', { network }) };
+  }
 
   /**
    * Says a view change in the notifications and to assistive tech, with its Undo when it has one
    * (an Undo refused because the view moved since says so the same way, with none).
    */
-  #noticeView(words: string, icon: ViewNotice['icon'], undo?: () => Promise<unknown>): void {
-    const notice: ViewNotice = {
+  #noticeView(
+    words: string,
+    icon: ViewNotice['icon'],
+    undo?: () => Promise<unknown>,
+    undoScope?: LensScope,
+  ): void {
+    const notice: ViewNotice & { readonly undoScope?: LensScope } = {
       key: `view:${Date.now()}`,
       words,
       icon,
+      ...(undo && undoScope ? { undoScope } : {}),
       ...(undo
         ? {
             undo: async () => {
@@ -858,9 +898,9 @@ export class EfsShell extends EfsElement {
           if (done === 'STALE') this.#noticeView(t('lens.undoStale'), 'circle-info');
           // Not saved: still offered, since the same ticket can only undo that same list.
           else if (done === 'FAILED')
-            this.#noticeView(t('lens.undoFailed'), 'triangle-exclamation', undoIt);
+            this.#noticeView(t('lens.undoFailed'), 'triangle-exclamation', undoIt, undo.scope);
         };
-        this.#noticeView(words, icon, undoIt);
+        this.#noticeView(words, icon, undoIt, undo.scope);
       }
       return 'SAVED';
     };
@@ -1340,7 +1380,7 @@ export class EfsShell extends EfsElement {
         elsewhereLines(this.saves.elsewhere.get(), this.#drives.get()).length > 0
           ? html`<efs-saves-banner
               .saves=${this.saves}
-              .notice=${this.#viewNotice.get()}
+              .notice=${this.#shownNotice(t)}
               .drives=${this.#drives.get()}
               .drafts=${this.drafts}
               .writer=${this.writer}

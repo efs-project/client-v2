@@ -23,7 +23,7 @@ import { tRich } from '../ui/rich.ts';
 import { labelParts, labelText } from '../ui/visible-text.ts';
 import type { AppLensView } from './apps.ts';
 import { createLensEditor } from './lens-editor-state.ts';
-import type { EditorResult, LensBase } from './lens-edits.ts';
+import type { EditorResult, LensBase, LensScope } from './lens-edits.ts';
 import {
   ADDRESS_INPUT,
   addTo,
@@ -48,8 +48,12 @@ export interface LensControlModel {
   readonly list: ReadonlySignal<readonly string[] | undefined>;
   /** Where that list comes from (never 'link': the app says that, below). */
   readonly source: ReadonlySignal<Exclude<ViewSource, 'link'>>;
-  /** This site's view, for Reset (principal ids), when known. */
+  /** This site's view on the network in view, for Reset (principal ids), when known. */
   readonly site: ReadonlySignal<readonly string[] | undefined>;
+  /** The network (and deployment) in view: a draft is saved only while it's the draft's. */
+  readonly scope: ReadonlySignal<LensScope | undefined>;
+  /** A configured network's name, for saying which one a draft is for. */
+  networkLabel(network: string): string | undefined;
   /**
    * The person's own list is longer than a view holds (`count` of `cap`; the reader's `max`), so
    * this site's view is read until it's shortened (session/reader.ts openReader). `list` is still
@@ -95,7 +99,7 @@ export class EfsLensControl extends EfsElement {
   #editor = createLensEditor({
     base: () => this.model.base(),
     list: () => this.model.list.get(),
-    scope: () => undefined,
+    scope: () => this.model.scope.get(),
     site: () => this.model.site.get(),
     cap: () => this.#limits()?.cap,
     save: (base, next) => this.model.save(base, next),
@@ -351,27 +355,40 @@ export class EfsLensControl extends EfsElement {
   }
 
   /** A refused Save: the view as it is now, beside the kept draft, and the two ways on. */
-  #stale(now: LensBase, t: Translator['t']) {
+  #stale(now: LensBase, moved: boolean, t: Translator['t']) {
     return html`<wa-callout variant="warning" size="s" class="efs-lens-stale">
       <span slot="icon">${appIcon('triangle-exclamation')}</span>
       <div class="wa-stack wa-gap-xs">
         <p role="alert">${t('lens.editor.stale')}</p>
-        <p>${t(now.own ? 'lens.editor.staleNow' : 'lens.editor.staleNowSite')}</p>
+        <p>
+          ${t(
+            now.own
+              ? 'lens.editor.staleNow'
+              : now.ids
+                ? 'lens.editor.staleNowSite'
+                : 'lens.editor.staleNowUnknown',
+          )}
+        </p>
         ${
-          now.ids.length > 0
+          now.ids && now.ids.length > 0
             ? html`<ol class="efs-lens-stale-now">
                 ${now.ids.map((p) => html`<li translate="no">${labelText(this.#name(p))}</li>`)}
               </ol>`
             : nothing
         }
         <div class="wa-cluster wa-gap-xs">
-          <wa-button size="s" class="efs-lens-stale-reload" @click=${() => this.#reload()}
+          <wa-button
+            size="s"
+            class="efs-lens-stale-reload"
+            ?disabled=${!now.ids || moved}
+            @click=${() => this.#reload()}
             >${t('lens.editor.staleReload')}</wa-button
           >
           <wa-button
             size="s"
             appearance="outlined"
             class="efs-lens-stale-keep"
+            ?disabled=${moved}
             @click=${() => this.#keep()}
             >${t('lens.editor.staleKeep')}</wa-button
           >
@@ -545,7 +562,15 @@ export class EfsLensControl extends EfsElement {
 
   #body(t: Translator['t']) {
     const draft = this.#draft.get();
-    if (!draft) return nothing;
+    if (!draft) {
+      return this.#editor.unavailable.get()
+        ? html`<p class="efs-lens-unavailable">${t('lens.editor.unavailable')}</p>`
+        : nothing;
+    }
+    // Read here so a move to another network, and back, redraws it (lens-editor-state.ts).
+    this.model.scope.get();
+    const moved = this.#editor.moved();
+    const movedFrom = moved && draft.base ? draft.base.scope.network : undefined;
     const app = this.model.app.get();
     const efs = this.model.efs.get();
     const you = this.model.you.get();
@@ -560,6 +585,18 @@ export class EfsLensControl extends EfsElement {
         ? 'lens.editor.source.tooLong'
         : SOURCE_LINE[source];
     return html`<div class="wa-stack wa-gap-m">
+      ${
+        movedFrom !== undefined
+          ? html`<wa-callout variant="neutral" size="s" class="efs-lens-moved">
+              <span slot="icon">${appIcon('circle-info')}</span>
+              <p role="status">
+                ${t('lens.editor.movedAway', {
+                  network: labelText(this.model.networkLabel(movedFrom) ?? movedFrom),
+                })}
+              </p>
+            </wa-callout>`
+          : nothing
+      }
       ${
         app?.link
           ? html`<wa-callout variant="neutral" size="small" class="efs-lens-link">
@@ -620,7 +657,7 @@ export class EfsLensControl extends EfsElement {
             </div>`,
         )}
       </div>
-      ${draft.stale ? this.#stale(draft.stale, t) : nothing}
+      ${draft.stale ? this.#stale(draft.stale, moved, t) : nothing}
       <p class="efs-quiet efs-lens-source">${t(sourceLine)}${
         this.model.tabOnly() ? html` ${t('lens.editor.tabOnly')}` : nothing
       }</p>
@@ -745,7 +782,17 @@ export class EfsLensControl extends EfsElement {
                   >${t('lens.editor.save')}</wa-button
                 >
               </div>`
-            : nothing
+            : this.#editor.unavailable.get()
+              ? html`<div slot="footer" class="wa-cluster wa-gap-xs efs-lens-footer">
+                  <wa-button
+                    size="s"
+                    appearance="outlined"
+                    class="efs-lens-cancel"
+                    @click=${() => this.#close()}
+                    >${t('lens.editor.cancel')}</wa-button
+                  >
+                </div>`
+              : nothing
         }
       </wa-dialog>`;
   }

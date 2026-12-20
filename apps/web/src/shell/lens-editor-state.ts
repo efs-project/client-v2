@@ -1,11 +1,17 @@
 // The view editor's draft and its Save (shell/lens-control.ts draws it): node-testable, so the
 // orders a Save can finish in are forced in tests (lens-edits.test.ts). Startup code: no SDK.
 //
-// As at 82f1fbf8: a finished Save is matched to the draft by its base; on success with a later
-// edit the draft takes the view as now stored.
+// A draft belongs to the network and deployment it was opened on (its base's scope). While
+// another is in view (moved()), nothing that reads this site's view or the stored one runs: Save,
+// Reset, Start again and Keep wait, and the draft is kept, for a return to it or a reopen.
+//
+// A finished Save belongs to the opening it was pressed in and the base it was made from: a draft
+// opened again since, or rebased, is left alone. An edit made while it was stored (the rows stay
+// live) keeps the editor open, over exactly what that Save wrote (its `committed`), never the view
+// as read now, which can hold a later change the draft must still be refused over.
 
 import { state } from '../state/signals.ts';
-import type { EditorResult, LensBase, LensScope } from './lens-edits.ts';
+import { type EditorResult, type LensBase, type LensScope, sameLensScope } from './lens-edits.ts';
 import { sameList } from './lens-state.ts';
 
 export interface LensEditorInput {
@@ -13,7 +19,7 @@ export interface LensEditorInput {
   base(): LensBase | undefined;
   /** The person's view in order, as shown (its own list, else this site's). */
   list(): readonly string[] | undefined;
-  /** The scope of the network in view. */
+  /** The scope of the network in view (a signal's read, so a render follows it). */
   scope(): LensScope | undefined;
   /** This site's view on the network in view (Reset), when known. */
   site(): readonly string[] | undefined;
@@ -78,12 +84,21 @@ export function createLensEditor(input: LensEditorInput): LensEditor {
   const draft = state<LensDraft | undefined>(undefined);
   const unavailable = state(false);
   let openings = 0;
+  const moved = (d = draft.get()): boolean =>
+    d?.base !== undefined && !sameLensScope(d.base.scope, input.scope());
   return {
     draft,
     unavailable,
     open() {
       openings += 1;
       const base = input.base();
+      // This site's view isn't known yet: nothing to start from (never an empty list).
+      if (base && base.ids === undefined) {
+        draft.set(undefined);
+        unavailable.set(true);
+        return;
+      }
+      unavailable.set(false);
       draft.set({
         opening: openings,
         list: [...(base?.ids ?? input.list() ?? [])],
@@ -98,60 +113,61 @@ export function createLensEditor(input: LensEditorInput): LensEditor {
     reset() {
       const site = input.site();
       const now = draft.get();
-      if (!site || !now) return false;
+      if (!site || !now || moved(now)) return false;
       draft.set({ ...now, list: [...site], reset: true });
       return true;
     },
     reload() {
       const now = draft.get();
-      if (!now?.stale) return false;
+      if (!now?.stale?.ids || moved(now)) return false;
       draft.set({ opening: now.opening, list: [...now.stale.ids], reset: false, base: now.stale });
       return true;
     },
     keep() {
       const now = draft.get();
-      if (!now?.stale) return false;
+      if (!now?.stale || moved(now)) return false;
       const { stale, ...rest } = now;
       draft.set({ ...rest, base: stale });
       return true;
     },
-    moved: () => false,
+    moved: () => moved(),
     changed() {
       const d = draft.get();
-      if (!d?.base || d.stale) return false;
+      if (!d?.base || d.stale || moved(d)) return false;
       if (!d.reset && d.list.length === 0) return false;
       // Longer than a view holds: every place read would be refused, so it waits until shortened.
       const cap = input.cap();
       if (!d.reset && cap !== undefined && d.list.length > cap) return false;
       if (d.reset) return d.base.own;
-      return !sameList(d.list, d.base.ids);
+      return d.base.ids === undefined || !sameList(d.list, d.base.ids);
     },
     canReset() {
       const d = draft.get();
       const site = input.site();
-      if (!d || !site || d.reset || d.stale) return false;
+      if (!d || !site || d.reset || d.stale || moved(d)) return false;
       return d.base?.own === true || !sameList(d.list, site);
     },
     async save() {
       const d = draft.get();
       if (!d?.base || d.stale) return 'IGNORED';
-      const base = d.base;
+      if (moved(d)) return 'MOVED';
+      const { base, opening } = d;
       const result = await input.save(base, d.reset ? undefined : d.list);
+      // This Save's: the same opening, on the base it was made from (whatever its list became).
       const now = draft.get();
+      if (!now || now.opening !== opening || now.base !== base) return 'IGNORED';
       if (result.status === 'SAVED') {
-        const stored = now && now !== d && now.base === base ? input.base() : undefined;
-        if (now && stored) {
-          draft.set({ ...now, base: stored });
-          return 'STAY';
-        }
-        return 'CLOSE';
+        if (now === d) return 'CLOSE';
+        // An edit made while it was stored: kept, over what this Save wrote, while the draft's
+        // network is still in view; else kept as it is, adopting nothing.
+        if (!moved(now)) draft.set({ ...now, base: result.committed });
+        return 'STAY';
       }
-      if (now?.base !== base) return 'IGNORED';
       if (result.status === 'STALE') {
         draft.set({ ...now, stale: result.current });
         return 'STALE';
       }
-      return 'FAILED';
+      return result.status === 'MOVED' ? 'MOVED' : 'FAILED';
     },
   };
 }

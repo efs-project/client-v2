@@ -95,6 +95,8 @@ export interface ViewNotice {
   readonly icon: 'user-plus' | 'user-minus' | 'circle-info' | 'triangle-exclamation';
   /** None for a notice that only says something (an Undo refused, a change not saved). */
   readonly undo?: () => Promise<unknown>;
+  /** The Undo's own words, when "Undo" alone would not say what it acts on (another network). */
+  readonly undoLabel?: string;
   readonly dismiss: () => void;
 }
 
@@ -1338,7 +1340,7 @@ export class EfsSavesBanner extends EfsElement {
                   appearance="outlined"
                   class="efs-view-undo"
                   @click=${() => void notice.undo?.()}
-                  >${t('lens.undo')}</wa-button
+                  >${notice.undoLabel ?? t('lens.undo')}</wa-button
                 >`
               : nothing
           }

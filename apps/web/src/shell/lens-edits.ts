@@ -10,9 +10,13 @@
 // - Undo is bound to that network and the exact list the change left. It puts back exactly what
 //   was there before (no list of the person's own, for their first change: this site's view is
 //   inherited again, never a frozen copy of it), and is refused when the list has moved since.
-// - The editor's Save carries the view it opened on (LensBase): saved only while the stored view
-//   is still that, else refused, with the view as it is now, for the person to start again from or
-//   keep their draft over. Only the view counts: other settings saved meanwhile don't refuse it.
+// - The editor's Save carries the view it opened on (LensBase): saved only while that view's
+//   network and deployment are the ones in view and the stored view is still it, else refused:
+//   MOVED while another network is in view, STALE (with the view as it is now, for the person to
+//   start again from or keep their draft over) once it changed. Only the view counts: other
+//   settings saved meanwhile don't refuse it. A Save says what it wrote, for the editor to go on
+//   from exactly that. This site's view is known only from the session in view, and unknown is
+//   never an empty list (ids undefined).
 // A refused change writes nothing (OsState.updateSettingsOrRefuse): an unchanged record would still
 // be a new revision. Across tabs, the store's own revision check still refuses a write made over a
 // record this tab hasn't read yet (CONFLICT); the next try is then checked against what it read.
@@ -31,13 +35,18 @@ export interface LensScope {
 
 /**
  * The view as it was when an editor opened on it: its scope, whether it was the person's own list
- * (else this site's view, inherited), and its accounts in order (principal ids).
+ * (else this site's view, inherited), and its accounts in order (principal ids). `ids` is
+ * undefined only for this site's view while the session doesn't know it yet.
  */
 export interface LensBase {
   readonly scope: LensScope;
   readonly own: boolean;
-  readonly ids: readonly string[];
+  readonly ids: readonly string[] | undefined;
 }
+
+/** Whether `a` and `b` are the same network and deployment. */
+export const sameLensScope = (a: LensScope | undefined, b: LensScope | undefined): boolean =>
+  a !== undefined && b !== undefined && a.network === b.network && a.deployment === b.deployment;
 
 export interface LensEditsInput {
   /** OsState.updateSettingsOrRefuse: each change gets the latest settings; undefined writes nothing. */
@@ -74,9 +83,12 @@ export type QuickResult =
   | { readonly status: 'FAILED' };
 
 export type EditorResult =
-  | { readonly status: 'SAVED' }
+  /** Saved, or already so: `committed` is the view as this Save left it. */
+  | { readonly status: 'SAVED'; readonly committed: LensBase }
   /** The view changed since the editor opened: nothing was written. `current` is it now. */
   | { readonly status: 'STALE'; readonly current: LensBase }
+  /** Another network (or deployment) is in view: nothing was written. */
+  | { readonly status: 'MOVED' }
   | { readonly status: 'FAILED' };
 
 export interface LensEdits {
@@ -167,7 +179,8 @@ export function createLensEdits(input: LensEditsInput): LensEdits {
     const scope = input.scope();
     if (!scope) return undefined;
     const own = storedOwn(input.settings(), scope.network);
-    return { scope, own: own !== undefined, ids: [...(own ?? input.inherited() ?? [])] };
+    const ids = own ?? input.inherited();
+    return { scope, own: own !== undefined, ids: ids ? [...ids] : undefined };
   };
 
   return {
@@ -187,27 +200,36 @@ export function createLensEdits(input: LensEditsInput): LensEdits {
     base,
     async save(from, next) {
       const { scope } = from;
+      // Normalized as stored (readMyLens), so what is said committed is what was written.
+      const list = next === undefined ? undefined : (readMyLens(next) ?? [...next]);
       let outcome: EditorResult = { status: 'FAILED' };
       const status = await run(scope.network, (s) => {
+        // The network in view, checked here in the queue: this site's view below is its.
+        if (!sameScope(scope) || !sameLensScope(input.scope(), scope)) {
+          outcome = { status: 'MOVED' };
+          return false;
+        }
+        const site = input.inherited();
+        const known = (ids: readonly string[] | undefined) => (ids ? [...ids] : undefined);
         const now = storedOwn(s, scope.network);
-        const unmoved =
-          sameScope(scope) &&
-          (from.own ? now !== undefined && sameList(now, from.ids) : now === undefined);
+        const unmoved = from.own
+          ? now !== undefined && from.ids !== undefined && sameList(now, from.ids)
+          : now === undefined;
         if (!unmoved) {
-          // This site's view is the session's: known here only while its network is in view.
-          const inView = input.scope();
-          const site = inView?.network === scope.network ? input.inherited() : undefined;
           outcome = {
             status: 'STALE',
-            current: { scope, own: now !== undefined, ids: [...(now ?? site ?? [])] },
+            current: { scope, own: now !== undefined, ids: known(now ?? site) },
           };
           return false;
         }
-        outcome = { status: 'SAVED' };
+        outcome = {
+          status: 'SAVED',
+          committed: { scope, own: list !== undefined, ids: known(list ?? site) },
+        };
         // Already so: nothing to write.
-        if (next === undefined ? now === undefined : now !== undefined && sameList(now, next))
+        if (list === undefined ? now === undefined : now !== undefined && sameList(now, list))
           return false;
-        return next;
+        return list;
       });
       if (status === 'SAVED' || status === 'NOT_WRITTEN') return outcome;
       return { status: 'FAILED' };
