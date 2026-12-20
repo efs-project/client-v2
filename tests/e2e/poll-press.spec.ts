@@ -466,6 +466,35 @@ test.describe('a held plan is accepted only on what it was pressed on', () => {
     await noReviewNoSend(page);
   });
 
+  test("the send's last check read through another deployment, the first back before it lands: a press on what it shows asks for a refresh", async ({
+    page,
+  }) => {
+    await open(page);
+    await ready(page);
+    // The review, for the first deployment.
+    await press(voteOn(page, 0));
+    await expect(review(page)).toHaveCount(1);
+    // The send's last check takes the second deployment's SDK; its read is held.
+    await page.evaluate(() => window.efsVote.switchDeployment());
+    await page.evaluate(() => window.efsVote.holdOpen());
+    const opens = (await calls(page)).open;
+    // The account's vote changed meanwhile: the check refuses, and shows what it read.
+    await setWorld(page, { vote: 1 });
+    await press(review(page).locator('wa-button.efs-poll-send'));
+    await expect.poll(async () => (await calls(page)).open).toBe(opens + 1);
+    // The first deployment is back before that read lands.
+    await page.evaluate(() => window.efsVote.restoreDeployment());
+    await page.evaluate(() => window.efsVote.updateComplete());
+    await page.evaluate(() => window.efsVote.releaseOpen());
+    await expect(said(page, REFRESH)).toBeVisible();
+    await expect(page.locator('wa-button.efs-poll-vote')).toHaveCount(1);
+    // That read was the second deployment's: a press on it is never taken as the first's.
+    await press(voteOn(page, 0));
+    await expect(said(page, REFRESH)).toBeVisible();
+    await noReviewNoSend(page);
+    expect((await calls(page)).plan).toBe(1);
+  });
+
   test("Take back, the gate's label unreadable in the read that lands: press again (the Take back drawn now works), then one review", async ({
     page,
   }) => {

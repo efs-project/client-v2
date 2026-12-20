@@ -53,6 +53,21 @@ export function release(): void {
   h?.release();
 }
 
+let openHeld: { promise: Promise<void>; release: () => void } | undefined;
+/** The next opens wait until releaseOpen(); calls.open counts each as it starts. */
+export function holdOpen(): void {
+  let release = () => {};
+  const promise = new Promise<void>((r) => {
+    release = r;
+  });
+  openHeld = { promise, release };
+}
+export function releaseOpen(): void {
+  const h = openHeld;
+  openHeld = undefined;
+  h?.release();
+}
+
 const CHOICES = [
   { label: 'Dawn', target: `0x${'d1'.repeat(32)}` },
   { label: 'Dusk', target: `0x${'d2'.repeat(32)}` },
@@ -84,6 +99,7 @@ function opened() {
 
 export async function openPoll() {
   calls.open++;
+  if (openHeld) await openHeld.promise;
   const poll = opened();
   seen.opened = poll;
   return { kind: 'biomapper.poll', status: 'PRESENT', poll, basis, evidence: {} };
