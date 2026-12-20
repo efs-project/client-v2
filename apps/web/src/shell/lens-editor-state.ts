@@ -86,6 +86,17 @@ export function createLensEditor(input: LensEditorInput): LensEditor {
   let openings = 0;
   const moved = (d = draft.get()): boolean =>
     d?.base !== undefined && !sameLensScope(d.base.scope, input.scope());
+  /** Whether Save would change anything: the Save button's, and save()'s own check. */
+  const changed = (): boolean => {
+    const d = draft.get();
+    if (!d?.base || d.stale || moved(d)) return false;
+    if (!d.reset && d.list.length === 0) return false;
+    // Longer than a view holds: every place read would be refused, so it waits until shortened.
+    const cap = input.cap();
+    if (!d.reset && cap !== undefined && d.list.length > cap) return false;
+    if (d.reset) return d.base.own;
+    return d.base.ids === undefined || !sameList(d.list, d.base.ids);
+  };
   return {
     draft,
     unavailable,
@@ -131,16 +142,7 @@ export function createLensEditor(input: LensEditorInput): LensEditor {
       return true;
     },
     moved: () => moved(),
-    changed() {
-      const d = draft.get();
-      if (!d?.base || d.stale || moved(d)) return false;
-      if (!d.reset && d.list.length === 0) return false;
-      // Longer than a view holds: every place read would be refused, so it waits until shortened.
-      const cap = input.cap();
-      if (!d.reset && cap !== undefined && d.list.length > cap) return false;
-      if (d.reset) return d.base.own;
-      return d.base.ids === undefined || !sameList(d.list, d.base.ids);
-    },
+    changed: () => changed(),
     canReset() {
       const d = draft.get();
       const site = input.site();
@@ -151,6 +153,8 @@ export function createLensEditor(input: LensEditorInput): LensEditor {
       const d = draft.get();
       if (!d?.base || d.stale) return 'IGNORED';
       if (moved(d)) return 'MOVED';
+      // Only what the Save button would save (an emptied list, one past the cap: never written).
+      if (!changed()) return 'IGNORED';
       const { base, opening } = d;
       const result = await input.save(base, d.reset ? undefined : d.list);
       // This Save's: the same opening, on the base it was made from (whatever its list became).

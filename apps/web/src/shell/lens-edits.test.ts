@@ -95,9 +95,12 @@ interface Tab {
   scope(): LensScope | undefined;
   /** This site's view on the network in view, as the session gives it (siteLens). */
   site(): readonly string[] | undefined;
+  /** How many times the edits asked OsState for an update. */
+  updates(): number;
 }
 
-function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
+function tab(store: SettingsStore, settings: UserSettings, site: Site, cap = 4): Tab {
+  let updates = 0;
   const scope = createScope();
   const classes = new Set<string>();
   const root = {
@@ -132,7 +135,10 @@ function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
     return d ? { network: d.id, deployment: d.deployment } : undefined;
   };
   const edits = createLensEdits({
-    update: (change) => os.updateSettingsOrRefuse(change),
+    update: (change) => {
+      updates += 1;
+      return os.updateSettingsOrRefuse(change);
+    },
     settings: () => os.settings.get(),
     scope: scopeNow,
     deploymentOf: (id) =>
@@ -140,9 +146,10 @@ function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
         ? CONFIG.config.networks.find((n) => n.id === id)?.deployment
         : undefined,
     inherited: () => site[inView()?.id ?? ''],
-    cap: () => 4,
+    cap: () => cap,
   });
   return {
+    updates: () => updates,
     os,
     edits,
     own,
@@ -157,13 +164,13 @@ function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
  * The view editor over `t` (lens-editor-state.ts), as lens-control.ts builds it. `during` runs
  * after the store has answered a Save and before the editor handles the answer.
  */
-function editorOn(t: Tab, during?: () => Promise<void> | void) {
+function editorOn(t: Tab, during?: () => Promise<void> | void, cap = 4) {
   return createLensEditor({
     base: () => t.edits.base(),
     list: () => t.active(),
     scope: () => t.scope(),
     site: () => t.site(),
-    cap: () => 4,
+    cap: () => cap,
     save: async (base, next) => {
       const result = await t.edits.save(base, next);
       await during?.();
@@ -568,5 +575,45 @@ describe('a finished Save belongs to one opening and its own result (Issue 228)'
     editor.open();
     editor.setList([P2, P1]);
     expect(await editor.save()).toBe('CLOSE');
+  });
+});
+
+describe("the editor's Save runs only for a draft its Save button would save (Issue 228, Codex 7896366927)", () => {
+  it('an emptied list: nothing asked of the store, the own list and the draft kept', async () => {
+    const { t } = oneTab(withLens([P1]));
+    const editor = editorOn(t);
+    editor.open();
+    editor.setList([]);
+    expect(editor.changed()).toBe(false);
+    const before = t.updates();
+    expect(await editor.save()).toBe('IGNORED');
+    expect(t.updates() - before, 'no update asked').toBe(0);
+    expect(t.own()).toEqual([P1]);
+    expect(editor.draft.get()?.list).toEqual([]);
+  });
+
+  it('a list longer than the cap: nothing asked of the store, the draft kept', async () => {
+    const store = memorySettingsStore(withLens([P1]));
+    const t = tab(store, withLens([P1]), siteViews(), 1);
+    const editor = editorOn(t, undefined, 1);
+    editor.open();
+    editor.setList([P1, P2]);
+    expect(editor.changed()).toBe(false);
+    const before = t.updates();
+    expect(await editor.save()).toBe('IGNORED');
+    expect(t.updates() - before, 'no update asked').toBe(0);
+    expect(t.own()).toEqual([P1]);
+    expect(editor.draft.get()?.list).toEqual([P1, P2]);
+  });
+
+  it("Reset from an own list still saves: back to this site's view, inherited", async () => {
+    const { t } = oneTab(withLens([P1, P2]));
+    const editor = editorOn(t);
+    editor.open();
+    expect(editor.reset()).toBe(true);
+    expect(editor.changed()).toBe(true);
+    expect(await editor.save()).toBe('CLOSE');
+    expect(t.own()).toBeUndefined();
+    expect(t.edits.base()).toMatchObject({ own: false, ids: [P0] });
   });
 });
