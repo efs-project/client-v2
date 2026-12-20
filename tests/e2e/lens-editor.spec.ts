@@ -735,13 +735,25 @@ test('an "Add to my view" saved while the editor opens: its Save is refused, nev
     await add(page, A5);
     await expect(rows(page)).toHaveCount(2);
     const saveButton = dialog(page).locator('wa-button.efs-lens-save');
+    // Counts the editor's requests to close: the dialog's open property and attribute stay set
+    // while its hide animation runs, so neither tells a close from a stay.
+    await page.evaluate(() => {
+      const w = window as unknown as { lensHides: number };
+      w.lensHides = 0;
+      document.querySelector('wa-dialog.efs-lens-dialog')?.addEventListener('wa-hide', () => {
+        w.lensHides += 1;
+      });
+    });
     await press(saveButton);
     // Settled: the Save has come back, refused or not.
     await expect(saveButton).not.toHaveAttribute('loading');
     expect(await savedLens(page), 'the add is kept').toEqual([p0, p2]);
     const stale = dialog(page).locator('.efs-lens-stale');
     await expect(stale).toBeVisible();
-    await expect(dialog(page)).toHaveAttribute('open', '');
+    expect(
+      await page.evaluate(() => (window as unknown as { lensHides: number }).lensHides),
+      'the editor stays open on the refused draft',
+    ).toBe(0);
     // The draft is kept, beside the view as saved now; a second Save waits for a choice.
     await expect(rows(page)).toHaveCount(2);
     await expect(stale.locator('.efs-lens-stale-now li')).toHaveCount(2);

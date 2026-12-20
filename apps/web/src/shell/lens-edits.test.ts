@@ -11,7 +11,8 @@ import {
   withMyLens,
 } from '../platform/settings/model.ts';
 import { memorySettingsStore, type SettingsStore } from '../platform/settings/store.ts';
-import { createLensEdits, type LensEdits } from './lens-edits.ts';
+import { createLensEditor } from './lens-editor-state.ts';
+import { createLensEdits, type LensEdits, type LensScope } from './lens-edits.ts';
 import { ownList } from './lens-state.ts';
 import { createOsState, type OsState } from './os-state.ts';
 
@@ -90,6 +91,10 @@ interface Tab {
   /** The person's own list on `id` as this tab last read it (undefined: this site's view). */
   own(id?: string): readonly string[] | undefined;
   go(head: 'test' | 'other'): void;
+  /** The scope of the network in view. */
+  scope(): LensScope | undefined;
+  /** This site's view on the network in view, as the session gives it (siteLens). */
+  site(): readonly string[] | undefined;
 }
 
 function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
@@ -122,13 +127,14 @@ function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
     return 'network' in now ? now.network.definition : undefined;
   };
   const own = (id = inView()?.id ?? '') => ownList(os.settings.get().network.overrides[id]?.lens);
+  const scopeNow = () => {
+    const d = inView();
+    return d ? { network: d.id, deployment: d.deployment } : undefined;
+  };
   const edits = createLensEdits({
     update: (change) => os.updateSettingsOrRefuse(change),
     settings: () => os.settings.get(),
-    scope: () => {
-      const d = inView();
-      return d ? { network: d.id, deployment: d.deployment } : undefined;
-    },
+    scope: scopeNow,
     deploymentOf: (id) =>
       CONFIG.status === 'OK'
         ? CONFIG.config.networks.find((n) => n.id === id)?.deployment
@@ -142,7 +148,28 @@ function tab(store: SettingsStore, settings: UserSettings, site: Site): Tab {
     own,
     active: (id = inView()?.id ?? '') => own(id) ?? site[id],
     go: (head) => os.route.set({ kind: 'realm', head, link: '' }),
+    scope: scopeNow,
+    site: () => site[inView()?.id ?? ''],
   };
+}
+
+/**
+ * The view editor over `t` (lens-editor-state.ts), as lens-control.ts builds it. `during` runs
+ * after the store has answered a Save and before the editor handles the answer.
+ */
+function editorOn(t: Tab, during?: () => Promise<void> | void) {
+  return createLensEditor({
+    base: () => t.edits.base(),
+    list: () => t.active(),
+    scope: () => t.scope(),
+    site: () => t.site(),
+    cap: () => 4,
+    save: async (base, next) => {
+      const result = await t.edits.save(base, next);
+      await during?.();
+      return result;
+    },
+  });
 }
 
 const withLens = (list: readonly string[] | undefined, id = 'testnet') =>
@@ -369,5 +396,177 @@ describe("the editor's Save (Issue 228)", () => {
       own: false,
       ids: [P0],
     });
+  });
+});
+
+describe("the editor is bound to the scope it opened on (Issue 228, Codex's review of 82f1fbf8)", () => {
+  it.fails("Codex's repro 1: opened on A (inherited), moved to B, Save of B's site view plus an edit: refused, A unchanged", async () => {
+    const { t } = oneTab(DEFAULT_SETTINGS, { testnet: [P0], othernet: [P7] });
+    const base = t.edits.base();
+    if (!base) throw new Error('no base');
+    t.go('other');
+    const saved = await t.edits.save(base, [...(t.site() ?? []), P5]);
+    expect(saved.status).toBe('MOVED');
+    expect(t.own('testnet'), 'nothing written into A').toBeUndefined();
+    expect(t.own('othernet')).toBeUndefined();
+  });
+
+  it.fails("Codex's repro 2: B's own list removed, moved to A, the old B draft saved: refused as moved, no made-up empty view", async () => {
+    const { t } = oneTab(withLens([P1, P2], 'othernet'), { testnet: [P0], othernet: [P7] });
+    t.go('other');
+    const base = t.edits.base();
+    const now = t.edits.base();
+    if (!base || !now) throw new Error('no base');
+    expect((await t.edits.save(now, undefined)).status).toBe('SAVED');
+    t.go('test');
+    const saved = await t.edits.save(base, [P2, P1]);
+    expect(saved.status).toBe('MOVED');
+    expect(JSON.stringify(saved)).not.toContain('"ids":[]');
+    expect(t.own('othernet')).toBeUndefined();
+  });
+
+  it.fails("a refusal where this site's view isn't known says so: no made-up empty list", async () => {
+    const site: Record<string, readonly string[]> = { testnet: [P0] };
+    const { t } = oneTab(withLens([P1, P2]), site);
+    const base = t.edits.base();
+    if (!base) throw new Error('no base');
+    await t.os.updateSettings((s) => withMyLens(s, 'testnet', undefined));
+    delete site.testnet;
+    const saved = await t.edits.save(base, [P2, P1]);
+    expect(saved).toEqual({
+      status: 'STALE',
+      current: { scope: base.scope, own: false, ids: undefined },
+    });
+  });
+
+  it.fails("opened where this site's view isn't known: unknown, not empty", () => {
+    const { t } = oneTab(DEFAULT_SETTINGS, {});
+    expect(t.edits.base()).toEqual({
+      scope: { network: 'testnet', deployment: 'deployments/testnet.json' },
+      own: false,
+      ids: undefined,
+    });
+    const editor = editorOn(t);
+    editor.open();
+    expect(editor.unavailable.get()).toBe(true);
+    expect(editor.draft.get()).toBeUndefined();
+  });
+
+  it.fails('a Save says what it committed: the normalized list, or inheritance', async () => {
+    const { t } = oneTab(withLens([P1]));
+    const base = t.edits.base();
+    if (!base) throw new Error('no base');
+    expect(await t.edits.save(base, [P2.toUpperCase().replace('0X', '0x'), P1])).toEqual({
+      status: 'SAVED',
+      committed: { scope: base.scope, own: true, ids: [P2, P1] },
+    });
+    const again = t.edits.base();
+    if (!again) throw new Error('no base');
+    expect(await t.edits.save(again, undefined)).toEqual({
+      status: 'SAVED',
+      committed: { scope: base.scope, own: false, ids: [P0] },
+    });
+  });
+
+  it.fails("moved: the editor's Save, Reset and stale choices wait; the draft is kept", async () => {
+    const { t } = oneTab(withLens([P1, P2]), { testnet: [P0], othernet: [P7] });
+    const editor = editorOn(t);
+    editor.open();
+    editor.setList([P2, P1]);
+    t.go('other');
+    expect(editor.moved()).toBe(true);
+    expect(editor.changed()).toBe(false);
+    expect(editor.canReset()).toBe(false);
+    expect(editor.reset()).toBe(false);
+    const revision = t.os.settings.get().revision;
+    expect(await editor.save()).toBe('MOVED');
+    expect(t.os.settings.get().revision, 'nothing written').toBe(revision);
+    expect(editor.draft.get()?.list).toEqual([P2, P1]);
+    // Back on the network it was opened on: it saves.
+    t.go('test');
+    expect(editor.moved()).toBe(false);
+    expect(await editor.save()).toBe('CLOSE');
+    expect(t.own('testnet')).toEqual([P2, P1]);
+  });
+
+  it.fails('moved after a refusal: Start again and Keep wait too', async () => {
+    const { t } = oneTab(withLens([P1, P2]), { testnet: [P0], othernet: [P7] });
+    const editor = editorOn(t);
+    editor.open();
+    editor.setList([P2, P1]);
+    await t.edits.add(P5);
+    expect(await editor.save()).toBe('STALE');
+    t.go('other');
+    expect(editor.reload()).toBe(false);
+    expect(editor.keep()).toBe(false);
+    expect(editor.draft.get()?.list).toEqual([P2, P1]);
+  });
+
+  it.fails("refused where this site's view isn't known: Start again can't make one up", async () => {
+    const site: Record<string, readonly string[]> = { testnet: [P0] };
+    const { t } = oneTab(withLens([P1, P2]), site);
+    const editor = editorOn(t);
+    editor.open();
+    editor.setList([P2, P1]);
+    await t.os.updateSettings((s) => withMyLens(s, 'testnet', undefined));
+    delete site.testnet;
+    expect(await editor.save()).toBe('STALE');
+    expect(editor.reload()).toBe(false);
+    expect(editor.draft.get()?.list).toEqual([P2, P1]);
+  });
+});
+
+describe('a finished Save belongs to one opening and its own result (Issue 228)', () => {
+  it.fails('a Save that succeeds after Cancel and a reopen leaves the new opening alone', async () => {
+    const { t } = oneTab(withLens([P1, P2]));
+    let reopen = () => {};
+    const editor = editorOn(t, () => reopen());
+    reopen = () => editor.open();
+    editor.open();
+    editor.setList([P2, P1]);
+    const outcome = await editor.save();
+    expect(outcome).toBe('IGNORED');
+    expect(t.own()).toEqual([P2, P1]);
+    expect(editor.draft.get()?.list, 'the new opening, as stored').toEqual([P2, P1]);
+  });
+
+  it.fails('an edit during a Save, and another same-network change before it is handled: the draft takes only what this Save wrote', async () => {
+    const { t } = oneTab(withLens([P1, P2]));
+    const editor = editorOn(t, async () => {
+      await t.edits.add(P6);
+    });
+    editor.open();
+    editor.setList([P2, P1]);
+    const saving = editor.save();
+    // An edit while the Save is stored (the rows stay live).
+    editor.setList([P2]);
+    expect(await saving).toBe('STAY');
+    expect(t.own()).toEqual([P2, P1, P6]);
+    expect(editor.draft.get()?.base).toMatchObject({ own: true, ids: [P2, P1] });
+    // The later add isn't in the draft's base: its Save is refused, never written over it.
+    expect(await editor.save()).toBe('STALE');
+    expect(t.own()).toEqual([P2, P1, P6]);
+  });
+
+  it.fails('an edit during a Save, and a network switch before it is handled: the draft is kept, adopting nothing', async () => {
+    const { t } = oneTab(withLens([P1, P2]), { testnet: [P0], othernet: [P7] });
+    const editor = editorOn(t, () => t.go('other'));
+    editor.open();
+    const base = editor.draft.get()?.base;
+    editor.setList([P2, P1]);
+    const saving = editor.save();
+    editor.setList([P2]);
+    expect(await saving).toBe('STAY');
+    expect(t.own('testnet')).toEqual([P2, P1]);
+    expect(editor.draft.get()?.base).toBe(base);
+    expect(editor.draft.get()?.list).toEqual([P2]);
+  });
+
+  it('a Save with no edit during it closes the editor', async () => {
+    const { t } = oneTab(withLens([P1, P2]));
+    const editor = editorOn(t);
+    editor.open();
+    editor.setList([P2, P1]);
+    expect(await editor.save()).toBe('CLOSE');
   });
 });
