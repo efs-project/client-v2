@@ -45,18 +45,6 @@ else in such a file changed. `source sha256` is the catalog file's;
 | files/media/ethereum-icon-purple.svg | LicenseRef-PublicDomain | GitR0n1n (Wikimedia Commons) | https://commons.wikimedia.org/wiki/File:Ethereum-icon-purple.svg | verbatim | 820 | `034b7725aec5e0f338957ca2f1ed23da840e830c96839575b0bc92d83b3fd9fd` | on the ledger | `034b7725aec5e0f338957ca2f1ed23da840e830c96839575b0bc92d83b3fd9fd` |
 | files/media/ethereum-icon-purple.md | CC0-1.0 | EFS contributors | https://commons.wikimedia.org/wiki/File:Ethereum-icon-purple.svg | verbatim | 1016 | `5593e939683029cf1c1ebc952c3c046646b32fe586c6ffaa61bc00351c8ff0d2` | `bafkreicvsputs2bqfhhryhv4suwdybdgi2zs7zmgy372uyn4aa2rzd7q2i` | `5593e939683029cf1c1ebc952c3c046646b32fe586c6ffaa61bc00351c8ff0d2` |
 
-## Sourced
-
-Not in files/: the seed reads each of these as the blob at its source (repo@commit:path)
-and holds it to its bytes, sha256 and CID before anything is sent
-(`--source-repo efs-project/content=DIR`). Each is the catalog file, unmodified.
-
-| source path | title | author | edition | licence | source | bytes | sha256 | CID |
-|---|---|---|---|---|---|---:|---|---|
-| datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf | The Praxeology of Privacy | Max Hillebrand |  | [public-domain dedication](https://towardsliberty.com/pop) | efs-project/content@00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c:datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf | 1815735 | `36037bcad8e8d72067756a4535fdcb72f46d28f5414142c7f8b9238a582db16c` | `bafybeiccur3apahvad42wb6a5cvvn3xhmzdbzvflq3j37xgkzke5bax6j4` |
-| datasets/cypherpunk-canon/21-lessons.pdf | 21 Lessons | Gigi | Second edition | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | efs-project/content@00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c:datasets/cypherpunk-canon/21-lessons.pdf | 19286327 | `4e109bbef42adc890211ce9ef904dd1a696fefce80036edd4850f759801bec70` | `bafybeih7ily2ow2xtzahkju24ttucgqhhvmtrqq6rxg5z4ifwmbi72ahpm` |
-| datasets/cypherpunk-canon/farewell-to-westphalia.pdf | Farewell to Westphalia | Jarrad Hope, Peter Ludlow | Logos Press Engine FOSS edition | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | efs-project/content@00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c:datasets/cypherpunk-canon/farewell-to-westphalia.pdf | 2276462 | `718c742072f31f5f2cf26f834c6feea52aa2deee86117aaff6b81f08944310c2` | `bafybeiehacsnmlezyps364zqkwxjcmwismuow4xkjwuhdq2mi5pkkob7om` |
-
 ## Notes
 
 Links (no bytes of their own):
@@ -65,9 +53,12 @@ Links (no bytes of their own):
 ## Left out
 
 - `datasets/cypherpunk-canon/collection.md`: lists works that are not on this shelf (client lead, 2026-12-14): left out until a v2 list of only what is present
-- `datasets/cypherpunk-canon/the-praxeology-of-privacy.md`: the about-card of the-praxeology-of-privacy.pdf: the shelf carries the file alone (Sourced)
-- `datasets/cypherpunk-canon/21-lessons.md`: the about-card of 21-lessons.pdf: the shelf carries the file alone (Sourced)
-- `datasets/cypherpunk-canon/farewell-to-westphalia.md`: the about-card of farewell-to-westphalia.pdf: the shelf carries the file alone (Sourced)
+- `datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf`: application/pdf of 1815735 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only
+- `datasets/cypherpunk-canon/the-praxeology-of-privacy.md`: the about-card of the-praxeology-of-privacy.pdf, which is left out
+- `datasets/cypherpunk-canon/21-lessons.pdf`: application/pdf of 19286327 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only
+- `datasets/cypherpunk-canon/21-lessons.md`: the about-card of 21-lessons.pdf, which is left out
+- `datasets/cypherpunk-canon/farewell-to-westphalia.pdf`: application/pdf of 2276462 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only
+- `datasets/cypherpunk-canon/farewell-to-westphalia.md`: the about-card of farewell-to-westphalia.pdf, which is left out
 - `datasets/cypherpunk-canon/your-secret-right-to-cash-record.md`: not deployable (link-only)
 - `datasets/cypherpunk-canon/of-cypherpunks-and-sousveillance-record.md`: not deployable (link-only)
 - `datasets/cypherpunk-canon/definition-of-democratic-civilization-record.md`: not deployable (link-only)

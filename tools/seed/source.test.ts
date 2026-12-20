@@ -23,7 +23,6 @@ import {
   declaredLocatorProblem,
   inspectSeedDoc,
   ipfsCidOf,
-  loadSeedLeavingOutSourced,
   parseSeed,
   rawCidOf,
   type Seed,
@@ -1049,44 +1048,5 @@ describe('each path segment must match exactly one entry (Codex, 2026-12-20)', (
     expect(() => load([at('d/pic.png')])).toThrow(
       /d is ambiguous at commit [0-9a-f]{40}: 2 entries/,
     );
-  });
-});
-
-describe('the local launcher leaves a sourced step out, never quietly (loadSeedLeavingOutSourced)', () => {
-  // tools/dev/arcade.ts seedPack reads no other repo: it loads a pack with its sourced steps left
-  // out, the rest proven as loadSeed proves them, and says what it left out.
-  const pack = (steps: unknown[]) => {
-    const dir = mkdtempSync(join(tmpdir(), 'efs-seed-leaving-out-'));
-    writeFileSync(join(dir, 'seed.json'), JSON.stringify(doc(steps)));
-    writeFileSync(join(dir, 'mid.md'), '# Mid');
-    return dir;
-  };
-  const mid = { id: 'mid', by: 'a', do: 'file', in: 'r', name: 'mid.md', text: 'mid.md' };
-  it('loads the rest, proven, and names each sourced step as declared; reads no repo', () => {
-    const dir = pack([sourced('pic', 'media/pic.png', PNG_V1), mid]);
-    const { seed, leftOut } = loadSeedLeavingOutSourced(dir);
-    expect(seed.steps.map((s) => s.id)).toEqual(['r', 'mid']);
-    expect(seed.external.size).toBe(0);
-    expect(leftOut.map((s) => [s.id, s.source.path, s.length])).toEqual([
-      ['pic', 'media/pic.png', PNG_V1.length],
-    ]);
-    rmSync(dir, { recursive: true, force: true });
-  });
-  it("still checks a sourced step's declared grammar, and refuses a step that names one left out", () => {
-    const bad = pack([sourced('pic', 'media/pic.png', PNG_V1, { sha256: '0x00' })]);
-    expect(() => loadSeedLeavingOutSourced(bad)).toThrow(/sha256/);
-    const linked = pack([
-      sourced('pic', 'media/pic.png', PNG_V1),
-      { id: 'l', by: 'a', do: 'link', in: 'r', name: 'again.png', target: 'pic' },
-    ]);
-    expect(() => loadSeedLeavingOutSourced(linked)).toThrow(/"pic" is not an earlier step/);
-    for (const d of [bad, linked]) rmSync(d, { recursive: true, force: true });
-  });
-  it('a pack with no sourced step loads exactly as loadSeed loads it', () => {
-    const dir = pack([mid]);
-    const { seed, leftOut } = loadSeedLeavingOutSourced(dir);
-    expect(leftOut).toEqual([]);
-    expect(seed.digest).toBe(parseSeed(doc([mid]), noFiles).digest);
-    rmSync(dir, { recursive: true, force: true });
   });
 });

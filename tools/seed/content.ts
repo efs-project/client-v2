@@ -549,8 +549,7 @@ function sourceRef(raw: unknown, where: string): SourceRef {
 }
 
 type ExternalStepOf = Extract<Step, { do: 'external' }>;
-/** An external step whose bytes are one blob in a git repo at one commit. */
-export type SourcedStep = ExternalStepOf & { readonly source: SourceRef };
+type SourcedStep = ExternalStepOf & { readonly source: SourceRef };
 
 const isSourced = (s: Step): s is SourcedStep => s.do === 'external' && s.source !== undefined;
 
@@ -886,30 +885,6 @@ export function inspectSeed(
 ): SeedInspection {
   const { doc, read } = packOf(dir);
   return inspectSeedDoc(doc, read, names);
-}
-
-/**
- * Reads a content folder as loadSeed does, with every sourced external step left out: for the
- * local launcher (tools/dev/arcade.ts seedPack), which reads no other repo. The whole pack is
- * checked first as inspectSeed checks it (a sourced step's declared grammar too); then the rest is
- * loaded and proven as loadSeed loads it. `seed` is that rest, so its digest is not the pack's;
- * `leftOut` is the sourced steps, as declared. A step that names a left-out step (a link to it) is
- * refused as naming no earlier step: nothing is dropped quietly.
- */
-export function loadSeedLeavingOutSourced(
-  dir: string,
-  names?: Partial<Record<CuratorKey, string>>,
-): { readonly seed: Seed; readonly leftOut: readonly SourcedStep[] } {
-  const { doc, read } = packOf(dir);
-  const whole = inspectSeedDoc(doc, read, names);
-  const leftOut = whole.steps.filter(isSourced);
-  if (leftOut.length === 0) return { seed: parseSeed(doc, read, names), leftOut };
-  const gone = new Set(leftOut.map((s) => s.id));
-  const d = doc as Record<string, unknown>;
-  const steps = (d.steps as unknown[]).filter(
-    (s) => !(typeof s === 'object' && s !== null && gone.has((s as { id?: unknown }).id as string)),
-  );
-  return { seed: parseSeed({ ...d, steps }, read, names), leftOut };
 }
 
 /** A content folder's seed.json, with the packs it extends merged in, and how to read its files. */

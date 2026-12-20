@@ -1,0 +1,70 @@
+{
+  "schema": "efs-seed/1",
+  "about": "An add-on to the starter shelf (starter-shelf or its public cut starter-shelf-public), generated from the EFS content catalog by tools/seed/shelf-import.ts (do not edit by hand): the catalog's three PDFs on /cypherpunk/, by Editor A, carried by source for local chains only. Each step names its blob in efs-project/content at 00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c, which the seed reads from the checkout given with --source-repo and proves before its first send; none is in this repository. Its /cypherpunk/ path step is the shelf packs' own, so on a chain that has the shelf it sends nothing; it adds no front page and no mark. Seeded after the base pack (the launcher: --source-repo with --ipfs-gateway). SOURCES.md gives each file's title, author, edition, licence and source.",
+  "curators": {
+    "a": {
+      "name": "Editor A"
+    },
+    "b": {
+      "name": "Editor B"
+    }
+  },
+  "steps": [
+    {
+      "id": "cp-shelf",
+      "by": "a",
+      "do": "path",
+      "words": [
+        "cypherpunk"
+      ]
+    },
+    {
+      "id": "cp-the-praxeology-of-privacy-pdf",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "the-praxeology-of-privacy.pdf",
+      "mediaType": "application/pdf",
+      "source": {
+        "repo": "efs-project/content",
+        "commit": "00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c",
+        "path": "datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf"
+      },
+      "length": 1815735,
+      "sha256": "0x36037bcad8e8d72067756a4535fdcb72f46d28f5414142c7f8b9238a582db16c",
+      "locator": "ipfs://bafybeiccur3apahvad42wb6a5cvvn3xhmzdbzvflq3j37xgkzke5bax6j4"
+    },
+    {
+      "id": "cp-21-lessons-pdf",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "21-lessons.pdf",
+      "mediaType": "application/pdf",
+      "source": {
+        "repo": "efs-project/content",
+        "commit": "00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c",
+        "path": "datasets/cypherpunk-canon/21-lessons.pdf"
+      },
+      "length": 19286327,
+      "sha256": "0x4e109bbef42adc890211ce9ef904dd1a696fefce80036edd4850f759801bec70",
+      "locator": "ipfs://bafybeih7ily2ow2xtzahkju24ttucgqhhvmtrqq6rxg5z4ifwmbi72ahpm"
+    },
+    {
+      "id": "cp-farewell-to-westphalia-pdf",
+      "by": "a",
+      "do": "external",
+      "in": "cp-shelf",
+      "name": "farewell-to-westphalia.pdf",
+      "mediaType": "application/pdf",
+      "source": {
+        "repo": "efs-project/content",
+        "commit": "00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c",
+        "path": "datasets/cypherpunk-canon/farewell-to-westphalia.pdf"
+      },
+      "length": 2276462,
+      "sha256": "0x718c742072f31f5f2cf26f834c6feea52aa2deee86117aaff6b81f08944310c2",
+      "locator": "ipfs://bafybeiehacsnmlezyps364zqkwxjcmwismuow4xkjwuhdq2mi5pkkob7om"
+    }
+  ]
+}
