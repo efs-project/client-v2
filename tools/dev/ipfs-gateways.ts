@@ -12,60 +12,30 @@
 //   says so.
 // The engine always reads an external step back before it publishes it (tools/seed/engine.ts):
 // skipping is only this launcher's choice of which steps to hand it.
-import { checkEndpoint, type EndpointCheck } from '../../apps/web/src/platform/settings/model.ts';
 import type { Seed, Step } from '../seed/content.ts';
 import { attemptsText, type ReadBack, SeedStop } from '../seed/engine.ts';
+import { checkGatewayOrigins, DEV_GATEWAY_WANTED } from '../seed/gateway-origins.ts';
 import { errorText } from './keep-up.ts';
 
 export const IPFS_GATEWAY_FLAG = '--ipfs-gateway';
 export const IPFS_GATEWAY_ENV = 'EFS_DEV_IPFS_GATEWAYS';
 
-/** What a dev IPFS gateway may be, in the launcher's refusals. */
-const WANTED = 'an https origin, or http on this computer (loopback)';
-const LOOPBACK = 'localhost, 127.0.0.1 or a name ending in .localhost';
-
-type Rule = Extract<EndpointCheck, { status: 'INVALID' }>['rule'];
-
-/** Why the client refused `g`, in the launcher's words. Never repeats a user name or password. */
-function refusal(g: string, rule: Rule): string {
-  const u = URL.canParse(g.trim()) ? new URL(g.trim()) : undefined;
-  const shown = u ? `${u.protocol}//${u.host}` : g;
-  switch (rule) {
-    case 'length':
-      return `the IPFS gateway is empty or too long: give ${WANTED}.`;
-    case 'url':
-      return `the IPFS gateway "${g}" is not a URL: give ${WANTED}.`;
-    case 'credentials':
-      return `the IPFS gateway "${shown}" carries a user name or password: give ${WANTED}, with none.`;
-    case 'scheme':
-      return `the IPFS gateway "${shown}" must be ${WANTED}.`;
-    case 'insecure-remote':
-      return u?.hostname.startsWith('[')
-        ? `the IPFS gateway "${shown}" is an IPv6 address, which the page's CSP can't name: use http://127.0.0.1${u.port ? `:${u.port}` : ''} for this computer.`
-        : `the IPFS gateway "${shown}" is http on another computer: http is taken only on this computer (${LOOPBACK}); elsewhere, give an https origin.`;
-  }
-}
-
 /**
- * Each dev IPFS gateway as an origin, or why it can't be one. The scheme rule is the client's own
- * (settings/model.ts checkEndpoint, kind 'gateway', so the config this goes into is one the
- * client takes): https anywhere, or http on loopback (localhost, 127.0.0.1, *.localhost; not
- * [::1], which the page's CSP can't name), with no user name or password. On top, an origin only:
- * no path, query or fragment (the SDK adds /ipfs/<cid>). The seed's own rule (seed.ts
- * --ipfs-gateway, engine.ts gatewayOrigins) stays https only (PM 2026-12-20); a public build
+ * Each dev IPFS gateway as an origin, or why it can't be one: the one shared check
+ * (tools/seed/gateway-origins.ts checkGatewayOrigins) with http on this computer allowed. Its
+ * scheme rule is the client's own (settings/model.ts checkEndpoint, kind 'gateway', so the config
+ * this goes into is one the client takes): https anywhere, or http on loopback (localhost,
+ * 127.0.0.1, *.localhost; not [::1], which the page's CSP can't name), with no user name or
+ * password. On top, an origin only: no path, query or fragment (the SDK adds /ipfs/<cid>).
+ * Duplicates are dropped; nothing is added. The engine takes the same list by the same check only
+ * with RunOptions.allowDevLoopbackHttp on a local chain (arcade.ts seedPack); the seed's own
+ * command (seed.ts --ipfs-gateway) stays https only (PM 2026-12-20), and a public build
  * (site:bake, serve:network) takes no gateway at all.
  */
 export function devGatewayOrigins(list: readonly string[]): string[] {
-  return list.map((g) => {
-    const check = checkEndpoint(g, 'gateway');
-    if (check.status === 'INVALID') throw new Error(refusal(g, check.rule));
-    const u = new URL(check.url);
-    if ((u.pathname !== '/' && u.pathname !== '') || u.search || u.hash || /[?#]/.test(g))
-      throw new Error(
-        `the IPFS gateway "${u.origin}" must be an origin only (no path: the SDK adds /ipfs/<cid>).`,
-      );
-    return u.origin;
-  });
+  const r = checkGatewayOrigins(list, { loopbackHttp: true });
+  if (r.status === 'REFUSED') throw new Error(r.problem);
+  return [...r.origins];
 }
 
 /** The gateways given on the command line, then in the environment: checked (devGatewayOrigins). */
@@ -77,13 +47,14 @@ export function ipfsGatewaysFrom(
   argv.forEach((a, i) => {
     if (a === IPFS_GATEWAY_FLAG) {
       const v = argv[i + 1];
-      if (!v || v.startsWith('--')) throw new Error(`${IPFS_GATEWAY_FLAG} needs ${WANTED}`);
+      if (!v || v.startsWith('--'))
+        throw new Error(`${IPFS_GATEWAY_FLAG} needs ${DEV_GATEWAY_WANTED}`);
       given.push(v);
     } else if (a.startsWith(`${IPFS_GATEWAY_FLAG}=`))
       given.push(a.slice(IPFS_GATEWAY_FLAG.length + 1));
   });
   given.push(...(env[IPFS_GATEWAY_ENV] ?? '').split(/[\s,]+/).filter(Boolean));
-  return [...new Set(devGatewayOrigins(given))];
+  return devGatewayOrigins(given);
 }
 
 /** The dev network's ipfsGateways in efs.config.json (efs-config/1 endpoints), or nothing. */

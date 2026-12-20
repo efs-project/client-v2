@@ -39,6 +39,7 @@
 import { createHash } from 'node:crypto';
 import type { Authorizer } from '@efs/sdk/actions';
 import { type CuratorKey, contentBytes, type Seed, type Step } from './content.ts';
+import { checkGatewayOrigins } from './gateway-origins.ts';
 import {
   allowInTestGate,
   type Eip1193Like,
@@ -163,15 +164,19 @@ export interface RunOptions {
    * The IPFS gateways (origins only, https, e.g. https://gateway.example) an external step's
    * address is read back through: before the run sends anything, and by the planner at its step.
    * The seed names none of its own. A seed with an external step and none given is refused before
-   * anything is sent.
+   * anything is sent. Checked by gateway-origins.ts checkGatewayOrigins (runGatewayOrigins): the
+   * run reads through exactly these, normalized to origins, never through any other.
    */
   readonly ipfsGateways?: readonly string[];
   /**
-   * How `ipfsGateways` is checked and made origins: gatewayOrigins (https only, the seed's rule)
-   * unless given. Only the local dev launcher gives its own (tools/dev/ipfs-gateways.ts
-   * devGatewayOrigins: http on loopback too, the client's rule); seed.ts never does (PM 2026-12-20).
+   * The local dev instance's opt-in (tools/dev/arcade.ts seedPack, Codex on pull 221): with
+   * `localChain: true`, `ipfsGateways` may also be http on this computer (a local Kubo,
+   * http://127.0.0.1:8080), by the client's own Settings rule; http on any other host is still
+   * refused. Without `localChain: true` the run is refused before anything is read: a loopback RPC
+   * alone (seed.ts sets `localChain` for one) never opens it. seed.ts never sets this (PM
+   * 2026-12-20): every other run is https only.
    */
-  readonly checkGateways?: (given: readonly string[]) => string[];
+  readonly allowDevLoopbackHttp?: true;
 }
 
 type ExternalStep = Extract<Step, { do: 'external' }>;
@@ -200,30 +205,31 @@ export function attemptsText(attempts: readonly ReadAttempt[] | undefined): stri
 
 /**
  * Each IPFS gateway as an origin, or why it can't be one: https, no path (the SDK adds /ipfs/),
- * no credentials, query or fragment.
+ * no credentials, query or fragment (gateway-origins.ts, the seed's https-only rule).
  */
 export function gatewayOrigins(list: readonly string[]): string[] {
-  return list.map((g) => {
-    let u: URL;
-    try {
-      u = new URL(g);
-    } catch {
-      throw new SeedStop(`the IPFS gateway "${g}" is not a URL. Nothing was sent.`);
-    }
-    if (
-      u.protocol !== 'https:' ||
-      u.username ||
-      u.password ||
-      (u.pathname !== '/' && u.pathname !== '') ||
-      u.search ||
-      u.hash ||
-      /[?#]/.test(g)
-    )
-      throw new SeedStop(
-        `the IPFS gateway "${u.origin}" must be an https origin only (https://host, no path: the SDK adds /ipfs/<cid>). Nothing was sent.`,
-      );
-    return u.origin;
-  });
+  const r = checkGatewayOrigins(list, { loopbackHttp: false });
+  if (r.status === 'REFUSED') throw new SeedStop(`${r.problem} Nothing was sent.`);
+  return [...r.origins];
+}
+
+/**
+ * The origins a run reads its IPFS gateways through, or SeedStop before anything is read: https
+ * only (gatewayOrigins), unless `allowDevLoopbackHttp` on a local chain, when http on this
+ * computer is taken too. The opt-in on any other run is refused.
+ */
+export function runGatewayOrigins(
+  o: Pick<RunOptions, 'ipfsGateways' | 'localChain' | 'allowDevLoopbackHttp'>,
+): string[] {
+  const given = o.ipfsGateways ?? [];
+  if (o.allowDevLoopbackHttp !== true) return gatewayOrigins(given);
+  if (o.localChain !== true)
+    throw new SeedStop(
+      'allowDevLoopbackHttp (an http IPFS gateway on this computer) is only for the local dev chain (localChain: true), and this run is not on one: give https gateways, without the opt-in. Nothing was sent.',
+    );
+  const r = checkGatewayOrigins(given, { loopbackHttp: true });
+  if (r.status === 'REFUSED') throw new SeedStop(`${r.problem} Nothing was sent.`);
+  return [...r.origins];
 }
 
 /** A ReadBack through the SDK's checkRetrieval, with the gateways `efs` was created with. */
@@ -427,7 +433,7 @@ export async function runSeed(o: RunOptions): Promise<RunResult> {
   ]);
   type FileRef = import('@efs/sdk/files').FileRef;
   type ParentRef = import('@efs/sdk/files').ParentRef;
-  const ipfs = (o.checkGateways ?? gatewayOrigins)(o.ipfsGateways ?? []);
+  const ipfs = runGatewayOrigins(o);
   // Given gateways, ipfs:// is the one scheme the seed's reads may fetch, through those only.
   const efs = createEfs({
     rpcs: [o.rpcUrl],
