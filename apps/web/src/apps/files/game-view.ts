@@ -15,6 +15,7 @@ import { helpNamed } from '../../ui/help.ts';
 import type { MessageId, Translator } from '../../ui/i18n.ts';
 import { appIcon } from '../../ui/icons.ts';
 import { messageParts } from '../../ui/message-parts.ts';
+import { modalShowing } from '../../ui/modal.ts';
 import { labelParts, visible } from '../../ui/visible-text.ts';
 import {
   choiceAfterReread,
@@ -199,8 +200,10 @@ export class GamePlayerView {
 
   /**
    * Whether a dialog or drawer is open now: one that said it was opening and is still open and on
-   * the page (a show another listener cancelled, or one removed, doesn't count), or one rendered
-   * open.
+   * the page (a show another listener cancelled, or one removed, doesn't count), one rendered
+   * open, or one the shell sees showing (modalShowing). The last is for one already open before
+   * this view listened, in a shadow root: <wa-page>'s navigation drawer, opened on a phone while
+   * the app loaded (Issue 214).
    */
   #overlayOpen(): boolean {
     this.#overlaysChanged.get();
@@ -209,7 +212,9 @@ export class GamePlayerView {
         this.#overlays.delete(one);
     }
     return (
-      this.#overlays.size > 0 || document.querySelector('wa-dialog[open], wa-drawer[open]') !== null
+      this.#overlays.size > 0 ||
+      document.querySelector('wa-dialog[open], wa-drawer[open]') !== null ||
+      modalShowing()
     );
   }
 
@@ -242,6 +247,12 @@ export class GamePlayerView {
       }
       const payload = this.#payloads.get(frame);
       if (!payload || this.#handed.has(win)) return;
+      // A dialog or drawer opened since this frame was made, before the view drew again: nothing
+      // is handed over, and the file stops until Play, as when one opens while it runs.
+      if (this.#overlayOpen()) {
+        this.#stopRunning(true);
+        return;
+      }
       this.#handed.add(win);
       // An opaque origin can only be posted to with '*'; the window is the frame this view made.
       win.postMessage(gameMessage(payload.html, payload.title), '*');
