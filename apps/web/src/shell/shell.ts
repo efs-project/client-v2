@@ -735,13 +735,11 @@ export class EfsShell extends EfsElement {
         ? config.config.networks.find((n) => n.id === id)?.deployment
         : undefined;
     },
+    // This site's view as the session read it (openReader's siteLens), or nothing: never the
+    // session's default Lens, which can still be a list the person has just reset or undone.
     inherited: () => {
       const s = this.reader.state.get();
-      if ('siteLens' in s && s.siteLens) return s.siteLens;
-      // The session reads this site's view itself while the person has no list of their own.
-      return this.#myLens.get()
-        ? undefined
-        : this.#lensEfs.get()?.lens.default.principals.map((p) => p.toLowerCase());
+      return 'siteLens' in s ? s.siteLens : undefined;
     },
     cap: () => {
       const efs = this.#lensEfs.get();
