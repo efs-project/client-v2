@@ -46,6 +46,14 @@
 //                               sent, and each again before it is published; each must serve exactly
 //                               its bytes, or nothing is sent for it. A pack with an external step is
 //                               refused without one (there is no way to skip the check)
+//     --source-repo NAME=DIR    (repeatable) where this machine has the repo NAME (owner/name, as a
+//                               pack's sourced external step names it: efs-project/content) checked
+//                               out. A sourced step's bytes are read from DIR as the blob at the
+//                               step's commit (never HEAD or the working tree; nothing is fetched)
+//                               and held to its length, sha256, media checks and IPFS root, when the
+//                               pack is loaded and again before the first send of every run. A pack
+//                               with a sourced step is refused without its repo, and a commit DIR
+//                               doesn't have is refused: fetch it there yourself (source.ts)
 //
 // Re-running is always safe: what is done is skipped, a save that may have been sent is settled
 // from the journal first, what the chain already has is proven and recorded, and nothing is sent
@@ -91,6 +99,7 @@ import {
   type Progress,
   type StepRecord,
 } from './progress.ts';
+import { gitSources, sourceRepos } from './source.ts';
 import { localWallet } from './wallet.ts';
 
 export const LIVE_FLAG = 'i-understand-this-is-a-live-network';
@@ -588,6 +597,7 @@ export const SEED_OPTIONS = {
   head: { type: 'string' },
   'count-rpc': { type: 'string' },
   'ipfs-gateway': { type: 'string', multiple: true },
+  'source-repo': { type: 'string', multiple: true },
   'finality-timeout-min': { type: 'string', default: '10' },
   [LIVE_FLAG]: { type: 'boolean', default: false },
   [NO_GUARD_FLAG]: { type: 'boolean', default: false },
@@ -633,7 +643,14 @@ export async function runCli(
   };
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
-  const seed = loadSeed(values.content);
+  // A sourced external step's repo is the operator's to name, never the pack's (source.ts).
+  let sources: ReturnType<typeof gitSources>;
+  try {
+    sources = gitSources(sourceRepos(values['source-repo'] ?? []));
+  } catch (e) {
+    return stop(`${(e as Error).message}. Nothing was fetched or sent.`);
+  }
+  const seed = loadSeed(values.content, undefined, { sources });
   // What the seed takes but a reader may not open (an external file over the reader's default cap).
   for (const warning of seed.warnings) console.warn(`Warning: ${warning}`);
   const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
@@ -662,7 +679,10 @@ export async function runCli(
   const baseFolder = baseFolderOf(values.content);
   const baseReferencePath = baseFolder && join(baseFolder, 'gas-reference.json');
   let base = baseFolder
-    ? { seed: loadSeed(baseFolder), reference: readReference(baseReferencePath as string) }
+    ? {
+        seed: loadSeed(baseFolder, undefined, { sources }),
+        reference: readReference(baseReferencePath as string),
+      }
     : undefined;
   const baseRefusal =
     base &&
@@ -932,6 +952,7 @@ export async function runCli(
           log: (l) => lines.push(l),
           finalityTimeoutMs: finalityMinutes * 60_000,
           ...(values['ipfs-gateway'] ? { ipfsGateways: values['ipfs-gateway'] } : {}),
+          sources,
           ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
           ...(hooks.countPins ? { countPins: hooks.countPins } : {}),
         })
@@ -1129,6 +1150,7 @@ export async function runCli(
       localChain: loopback,
       finalityTimeoutMs: finalityMinutes * 60_000,
       ...(values['ipfs-gateway'] ? { ipfsGateways: values['ipfs-gateway'] } : {}),
+      sources,
       ...(hooks.settleTimeoutMs !== undefined ? { settleTimeoutMs: hooks.settleTimeoutMs } : {}),
       ...(count ? { countChain: { rpcUrl: count.url.href, chainId: count.chainId } } : {}),
       ...(hooks.countPins ? { countPins: hooks.countPins } : {}),

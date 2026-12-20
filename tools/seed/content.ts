@@ -46,7 +46,28 @@
 //               (always: there is no way to skip it). Only PNG, JPEG, WebP and PDF (each with its
 //               signature) and Markdown and HTML (exact UTF-8, no placeholder:
 //               externalTextProblem), of any size: one larger than a reader reads by default
-//               (READER_DEFAULT_MAX_BYTES) is taken with a warning (Seed.warnings)
+//               (READER_DEFAULT_MAX_BYTES) is taken with a warning (Seed.warnings).
+//               Instead of `file`, a step may name `source`, never both:
+//     external { in, name, mediaType, source: { repo, commit, path }, length, sha256, locator }
+//               the bytes are one blob in a git repo at one commit: `repo` an owner/name (lower
+//               case: efs-project/content), `commit` a full 40-hex commit sha (never a branch, tag
+//               or HEAD), `path` repo-relative (no leading /, no `.` or `..` segment, no empty
+//               segment, no backslash). `length` (bytes) and `sha256` (0x and 64 lower-case hex)
+//               are declared in the step, and the locator's shape is checked against them (a file
+//               of one chunk: exactly rawCidOf of that sha256). The digest binds the source and
+//               these declared values whether or not the bytes are on hand: it is a commitment to
+//               the instructions, not proof they were checked. Two separate ways in:
+//               - loadSeed / parseSeed (a Seed, the only thing the engine runs): reads each blob
+//                 from the operator's local checkout of the repo (SourceReader; source.ts
+//                 gitSources, `--source-repo name=DIR`), at that commit, and refuses the pack
+//                 unless the blob's length, sha256, media checks (as for `file`) and IPFS root
+//                 (ipfsCidOf) are the step's. A pack never says where a repo is, and nothing is
+//                 fetched.
+//               - inspectSeed (a SeedInspection: no bytes, and not a Seed): checks the same
+//                 declared grammar, reads no repo, and names the sourced steps it did not prove
+//                 (`unverified`). The digest is the same as the verified load's.
+//               The engine proves every sourced step again from the repos before its first send
+//               (engine.ts runSeed, sourcedProblems), on every run and resume.
 //     move    { file: <file step>, name, to?: <folder, path or root step> }
 //               the curator's own entry for that file, renamed to `name` (and, with `to`, moved
 //               to that folder): the SDK's planMoveEntries, one RELEASE of the old name and one
@@ -139,6 +160,20 @@ export const EXTERNAL_TYPES: readonly string[] = [
 
 /** The external types that are text: checked by externalTextProblem, not by a signature. */
 const EXTERNAL_TEXT_TYPES: readonly string[] = [MARKDOWN, HTML];
+
+/**
+ * Why these bytes may not be an external file of this media type, or undefined: a text type must
+ * be exact UTF-8 (externalTextProblem; HTML may keep a leading byte-order mark), any other must
+ * start with its signature. The same checks for a `file` step and a `source` step.
+ */
+export function externalBytesProblem(mediaType: string, bytes: Uint8Array): string | undefined {
+  if (EXTERNAL_TEXT_TYPES.includes(mediaType))
+    return externalTextProblem(bytes, mediaType === HTML ? 'allow' : 'refuse');
+  const sig = SIGNATURES[mediaType];
+  if (!sig?.bytes.every((b, i) => b === undefined || bytes[i] === b))
+    return `not a ${sig?.name} (no ${sig?.name} signature)`;
+  return undefined;
+}
 
 /**
  * Why these bytes may not be an external text file, or undefined: they must be UTF-8 that decodes
@@ -391,6 +426,143 @@ export function externalProblem(locator: string, bytes: Uint8Array): string | un
 }
 
 /**
+ * Why `locator` can't be the address of a file of `length` bytes with this `sha256` (0x…), or
+ * undefined: what can be checked with no bytes. A file of one chunk is one raw block, so its CID
+ * is exactly rawCidOf(sha256); a larger one's is a UnixFS root (bafybei…), whose value only the
+ * bytes give (externalProblem, in a verified load).
+ */
+export function declaredLocatorProblem(
+  locator: string,
+  length: number,
+  sha256: string,
+): string | undefined {
+  const m = /^ipfs:\/\/([^/?#]+)$/.exec(locator);
+  if (!m) return 'expected ipfs://<cid>, with nothing after the CID';
+  const cid = m[1] as string;
+  const { id, chunkSize } = IPFS_RECIPE;
+  if (cid.startsWith('Qm'))
+    return `a CIDv0 (Qm…): this seed takes only the CIDv1 its recipe (${id}) gives the bytes`;
+  if (!/^baf(kre|ybe)i[a-z2-7]+$/.test(cid))
+    return 'not a CIDv1 of a raw block (bafkrei…) or a UnixFS file (bafybei…), in lower-case base32';
+  if (length <= chunkSize) {
+    const want = rawCidOf(Buffer.from(sha256.slice(2), 'hex'));
+    return cid === want
+      ? undefined
+      : `a file of one chunk (${length} bytes, at most ${chunkSize}) is one raw block by this seed's recipe (${id}): its CID is ${want}, from the declared sha256`;
+  }
+  return cid.startsWith('bafybei')
+    ? undefined
+    : `a raw single-block CID for ${length} bytes, more than one ${chunkSize}-byte chunk: by this seed's recipe (${id}) the CID is a UnixFS root (bafybei…)`;
+}
+
+/** Where a `source` step's bytes are: one blob in a git repo at one commit (never HEAD). */
+export interface SourceRef {
+  /** owner/name, lower case (efs-project/content): the operator maps it to a local checkout. */
+  readonly repo: string;
+  /** A full 40-hex commit sha, lower case. */
+  readonly commit: string;
+  /** Repo-relative, `/`-separated, with no `.`, `..` or empty segment and no backslash. */
+  readonly path: string;
+}
+
+/**
+ * Reads a source's exact bytes, the blob at that commit and path, or throws saying why it can't
+ * (source.ts gitSources). Never a fetch: the operator names where each repo is checked out.
+ */
+export type SourceReader = (source: SourceRef) => Uint8Array;
+
+/** A source as one line: repo@commit:path. */
+export const sourceText = (s: SourceRef): string => `${s.repo}@${s.commit}:${s.path}`;
+
+/** Why `path` is not a safe repo-relative path, or undefined. */
+export function sourcePathProblem(path: string): string | undefined {
+  if (path.length === 0) return 'an empty path';
+  if (path.includes('\\')) return 'a path with a backslash (use / between folders)';
+  if (/\p{Cc}/u.test(path)) return 'a path with a control character';
+  if (path.startsWith('/')) return 'an absolute path (it is relative to the repo)';
+  for (const part of path.split('/')) {
+    if (part === '') return 'a path with an empty segment (// or a trailing /)';
+    if (part === '.' || part === '..') return `a path with a "${part}" segment`;
+  }
+  return undefined;
+}
+
+/** A step's `source`, checked and in one order (repo, commit, path), or throws. */
+function sourceRef(raw: unknown, where: string): SourceRef {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return fail(where, 'expected { repo, commit, path }');
+  const r = raw as Record<string, unknown>;
+  const extra = Object.keys(r).filter((k) => !['repo', 'commit', 'path'].includes(k));
+  if (extra.length) fail(where, `takes only repo, commit and path, not ${extra.join(', ')}`);
+  const { repo, commit, path } = r;
+  if (
+    typeof repo !== 'string' ||
+    !/^[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}$/.test(repo)
+  )
+    fail(`${where}.repo`, 'an owner/name in lower case (efs-project/content)');
+  if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/.test(commit))
+    fail(
+      `${where}.commit`,
+      'a full commit sha, 40 lower-case hex digits: never a branch, a tag, HEAD or a short sha',
+    );
+  if (typeof path !== 'string') return fail(`${where}.path`, 'expected a repo-relative path');
+  const bad = sourcePathProblem(path);
+  if (bad) fail(`${where}.path`, bad);
+  return { repo: repo as string, commit: commit as string, path };
+}
+
+type ExternalStepOf = Extract<Step, { do: 'external' }>;
+type SourcedStep = ExternalStepOf & { readonly source: SourceRef };
+
+const isSourced = (s: Step): s is SourcedStep => s.do === 'external' && s.source !== undefined;
+
+/**
+ * Why `bytes` are not exactly what a sourced step declares, or undefined: its length, its sha256,
+ * its media type's checks (externalBytesProblem) and its IPFS root by this seed's recipe
+ * (externalProblem).
+ */
+export function sourcedBytesProblem(
+  step: Pick<ExternalStepOf, 'mediaType' | 'locator' | 'sha256' | 'length'>,
+  bytes: Uint8Array,
+): string | undefined {
+  if (bytes.length !== step.length)
+    return `the blob is ${bytes.length} bytes, and the step declares ${step.length}`;
+  const sha = `0x${createHash('sha256').update(bytes).digest('hex')}`;
+  if (sha !== step.sha256)
+    return `the blob's sha256 is ${sha}, and the step declares ${step.sha256}`;
+  return externalBytesProblem(step.mediaType, bytes) ?? externalProblem(step.locator, bytes);
+}
+
+/**
+ * Every sourced step that `read` does not prove, each with why: read from its repo at its commit
+ * and checked by sourcedBytesProblem. All of them, never only the first. With no reader, every
+ * sourced step is unproven. The engine runs this before its first send (runSeed).
+ */
+export function sourcedProblems(
+  steps: readonly Step[],
+  read: SourceReader | undefined,
+): readonly string[] {
+  const problems: string[] = [];
+  for (const step of steps.filter(isSourced)) {
+    const at = `${step.id} (${sourceText(step.source)})`;
+    if (!read) {
+      problems.push(`${at}: no local checkout of ${step.source.repo} was given (--source-repo)`);
+      continue;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = read(step.source);
+    } catch (e) {
+      problems.push(`${at}: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    const bad = sourcedBytesProblem(step, bytes);
+    if (bad) problems.push(`${at}: ${bad}`);
+  }
+  return problems;
+}
+
+/**
  * The warning for an external file larger than a reader reads by default (`readerMaxBytes`,
  * READER_DEFAULT_MAX_BYTES unless a test gives a smaller one), or undefined. The seed still takes
  * it. Printed before anything is sent, so it says only what is true then.
@@ -526,20 +698,29 @@ export type Step =
       /** The folder, path or root step it moves to; absent, it stays where it is (a rename). */
       readonly to?: string;
     }
-  | {
+  | ({
       readonly id: string;
       readonly by: CuratorKey;
       readonly do: 'external';
       readonly in: string;
       readonly name: string;
       readonly mediaType: string;
-      /** The local copy, as seed.json names it (the bytes are in Seed.external). */
-      readonly file: string;
       readonly locator: string;
-      /** The bytes' sha256 (0x…) and length, from the local copy. */
+      /** The bytes' sha256 (0x…) and length: from the local copy, or declared with a source. */
       readonly sha256: string;
       readonly length: number;
-    };
+    } & (
+      | {
+          /** The local copy, as seed.json names it (the bytes are in Seed.external). */
+          readonly file: string;
+          readonly source?: never;
+        }
+      | {
+          /** The blob in a git repo at one commit (proven by a verified load, never by inspect). */
+          readonly source: SourceRef;
+          readonly file?: never;
+        }
+    ));
 
 /**
  * Which gate a poll step counts through: "test" is contracts-v2's TestGate (anyone can let anyone
@@ -548,8 +729,16 @@ export type Step =
  */
 export type PollGate = 'test' | 'biomapper';
 
-/** A checked seed: names as given, every text read and rendered. */
+/**
+ * Only loadSeed and parseSeed make a Seed: every external step's bytes were read and checked
+ * (a sourced one from its repo at its commit). Not exported, so nothing else can make one, and a
+ * SeedInspection (inspectSeed) is never a Seed.
+ */
+const PROVEN: unique symbol = Symbol('seed: every external step proven');
+
+/** A checked seed: names as given, every text read and rendered, every external step's bytes proven. */
 export interface Seed {
+  readonly [PROVEN]: true;
   readonly names: Readonly<Record<CuratorKey, string>>;
   readonly steps: readonly Step[];
   /** sha256 of the rendered steps: a gas reference is valid only for the content it was measured on. */
@@ -557,6 +746,20 @@ export interface Seed {
   /** Each external step's bytes, by step id (bound to the digest through the step's sha256). */
   readonly external: ReadonlyMap<string, Uint8Array>;
   /** What the seed takes but a reader may not open (externalSizeWarning); not in the digest. */
+  readonly warnings: readonly string[];
+}
+
+/**
+ * A pack read with no repo (inspectSeed): the same steps and digest as its verified load, and the
+ * sourced steps nobody proved. It holds no external bytes and is not a Seed, so the engine, a
+ * rehearsal's gas reference and a receipt can't take it.
+ */
+export interface SeedInspection {
+  readonly names: Readonly<Record<CuratorKey, string>>;
+  readonly steps: readonly Step[];
+  readonly digest: string;
+  /** The sourced external steps whose bytes were not read: their length, sha256 and root are declared only. */
+  readonly unverified: readonly string[];
   readonly warnings: readonly string[];
 }
 
@@ -617,15 +820,41 @@ function foldLoaded<T>(fold: () => T, where: string): T {
   }
 }
 
+/** What reads a pack's text files: the file as named, for the step that names it. */
+type ReadFile = (file: string, step?: Record<PropertyKey, unknown>, binary?: boolean) => string;
+
 /**
  * Reads a content folder. Its words are folded as it is read: await loadWordFold() (@efs/sdk)
  * first, for a word with a non-ASCII character. `names` overrides the curators' names (the local
- * demo's flags).
+ * demo's flags). `sources` reads a sourced external step's blob (source.ts gitSources): a pack with
+ * one is refused without it.
  */
-export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>>): Seed {
+export function loadSeed(
+  dir: string,
+  names?: Partial<Record<CuratorKey, string>>,
+  { sources }: { readonly sources?: SourceReader } = {},
+): Seed {
+  const { doc, read } = packOf(dir);
+  return parseSeed(doc, read, names, sources ? { sources } : {});
+}
+
+/**
+ * Reads a content folder as loadSeed does, without reading any repo: the declared grammar only
+ * for a sourced step, which is named in `unverified`. Never a Seed (SeedInspection).
+ */
+export function inspectSeed(
+  dir: string,
+  names?: Partial<Record<CuratorKey, string>>,
+): SeedInspection {
+  const { doc, read } = packOf(dir);
+  return inspectSeedDoc(doc, read, names);
+}
+
+/** A content folder's seed.json, with the packs it extends merged in, and how to read its files. */
+function packOf(dir: string): { readonly doc: unknown; readonly read: ReadFile } {
   const doc = readDoc(dir);
   if (doc.extends === undefined)
-    return parseSeed(doc, (file, _step, binary) => readText(dir, file, binary), names);
+    return { doc, read: (file, _step, binary) => readText(dir, file, binary) };
   // The packs this one stands on, nearest first: each `extends` a content folder beside it, and
   // that one may extend another (the library wiki pack extends the cleanup, which extends the
   // library). No depth limit is needed: a folder named twice is a cycle, and is refused.
@@ -652,12 +881,11 @@ export function loadSeed(dir: string, names?: Partial<Record<CuratorKey, string>
     // The farthest base's steps first, then each pack's own, this one's last.
     steps: [...chain].reverse().flatMap(tagged),
   };
-  return parseSeed(
-    merged,
-    (file, step, binary) =>
+  return {
+    doc: merged,
+    read: (file, step, binary) =>
       readText(typeof step?.[ORIGIN] === 'string' ? step[ORIGIN] : dir, file, binary),
-    names,
-  );
+  };
 }
 
 /**
@@ -683,14 +911,56 @@ function readText(dir: string, file: string, binary = false): string {
  * Checks a parsed seed.json; `read` returns a text file's contents (for the step that names it),
  * or a binary file's bytes in base64 when `binary` is set. `readerMaxBytes` is the size over which
  * an external file is taken with a warning (externalSizeWarning): READER_DEFAULT_MAX_BYTES, and
- * smaller only in a test, so a few-byte file shows the warning.
+ * smaller only in a test, so a few-byte file shows the warning. `sources` reads a sourced external
+ * step's blob, which must be exactly what the step declares; a pack with a sourced step is refused
+ * without it.
  */
 export function parseSeed(
   doc: unknown,
-  read: (file: string, step?: Record<PropertyKey, unknown>, binary?: boolean) => string,
+  read: ReadFile,
+  override: Partial<Record<CuratorKey, string>> = {},
+  {
+    readerMaxBytes = READER_DEFAULT_MAX_BYTES,
+    sources = noSources,
+  }: { readonly readerMaxBytes?: number; readonly sources?: SourceReader } = {},
+): Seed {
+  const { unverified: _none, ...seed } = parsePack(doc, read, override, readerMaxBytes, {
+    prove: sources,
+  });
+  return { [PROVEN]: true, ...seed };
+}
+
+/**
+ * parseSeed's checks without reading any repo: a sourced step's declared grammar only, named in
+ * `unverified`. No external bytes, and never a Seed.
+ */
+export function inspectSeedDoc(
+  doc: unknown,
+  read: ReadFile,
   override: Partial<Record<CuratorKey, string>> = {},
   { readerMaxBytes = READER_DEFAULT_MAX_BYTES }: { readonly readerMaxBytes?: number } = {},
-): Seed {
+): SeedInspection {
+  const { external: _bytes, ...inspection } = parsePack(doc, read, override, readerMaxBytes, {
+    declared: true,
+  });
+  return inspection;
+}
+
+/** A verified load given no reader: a sourced step is refused, saying what is missing. */
+const noSources: SourceReader = (source) => {
+  throw new Error(
+    `no local checkout of ${source.repo} was given (--source-repo ${source.repo}=DIR): a sourced step is read from it, at its commit, and the seed never fetches`,
+  );
+};
+
+/** The one parse behind parseSeed (`prove`: every sourced blob read) and inspectSeedDoc (`declared`). */
+function parsePack(
+  doc: unknown,
+  read: ReadFile,
+  override: Partial<Record<CuratorKey, string>>,
+  readerMaxBytes: number,
+  mode: { readonly prove: SourceReader } | { readonly declared: true },
+): Omit<Seed, typeof PROVEN> & { readonly unverified: readonly string[] } {
   if (typeof doc !== 'object' || doc === null) return fail('seed.json', 'not a JSON object');
   const d = doc as Record<string, unknown>;
   if (d.schema !== SEED_SCHEMA) fail('seed.json', `schema must be "${SEED_SCHEMA}"`);
@@ -762,8 +1032,64 @@ export function parseSeed(
   const polls = new Map<string, number>();
   const external = new Map<string, Uint8Array>();
   const warnings: string[] = [];
+  /** The sourced steps an inspection did not read (always empty in a verified load). */
+  const unverified: string[] = [];
   /** Where each file step's entry is now: its folder step and name (a move changes it). */
   const place = new Map<string, { in: string; name: string }>();
+
+  /**
+   * An external step with a `source`: its declared length, sha256 and locator checked as far as
+   * they can be with no bytes, then, in a verified load, the blob read at its commit and held to
+   * them (sourcedBytesProblem). The step is built from the declared values only, so its digest is
+   * the same whether the bytes were read or not.
+   */
+  const sourcedStep = (
+    s: Record<string, unknown>,
+    id: string,
+    by: CuratorKey,
+    where: string,
+    mediaType: string,
+  ): Step => {
+    const source = sourceRef(s.source, `${where}.source`);
+    const at = `${where} (${sourceText(source)})`;
+    const sha256 =
+      typeof s.sha256 === 'string' && /^0x[0-9a-f]{64}$/.test(s.sha256)
+        ? s.sha256
+        : fail(`${where}.sha256`, "the bytes' SHA-256: 0x and 64 lower-case hex digits");
+    const length =
+      typeof s.length === 'number' && Number.isSafeInteger(s.length) && s.length >= 0
+        ? s.length
+        : fail(`${where}.length`, 'the number of bytes, a whole number');
+    const locator = str(s.locator, `${where}.locator`);
+    const shape = declaredLocatorProblem(locator, length, sha256);
+    if (shape) fail(at, shape);
+    if ('declared' in mode) unverified.push(id);
+    else {
+      let bytes: Uint8Array;
+      try {
+        bytes = mode.prove(source);
+      } catch (e) {
+        return fail(at, e instanceof Error ? e.message : String(e));
+      }
+      const bad = sourcedBytesProblem({ mediaType, locator, sha256, length }, bytes);
+      if (bad) fail(at, bad);
+      external.set(id, bytes);
+    }
+    const large = externalSizeWarning(at, length, readerMaxBytes);
+    if (large) warnings.push(large);
+    return {
+      id,
+      by,
+      do: 'external',
+      in: need(s.in, `${where}.in`, ['folder', 'path', 'root']),
+      name: str(s.name, `${where}.name`),
+      mediaType,
+      source,
+      locator,
+      sha256,
+      length,
+    };
+  };
 
   const steps = d.steps.map((raw: unknown, i: number): Step => {
     const s = (raw ?? {}) as Record<string, unknown>;
@@ -912,16 +1238,24 @@ export function parseSeed(
         const mediaType = s.mediaType;
         if (typeof mediaType !== 'string' || !EXTERNAL_TYPES.includes(mediaType))
           return fail(`${where}.mediaType`, `one of ${EXTERNAL_TYPES.join(', ')}`);
+        if ((s.file === undefined) === (s.source === undefined))
+          fail(
+            where,
+            'an external step names exactly one of `file` (a copy in the content folder) or `source` (a blob in a git repo at one commit)',
+          );
+        if (s.source !== undefined) {
+          step = sourcedStep(s, id, by, where, mediaType);
+          break;
+        }
+        if (s.sha256 !== undefined || s.length !== undefined)
+          fail(
+            where,
+            'sha256 and length are declared only with `source`: with `file` they come from the file',
+          );
         const file = str(s.file, `${where}.file`);
         const bytes = new Uint8Array(Buffer.from(read(file, s, true), 'base64'));
-        if (EXTERNAL_TEXT_TYPES.includes(mediaType)) {
-          const text = externalTextProblem(bytes, mediaType === HTML ? 'allow' : 'refuse');
-          if (text) fail(`${where} (${file})`, text);
-        } else {
-          const sig = SIGNATURES[mediaType];
-          if (!sig?.bytes.every((b, i) => b === undefined || bytes[i] === b))
-            fail(`${where} (${file})`, `not a ${sig?.name} (no ${sig?.name} signature)`);
-        }
+        const media = externalBytesProblem(mediaType, bytes);
+        if (media) fail(`${where} (${file})`, media);
         const locator = str(s.locator, `${where}.locator`);
         const bad = externalProblem(locator, bytes);
         if (bad) fail(`${where} (${file})`, bad);
@@ -1006,8 +1340,10 @@ export function parseSeed(
       );
   });
 
+  // The digest hashes the steps as built: a file step's sha256 and length from its local copy, a
+  // sourced step's as declared, with its source. Reading the bytes adds nothing to it.
   const digest = createHash('sha256').update(JSON.stringify({ names, steps })).digest('hex');
-  return { names, steps, digest, external, warnings };
+  return { names, steps, digest, external, warnings, unverified };
 }
 
 /** The file step a step's revision belongs to (a file step itself, or the file an edit revises). */

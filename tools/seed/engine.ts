@@ -31,14 +31,23 @@
 // also read back once before the run's first send (checkExternals), so a pack whose gateways are
 // missing or don't serve a picture sends nothing. A fresh plan is sent only when its review is
 // exactly the step (externalReviewProblem), and on a re-run a file already at the name is this
-// step's only at the same address, length, sha256 and media type (chainHas).
+// step's only at the same address, length, sha256 and media type (chainHas). An external step whose
+// bytes come from a git repo (content.ts `source`) is proven locally first, before anything else
+// the run does: every one, from its repo at its commit (RunOptions.sources, sourcedProblems).
 //
 // A poll step publishes its poll file the same way (planCreateFile). A vote step is one plain call
 // outside the EFS write path (the SDK's planVote and sendVote, not journaled): it is exactly-once
 // because planVote reads the curator's vote first and answers UNCHANGED when it is already there.
 import { createHash } from 'node:crypto';
 import type { Authorizer } from '@efs/sdk/actions';
-import { type CuratorKey, contentBytes, type Seed, type Step } from './content.ts';
+import {
+  type CuratorKey,
+  contentBytes,
+  type Seed,
+  type SourceReader,
+  type Step,
+  sourcedProblems,
+} from './content.ts';
 import {
   allowInTestGate,
   type Eip1193Like,
@@ -166,6 +175,12 @@ export interface RunOptions {
    * anything is sent.
    */
   readonly ipfsGateways?: readonly string[];
+  /**
+   * Reads a sourced external step's blob from the operator's local checkout of its repo, at its
+   * commit (source.ts gitSources). Every sourced step is proven with it before anything else this
+   * run does, sent or read (sourcedProblems); a seed with a sourced step and none given is refused.
+   */
+  readonly sources?: SourceReader;
 }
 
 type ExternalStep = Extract<Step, { do: 'external' }>;
@@ -412,6 +427,16 @@ export const SEED_WRITER = { guard: 'always' } as const;
 /** Runs every step not yet done. Throws SeedStop with what to do when a step can't go on. */
 export async function runSeed(o: RunOptions): Promise<RunResult> {
   const log = o.log ?? (() => {});
+  // FIRST, before the SDK is loaded, any read and any send, on every run and every resume: every
+  // sourced external step in the pack, done or not, is read again from its repo at its commit and
+  // held to its declared length, sha256, media checks and IPFS root (Codex, PM 2026-12-20). All of
+  // them, never lazily at its step: a bad last one stops the run before the first one sends. A
+  // Seed was proven when it was loaded; this proves the bytes are still the step's now.
+  const unproven = sourcedProblems(o.seed.steps, o.sources);
+  if (unproven.length)
+    throw new SeedStop(
+      `${unproven.length} sourced external step(s) are not proven from their repos: ${unproven.join('; ')}. Nothing was sent.`,
+    );
   const [{ createEfs }, { createWriter }, files, tags, bio] = await Promise.all([
     import('@efs/sdk'),
     import('@efs/sdk/actions'),
