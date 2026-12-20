@@ -6,11 +6,13 @@ import { PERSONAS } from '../dev/personas.ts';
 import {
   contentBytes,
   externalProblem,
+  externalSizeWarning,
   fileOfStep,
-  IPFS_ADD_FLAGS,
+  IPFS_RECIPE,
+  ipfsCidOf,
   loadSeed,
-  MAX_EXTERNAL,
   parseSeed,
+  READER_DEFAULT_MAX_BYTES,
   rawCidOf,
   svgProblem,
 } from './content.ts';
@@ -353,7 +355,6 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
       'hex',
     );
     expect(rawCidOf(sha)).toBe('bafkreid3zq3qexfvlnrxutfh5pzxplqrctdl2trgzudburkq4huqg6grwq');
-    expect(IPFS_ADD_FLAGS).toEqual(['--cid-version=1', '--raw-leaves', '--chunker=size-1048576']);
   });
 
   it('keeps the address, sha256 and length, and the bytes beside the steps', () => {
@@ -367,13 +368,20 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
     expect([...(s.external.get('e') ?? [])]).toEqual([...small]);
   });
 
-  it('takes a file of exactly 1 MiB and refuses one byte over, saying why', () => {
-    const max = jpeg(MAX_EXTERNAL);
+  it('takes a file over 1 MiB by its UnixFS root, and refuses its raw CID', () => {
+    const max = jpeg(IPFS_RECIPE.chunkSize);
     expect(externalProblem(`ipfs://${cidOf(max)}`, max)).toBeUndefined();
-    const over = jpeg(MAX_EXTERNAL + 1);
+    const over = jpeg(IPFS_RECIPE.chunkSize + 1);
+    const root = ipfsCidOf(over);
+    expect(root).toMatch(/^bafybei/);
+    const s = parseSeed(doc([folder, { ...ext, locator: `ipfs://${root}` }]), reading(over));
+    expect(s.steps[1]).toMatchObject({ locator: `ipfs://${root}`, length: 1048577 });
+    expect(s.warnings).toEqual([]);
     expect(() =>
       parseSeed(doc([folder, { ...ext, locator: `ipfs://${cidOf(over)}` }]), reading(over)),
-    ).toThrow(/1048577 bytes, over 1048576 \(1 MiB\).*a larger file needs an IPFS node/);
+    ).toThrow(
+      /a raw single-block CID for 1048577 bytes, more than one 1048576-byte chunk: by this seed's recipe \(efs-seed-unixfs\/1\) their CID is the UnixFS root bafybei/,
+    );
   });
 
   it("refuses a CID that isn't these bytes", () => {
@@ -382,15 +390,42 @@ describe('an external (IPFS) step: its CID is proven to be its bytes, offline', 
     ).toThrow(/the CID is not these bytes \(their raw CID is bafkrei/);
   });
 
-  it('refuses a dag-pb (multi-block) CID, a CIDv0 and anything not a raw CIDv1', () => {
+  it('refuses a dag-pb CID for a one-chunk file, a CIDv0 and anything not a CIDv1 in base32', () => {
+    expect(
+      externalProblem('ipfs://bafybeier6ud42ptljtfaxrdlknktw54b7ohfpg5h33mosxpxjndxs7xzvm', small),
+    ).toMatch(
+      /a dag-pb CID for a file of one chunk \(1000 bytes, at most 1048576\): by this seed's recipe \(efs-seed-unixfs\/1\) it is one raw block, bafkrei/,
+    );
+    expect(externalProblem('ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG', small)).toMatch(
+      /a CIDv0 \(Qm…\): this seed takes only the CIDv1 its recipe \(efs-seed-unixfs\/1\) gives these bytes, bafkrei/,
+    );
     for (const cid of [
-      'bafybeier6ud42ptljtfaxrdlknktw54b7ohfpg5h33mosxpxjndxs7xzvm',
-      'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
+      'BAFKREID3ZQ3QEXFV',
+      'bafyreid3zq3qexfv',
+      'zb2rhe5P4gXftAwvA4eXQ5HJwsER2owDyS9sKaQRRVQPn93bA',
     ])
-      expect(externalProblem(`ipfs://${cid}`, small)).toMatch(/a dag-pb CID/);
-    expect(externalProblem('ipfs://BAFKREID3ZQ3QEXFV', small)).toMatch(/not a raw single-block/);
+      expect(externalProblem(`ipfs://${cid}`, small), cid).toMatch(
+        /not a CIDv1 of a raw block \(bafkrei…\) or a UnixFS file \(bafybei…\)/,
+      );
     expect(externalProblem(`https://x.example/ipfs/${cidOf(small)}`, small)).toMatch(/ipfs:\/\//);
     expect(externalProblem(`ipfs://${cidOf(small)}/a.jpg`, small)).toMatch(/nothing after/);
+    // Swarm is not a locator the seed proves offline: refused like any other scheme.
+    expect(externalProblem(`bzz://${'ab'.repeat(32)}/`, small)).toMatch(/expected ipfs:\/\/<cid>/);
+  });
+
+  it('takes a file over what a reader reads by default, with a warning that says so', () => {
+    expect(READER_DEFAULT_MAX_BYTES).toBe(50 * 1024 * 1024);
+    expect(externalSizeWarning('step e (e.jpg)', READER_DEFAULT_MAX_BYTES)).toBeUndefined();
+    const big = jpeg(READER_DEFAULT_MAX_BYTES + 1);
+    const s = parseSeed(
+      doc([folder, { ...ext, locator: `ipfs://${ipfsCidOf(big)}` }]),
+      reading(big),
+    );
+    expect(s.warnings).toEqual([
+      "step e (e.jpg): 52428801 bytes, over the 52428800 bytes (50 MiB) a reader reads of one file by default (the EFS SDK's maxBytes for a whole-file read; the client keeps it): a reader is told the file is too large to open unless that limit is raised. Published as given.",
+    ]);
+    // The warning is not the content: the digest is the steps' alone.
+    expect(s.digest).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('takes PNG, JPEG and WebP only, each with its signature', () => {

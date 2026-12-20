@@ -9,7 +9,7 @@ replaced by their text; where a v1 link pointed at a file on the same shelf, its
 that file ("(genesis-block.md in this folder)"). "N sentences corrected for v2" means those
 sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing
 else in such a file changed. `source sha256` is the catalog file's;
-`sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).
+`sha256` and `CID` are the bytes this pack publishes (CID by the seed's IPFS recipe efs-seed-unixfs/1: CIDv1, raw leaves, 1048576-byte chunks, balanced, 174 links per node; a file of one chunk is one raw block).
 "MIT notice added" means the catalog file, which holds no notice, with its upstream
 LICENSE (kept in licences/, as read from the URL given) as one HTML comment after the
 doctype, or at the start where there is none (NOTICES in the importer). Nothing else in

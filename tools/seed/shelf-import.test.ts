@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadSeed, rawCidOf } from './content.ts';
+import { ipfsCidOf, loadSeed, rawCidOf } from './content.ts';
 import {
   CLEARANCE,
   GAMES_PACK,
@@ -67,7 +67,7 @@ for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PAC
         const row = sources.split('\n').find((l) => l.startsWith(`| ${s.file} |`));
         expect(row, s.file).toBeDefined();
         expect(row).toContain(`\`${sha(bytes).toString('hex')}\``);
-        expect(row).toContain(`\`${rawCidOf(sha(bytes))}\``);
+        expect(row).toContain(`\`${ipfsCidOf(bytes)}\``);
         expect(row?.split('|')[2]?.trim(), `${s.file} licence`).not.toBe('');
       }
     });

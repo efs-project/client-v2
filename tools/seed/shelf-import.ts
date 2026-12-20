@@ -13,8 +13,9 @@
 // pack: files/README.md, kept as it is). Only entries the catalog marks deployable go in: an
 // entry's own redistributionStatus where it has one, else its dataset's catalog status. Every
 // text, picture and page is external (IPFS): its record holds the address, length and sha256, and
-// the seed proves the CID is these bytes (content.ts). A file that cannot be one raw block (over
-// MAX_EXTERNAL) is left out and listed in SOURCES.md.
+// the seed proves the CID is these bytes by its IPFS recipe (content.ts IPFS_RECIPE, ipfsCidOf: one
+// raw block up to 1 MiB, a UnixFS tree above), whatever the file's size. A file the pack can't
+// carry (its type) is left out and listed in SOURCES.md.
 //
 // Links. A page's links must work wherever its pinned bytes are read: on a local chain and on a
 // public one alike. So only https links stay links. An EFS object link names a subject on one
@@ -28,7 +29,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { externalTextProblem, MAX_EXTERNAL, rawCidOf } from './content.ts';
+import { externalTextProblem, IPFS_RECIPE, ipfsCidOf } from './content.ts';
 
 /** The v1 app's hosts: a link into them names a v1 place, not one on this deployment. */
 const V1_APP = /^https:\/\/app\.efs\.eth\.(limo|link)(\/|$)/i;
@@ -248,7 +249,7 @@ export function withNotice(html: Uint8Array, licence: string): Uint8Array<ArrayB
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const hex = (b: Uint8Array) => sha(b).toString('hex');
-const cidOf = (b: Uint8Array) => rawCidOf(sha(b));
+const cidOf = (b: Uint8Array) => ipfsCidOf(b);
 
 /** One row of SOURCES.md, one line of the pin list. */
 interface Row {
@@ -351,7 +352,6 @@ function buildPack(
       if (!f || (f.redistributionStatus ?? ds.status) !== 'deployable' || !PICTURE_TYPES.has(type))
         throw new Error(`${from}: a root sample must be a deployable PNG or JPEG in the catalog`);
       const bytes = new Uint8Array(readFileSync(join(base, f.path)));
-      if (bytes.length > MAX_EXTERNAL) throw new Error(`${from}: over one raw IPFS block`);
       const name = f.name ?? f.path;
       const id = `root-${name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-');
       const rel = `files/${name}`;
@@ -524,10 +524,6 @@ function buildPack(
           mediaType: type,
         });
       } else if (TEXT_TYPES.has(type) || PICTURE_TYPES.has(type)) {
-        if (bytes.length > MAX_EXTERNAL) {
-          leave(f, from, `${bytes.length} bytes: over one raw IPFS block (${MAX_EXTERNAL})`);
-          continue;
-        }
         write(rel, bytes);
         steps.push({
           id,
@@ -543,7 +539,7 @@ function buildPack(
         leave(
           f,
           from,
-          `${type || 'no type'} of ${raw.length} bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only (and one IPFS block holds at most ${MAX_EXTERNAL})`,
+          `${type || 'no type'} of ${raw.length} bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only`,
         );
         continue;
       }
@@ -668,7 +664,7 @@ function sources(
     'that file ("(genesis-block.md in this folder)"). "N sentences corrected for v2" means those',
     'sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing',
     "else in such a file changed. `source sha256` is the catalog file's;",
-    '`sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).',
+    `\`sha256\` and \`CID\` are the bytes this pack publishes (CID by the seed's IPFS recipe ${IPFS_RECIPE.id}: CIDv1, raw leaves, ${IPFS_RECIPE.chunkSize}-byte chunks, balanced, ${IPFS_RECIPE.maxLinks} links per node; a file of one chunk is one raw block).`,
     ...(rows.some((r) => r.change.startsWith('MIT notice added'))
       ? [
           '"MIT notice added" means the catalog file, which holds no notice, with its upstream',

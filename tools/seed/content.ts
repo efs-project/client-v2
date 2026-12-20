@@ -39,11 +39,14 @@
 //               a file whose bytes are on IPFS, not on the chain: the record holds the
 //               address, the bytes' sha256 and length (the SDK's external content). `file` is the
 //               local copy of those bytes: its sha256 and length come from it, and the pack is
-//               refused unless the CID is exactly those bytes (rawCidOf), checked here with no
-//               IPFS node and no network. The engine reads the address back through a gateway
-//               and compares again before it publishes (always: there is no way to skip it).
-//               Only PNG, JPEG and WebP (each with its signature) and Markdown and HTML (exact
-//               UTF-8, no placeholder: externalTextProblem), up to MAX_EXTERNAL bytes (see there)
+//               refused unless the CID is the one this seed's IPFS recipe gives those bytes
+//               (IPFS_RECIPE, ipfsCidOf: one raw block up to 1 MiB, a UnixFS tree above),
+//               checked here with no IPFS node and no network. The engine reads the address back
+//               through a gateway and compares size and sha256 again before it publishes
+//               (always: there is no way to skip it). Only PNG, JPEG and WebP (each with its
+//               signature) and Markdown and HTML (exact UTF-8, no placeholder:
+//               externalTextProblem), of any size: one larger than a reader reads by default
+//               (READER_DEFAULT_MAX_BYTES) is taken with a warning (Seed.warnings)
 //     move    { file: <file step>, name, to?: <folder, path or root step> }
 //               the curator's own entry for that file, renamed to `name` (and, with `to`, moved
 //               to that folder): the SDK's planMoveEntries, one RELEASE of the old name and one
@@ -164,19 +167,58 @@ export function externalTextProblem(
 }
 
 /**
- * The largest external file: 1 MiB, Kubo's largest chunk. Added with that chunker, raw leaves and
- * CIDv1, any file up to it is one raw block, and a raw block's CID is its bytes' sha256 (rawCidOf).
- * That is what lets the seed prove a pack's CID is these bytes with no IPFS node and no network.
- * A larger file (a video) is a tree of blocks whose CID only a node computes: a later step.
+ * How this seed adds a file to IPFS: one versioned recipe, kept here and in the docs, never on a
+ * chain. A bare file (no wrapping directory), CIDv1, sha2-256, raw leaves, fixed chunks of
+ * 1,048,576 bytes, Kubo's balanced layout with at most 174 links per node, no mode, no mtime, no
+ * inlined blocks. A file of one chunk is one raw block (rawCidOf); a larger one is a tree of
+ * dag-pb UnixFS nodes over its raw chunks (ipfsCidOf). Both are computed here from the bytes, with
+ * no IPFS node and no network.
+ *
+ * Other ways to add a file are not wrong (IPIP-0499's unixfs-v1-2025 profile uses 1024 links per
+ * node), and they name the same bytes with other CIDs. This seed refuses them only because it
+ * re-pins its files deterministically: one recipe, one CID per file. That is this seed's rule, not
+ * an EFS one. A change to any parameter is a new recipe, with a new id.
  */
-export const MAX_EXTERNAL = 1024 * 1024;
+export const IPFS_RECIPE = {
+  id: 'efs-seed-unixfs/1',
+  cidVersion: 1,
+  hash: 'sha2-256',
+  rawLeaves: true,
+  chunkSize: 1024 * 1024,
+  layout: 'balanced',
+  maxLinks: 174,
+  wrapWithDirectory: false,
+  mode: false,
+  mtime: false,
+  inline: false,
+} as const;
 
-/** How the launcher's local node adds a file so its CID is rawCidOf(sha256): one raw block. */
+/**
+ * IPFS_RECIPE as `ipfs add` flags (Kubo 0.43.1), for whoever adds or pins a pack's files. Each
+ * parameter is a flag, never left to the node's Import config: Import.UnixFSFileMaxLinks,
+ * Import.UnixFSDAGLayout (trickle) and Import.HashFunction each change the CID when set, and these
+ * flags override them (checked with `ipfs add --only-hash`, 2026-12-20). Kubo's defaults for the
+ * rest (no wrapping directory, no inlining, no mode or mtime) are the recipe's. One setting has no
+ * flag: Import.UnixFSPBNodeFieldOrder "data-first" changes the CID too. So the root the node
+ * returns must be the step's locator (ipfsCidOf of the bytes), or the file is not pinned for the
+ * seed.
+ */
 export const IPFS_ADD_FLAGS: readonly string[] = [
-  '--cid-version=1',
+  `--cid-version=${IPFS_RECIPE.cidVersion}`,
   '--raw-leaves',
-  `--chunker=size-${MAX_EXTERNAL}`,
+  `--chunker=size-${IPFS_RECIPE.chunkSize}`,
+  `--max-file-links=${IPFS_RECIPE.maxLinks}`,
+  '--trickle=false',
+  `--hash=${IPFS_RECIPE.hash}`,
 ];
+
+/**
+ * The most a reader reads of one file by default: the EFS SDK's whole-file read cap (`maxBytes`,
+ * default 50 MiB, sdk-v2 packages/sdk/src/files/bytes.ts), which the client does not change (its
+ * gateways set no maxBytes, apps/web/src/session/reader.ts). Not a limit on what the seed takes: a
+ * larger external file is published as given, with a warning (Seed.warnings).
+ */
+export const READER_DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
@@ -197,31 +239,159 @@ function base32(bytes: Uint8Array): string {
   return out;
 }
 
+const RAW = 0x55;
+const DAG_PB = 0x70;
+
+/** A CIDv1's bytes: version 1, the codec, multihash sha2-256 (0x12) of 32 bytes (0x20), the digest. */
+const cidBytes = (codec: number, sha256: Uint8Array): Uint8Array =>
+  new Uint8Array([0x01, codec, 0x12, 0x20, ...sha256]);
+
 /**
  * The CID of bytes stored as one raw IPFS block: CIDv1 (0x01), codec raw (0x55), multihash
  * sha2-256 (0x12) of 32 bytes (0x20), then the digest, in base32 ("b…", so "bafkrei…").
  */
 export function rawCidOf(sha256: Uint8Array): string {
-  return `b${base32(new Uint8Array([0x01, 0x55, 0x12, 0x20, ...sha256]))}`;
+  return `b${base32(cidBytes(RAW, sha256))}`;
+}
+
+/** A protobuf varint (unsigned, up to 2^53). */
+function varint(n: number): number[] {
+  const out: number[] = [];
+  let v = n;
+  while (v >= 0x80) {
+    out.push((v % 0x80) | 0x80);
+    v = Math.floor(v / 0x80);
+  }
+  out.push(v);
+  return out;
+}
+
+/** One chunk of a file: its sha256 and length. */
+export interface IpfsLeaf {
+  readonly sha256: Uint8Array;
+  readonly size: number;
+}
+
+/** A node of the tree: its CID's bytes, the file bytes under it, and its whole DAG's size (Tsize). */
+interface TreeNode {
+  readonly cid: Uint8Array;
+  readonly fileSize: number;
+  readonly dagSize: number;
 }
 
 /**
- * Why `locator` can't be the address of `bytes`, or undefined: it must be ipfs:// and a raw
- * single-block CID (rawCidOf) of exactly these bytes, which must be at most MAX_EXTERNAL.
+ * A UnixFS file node over `children`, as Kubo encodes it: a dag-pb PBNode with its Links first
+ * (each the child's CID, an empty Name, and the child's Tsize), then its Data, a UnixFS message of
+ * Type File (2), the filesize, and each child's file size (blocksizes, one field each). No Data
+ * bytes (the leaves hold them), no mode, no mtime.
+ */
+function fileNode(children: readonly TreeNode[]): TreeNode {
+  const fileSize = children.reduce((n, c) => n + c.fileSize, 0);
+  const unixfs = [
+    0x08,
+    0x02,
+    0x18,
+    ...varint(fileSize),
+    ...children.flatMap((c) => [0x20, ...varint(c.fileSize)]),
+  ];
+  const links = children.flatMap((c) => {
+    const link = [0x0a, ...varint(c.cid.length), ...c.cid, 0x12, 0x00, 0x18, ...varint(c.dagSize)];
+    return [0x12, ...varint(link.length), ...link];
+  });
+  const block = new Uint8Array([...links, 0x0a, ...varint(unixfs.length), ...unixfs]);
+  return {
+    cid: cidBytes(DAG_PB, createHash('sha256').update(block).digest()),
+    fileSize,
+    dagSize: block.length + children.reduce((n, c) => n + c.dagSize, 0),
+  };
+}
+
+/**
+ * The root CID of a file from its chunks, in order, by Kubo's balanced layout with at most
+ * `maxLinks` links per node (boxo's importer/balanced): one chunk is its raw block; otherwise the
+ * root grows a level at a time, each new root holding the last one first and then as many full
+ * subtrees of the same depth as the chunks fill.
+ */
+export function unixfsRootOf(
+  leaves: readonly IpfsLeaf[],
+  maxLinks: number = IPFS_RECIPE.maxLinks,
+): string {
+  if (!Number.isSafeInteger(maxLinks) || maxLinks < 2)
+    throw new Error(`maxLinks must be a whole number of at least 2, not ${maxLinks}`);
+  if (leaves.length === 0) throw new Error('a file has at least one chunk (an empty one)');
+  let at = 0;
+  const leaf = (): TreeNode => {
+    const l = leaves[at++] as IpfsLeaf;
+    return { cid: cidBytes(RAW, l.sha256), fileSize: l.size, dagSize: l.size };
+  };
+  const fill = (children: TreeNode[], depth: number): TreeNode => {
+    while (children.length < maxLinks && at < leaves.length)
+      children.push(depth === 1 ? leaf() : fill([], depth - 1));
+    return fileNode(children);
+  };
+  let root = leaf();
+  for (let depth = 1; at < leaves.length; depth++) root = fill([root], depth);
+  return `b${base32(root.cid)}`;
+}
+
+/**
+ * The CID Kubo gives `bytes` added by IPFS_RECIPE (IPFS_ADD_FLAGS), computed here: the bytes cut
+ * into chunks of `chunkSize` (an empty file is one empty chunk), then unixfsRootOf. A file of one
+ * chunk is its raw CID (rawCidOf of its sha256). `chunkSize` and `maxLinks` are the recipe's
+ * unless given (tests use small ones).
+ */
+export function ipfsCidOf(
+  bytes: Uint8Array,
+  o: { readonly chunkSize?: number; readonly maxLinks?: number } = {},
+): string {
+  const chunk = o.chunkSize ?? IPFS_RECIPE.chunkSize;
+  if (!Number.isSafeInteger(chunk) || chunk < 1)
+    throw new Error(`chunkSize must be a whole number of at least 1, not ${chunk}`);
+  const leaves: IpfsLeaf[] = [];
+  for (let at = 0; at < bytes.length || leaves.length === 0; at += chunk) {
+    const piece = bytes.subarray(at, Math.min(at + chunk, bytes.length));
+    leaves.push({ sha256: createHash('sha256').update(piece).digest(), size: piece.length });
+  }
+  return unixfsRootOf(leaves, o.maxLinks);
+}
+
+/**
+ * Why `locator` can't be the address of `bytes`, or undefined: it must be ipfs:// and the CID
+ * IPFS_RECIPE gives exactly these bytes (ipfsCidOf): a raw CID (bafkrei…) for a file of one chunk,
+ * the UnixFS root (bafybei…) for a larger one. This ties the pack's CID to its local bytes,
+ * offline, so the seed and whoever pins name each file one way. A reader relies on something
+ * else: the record's whole-file size and sha256, checked against the bytes it is served. That
+ * proves the completed bytes, and no more: not that a gateway holds them (the engine reads each
+ * one back before it publishes), not the DAG a node walks, not a partial range, and not that the
+ * file is safe to run.
  */
 export function externalProblem(locator: string, bytes: Uint8Array): string | undefined {
-  if (bytes.length > MAX_EXTERNAL)
-    return `${bytes.length} bytes, over ${MAX_EXTERNAL} (1 MiB): the seed proves a CID is the bytes only for a single raw block, and Kubo's largest block is 1 MiB; a larger file needs an IPFS node to compute its CID`;
   const m = /^ipfs:\/\/([^/?#]+)$/.exec(locator);
   if (!m) return 'expected ipfs://<cid>, with nothing after the CID';
   const cid = m[1] as string;
-  if (!cid.startsWith('bafkrei'))
-    return cid.startsWith('Qm') || cid.startsWith('bafybei')
-      ? 'a dag-pb CID (one or more UnixFS blocks): only a raw single-block CID (bafkrei…) can be checked against the bytes with no IPFS node'
-      : 'not a raw single-block CIDv1 in lower-case base32 (bafkrei…)';
-  const want = rawCidOf(createHash('sha256').update(bytes).digest());
-  if (cid !== want) return `the CID is not these bytes (their raw CID is ${want})`;
-  return undefined;
+  const want = ipfsCidOf(bytes);
+  if (cid === want) return undefined;
+  const { id, chunkSize, maxLinks } = IPFS_RECIPE;
+  if (cid.startsWith('Qm'))
+    return `a CIDv0 (Qm…): this seed takes only the CIDv1 its recipe (${id}) gives these bytes, ${want}`;
+  if (!/^baf(kre|ybe)i[a-z2-7]+$/.test(cid))
+    return 'not a CIDv1 of a raw block (bafkrei…) or a UnixFS file (bafybei…), in lower-case base32';
+  if (bytes.length <= chunkSize)
+    return cid.startsWith('bafybei')
+      ? `a dag-pb CID for a file of one chunk (${bytes.length} bytes, at most ${chunkSize}): by this seed's recipe (${id}) it is one raw block, ${want}`
+      : `the CID is not these bytes (their raw CID is ${want})`;
+  if (cid.startsWith('bafkrei'))
+    return `a raw single-block CID for ${bytes.length} bytes, more than one ${chunkSize}-byte chunk: by this seed's recipe (${id}) their CID is the UnixFS root ${want}`;
+  return `the CID is not these bytes as this seed adds them (${id}: CIDv1, raw leaves, ${chunkSize}-byte chunks, balanced, ${maxLinks} links per node), whose root is ${want}. The same bytes added another way (another chunk size or width, trickle, a wrapping directory) have another CID, and this seed re-pins by its one recipe`;
+}
+
+/**
+ * The warning for an external file larger than a reader reads by default
+ * (READER_DEFAULT_MAX_BYTES), or undefined. The seed still takes it.
+ */
+export function externalSizeWarning(where: string, length: number): string | undefined {
+  if (length <= READER_DEFAULT_MAX_BYTES) return undefined;
+  return `${where}: ${length} bytes, over the ${READER_DEFAULT_MAX_BYTES} bytes (50 MiB) a reader reads of one file by default (the EFS SDK's maxBytes for a whole-file read; the client keeps it): a reader is told the file is too large to open unless that limit is raised. Published as given.`;
 }
 
 /** The bytes a file or edit step publishes: UTF-8 text, or a binary type's base64 decoded. */
@@ -374,6 +544,8 @@ export interface Seed {
   readonly digest: string;
   /** Each external step's bytes, by step id (bound to the digest through the step's sha256). */
   readonly external: ReadonlyMap<string, Uint8Array>;
+  /** What the seed takes but a reader may not open (externalSizeWarning); not in the digest. */
+  readonly warnings: readonly string[];
 }
 
 /**
@@ -574,6 +746,7 @@ export function parseSeed(
   /** Each poll step's number of choices. */
   const polls = new Map<string, number>();
   const external = new Map<string, Uint8Array>();
+  const warnings: string[] = [];
   /** Where each file step's entry is now: its folder step and name (a move changes it). */
   const place = new Map<string, { in: string; name: string }>();
 
@@ -737,6 +910,8 @@ export function parseSeed(
         const locator = str(s.locator, `${where}.locator`);
         const bad = externalProblem(locator, bytes);
         if (bad) fail(`${where} (${file})`, bad);
+        const large = externalSizeWarning(`${where} (${file})`, bytes.length);
+        if (large) warnings.push(large);
         external.set(id, bytes);
         step = {
           id,
@@ -817,7 +992,7 @@ export function parseSeed(
   });
 
   const digest = createHash('sha256').update(JSON.stringify({ names, steps })).digest('hex');
-  return { names, steps, digest, external };
+  return { names, steps, digest, external, warnings };
 }
 
 /** The file step a step's revision belongs to (a file step itself, or the file an edit revises). */

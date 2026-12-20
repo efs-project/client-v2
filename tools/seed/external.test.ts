@@ -8,7 +8,7 @@ import { dirname } from 'node:path';
 import { createEfs } from '@efs/sdk';
 import { checkRetrieval } from '@efs/sdk/files';
 import { describe, expect, it, vi } from 'vitest';
-import { parseSeed, rawCidOf, type Step } from './content.ts';
+import { ipfsCidOf, parseSeed, READER_DEFAULT_MAX_BYTES, rawCidOf, type Step } from './content.ts';
 import {
   checkExternals,
   externalReviewProblem,
@@ -106,6 +106,89 @@ describe('an external step is read back before anything is sent (no way to skip 
     const readBack = vi.fn();
     await checkExternals(seed.steps.slice(0, 1), [], readBack);
     expect(readBack).not.toHaveBeenCalled();
+  });
+});
+
+// A file over one chunk (1 MiB) is named by its UnixFS root (bafybei…). The reader needs no change:
+// the SDK asks the gateway for <gateway>/ipfs/<root>, the whole file, and takes it only when its
+// size and sha256 are the record's. The CID's shape is not part of that check. This is the SDK's own
+// checkRetrieval (vendored @efs/sdk), against a stub gateway.
+describe('a file over one chunk reads back through the SDK by its UnixFS root (no reader change)', () => {
+  const big = new Uint8Array(1024 * 1024 + 1);
+  big.set([0xff, 0xd8, 0xff, 0xe0]);
+  for (let i = 4; i < big.length; i++) big[i] = (i * 131 + (i >> 9)) & 0xff;
+  const root = ipfsCidOf(big);
+  const bigSeed = parseSeed(
+    {
+      schema: 'efs-seed/1',
+      curators: { a: { name: 'One' }, b: { name: 'Two' } },
+      steps: [
+        { id: 'g', by: 'a', do: 'folder', name: 'G' },
+        { ...seedStep('big'), locator: `ipfs://${root}` },
+      ],
+    },
+    () => Buffer.from(big).toString('base64'),
+  );
+  const step = bigSeed.steps[1] as Extract<Step, { do: 'external' }>;
+  const serving = (answer: () => Response) => {
+    const fetch = vi.fn(async (url: string | URL) => {
+      expect(String(url)).toBe(`${GATEWAY}/ipfs/${root}`);
+      return answer();
+    });
+    const efs = createEfs({
+      rpcs: ['https://rpc.example.net/'],
+      deployment,
+      gateways: { ipfs: [GATEWAY], allowSchemes: ['ipfs'], timeoutMs: 1000 },
+      fetch: fetch as never,
+    });
+    return { fetch, efs };
+  };
+
+  it('is a dag-pb root, and the record is the whole file: its length and sha256', () => {
+    expect(root).toMatch(/^bafybei/);
+    expect(step).toMatchObject({
+      locator: `ipfs://${root}`,
+      length: big.length,
+      sha256: `0x${createHash('sha256').update(big).digest('hex')}`,
+    });
+  });
+
+  it('VERIFIED when the gateway serves exactly the file, and the run goes on', async () => {
+    const { fetch, efs } = serving(() => new Response(big));
+    const r = await checkRetrieval(efs as never, {
+      locator: step.locator,
+      length: BigInt(step.length),
+      sha256: step.sha256 as `0x${string}`,
+    });
+    expect(r.status).toBe('VERIFIED');
+    await expect(
+      checkExternals(bigSeed.steps, [GATEWAY], readBackThrough(checkRetrieval as never, efs)),
+    ).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('MISMATCH, and the run stops, when one byte differs (same length; its first)', async () => {
+    const other = big.slice();
+    other[0] = 0xfe;
+    const { efs } = serving(() => new Response(other));
+    await expect(
+      checkExternals(bigSeed.steps, [GATEWAY], readBackThrough(checkRetrieval as never, efs)),
+    ).rejects.toThrow(/big: MISMATCH.*Nothing was sent\./);
+  });
+
+  it("the read-back is bound by the step's own length, not the reader's 50 MiB default", async () => {
+    // checkRetrieval reads up to the length it is given (sdk-v2 files/location.ts), so the seed reads
+    // back a file larger than a reader opens by default, and publishes it with a warning (content.ts
+    // externalSizeWarning). A reader's whole-file read (readBytes) stops at 50 MiB unless raised.
+    const { fetch, efs } = serving(() => new Response(big));
+    const r = await checkRetrieval(efs as never, {
+      locator: step.locator,
+      length: BigInt(READER_DEFAULT_MAX_BYTES + 1),
+      sha256: step.sha256 as `0x${string}`,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(r.status).toBe('MISMATCH');
+    expect(JSON.stringify(r.reason)).not.toMatch(/TOO_LARGE/);
   });
 });
 

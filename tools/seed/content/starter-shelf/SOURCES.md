@@ -9,7 +9,7 @@ replaced by their text; where a v1 link pointed at a file on the same shelf, its
 that file ("(genesis-block.md in this folder)"). "N sentences corrected for v2" means those
 sentences (PATCHES in the importer) were changed to say what is true in the v2 pack. Nothing
 else in such a file changed. `source sha256` is the catalog file's;
-`sha256` and `CID` are the bytes this pack publishes (CIDv1, raw leaves, one block).
+`sha256` and `CID` are the bytes this pack publishes (CID by the seed's IPFS recipe efs-seed-unixfs/1: CIDv1, raw leaves, 1048576-byte chunks, balanced, 174 links per node; a file of one chunk is one raw block).
 
 | file | licence | author | source | change | bytes | sha256 | CID | source sha256 |
 |---|---|---|---|---|---:|---|---|---|
@@ -53,11 +53,11 @@ Links (no bytes of their own):
 ## Left out
 
 - `datasets/cypherpunk-canon/collection.md`: lists works that are not on this shelf (client lead, 2026-12-14): left out until a v2 list of only what is present
-- `datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf`: application/pdf of 1815735 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only (and one IPFS block holds at most 1048576)
+- `datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf`: application/pdf of 1815735 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only
 - `datasets/cypherpunk-canon/the-praxeology-of-privacy.md`: the about-card of the-praxeology-of-privacy.pdf, which is left out
-- `datasets/cypherpunk-canon/21-lessons.pdf`: application/pdf of 19286327 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only (and one IPFS block holds at most 1048576)
+- `datasets/cypherpunk-canon/21-lessons.pdf`: application/pdf of 19286327 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only
 - `datasets/cypherpunk-canon/21-lessons.md`: the about-card of 21-lessons.pdf, which is left out
-- `datasets/cypherpunk-canon/farewell-to-westphalia.pdf`: application/pdf of 2276462 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only (and one IPFS block holds at most 1048576)
+- `datasets/cypherpunk-canon/farewell-to-westphalia.pdf`: application/pdf of 2276462 bytes: the pack carries Markdown, HTML, PNG, JPEG and small SVG only
 - `datasets/cypherpunk-canon/farewell-to-westphalia.md`: the about-card of farewell-to-westphalia.pdf, which is left out
 - `datasets/cypherpunk-canon/your-secret-right-to-cash-record.md`: not deployable (link-only)
 - `datasets/cypherpunk-canon/of-cypherpunks-and-sousveillance-record.md`: not deployable (link-only)

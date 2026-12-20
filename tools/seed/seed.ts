@@ -634,6 +634,8 @@ export async function runCli(
   // A path word with a non-ASCII character is folded as the seed is read: load the fold first.
   await (await import('@efs/sdk')).loadWordFold();
   const seed = loadSeed(values.content);
+  // What the seed takes but a reader may not open (an external file over the reader's default cap).
+  for (const warning of seed.warnings) console.warn(`Warning: ${warning}`);
   const referencePath = values['gas-reference'] ?? join(values.content, 'gas-reference.json');
   const readReference = (path: string) =>
     existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as GasReference) : undefined;
