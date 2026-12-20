@@ -116,8 +116,9 @@ const env = (() => {
     GIT_COMMITTER_DATE: '2026-12-20T00:00:00Z',
   };
 })();
-const git = (dir: string, args: string[], input?: Uint8Array) =>
-  execFileSync('git', args, { cwd: dir, env, ...(input ? { input } : {}) })
+/** git in `dir`. Its stdin is always a pipe given `input` (empty if none), never inherited. */
+const git = (dir: string, args: string[], input: Uint8Array = new Uint8Array(0)) =>
+  execFileSync('git', args, { cwd: dir, env, input, stdio: ['pipe', 'pipe', 'pipe'] })
     .toString('utf8')
     .trim();
 
@@ -1011,6 +1012,41 @@ describe("a large file's declared root must be one a root can be (Codex, 2026-12
     const step = sourced('big', 'big.pdf', BIG_PDF, { locator: 'ipfs://bafybeia' });
     expect(() => inspectSeedDoc(doc([step]), noFiles)).toThrow(
       /not a UnixFS root this seed's recipe/,
+    );
+  });
+});
+
+describe('each path segment must match exactly one entry (Codex, 2026-12-20)', () => {
+  let commit: string;
+  beforeAll(() => {
+    const blob = (b: Uint8Array) => git(fx.dir, ['hash-object', '-w', '--stdin'], b);
+    const first = blob(PNG_V1);
+    const second = blob(PNG_V2);
+    // mktree -z keeps both entries: one tree holding `x` twice, and the folder `d` twice.
+    const mktree = (rows: string[]) =>
+      git(fx.dir, ['mktree', '-z'], Buffer.from(rows.map((r) => `${r}\0`).join('')));
+    const inner = mktree([`100644 blob ${first}\tpic.png`]);
+    const other = mktree([`100644 blob ${second}\tpic.png`]);
+    const tree = mktree([
+      `100644 blob ${first}\tx`,
+      `100644 blob ${second}\tx`,
+      `040000 tree ${inner}\td`,
+      `040000 tree ${other}\td`,
+    ]);
+    expect(git(fx.dir, ['ls-tree', tree]).split('\n')).toHaveLength(4);
+    commit = git(fx.dir, ['commit-tree', tree, '-m', 'twice']);
+  });
+  // Each declaration matches the FIRST entry's bytes, so first-match-wins would accept it.
+  const at = (path: string) =>
+    sourced('t', path, PNG_V1, { mediaType: 'image/png', source: { repo: REPO, commit, path } });
+
+  it('a file the tree holds twice (x) is ambiguous: refused, though its bytes match the first', () => {
+    expect(() => load([at('x')])).toThrow(/x is ambiguous at commit [0-9a-f]{40}: 2 entries/);
+  });
+
+  it('a folder on the way held twice (d) is ambiguous: refused', () => {
+    expect(() => load([at('d/pic.png')])).toThrow(
+      /d is ambiguous at commit [0-9a-f]{40}: 2 entries/,
     );
   });
 });
