@@ -28,7 +28,7 @@ import {
 } from './edit-support.ts';
 import { addNew, dialog, openRoot, send } from './folder-support.ts';
 import { press } from './press.ts';
-import { booted, serveConfig, serveDeployment } from './support.ts';
+import { booted, openSettings, serveConfig, serveDeployment } from './support.ts';
 
 test.skip(CHAIN_MODE !== 'live', 'live only: no transcripts are recorded for these cases');
 test.skip(({ browserName }) => browserName !== 'chromium', 'the live chain runs in Chromium only');
@@ -415,6 +415,164 @@ test("a Discard answered BUSY with the row's confirm open: the busy line, then D
     await expect(row.locator('wa-button.efs-save-continue')).toContainText('Send again');
     expect(sendRequests(chain), 'Discard sends nothing').toHaveLength(sent);
     chain.step('The lock let go: Discard, then Send again with the line; nothing sent');
+  } finally {
+    await chain.finish();
+  }
+});
+
+// "Hide this warning" and its restore (client issue 188, Codex's shape): per attempt, in the line's
+// help, after the SDK's words; turned back on in Settings under Data. Never a send. A press still
+// counts a hidden attempt: a review that showed the line and is hidden elsewhere sends as is (a
+// shrink never answers ADVISORY_CHANGED); one reviewed while hidden and restored elsewhere is
+// asked to review again, before any wallet request.
+
+const HIDE_WORDS =
+  'The earlier transaction could still go through and cost you a fee. Hiding this warning does not cancel it. You can turn this warning back on in Settings under Data.';
+
+/**
+ * An ordinary save (a record to copy), then the next edit held by a damaged record and discarded:
+ * the review open with the line above Send again, one send so far.
+ */
+async function discardedReview(page: Page, chain: TestChain, plan: string) {
+  await start(page, chain);
+  const first = await editAndReview(page, chain, 'One.\n');
+  await press(first.locator('wa-button.efs-review-send'));
+  await expect(save(page, 'confirming')).toBeVisible();
+  await damagedRecord(page, plan);
+  const review = await editAgain(page, chain, 'Two.\n');
+  await press(review.locator('wa-button.efs-review-send'));
+  await expect(review.locator('.efs-review-not-sent')).toContainText(DAMAGED);
+  await press(review.locator('wa-button.efs-discard'));
+  await press(review.locator('wa-button.efs-discard-yes'));
+  await expect(words(review)).toHaveText(LINE);
+  expect(sendRequests(chain)).toHaveLength(1);
+  chain.step('An ordinary save; the next held by a damaged record; Discard: the line, one send');
+  return review;
+}
+
+/** Opens the line's help in `scope` and presses its one "Hide this warning", after the words. */
+async function hideFrom(scope: ReturnType<Page['locator']>): Promise<void> {
+  await press(line(scope).locator('wa-button.efs-help'));
+  const help = line(scope).locator('wa-popover');
+  await expect(help).toContainText(HIDE_WORDS);
+  const hide = help.locator('wa-button.efs-advisory-hide');
+  await expect(hide).toHaveCount(1);
+  await expect(hide).toHaveText('Hide this warning');
+  await press(hide);
+}
+
+/** Settings → Data → Hidden warnings: its heading, with the count. */
+const hiddenSection = (page: Page) => page.locator('wa-drawer.efs-settings .efs-hidden-warnings');
+
+async function turnBackOn(page: Page): Promise<void> {
+  await openSettings(page);
+  const section = hiddenSection(page);
+  await expect(section.locator('h4')).toHaveText(/Hidden warnings \(.*1.*\)/);
+  await expect(section.locator('.efs-hidden-for')).toContainText(/0x976e…0aa9\W* on \W*Testnet/);
+  await expect(section.locator('.efs-hidden-item')).toHaveCount(1);
+  await press(section.locator('wa-button.efs-hidden-show'));
+  await expect(section.locator('h4')).toHaveText(/Hidden warnings \(.*0.*\)/);
+  await expect(section.locator('.efs-hidden-item')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('wa-drawer.efs-settings')).not.toHaveAttribute('open');
+}
+
+test("hide from the review's help: the line goes on the review, on the row after a reload and in a second tab, nothing sent; turned back on in Settings, the line is back on the row", async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-hide', 'live only');
+  try {
+    const page = await context.newPage();
+    const review = await discardedReview(page, chain, `0x${'e1'.repeat(32)}`);
+    await hideFrom(review);
+    await expect(line(review)).toHaveCount(0);
+    await expect(review.locator('wa-button.efs-review-send')).toContainText('Send again');
+    expect(sendRequests(chain), 'a hide sends nothing').toHaveLength(1);
+    chain.step("Hide from the line's help: the line goes; nothing sent");
+
+    await page.reload();
+    await booted(page);
+    const row = save(page, 'not-through');
+    await expect(row).toBeVisible();
+    await expect(row.locator('wa-button.efs-save-continue')).toContainText('Send again');
+    await expect(line(row)).toHaveCount(0);
+    chain.step('Reload: the row, with no line');
+
+    const two = await context.newPage();
+    await secondTab(two, chain);
+    const row2 = save(two, 'not-through');
+    await expect(row2).toBeVisible();
+    await expect(line(row2)).toHaveCount(0);
+    chain.step('A second tab: no line either');
+
+    await turnBackOn(two);
+    await expect(words(row2)).toHaveText(LINE);
+    expect(sendRequests(chain), 'a restore sends nothing').toHaveLength(1);
+    chain.step('Settings → Data → Turn back on: the line is back on the row; nothing sent');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a review showing the line, hidden from a row in another tab, sends once on its press: a shrink never answers ADVISORY_CHANGED', async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-hide-shrink', 'live only');
+  try {
+    const one = await context.newPage();
+    const review = await discardedReview(one, chain, `0x${'e2'.repeat(32)}`);
+    const two = await context.newPage();
+    await secondTab(two, chain);
+    const row2 = save(two, 'not-through');
+    await expect(words(row2)).toHaveText(LINE);
+    await hideFrom(row2);
+    await expect(line(row2)).toHaveCount(0);
+    expect(sendRequests(chain)).toHaveLength(1);
+    chain.step("Tab 2: hide from the row's help; the row's line goes; nothing sent");
+
+    // Tab 1's review still shows the line it was given; its press hands that one back.
+    await expect(words(review)).toHaveText(LINE);
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect(reviewDialog(one)).toHaveCount(0);
+    await expect(save(one, 'confirming')).toHaveCount(2);
+    expect(sendRequests(chain), 'one send, no ADVISORY_CHANGED').toHaveLength(2);
+    expect(chain.broadcasts).toHaveLength(2);
+    chain.step('Tab 1: Send again: one send');
+  } finally {
+    await chain.finish();
+  }
+});
+
+test('a review made while hidden, turned back on in another tab: the press answers ADVISORY_CHANGED with no wallet asked, then the next press sends once', async ({
+  context,
+}) => {
+  const chain = await testChain('live-advisory-restore-changed', 'live only');
+  try {
+    const one = await context.newPage();
+    const review = await discardedReview(one, chain, `0x${'e3'.repeat(32)}`);
+    await hideFrom(review);
+    await expect(line(review)).toHaveCount(0);
+    chain.step('Tab 1: hide from the review; no line');
+
+    const two = await context.newPage();
+    await secondTab(two, chain);
+    await turnBackOn(two);
+    const before = sendRequests(chain).length;
+    expect(before).toBe(1);
+    chain.step('Tab 2: Settings → Data → Turn back on');
+
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect(review.locator('.efs-review-not-sent')).toContainText(CHANGED);
+    await expect(words(review)).toHaveText(LINE);
+    expect(sendRequests(chain), 'ADVISORY_CHANGED asks the wallet nothing').toHaveLength(before);
+    chain.step('Tab 1: Send: ADVISORY_CHANGED; the line is back; no wallet asked');
+
+    await press(review.locator('wa-button.efs-review-send'));
+    await expect(reviewDialog(one)).toHaveCount(0);
+    await expect(save(one, 'confirming')).toHaveCount(2);
+    expect(sendRequests(chain), 'the next press sends once').toHaveLength(before + 1);
+    expect(chain.broadcasts).toHaveLength(before + 1);
+    chain.step('Tab 1: Send again: one send');
   } finally {
     await chain.finish();
   }
