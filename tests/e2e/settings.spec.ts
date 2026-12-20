@@ -134,6 +134,81 @@ test('RPC endpoints: add, validate, reorder, disable; the SDK uses exactly that 
   expect(rpc.length).toBe(mark);
 });
 
+type StoredRpcs = { network?: { overrides?: Record<string, { rpcs?: Endpoint[] }> } };
+type Endpoint = { url: string; label?: string; enabled: boolean };
+
+/** The settings record as stored (the efs-client database, platform/settings/store.ts). */
+const storedSettings = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<StoredRpcs | undefined>((done, fail) => {
+        const open = indexedDB.open('efs-client', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('settings');
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const get = db.transaction('settings').objectStore('settings').get('user');
+          get.onsuccess = () => {
+            db.close();
+            done(get.result as StoredRpcs | undefined);
+          };
+          get.onerror = () => fail(get.error);
+        };
+      }),
+  );
+const storedRpcs = async (page: Page) =>
+  (await storedSettings(page))?.network?.overrides?.testnet?.rpcs?.map((e) => [e.url, e.enabled]);
+
+test('two endpoint presses with no redraw between them: both are kept (Issue 226)', async ({
+  page,
+}) => {
+  await serveConfig(page);
+  await serveDeployment(page);
+  await rpcDown(page);
+  await page.goto('./');
+  await booted(page);
+  await openSettings(page);
+  await addEndpoint(page, 'http://127.0.0.1:8545', 'My node');
+  await expect(rpcList(page).locator('li')).toHaveCount(2);
+  await expect
+    .poll(() => storedRpcs(page))
+    .toEqual([
+      ['https://rpc.example.net/', true],
+      ['http://127.0.0.1:8545/', true],
+    ]);
+
+  // Both switches pressed in one task: the second press's change comes before the first save
+  // has redrawn the list, so it is drawn from the same list as the first.
+  await page.evaluate(() => {
+    const list = document.querySelector('efs-endpoint-list');
+    const switches = [...(list?.querySelectorAll<HTMLElement>('wa-switch') ?? [])];
+    if (switches.length !== 2) throw new Error(`expected two switches, found ${switches.length}`);
+    for (const s of switches) s.click(); // press-raw: both presses in one task, which press() can't give
+  });
+  await expect(indicator(page)).toContainText('no endpoint');
+  await expect
+    .poll(() => storedRpcs(page))
+    .toEqual([
+      ['https://rpc.example.net/', false],
+      ['http://127.0.0.1:8545/', false],
+    ]);
+  const switchesOn = () =>
+    rpcList(page)
+      .locator('wa-switch')
+      .evaluateAll((all) => all.map((s) => (s as HTMLElement & { checked: boolean }).checked));
+  await expect.poll(switchesOn).toEqual([false, false]);
+
+  await page.reload();
+  await booted(page);
+  await expect(indicator(page)).toContainText('no endpoint');
+  expect(await storedRpcs(page)).toEqual([
+    ['https://rpc.example.net/', false],
+    ['http://127.0.0.1:8545/', false],
+  ]);
+  await openSettings(page);
+  await expect.poll(switchesOn).toEqual([false, false]);
+});
+
 test('a change in one tab reaches the other; a stale save is refused, not merged', async ({
   context,
 }) => {

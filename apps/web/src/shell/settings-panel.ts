@@ -7,6 +7,11 @@ import { forgetLastSeen } from '../platform/last-seen-forget.ts';
 import { createScope, type OwnerScope } from '../platform/scope.ts';
 import { CARRIERS, type Carrier, GATEWAY_LIST } from '../platform/settings/carriers.ts';
 import {
+  type EndpointEdit,
+  type EndpointListKey,
+  withEndpointEdit,
+} from '../platform/settings/endpoint-edit.ts';
+import {
   COLOR_MODES,
   type ColorMode,
   DEFAULT_SETTINGS,
@@ -127,8 +132,6 @@ const SAVE_MESSAGE: Readonly<Record<Exclude<SaveResult['status'], 'SAVED'>, Mess
   READ_ONLY: 'settings.save.readOnly',
   FAILED: 'settings.save.failed',
 };
-
-type ListKey = Exclude<keyof NetworkOverrides, 'swarmUpload' | 'plainViews' | 'lens'>;
 
 export class EfsSettingsPanel extends EfsElement {
   static override properties = {
@@ -334,20 +337,16 @@ export class EfsSettingsPanel extends EfsElement {
     return 'network' in network ? network.network.definition : undefined;
   }
 
+  /**
+   * One press on an endpoint list, applied to that list as stored when this save runs (#save's
+   * updater gets the settings the save before it left), never to the list the press was drawn from.
+   */
   #editList(
-    definition: Pick<NetworkDefinition, 'id'>,
-    key: ListKey,
-    next: readonly Endpoint[] | undefined,
+    definition: { readonly id: string } & Partial<Record<EndpointListKey, readonly Endpoint[]>>,
+    key: EndpointListKey,
+    edit: EndpointEdit,
   ) {
-    void this.#save((s) => {
-      const current: NetworkOverrides = s.network.overrides[definition.id] ?? {};
-      const { [key]: _removed, ...others } = current;
-      const updated: NetworkOverrides = next === undefined ? others : { ...others, [key]: next };
-      return {
-        ...s,
-        network: { ...s.network, overrides: { ...s.network.overrides, [definition.id]: updated } },
-      };
-    });
+    void this.#save((s) => withEndpointEdit(s, definition.id, key, definition[key] ?? [], edit));
   }
 
   /** Settings → Swarm uploads: the person's upload node for this network, or none. */
@@ -492,7 +491,7 @@ export class EfsSettingsPanel extends EfsElement {
     );
     const readOnly = this.os.settingsInfo.get().readOnly;
     const overrides = definition ? (settings.network.overrides[definition.id] ?? {}) : {};
-    const list = (key: ListKey, heading: MessageId, kind: 'rpc' | 'gateway') =>
+    const list = (key: EndpointListKey, heading: MessageId, kind: 'rpc' | 'gateway') =>
       definition
         ? html`<efs-endpoint-list
             .endpoints=${overrides[key] ?? definition[key]}
@@ -501,8 +500,8 @@ export class EfsSettingsPanel extends EfsElement {
             .customized=${overrides[key] !== undefined}
             .disabled=${readOnly}
             .translator=${this.translator}
-            @efs-endpoints-change=${(event: CustomEvent<{ endpoints?: readonly Endpoint[] }>) =>
-              this.#editList(definition, key, event.detail.endpoints)}
+            @efs-endpoints-change=${(event: CustomEvent<{ edit: EndpointEdit }>) =>
+              this.#editList(definition, key, event.detail.edit)}
           ></efs-endpoint-list>`
         : nothing;
     return html`<section class="wa-stack wa-gap-m" data-section="network">
@@ -646,8 +645,8 @@ export class EfsSettingsPanel extends EfsElement {
           .customized=${overrides[n.id]?.rpcs !== undefined}
           .disabled=${readOnly}
           .translator=${this.translator}
-          @efs-endpoints-change=${(event: CustomEvent<{ endpoints?: readonly Endpoint[] }>) =>
-            this.#editList(n, 'rpcs', event.detail.endpoints)}
+          @efs-endpoints-change=${(event: CustomEvent<{ edit: EndpointEdit }>) =>
+            this.#editList(n, 'rpcs', event.detail.edit)}
         ></efs-endpoint-list>`,
       )}
     </div>`;
