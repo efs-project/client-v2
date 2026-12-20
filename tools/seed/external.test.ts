@@ -15,6 +15,7 @@ import {
   externalReviewProblem,
   gatewayOrigins,
   readBackThrough,
+  runSeed,
   SeedStop,
 } from './engine.ts';
 
@@ -236,6 +237,27 @@ describe('IPFS gateways are https origins only', () => {
       'gateway.example',
     ])
       expect(() => gatewayOrigins([g]), g).toThrow(SeedStop);
+  });
+  // seed.ts hands --ipfs-gateway to runSeed, which checks it here (with no checkGateways: only the
+  // local dev launcher passes its own). The dev launcher takes http on loopback; the seed doesn't.
+  it('refuses http even on this computer: seed.ts --ipfs-gateway stays https only (PM 2026-12-20)', () => {
+    for (const g of [
+      'http://127.0.0.1:8080',
+      'http://localhost:8080',
+      'http://kubo.localhost:8080',
+    ])
+      expect(() => gatewayOrigins([g]), g).toThrow(/must be an https origin only/);
+  });
+  it('runSeed refuses it before anything is read, and seed.ts never gives its own check', async () => {
+    // Refused at the run's first check, before the chain is touched: no RPC or curator is needed.
+    await expect(
+      runSeed({ ipfsGateways: ['http://127.0.0.1:8080'] } as unknown as Parameters<
+        typeof runSeed
+      >[0]),
+    ).rejects.toThrow(/must be an https origin only/);
+    const cli = readFileSync(new URL('./seed.ts', import.meta.url), 'utf8');
+    expect(cli).toMatch(/ipfsGateways: values\['ipfs-gateway'\]/);
+    expect(cli).not.toMatch(/checkGateways/);
   });
 });
 

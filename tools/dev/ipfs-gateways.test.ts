@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { checkEndpoint, readConfig } from '../../apps/web/src/platform/settings/model.ts';
 import { parseSeed, rawCidOf, type Seed } from '../seed/content.ts';
 import { SeedStop } from '../seed/engine.ts';
 import {
   chooseExternals,
+  devGatewayOrigins,
   IPFS_GATEWAY_ENV,
   ipfsGatewayConfig,
   ipfsGatewaysFrom,
@@ -65,14 +67,108 @@ describe('--ipfs-gateway (the local demo)', () => {
     expect(ipfsGatewaysFrom(['start'], {})).toEqual([]);
   });
 
-  it('refuses anything but an https origin, and a flag with no value', () => {
-    expect(() => ipfsGatewaysFrom(['--ipfs-gateway', 'http://a.example'], {})).toThrow(
-      /must be an https origin only/,
+  it('takes http on this computer (a local Kubo), as the client does, and puts it in the config', () => {
+    const local = ipfsGatewaysFrom(
+      ['--ipfs-gateway', 'http://127.0.0.1:8080', '--ipfs-gateway=http://localhost:8080/'],
+      { [IPFS_GATEWAY_ENV]: 'http://kubo.localhost:8080' },
+    );
+    expect(local).toEqual([
+      'http://127.0.0.1:8080',
+      'http://localhost:8080',
+      'http://kubo.localhost:8080',
+    ]);
+    // The dev network as dev.ts devConfig writes it (dev.ts runs its command on import, so its
+    // fields are copied here; the gateways come from the same ipfsGatewayConfig), read by the
+    // client's own config loader (efs-config/1): every gateway kept, none dropped with an issue.
+    const read = readConfig({
+      schema: 'efs-config/1',
+      defaultNetwork: 'dev',
+      networks: [
+        {
+          id: 'dev',
+          label: 'Local dev chain 31337',
+          chainId: 31337,
+          core: `0x${'ab'.repeat(20)}`,
+          deployment: 'deployments/dev.json',
+          release: 'deployments/dev-release.json',
+          rpcs: [{ url: 'http://127.0.0.1:8545', label: 'Local anvil' }],
+          testnet: true,
+          ...ipfsGatewayConfig(local),
+        },
+      ],
+    });
+    if (read.status !== 'OK') throw new Error(read.status);
+    expect(read.issues).toEqual([]);
+    expect(read.config.networks[0]?.ipfsGateways.map((g) => g.url)).toEqual([
+      'http://127.0.0.1:8080/',
+      'http://localhost:8080/',
+      'http://kubo.localhost:8080/',
+    ]);
+  });
+
+  it('refuses http on another computer, IPv6 [::1] (as the client does), a path, and a flag with no value', () => {
+    for (const g of ['http://a.example', 'http://192.168.1.2:8080'])
+      expect(() => ipfsGatewaysFrom(['--ipfs-gateway', g], {}), g).toThrow(
+        /is http on another computer: http is taken only on this computer \(localhost, 127\.0\.0\.1 or a name ending in \.localhost\); elsewhere, give an https origin\./,
+      );
+    expect(() => ipfsGatewaysFrom(['--ipfs-gateway', 'http://[::1]:8080'], {})).toThrow(
+      /"http:\/\/\[::1\]:8080" is an IPv6 address, which the page's CSP can't name: use http:\/\/127\.0\.0\.1:8080/,
     );
     expect(() => ipfsGatewaysFrom(['--ipfs-gateway', 'https://a.example/ipfs'], {})).toThrow(
       /no path/,
     );
-    expect(() => ipfsGatewaysFrom(['--ipfs-gateway'], {})).toThrow(/needs an https URL/);
+    expect(() => ipfsGatewaysFrom(['--ipfs-gateway', 'http://127.0.0.1:8080/ipfs'], {})).toThrow(
+      /no path/,
+    );
+    expect(() => ipfsGatewaysFrom(['--ipfs-gateway', 'ftp://a.example'], {})).toThrow(
+      /must be an https origin, or http on this computer \(loopback\)/,
+    );
+    expect(() => ipfsGatewaysFrom(['--ipfs-gateway'], {})).toThrow(
+      /needs an https origin, or http on this computer \(loopback\)/,
+    );
+  });
+
+  it('never repeats a user name or password it refuses', () => {
+    for (const g of ['https://u:secret@a.example', 'http://u:secret@127.0.0.1:8080']) {
+      let message = '';
+      try {
+        ipfsGatewaysFrom(['--ipfs-gateway', g], {});
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message, g).toMatch(/carries a user name or password/);
+      expect(message, g).not.toMatch(/secret/);
+    }
+  });
+
+  // One rule, the client's: devGatewayOrigins calls settings/model.ts checkEndpoint, and this
+  // holds it to the client on the same vectors (accepted exactly when the client accepts).
+  it("accepts exactly the gateways the client's Settings accepts", () => {
+    for (const g of [
+      'http://127.0.0.1:8080',
+      'http://localhost:8080',
+      'http://foo.localhost:8080',
+      'http://[::1]:8080',
+      'http://192.168.1.2:8080',
+      'http://example.com',
+      'https://example.com',
+      'https://user:pass@example.com',
+      'http://user:pass@127.0.0.1:8080',
+      'ftp://example.com',
+    ]) {
+      const client = checkEndpoint(g, 'gateway').status === 'VALID';
+      let dev = true;
+      try {
+        devGatewayOrigins([g]);
+      } catch {
+        dev = false;
+      }
+      expect(dev, g).toBe(client);
+    }
+    expect(devGatewayOrigins(['http://127.0.0.1:8080/', 'https://example.com'])).toEqual([
+      'http://127.0.0.1:8080',
+      'https://example.com',
+    ]);
   });
 
   it('lists exactly the given gateways in the config, or leaves the config as it was', () => {

@@ -12,10 +12,12 @@
 //   pnpm dev:stop      stop this worktree's instance
 //   pnpm dev:reset     stop it and forget its state (the next start is a fresh chain anyway)
 //
-//   --ipfs-gateway <https origin> (repeatable; or EFS_DEV_IPFS_GATEWAYS): the dev network's IPFS
-//   gateways in the generated config, replacing the client's defaults, and where the Humanode
-//   gallery's IPFS pictures are read back before they are seeded. None: the config is as before,
-//   and those pictures are skipped, saying so (ipfs-gateways.ts). dev:status shows the list.
+//   --ipfs-gateway <origin> (repeatable; or EFS_DEV_IPFS_GATEWAYS): an https origin, or http on
+//   this computer (loopback), e.g. a local Kubo's http://127.0.0.1:8080. The dev network's IPFS
+//   gateways in the generated config, replacing the client's defaults (nothing to add in
+//   Settings), and where the Humanode gallery's IPFS pictures are read back before they are
+//   seeded. None: the config is as before, and those pictures are skipped, saying so
+//   (ipfs-gateways.ts). dev:status shows the list.
 //   --library-cleanup (with --humanode): the library cleanup's new versions of the cards and
 //   guides, seeded over the library (tools/seed/content/humanode-library-cleanup/), then its two
 //   front pages renamed README.md to wiki.md (tools/seed/content/humanode-library-wiki/).
