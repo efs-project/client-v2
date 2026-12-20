@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  declaredLocatorProblem,
   inspectSeedDoc,
   ipfsCidOf,
   parseSeed,
@@ -424,7 +425,7 @@ describe('a verified load refuses what is not exactly the blob', () => {
       source: { repo: REPO, commit, path: 'media/pic.png' },
     });
     expect(refused(at('0123456789abcdef0123456789abcdef01234567'))).toThrow(
-      /commit 0123456789abcdef0123456789abcdef01234567 is not in .*: fetch it there yourself \(the seed never fetches\)/,
+      /commit 0123456789abcdef0123456789abcdef01234567 is not in this checkout: .* Fetch it there yourself, then run again/,
     );
     expect(refused(at(fx.tree))).toThrow(new RegExp(`${fx.tree} is a tree in .*, not a commit`));
     expect(refused(path('media/pic.png'), reader({}))).toThrow(
@@ -760,5 +761,256 @@ describe('pnpm seed:network --source-repo (the command, in this process; nothing
     expect(r.out).toContain('was measured on other content');
     expect(r.out).not.toContain('no local checkout');
     expect(r.fetched).toEqual([]);
+  });
+});
+
+describe('the git the seed runs', () => {
+  it('knows --no-lazy-fetch (git 2.44 or later): without it every sourced read is refused', () => {
+    const version = git(fx.dir, ['version']);
+    expect(() => git(fx.dir, ['--no-lazy-fetch', 'version']), version).not.toThrow();
+  });
+});
+
+describe('a partial clone: the read never fetches (PM repro, 2026-12-20)', () => {
+  /**
+   * git asked about an object a partial clone lacks fetches it from the clone's promisor remote,
+   * unless lazy fetching is off. Each case: the object is missing before the load, the load is
+   * refused, and the object is STILL missing after it (checked with lazy fetching off).
+   */
+  interface Partial {
+    readonly bare: string;
+    readonly blobless: string;
+    readonly treeless: string;
+    /** A commit pushed to the remote after the clones: neither clone has it. */
+    readonly later: string;
+  }
+  let pc: Partial | undefined;
+  let why = '';
+  const noLazy = { ...env, GIT_NO_LAZY_FETCH: '1' };
+  /** Whether `dir` holds `oid`, asked with lazy fetching off (so asking never fetches it). */
+  const holds = (dir: string, oid: string) => {
+    try {
+      execFileSync('git', ['--no-lazy-fetch', 'cat-file', '-e', oid], {
+        cwd: dir,
+        env: noLazy,
+        stdio: 'ignore',
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  beforeAll(() => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'efs-seed-partial-')));
+    const bare = join(base, 'remote.git');
+    try {
+      git(base, ['clone', '-q', '--bare', `file://${fx.dir}`, bare]);
+      git(bare, ['config', 'uploadpack.allowFilter', 'true']);
+      git(bare, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+      const blobless = join(base, 'blobless');
+      const treeless = join(base, 'treeless');
+      git(base, ['clone', '-q', '--filter=blob:none', '--no-checkout', `file://${bare}`, blobless]);
+      git(base, ['clone', '-q', '--filter=tree:0', '--no-checkout', `file://${bare}`, treeless]);
+      // A later commit on the remote, with a blob of its own: pushed after both clones.
+      const blob = git(bare, ['hash-object', '-w', '--stdin'], PNG_V3);
+      const tree = git(bare, ['mktree'], Buffer.from(`100644 blob ${blob}\tlater.png\n`));
+      const later = git(bare, ['commit-tree', tree, '-p', fx.c2, '-m', 'later']);
+      git(bare, ['update-ref', 'refs/heads/main', later]);
+      pc = { bare, blobless, treeless, later };
+    } catch (e) {
+      why = `this git can't make a partial clone over file:// (${(e as Error).message.split('\n')[0]})`;
+    }
+  });
+  const ready = (ctx: { skip: (note?: string) => void }): Partial => {
+    if (!pc) ctx.skip(why);
+    return pc as Partial;
+  };
+  const refusal =
+    /is not in this checkout: .*a partial clone holds only some objects, and the seed never fetches.*Fetch it there yourself, then run again/;
+
+  it('a blobless clone: a blob it lacks is refused, and still missing after', (ctx) => {
+    const p = ready(ctx);
+    const oid = git(fx.dir, ['rev-parse', `${fx.c1}:media/pic.png`]);
+    expect(holds(p.blobless, oid)).toBe(false);
+    expect(holds(p.blobless, fx.c1)).toBe(true);
+    expect(() =>
+      load([sourced('pic', 'media/pic.png', PNG_V1)], reader({ [REPO]: p.blobless })),
+    ).toThrow(refusal);
+    expect(holds(p.blobless, oid)).toBe(false);
+  });
+
+  it('a commit the remote has and the clone lacks is refused, and still missing after', (ctx) => {
+    const p = ready(ctx);
+    expect(holds(p.bare, p.later)).toBe(true);
+    expect(holds(p.blobless, p.later)).toBe(false);
+    const step = sourced('later', 'later.png', PNG_V3, {
+      source: { repo: REPO, commit: p.later, path: 'later.png' },
+    });
+    expect(() => load([step], reader({ [REPO]: p.blobless }))).toThrow(refusal);
+    expect(holds(p.blobless, p.later)).toBe(false);
+  });
+
+  it('a treeless clone: a tree it lacks is refused, and still missing after', (ctx) => {
+    const p = ready(ctx);
+    expect(holds(p.treeless, fx.c1)).toBe(true);
+    expect(holds(p.treeless, fx.tree)).toBe(false);
+    expect(() =>
+      load([sourced('pic', 'media/pic.png', PNG_V1)], reader({ [REPO]: p.treeless })),
+    ).toThrow(refusal);
+    expect(holds(p.treeless, fx.tree)).toBe(false);
+  });
+});
+
+describe('a malformed sourced step is refused before its blob is read', () => {
+  it('checks in, name, mediaType, the declared shapes and the source first', () => {
+    const reads: string[] = [];
+    const spy: SourceReader = (s) => {
+      reads.push(s.path);
+      return reader()(s);
+    };
+    const good = sourced('big', 'big.pdf', BIG_PDF);
+    for (const over of [
+      { in: 'nope' },
+      { in: undefined },
+      { name: '' },
+      { name: undefined },
+      { mediaType: 'video/mp4' },
+      { length: -1 },
+      { sha256: 'abc' },
+      { locator: 'https://example.invalid/big.pdf' },
+      { locator: root(PNG_V1) },
+      { source: { repo: REPO, commit: 'HEAD', path: 'big.pdf' } },
+      { source: { repo: REPO, commit: fx.c1, path: '../big.pdf' } },
+    ])
+      expect(() => load([{ ...good, ...over }], spy), JSON.stringify(over)).toThrow(/^seed: /);
+    expect(reads).toEqual([]);
+    // The same step, well formed, is read once.
+    expect(load([good], spy).external.get('big')?.length).toBe(BIG_PDF.length);
+    expect(reads).toEqual(['big.pdf']);
+  });
+});
+
+describe('a path matches only the exact bytes git stores (Codex, 2026-12-20)', () => {
+  const FOUR = new TextEncoder().encode('four');
+  let one: { odd: string; real: string; both: string };
+  beforeAll(() => {
+    const blob = (b: Uint8Array) => git(fx.dir, ['hash-object', '-w', '--stdin'], b);
+    const four = blob(FOUR);
+    const png = blob(PNG_V1);
+    // mktree -z takes each name as raw bytes: 0xFF alone is not UTF-8.
+    const tree = (...rows: [string, Buffer][]) =>
+      git(
+        fx.dir,
+        ['mktree', '-z'],
+        Buffer.concat(
+          rows.flatMap(([oid, name]) => [
+            Buffer.from(`100644 blob ${oid}\t`),
+            name,
+            Buffer.from([0]),
+          ]),
+        ),
+      );
+    const commit = (t: string) => git(fx.dir, ['commit-tree', t, '-m', 'names']);
+    one = {
+      odd: commit(tree([four, Buffer.from([0xff])])),
+      real: commit(tree([four, Buffer.from('\uFFFD', 'utf8')])),
+      both: commit(tree([four, Buffer.from([0xff])], [png, Buffer.from('ok.png')])),
+    };
+  });
+  const at = (commit: string, path: string, bytes: Uint8Array, mediaType = 'text/markdown') =>
+    sourced('n', path, bytes, { mediaType, source: { repo: REPO, commit, path } });
+
+  it('a name that is the raw byte 0xFF is not U+FFFD: refused as absent', () => {
+    expect(() => load([at(one.odd, '\uFFFD', FOUR)])).toThrow(/commit [0-9a-f]{40} has no \uFFFD/);
+  });
+
+  it('a real file named U+FFFD (EF BF BD) is found', () => {
+    expect(load([at(one.real, '\uFFFD', FOUR)]).external.get('n')).toEqual(FOUR);
+  });
+
+  it('a plainly absent name is refused', () => {
+    expect(() => load([at(one.odd, 'nope.md', FOUR)])).toThrow(/has no nope\.md/);
+  });
+
+  it('a valid sibling beside a name that is not UTF-8 is found', () => {
+    expect(load([at(one.both, 'ok.png', PNG_V1, 'image/png')]).external.get('n')).toEqual(PNG_V1);
+  });
+
+  it('a lone surrogate in a pack path is refused at parse, before any repo is read', () => {
+    for (const path of ['a\uD800.md', 'docs/\uDC00', '\uD83D'])
+      expect(() =>
+        inspectSeedDoc(
+          doc([
+            sourced('n', 'docs/page.md', PAGE, { source: { repo: REPO, commit: fx.c1, path } }),
+          ]),
+          noFiles,
+        ),
+      ).toThrow(/source\.path: a path with an unpaired surrogate/);
+    // A paired one (an emoji) is ordinary text.
+    expect(() =>
+      inspectSeedDoc(
+        doc([
+          sourced('n', 'docs/page.md', PAGE, {
+            source: { repo: REPO, commit: fx.c1, path: 'docs/\uD83D\uDE00.md' },
+          }),
+        ]),
+        noFiles,
+      ),
+    ).not.toThrow();
+  });
+});
+
+describe("a large file's declared root must be one a root can be (Codex, 2026-12-20)", () => {
+  const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+  /** Multibase "b": lower-case base32, unpadded, as the CID spec writes it. */
+  const cidOf = (bytes: number[]) => {
+    let out = 'b';
+    let bits = 0;
+    let value = 0;
+    for (const byte of bytes) {
+      value = ((value << 8) | byte) & 0xffff;
+      bits += 8;
+      while (bits >= 5) {
+        out += B32[(value >>> (bits - 5)) & 31];
+        bits -= 5;
+      }
+    }
+    if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+    return out;
+  };
+  const digest = [...createHash('sha256').update('x').digest()];
+  const big = 1024 * 1024 + 1;
+  const SHA = sha(new Uint8Array([1]));
+  const problem = (cid: string) => declaredLocatorProblem(`ipfs://${cid}`, big, SHA);
+  const real = ipfsCidOf(BIG_PDF);
+
+  it('takes a real dag-pb root, and the encoder here gives the same text', () => {
+    expect(real).toHaveLength(59);
+    expect(problem(real)).toBeUndefined();
+    expect(cidOf([0x01, 0x70, 0x12, 0x20, ...digest])).toMatch(/^bafybei[a-z2-7]{52}$/);
+    expect(problem(cidOf([0x01, 0x70, 0x12, 0x20, ...digest]))).toBeUndefined();
+  });
+
+  it('refuses a root that cannot exist', () => {
+    const cases: Record<string, string> = {
+      'too short (bafybeia)': 'bafybeia',
+      'a hash length of 33': cidOf([0x01, 0x70, 0x12, 0x21, ...digest, 0]),
+      'a digest one byte long': cidOf([0x01, 0x70, 0x12, 0x20, ...digest, 7]),
+      'a digest one byte short': cidOf([0x01, 0x70, 0x12, 0x20, ...digest.slice(1)]),
+      'stray padding bits': real.slice(0, -1) + B32[B32.indexOf(real.slice(-1)) | 1],
+      'another codec (dag-cbor)': cidOf([0x01, 0x71, 0x12, 0x20, ...digest]),
+      'another hash (sha2-512)': cidOf([0x01, 0x70, 0x13, 0x40, ...digest, ...digest]),
+      'upper case': real.toUpperCase(),
+      'one upper-case letter':
+        real.slice(0, 20) + real.slice(20, 21).toUpperCase() + real.slice(21),
+    };
+    for (const [what, cid] of Object.entries(cases)) expect(problem(cid), what).toBeDefined();
+  });
+
+  it('refuses it at inspection, so an impossible root is never even unverified', () => {
+    const step = sourced('big', 'big.pdf', BIG_PDF, { locator: 'ipfs://bafybeia' });
+    expect(() => inspectSeedDoc(doc([step]), noFiles)).toThrow(
+      /not a UnixFS root this seed's recipe/,
+    );
   });
 });

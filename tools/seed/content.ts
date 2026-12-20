@@ -282,6 +282,26 @@ function base32(bytes: Uint8Array): string {
 const RAW = 0x55;
 const DAG_PB = 0x70;
 
+/** RFC 4648 base32 decoded, or undefined unless `text` is its canonical lower-case unpadded form. */
+function base32Canonical(text: string): Uint8Array | undefined {
+  const out: number[] = [];
+  let bits = 0;
+  let value = 0;
+  for (const ch of text) {
+    const v = BASE32.indexOf(ch);
+    if (v < 0) return undefined;
+    value = ((value << 5) | v) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  const bytes = new Uint8Array(out);
+  // Re-encoded, it must be the same text: no stray padding bits, no extra character.
+  return base32(bytes) === text ? bytes : undefined;
+}
+
 /** A CIDv1's bytes: version 1, the codec, multihash sha2-256 (0x12) of 32 bytes (0x20), the digest. */
 const cidBytes = (codec: number, sha256: Uint8Array): Uint8Array =>
   new Uint8Array([0x01, codec, 0x12, 0x20, ...sha256]);
@@ -450,9 +470,24 @@ export function declaredLocatorProblem(
       ? undefined
       : `a file of one chunk (${length} bytes, at most ${chunkSize}) is one raw block by this seed's recipe (${id}): its CID is ${want}, from the declared sha256`;
   }
-  return cid.startsWith('bafybei')
-    ? undefined
-    : `a raw single-block CID for ${length} bytes, more than one ${chunkSize}-byte chunk: by this seed's recipe (${id}) the CID is a UnixFS root (bafybei…)`;
+  if (!cid.startsWith('bafybei'))
+    return `a raw single-block CID for ${length} bytes, more than one ${chunkSize}-byte chunk: by this seed's recipe (${id}) the CID is a UnixFS root (bafybei…)`;
+  // The one form a root can take (Codex, 2026-12-20): canonical base32 of a CIDv1, dag-pb (0x70),
+  // sha2-256 (0x12) of 32 bytes (0x20): 36 bytes, 59 characters with the "b". Which root it is
+  // only the bytes say (externalProblem), so it stays unverified until they are read; the proof
+  // before any send recomputes it.
+  const bytes = base32Canonical(cid.slice(1));
+  if (
+    cid.length !== 59 ||
+    !bytes ||
+    bytes.length !== 36 ||
+    bytes[0] !== 0x01 ||
+    bytes[1] !== DAG_PB ||
+    bytes[2] !== 0x12 ||
+    bytes[3] !== 0x20
+  )
+    return `not a UnixFS root this seed's recipe (${id}) can give: a root is a CIDv1, dag-pb, sha2-256 of 32 bytes, in canonical lower-case base32 (59 characters, bafybei…)`;
+  return undefined;
 }
 
 /** Where a `source` step's bytes are: one blob in a git repo at one commit (never HEAD). */
@@ -479,6 +514,8 @@ export function sourcePathProblem(path: string): string | undefined {
   if (path.length === 0) return 'an empty path';
   if (path.includes('\\')) return 'a path with a backslash (use / between folders)';
   if (/\p{Cc}/u.test(path)) return 'a path with a control character';
+  // A lone surrogate has no UTF-8 form: it could only be matched by a name git doesn't hold.
+  if (!path.isWellFormed()) return 'a path with an unpaired surrogate (not Unicode text)';
   if (path.startsWith('/')) return 'an absolute path (it is relative to the repo)';
   for (const part of path.split('/')) {
     if (part === '') return 'a path with an empty segment (// or a trailing /)';
@@ -1050,6 +1087,10 @@ function parsePack(
     where: string,
     mediaType: string,
   ): Step => {
+    // Every cheap declared thing first (the caller checked mediaType): a malformed step never
+    // costs a read of its blob, which may be tens of MB.
+    const folder = need(s.in, `${where}.in`, ['folder', 'path', 'root']);
+    const name = str(s.name, `${where}.name`);
     const source = sourceRef(s.source, `${where}.source`);
     const at = `${where} (${sourceText(source)})`;
     const sha256 =
@@ -1063,13 +1104,15 @@ function parsePack(
     const locator = str(s.locator, `${where}.locator`);
     const shape = declaredLocatorProblem(locator, length, sha256);
     if (shape) fail(at, shape);
+    // Read last, once everything above holds.
     if ('declared' in mode) unverified.push(id);
     else {
       let bytes: Uint8Array;
       try {
         bytes = mode.prove(source);
       } catch (e) {
-        return fail(at, e instanceof Error ? e.message : String(e));
+        // A refused read is always before any send: the seed loads its pack first.
+        return fail(at, `${e instanceof Error ? e.message : String(e)}. Nothing was sent.`);
       }
       const bad = sourcedBytesProblem({ mediaType, locator, sha256, length }, bytes);
       if (bad) fail(at, bad);
@@ -1081,8 +1124,8 @@ function parsePack(
       id,
       by,
       do: 'external',
-      in: need(s.in, `${where}.in`, ['folder', 'path', 'root']),
-      name: str(s.name, `${where}.name`),
+      in: folder,
+      name,
       mediaType,
       source,
       locator,
