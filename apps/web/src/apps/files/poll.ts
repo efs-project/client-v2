@@ -106,6 +106,7 @@ import {
   voterFor,
   voterOffer,
 } from './poll-model.ts';
+import { deploymentKey, type Pressed, planStands, pressedOn, pressStands } from './poll-press.ts';
 import { walletOnCountChain } from './poll-switch.ts';
 import { effectLine, type TallyChoice, tallyOf, tieLine } from './poll-tally.ts';
 import { choiceTells } from './poll-tell.ts';
@@ -490,9 +491,19 @@ export class EfsFilesPoll extends EfsElement {
       this.#setAction({ phase: 'idle' });
       this.#confirmed = undefined;
     } else if (outcomeGoes(this.#action.get().phase, wasVoter, voter)) {
-      // Another account: what was said to the one before isn't said to it.
+      // Another account: what was said to the one before isn't said to it. A vote it had in hand
+      // (planned, reviewed, switching) ends here, and this change says so: the plan's late answer
+      // writes nothing (#plan). The same line said already stays, true for the new account too.
       this.#confirmed = undefined;
-      this.#setAction({ phase: 'idle' });
+      const action = this.#action.get();
+      const inHand =
+        action.phase === 'planning' || action.phase === 'review' || action.phase === 'switching';
+      const said = action.phase === 'said' && action.message === 'files.poll.walletChanged';
+      this.#setAction(
+        inHand || said
+          ? { phase: 'said', message: 'files.poll.walletChanged', variant: 'warning' }
+          : { phase: 'idle' },
+      );
     }
     // Another poll or Lens: its last winner is not this read's to keep (keepsLastWinner). It is
     // forgotten without telling the consumer, so the next read replaces it with no flash between.
@@ -768,11 +779,19 @@ export class EfsFilesPoll extends EfsElement {
       !sameBallot(ballotOf(previous.poll), ballotOf(view.poll))
     ) {
       // Another ballot (a new revision at this file, another poll id, count chain or counter):
-      // nothing reviewed, confirmed or said for the one before carries over to it.
+      // nothing reviewed, confirmed or said for the one before carries over to it. A vote in hand
+      // for the one before (planned, reviewed, switching, or its last check before the wallet) ends
+      // here, and this change says so (Issue 206): the person presses again on the new ballot.
+      const phase = this.#action.get().phase;
+      const inHand = phase === 'planning' || phase === 'review' || phase === 'switching';
       this.#sending?.abort();
       this.#sending = undefined;
       this.#confirmed = undefined;
-      this.#setAction({ phase: 'idle' });
+      this.#setAction(
+        inHand
+          ? { phase: 'said', message: 'files.poll.pressAgain', variant: 'warning' }
+          : { phase: 'idle' },
+      );
     }
     // Only a setting poll keeps its winner (a plain poll decides nothing): it says a failure. It
     // keeps it only for the same ballot as the one shown (nextOutcome).
@@ -813,18 +832,57 @@ export class EfsFilesPoll extends EfsElement {
     this.onOutcome?.(next, mine);
   }
 
-  /** Plans a vote for `choice`, or taking the vote back: the review, or why not. */
-  async #plan(
-    poll: OpenedPoll,
-    choice: number | 'retract',
-    trigger?: EventTarget | null,
-  ): Promise<void> {
+  /**
+   * Plans a vote for the pressed choice, or taking the vote back: the review, or why not. Every
+   * press on the ballot still shown reaches the review, visible progress, or a reason said beside
+   * the controls (Issue 206); nothing is kept to run later. The press is judged against what its
+   * button was drawn for (`pressed`), never the poll object: a same-ballot read landing between the
+   * draw and the press carries through to the poll shown now (pressStands).
+   */
+  async #plan(pressed: Pressed, trigger?: EventTarget | null): Promise<void> {
     const counted = this.counts !== undefined;
     const locked = this.#isLocked();
     const acting = this.#acting();
-    if (!counted || locked || acting) return;
+    // A vote already planned, reviewed, switching or sending (its line, its dialog or the wallet
+    // shows it), or one locked (its own line, with Check again; the buttons drawn disabled): left
+    // as it is, never cleared to say why a second press stopped.
+    if (acting || locked) return;
     const current = this.#view.get();
-    if (current.phase !== 'shown' || current.poll !== poll) return;
+    // No poll shown any more: its own line says why (reading, unavailable); no button stays.
+    if (current.phase !== 'shown') return;
+    const say = (message: MessageId, values?: Readonly<Record<string, string>>) =>
+      this.#setAction({
+        phase: 'said',
+        message,
+        ...(values ? { values } : {}),
+        variant: 'warning',
+      });
+    const subject = this.file?.subject;
+    const efs = this.efs;
+    // The page itself can't vote from here (no place counts, no SDK, no poll file): said, never
+    // the wallet dialog.
+    if (!counted || !efs || !subject) {
+      say('files.poll.planUnknown');
+      return;
+    }
+    // No wallet connected at all: the one connect path. It never resumes this press by itself.
+    if (!this.host.saving.wallet.get()) {
+      this.host.saving.requestWallet();
+      return;
+    }
+    const elsewhere = this.#shownElsewhere();
+    // Counted elsewhere: planned for the connected account on whatever chain the wallet is on now
+    // (the send switches it); here, only for the account that can save.
+    const from = elsewhere
+      ? this.host.saving.wallet.get()?.account
+      : this.host.saving.callWallet()?.account;
+    if (!from) {
+      // Connected, but not where this poll can be voted on from here (another network).
+      const network = this.#filesNetworkLabel();
+      if (network !== undefined) say('files.poll.wrongNetwork', { network });
+      else say('files.poll.pressAgain');
+      return;
+    }
     // What is shown is kept from a read that failed, or its counts couldn't be read: no vote is
     // planned from it. The person refreshes first.
     if (
@@ -836,23 +894,28 @@ export class EfsFilesPoll extends EfsElement {
         countsKnown: countsKnown(current.result),
       })
     ) {
-      this.#setAction({ phase: 'said', message: 'files.poll.refreshToVote', variant: 'warning' });
+      say('files.poll.refreshToVote');
       return;
     }
-    if (!voterFor(current.result, this.#voter())) return;
+    const stands = pressStands(pressed, {
+      view: current,
+      voter: this.#voter(),
+      deployment: deploymentKey(efs.deployment),
+    });
+    if (stands !== 'carry' || from.toLowerCase() !== pressed.voter) {
+      say(
+        stands === 'refresh'
+          ? 'files.poll.refreshToVote'
+          : stands === 'not-eligible'
+            ? 'files.poll.notEligibleNow'
+            : 'files.poll.pressAgain',
+      );
+      return;
+    }
+    // The poll shown now: the one drawn, or a read of the same ballot that replaced it.
+    const poll = current.poll;
+    const choice = pressed.choice;
     this.#trigger = trigger instanceof HTMLElement ? trigger : undefined;
-    const elsewhere = this.#shownElsewhere();
-    const subject = this.file?.subject;
-    // Counted elsewhere: planned for the connected account on whatever chain the wallet is on now
-    // (the send switches it); here, only for the account that can save.
-    const from = elsewhere
-      ? this.host.saving.wallet.get()?.account
-      : this.host.saving.callWallet()?.account;
-    const efs = this.efs;
-    if (!from || !efs || !subject) {
-      this.host.saving.requestWallet();
-      return;
-    }
     // A re-read in flight never lands under the review: dropped, and done again if this ends unsent.
     if (this.#soft) {
       this.#soft.abort();
@@ -871,14 +934,28 @@ export class EfsFilesPoll extends EfsElement {
         choice === 'retract'
           ? await this.#mod.planRetract(efs, { account, poll }, o)
           : await this.#mod.planVote(efs, { account, poll, choice }, o);
-      // Planned for a poll no longer shown (another folder opened meanwhile): no review for it.
+      // Planned for a poll no longer shown (another folder opened meanwhile), or for an action this
+      // panel has ended since (another account, another ballot: that change said why): no review,
+      // and nothing written over what is shown now.
       if (!this.#still(subject) || this.#action.get() !== planning) return;
       if (this.#voter() !== from.toLowerCase()) {
+        say('files.poll.walletChanged');
+        return;
+      }
+      // A claim on a vote here landed while planning (another tab's): no review under it. Its own
+      // line says so, with Check again.
+      if (this.#isLocked()) {
         this.#setAction({ phase: 'idle' });
         return;
       }
       switch (r.status) {
         case 'PLANNED': {
+          // The plan's "before" must be the vote the press was drawn with: a review of a change from
+          // another vote (made meanwhile in another tab) is never offered for this press.
+          if (!planStands(pressed, r.review.previous)) {
+            say('files.poll.pressAgain');
+            return;
+          }
           // The review opens only for the ballot still shown, as the plan read it.
           const ballot = ballotOf(poll);
           const gate = poll.gate.label;
@@ -1445,9 +1522,16 @@ export class EfsFilesPoll extends EfsElement {
     const notDeployed = result.status !== 'PRESENT' && poll.counter?.codehash === null;
     const myChoice = mine?.vote.voted ? mine.vote.choice : undefined;
     const subject = this.file?.subject ?? '';
+    // What a Vote or Take-back button is drawn for, kept by its handler (#plan, pressStands).
+    const voter = this.#voter();
+    const deployment = deploymentKey(this.efs?.deployment);
+    const pressOf = (choice: number | 'retract'): Pressed | undefined =>
+      voter && mine
+        ? pressedOn({ poll, choice, deployment, voter, previous: myChoice ?? null })
+        : undefined;
     const choices =
       result.status === 'PRESENT'
-        ? this.#choices(poll, result, subject, myChoice, canVote, busy, copy, t)
+        ? this.#choices(poll, result, subject, myChoice, canVote, busy, copy, t, pressOf)
         : notDeployed
           ? html`<p class="efs-quiet efs-poll-not-deployed">
               ${
@@ -1509,7 +1593,7 @@ export class EfsFilesPoll extends EfsElement {
       ${this.#status(t, result)}
       <div class="wa-stack wa-gap-s efs-poll-body">
         ${choices}
-        ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere)}
+        ${notDeployed ? nothing : this.#you(poll, result, copy, busy, t, elsewhere, pressOf)}
       </div>
       ${this.#about(poll, t, mark, copy, counted, action.phase === 'said' ? action.txHash : undefined)}
       ${action.phase === 'review' ? this.#review(action.planned, copy, t) : nothing}
@@ -1530,6 +1614,7 @@ export class EfsFilesPoll extends EfsElement {
     busy: boolean,
     copy: ReturnType<typeof gateCopy>,
     t: Translator['t'],
+    pressOf: (choice: number) => Pressed | undefined,
   ) {
     const before = this.#drawn?.subject === subject ? this.#drawn.counts : undefined;
     // A look poll with no votes applies nothing: no choice is marked as leading.
@@ -1554,11 +1639,15 @@ export class EfsFilesPoll extends EfsElement {
           : { linkOf: (target: string) => this.#revisionLink(target) }),
         ...(canVote
           ? {
-              action: (c: TallyChoice) => html`<wa-button
+              action: (c: TallyChoice) => {
+                const pressed = pressOf(c.index);
+                return html`<wa-button
                 size="s"
                 class="efs-poll-vote"
                 ?disabled=${busy}
-                @click=${(event: Event) => void this.#plan(poll, c.index, event.currentTarget)}
+                @click=${(event: Event) => {
+                  if (pressed) void this.#plan(pressed, event.currentTarget);
+                }}
                 >${t(myChoice === undefined ? 'files.poll.vote' : 'files.poll.change')}<span
                   class="wa-visually-hidden"
                   >${tRich(
@@ -1568,7 +1657,8 @@ export class EfsFilesPoll extends EfsElement {
                     { label: (shown) => toldLabel(shown, c.tell, t) },
                   )}</span
                 >${this.#mark(copy, t, 'efs-poll-mark-button')}</wa-button
-              >`,
+              >`;
+              },
             }
           : {}),
       },
@@ -1722,6 +1812,7 @@ export class EfsFilesPoll extends EfsElement {
     busy: boolean,
     t: Translator['t'],
     elsewhere: Elsewhere | undefined,
+    pressOf: (choice: 'retract') => Pressed | undefined,
   ) {
     const a = this.host.saving.availability.get();
     if (a.status === 'SHARED_GATEWAY' || a.status === 'NO_SESSION')
@@ -1742,6 +1833,7 @@ export class EfsFilesPoll extends EfsElement {
     const mine = voterFor(result, this.#voter());
     if (!mine) return nothing;
     const { vote, eligibility } = mine;
+    const retract = vote.voted ? pressOf('retract') : undefined;
     const offer = voterOffer(poll.gate, eligibility);
     const app = offer.verify ? this.#mod?.biomapperChain(poll.poll.count.chainId)?.app : undefined;
     const recheck = this.#recheck.get();
@@ -1796,14 +1888,14 @@ export class EfsFilesPoll extends EfsElement {
               : nothing
       }
       ${
-        vote.voted
+        vote.voted && retract
           ? html`<div class="wa-cluster wa-gap-xs efs-trusted efs-poll-retract-row">
               <wa-button
                 size="s"
                 appearance="plain"
                 class="efs-poll-retract"
                 ?disabled=${busy}
-                @click=${(event: Event) => void this.#plan(poll, 'retract', event.currentTarget)}
+                @click=${(event: Event) => void this.#plan(retract, event.currentTarget)}
                 >${t('files.poll.retract')}${this.#mark(copy, t, 'efs-poll-mark-button')}</wa-button
               >
             </div>`
