@@ -26,8 +26,8 @@
 import { resolve } from 'node:path';
 
 import { commentThread, loadThreadNaming } from '../../apps/web/src/apps/files/thread-source.ts';
-import { loadSeed, type Step } from '../seed/content.ts';
-import { type LocalCountChain, seedPack } from './arcade.ts';
+import { loadSeed, type SourceReader, type Step } from '../seed/content.ts';
+import { type LocalCountChain, seedPack, seedSourcedPack } from './arcade.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
 import { seedKeepingUp } from './keep-up.ts';
 import { PERSONAS, type Persona } from './personas.ts';
@@ -54,6 +54,12 @@ export const STARTER_SHELF_PUBLIC = 'starter-shelf-public';
 /** Which shelf pack a run seeds: the public cut with a gateway, the full shelf with none. */
 export const shelfPack = (gateways: readonly string[]): string =>
   gateways.length > 0 ? STARTER_SHELF_PUBLIC : STARTER_SHELF;
+/**
+ * The shelf's add-on (shelf-import.ts SOURCED): three PDFs on /cypherpunk/, carried by source from
+ * efs-project/content, local chains only. Seeded after whichever shelf pack went in, and only with
+ * --source-repo and --ipfs-gateway (arcade.ts seedSourcedPack); else skipped, saying so.
+ */
+export const STARTER_SHELF_PDFS = 'starter-shelf-pdfs';
 /** The starter games: seeded only with --starter-games. */
 export const STARTER_GAMES = 'starter-games';
 export const STARTER_GAMES_FLAG = '--starter-games';
@@ -273,6 +279,52 @@ export interface HumanodeLinks {
 export const SIMULATED_SYSTEM_PLACES = ['themes', 'front-pages'] as const;
 
 /**
+ * The starter shelf (shelf-import.ts), then its PDF add-on, each on its own. With a gateway, the
+ * shelf's public cut: the shared root's README.md and /cypherpunk/ on IPFS, as the public site has
+ * them. With none, the whole shelf (/history/ and /media/ too) with its Markdown of up to 16 KiB on
+ * the ledger instead, saying what it skipped. A shelf goes in whole or not at all.
+ *
+ * Then, after whichever shelf pack went in, the add-on (STARTER_SHELF_PDFS): with a gateway and
+ * `sources` (--source-repo), proven from the checkout and read back whole before its first send
+ * (arcade.ts seedSourcedPack); else one line names it and what it needs. Either pack refused (a
+ * gateway that stops serving, a checkout without a blob): said, and the other stands.
+ */
+export async function seedStarterShelf(
+  chain: Chain,
+  ipfs: { readonly gateways: readonly string[]; readonly say: (line: string) => void },
+  sources?: SourceReader,
+  /** The add-on's folder: the starter-shelf-pdfs pack, unless a test gives a stand-in. */
+  pdfsDir = resolve(HUMANODE_CONTENT, '..', STARTER_SHELF_PDFS),
+): Promise<{
+  readonly shelf: Record<string, string> | undefined;
+  readonly pdfs: Record<string, string> | undefined;
+}> {
+  const shelf = await seedKeepingUp(
+    'The starter shelf',
+    () =>
+      seedPack(
+        chain,
+        resolve(HUMANODE_CONTENT, '..', shelfPack(ipfs.gateways)),
+        undefined,
+        HUMANODE_NAMES,
+        ipfs,
+        { markdownOnLedger: true, wholeShelves: true },
+      ),
+    ipfs.say,
+  );
+  const pdfs = await seedKeepingUp(
+    `The ${STARTER_SHELF_PDFS} add-on`,
+    () =>
+      seedSourcedPack(chain, pdfsDir, HUMANODE_NAMES, {
+        ...ipfs,
+        ...(sources ? { sources } : {}),
+      }),
+    ipfs.say,
+  );
+  return { shelf, pdfs };
+}
+
+/**
  * Which seeded items the local demo's simulated flags mark system, by what the seeds actually
  * produced, never a step-id prefix: the library's utility places, and every project tile picture
  * in the gallery pack, found by role (an image file or external step in the projects folder, the
@@ -337,6 +389,11 @@ export async function seedHumanode(
   libraryCleanup = false,
   /** Seed the public front pages' copy of the rehearsal pack (--public-front-pages). */
   publicFront = false,
+  /**
+   * The checkouts the shelf's PDF add-on reads its files from (--source-repo, source-repos.ts).
+   * None: the add-on is skipped, saying so.
+   */
+  sources?: SourceReader,
 ): Promise<HumanodeLinks> {
   const library = publicFront ? resolve(HUMANODE_CONTENT, '..', PUBLIC_FRONT) : HUMANODE_CONTENT;
   const ids = await seedPack(chain, library, countChain, HUMANODE_NAMES);
@@ -371,29 +428,10 @@ export async function seedHumanode(
     HUMANODE_NAMES,
     ipfs,
   );
-  // Then the starter shelf, on the files chain only (shelf-import.ts). With a gateway, its public
-  // cut: the shared root's README.md and /cypherpunk/ on IPFS, as the public site has them. With
-  // none, the whole shelf (/history/ and /media/ too) with its Markdown of up to 16 KiB on the
-  // ledger instead, saying what it skipped. A shelf goes in whole or not at all. The games,
-  // only when asked for. This launcher only: no e2e test seeds them.
-  // Either pack refused (a gateway that stops serving mid-run): said, and the library goes on.
+  // Then the starter shelf and its PDF add-on, on the files chain only (seedStarterShelf). The
+  // games, only when asked for. This launcher only: no e2e test seeds them through here.
   const say = ipfs?.say ?? ((line: string) => console.log(line));
-  await seedKeepingUp(
-    'The starter shelf',
-    () =>
-      seedPack(
-        chain,
-        resolve(HUMANODE_CONTENT, '..', shelfPack(ipfs?.gateways ?? [])),
-        undefined,
-        HUMANODE_NAMES,
-        ipfs,
-        {
-          markdownOnLedger: true,
-          wholeShelves: true,
-        },
-      ),
-    say,
-  );
+  await seedStarterShelf(chain, { gateways: ipfs?.gateways ?? [], say }, sources);
   if (starterGames)
     await seedKeepingUp(
       'The starter games',

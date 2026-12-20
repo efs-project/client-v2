@@ -15,19 +15,21 @@
 // file, not a copy), each editor's arcade/featured, editor A's correction of the BotKiller card,
 // and editor B choosing the corrected version ("Use this version").
 
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 
-import { curatorName, loadSeed, loadSeedLeavingOutSourced } from '../seed/content.ts';
+import { curatorName, inspectSeed, loadSeed, type SourceReader } from '../seed/content.ts';
 import { anvilFinality, type CuratorSetup, readBackThrough, runSeed } from '../seed/engine.ts';
-import { memoryProgress } from '../seed/progress.ts';
+import { memoryProgress, type StepOut } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
 import {
   chooseExternals,
+  IPFS_GATEWAY_FLAG,
   markdownOnLedgerWithoutGateway,
   runLeavingOutExternals,
   wholeShelves,
 } from './ipfs-gateways.ts';
 import type { Persona } from './personas.ts';
+import { SOURCE_REPO_FLAG } from './source-repos.ts';
 
 /** The editors' display names: fictional by default. */
 export interface ArcadeNames {
@@ -163,14 +165,6 @@ export interface LocalCountChain {
   readonly chainId: number;
 }
 
-/** The launcher's line for the sourced steps it left out (loadSeedLeavingOutSourced). */
-export function sourcedSkippedLine(
-  leftOut: readonly { readonly name: string; readonly source: { readonly repo: string } }[],
-): string {
-  const repos = [...new Set(leftOut.map((s) => s.source.repo))].join(', ');
-  return `${leftOut.length} files from ${repos} skipped: ${leftOut.map((s) => s.name).join(', ')}. This launcher reads no other repo (pnpm seed:network --source-repo seeds them).`;
-}
-
 /**
  * Seeds a small content pack (tools/seed/content.ts format) on a local test chain, as the two
  * editors, deploying the poll contracts if it has a poll. With `countChain`, its polls are counted
@@ -180,9 +174,7 @@ export function sourcedSkippedLine(
  * A pack's external (IPFS) steps go only through `ipfs.gateways`, and only those the gateways serve
  * now (ipfs-gateways.ts chooseExternals): with none given, none is seeded and `ipfs.say` says so.
  * A step the engine still refuses (its read-back failed at the step) is left out, said, and the
- * rest go on. A sourced external step (its bytes in another repo: content.ts `source`) is never
- * seeded here, since this launcher reads no other repo: it is left out before anything else, and
- * said (`pnpm seed:network --source-repo` seeds it).
+ * rest go on.
  */
 export async function seedPack(
   chain: Chain,
@@ -230,25 +222,8 @@ export async function seedPack(
     await countRpc('anvil_impersonateAccount', [a]);
     await countRpc('anvil_setBalance', [a, '0x56bc75e2d63100000']);
   }
-  const curator = (index: number): CuratorSetup => {
-    const account = chain.accounts.unlocked[index]?.toLowerCase();
-    if (!account) throw new Error(`no anvil account #${index}`);
-    const wallet = anvilWallet(rpc, account);
-    return {
-      account,
-      authorizer: {
-        kind: 'eip1193',
-        profile: 'direct',
-        provider: wallet,
-        account: account as never,
-      },
-      journal: memoryJournal(),
-      sent: () => {},
-      wallet,
-    };
-  };
-  const { seed: original, leftOut } = loadSeedLeavingOutSourced(dir, names);
-  if (leftOut.length) ipfs.say(sourcedSkippedLine(leftOut));
+  const curator = (index: number) => curatorOn(chain, rpc, index, memoryJournal());
+  const original = loadSeed(dir, names);
   let loaded = original;
   if (opts.markdownOnLedger) {
     const moved = markdownOnLedgerWithoutGateway(loaded, ipfs.gateways);
@@ -311,6 +286,35 @@ export async function seedPack(
     ipfs.say,
     opts.wholeShelves ?? false,
   );
+  return idsOf(outputs);
+}
+
+/** An anvil account as a pack's curator: unlocked, sending directly (local chains only). */
+function curatorOn(
+  chain: Chain,
+  rpc: ReturnType<typeof rpcTo>,
+  index: number,
+  journal: CuratorSetup['journal'],
+): CuratorSetup {
+  const account = chain.accounts.unlocked[index]?.toLowerCase();
+  if (!account) throw new Error(`no anvil account #${index}`);
+  const wallet = anvilWallet(rpc, account);
+  return {
+    account,
+    authorizer: {
+      kind: 'eip1193',
+      profile: 'direct',
+      provider: wallet,
+      account: account as never,
+    },
+    journal,
+    sent: () => {},
+    wallet,
+  };
+}
+
+/** Each step's object id: a folder's directory (or `/`, `/words/`) or a file's subject. */
+function idsOf(outputs: ReadonlyMap<string, StepOut>): Record<string, string> {
   const ids: Record<string, string> = {};
   for (const [id, o] of outputs) {
     if (o.kind === 'folder')
@@ -323,4 +327,89 @@ export async function seedPack(
     else if (o.kind === 'file') ids[id] = o.subject as string;
   }
   return ids;
+}
+
+/** A sourced step as the skip line names it (content.ts `source`). */
+type SourcedName = { readonly name: string; readonly source: { readonly repo: string } };
+
+/**
+ * The line for a sourced add-on pack the launcher leaves out, and what it needs: the files carried
+ * by source are read from a local checkout of their repo (--source-repo) and read back through a
+ * gateway before anything is sent (--ipfs-gateway). The launcher's own options: the seed's own
+ * command (seed:network) takes https gateways only.
+ */
+export function sourcedSkippedLine(
+  pack: string,
+  files: readonly SourcedName[],
+  missing: { readonly repo: boolean; readonly gateway: boolean },
+): string {
+  const repos = [...new Set(files.map((s) => s.source.repo))];
+  const needs = [
+    ...(missing.gateway ? [`${IPFS_GATEWAY_FLAG} <origin>`] : []),
+    ...(missing.repo ? repos.map((r) => `${SOURCE_REPO_FLAG} ${r}=DIR`) : []),
+  ].join(' and ');
+  return `${files.length} files from ${repos.join(', ')} skipped (the ${pack} pack): ${files.map((s) => s.name).join(', ')}. Start the launcher with ${needs} to seed them.`;
+}
+
+/**
+ * Seeds an add-on pack whose files are carried by source (content.ts `source`: starter-shelf-pdfs)
+ * on a local test chain, as the two editors, after its base pack. Without `sources` or a gateway
+ * it sends nothing and says so (sourcedSkippedLine), and the base is untouched.
+ *
+ * With both: the one reader (--source-repo, source.ts gitSources) proves the pack as it is loaded
+ * and again at the run's start (engine.ts sourcedProblems), and the run reads every external
+ * step back through the gateways before its first send (engine.ts checkExternals). A checkout
+ * that lacks a blob, bytes that don't match their step, or a file no gateway serves exactly
+ * throws, naming it: the pack fails as a whole, never a partial proof and never a retry without
+ * a file (no runLeavingOutExternals here). Once sends have begun, a failure leaves what was sent.
+ */
+export async function seedSourcedPack(
+  chain: Chain,
+  dir: string,
+  names: ArcadeNames,
+  o: {
+    readonly gateways: readonly string[];
+    readonly say: (line: string) => void;
+    readonly sources?: SourceReader;
+  },
+): Promise<Record<string, string> | undefined> {
+  if (!o.sources || o.gateways.length === 0) {
+    const files = inspectSeed(dir, names).steps.filter(
+      (s): s is Extract<typeof s, { do: 'external' }> & SourcedName =>
+        s.do === 'external' && s.source !== undefined,
+    );
+    o.say(
+      sourcedSkippedLine(basename(dir), files, {
+        repo: !o.sources,
+        gateway: o.gateways.length === 0,
+      }),
+    );
+    return undefined;
+  }
+  const [{ memoryJournal }, { loadWordFold }] = await Promise.all([
+    import('@efs/sdk/actions'),
+    import('@efs/sdk'),
+  ]);
+  await loadWordFold();
+  const seed = loadSeed(dir, names, { sources: o.sources });
+  const rpc = rpcTo(chain.rpcUrl);
+  const { outputs } = await runSeed({
+    rpcUrl: chain.rpcUrl,
+    deployment: chain.deployment,
+    seed,
+    sources: o.sources,
+    // The launcher's gateways may be http on this computer (devGatewayOrigins): the engine takes
+    // them by the same shared check only with this opt-in, on this local chain (localChain).
+    ipfsGateways: o.gateways,
+    allowDevLoopbackHttp: true,
+    curators: {
+      a: curatorOn(chain, rpc, EDITOR_A, memoryJournal()),
+      b: curatorOn(chain, rpc, EDITOR_B, memoryJournal()),
+    },
+    progress: memoryProgress(),
+    localChain: true,
+    finalityNudge: anvilFinality(rpc),
+    finalityPollMs: 50,
+  });
+  return idsOf(outputs);
 }

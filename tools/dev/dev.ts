@@ -26,6 +26,12 @@
 //   click (delivery.videoFrame in the generated config; off unless given: video-frame.ts).
 //   --public-front-pages (with --humanode): the front-page poll offers the public library's three
 //   front pages instead of the rehearsal's two (tools/seed/content/humanode-library-public-front/).
+//   --source-repo owner/name=DIR (repeatable; with --humanode): this computer's checkout of a repo
+//   a pack's files are carried from by source, read as the blob at the step's commit, never
+//   fetched (source-repos.ts). With efs-project/content and --ipfs-gateway, the starter shelf's
+//   PDF add-on (tools/seed/content/starter-shelf-pdfs/) is seeded after the shelf, each file read
+//   back through the gateway first (add each to the node first); without either, it is skipped,
+//   saying so.
 //
 // Ownership: everything is recorded in this worktree's `.efs-dev/state.json` (gitignored).
 // status/stop/reset read only that file, and stop signals only the process it records, after
@@ -64,6 +70,7 @@ import { ipfsGatewayConfig, ipfsGatewaysFrom } from './ipfs-gateways.ts';
 import { errorText } from './keep-up.ts';
 import { isSameProcess, processFacts } from './ownership.ts';
 import { type Persona, readyPersonas } from './personas.ts';
+import { devSources } from './source-repos.ts';
 import { startBlockTicker } from './ticker.ts';
 import { videoFrameFrom } from './video-frame.ts';
 
@@ -277,6 +284,8 @@ async function start(
   // Checked before anything starts: a bad --ipfs-gateway starts nothing.
   const ipfsGateways = ipfsGatewaysFrom(process.argv.slice(2), process.env);
   const videoFrame = videoFrameFrom(process.argv.slice(2));
+  // Checked before anything starts too: a bad --source-repo starts nothing.
+  const sources = devSources(process.argv.slice(2));
   const already = running();
   if (already) {
     console.log(`Already running: ${already.uiUrl} (pnpm dev:status, pnpm dev:stop)`);
@@ -468,6 +477,7 @@ async function start(
         process.argv.includes(STARTER_GAMES_FLAG),
         process.argv.includes(LIBRARY_CLEANUP_FLAG),
         process.argv.includes(PUBLIC_FRONT_FLAG),
+        sources,
       );
       files.set(SIMULATED_FLAGS_MODULE, simulatedFlagsModule(humanode.simulatedFlags));
       // The app opens on /humanode/ (efs.config.json home), read through the site's lens list
