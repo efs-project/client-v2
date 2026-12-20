@@ -21,6 +21,8 @@ export interface World {
   noVoter: boolean;
   /** openPoll hands back the very object it gave last time (an SDK that kept it). */
   sameObject: boolean;
+  /** The gate's label as the SDK reads it ('UNKNOWN': its code couldn't be read). */
+  gate: 'TEST' | 'UNKNOWN';
 }
 
 export const world: World = {
@@ -29,6 +31,7 @@ export const world: World = {
   eligibility: 'ELIGIBLE',
   noVoter: false,
   sameObject: false,
+  gate: 'TEST',
 };
 
 export const calls = { open: 0, plan: 0, retract: 0, send: 0 };
@@ -69,7 +72,10 @@ function opened() {
     author: AUTHOR,
     subject: `0x${'5b'.repeat(32)}`,
     pollId: POLL_ID,
-    gate: { address: GATE, codehash: '0x01', label: 'TEST', kind: 'eligibility', name: 'Test' },
+    gate:
+      world.gate === 'UNKNOWN'
+        ? { address: GATE, label: 'UNKNOWN', reason: { code: 'RPC_UNAVAILABLE' } }
+        : { address: GATE, codehash: '0x01', label: 'TEST', kind: 'eligibility', name: 'Test' },
     counter: { address: COUNTER, codehash: '0x02' },
     countChain: { chainId: CHAIN },
   };

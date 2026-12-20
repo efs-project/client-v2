@@ -75,7 +75,9 @@ const now = (view: PollView, voter: string | undefined = ME) => ({
   view,
   voter,
   deployment: DEPLOYMENT,
+  shown: DEPLOYMENT,
 });
+const OTHER_DEPLOYMENT = deploymentKey({ chainId: 31337, realmId: '0xRE', ledger: '0xL2' });
 
 describe('pressStands: a press is judged by what its button was drawn for (Issue 206)', () => {
   it('a same-ballot read that replaced the poll object carries the press (others changed the tally)', () => {
@@ -84,36 +86,55 @@ describe('pressStands: a press is judged by what its button was drawn for (Issue
     expect(pressStands(drawn, now(shown({ poll: poll(), counts: [4n, 2n] })))).toBe('carry');
   });
 
-  it('another revision, deployment, account or gate is a changed press', () => {
+  it('another revision, account or known gate is a changed press (a press again works)', () => {
     const drawn = press(0, null);
     expect(pressStands(drawn, now(shown({ poll: poll({ revision: '0x0r2' }) })))).toBe('changed');
+    expect(pressStands(drawn, now(shown({ account: OTHER }), OTHER))).toBe('changed');
+    expect(pressStands(drawn, { ...now(shown()), voter: undefined })).toBe('changed');
+    expect(pressStands(drawn, now(shown({ poll: poll({ gate: 'CUSTOM' }) })))).toBe('changed');
+  });
+
+  it("a vote on a gate whose label can't be read now says so; a take-back is only a changed press", () => {
+    const unknown = now(shown({ voted: 0, poll: poll({ gate: 'UNKNOWN' }) }));
+    expect(pressStands(press(1, 0), unknown)).toBe('gate-unknown');
+    expect(pressStands(press('retract', 0), unknown)).toBe('changed');
+  });
+
+  it('a deployment other than the one the shown poll was read through asks for a refresh', () => {
+    const drawn = press(0, null);
+    // The SDK in hand is another deployment's; the poll shown was read through the old one.
+    expect(pressStands(drawn, { ...now(shown()), deployment: OTHER_DEPLOYMENT })).toBe('refresh');
+    // The poll shown was read through another deployment than the press was drawn for.
     expect(
       pressStands(drawn, {
         ...now(shown()),
-        deployment: deploymentKey({ chainId: 31337, realmId: '0xRE', ledger: '0xL2' }),
+        deployment: OTHER_DEPLOYMENT,
+        shown: OTHER_DEPLOYMENT,
       }),
-    ).toBe('changed');
-    expect(pressStands(drawn, now(shown({ account: OTHER }), OTHER))).toBe('changed');
-    expect(pressStands(drawn, { ...now(shown()), voter: undefined })).toBe('changed');
-    expect(pressStands(drawn, now(shown({ poll: poll({ gate: 'UNKNOWN' }) })))).toBe('changed');
+    ).toBe('refresh');
+    // The poll shown has no deployment on record (read by the send's last check).
+    expect(pressStands(drawn, { ...now(shown()), shown: undefined })).toBe('refresh');
     // No deployment known when drawn: never carried.
     expect(
       pressStands(
         pressedOn({ poll: poll(), choice: 0, deployment: undefined, voter: ME, previous: null }),
         now(shown()),
       ),
-    ).toBe('changed');
+    ).toBe('refresh');
   });
 
   it("the account's vote changed since the draw (another tab) is a changed press: vote and take-back", () => {
     // Drawn with no vote; now a vote for Dusk.
     expect(pressStands(press(0, null), now(shown({ voted: 1 })))).toBe('changed');
-    // Drawn voting Dawn; now Dusk: the Change press on Dusk's row is not "change from Dusk".
-    expect(pressStands(press(1, 0), now(shown({ voted: 1 })))).toBe('changed');
+    // Drawn voting Dawn; now Dusk: a press for Dusk is already the vote (no button for it now).
+    expect(pressStands(press(1, 0), now(shown({ voted: 1 })))).toBe('already');
+    expect(pressStands(press(0, null), now(shown({ voted: 0 })))).toBe('already');
+    // Drawn voting Dawn; now none: a change from Dawn to Dusk is a new vote now.
+    expect(pressStands(press(1, 0), now(shown()))).toBe('changed');
     // Take back drawn for Dawn; now the vote is for Dusk: no take-back of Dusk for this press.
     expect(pressStands(press('retract', 0), now(shown({ voted: 1 })))).toBe('changed');
-    // Take back drawn for Dawn; the vote is gone now.
-    expect(pressStands(press('retract', 0), now(shown()))).toBe('changed');
+    // Take back drawn for Dawn; the vote is gone now: nothing to take back (no button for it now).
+    expect(pressStands(press('retract', 0), now(shown()))).toBe('no-vote');
     // Unchanged: carried.
     expect(pressStands(press('retract', 0), now(shown({ voted: 0 })))).toBe('carry');
     expect(pressStands(press(1, 0), now(shown({ voted: 0 })))).toBe('carry');

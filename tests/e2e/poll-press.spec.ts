@@ -46,6 +46,7 @@ type World = {
   noVoter?: boolean;
   sameObject?: boolean;
   revision?: string;
+  gate?: 'TEST' | 'UNKNOWN';
 };
 const setWorld = (page: Page, w: World) =>
   page.evaluate((w) => Object.assign(window.efsVote.world, w), w);
@@ -127,6 +128,34 @@ test.describe('a press and a read landing between the draw and the handler', () 
     await expect(said(page, PRESS_AGAIN)).toBeVisible();
     await noReviewNoSend(page);
     expect((await calls(page)).plan).toBe(0);
+  });
+
+  test('Vote for Dawn drawn, the account\'s vote now Dawn (another tab): said it\'s already the vote, never "press again"', async ({
+    page,
+  }) => {
+    await open(page);
+    await ready(page);
+    await setWorld(page, { vote: 0 });
+    await page.evaluate(() => window.efsVote.pressOnNextRead('wa-button.efs-poll-vote'));
+    await expect(said(page, "That's already your vote. Nothing was sent.")).toBeVisible();
+    await expect(said(page, PRESS_AGAIN)).toHaveCount(0);
+    await noReviewNoSend(page);
+    expect((await calls(page)).plan).toBe(0);
+  });
+
+  test('Take back drawn, the account has no vote now (another tab): said there is none, never "press again"', async ({
+    page,
+  }) => {
+    await open(page);
+    await setWorld(page, { vote: 0 });
+    await page.evaluate(() => window.efsVote.readAgain());
+    await ready(page, { voted: true });
+    await setWorld(page, { vote: null });
+    await page.evaluate(() => window.efsVote.pressOnNextRead('wa-button.efs-poll-retract'));
+    await expect(said(page, 'You have no vote to take back. Nothing was sent.')).toBeVisible();
+    await expect(said(page, PRESS_AGAIN)).toHaveCount(0);
+    await noReviewNoSend(page);
+    expect((await calls(page)).retract).toBe(0);
   });
 
   test('another revision of the poll file read meanwhile: said, a new press asked for', async ({
@@ -315,6 +344,142 @@ test.describe('while the vote is being prepared', () => {
     await noReviewNoSend(page);
     await expect(page.locator('.efs-poll-outcome')).toHaveCount(0);
     await expect(voteOn(page, 0)).not.toHaveAttribute('disabled');
+  });
+});
+
+test.describe('a held plan is accepted only on what it was pressed on', () => {
+  const REFRESH = 'This poll may have changed since you saw it';
+  const CANT = "Couldn't prepare the vote. Nothing was sent.";
+
+  /** Held, pressed on Dawn, the plan asked for: then `between`, then the plan answers. */
+  async function heldPress(page: Page, between: () => Promise<unknown>): Promise<void> {
+    await open(page);
+    await ready(page);
+    await page.evaluate(() => window.efsVote.hold());
+    await press(voteOn(page, 0));
+    await expect.poll(async () => (await calls(page)).plan).toBe(1);
+    await between();
+    await page.evaluate(() => window.efsVote.updateComplete());
+    await page.evaluate(() => window.efsVote.release());
+  }
+
+  test('control: nothing changes while it is prepared: one review', async ({ page }) => {
+    await heldPress(page, async () => undefined);
+    await expect(review(page)).toHaveCount(1);
+    expect(await calls(page)).toMatchObject({ plan: 1, send: 0 });
+  });
+
+  test("the element is handed another deployment's SDK while it is prepared: no review, refresh to vote", async ({
+    page,
+  }) => {
+    await heldPress(page, () => page.evaluate(() => window.efsVote.switchDeployment()));
+    await expect(said(page, REFRESH)).toBeVisible();
+    await noReviewNoSend(page);
+    expect((await calls(page)).plan).toBe(1);
+  });
+
+  test('the place counts go while it is prepared: no review, said', async ({ page }) => {
+    await heldPress(page, () => page.evaluate(() => window.efsVote.dropCounts()));
+    await expect(said(page, CANT)).toBeVisible();
+    await noReviewNoSend(page);
+    expect((await calls(page)).plan).toBe(1);
+  });
+
+  test("another deployment's SDK, the poll not read again: a press is not stamped with it; refreshed, a press opens one review", async ({
+    page,
+  }) => {
+    await open(page);
+    await ready(page);
+    await page.evaluate(() => window.efsVote.switchDeployment());
+    await page.evaluate(() => window.efsVote.updateComplete());
+    await press(voteOn(page, 0));
+    await expect(said(page, REFRESH)).toBeVisible();
+    await noReviewNoSend(page);
+    expect((await calls(page)).plan).toBe(0);
+    // Refresh reads the poll through the SDK in hand: its buttons are for that deployment.
+    await press(page.locator('wa-button.efs-poll-refresh'));
+    await expect.poll(async () => (await calls(page)).open).toBe(2);
+    await ready(page);
+    await press(voteOn(page, 0));
+    await expect(review(page)).toHaveCount(1);
+    expect(await calls(page)).toMatchObject({ plan: 1, send: 0 });
+  });
+
+  test("the account's vote changes in another tab while it is prepared, the poll not read again: refresh to vote (a press again would meet the same), then one review", async ({
+    page,
+  }) => {
+    await heldPress(page, () => setWorld(page, { vote: 1 }));
+    await expect(said(page, REFRESH)).toBeVisible();
+    await noReviewNoSend(page);
+    await press(page.locator('wa-button.efs-poll-refresh'));
+    await expect(page.locator('wa-button.efs-poll-vote')).toHaveCount(1);
+    await ready(page);
+    await press(voteOn(page, 0));
+    await expect(review(page)).toHaveCount(1);
+    await expect(review(page)).toContainText(/Change your vote from .?Dusk.? to .?Dawn.?\./);
+  });
+
+  test('a wallet connected but not usable here, with no network to name: said, never "press again"', async ({
+    page,
+  }) => {
+    await open(page);
+    await ready(page);
+    await page.evaluate(() =>
+      window.efsVote.pressRightAfter('wa-button.efs-poll-vote', () => {
+        window.efsVote.setAvailability('WRONG_CHAIN');
+        window.efsVote.unnamedNetwork();
+      }),
+    );
+    await expect(said(page, CANT)).toBeVisible();
+    await expect(said(page, PRESS_AGAIN)).toHaveCount(0);
+    expect(await page.evaluate(() => window.efsVote.walletAsks())).toBe(0);
+    await noReviewNoSend(page);
+  });
+
+  test("a vote, the gate's label unreadable in the read that lands: said (a press again would be refused after its plan)", async ({
+    page,
+  }) => {
+    await open(page);
+    await ready(page);
+    await setWorld(page, { gate: 'UNKNOWN' });
+    await page.evaluate(() => window.efsVote.pressOnNextRead('wa-button.efs-poll-vote'));
+    await expect(said(page, /gate lets your account vote couldn't be read/)).toBeVisible();
+    await noReviewNoSend(page);
+    expect((await calls(page)).plan).toBe(0);
+  });
+
+  test("the send's last check finds the gate unreadable: said; a vote pressed on what it shows says the same, never a refresh", async ({
+    page,
+  }) => {
+    await open(page);
+    await ready(page);
+    await press(voteOn(page, 0));
+    await expect(review(page)).toHaveCount(1);
+    await setWorld(page, { gate: 'UNKNOWN' });
+    await press(review(page).locator('wa-button.efs-poll-send'));
+    await expect(review(page)).toHaveCount(0);
+    const GATE_UNREAD = /gate lets your account vote couldn't be read/;
+    await expect(said(page, GATE_UNREAD)).toBeVisible();
+    await press(voteOn(page, 0));
+    await expect(said(page, GATE_UNREAD)).toBeVisible();
+    await expect(said(page, REFRESH)).toHaveCount(0);
+    await noReviewNoSend(page);
+  });
+
+  test("Take back, the gate's label unreadable in the read that lands: press again (the Take back drawn now works), then one review", async ({
+    page,
+  }) => {
+    await open(page);
+    await setWorld(page, { vote: 0 });
+    await page.evaluate(() => window.efsVote.readAgain());
+    await ready(page, { voted: true });
+    await setWorld(page, { gate: 'UNKNOWN' });
+    await page.evaluate(() => window.efsVote.pressOnNextRead('wa-button.efs-poll-retract'));
+    await expect(said(page, PRESS_AGAIN)).toBeVisible();
+    await noReviewNoSend(page);
+    await press(retract(page));
+    await expect(review(page)).toHaveCount(1);
+    expect(await calls(page)).toMatchObject({ retract: 1, send: 0 });
   });
 });
 

@@ -206,6 +206,16 @@ const MAY_SAID: Record<
   unpinned: 'files.poll.refreshToVote',
 };
 
+/** What a press that no longer stands says (pressStands; nothing was planned or sent). */
+const STANDS_SAID: Record<Exclude<ReturnType<typeof pressStands>, 'carry'>, MessageId> = {
+  changed: 'files.poll.pressAgain',
+  refresh: 'files.poll.refreshToVote',
+  'gate-unknown': 'files.poll.gateUnknownNow',
+  'not-eligible': 'files.poll.notEligibleNow',
+  already: 'files.poll.unchanged.vote',
+  'no-vote': 'files.poll.unchanged.retract',
+};
+
 /** What a take that didn't succeed says (nothing was sent). */
 const TAKE_SAID: Record<Exclude<TakeResult, 'taken'>, MessageId> = {
   held: 'files.poll.claimed',
@@ -261,6 +271,19 @@ interface PanelRead {
  * setting reader leaves their returns to the panel. Page state, like the DOM it mirrors.
  */
 const SHOWN_IN_PANEL = new Map<string, number>();
+
+/**
+ * The deployment each opened poll was read through (deploymentKey of the SDK its read used), set
+ * as #read and #reread land. A Vote or Take-back button is stamped with this, never with the SDK
+ * the element holds at the redraw: a poll read through one deployment is never pressed as
+ * another's. A poll shown with none here (the send's last check, which this doesn't touch) takes
+ * the one the poll before it was read through, only while the SDK in hand is still of that one
+ * (#settle); else a press on it asks for a refresh.
+ */
+const READ_THROUGH = new WeakMap<OpenedPoll, string | undefined>();
+const readThrough = (view: PollView, efs: Efs): void => {
+  if (view.phase === 'shown') READ_THROUGH.set(view.poll, deploymentKey(efs.deployment));
+};
 
 export class EfsFilesPoll extends EfsElement {
   static override properties = {
@@ -659,6 +682,7 @@ export class EfsFilesPoll extends EfsElement {
     try {
       const view = await this.#fetch(efs, file, run.signal);
       if (run.signal.aborted) return;
+      readThrough(view, efs);
       this.#settle(view);
     } catch (error) {
       if (run.signal.aborted) return;
@@ -705,6 +729,7 @@ export class EfsFilesPoll extends EfsElement {
     let next: PollView | undefined;
     try {
       next = await this.#fetch(efs, file, soft.signal);
+      readThrough(next, efs);
     } catch (error) {
       if (!soft.signal.aborted) console.error(error);
     } finally {
@@ -797,6 +822,13 @@ export class EfsFilesPoll extends EfsElement {
     // keeps it only for the same ballot as the one shown (nextOutcome).
     const last = this.decides !== undefined ? this.#outcome : undefined;
     const next = nextOutcome(last, view, () => void this.#read(), this.decides, previous);
+    // The send's last check read through the deployment it had in hand: the one shown before, if
+    // that is still the one in hand (READ_THROUGH).
+    if (view.phase === 'shown' && previous.phase === 'shown' && !READ_THROUGH.has(view.poll)) {
+      const before = READ_THROUGH.get(previous.poll);
+      if (before !== undefined && before === deploymentKey(this.efs?.deployment))
+        READ_THROUGH.set(view.poll, before);
+    }
     this.#stale.set(next.kept);
     if (!next.kept) this.#view.set(view);
     // The Selected item's heading reads the question through the place's shared read: a poll its
@@ -880,7 +912,7 @@ export class EfsFilesPoll extends EfsElement {
       // Connected, but not where this poll can be voted on from here (another network).
       const network = this.#filesNetworkLabel();
       if (network !== undefined) say('files.poll.wrongNetwork', { network });
-      else say('files.poll.pressAgain');
+      else say('files.poll.planUnknown');
       return;
     }
     // What is shown is kept from a read that failed, or its counts couldn't be read: no vote is
@@ -901,15 +933,10 @@ export class EfsFilesPoll extends EfsElement {
       view: current,
       voter: this.#voter(),
       deployment: deploymentKey(efs.deployment),
+      shown: READ_THROUGH.get(current.poll),
     });
     if (stands !== 'carry' || from.toLowerCase() !== pressed.voter) {
-      say(
-        stands === 'refresh'
-          ? 'files.poll.refreshToVote'
-          : stands === 'not-eligible'
-            ? 'files.poll.notEligibleNow'
-            : 'files.poll.pressAgain',
-      );
+      say(stands === 'carry' ? 'files.poll.pressAgain' : STANDS_SAID[stands]);
       return;
     }
     // The poll shown now: the one drawn, or a read of the same ballot that replaced it.
@@ -938,6 +965,22 @@ export class EfsFilesPoll extends EfsElement {
       // panel has ended since (another account, another ballot: that change said why): no review,
       // and nothing written over what is shown now.
       if (!this.#still(subject) || this.#action.get() !== planning) return;
+      // What the plan was made with is still in hand: the place counts and an SDK (else nothing
+      // here can vote), and the deployment the press was for, with the poll shown read through it
+      // (another needs fresh data before a press).
+      if (this.counts === undefined || !this.efs) {
+        say('files.poll.planUnknown');
+        return;
+      }
+      const shown = this.#view.get();
+      if (
+        deploymentKey(this.efs.deployment) !== pressed.deployment ||
+        shown.phase !== 'shown' ||
+        READ_THROUGH.get(shown.poll) !== pressed.deployment
+      ) {
+        say('files.poll.refreshToVote');
+        return;
+      }
       if (this.#voter() !== from.toLowerCase()) {
         say('files.poll.walletChanged');
         return;
@@ -953,7 +996,15 @@ export class EfsFilesPoll extends EfsElement {
           // The plan's "before" must be the vote the press was drawn with: a review of a change from
           // another vote (made meanwhile in another tab) is never offered for this press.
           if (!planStands(pressed, r.review.previous)) {
-            say('files.poll.pressAgain');
+            // "Press again" only when the poll shown already has the plan's "before" (its buttons
+            // are drawn for it); else a press again would meet the same, so fresh data first.
+            const mine = voterFor(shown.result, from);
+            const now = mine ? (mine.vote.voted ? mine.vote.choice : null) : undefined;
+            say(
+              now !== undefined && now === (r.review.previous?.index ?? null)
+                ? 'files.poll.pressAgain'
+                : 'files.poll.refreshToVote',
+            );
             return;
           }
           // The review opens only for the ballot still shown, as the plan read it.
@@ -1524,7 +1575,8 @@ export class EfsFilesPoll extends EfsElement {
     const subject = this.file?.subject ?? '';
     // What a Vote or Take-back button is drawn for, kept by its handler (#plan, pressStands).
     const voter = this.#voter();
-    const deployment = deploymentKey(this.efs?.deployment);
+    // The deployment this poll was read through, never the SDK in hand at this redraw.
+    const deployment = READ_THROUGH.get(poll);
     const pressOf = (choice: number | 'retract'): Pressed | undefined =>
       voter && mine
         ? pressedOn({ poll, choice, deployment, voter, previous: myChoice ?? null })
