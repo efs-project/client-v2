@@ -7,7 +7,13 @@
 //   tools/seed/content/starter-games/  the /games/ shelf: single-file HTML games (not seeded by
 //                                      default: --starter-games)
 //
-//   node tools/seed/shelf-import.ts --from <content folder> --commit <40-hex sha>
+//   node tools/seed/shelf-import.ts --from <content folder> --commit <40-hex sha> \
+//     --source-repo efs-project/content=<a git checkout of it>
+//
+// A file the packs carry by source (SOURCED: starter-shelf's PDFs) is not copied into the pack: its
+// step names the blob in efs-project/content at one commit (content.ts `source`), and the importer
+// reads that blob and its manifest row from the checkout given with --source-repo, at that commit
+// (source.ts gitSources: never HEAD, never a fetch), for the step's length, sha256 and root.
 //
 // Every file is a file from the catalog (or, for the root's README.md, a page written for the
 // pack: files/README.md, kept as it is). Only entries the catalog marks deployable go in: an
@@ -29,7 +35,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { externalTextProblem, IPFS_RECIPE, ipfsCidOf } from './content.ts';
+import {
+  externalTextProblem,
+  IPFS_RECIPE,
+  ipfsCidOf,
+  type SourceReader,
+  type SourceRef,
+  sourcedBytesProblem,
+  sourceText,
+} from './content.ts';
+import { gitSources, sourceRepos } from './source.ts';
 
 /** The v1 app's hosts: a link into them names a v1 place, not one on this deployment. */
 const V1_APP = /^https:\/\/app\.efs\.eth\.(limo|link)(\/|$)/i;
@@ -108,6 +123,9 @@ interface Entry {
   readonly path: string;
   readonly name?: string;
   readonly title?: string;
+  readonly edition?: string;
+  readonly licenseUrl?: string;
+  readonly modificationStatus?: string;
   readonly contentType?: string;
   readonly license?: string;
   readonly author?: string;
@@ -150,6 +168,32 @@ export const FRONT_PAGE = 'wiki.md';
 const ROOT_SAMPLES: readonly { readonly dataset: string; readonly path: string }[] = [
   { dataset: 'media', path: 'pale-blue-dot.png' },
 ];
+/**
+ * Catalog files a pack carries by source, not by copy (content.ts `source`): their bytes stay in
+ * the content repo, at this commit, and the step points at them; none is ever written into this
+ * repo. starter-shelf only (main() gives only it the `sourced` option), never its public cut.
+ * The Content Lead confirmed these three at this commit for local seeding only (2026-12-20): two
+ * came from a third-party library site, and their bytes must be compared with the authors' own
+ * downloads before they go anywhere public. Each one's title, author, edition and licence come
+ * from its row in its dataset's manifest.json at this commit.
+ */
+export const SOURCED = {
+  repo: 'efs-project/content',
+  commit: '00c8c822c05cdd01b0a8a55bfb142c4e43f92a6c',
+  paths: [
+    'datasets/cypherpunk-canon/the-praxeology-of-privacy.pdf',
+    'datasets/cypherpunk-canon/farewell-to-westphalia.pdf',
+    'datasets/cypherpunk-canon/21-lessons.pdf',
+  ],
+} as const;
+/** The types a sourced file may be: PDFs only, so far. */
+const SOURCED_TYPES = new Set(['application/pdf']);
+/** A sourced file's licence as SOURCES.md names it: the catalog's id, by its link. */
+const SOURCED_LICENCES: Record<string, string> = {
+  'CC-BY-SA-4.0': 'CC BY-SA 4.0',
+  'LicenseRef-Public-Domain-Dedication': 'public-domain dedication',
+};
+
 /** A small SVG goes on the ledger as a file step: external SVG is not in content.ts on main. */
 const LEDGER_SVG_MAX = 16 * 1024;
 
@@ -274,6 +318,18 @@ interface Left {
   readonly from: string;
   readonly why: string;
 }
+/** One row of SOURCES.md's Sourced table: a file the pack carries by source (SOURCED). */
+interface SourcedRow {
+  readonly path: string;
+  readonly title: string;
+  readonly author: string;
+  readonly edition: string;
+  readonly licence: string;
+  readonly source: string;
+  readonly bytes: number;
+  readonly sha256: string;
+  readonly cid: string;
+}
 
 /** Builds one pack in `out` from `shelves`; returns its rows and what it left out. */
 function buildPack(
@@ -299,11 +355,17 @@ function buildPack(
     readonly keepPublishedRoot?: string;
     /** Shelf files linked at the root too, under these names (by their step ids). */
     readonly rootLinks?: readonly { readonly name: string; readonly step: string }[];
+    /** Carry the SOURCED files by source, read through this (gitSources); default left out. */
+    readonly sourced?: SourceReader;
   } = {},
-): { rows: Row[]; left: Left[] } {
+): { rows: Row[]; left: Left[]; sourced: SourcedRow[] } {
   const catalog = JSON.parse(readFileSync(join(content, 'catalog.json'), 'utf8')) as Catalog;
   const rows: Row[] = [];
   const left: Left[] = [];
+  const sourcedRows: SourcedRow[] = [];
+  /** The SOURCED files this pack carries; `pending`, those no shelf has reached yet. */
+  const sourcedPaths: ReadonlySet<string> = new Set(opts.sourced ? SOURCED.paths : []);
+  const pending = new Set(sourcedPaths);
   const steps: Record<string, unknown>[] = [];
   const files = join(out, 'files');
   if (opts.keepPublishedRoot !== undefined && opts.rootFrom !== undefined)
@@ -408,8 +470,24 @@ function buildPack(
       return (
         (f.redistributionStatus ?? ds.status) === 'deployable' &&
         !EXCLUDED[`${ds.path}/${f.path}`] &&
-        (TEXT_TYPES.has(type) || PICTURE_TYPES.has(type) || type === 'image/svg+xml')
+        (TEXT_TYPES.has(type) ||
+          PICTURE_TYPES.has(type) ||
+          type === 'image/svg+xml' ||
+          sourcedPaths.has(`${ds.path}/${f.path}`))
       );
+    };
+    // The dataset's manifest at the source commit, read only when a file here is carried by source.
+    let sourcedManifest: Manifest | undefined;
+    const sourcedRowOf = (path: string): Entry => {
+      const read = opts.sourced as SourceReader;
+      sourcedManifest ??= JSON.parse(
+        new TextDecoder('utf-8', { fatal: true }).decode(
+          read({ repo: SOURCED.repo, commit: SOURCED.commit, path: `${ds.path}/manifest.json` }),
+        ),
+      ) as Manifest;
+      const row = sourcedManifest.files.find((x) => `${ds.path}/${x.path}` === path);
+      if (!row) throw new Error(`${path}: no row in its manifest at ${SOURCED.commit}`);
+      return row;
     };
     const here: Here = {
       word: shelf.words[0],
@@ -434,6 +512,11 @@ function buildPack(
         continue;
       }
       const subject = cardOf.get(f.path);
+      // The about-card of a file carried by source stays out: the shelf carries the file alone.
+      if (subject !== undefined && sourcedPaths.has(`${ds.path}/${subject}`)) {
+        leave(f, from, `the about-card of ${subject}: the shelf carries the file alone (Sourced)`);
+        continue;
+      }
       if (
         subject !== undefined &&
         (leftOut.has(subject) || !m.files.some((g) => g.path === subject))
@@ -442,6 +525,11 @@ function buildPack(
         continue;
       }
       const type = f.contentType ?? m.defaults?.contentType ?? '';
+      if (sourcedPaths.has(from)) {
+        sourcedRows.push(sourcedStep(from, sourcedRowOf(from), shelf, pathStep, steps, opts));
+        pending.delete(from);
+        continue;
+      }
       const raw = new Uint8Array(readFileSync(join(base, f.path)));
       const name = f.name ?? f.path;
       // A shelf's front page is published as wiki.md (FRONT_PAGE); its file in the pack keeps the
@@ -564,6 +652,10 @@ function buildPack(
     }
     marks.push({ id: `${shelf.prefix}mark`, by: 'a', do: 'mark', words: [...shelf.words] });
   }
+  if (pending.size)
+    throw new Error(
+      `SOURCED names files no shelf of this pack lists in its manifest: ${[...pending].join(', ')}`,
+    );
   // A shelf file shown at the root too (James 2026-12-14, the root page's samples): a link to
   // the shelf's file, the same file (one subject) under a second name, by the same editor. The
   // target is a step of this pack: a seed's link cannot name another pack's file.
@@ -593,9 +685,64 @@ function buildPack(
       ? [...(NOTES[packName] ? [''] : []), 'Links (no bytes of their own):', ...links]
       : []),
   ];
-  writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left, notes));
-  writeFileSync(join(out, 'NOTICE'), notice(out, commit));
-  return { rows, left };
+  writeFileSync(join(out, 'SOURCES.md'), sources(commit, rows, left, notes, sourcedRows));
+  writeFileSync(join(out, 'NOTICE'), notice(out, commit, sourcedRows.length > 0));
+  return { rows, left, sourced: sourcedRows };
+}
+
+/**
+ * The step for a SOURCED file (pushed onto `steps`) and its SOURCES.md row: the blob read from the
+ * content repo at SOURCED.commit, its row from the manifest there. Only a deployable, unmodified
+ * file of a SOURCED_TYPES type with a licence in SOURCED_LICENCES and its link; anything else stops
+ * the import. The step is held to its bytes by content.ts's own check (sourcedBytesProblem).
+ */
+function sourcedStep(
+  from: string,
+  row: Entry,
+  shelf: Shelf,
+  pathStep: string,
+  steps: Record<string, unknown>[],
+  opts: { readonly sourced?: SourceReader },
+): SourcedRow {
+  const type = row.contentType ?? '';
+  const name = row.name ?? row.path;
+  if (!SOURCED_TYPES.has(type))
+    throw new Error(`${from}: a sourced file of type ${type || 'none'}`);
+  if (row.redistributionStatus !== 'deployable' || row.modificationStatus !== 'unmodified')
+    throw new Error(`${from}: a sourced file must be deployable and unmodified in the manifest`);
+  const label = SOURCED_LICENCES[row.license ?? ''];
+  if (!label || !row.licenseUrl?.startsWith('https://'))
+    throw new Error(`${from}: licence ${row.license ?? 'none'} with no https link is not handled`);
+  if (!row.title || !authorOf(row)) throw new Error(`${from}: no title or author in the manifest`);
+  if (name !== from.split('/').at(-1)) throw new Error(`${from}: published as ${name}`);
+  const source: SourceRef = { repo: SOURCED.repo, commit: SOURCED.commit, path: from };
+  const bytes = (opts.sourced as SourceReader)(source);
+  const step = {
+    id: `${shelf.prefix}${name.toLowerCase()}`.replace(/[^a-z0-9-]/g, '-'),
+    by: 'a',
+    do: 'external',
+    in: pathStep,
+    name,
+    mediaType: type,
+    source,
+    length: bytes.length,
+    sha256: `0x${hex(bytes)}`,
+    locator: `ipfs://${cidOf(bytes)}`,
+  };
+  const bad = sourcedBytesProblem(step, bytes);
+  if (bad) throw new Error(`${from}: ${bad}`);
+  steps.push(step);
+  return {
+    path: from,
+    title: row.title,
+    author: authorOf(row),
+    edition: row.edition ?? '',
+    licence: `[${label}](${row.licenseUrl})`,
+    source: sourceText(source),
+    bytes: bytes.length,
+    sha256: hex(bytes),
+    cid: cidOf(bytes),
+  };
 }
 
 /**
@@ -605,7 +752,7 @@ function buildPack(
 export const CLEARANCE =
   'Cleared by the EFS owner on 2026-12-14 for pinning on public IPFS. Not cleared for publication on a public chain.';
 
-function notice(out: string, commit: string): string {
+function notice(out: string, commit: string, sourced: boolean): string {
   const pack = out.split(/[\\/]/).at(-1);
   return [
     `Third-party files in the ${pack} seed pack`,
@@ -618,6 +765,14 @@ function notice(out: string, commit: string): string {
     'the catalog records it, its author and where it came from are in SOURCES.md. EFS stores',
     'copies and does not relicense them. The files written for the v2 pack are under the',
     "repository's licence (MIT).",
+    ...(sourced
+      ? [
+          '',
+          'The files SOURCES.md lists under Sourced are not in files/ or anywhere in this repository:',
+          'the seed reads each from efs-project/content at the commit given. They are cleared for',
+          'local chains only, not for public IPFS or any public chain.',
+        ]
+      : []),
     '',
   ].join('\n');
 }
@@ -656,6 +811,7 @@ function sources(
   rows: readonly Row[],
   left: readonly Left[],
   notes: readonly string[] = [],
+  sourced: readonly SourcedRow[] = [],
 ): string {
   const lines = [
     '# Sources (generated by tools/seed/shelf-import.ts; do not edit)',
@@ -686,6 +842,23 @@ function sources(
         `| ${cell(r.repoPath)} | ${cell(r.license)} | ${cell(r.author)} | ${cell(r.source)} | ${cell(r.change)} | ${r.bytes} | \`${r.sha256}\` | ${r.cid ? `\`${r.cid}\`` : 'on the ledger'} | ${r.sourceSha256 ? `\`${r.sourceSha256}\`` : ''} |`,
     ),
     '',
+    ...(sourced.length
+      ? [
+          '## Sourced',
+          '',
+          'Not in files/: the seed reads each of these as the blob at its source (repo@commit:path)',
+          'and holds it to its bytes, sha256 and CID before anything is sent',
+          '(`--source-repo efs-project/content=DIR`). Each is the catalog file, unmodified.',
+          '',
+          '| source path | title | author | edition | licence | source | bytes | sha256 | CID |',
+          '|---|---|---|---|---|---|---:|---|---|',
+          ...sourced.map(
+            (r) =>
+              `| ${cell(r.path)} | ${cell(r.title)} | ${cell(r.author)} | ${cell(r.edition)} | ${cell(r.licence)} | ${cell(r.source)} | ${r.bytes} | \`${r.sha256}\` | \`${r.cid}\` |`,
+          ),
+          '',
+        ]
+      : []),
     ...(notes.length ? ['## Notes', '', ...notes, ''] : []),
     '## Left out',
     '',
@@ -709,12 +882,22 @@ const ROOT_YURTS = [{ name: 'tiny-yurts.html', step: 'g-tiny-yurts-html' }] as c
 
 function main(): void {
   const { values } = parseArgs({
-    options: { from: { type: 'string' }, commit: { type: 'string' } },
+    options: {
+      from: { type: 'string' },
+      commit: { type: 'string' },
+      'source-repo': { type: 'string', multiple: true },
+    },
   });
   if (!values.from || !/^[0-9a-f]{40}$/.test(values.commit ?? ''))
     throw new Error(
-      'usage: node tools/seed/shelf-import.ts --from <content folder> --commit <sha>',
+      'usage: node tools/seed/shelf-import.ts --from <content folder> --commit <sha> --source-repo efs-project/content=<checkout>',
     );
+  const repos = sourceRepos(values['source-repo'] ?? []);
+  if (!repos.has(SOURCED.repo))
+    throw new Error(
+      `--source-repo ${SOURCED.repo}=<checkout>: starter-shelf carries files by source from it (SOURCED)`,
+    );
+  const read = gitSources(repos);
   const content = resolve(values.from);
   const packs = resolve(import.meta.dirname, 'content');
   const commit = values.commit as string;
@@ -727,9 +910,9 @@ function main(): void {
       { dataset: 'history', words: ['history'], prefix: 'h-' },
       { dataset: 'media', words: ['media'], prefix: 'm-' },
     ],
-    `The starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (files/README.md, written for this pack, published as wiki.md) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths; each shelf's front page is published as wiki.md, and the root links cypherpunks-manifesto.md (the cypherpunk shelf's file) and shows pale-blue-dot.png. SOURCES.md gives each file's licence, author, source and change. The launcher seeds it after the other packs; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.`,
+    `The starter shelf, generated from the EFS content catalog at ${commit} by tools/seed/shelf-import.ts (do not edit by hand). Editor A puts the shared root's front page (files/README.md, written for this pack, published as wiki.md) at / and the catalog's deployable /cypherpunk/, /history/ and /media/ files at those shared paths, all on IPFS, and marks the three paths; each shelf's front page is published as wiki.md, and the root links cypherpunks-manifesto.md (the cypherpunk shelf's file) and shows pale-blue-dot.png. SOURCES.md gives each file's licence, author, source and change. The three PDFs on /cypherpunk/ are carried by source, for local chains only: each step names its blob in efs-project/content at ${SOURCED.commit}, which the seed reads from the checkout given with --source-repo (SOURCES.md, Sourced). The launcher seeds it after the other packs, leaving the PDFs out; with no IPFS gateway given it puts Markdown of up to 16 KiB on the ledger instead (local chains only) and says what it skipped.`,
     true,
-    { rootLinks: ROOT_MANIFESTO },
+    { rootLinks: ROOT_MANIFESTO, sourced: read },
   );
   const publicCut = buildPack(
     content,
@@ -773,7 +956,9 @@ function main(): void {
     [GAMES_PACK, games],
     [GAMES_STAGE_1_PACK, stage1],
   ] as const)
-    console.log(`${name}: ${r.rows.length} files, ${r.left.length} left out`);
+    console.log(
+      `${name}: ${r.rows.length} files, ${r.sourced.length} by source, ${r.left.length} left out`,
+    );
 }
 
 if (import.meta.main) main();

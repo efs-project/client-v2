@@ -17,7 +17,7 @@
 
 import { resolve } from 'node:path';
 
-import { curatorName, loadSeed } from '../seed/content.ts';
+import { curatorName, loadSeed, loadSeedLeavingOutSourced } from '../seed/content.ts';
 import { anvilFinality, type CuratorSetup, readBackThrough, runSeed } from '../seed/engine.ts';
 import { memoryProgress } from '../seed/progress.ts';
 import { anvilWallet, rpcTo } from './demo.ts';
@@ -163,6 +163,14 @@ export interface LocalCountChain {
   readonly chainId: number;
 }
 
+/** The launcher's line for the sourced steps it left out (loadSeedLeavingOutSourced). */
+export function sourcedSkippedLine(
+  leftOut: readonly { readonly name: string; readonly source: { readonly repo: string } }[],
+): string {
+  const repos = [...new Set(leftOut.map((s) => s.source.repo))].join(', ');
+  return `${leftOut.length} files from ${repos} skipped: ${leftOut.map((s) => s.name).join(', ')}. This launcher reads no other repo (pnpm seed:network --source-repo seeds them).`;
+}
+
 /**
  * Seeds a small content pack (tools/seed/content.ts format) on a local test chain, as the two
  * editors, deploying the poll contracts if it has a poll. With `countChain`, its polls are counted
@@ -172,7 +180,9 @@ export interface LocalCountChain {
  * A pack's external (IPFS) steps go only through `ipfs.gateways`, and only those the gateways serve
  * now (ipfs-gateways.ts chooseExternals): with none given, none is seeded and `ipfs.say` says so.
  * A step the engine still refuses (its read-back failed at the step) is left out, said, and the
- * rest go on.
+ * rest go on. A sourced external step (its bytes in another repo: content.ts `source`) is never
+ * seeded here, since this launcher reads no other repo: it is left out before anything else, and
+ * said (`pnpm seed:network --source-repo` seeds it).
  */
 export async function seedPack(
   chain: Chain,
@@ -237,7 +247,8 @@ export async function seedPack(
       wallet,
     };
   };
-  const original = loadSeed(dir, names);
+  const { seed: original, leftOut } = loadSeedLeavingOutSourced(dir, names);
+  if (leftOut.length) ipfs.say(sourcedSkippedLine(leftOut));
   let loaded = original;
   if (opts.markdownOnLedger) {
     const moved = markdownOnLedgerWithoutGateway(loaded, ipfs.gateways);
