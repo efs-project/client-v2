@@ -845,14 +845,23 @@ export class EfsShell extends EfsElement {
         this.#openLens();
         return result.status === 'FULL' ? 'FULL' : 'FAILED';
       }
-      if (result.status !== 'SAVED') return 'FAILED';
+      if (result.status !== 'SAVED') {
+        // An accepted press reaches a reason (Issue 206): nothing changed, and it says so.
+        this.#noticeView(t('lens.changeFailed'), 'triangle-exclamation');
+        return 'FAILED';
+      }
       const undo = result.undo;
-      if (undo && words !== undefined)
-        this.#noticeView(words, icon, async () => {
+      if (undo && words !== undefined) {
+        const undoIt = async (): Promise<void> => {
           // Bound to the network and the list this change left: refused once either moved.
-          if ((await this.#lensEdits.undo(undo)) === 'STALE')
-            this.#noticeView(t('lens.undoStale'), 'circle-info');
-        });
+          const done = await this.#lensEdits.undo(undo);
+          if (done === 'STALE') this.#noticeView(t('lens.undoStale'), 'circle-info');
+          // Not saved: still offered, since the same ticket can only undo that same list.
+          else if (done === 'FAILED')
+            this.#noticeView(t('lens.undoFailed'), 'triangle-exclamation', undoIt);
+        };
+        this.#noticeView(words, icon, undoIt);
+      }
       return 'SAVED';
     };
     const add: AppHost['lens']['add'] = async (principal, name) =>

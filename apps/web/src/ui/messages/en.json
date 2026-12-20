@@ -1637,6 +1637,8 @@
   "lens.removed": "Removed {$name} from your view.",
   "lens.undo": "Undo",
   "lens.undoStale": "Not undone: your view has changed since.",
+  "lens.undoFailed": "Not undone: your view couldn't be saved on this device.",
+  "lens.changeFailed": "Your view couldn't be changed on this device. Try again.",
   "files.pollStart.action": "Start a poll",
   "files.pollStart.title": "Start a poll",
   "files.pollStart.intro": "A poll asks a question with two or more choices. People vote on it in Governance, in {$folder}: one vote per account, and they can change it.",

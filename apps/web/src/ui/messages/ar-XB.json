@@ -1637,6 +1637,8 @@
   "lens.removed": "\u202ERemoved \u202C{$name}\u202E from your view.\u202C",
   "lens.undo": "\u202EUndo\u202C",
   "lens.undoStale": "\u202ENot undone: your view has changed since.\u202C",
+  "lens.undoFailed": "\u202ENot undone: your view couldn't be saved on this device.\u202C",
+  "lens.changeFailed": "\u202EYour view couldn't be changed on this device. Try again.\u202C",
   "files.pollStart.action": "\u202EStart a poll\u202C",
   "files.pollStart.title": "\u202EStart a poll\u202C",
   "files.pollStart.intro": "\u202EA poll asks a question with two or more choices. People vote on it in Governance, in \u202C{$folder}\u202E: one vote per account, and they can change it.\u202C",

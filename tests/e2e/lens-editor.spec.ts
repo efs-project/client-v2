@@ -824,6 +824,80 @@ test('another tab reorders the view while the editor is open: its Save is refuse
   await other.close();
 });
 
+/**
+ * Makes the settings record one this client may not write (a newer client's schema), as another
+ * tab would, and tells this tab so: every save after it is READ_ONLY.
+ */
+const makeRecordNewer = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('efs-client');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('settings', 'readwrite');
+          const store = tx.objectStore('settings');
+          const get = store.get('user');
+          get.onsuccess = () => store.put({ ...get.result, schema: 'efs-settings/2' }, 'user');
+          tx.oncomplete = () => {
+            db.close();
+            const channel = new BroadcastChannel('efs-settings');
+            channel.postMessage({ type: 'saved' });
+            channel.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+
+test('a quick change or an Undo that fails to save says so; the Undo stays offered (Issue 228)', async ({
+  page,
+}) => {
+  const chain = await testChain(
+    'client-lens-failed',
+    "readme.txt (the fixture seed, by anvil #0) gets a version of their own from #2, from Node. A guest opens its Versions and adds #2 to the view; the settings record then becomes a newer client's (read only here); Undo, and Remove from my view on #2's row, each fail and say so.",
+  );
+  try {
+    await chain.editAs?.(2, 'Version by #2.\n');
+    const [p0, p2] = [await principalOf(chain, 0), await principalOf(chain, 2)];
+    await openVersions(page, chain);
+    await press(versionToggle(page, p2));
+    await expect.poll(() => savedLens(page)).toEqual([p0, p2]);
+    const notice = page.locator('efs-saves-banner .efs-view-notice');
+    await expect(notice).toContainText(/Added[\s\S]*to your view\./);
+    chain.step('Add #2 to my view from its Versions row');
+
+    await makeRecordNewer(page);
+    // Undo can't be saved: it says so, and is still offered (bound to the same list, a retry is safe).
+    await press(notice.locator('wa-button.efs-view-undo'));
+    await expect(notice).toContainText("Not undone: your view couldn't be saved on this device.");
+    await expect(notice.locator('wa-button.efs-view-undo')).toBeVisible();
+    await expect(page.locator('.efs-announcer')).toContainText('Not undone');
+    expect(await savedLens(page)).toEqual([p0, p2]);
+    chain.step("The record turns read only (a newer client's); Undo fails, says so, stays offered");
+
+    // A Remove from the row can't be saved either: one line says so. The add re-read the page in
+    // the new view, so Versions is opened again first.
+    await showDetails(page);
+    const section = versions(page).locator(':scope > wa-details');
+    if ((await section.getAttribute('open')) === null)
+      await press(versions(page).locator('[slot="summary"]'));
+    await expect(page.locator('efs-files-file-versions[data-reading]')).toHaveCount(0);
+    await expect(versionToggle(page, p2)).toHaveAttribute('data-in-view', 'yes');
+    await press(versionToggle(page, p2));
+    await expect(notice).toContainText("Your view couldn't be changed on this device. Try again.");
+    await expect(notice.locator('wa-button.efs-view-undo')).toHaveCount(0);
+    await expect(page.locator('.efs-announcer')).toContainText("Your view couldn't be changed");
+    expect(await savedLens(page)).toEqual([p0, p2]);
+    await chain.idle(500);
+    chain.step('Remove #2 from the row: fails and says so');
+  } finally {
+    await chain.finish();
+  }
+});
+
 test('an edit made while a Save is being refused: the refusal still shows, over the kept draft (Issue 228)', async ({
   page,
 }) => {

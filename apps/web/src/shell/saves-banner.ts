@@ -92,8 +92,8 @@ const SHOWN = 3;
 export interface ViewNotice {
   readonly key: string;
   readonly words: string;
-  readonly icon: 'user-plus' | 'user-minus' | 'circle-info';
-  /** None for a notice that only says something (an Undo refused). */
+  readonly icon: 'user-plus' | 'user-minus' | 'circle-info' | 'triangle-exclamation';
+  /** None for a notice that only says something (an Undo refused, a change not saved). */
   readonly undo?: () => Promise<unknown>;
   readonly dismiss: () => void;
 }
