@@ -11,6 +11,7 @@ import {
   hiddenDrawn,
   hiddenKey,
   readHidden,
+  restoreEnd,
 } from './hidden-warnings.ts';
 
 const ME = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
@@ -142,5 +143,42 @@ describe('the list after "Turn back on"', () => {
   it('a failed refresh and a refused restore are worded differently', async () => {
     const en = (await import('../ui/messages/en.json', { with: { type: 'json' } })).default;
     expect(en['settings.data.hidden.relistFailed']).not.toBe(en['settings.data.hidden.refused']);
+  });
+});
+
+describe('the end of "Turn back on" when the account or network changed meanwhile (restoreEnd)', () => {
+  const PLAN2 = `0x${'c3'.repeat(32)}` as Hex;
+  const relist = {
+    view: { kind: 'unavailable' } as const,
+    said: { id: 'settings.data.hidden.relistFailed' as const },
+  };
+
+  it('the same list: its view, its words and the focus; the saves listed again when it was done', () => {
+    const a = advisory('NONE');
+    expect(restoreEnd({ view: ready(a) }, true)).toEqual({
+      view: ready(a),
+      focus: true,
+      refresh: true,
+    });
+    expect(restoreEnd(relist, true)).toEqual({ ...relist, focus: true, refresh: true });
+    const busy = { said: { planId: PLAN, id: 'settings.data.hidden.busy' as const } };
+    expect(restoreEnd(busy, true)).toEqual({ ...busy, focus: false, refresh: false });
+  });
+
+  it('another account or network now: no stale view, no stale words (the unscoped "can\'t be read again" above all), no focus; a done restore still lists the saves again', () => {
+    expect(restoreEnd({ view: ready(advisory('NONE')) }, false)).toEqual({
+      focus: false,
+      refresh: true,
+    });
+    expect(restoreEnd(relist, false)).toEqual({ focus: false, refresh: true });
+    for (const id of [
+      'settings.data.hidden.busy',
+      'settings.data.hidden.refused',
+      'settings.data.hidden.failed',
+    ] as const)
+      expect(restoreEnd({ said: { planId: PLAN2, id } }, false)).toEqual({
+        focus: false,
+        refresh: false,
+      });
   });
 });

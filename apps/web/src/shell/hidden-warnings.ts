@@ -99,3 +99,29 @@ export function afterRestore(
     ? { view, said: { id: 'settings.data.hidden.relistFailed' } }
     : { view };
 }
+
+/**
+ * How a "Turn back on" ends, as of the list on screen now (`current`: the account and network it
+ * was pressed for). Same list: the view read after it, its words, and focus moved on when it was
+ * done. Another account or network meanwhile (Codex): none of those, since they'd be about a list
+ * no longer shown (the unscoped "can't be read again" above all), and the new list's own read
+ * stands. Either way a done restore lists the saves again (`refresh`): the warning is back on.
+ */
+export function restoreEnd(
+  after: { readonly view?: HiddenView; readonly said?: RestoreSaid },
+  current: boolean,
+): {
+  readonly view?: HiddenView;
+  readonly said?: RestoreSaid;
+  readonly focus: boolean;
+  readonly refresh: boolean;
+} {
+  const refresh = after.view !== undefined;
+  if (!current) return { focus: false, refresh };
+  return {
+    ...(after.view !== undefined ? { view: after.view } : {}),
+    ...(after.said !== undefined ? { said: after.said } : {}),
+    focus: refresh,
+    refresh,
+  };
+}

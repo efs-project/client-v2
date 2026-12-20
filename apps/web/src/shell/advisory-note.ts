@@ -39,13 +39,25 @@ export interface HideControl {
 
 const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 
+/**
+ * What the help says about the last press, if anything: only while the line still offers that
+ * attempt, so an answer never outlives the state it was given for. The drift words ("hiding needs
+ * this account connected") only while a hide is not allowed: a reconnect takes them away with the
+ * drift (PM, pull 193).
+ */
+export function hideSaying(hide: HideControl): HideControl['said'] {
+  const said = hide.said;
+  if (said === undefined || !hide.offers.some((o) => same(o.planId, said.planId))) return undefined;
+  if (said.id === 'save.hideDrifted' && hide.allowed) return undefined;
+  return said;
+}
+
 /** The help's hide part: the words, then one button per attempt, then what the last press met. */
 function hidePart(t: Translator['t'], hide: HideControl | undefined) {
   if (hide === undefined || hide.offers.length === 0) return nothing;
   // With seconds: two discards (each its own press) never read alike.
   const when = new Intl.DateTimeFormat(hide.locale, { dateStyle: 'medium', timeStyle: 'medium' });
-  const said = hide.said;
-  const saying = said && hide.offers.some((o) => same(o.planId, said.planId)) ? said : undefined;
+  const saying = hideSaying(hide);
   // On one line: :empty hides it when there is nothing to say.
   const status = html`<p class="efs-advisory-hide-said" role="status">${saying ? t(saying.id) : nothing}</p>`;
   if (!hide.allowed) return status;

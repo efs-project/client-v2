@@ -42,6 +42,7 @@ import {
   hiddenKey,
   type RestoreSaid,
   readHidden,
+  restoreEnd,
 } from './hidden-warnings.ts';
 import type { OsState } from './os-state.ts';
 import { readFloorReset } from './read-floor.ts';
@@ -224,32 +225,33 @@ export class EfsSettingsPanel extends EfsElement {
     const key = this.#hiddenFor;
     this.#restoring.set(planId);
     this.#restoreSaid.set(undefined);
-    let said: RestoreSaid | undefined;
-    let done = false;
+    let after: { readonly view?: HiddenView; readonly said?: RestoreSaid };
     try {
       const writer = await this.writer?.writer();
-      if (writer === undefined) said = { planId, id: 'settings.data.hidden.failed' };
-      else {
-        const after = afterRestore(await hideWarning(writer, planId, false), planId, shown.account);
-        said = after.said;
-        done = after.view !== undefined;
-        if (after.view !== undefined && this.#hiddenFor === key) {
-          this.#hiddenKept.set(true);
-          this.#hidden.set(after.view);
-        }
-      }
+      after =
+        writer === undefined
+          ? { said: { planId, id: 'settings.data.hidden.failed' } }
+          : afterRestore(await hideWarning(writer, planId, false), planId, shown.account);
     } catch (error) {
       console.error(error);
-      said = { planId, id: 'settings.data.hidden.failed' };
+      after = { said: { planId, id: 'settings.data.hidden.failed' } };
     } finally {
       this.#restoring.set(undefined);
     }
-    this.#restoreSaid.set(said);
-    if (done) this.restored?.();
+    // Ended as of the list on screen now: another account or network meanwhile keeps its own read,
+    // words and focus (restoreEnd).
+    const end = restoreEnd(after, this.#hiddenFor === key);
+    if (end.view !== undefined) {
+      this.#hiddenKept.set(true);
+      this.#hidden.set(end.view);
+    }
+    if (this.#hiddenFor === key) this.#restoreSaid.set(end.said);
+    if (end.refresh) this.restored?.();
+    if (!end.focus) return;
     await this.updateComplete;
     const section = this.querySelector<HTMLElement>('.efs-hidden-warnings');
     const next = section?.querySelector<HTMLElement>('wa-button.efs-hidden-show:not([disabled])');
-    (done ? (next ?? section?.querySelector<HTMLElement>('h4')) : undefined)?.focus();
+    (next ?? section?.querySelector<HTMLElement>('h4'))?.focus();
   }
 
   /** The manifest is fetched only when someone opens settings, never at boot. */
