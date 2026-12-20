@@ -2,22 +2,14 @@
 // (docs/design/game-player.md). The Preview renders what these decide.
 //
 // The rules this file keeps:
-// - Only VERIFIED bytes that are an HTML document, within GAME_MAX_BYTES, ever become a game.
+// - Only VERIFIED bytes that are an HTML document ever become a game. There is no size of its own:
+//   a game is as large as the Preview reads (runPreview: the reader's capacity, 50 MiB today).
 // - A game runs only in the player page framed from the configured player origin, which is never
 //   this page's own: game code never runs in a document at the app's address.
 // - The app takes only the player's messages (ready, looped), only from the frame it made.
 // - "self" (delivery.playerOrigin) frames it from the page's own origin, sandboxed, by name only.
 
 import { PLAYER_SELF } from '../../platform/settings/model.ts';
-
-/**
- * The most bytes a game may have. Why this much: the Preview already reads up to 1 MiB by itself
- * (PREVIEW_MAX_BYTES; a larger file waits for "Load it" and then plays), the largest catalog game
- * is 199,630 bytes, and starting one costs the document about three times over (the verified bytes,
- * the decoded text, and the copy handed to the player and parsed there) all at once. Raisable: a
- * larger game needs only this number changed.
- */
-export const GAME_MAX_BYTES = 4 * 1024 * 1024;
 
 /**
  * The sandbox of both frames: the player's (from the app) and the game's (from the player, which
@@ -85,8 +77,7 @@ export function framedPlace(
 export type GameRead =
   | { readonly status: 'game'; readonly html: string }
   /** Not an HTML document (or declared as something else): shown as text, never run. */
-  | { readonly status: 'not-html' }
-  | { readonly status: 'too-large'; readonly size: number };
+  | { readonly status: 'not-html' };
 
 /**
  * Whether `text` is an HTML document: after any whitespace and comments, a doctype for html or an
@@ -119,7 +110,6 @@ export function gameOf(bytes: Uint8Array, declared?: string): GameRead {
     return { status: 'not-html' };
   }
   if (!isHtmlDocument(text)) return { status: 'not-html' };
-  if (bytes.length > GAME_MAX_BYTES) return { status: 'too-large', size: bytes.length };
   return { status: 'game', html: text };
 }
 

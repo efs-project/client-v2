@@ -19,8 +19,9 @@ app page (its origin, CSP frame-src 'self' blob: or <player origin> blob:)
 ```
 
 - **Bytes** come through the SDK and are verified against the published fingerprint before
-  anything runs. A file over `GAME_MAX_BYTES` (4 MiB, reason beside it) is said with its size and
-  never run. A file that declares a type other than `text/html`, or isn't UTF-8, or doesn't start
+  anything runs. A game has no size cap of its own: it is as large as the Preview reads (the
+  reader's whole-file capacity, 50 MiB today; past it the Preview says the file is too large). A
+  file that declares a type other than `text/html`, or isn't UTF-8, or doesn't start
   with a doctype or `<html>`, is plain text.
 - **Messages.** The player posts `efs-player-ready` to its parent once. The app accepts it only
   from a frame it made (origin `null`, `event.source` is that frame's window) and posts the file
