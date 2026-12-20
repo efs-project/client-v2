@@ -10,7 +10,8 @@
 // have or an object that isn't a commit, a path the commit doesn't hold, and a path that is a
 // folder, a symlink (mode 120000), a submodule (160000) or anything else that isn't a plain blob
 // (100644 or 100755). Paths are walked through the commit's own trees, entry by entry, so nothing
-// is matched as a pattern and no symlink is followed. Replace refs are ignored
+// is matched as a pattern and no symlink is followed; each segment must match exactly one entry, by
+// its raw bytes, or the path is refused as ambiguous. Replace refs are ignored
 // (--no-replace-objects), and the caller's GIT_* variables are not passed to git, so neither can
 // swap the objects read. Blobs are read raw (cat-file blob: no filters, no textconv).
 //
@@ -155,7 +156,14 @@ export function gitSources(repos: ReadonlyMap<string, string>): SourceReader {
       if (!holds(dir, tree)) throw missing(`the tree of ${folder} at that commit,`, tree, dir);
       // Byte for byte against the segment's UTF-8 (well formed: content.ts refuses a lone surrogate).
       const want = Buffer.from(part, 'utf8');
-      entry = treeEntries(dir, tree).find((e) => e.name.equals(want));
+      // Exactly one: a tree can hold a name twice (mktree), and first-match-wins would let the
+      // pack's bytes pick which (Codex, 2026-12-20). Only this segment's matches are counted.
+      const found = treeEntries(dir, tree).filter((e) => e.name.equals(want));
+      if (found.length > 1)
+        throw new Error(
+          `${here} is ambiguous at commit ${source.commit}: ${found.length} entries in its folder have that name, so the path names no one file`,
+        );
+      entry = found[0];
       if (!entry) throw new Error(`commit ${source.commit} has no ${here}`);
       if (i === parts.length - 1) break;
       if (entry.mode === '120000')
