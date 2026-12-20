@@ -622,8 +622,8 @@ const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 /** Per-pack notes for SOURCES.md: what a page says that is not true yet, and when it will be. */
 const NOTES: Record<string, readonly string[]> = {
   'starter-games': [
-    'files/games/README.md (written for the v2 pack) says a game opens in the Preview and runs there',
-    "in a sealed frame. That is true once the client's HTML document player is on main; without it",
+    'files/games/README.md (written for the v2 pack) says a game plays in the page: it opens in the',
+    "Preview and runs there in a sealed frame. That is true once the client's HTML document player is on main; without it",
     'a seeded game shows as a file. The launcher seeds this pack only with --starter-games.',
     '',
     'Publishing it is staged: first starter-games-stage-1 (the /games/ path, its front page,',

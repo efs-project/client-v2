@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ipfsCidOf, loadSeed, rawCidOf } from './content.ts';
 import {
@@ -116,6 +116,41 @@ describe('the starter shelf (Codex, PM 2026-12-14)', () => {
     expect(names.some((n) => /standards|whitepapers|collection\.md|-record\.md$/.test(n))).toBe(
       false,
     );
+  });
+});
+
+describe('a re-import keeps the published pages: each override is the file it publishes (Issue 209)', () => {
+  // The importer writes files/<shelf>/<name> from overrides/ or formatted/ (shelf-import.ts). A
+  // published page edited by hand and not in its override comes back as the old text on the next
+  // import, and its CID moves.
+  const kept = (pack: string, from: string) => {
+    const root = resolve(PACKS, pack, from);
+    if (!existsSync(root)) return [];
+    return readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => relative(root, join(e.parentPath, e.name)));
+  };
+  it('in every pack that keeps them, byte for byte', () => {
+    let n = 0;
+    for (const pack of [SHELF_PACK, SHELF_PUBLIC_PACK, GAMES_PACK, GAMES_STAGE_1_PACK])
+      for (const from of ['overrides', 'formatted'])
+        for (const f of kept(pack, from)) {
+          n++;
+          expect(
+            readFileSync(resolve(PACKS, pack, from, f)).equals(
+              readFileSync(resolve(PACKS, pack, 'files', f)),
+            ),
+            `${pack}/${from}/${f}`,
+          ).toBe(true);
+        }
+    expect(n).toBeGreaterThan(0);
+  });
+  it("and stage 1's games page is starter-games' override (it takes its overrides from there)", () => {
+    expect(
+      readFileSync(resolve(PACKS, GAMES_PACK, 'overrides/games/README.md')).equals(
+        readFileSync(resolve(PACKS, GAMES_STAGE_1_PACK, 'files/games/README.md')),
+      ),
+    ).toBe(true);
   });
 });
 
